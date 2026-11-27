@@ -26,10 +26,10 @@ def test_readme_snippet_runs_and_passes(tmp_path):
     test_file.write_text(code, encoding="utf-8")
     env = dict(os.environ)
     env["PYTHONPATH"] = os.path.join(ROOT, "src")
+    # The plugin loads through its pytest11 entry point, as for a user.
     # cwd is the repo root: the snippet's sample path is relative to it.
     r = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "hotato.pytest_plugin",
-         "-p", "no:cacheprovider", str(test_file), "-q"],
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", str(test_file), "-q"],
         cwd=ROOT, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "1 passed" in r.stdout

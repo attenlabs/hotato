@@ -9,6 +9,11 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- Atlas ids on findings: an autopsy incident that maps one-to-one to a failure mode in
+  the public Atlas (talk-over, dead air, latency spike) prints its id and URL in the text
+  output, the JSON `atlas` field and the HTML report. The mapping ships as package data
+  (`scripts/build_atlas_modes.py`); nothing is fetched at runtime.
+- README opens with a five-line pytest test on a shipped sample call.
 - Custom metrics: write a check as a plain Python function (`metric_*` in
   `./hotato_metrics/*.py`, a `--metrics PATH`, or a `hotato.metrics` entry
   point) and use it as `kind: custom` in an assertions file or a conversation
