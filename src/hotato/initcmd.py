@@ -1265,7 +1265,7 @@ def render_ci_text(result: dict) -> str:
 #     unparseable file is kept untouched. When no ``.mcp.json`` exists, the
 #     one-line stdio command is printed instead.
 #
-# The rendered core loop reuses the CLI's own ``_CORE_LOOP_STEPS`` tuple, so
+# The rendered core loop reuses the CLI's own ``_START_HERE_STEPS`` tuple, so
 # the registration can never drift from the GET STARTED block, ``describe``,
 # AGENTS.md, and the README (the byte-identical-everywhere rule).
 # =============================================================================
@@ -1294,14 +1294,14 @@ _NEXT_STEP = "hotato start --demo"
 
 def _core_loop_markdown() -> str:
     """The 5-step core loop as markdown, rendered from the CLI's own
-    ``_CORE_LOOP_STEPS`` tuple (imported lazily; the CLI imports this module
+    ``_START_HERE_STEPS`` tuple (imported lazily; the CLI imports this module
     lazily too) so every registered surface stays byte-congruent with
     ``hotato --help`` and ``hotato describe``."""
-    from .cli import _CORE_LOOP_STEPS
+    from .cli import _START_HERE_STEPS
 
     return "\n".join(
         f"{i}. `{cmd}` -- {blurb}"
-        for i, (cmd, blurb) in enumerate(_CORE_LOOP_STEPS, 1)
+        for i, (cmd, blurb) in enumerate(_START_HERE_STEPS, 1)
     )
 
 
