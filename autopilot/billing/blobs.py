@@ -9,9 +9,19 @@ import shutil
 MAX_FILE_BYTES = 500 * 1024 * 1024
 
 
+class Changed(Exception):
+    """The object is not the generation that was recorded (replaced or deleted since)."""
+
+
 class LocalBlobs:
+    """generation = the file's mtime in ns; content types are kept in memory (set by upload
+    or by set_type) because a plain directory has nowhere to keep them."""
     def __init__(self, root):
         self.root = root
+        self.types = {}
+
+    def set_type(self, key, content_type):
+        self.types[key] = content_type
 
     def _p(self, key):
         p = os.path.realpath(os.path.join(self.root, key))
@@ -27,17 +37,25 @@ class LocalBlobs:
                 for f in files:
                     p = os.path.join(r, f)
                     st = os.stat(p)
-                    out.append({"key": os.path.relpath(p, self.root).replace(os.sep, "/"),
-                                "size": st.st_size, "updated": st.st_mtime})
+                    key = os.path.relpath(p, self.root).replace(os.sep, "/")
+                    out.append({"key": key, "size": st.st_size, "updated": st.st_mtime,
+                                "generation": str(st.st_mtime_ns),
+                                "content_type": self.types.get(key)})
         return sorted(out, key=lambda b: b["key"])
 
-    def download(self, key, dest):
-        shutil.copyfile(self._p(key), dest)
+    def download(self, key, dest, generation=None):
+        p = self._p(key)
+        if generation is not None and (not os.path.exists(p)
+                                       or str(os.stat(p).st_mtime_ns) != str(generation)):
+            raise Changed(key)
+        shutil.copyfile(p, dest)
 
     def upload(self, src, key, content_type=None):
         p = self._p(key)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         shutil.copyfile(src, p)
+        if content_type:
+            self.types[key] = content_type
 
     def exists(self, key):
         return os.path.exists(self._p(key))
@@ -81,11 +99,21 @@ class GcsBlobs:
                 "access_token": self._creds.token}
 
     def list(self, prefix):
-        return [{"key": b.name, "size": b.size, "updated": b.updated.timestamp()}
+        return [{"key": b.name, "size": b.size, "updated": b.updated.timestamp(),
+                 "generation": str(b.generation), "content_type": b.content_type}
                 for b in self._b().list_blobs(prefix=prefix)]
 
-    def download(self, key, dest):
-        self._b().blob(key).download_to_filename(dest)
+    def download(self, key, dest, generation=None):
+        """generation pins the exact object recorded at Done; a replaced object fails the
+        precondition (412) and a deleted one is not found, both raised as Changed."""
+        from google.api_core import exceptions as gexc
+        kw = {"if_generation_match": int(generation)} if generation is not None else {}
+        try:
+            self._b().blob(key).download_to_filename(dest, **kw)
+        except (gexc.PreconditionFailed, gexc.NotFound) as exc:
+            if os.path.exists(dest):
+                os.remove(dest)
+            raise Changed(key) from exc
 
     def upload(self, src, key, content_type=None):
         self._b().blob(key).upload_from_filename(src, content_type=content_type)

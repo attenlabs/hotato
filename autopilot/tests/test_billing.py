@@ -17,6 +17,7 @@ SID = "cs_test_a1B2c3D4e5F6g7H8"
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "0")
+    monkeypatch.setenv("SPRINT_PRICE_ID", "price_sprint")
     return common.Store(local_dir=str(tmp_path))
 
 
@@ -44,7 +45,8 @@ def evt(eid, typ, obj, created=None):
 def sprint_session(**kw):
     s = {"id": SID, "object": "checkout.session", "mode": "payment", "payment_status": "paid",
          "customer_details": {"email": "buyer@example.com", "name": "Acme"},
-         "amount_total": 50000, "currency": "usd", "metadata": {}}
+         "amount_total": 50000, "currency": "usd",
+         "metadata": {"offer": "sprint", "price_id": "price_sprint"}}
     s.update(kw)
     return s
 
@@ -298,3 +300,29 @@ def test_service_webhook_and_order_lookup(store, tmp_path):
     o = c.get(f"/orders/{SID}").json()
     assert o["offer"] == "sprint" and o["status"] == "awaiting_upload"
     assert c.get("/orders/cs_test_unknownunknown").status_code == 404
+
+
+# ---- which checkout is a proof sprint -------------------------------------------
+
+def test_sprint_needs_the_configured_price(store, monkeypatch, capsys):
+    h = webhook.Handler(store)
+    other = sprint_session(id="cs_test_otherOTHER0001", metadata={"offer": "sprint", "price_id": "price_other"})
+    assert post(h, evt("evt_o", "checkout.session.completed", other))[1]["result"] == \
+        {"ignored_checkout": "cs_test_otherOTHER0001"}
+    assert store.get_json("billing/orders/cs_test_otherOTHER0001.json") is None
+    plain = sprint_session(id="cs_test_plainPLAIN0001", metadata={})
+    assert "ignored_checkout" in post(h, evt("evt_p", "checkout.session.completed", plain))[1]["result"]
+    logs = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x]
+    assert [x["hotato_alert"] for x in logs] == ["checkout_not_sprint", "checkout_not_sprint"]
+    by_item = sprint_session(id="cs_test_itemITEM000001", metadata={},
+                             line_items={"data": [{"price": {"id": "price_sprint"}}]})
+    assert post(h, evt("evt_i", "checkout.session.completed", by_item))[1]["result"]["offer"] == "sprint"
+    # unset: fails closed, even for the right metadata
+    monkeypatch.delenv("SPRINT_PRICE_ID")
+    sid = "cs_test_unsetUNSET0001"
+    assert "ignored_checkout" in post(h, evt("evt_u", "checkout.session.completed",
+                                             sprint_session(id=sid)))[1]["result"]
+    assert store.get_json(f"billing/orders/{sid}.json") is None
+    assert json.loads(capsys.readouterr().out.splitlines()[0])["hotato_alert"] == "sprint_price_unset"
+    # subscriptions stay hosted with or without the setting
+    assert post(h, evt("evt_h", "checkout.session.completed", hosted_session()))[1]["result"]["offer"] == "hosted"

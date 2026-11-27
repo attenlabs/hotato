@@ -10,12 +10,18 @@ State (STATE_BUCKET, or STATE_DIR locally):
 Write mode: DRY_RUN=1 (default) records everything and calls nothing outside the
 bucket (no hosted provisioning); DRY_RUN=0 is live. Kill switch: flags/billing-kill
 -> 503 so Stripe retries once the flag is cleared; nothing is recorded.
+
+Which checkout is a proof sprint: SPRINT_PRICE_ID (comma-separated Stripe price ids) must be
+set, and the session's line-item price, or its metadata price_id with offer=sprint (set on
+the Payment Link; Stripe copies it to each session), must be one of them. Unset fails closed:
+no sprint order is created. Any other one-time checkout creates nothing and is logged.
 """
 import datetime as dt
 import json
 import os
 import re
 
+import common
 from billing import stripe_sig
 
 KILL_KEY = "flags/billing-kill"
@@ -45,11 +51,35 @@ def create_once(store, key, obj):
     store.update_bytes(key, fn)
 
 
+def sprint_prices():
+    return {p.strip() for p in os.environ.get("SPRINT_PRICE_ID", "").split(",") if p.strip()}
+
+
+def line_item_prices(session):
+    out = set()
+    for item in ((session.get("line_items") or {}).get("data") or []):
+        price = item.get("price")
+        pid = price.get("id") if isinstance(price, dict) else price
+        if pid:
+            out.add(pid)
+    return out
+
+
 def offer_of(session):
+    """"hosted" for a subscription checkout; "sprint" for a one-time checkout carrying a
+    configured sprint price; None for anything else (and for every one-time checkout while
+    SPRINT_PRICE_ID is unset)."""
+    if session.get("mode") == "subscription":
+        return "hosted"
+    prices = sprint_prices()
+    if not prices:
+        return None
     md = session.get("metadata") or {}
-    if md.get("offer") in ("sprint", "hosted"):
-        return md["offer"]
-    return "hosted" if session.get("mode") == "subscription" else "sprint"
+    if line_item_prices(session) & prices:
+        return "sprint"
+    if md.get("offer") == "sprint" and md.get("price_id") in prices:
+        return "sprint"
+    return None
 
 
 def period_of(sub):
@@ -127,6 +157,14 @@ class Handler:
             return {"waiting_for_payment": sid}  # async methods: the succeeded event follows
         cd = s.get("customer_details") or {}
         offer = offer_of(s)
+        if offer is None:
+            if not sprint_prices():
+                common.alert("sprint_price_unset", "ERROR",
+                             f"checkout {sid} paid, but SPRINT_PRICE_ID is not set: no order created")
+            else:
+                common.alert("checkout_not_sprint", "WARNING",
+                             f"checkout {sid} paid for a price that is not the sprint price: no order created")
+            return {"ignored_checkout": sid}
         order = {"session_id": sid, "offer": offer, "email": cd.get("email"),
                  "name": cd.get("name"), "customer": s.get("customer"),
                  "amount_total": s.get("amount_total"), "currency": s.get("currency"),

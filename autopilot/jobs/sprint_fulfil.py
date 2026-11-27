@@ -32,8 +32,13 @@ def run(store, rec, blobs=None, build=fulfil.build):
     for sid, reason in todo[:MAX_PER_RUN]:
         try:
             # Claim only from the state ready() saw, so two overlapping runs never both score it.
+            # An idle order (Done never pressed) gets its upload manifest here, as Done would.
+            pin = {}
+            if not (store.get_json(sprint.order_key(sid)) or {}).get("files"):
+                pin["files"] = sprint.manifest(blobs, sid)
             order = sprint.transition(store, sid, (FROM_STATE[reason],), status="scoring",
-                                      scoring_started=dt.datetime.now(dt.timezone.utc).isoformat())
+                                      scoring_started=dt.datetime.now(dt.timezone.utc).isoformat(),
+                                      **pin)
         except sprint.Refused:
             continue  # someone else moved it
         try:

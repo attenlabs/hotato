@@ -22,6 +22,7 @@ EXAMPLES = os.path.join(REPO, "examples", "audio")
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "0")
+    monkeypatch.setenv("SPRINT_PRICE_ID", "price_sprint")
     store = common.Store(local_dir=str(tmp_path / "state"))
     blobs = blobs_mod.LocalBlobs(str(tmp_path / "sprints"))
     os.makedirs(blobs.root)
@@ -31,10 +32,14 @@ def env(tmp_path, monkeypatch):
     return store, blobs
 
 
-def put_file(blobs, name="call1.wav", data=b"RIFF....", age_s=0):
-    p = os.path.join(blobs.root, sprint.uploads_prefix(SID) + name)
+def put_file(blobs, name="call1.wav", data=b"RIFF....WAVE", age_s=0, ctype="by-ext"):
+    key = sprint.uploads_prefix(SID) + name
+    p = os.path.join(blobs.root, key)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, "wb").write(data)
+    if ctype == "by-ext":
+        ctype = sprint.TYPES.get(os.path.splitext(name)[1].lower())
+    blobs.set_type(key, ctype)
     if age_s:
         t = time.time() - age_s
         os.utime(p, (t, t))
@@ -242,7 +247,8 @@ def test_webhook_sprint_order_has_upload_location(env):
     store, _ = env
     sid = "cs_test_ZZZZZZZZZZZZ01"
     ev = {"id": "evt_z", "type": "checkout.session.completed", "created": 1, "data": {"object": {
-        "id": sid, "mode": "payment", "payment_status": "paid", "customer_details": {}}}}
+        "id": sid, "mode": "payment", "payment_status": "paid", "customer_details": {},
+        "line_items": {"data": [{"price": {"id": "price_sprint"}}]}}}}
     body = json.dumps(ev).encode()
     assert webhook.Handler(store).handle_request(body, stripe_sig.sign(body, "w"), "w")[0] == 200
     assert store.get_json(sprint.order_key(sid))["upload_prefix"] == f"orders/{sid}/uploads/"
@@ -258,7 +264,8 @@ def test_build_scores_examples_end_to_end(env, monkeypatch, tmp_path):
     for f in srcs:
         put_file(blobs, f, open(os.path.join(EXAMPLES, f), "rb").read())
     monkeypatch.setenv("PYTHONPATH", os.path.join(REPO, "src"))
-    order = {"session_id": SID, "stack": "generic", "repo": "https://github.com/acme/agent"}
+    order = {"session_id": SID, "stack": "generic", "repo": "https://github.com/acme/agent",
+             "files": sprint.manifest(blobs, SID)}
     summary = fulfil.build(blobs, order, str(tmp_path / "wd"))
     assert summary["calls_scanned"] == 2 and summary["moments"] >= 1
     assert summary["contracts"] and not summary["contracts_failed"], summary
@@ -321,3 +328,154 @@ def test_service_reads_webhook_secret_from_secret_manager(env, monkeypatch):
                  headers={"Stripe-Signature": stripe_sig.sign(body, "whsec_other")})
     assert ok.status_code == 200 and bad.status_code == 400
     assert asked.count("stripe-webhook-secret") == 1  # cached between requests
+
+
+# ---- review fixes: what fulfilment accepts ----------------------------------------
+
+MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 4
+
+
+class FakeFfmpeg:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, args, cwd=None, **kw):
+        self.calls.append(args)
+        open(args[-1], "wb").write(b"RIFF....WAVE")
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+
+def fetch(blobs, store, tmp_path, monkeypatch):
+    monkeypatch.setattr(fulfil.shutil, "which", lambda name: "/usr/bin/" + name)
+    rec, raw = tmp_path / "rec", tmp_path / "raw"
+    rec.mkdir(exist_ok=True)
+    raw.mkdir(exist_ok=True)
+    run = FakeFfmpeg()
+    got, notes = fulfil.fetch(blobs, store.get_json(sprint.order_key(SID)), str(rec), str(raw), run)
+    return sorted(os.path.basename(g) for g in got), notes, run
+
+
+@pytest.mark.parametrize("data", [b"#EXTM3U\nfile:///etc/passwd\n", b"ffconcat version 1.0\nfile /etc/passwd\n",
+                                  b"<?xml version='1.0'?><smil/>"])
+def test_playlist_or_concat_named_mp3_is_refused_before_ffmpeg(env, tmp_path, monkeypatch, data):
+    store, blobs = env
+    put_file(blobs, "x.mp3", data)
+    put_file(blobs, "ok.mp3", MP3)
+    sprint.mark_done(store, blobs, SID)
+    got, notes, run = fetch(blobs, store, tmp_path, monkeypatch)
+    assert got == ["ok.mp3.wav"] and notes == ["x.mp3: not a MP3 file"]
+    assert len(run.calls) == 1                       # ffmpeg only ever saw ok.mp3
+    args = run.calls[0]
+    assert args[args.index("-f") + 1] == "mp3" and args.index("-f") < args.index("-i")
+    assert args[args.index("-protocol_whitelist") + 1] == "file"
+    assert args[args.index("-i") + 1].endswith("ok.mp3")
+
+
+def test_wav_magic_bytes_checked(env, tmp_path, monkeypatch):
+    store, blobs = env
+    put_file(blobs, "fake.wav", b"#EXTM3U\nhttp://x\n")
+    put_file(blobs, "real.wav")
+    sprint.mark_done(store, blobs, SID)
+    got, notes, _ = fetch(blobs, store, tmp_path, monkeypatch)
+    assert got == ["real.wav"] and notes == ["fake.wav: not a WAV file"]
+    assert not os.path.exists(tmp_path / "rec" / "fake.wav")
+
+
+def test_real_size_and_content_type_rechecked(env, tmp_path, monkeypatch):
+    store, blobs = env
+    monkeypatch.setattr(fulfil, "MAX_FILE_BYTES", 12)
+    put_file(blobs, "big.wav", b"RIFF....WAVE" + b"\x00" * 100)  # the buyer said it was small
+    put_file(blobs, "typed.wav", ctype="text/html")
+    put_file(blobs, "untyped.wav", ctype=None)
+    put_file(blobs, "ok.wav")
+    sprint.mark_done(store, blobs, SID)
+    got, notes, _ = fetch(blobs, store, tmp_path, monkeypatch)
+    assert got == ["ok.wav"]
+    assert "big.wav: size 112 bytes is over the 0 MB cap" in notes
+    assert "typed.wav: content type 'text/html' is not audio/wav" in notes
+    assert "untyped.wav: content type None is not audio/wav" in notes
+
+
+def test_files_changed_or_added_after_done_are_not_scored(env, tmp_path, monkeypatch):
+    store, blobs = env
+    put_file(blobs, "a.wav")
+    put_file(blobs, "b.wav")
+    o = sprint.mark_done(store, blobs, SID)
+    assert [f["name"] for f in o["files"]] == ["a.wav", "b.wav"] and o["files"][0]["generation"]
+    with pytest.raises(sprint.Refused):              # no new upload session after Done
+        sprint.request_upload(store, blobs, SID, "c.wav", 12)
+    # a signed URL handed out before Done is still used afterwards: replace a.wav, add c.wav
+    put_file(blobs, "a.wav", b"RIFF....WAVE-replaced")
+    t = time.time() + 5
+    os.utime(os.path.join(blobs.root, sprint.uploads_prefix(SID) + "a.wav"), (t, t))
+    put_file(blobs, "c.wav")
+    got, notes, _ = fetch(blobs, store, tmp_path, monkeypatch)
+    assert got == ["b.wav"] and notes == ["a.wav: changed or removed after Done; not scored"]
+
+
+def test_idle_order_is_pinned_when_claimed(env, capsys):
+    store, blobs = env
+    put_file(blobs, "a.wav", age_s=99999)
+    res, _ = run_job(store, blobs, capsys)
+    assert res["orders"][0]["reason"] == "idle"
+    o = store.get_json(sprint.order_key(SID))
+    assert [f["name"] for f in o["files"]] == ["a.wav"]
+
+
+def test_same_stem_mp3_and_wav_do_not_overwrite(env, tmp_path, monkeypatch):
+    store, blobs = env
+    put_file(blobs, "foo.mp3", MP3)
+    put_file(blobs, "foo.wav")
+    put_file(blobs, "foo.mp3.wav", b"RIFF....WAVE-uploaded")  # even this name does not collide
+    sprint.mark_done(store, blobs, SID)
+    got, notes, _ = fetch(blobs, store, tmp_path, monkeypatch)
+    assert got == ["foo.mp3-2.wav", "foo.mp3.wav", "foo.wav"] and notes == []
+    rec = tmp_path / "rec"
+    assert open(rec / "foo.mp3.wav", "rb").read() == b"RIFF....WAVE"           # converted MP3
+    assert open(rec / "foo.mp3-2.wav", "rb").read() == b"RIFF....WAVE-uploaded"
+    assert open(rec / "foo.wav", "rb").read() == b"RIFF....WAVE"
+
+
+def test_release_twice_leaves_one_token(env, capsys):
+    store, blobs = env
+    to_review(store, blobs, capsys)
+    tok = sprint.release(store, blobs, SID, "David")
+    with pytest.raises(sprint.Refused):
+        sprint.release(store, blobs, SID, "David")
+    assert len(store.list_keys("billing/releases/")) == 1
+    assert sprint.resolve_release(store, tok) == SID
+
+
+def test_release_whose_token_record_failed_finishes_with_same_token(env, capsys, monkeypatch):
+    store, blobs = env
+    to_review(store, blobs, capsys)
+    real = store.put_json
+
+    def failing(key, obj):
+        if key.startswith("billing/releases/"):
+            raise OSError("store write failed")
+        return real(key, obj)
+    monkeypatch.setattr(store, "put_json", failing)
+    with pytest.raises(OSError):
+        sprint.release(store, blobs, SID, "David")
+    monkeypatch.setattr(store, "put_json", real)
+    tok = store.get_json(sprint.order_key(SID))["release_token"]
+    assert sprint.resolve_release(store, tok) is None
+    assert sprint.release(store, blobs, SID, "David") == tok
+    assert sprint.resolve_release(store, tok) == SID and len(store.list_keys("billing/releases/")) == 1
+
+
+def test_failed_mp3_conversion_leaves_no_partial_wav(env, tmp_path, monkeypatch):
+    store, blobs = env
+    put_file(blobs, "bad.mp3", MP3)
+    sprint.mark_done(store, blobs, SID)
+    monkeypatch.setattr(fulfil.shutil, "which", lambda name: "/usr/bin/" + name)
+
+    def broken(args, cwd=None, **kw):
+        open(args[-1], "wb").write(b"RIFF")  # half written, then ffmpeg fails
+        return type("R", (), {"returncode": 1, "stdout": "", "stderr": "decode error"})()
+    rec, raw = tmp_path / "rec", tmp_path / "raw"
+    rec.mkdir()
+    raw.mkdir()
+    got, notes = fulfil.fetch(blobs, store.get_json(sprint.order_key(SID)), str(rec), str(raw), broken)
+    assert got == [] and notes == ["bad.mp3: could not convert MP3 to WAV"] and os.listdir(rec) == []

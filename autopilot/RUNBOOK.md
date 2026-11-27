@@ -69,7 +69,7 @@ What runs: the service `hotato-billing` (Stripe webhook, the /thanks page's orde
 
 Switching on, once:
 
-1. In `infra/hotato.tfvars` set `billing_enabled = true` (and `hosted_app_url` once the hosted app is deployed), then re-run `bootstrap.sh`.
+1. In `infra/hotato.tfvars` set `billing_enabled = true` and `sprint_price_id` to the proof sprint's Stripe price id (and `hosted_app_url` once the hosted app is deployed), then re-run `bootstrap.sh`. On the sprint Payment Link set the metadata `offer = sprint` and `price_id = <that price id>`; Stripe copies it to each checkout. Without `sprint_price_id` no sprint order is ever created.
 2. Build and roll out the image: `autopilot/build/deploy-billing.sh` prints the commands; `autopilot/build/deploy-billing.sh --go` runs them and prints the service URL.
 3. In Stripe, add a webhook endpoint `<service URL>/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `customer.subscription.created`, `.updated`, `.deleted`. Store its signing secret: `printf %s 'whsec_...' | gcloud secrets versions add stripe-webhook-secret --data-file=-`. Add a restricted key that may only write meter events as `stripe-restricted-key`, and the hosted app's admin token as `hosted-admin-token`, the same way.
 4. In the site repository set `order_page` in `_data/checkout.json` to `<service URL>/orders`, run `make pricing`, and deploy the site.

@@ -5,6 +5,9 @@ Order record billing/orders/<checkout id>.json (state store); files in the sprin
   orders/<id>/review/            report.html, ranked.json, bundle.zip, summary.json
 Status: awaiting_upload -> uploaded -> scoring -> review -> released
         (needs_attention when scoring fails or a reviewer sends it back)
+The order's "files" is the upload manifest (key, size, generation, content type) taken when
+the buyer presses Done (or when an idle order is claimed); scoring uses exactly those object
+generations, so a file replaced or added after Done is never scored.
 A release creates billing/releases/<sha256(token)>.json; the token is the private URL.
 """
 import datetime as dt
@@ -102,16 +105,24 @@ def request_upload(store, blobs, sid, name, size):
     return {**blobs.signed_resumable(key, TYPES[os.path.splitext(fname)[1]]), "name": fname}
 
 
+def manifest(blobs, sid):
+    """The uploads as they are now: what scoring will use, pinned by generation."""
+    return [{"key": b["key"], "name": b["key"].rsplit("/", 1)[-1], "size": b["size"],
+             "generation": b.get("generation"), "content_type": b.get("content_type")}
+            for b in blobs.list(uploads_prefix(sid))]
+
+
 def mark_done(store, blobs, sid, repo=None, stack=None):
     get(store, sid)
-    if not blobs.list(uploads_prefix(sid)):
+    files = manifest(blobs, sid)
+    if not files:
         raise Refused("upload at least one recording first")
     repo = (repo or "").strip()[:300]
     if repo and not re.match(r"^https://[A-Za-z0-9.-]+/[^\s<>\"']+$", repo):
         raise Refused("give the repository as an https:// link")
     stack = stack if stack in STACKS else "generic"
     return transition(store, sid, ("awaiting_upload",), status="uploaded", done_at=now_iso(),
-                      repo=repo or None, stack=stack)
+                      repo=repo or None, stack=stack, files=files)
 
 
 def ready(store, blobs, idle_s, now=None):
@@ -141,14 +152,22 @@ def release(store, blobs, sid, reviewer):
     """Make the reviewed report reachable at a private URL. -> token."""
     if not (reviewer or "").strip():
         raise Refused("name the reviewer")
-    get(store, sid)
+    o = get(store, sid)
+    old = o.get("release_token")
+    if o.get("status") == "released" and old and not store.get_json(
+            f"billing/releases/{token_hash(old)}.json"):
+        # a release whose token record write failed: finish it with the same token
+        store.put_json(f"billing/releases/{token_hash(old)}.json", {"session_id": sid})
+        return old
     missing = [f for f in REVIEW_FILES if not blobs.exists(review_prefix(sid) + f)]
     if missing:
         raise Refused(f"review files missing: {', '.join(missing)}")
     token = secrets.token_urlsafe(32)
-    store.put_json(f"billing/releases/{token_hash(token)}.json", {"session_id": sid})
+    # The state change comes first and is atomic, so a second release is refused before any
+    # token record exists; the record (what /r/<token> resolves) is written after it.
     transition(store, sid, ("review",), status="released", released_at=now_iso(),
                reviewer=reviewer.strip()[:100], release_token=token)
+    store.put_json(f"billing/releases/{token_hash(token)}.json", {"session_id": sid})
     return token
 
 

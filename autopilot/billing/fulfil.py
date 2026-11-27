@@ -17,6 +17,7 @@ import sys
 import zipfile
 
 from billing import sprint
+from billing.blobs import MAX_FILE_BYTES, Changed
 
 TOP_CONTRACTS = 8
 YIELD_KINDS = ("overlap_while_agent_talking", "agent_start_during_caller")
@@ -62,17 +63,96 @@ def _run(args, cwd, run):
     return r.returncode, (r.stdout or "")[-2000:], (r.stderr or "")[-2000:]
 
 
-def _to_wav(src, run):
-    """MP3 -> WAV with ffmpeg, keeping every channel. -> path or None."""
+def sniff(path, ext):
+    """True when the file's first bytes are the format its extension claims: RIFF....WAVE for
+    .wav; an ID3 tag or an MPEG audio frame sync for .mp3. Anything else (a playlist, an
+    ffconcat list, another container) is refused before any decoder sees it."""
+    with open(path, "rb") as fh:
+        h = fh.read(12)
+    if ext == ".wav":
+        return h[:4] == b"RIFF" and h[8:12] == b"WAVE"
+    if ext == ".mp3":
+        return h[:3] == b"ID3" or (len(h) >= 2 and h[0] == 0xFF and (h[1] & 0xE0) == 0xE0)
+    return False
+
+
+def _free(path):
+    """path, or path with -2, -3 ... before the extension when taken."""
+    stem, ext = os.path.splitext(path)
+    n, out = 1, path
+    while os.path.exists(out):
+        n += 1
+        out = f"{stem}-{n}{ext}"
+    return out
+
+
+def _to_wav(src, rec, run):
+    """MP3 -> WAV in rec with ffmpeg, keeping every channel. The demuxer is fixed to mp3 and
+    only local files may be opened, so the input cannot name other files or URLs. The output
+    keeps the source extension (call.mp3 -> call.mp3.wav), so call.mp3 and call.wav in one
+    order never overwrite each other. -> path or None."""
     if not shutil.which("ffmpeg"):
         return None
-    dest = os.path.splitext(src)[0] + ".wav"
-    code, _, _ = _run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src,
-                       "-c:a", "pcm_s16le", dest], os.path.dirname(src), run)
-    if code == 0:
-        os.remove(src)
+    dest = _free(os.path.join(rec, os.path.basename(src) + ".wav"))
+    code, _, _ = _run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "mp3",
+                       "-protocol_whitelist", "file", "-i", src, "-c:a", "pcm_s16le", dest],
+                      os.path.dirname(src), run)
+    if code == 0 and os.path.exists(dest):
         return dest
+    if os.path.exists(dest):
+        os.remove(dest)  # a partial output is never scored
     return None
+
+
+def fetch(blobs, order, rec, raw, run):
+    """Download exactly the recorded uploads into rec (MP3s are converted). Each one must
+    still be the recorded generation, within the size cap by its stored size and by the bytes
+    received, of the content type its extension needs, and start with that format's magic
+    bytes. -> (paths, notes)."""
+    files = order.get("files")
+    if not files:
+        raise RuntimeError("order has no upload manifest")
+    now = {b["key"]: b for b in blobs.list(sprint.uploads_prefix(order["session_id"]))}
+    got, notes = [], []
+    for f in files:
+        name = f["name"]
+        ext = os.path.splitext(name)[1].lower()
+        cur = now.get(f["key"])
+        why = None
+        if ext not in sprint.TYPES or not f["key"].startswith(sprint.uploads_prefix(order["session_id"])):
+            why = "not a WAV or MP3 upload"
+        elif cur is None or str(cur.get("generation")) != str(f.get("generation")):
+            why = "changed or removed after Done; not scored"
+        elif not 0 < int(cur["size"]) <= MAX_FILE_BYTES:
+            why = f"size {cur['size']} bytes is over the {MAX_FILE_BYTES // (1024 * 1024)} MB cap"
+        elif cur.get("content_type") != sprint.TYPES[ext]:
+            why = f"content type {cur.get('content_type')!r} is not {sprint.TYPES[ext]}"
+        if why is None:
+            # names in rec are taken first come: an upload never replaces a converted file
+            dest = os.path.join(raw, name) if ext == ".mp3" else _free(os.path.join(rec, name))
+            try:
+                blobs.download(f["key"], dest, generation=f.get("generation"))
+            except Changed:
+                why = "changed or removed after Done; not scored"
+            else:
+                size = os.path.getsize(dest)
+                if size > MAX_FILE_BYTES or size != int(cur["size"]):
+                    why = "received bytes do not match the recorded size"
+                elif not sniff(dest, ext):
+                    why = f"not a {ext[1:].upper()} file"
+                elif ext == ".mp3":
+                    wav = _to_wav(dest, rec, run)
+                    if wav is None:
+                        why = "could not convert MP3 to WAV"
+                    else:
+                        got.append(wav)
+                else:
+                    got.append(dest)
+                if why and os.path.exists(dest) and os.path.dirname(dest) == rec:
+                    os.remove(dest)
+        if why:
+            notes.append(f"{name}: {why}")
+    return got, notes
 
 
 def propose(ranked, top=TOP_CONTRACTS):
@@ -96,17 +176,14 @@ def build(blobs, order, workdir, run=subprocess.run, hotato=HOTATO):
     sid = order["session_id"]
     stack = order.get("stack") or "generic"
     rec = os.path.join(workdir, "recordings")
+    raw = os.path.join(workdir, "mp3")
     out = os.path.join(workdir, "out")
     bundle = os.path.join(workdir, "bundle")
-    for d in (rec, out):
+    for d in (rec, raw, out):
         os.makedirs(d, exist_ok=True)
-    notes = []
-    for b in blobs.list(sprint.uploads_prefix(sid)):
-        name = b["key"].rsplit("/", 1)[-1]
-        dest = os.path.join(rec, name)
-        blobs.download(b["key"], dest)
-        if name.lower().endswith(".mp3") and _to_wav(dest, run) is None:
-            notes.append(f"{name}: could not convert MP3 to WAV")
+    got, notes = fetch(blobs, order, rec, raw, run)
+    if not got:
+        raise RuntimeError("no usable recordings: " + "; ".join(notes)[:300])
     ranked_p, report_p = os.path.join(out, "ranked.json"), os.path.join(out, "report.html")
     code, _, err = _run(hotato + ["analyze", rec, "--format", "json", "--out", ranked_p,
                                   "--top", "0", "--no-open"], workdir, run)

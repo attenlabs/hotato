@@ -26,6 +26,12 @@ variable "site_origin" {
   description = "The only origin allowed to call the billing service and upload to the sprints bucket from a browser (the /thanks page)."
 }
 
+variable "sprint_price_id" {
+  type        = string
+  default     = ""
+  description = "Stripe price id(s) of the proof sprint, comma-separated. Only a checkout for one of them creates a sprint order; empty creates none (fails closed)."
+}
+
 variable "hosted_app_url" {
   type        = string
   default     = ""
@@ -214,6 +220,10 @@ resource "google_cloud_run_v2_service" "billing" {
       env {
         name  = "HOSTED_APP_URL"
         value = var.hosted_app_url
+      }
+      env {
+        name  = "SPRINT_PRICE_ID"
+        value = var.sprint_price_id
       }
       env {
         name  = "GCP_PROJECT"
