@@ -5064,6 +5064,7 @@ def _cmd_autopsy(args) -> int:
         return 0
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
+    otel_export = _otel_export_requested(args)
     result, html_str = _autopsy.run_autopsy(
         args.recording, cost_config=cost_config)
     report_dir = os.path.dirname(result["report_path"])
@@ -5078,7 +5079,41 @@ def _cmd_autopsy(args) -> int:
         print(_errors.safe_json_dumps(result, indent=2))
     else:
         print(_autopsy.render_text(result))
+    if otel_export:
+        _otel_export_result(result, args)
     return 0
+
+
+def _otel_export_requested(args) -> bool:
+    """`--otel` or HOTATO_OTEL_EXPORT=1 opts in to the OTLP export. The extra
+    is checked BEFORE the analysis runs, so a missing install is a clean
+    exit 2 rather than a finished analysis followed by an error."""
+    from .integrations import otel as _otel
+
+    if not _otel.export_enabled(getattr(args, "otel", False)):
+        return False
+    try:
+        import opentelemetry.exporter.otlp.proto.http.trace_exporter  # noqa: F401
+        import opentelemetry.sdk.trace  # noqa: F401
+    except ImportError:
+        raise ValueError(
+            "--otel (or HOTATO_OTEL_EXPORT=1) needs the optional extra: "
+            "pip install 'hotato[otel]'. See docs/OTEL-EXPORT.md.") from None
+    return True
+
+
+def _otel_export_result(result: dict, args) -> None:
+    from .integrations import otel as _otel
+
+    endpoint = getattr(args, "otel_endpoint", None)
+    trace_id = _otel.export_report(result, endpoint=endpoint)
+    shown = (endpoint
+             or os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+             or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+             or "http://localhost:4318 (the OpenTelemetry default)")
+    print(f"otel: trace {trace_id} handed to the OTLP exporter for {shown}; "
+          "the OpenTelemetry SDK logs any delivery error. Findings only: no "
+          "audio, no transcript.", file=sys.stderr)
 
 
 def _cmd_pin(args) -> int:
@@ -9409,6 +9444,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato autopsy call.wav\n"
             "  hotato autopsy call.mp3\n"
             "  hotato autopsy call.wav --cost-config costs.json\n"
+            "  hotato autopsy call.wav --otel   # OTLP export, docs/OTEL-EXPORT.md\n"
             "  hotato autopsy --demo"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -9426,6 +9462,15 @@ def build_parser() -> argparse.ArgumentParser:
                          "figures; only then do est. cost lines render. "
                          'Shape: {"currency": "USD", "per_incident": '
                          '{"dead-air": 3.0, "barge-in": 2.0}}')
+    au.add_argument("--otel", action="store_true",
+                    help="also export the findings as OpenTelemetry spans over "
+                         "OTLP (needs hotato[otel]); endpoint and headers come "
+                         "from OTEL_EXPORTER_OTLP_ENDPOINT / _HEADERS. Same as "
+                         "HOTATO_OTEL_EXPORT=1. Sends timing findings only, "
+                         "never audio. See docs/OTEL-EXPORT.md.")
+    au.add_argument("--otel-endpoint", default=None, metavar="URL",
+                    help="base OTLP/HTTP endpoint for --otel (overrides "
+                         "OTEL_EXPORTER_OTLP_ENDPOINT; /v1/traces is appended)")
     _add_format_arg(au, choices=("text", "json"))
     au.set_defaults(func=_cmd_autopsy)
 
