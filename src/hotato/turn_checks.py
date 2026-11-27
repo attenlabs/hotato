@@ -23,13 +23,15 @@ test can assert:
 
 The default limits are the bars ``hotato autopsy`` already grades CRITICAL
 against (0.815 s of overlap, 5.0 s of dead air), so a test that passes here
-has no CRITICAL incident in ``hotato autopsy`` on the same file.
+has no CRITICAL incident in ``hotato autopsy`` on the same file, with one
+exception: autopsy grades a final caller turn left unanswered for 5 s or
+more as CRITICAL dead air, and here that gap is reported, not failed (below).
 
 A gap that runs to the very end of the recording (the caller's last turn got
 no answer before the recording stopped, or the agent's last utterance is
 followed by nothing) is reported, never failed: its length is set by when the
-recording was stopped, not by what the caller sat through. This follows the
-scanner's own ``silence_bounded`` rule.
+recording was stopped, not by what the caller sat through. For the agent's
+trailing silence this is the scanner's own ``silence_bounded`` rule.
 
 Two channels are required: caller on channel 0, agent on channel 1. Who
 talked over whom is only attributable when the parties are on separate

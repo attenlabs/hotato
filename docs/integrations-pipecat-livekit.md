@@ -27,7 +27,8 @@ pip install 'hotato[livekit]'
 
 The defaults are the bars `hotato autopsy` grades CRITICAL against, so a test
 that passes here shows no CRITICAL incident in `hotato autopsy` on the same
-recording. Pass a number to tighten or loosen a limit, `None` to report a
+recording, except an unanswered last caller turn (below), which autopsy grades
+CRITICAL from 5 s. Pass a number to tighten or loosen a limit, `None` to report a
 check without gating on it, and `max_response_latency_sec=` to gate latency.
 
 A silence that runs to the very end of the recording (the caller's last turn
