@@ -39,7 +39,98 @@ hotato init --agents
 ```
 
 Every block below is copy-paste exact; only the outer key (client-specific)
-differs -- all three use the same command and args.
+differs -- every client uses the same command and args.
+
+### Claude Code
+
+One command, from any directory (user scope with `--scope user`, a shared
+`.mcp.json` in the repo with `--scope project`):
+
+```bash
+claude mcp add hotato -- uvx --from "hotato[mcp]" hotato-mcp
+```
+
+Or commit a project `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "hotato": {
+      "command": "uvx",
+      "args": ["--from", "hotato[mcp]", "hotato-mcp"]
+    }
+  }
+}
+```
+
+The repository also ships a Claude Code plugin (`/plugin marketplace add
+attenlabs/hotato`, then `/plugin install hotato@hotato`) that bundles this
+server with a skill telling the agent when to use hotato.
+
+### VS Code and GitHub Copilot
+
+Workspace file `.vscode/mcp.json` (VS Code uses the key `servers`, not
+`mcpServers`):
+
+```json
+{
+  "servers": {
+    "hotato": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "hotato[mcp]", "hotato-mcp"]
+    }
+  }
+}
+```
+
+Or from a terminal:
+
+```bash
+code --add-mcp '{"name":"hotato","command":"uvx","args":["--from","hotato[mcp]","hotato-mcp"]}'
+```
+
+Open Copilot Chat in Agent mode and enable the hotato tools.
+
+### Windsurf
+
+Edit `~/.codeium/windsurf/mcp_config.json` (Cascade, then the MCP icon, then
+Configure):
+
+```json
+{
+  "mcpServers": {
+    "hotato": {
+      "command": "uvx",
+      "args": ["--from", "hotato[mcp]", "hotato-mcp"]
+    }
+  }
+}
+```
+
+### Gemini CLI
+
+Edit `~/.gemini/settings.json` (or `.gemini/settings.json` in a project):
+
+```json
+{
+  "mcpServers": {
+    "hotato": {
+      "command": "uvx",
+      "args": ["--from", "hotato[mcp]", "hotato-mcp"]
+    }
+  }
+}
+```
+
+Run `/mcp` inside Gemini CLI to confirm the server is connected.
+
+### Cursor, one click
+
+[Add hotato to Cursor](https://cursor.com/en/install-mcp?name=hotato&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJob3RhdG9bbWNwXSIsImhvdGF0by1tY3AiXX0=)
+(deeplink form: `cursor://anysphere.cursor-deeplink/mcp/install?name=hotato&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJob3RhdG9bbWNwXSIsImhvdGF0by1tY3AiXX0=`).
+The `config` value is the base64 of
+`{"command":"uvx","args":["--from","hotato[mcp]","hotato-mcp"]}`.
 
 ### Claude Desktop
 
