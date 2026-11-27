@@ -15,6 +15,7 @@ from billing import blobs as blobs_mod
 from billing import fulfil, sprint
 
 MAX_PER_RUN = 3
+FROM_STATE = {"done": "uploaded", "idle": "awaiting_upload", "stale": "scoring"}
 
 
 def run(store, rec, blobs=None, build=fulfil.build):
@@ -30,8 +31,8 @@ def run(store, rec, blobs=None, build=fulfil.build):
     done = []
     for sid, reason in todo[:MAX_PER_RUN]:
         try:
-            order = sprint.transition(store, sid, ("uploaded", "awaiting_upload", "scoring"),
-                                      status="scoring",
+            # Claim only from the state ready() saw, so two overlapping runs never both score it.
+            order = sprint.transition(store, sid, (FROM_STATE[reason],), status="scoring",
                                       scoring_started=dt.datetime.now(dt.timezone.utc).isoformat())
         except sprint.Refused:
             continue  # someone else moved it

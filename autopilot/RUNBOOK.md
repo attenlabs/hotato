@@ -63,6 +63,22 @@ When an alert names an Atlas kind (the live pages keep the last good render mean
 
 Owner commands against the cloud store (withdraw, merge, dispute): `gcloud run jobs execute hotato-atlas-audit --region us-central1 --args=cli,withdraw,<id>,--reason,<why>`. The next hourly run publishes the change.
 
+## Billing: proof sprint and hosted metering
+
+What runs: the service `hotato-billing` (Stripe webhook, the /thanks page's order status and uploads, private release links), the job `hotato-sprint-fulfil` (every 15 minutes: scores finished uploads and stages the report and CI gate for review) and the job `hotato-meter` (hourly: sends hosted usage above the free allowance to Stripe). All of it is in `infra/billing.tf`, off until `billing_enabled = true`, and in dry run with paused schedules until `billing_live = true`.
+
+Switching on, once:
+
+1. In `infra/hotato.tfvars` set `billing_enabled = true` (and `hosted_app_url` once the hosted app is deployed), then re-run `bootstrap.sh`.
+2. Build and roll out the image: `autopilot/build/deploy-billing.sh` prints the commands; `autopilot/build/deploy-billing.sh --go` runs them and prints the service URL.
+3. In Stripe, add a webhook endpoint `<service URL>/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `customer.subscription.created`, `.updated`, `.deleted`. Store its signing secret: `printf %s 'whsec_...' | gcloud secrets versions add stripe-webhook-secret --data-file=-`. Add a restricted key that may only write meter events as `stripe-restricted-key`, and the hosted app's admin token as `hosted-admin-token`, the same way.
+4. In the site repository set `order_page` in `_data/checkout.json` to `<service URL>/orders`, run `make pricing`, and deploy the site.
+5. Test with one Stripe test-mode payment, then set `billing_live = true` and re-run `bootstrap.sh`.
+
+Each sprint order, the only person step: the alert `sprint_ready_for_review` names the order. Read it with `autopilot/operator/hotato-billing sprint show <order> --out ./review` (report, CI bundle, proposed contracts), then either `autopilot/operator/hotato-billing sprint release <order> --reviewer NAME` (the buyer's /thanks page shows the report and the bundle at once) or `... sprint reject <order> --reason TEXT`. A failed scoring run raises `sprint_fulfil_failed` and leaves the order in `needs_attention`. Recordings and deliverables are deleted 180 days after upload.
+
+Stop billing writes only (the webhook answers 503 so Stripe retries for 3 days; both jobs skip): `printf stop | gcloud storage cp - gs://hotato-autopilot-state/flags/billing-kill`. Resume by deleting that object.
+
 ## Shadow mode (default for the first week)
 
 `gates/policy.json` has `"shadow_mode": true`: the builder and reviewer open and review PRs, and every PR waits for the owner; nothing auto-merges. Jobs also start with `DRY_RUN=1` (no GitHub or phone writes). After a week of clean PRs, set `shadow_mode` to `false` through an owner-approved PR; only the classes marked `auto_merge` (dependencies, vendor adapters, tests, docs, Atlas content) then merge on green gates. Features, public claims and pricing always wait for the owner.

@@ -1,0 +1,16 @@
+# Builds the billing image (build/Dockerfile.billing) and pushes it to the hotato Artifact Registry
+# repository. Started by build/deploy-billing.sh, which then rolls it out; this file deploys nothing.
+substitutions:
+  _REGION: us-central1
+  _AR_REPO: hotato
+  _TAG: manual
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "autopilot/build/Dockerfile.billing",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/billing:${_TAG}",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/billing:latest", "."]
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/billing:${_TAG}"
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/billing:latest"
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -8,10 +8,12 @@
   GET  /healthz
 
 Env: STATE_BUCKET, SPRINT_BUCKET, SITE_ORIGIN (default https://hotato.dev),
-STRIPE_WEBHOOK_SECRET (Secret Manager; comma-separated for rotation), HOSTED_APP_URL +
-HOSTED_ADMIN_TOKEN (optional), DRY_RUN. Kill switch flags/billing-kill: 503 on every write.
+GCP_PROJECT. Secrets (env first, else read from Secret Manager at run time, so an empty secret
+never blocks a deploy): stripe-webhook-secret (comma-separated for rotation),
+hosted-admin-token with HOSTED_APP_URL (optional). DRY_RUN. Kill switch flags/billing-kill: 503 on every write.
 """
 import os
+import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,10 +35,21 @@ def create_app(store=None, hosted=None, secrets=None, blobs=None):
                        allow_methods=["GET", "POST"], allow_headers=["content-type"])
     store = store or common.Store()
     hosted_url = os.environ.get("HOSTED_APP_URL", "")
-    if hosted is None and hosted_url and os.environ.get("HOSTED_ADMIN_TOKEN"):
-        hosted = HostedAdmin(hosted_url, os.environ["HOSTED_ADMIN_TOKEN"])
+    if hosted is None and hosted_url:
+        token = common.read_secret("hosted-admin-token")
+        if token:
+            hosted = HostedAdmin(hosted_url, token)
     handler = webhook.Handler(store, hosted)
-    box = {"blobs": blobs}
+    box = {"blobs": blobs, "whsec": None, "whsec_at": 0.0}
+
+    def webhook_secrets():
+        """Env STRIPE_WEBHOOK_SECRET, else Secret Manager stripe-webhook-secret; re-read every
+        5 minutes so a rotated secret is picked up without a redeploy."""
+        if secrets is not None:
+            return secrets
+        if box["whsec"] is None or time.time() - box["whsec_at"] > 300:
+            box["whsec"], box["whsec_at"] = common.read_secret("stripe-webhook-secret") or "", time.time()
+        return box["whsec"]
 
     def get_blobs():
         if box["blobs"] is None:
@@ -70,7 +83,7 @@ def create_app(store=None, hosted=None, secrets=None, blobs=None):
             raise HTTPException(413, "body too large")
         status, out = handler.handle_request(
             body, request.headers.get("stripe-signature", ""),
-            secrets if secrets is not None else os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
+            webhook_secrets())
         return JSONResponse(out, status_code=status)
 
     @app.get("/orders/{sid}")

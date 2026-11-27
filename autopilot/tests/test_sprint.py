@@ -289,3 +289,35 @@ def test_local_blobs_refuse_escape(tmp_path):
         b.exists("../outside")
     assert shutil.which  # keep import used
     assert sys.executable
+
+
+def test_job_claims_only_from_the_state_it_saw(env, capsys, monkeypatch):
+    """Two overlapping runs: the second saw the order as ready, but the first already moved it."""
+    store, blobs = env
+    put_file(blobs)
+    sprint.mark_done(store, blobs, SID)
+    monkeypatch.setattr(sprint, "ready", lambda *a, **k: [(SID, "done")])
+    sprint.transition(store, SID, ("uploaded",), status="scoring",
+                      scoring_started="2026-11-27T00:00:00+00:00")
+    res, _ = run_job(store, blobs, capsys)
+    assert res == {"orders": []}
+    assert store.get_json(sprint.order_key(SID))["status"] == "scoring"
+
+
+def test_service_reads_webhook_secret_from_secret_manager(env, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from billing import service
+    store, blobs = env
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    asked = []
+    monkeypatch.setattr(common, "_secret_manager",
+                        lambda name: asked.append(name) or "whsec_from_sm")
+    c = TestClient(service.create_app(store=store, blobs=blobs))
+    body = json.dumps({"id": "evt_sm", "type": "ping", "data": {"object": {}}}).encode()
+    ok = c.post("/stripe/webhook", content=body,
+                headers={"Stripe-Signature": stripe_sig.sign(body, "whsec_from_sm")})
+    bad = c.post("/stripe/webhook", content=body,
+                 headers={"Stripe-Signature": stripe_sig.sign(body, "whsec_other")})
+    assert ok.status_code == 200 and bad.status_code == 400
+    assert asked.count("stripe-webhook-secret") == 1  # cached between requests
