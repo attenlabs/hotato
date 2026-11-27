@@ -2,7 +2,7 @@
 
 Loaded automatically via the ``pytest11`` entry point when hotato is installed
 (or explicitly with ``-p hotato.pytest_plugin``). Inert unless used: it adds
-one fixture and three flags and nothing else, so a plain pytest run behaves
+two fixtures and three flags and nothing else, so a plain pytest run behaves
 identically.
 
 Fixture, for asserting on real measurements inside your own tests:
@@ -81,6 +81,27 @@ def hotato_score():
         return run_single(**kwargs)
 
     return _score
+
+
+@pytest.fixture
+def hotato_turn_taking():
+    """Assert hotato's turn-taking checks on a two-channel recording
+    (caller ch0, agent ch1) and return the report:
+
+        def test_no_dead_air(hotato_turn_taking):
+            hotato_turn_taking("session.wav", max_dead_air_sec=4.0)
+
+    Fails the test (``AssertionError``) on talk-over, an un-yielded barge-in
+    or dead air past the limits; see ``hotato.turn_checks``. For a Pipecat
+    eval or a LiveKit AgentSession use ``hotato.integrations.pipecat`` /
+    ``hotato.integrations.livekit``, which capture the recording for you.
+    """
+    from .turn_checks import check_recording
+
+    def _check(recording, **limits):
+        return check_recording(recording, **limits).assert_ok()
+
+    return _check
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
