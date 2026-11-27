@@ -9444,7 +9444,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato autopsy call.wav\n"
             "  hotato autopsy call.mp3\n"
             "  hotato autopsy call.wav --cost-config costs.json\n"
-            "  hotato autopsy call.wav --otel   # OTLP export, docs/OTEL-EXPORT.md\n"
+            "  hotato autopsy call.wav --otel\n"
             "  hotato autopsy --demo"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
