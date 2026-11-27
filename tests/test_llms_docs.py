@@ -257,11 +257,16 @@ def test_release_workflow_registry_publish_job_is_hard_gated():
     # Every version tag publishes (no manual gate); a confirmed dispatch
     # still re-publishes without a tag.
     assert re.search(
-        r"^\s*if:\s*\$\{\{\s*startsWith\(github\.ref,\s*'refs/tags/v'\)\s*\|\|\s*"
-        r"inputs\.confirm_registry_publish\s*==\s*true\s*\}\}",
+        r"^\s*if:\s*\$\{\{\s*github\.repository == 'attenlabs/hotato' && "
+        r"\(startsWith\(github\.ref, 'refs/tags/v'\) \|\| inputs\.confirm_registry_publish == true\)\s*\}\}",
         publish_block, re.MULTILINE,
     ), "publish-mcp-registry must run on every v* tag push"
     assert "needs: sanity" in publish_block
+    assert "github.repository == 'attenlabs/hotato'" in publish_block
+    assert "releases/latest" not in publish_block
+    assert re.search(r"MCP_PUBLISHER_SHA256: [0-9a-f]{64}", publish_block)
+    assert "sha256sum -c" in publish_block
+    assert "pypi.org/pypi/hotato/" in publish_block
     assert "mcp-publisher" in publish_block
 
     sm = re.search(r"(?ms)^  sanity:\n(.*?)(?=^  \S|\Z)", text)

@@ -334,10 +334,13 @@ def sitemap_entries(xml):
     return {m.group(1).strip(): (m.group(2) or "").strip() for m in _LOC_RE.finditer(xml or "")}
 
 
-def changed_urls(old_xml, new_xml, index_url=None):
+def changed_urls(old_xml, new_xml, index_url=None, feed_url=None):
     """URLs in the new Atlas sitemap that are new or whose lastmod moved, plus the index page.
-    With no old sitemap (first publish, live read failed) every URL counts. Capped."""
+    When the old sitemap is missing, empty or unparseable the changes are unknown: submit only
+    the index and the feed, never the whole site. Capped."""
     old, new = sitemap_entries(old_xml), sitemap_entries(new_xml)
+    if not old:
+        return [u for u in (index_url, feed_url) if u]
     urls = sorted(u for u, lm in new.items() if old.get(u) != lm)
     if index_url and new and index_url not in urls:
         urls.insert(0, index_url)

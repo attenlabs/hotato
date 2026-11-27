@@ -121,7 +121,7 @@ jobs:
   # Publishes on every version tag (and on a confirmed manual dispatch).
   publish-mcp-registry:
     needs: sanity
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.confirm_registry_publish == true }}
+    if: ${{ github.repository == 'attenlabs/hotato' && (startsWith(github.ref, 'refs/tags/v') || inputs.confirm_registry_publish == true) }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write # required for GitHub OIDC auth to the MCP registry
@@ -129,10 +129,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install mcp-publisher
+      # The registry resolves the PyPI package named in server.json, so the tag's
+      # version must be on PyPI first (PyPI publish is a separate manual step).
+      - name: Wait for PyPI to serve this version
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" \
-            | tar xz mcp-publisher
+          ver=$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')
+          for i in $(seq 1 60); do
+            if curl -fsS "https://pypi.org/pypi/hotato/${ver}/json" > /dev/null; then
+              echo "hotato ${ver} is on PyPI"; exit 0
+            fi
+            echo "waiting for hotato ${ver} on PyPI (${i}/60)"; sleep 30
+          done
+          echo "::error::hotato ${ver} did not appear on PyPI within 30 minutes; not publishing to the MCP registry. Publish to PyPI, then re-run this workflow with confirm_registry_publish=true."
+          exit 1
+
+      - name: Install mcp-publisher (pinned release, sha256 verified)
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.21
+          MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Authenticate to the MCP registry (GitHub OIDC)
         run: ./mcp-publisher login github-oidc

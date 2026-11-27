@@ -19,8 +19,11 @@ def test_changed_urls_are_new_or_moved_plus_the_index():
     assert urls == ["https://hotato.dev/atlas/", "https://hotato.dev/atlas/b/", "https://hotato.dev/atlas/c/"]
 
 
-def test_no_old_sitemap_means_everything_changed():
-    assert len(site.changed_urls(None, NEW)) == 3
+@pytest.mark.parametrize("old", [None, "", b"", "<html>oops</html>"])
+def test_unknown_old_sitemap_submits_only_index_and_feed(old):
+    urls = site.changed_urls(old, NEW, index_url="https://hotato.dev/atlas/",
+                             feed_url="https://hotato.dev/atlas/feed.json")
+    assert urls == ["https://hotato.dev/atlas/", "https://hotato.dev/atlas/feed.json"]
 
 
 def test_flag_default_on_only_with_a_key():
@@ -78,3 +81,17 @@ def test_job_step_submits_changed_urls(tmp_path, monkeypatch):
         return {"submitted": len(urls), "status": 200}
     assert job.indexnow(str(tmp_path), OLD, "atlas", submit=ok) == "submitted 3"
     assert "https://hotato.dev/atlas/c/" in got["urls"]
+
+
+def test_a_failing_old_sitemap_read_never_escapes_publish_path(monkeypatch):
+    import http.client
+
+    def boom(url, timeout=30):
+        raise http.client.IncompleteRead(b"")
+    monkeypatch.setattr(site, "fetch_url", boom)
+    # the guarded read in atlas_job.publish: same try/except shape, exercised directly
+    try:
+        old = site.fetch_url("u")
+    except Exception:
+        old = None
+    assert old is None

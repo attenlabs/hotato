@@ -407,7 +407,10 @@ def publish(store, rec, w, tree, live, job, sleep=time.sleep, db_gen=0, lock=Non
     if lock is not None and not lock.still_held():
         return held_back(store, job, "this run no longer holds the writer lock")
     msg = f"atlas data as of {new['as_of'] or 'unknown'} on site {live['commit'][:12]}"
-    old_sitemap = site.fetch_url(f"{site_url()}/atlas/sitemap.xml")
+    try:  # only feeds IndexNow's changed-URL list: nothing here may touch the deploy
+        old_sitemap = site.fetch_url(f"{site_url()}/atlas/sitemap.xml")
+    except Exception:
+        old_sitemap = None
     try:
         res = site.deploy(tree, token=live["token"], account=live["account"], project=project,
                           branch=live["production_branch"], commit=live["commit"], message=msg,
@@ -447,7 +450,8 @@ def indexnow(pages, old_sitemap, job, submit=None):
             return "off"
         with open(os.path.join(pages, "sitemap.xml"), "rb") as fh:
             new_xml = fh.read()
-        urls = site.changed_urls(old_sitemap, new_xml, index_url=f"{site_url()}/atlas/")
+        urls = site.changed_urls(old_sitemap, new_xml, index_url=f"{site_url()}/atlas/",
+                                 feed_url=f"{site_url()}/atlas/feed.json")
         res = (submit or site.indexnow_submit)(urls, key, site_url())
         return f"submitted {res['submitted']}"
     except Exception as exc:  # alert only, whatever went wrong
