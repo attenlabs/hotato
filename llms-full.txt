@@ -6677,7 +6677,8 @@ exit code.
 |---|---|---|
 | `hotato[neural]` | nothing network -- a local Silero VAD cross-check model, run offline | N/A |
 | `hotato[transcribe]` (`run --transcribe`) | nothing at inference -- a local `faster-whisper` ASR pass over the same recording, fully offline once the model is cached. First use of an uncached model name downloads its weights once (like installing any pip package with model weights); every run after opens no socket. Context only, kept separate from the score | N/A |
-| `hotato[livekit]` / `hotato[pipecat]` | nothing from Hotato directly -- these SDKs run YOUR live capture infra; Hotato scores the file that infra writes | N/A |
+| `hotato[livekit]` / `hotato[pipecat]` | nothing from Hotato directly -- these SDKs run YOUR live capture infra; Hotato scores the file that infra writes. The test integrations (`hotato.integrations.livekit` / `.pipecat`) read the recording your framework wrote and open no socket of their own | N/A |
+| `hotato[otel]` (`autopsy --otel`, `HOTATO_OTEL_EXPORT=1`, `report.to_otel()`) | sends ONE trace per call to the OTLP endpoint in `--otel-endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` (Langfuse, Phoenix, LangSmith, a collector). What leaves: incident kinds, timestamps, measured seconds, severities, check results, the recording's file name. Audio and transcripts stay out of it | off by default; only the flag, `HOTATO_OTEL_EXPORT=1`, or an explicit `to_otel()` call sends. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never does. See `integrations/otel.py` and `docs/OTEL-EXPORT.md` |
 | `--diarizer pyannoteai` (`contract create --mono --diarize`, `run --mono --diarize`) | uploads the mono audio to `pyannote.ai` for diarization | requires `--egress-opt-in` (exit 2 without it); the default diarizer (`pyannote`, local) stays offline. See `diarize.py`: `build_pyannoteai_backend` |
 | `hotato[judge]` (`rubric run`, `rubric calibrate`, `test run` rubric lane) | nothing on the default path -- the judge is a LOCAL Ollama model (`http://localhost:11434`), reached with only the stdlib (`urllib`). The transcript stays on your machine | N/A on the default (local) path. `rubric.py`: `OllamaJudge` |
 | `--judge-provider hosted --judge-endpoint URL` (any rubric command) | sends the transcript + rubric criterion to a hosted OpenAI/Anthropic-compatible `/chat/completions` endpoint you name | requires `--judge-egress-opt-in` (exit 2 without it); the default local judge stays on your machine. `rubric.py`: `HostedJudge` (raises `EgressRefused` without the flag) |
@@ -9279,6 +9280,10 @@ FILE: docs/OTEL.md
 
 # OTel ingest: two source shapes
 
+This page covers reading OTel traces INTO hotato. To send hotato's findings
+OUT to Langfuse, Arize Phoenix or LangSmith over OTLP, see
+[`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
+
 `hotato trace ingest --otel FILE` turns an OTel trace into hotato's own
 `hotato.voice_trace.v1` spans -- reading a file you already have (an
 exported trace, or a script's own event log) offline, once, and
@@ -9954,7 +9959,7 @@ FILE: docs/PYTEST.md
 # Pytest: the fixture and the gate
 
 Install hotato and the plugin registers itself: standard `pytest11` entry
-point, zero `conftest.py`, zero imports. It adds one fixture and one
+point, zero `conftest.py`, zero imports. It adds two fixtures and one
 opt-in session gate, both scoring with the CLI's engine and returning the
 same envelope every hotato surface emits.
 
@@ -9987,6 +9992,22 @@ The envelope is the standard machine shape (`schema_version` "1"): per
 event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
 Assert on whatever your test cares about.
+
+## The `hotato_turn_taking` fixture
+
+Assert the turn-taking checks (talk-over, an un-yielded barge-in, dead air,
+and optionally response latency) on any two-channel recording, caller on
+channel 0 and agent on channel 1:
+
+```python
+def test_no_dead_air(hotato_turn_taking):
+    report = hotato_turn_taking("session.wav", max_dead_air_sec=4.0)
+    assert report.metrics["turns"] >= 2
+```
+
+It fails the test with the measured numbers when a check goes past its
+limit. For a Pipecat eval or a LiveKit AgentSession test, which capture the
+recording for you in one line, see `docs/integrations-pipecat-livekit.md`.
 
 ## The `--hotato-suite` session gate
 
@@ -10105,6 +10126,7 @@ name that worked before 1.17 still runs unchanged.
 - [OBSERVE.md](OBSERVE.md) - LLM and voice observability from your OpenTelemetry spans, locally
 - [TRACE.md](TRACE.md) - voice traces: the pipeline-event timeline
 - [OTEL.md](OTEL.md) - ingest OTel traces into the `voice_trace` span format
+- [OTEL-EXPORT.md](OTEL-EXPORT.md) - export findings as OTel spans to Langfuse, Phoenix, LangSmith
 - [latency-waterfall.md](latency-waterfall.md) - per-hop latency waterfall from a scored call
 
 ### Test and simulate
@@ -10127,7 +10149,8 @@ name that worked before 1.17 still runs unchanged.
 
 - [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) - turn one bad call into a CI gate, step by step
 - [STARTER.md](STARTER.md) - `hotato lab init starter` scaffolds a CI gate and config
-- [PYTEST.md](PYTEST.md) - the pytest fixture and opt-in session gate
+- [PYTEST.md](PYTEST.md) - the pytest fixtures and opt-in session gate
+- [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
 - [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
 - [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
