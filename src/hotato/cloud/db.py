@@ -191,6 +191,34 @@ class ProjectRules(Base):
     updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
+class OrgBilling(Base):
+    """Hosted billing state of one organisation. Self-hosted installs never write
+    a row, so nothing below applies to them. A new table, not new columns, so an
+    existing database gains it through create_all with no migration."""
+    __tablename__ = "org_billing"
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("orgs.id", ondelete="CASCADE"), primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(200), unique=True)  # Stripe subscription id
+    customer_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | suspended
+    period_start: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    period_end: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CallUsage(Base):
+    """One row the first time a call reaches an organisation: what usage counts.
+    Re-sending a call updates the Call row and never adds a second usage row."""
+    __tablename__ = "call_usage"
+    __table_args__ = (UniqueConstraint("project_id", "call_id"),
+                      Index("ix_call_usage_org_seen", "org_id", "first_seen_at"))
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    call_id: Mapped[str] = mapped_column(String(200))
+    first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
 def make_engine(url: str):
     kw: dict = {"pool_pre_ping": True}
     if url.startswith("sqlite"):

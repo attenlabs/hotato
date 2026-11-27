@@ -141,7 +141,7 @@ class ProjectCtx:
         return self.role == "owner"
 
 
-def project_ctx(pid: str, user: m.User = Depends(require_user),
+def project_ctx(pid: str, request: Request, user: m.User = Depends(require_user),
                 db: DbSession = Depends(get_db)) -> ProjectCtx:
     """The ONLY way a page reaches a project: the row must be reachable through
     one of the caller's memberships, else 404 (never 403, so ids do not leak)."""
@@ -152,7 +152,18 @@ def project_ctx(pid: str, user: m.User = Depends(require_user),
         .where(m.Project.id == pid, m.Membership.user_id == user.id)).first()
     if row is None:
         raise HTTPException(404, "not found")
+    ensure_not_suspended(request, db, row[1].id)
     return ProjectCtx(*row)
+
+
+def ensure_not_suspended(request: Request, db: DbSession, org_id: str) -> None:
+    """Hosted billing: a suspended organisation keeps its data and loses access (402)
+    until billing is current again. Self-hosted installs have no billing rows."""
+    bill = db.get(m.OrgBilling, org_id)
+    if bill is not None and bill.status != "active":
+        msg = "This workspace is suspended until its billing is up to date. Your data is kept."
+        url = request.app.state.settings.billing_url
+        raise HTTPException(402, msg + (f" Update billing: {url}" if url else ""))
 
 
 def owner_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
@@ -190,6 +201,7 @@ def token_project(request: Request, pid: str, db: DbSession) -> m.Project:
     project = db.get(m.Project, pid)
     if project is None:
         raise HTTPException(404, "not found")
+    ensure_not_suspended(request, db, project.org_id)
     return project
 
 

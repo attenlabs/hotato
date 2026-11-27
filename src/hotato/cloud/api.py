@@ -86,6 +86,8 @@ async def ingest_events(pid: str, request: Request, db: DbSession = Depends(get_
         if row is None:
             row = m.Call(project_id=project.id, call_id=ev["call_id"])
             db.add(row)
+            db.add(m.CallUsage(org_id=project.org_id, project_id=project.id,
+                               call_id=ev["call_id"]))
             created += 1
         else:
             updated += 1
