@@ -24,7 +24,8 @@ keywords = [
     "voice-agent-testing", "llm-eval", "evals", "regression-testing", "ci",
     "self-hosted", "offline", "barge-in", "turn-taking", "reliability",
     "observability", "mcp", "agent-native", "ollama", "livekit", "pipecat",
-    "vapi", "retell", "twilio",
+    "vapi", "retell", "twilio", "mcp-server", "model-context-protocol",
+    "turn-detection", "endpointing", "dead-air", "latency", "call-recording",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -45,6 +46,11 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Analysis",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Communications :: Telephony",
+    "Framework :: Pytest",
+    "Natural Language :: English",
+    "Typing :: Typed",
 ]
 # The core has ZERO required third-party dependencies: it is stdlib-only so it
 # runs anywhere with `uvx` and adds no supply-chain surface. numpy is used only
@@ -147,7 +153,10 @@ hotato = "hotato.pytest_plugin"
 
 [project.urls]
 Homepage = "https://hotato.dev"
-Documentation = "https://github.com/attenlabs/hotato/tree/main/docs"
+Documentation = "https://hotato.dev/docs/"
+"Failure atlas" = "https://hotato.dev/atlas/"
+"MCP server" = "https://hotato.dev/docs/mcp"
+"llms.txt" = "https://hotato.dev/llms.txt"
 Repository = "https://github.com/attenlabs/hotato"
 Changelog = "https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/attenlabs/hotato/issues"
