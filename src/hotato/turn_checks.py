@@ -65,6 +65,7 @@ PathArg = Union[str, "os.PathLike[str]"]
 # The defaults are hotato autopsy's own CRITICAL bars, imported rather than
 # restated so the two can never disagree about one file.
 from .autopsy import DEAD_AIR_CRITICAL_SEC, TALK_OVER_CRITICAL_SEC  # noqa: E402
+from .errors import wav_read  # noqa: E402
 
 DEFAULT_LIMITS: Dict[str, Optional[float]] = {
     "max_talk_over_sec": TALK_OVER_CRITICAL_SEC,
@@ -222,7 +223,7 @@ def _resolve_limits(overrides: Dict[str, Optional[float]]) -> Dict[str, Optional
 
 def _channels(path: str) -> int:
     try:
-        with wave.open(path, "rb") as wf:
+        with wav_read(path) as wf:
             return wf.getnchannels()
     except (wave.Error, EOFError) as exc:
         raise ValueError(f"{path!r}: not a readable PCM WAV ({exc})") from exc

@@ -50,6 +50,7 @@ import subprocess
 import wave
 from typing import Any, Optional, Union
 
+from ..errors import open_regular
 from ..turn_checks import TurnTakingReport, check_recording
 
 __all__ = [
@@ -172,7 +173,7 @@ def decode_to_wav(src: str, dst: str, *, sample_rate: int = DEFAULT_SAMPLE_RATE)
 
 def _kept_name(src: str) -> str:
     h = hashlib.sha256()
-    with open(src, "rb") as f:
+    with open_regular(src, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return f"livekit-{h.hexdigest()[:12]}.wav"
