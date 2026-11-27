@@ -22,6 +22,18 @@ Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-demo-report.png" alt="The hotato report for the bundled demo call: the agent talks over a 2.0 s interruption, marked FAIL with the fix" width="720" style="max-width:100%;height:auto;">
 
+From a clone, with `pip install hotato pytest`, assert on a recorded call in five lines (`pytest test_call.py`):
+
+```python
+def test_agent_yields_to_interruption(hotato_score):
+    call = "src/hotato/data/audio/01-hard-interruption.example.wav"
+    verdict = hotato_score(stereo=call, expect="yield")["events"][0]["verdict"]
+    assert verdict["did_yield"]
+    assert verdict["seconds_to_yield"] < 1.0
+```
+
+The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([`docs/PYTEST.md`](https://github.com/attenlabs/hotato/blob/main/docs/PYTEST.md)).
+
 ```bash
 pip install hotato
 hotato check --demo             # a bundled failing call: what broke, and when
