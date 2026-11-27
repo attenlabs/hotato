@@ -319,3 +319,67 @@ def fetch_url(url, timeout=30):
         return body
     except (urllib.error.URLError, OSError, ValueError):
         return None
+
+
+# ---- IndexNow: tell Bing and friends which Atlas URLs changed ---------------------------
+INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
+INDEXNOW_MAX_URLS = 10000
+_LOC_RE = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]*)</lastmod>)?", re.S)
+
+
+def sitemap_entries(xml):
+    """{loc: lastmod} from a sitemap document (bytes or str); {} when unparseable."""
+    if isinstance(xml, bytes):
+        xml = xml.decode("utf-8", "replace")
+    return {m.group(1).strip(): (m.group(2) or "").strip() for m in _LOC_RE.finditer(xml or "")}
+
+
+def changed_urls(old_xml, new_xml, index_url=None):
+    """URLs in the new Atlas sitemap that are new or whose lastmod moved, plus the index page.
+    With no old sitemap (first publish, live read failed) every URL counts. Capped."""
+    old, new = sitemap_entries(old_xml), sitemap_entries(new_xml)
+    urls = sorted(u for u, lm in new.items() if old.get(u) != lm)
+    if index_url and new and index_url not in urls:
+        urls.insert(0, index_url)
+    return urls[:INDEXNOW_MAX_URLS]
+
+
+def indexnow_key(read=read_secret):
+    """The IndexNow key, or None. Config: INDEXNOW_KEY env / secret indexnow-key."""
+    try:
+        return read("indexnow-key")
+    except Exception:  # a secret store outage must never touch the deploy
+        return None
+
+
+def indexnow_enabled(key, flag=None):
+    """Behind a flag (ATLAS_INDEXNOW=0/1); default on only when a key is configured."""
+    if flag is None:
+        flag = os.environ.get("ATLAS_INDEXNOW", "")
+    flag = str(flag).strip().lower()
+    if flag in ("0", "false", "off", "no"):
+        return False
+    if flag in ("1", "true", "on", "yes"):
+        return bool(key)
+    return bool(key)
+
+
+def indexnow_submit(urls, key, site_url, post=None):
+    """POST the URLs to IndexNow. -> {"submitted": n, "status": code}. Raises SiteError on a
+    non-2xx answer or a transport failure; the caller alerts and carries on."""
+    if not urls:
+        return {"submitted": 0, "status": 0}
+    host = re.sub(r"^https?://", "", site_url).split("/")[0]
+    body = json.dumps({"host": host, "key": key, "keyLocation": f"{site_url}/{key}.txt",
+                       "urlList": list(urls)[:INDEXNOW_MAX_URLS]}).encode()
+    try:
+        status, _ = (post or http)(INDEXNOW_ENDPOINT, method="POST", data=body,
+                                   headers={"Content-Type": "application/json; charset=utf-8"},
+                                   timeout=30)
+    except urllib.error.HTTPError as exc:
+        raise SiteError(f"IndexNow answered {exc.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise SiteError(f"IndexNow unreachable: {type(exc).__name__}") from None
+    if not 200 <= status < 300:
+        raise SiteError(f"IndexNow answered {status}")
+    return {"submitted": len(urls), "status": status}
