@@ -133,7 +133,9 @@ class Handler:
                  "livemode": bool(s.get("livemode")), "created": now().isoformat(),
                  "dry_run": not live()}
         if offer == "sprint":
-            order["status"] = "awaiting_upload"
+            # the upload location is the prefix orders/<id>/uploads/ in the sprint bucket;
+            # the buyer's page asks /orders/<id>/uploads for a signed URL per file
+            order.update(status="awaiting_upload", upload_prefix=f"orders/{sid}/uploads/")
         else:
             order.update(status="pending_provision", subscription=s.get("subscription"))
         key = f"billing/orders/{sid}.json"

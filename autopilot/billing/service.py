@@ -1,30 +1,67 @@
-"""Cloud Run front end for the Stripe webhook (uvicorn billing.service:app).
+"""Cloud Run front end (uvicorn billing.service:app).
 
-  POST /stripe/webhook        verified, idempotent (billing.webhook)
-  GET  /orders/<checkout id>  JSON the hotato.dev/thanks page links to: offer, status, invite link
+  POST /stripe/webhook                verified, idempotent (billing.webhook)
+  GET  /orders/<checkout id>          order state for the hotato.dev/thanks page (CORS: SITE_ORIGIN)
+  POST /orders/<checkout id>/uploads  {name, size} -> signed resumable upload for one recording
+  POST /orders/<checkout id>/done     {repo, stack} -> uploads complete, scoring starts
+  GET  /r/<release token>/<file>      report.html or bundle.zip of a released sprint (private URL)
   GET  /healthz
 
-Env: STATE_BUCKET, STRIPE_WEBHOOK_SECRET (Secret Manager, comma-separated for rotation),
-HOSTED_APP_URL + HOSTED_ADMIN_TOKEN (optional: no hosted provisioning without them), DRY_RUN.
+Env: STATE_BUCKET, SPRINT_BUCKET, SITE_ORIGIN (default https://hotato.dev),
+STRIPE_WEBHOOK_SECRET (Secret Manager; comma-separated for rotation), HOSTED_APP_URL +
+HOSTED_ADMIN_TOKEN (optional), DRY_RUN. Kill switch flags/billing-kill: 503 on every write.
 """
 import os
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 
 import common
-from billing import webhook
+from billing import blobs as blobs_mod
+from billing import sprint, webhook
 from billing.hosted import HostedAdmin
 
 MAX_BODY = 1024 * 1024
+NO_STORE = {"Cache-Control": "no-store"}
 
 
-def create_app(store=None, hosted=None, secrets=None):
+def create_app(store=None, hosted=None, secrets=None, blobs=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(CORSMiddleware,
+                       allow_origins=[os.environ.get("SITE_ORIGIN", "https://hotato.dev")],
+                       allow_methods=["GET", "POST"], allow_headers=["content-type"])
     store = store or common.Store()
-    if hosted is None and os.environ.get("HOSTED_APP_URL") and os.environ.get("HOSTED_ADMIN_TOKEN"):
-        hosted = HostedAdmin(os.environ["HOSTED_APP_URL"], os.environ["HOSTED_ADMIN_TOKEN"])
+    hosted_url = os.environ.get("HOSTED_APP_URL", "")
+    if hosted is None and hosted_url and os.environ.get("HOSTED_ADMIN_TOKEN"):
+        hosted = HostedAdmin(hosted_url, os.environ["HOSTED_ADMIN_TOKEN"])
     handler = webhook.Handler(store, hosted)
+    box = {"blobs": blobs}
+
+    def get_blobs():
+        if box["blobs"] is None:
+            box["blobs"] = blobs_mod.from_env()
+        return box["blobs"]
+
+    def open_for_writes():
+        if store.exists(webhook.KILL_KEY):
+            raise HTTPException(503, "paused; try again later")
+
+    async def small_json(request):
+        body = await request.body()
+        if len(body) > 4096:
+            raise HTTPException(413, "body too large")
+        try:
+            import json
+            data = json.loads(body or b"{}")
+        except ValueError:
+            raise HTTPException(400, "body is not JSON")
+        if not isinstance(data, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        return data
+
+    def base(request):
+        return os.environ.get("BILLING_PUBLIC_URL") or str(request.base_url).rstrip("/")
 
     @app.post("/stripe/webhook")
     async def stripe_webhook(request: Request):
@@ -36,16 +73,49 @@ def create_app(store=None, hosted=None, secrets=None):
             secrets if secrets is not None else os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
         return JSONResponse(out, status_code=status)
 
-    @app.get("/orders/{session_id}")
-    def order(session_id: str):
-        view = webhook.order_view(store, session_id)
-        if view is None:
+    @app.get("/orders/{sid}")
+    def order(sid: str, request: Request):
+        v = sprint.view(store, get_blobs(), sid, base(request), hosted_url)
+        if v is None:
             return JSONResponse({"ok": False, "status": "not_found_yet"}, status_code=404,
-                                headers={"Cache-Control": "no-store"})
-        base = os.environ.get("HOSTED_APP_URL", "").rstrip("/")
-        if view.get("invite_path") and base:
-            view["invite_url"] = base + view.pop("invite_path")
-        return JSONResponse({"ok": True, **view}, headers={"Cache-Control": "no-store"})
+                                headers=NO_STORE)
+        return JSONResponse({"ok": True, **v}, headers=NO_STORE)
+
+    @app.post("/orders/{sid}/uploads")
+    async def upload(sid: str, request: Request):
+        open_for_writes()
+        b = await small_json(request)
+        try:
+            out = sprint.request_upload(store, get_blobs(), sid, b.get("name"), b.get("size"))
+        except sprint.NotFound:
+            raise HTTPException(404, "no such order")
+        except sprint.Refused as exc:
+            raise HTTPException(409, str(exc))
+        return JSONResponse({"ok": True, **out}, headers=NO_STORE)
+
+    @app.post("/orders/{sid}/done")
+    async def done(sid: str, request: Request):
+        open_for_writes()
+        b = await small_json(request)
+        try:
+            o = sprint.mark_done(store, get_blobs(), sid, b.get("repo"), b.get("stack"))
+        except sprint.NotFound:
+            raise HTTPException(404, "no such order")
+        except sprint.Refused as exc:
+            raise HTTPException(409, str(exc))
+        return JSONResponse({"ok": True, "status": o["status"]}, headers=NO_STORE)
+
+    @app.get("/r/{token}/{name}")
+    def released(token: str, name: str):
+        if name not in sprint.REVIEW_FILES:
+            raise HTTPException(404, "not found")
+        sid = sprint.resolve_release(store, token)
+        if sid is None:
+            raise HTTPException(404, "not found")
+        url = get_blobs().signed_get(sprint.review_prefix(sid) + name, ttl_s=600,
+                                     filename=f"hotato-sprint-{name}")
+        return RedirectResponse(url, status_code=303, headers={**NO_STORE,
+                                                               "Referrer-Policy": "no-referrer"})
 
     @app.get("/healthz")
     def healthz():

@@ -282,11 +282,13 @@ def test_meter_duplicate_identifier_counts_as_sent(store):
 
 # ---- HTTP front end -------------------------------------------------------------
 
-def test_service_webhook_and_order_lookup(store):
+def test_service_webhook_and_order_lookup(store, tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from billing import service
-    c = TestClient(service.create_app(store=store, secrets=SECRET))
+    from billing.blobs import LocalBlobs
+    c = TestClient(service.create_app(store=store, secrets=SECRET,
+                                      blobs=LocalBlobs(str(tmp_path / "blobs"))))
     body = json.dumps(evt("evt_1", "checkout.session.completed", sprint_session())).encode()
     r = c.post("/stripe/webhook", content=body,
                headers={"Stripe-Signature": stripe_sig.sign(body, SECRET)})
