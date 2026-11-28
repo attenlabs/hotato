@@ -93,3 +93,9 @@ variable "atlas_publish_live" {
   default     = true
   description = "The hourly Atlas job deploys hotato.dev/atlas (DRY_RUN=0). false keeps it in shadow: it renders and checks, and deploys nothing."
 }
+
+variable "insights_enabled" {
+  type        = bool
+  default     = true
+  description = "The insights jobs (jobs/insights.py) score Atlas changes daily and may publish one note a week. false makes both exit at once; notes already published stay on the site."
+}

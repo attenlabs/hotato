@@ -41,17 +41,19 @@ locals {
   # nothing outside this project but the Atlas pages), env (extra variables), cache (mounts the
   # state bucket at /mnt/state; the collector's fetch cache lives in atlas/cache/, kept 30 days).
   job_specs = {
-    atlas         = { script = "atlas_job.py", args = ["run"], timeout = 5400, vertex = true, secrets = [], optional_secrets = local.atlas_publish_secrets, cpu = "2", memory = "4Gi", live = var.atlas_publish_live, cache = true }
-    atlas-recheck = { script = "atlas_job.py", args = ["recheck"], timeout = 3600, vertex = false, secrets = [], optional_secrets = [], live = true, cache = true }
-    atlas-audit   = { script = "atlas_job.py", args = ["audit"], timeout = 3600, vertex = true, secrets = [], optional_secrets = [], live = true, cache = true }
-    atlas-watch   = { script = "atlas_watch.py", timeout = 600, vertex = false, secrets = [], optional_secrets = [], live = true }
-    atlas-wheel   = { script = "atlas_wheel.py", timeout = 3600, vertex = false, secrets = [], optional_secrets = local.atlas_repo_read_secrets, cpu = "2", memory = "4Gi", live = true }
-    upkeep        = { script = "upkeep.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
-    builder       = { script = "builder.py", timeout = 3600, vertex = true, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
-    reviewer      = { script = "reviewer.py", timeout = 1800, vertex = true, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
-    freshness     = { script = "freshness.py", timeout = 1800, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
-    scorecard     = { script = "scorecard.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
-    simulate      = { script = "simulate.py", timeout = 3600, vertex = true, secrets = local.sim_secrets, optional_secrets = [] }
+    atlas           = { script = "atlas_job.py", args = ["run"], timeout = 5400, vertex = true, secrets = [], optional_secrets = local.atlas_publish_secrets, cpu = "2", memory = "4Gi", live = var.atlas_publish_live, cache = true }
+    atlas-recheck   = { script = "atlas_job.py", args = ["recheck"], timeout = 3600, vertex = false, secrets = [], optional_secrets = [], live = true, cache = true }
+    atlas-audit     = { script = "atlas_job.py", args = ["audit"], timeout = 3600, vertex = true, secrets = [], optional_secrets = [], live = true, cache = true }
+    atlas-watch     = { script = "atlas_watch.py", timeout = 600, vertex = false, secrets = [], optional_secrets = [], live = true }
+    insights-daily  = { script = "insights.py", args = ["daily"], timeout = 300, vertex = false, secrets = [], optional_secrets = [], live = true }
+    insights-weekly = { script = "insights.py", args = ["weekly"], timeout = 900, vertex = true, secrets = [], optional_secrets = [], live = true }
+    atlas-wheel     = { script = "atlas_wheel.py", timeout = 3600, vertex = false, secrets = [], optional_secrets = local.atlas_repo_read_secrets, cpu = "2", memory = "4Gi", live = true }
+    upkeep          = { script = "upkeep.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
+    builder         = { script = "builder.py", timeout = 3600, vertex = true, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
+    reviewer        = { script = "reviewer.py", timeout = 1800, vertex = true, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
+    freshness       = { script = "freshness.py", timeout = 1800, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
+    scorecard       = { script = "scorecard.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
+    simulate        = { script = "simulate.py", timeout = 3600, vertex = true, secrets = local.sim_secrets, optional_secrets = [] }
   }
   job_defaults = { args = [], cpu = "1", memory = "2Gi", live = false, cache = false }
   jobs         = { for k, v in local.job_specs : k => merge(local.job_defaults, v) }
@@ -68,6 +70,7 @@ locals {
     ATLAS_RUN_MAX_USD      = "5"
     ATLAS_IMPROVE_LIMIT    = "150"
     ATLAS_LOCK_TTL_S       = "6000"
+    INSIGHTS_ENABLED       = var.insights_enabled ? "1" : "0"
   }
 }
 

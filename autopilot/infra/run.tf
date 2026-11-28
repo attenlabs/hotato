@@ -97,7 +97,7 @@ resource "google_cloud_run_v2_job" "job" {
           }
         }
         dynamic "env" {
-          for_each = startswith(each.key, "atlas") ? merge(local.atlas_env, each.value.cache ? { ATLAS_CACHE_DIR = "/mnt/state/atlas/cache" } : {}) : {}
+          for_each = (startswith(each.key, "atlas") || startswith(each.key, "insights")) ? merge(local.atlas_env, each.value.cache ? { ATLAS_CACHE_DIR = "/mnt/state/atlas/cache" } : {}) : {}
           content {
             name  = env.key
             value = env.value
