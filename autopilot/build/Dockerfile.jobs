@@ -3,8 +3,9 @@
 # the atlas CLI comes from the private hotato-atlas wheel (see below).
 FROM python:3.12-slim
 # rsync and wrangler (exact pin) run the site's own staging script when the Atlas job deploys
-# hotato.dev/atlas (jobs/atlas_site.py).
-RUN apt-get update && apt-get install -y --no-install-recommends git nodejs npm rsync \
+# hotato.dev/atlas (jobs/atlas_site.py). curl: that script fetches llms-full.txt from the release
+# tag when no local hotato checkout is given (HOTATO_PKG), which is always the case in this job.
+RUN apt-get update && apt-get install -y --no-install-recommends git nodejs npm rsync curl \
     && npm install -g @anthropic-ai/claude-code@2.0.0 wrangler@3.99.0 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

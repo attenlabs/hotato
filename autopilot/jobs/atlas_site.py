@@ -8,8 +8,8 @@ live now, with only atlas/ (and the sitemap index that points at it) regenerated
      project's production branch. Whatever release the owner shipped last is what gets
      re-deployed, so an Atlas publish can never roll the rest of the site back or forward.
   2. That exact commit of the private site repository is checked out (read-only credential).
-  3. A spot check confirms the checkout is what the live site serves (llms.txt bytes and the
-     fingerprinted stylesheet). A mismatch means the live site was deployed from files that are
+  3. A spot check confirms the checkout is what the live site serves (the bytes of llms.txt as
+     the site's staging script builds it, and the fingerprinted stylesheet). A mismatch means the live site was deployed from files that are
      not that commit: nothing ships (fail closed) until the next site release.
   4. The pages are rendered into the checkout with the site's own chrome, and the site's own
      staging script (tools/stage-deploy.sh at that commit) deploys it: only publishable files,
@@ -220,13 +220,40 @@ def changes_outside_atlas(site_dir, commit):
 CSS_RE = re.compile(r"/assets/hotato\.[0-9a-f]{6,}\.css")
 
 
-def live_mismatches(site_dir, site_url, fetch):
+def served_llms(site_dir, timeout=60):
+    """The llms.txt this checkout serves, as bytes, or None.
+
+    Since site commit 37d66ad (27 Nov 2026) tools/stage-deploy.sh does not ship the committed
+    llms.txt: it ships `python3 tools/gen_llms.py -o STAGE/llms.txt` (repository paths turned
+    into absolute links at the release tag). The committed file then never equals the live one,
+    so the comparison uses the served form, built by the checkout's own generator (the same
+    checkout whose staging script the deploy runs). A release without the generator ships
+    llms.txt as committed. The generator prints to stdout and writes nothing into the tree."""
+    src = os.path.join(site_dir, "llms.txt")
+    if not os.path.exists(src):
+        return None
+    gen = os.path.join(site_dir, "tools", "gen_llms.py")
+    if not os.path.isfile(gen):
+        with open(src, "rb") as fh:
+            return fh.read()
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1", "HOME": tempfile.gettempdir()}
+    try:
+        cp = subprocess.run(["python3", gen], cwd=site_dir, env=env, capture_output=True,
+                            timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return cp.stdout if cp.returncode == 0 and cp.stdout else None
+
+
+def live_mismatches(site_dir, site_url, fetch, served=served_llms):
     """Spot check that the live site serves this checkout. fetch(url) -> bytes or None."""
     out = []
-    local = open(os.path.join(site_dir, "llms.txt"), "rb").read() if os.path.exists(
-        os.path.join(site_dir, "llms.txt")) else None
+    local = served(site_dir)
     live = fetch(f"{site_url}/llms.txt")
-    if local is None or live is None or live != local:
+    if local is None:
+        out.append("llms.txt: the served form could not be built from this checkout")
+    elif live is None or live != local:
         out.append("llms.txt differs from the live site")
     home = fetch(f"{site_url}/") or b""
     idx = os.path.join(site_dir, "index.html")
