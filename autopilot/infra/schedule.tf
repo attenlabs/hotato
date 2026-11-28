@@ -13,6 +13,8 @@ locals {
     atlas-audit   = { cron = "30 4 * * 3", jobs = ["atlas-audit"] }
     atlas-watch   = { cron = "40 1,7,13,19 * * *", jobs = ["atlas-watch"] }
     atlas-wheel   = { cron = "15 9 * * *", jobs = ["atlas-wheel"] }
+    insights-daily  = { cron = "30 22 * * *", jobs = ["insights-daily"] }
+    insights-weekly = { cron = "0 14 * * 1", jobs = ["insights-weekly"] }
     upkeep        = { cron = "0 2 * * *", jobs = ["upkeep"] }
     freshness     = { cron = "0 3 * * *", jobs = ["freshness"] }
     builder       = { cron = "0 4 * * *", jobs = ["builder", "reviewer"] }
@@ -22,7 +24,7 @@ locals {
 
   # Schedules that did not exist before this release are created paused, so they start only
   # when the owner resumes them (RUNBOOK: Atlas). Terraform never flips paused afterwards.
-  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel"])
+  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly"])
 
   # Interval of each schedule in hours, read from its cron: "M * * * *" hourly, "M H1,H2,.. * * *"
   # every 24/n hours, "M H * * *" daily, anything with a day field set counts as weekly. Used by

@@ -45,6 +45,8 @@ locals {
     atlas-recheck = { script = "atlas_job.py", args = ["recheck"], timeout = 3600, vertex = false, secrets = [], optional_secrets = [], live = true, cache = true }
     atlas-audit   = { script = "atlas_job.py", args = ["audit"], timeout = 3600, vertex = true, secrets = [], optional_secrets = [], live = true, cache = true }
     atlas-watch   = { script = "atlas_watch.py", timeout = 600, vertex = false, secrets = [], optional_secrets = [], live = true }
+    insights-daily  = { script = "insights.py", args = ["daily"], timeout = 300, vertex = false, secrets = [], optional_secrets = [], live = true }
+    insights-weekly = { script = "insights.py", args = ["weekly"], timeout = 900, vertex = true, secrets = [], optional_secrets = [], live = true }
     atlas-wheel   = { script = "atlas_wheel.py", timeout = 3600, vertex = false, secrets = [], optional_secrets = local.atlas_repo_read_secrets, cpu = "2", memory = "4Gi", live = true }
     upkeep        = { script = "upkeep.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
     builder       = { script = "builder.py", timeout = 3600, vertex = true, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
@@ -68,6 +70,7 @@ locals {
     ATLAS_RUN_MAX_USD      = "5"
     ATLAS_IMPROVE_LIMIT    = "150"
     ATLAS_LOCK_TTL_S       = "6000"
+    INSIGHTS_ENABLED       = var.insights_enabled ? "1" : "0"
   }
 }
 

@@ -8,7 +8,7 @@
 printf stop | gcloud storage cp - gs://hotato-autopilot-state/flags/kill
 ```
 
-Every job reads that flag first and exits. The budget function writes the same flag at the cap. To resume, delete the object: `gcloud storage rm gs://hotato-autopilot-state/flags/kill`. To also stop the schedules: `for s in atlas atlas-recheck atlas-audit atlas-watch atlas-wheel upkeep freshness builder simulate scorecard weekly-rebuild; do gcloud scheduler jobs pause hotato-$s --location us-central1; done`.
+Every job reads that flag first and exits. The budget function writes the same flag at the cap. To resume, delete the object: `gcloud storage rm gs://hotato-autopilot-state/flags/kill`. To also stop the schedules: `for s in atlas atlas-recheck atlas-audit atlas-watch atlas-wheel insights-daily insights-weekly upkeep freshness builder simulate scorecard weekly-rebuild; do gcloud scheduler jobs pause hotato-$s --location us-central1; done`.
 
 ## Owner's one-time steps, in order
 
@@ -39,6 +39,15 @@ What runs (all on one image; `jobs/atlas_job.py` holds the design notes):
 - `hotato-atlas-wheel` (daily): a new collector version on the collector repository's main branch is tested, built, smoke-tested, uploaded to `hotato-private-py` and offered as the candidate. The collector's tests run against the built wheel with an allow-listed environment. The hourly job promotes the candidate after one run that published (or found the site current), rolls it back when the collector itself fails, and rolls it back on its own after 3 runs that never settled (killed, out of memory, timed out). A rolled-back version is re-offered once if main still carries it at the same commit and it passes again; otherwise bump the version. upkeep opens an issue when `_ATLAS_VERSION` in `build/cloudbuild.yaml` falls behind.
 
 The four new schedules are created paused. To start them: `for s in atlas-recheck atlas-audit atlas-watch atlas-wheel; do gcloud scheduler jobs resume hotato-$s --location us-central1; done`.
+
+### Insights: weekly technical notes at hotato.dev/atlas/notes/
+
+- `hotato-insights-daily` (22:30 UTC): no model calls. Diffs the live Atlas feed against `insights/snapshot.json`, scores new failure modes, recorded fixes, report spikes, threshold crossings and stack spikes, appends them to `insights/candidates.json`. The first pass only records the baseline.
+- `hotato-insights-weekly` (Monday 14:00 UTC): if the week's unpublished candidates score at least `INSIGHTS_MIN_SCORE` (10) across at least 2 items, one draft call and one review call (Gemini, only the structured facts). Gates, all fail closed: every number is in the facts, every link is hotato.dev or a source in the facts, every paragraph cites an Atlas id, no vouching, forward-looking, customer or internals wording, not a duplicate of a published note, reviewer verdict `pass`. Nothing clears the bar: nothing is published (the run record says why). At most one note a week.
+- A passing note is stored in `insights/notes/`; the hourly `hotato-atlas` job renders stored notes into its site checkout (`insights.overlay`) and deploys them through its normal guarded path, so a note goes live within the hour when `atlas_publish_live` is true. Each publish raises `hotato_alert insights_published` (WARNING); a refusal raises `insights_refused`.
+- Stop: `insights_enabled = false` in tfvars (both jobs exit; published notes stay), the global kill switch, or pause the two schedules. In shadow (`DRY_RUN` not live) the weekly job saves the draft in `insights/drafts/` and queues nothing.
+- Remove a note: delete its `insights/notes/<slug>.json`; the next hourly render drops it.
+- Start: `for s in insights-daily insights-weekly; do gcloud scheduler jobs resume hotato-$s --location us-central1; done` (created paused).
 
 One-time setup:
 
