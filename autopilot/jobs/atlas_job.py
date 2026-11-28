@@ -486,7 +486,11 @@ def run(store, rec, job="atlas"):
                   f"{rec['stages']['pages']}; see the run log)", job)
             set_status(store, publish="refused", refused=["render into the live site release failed"])
             return "refused"
-        rec["notes"] = insights.overlay(store, tree)  # stored Atlas notes ride along on every render
+        try:  # stored notes ride along on every render; a notes fault never blocks the Atlas publish
+            rec["notes"] = insights.overlay(store, tree)
+        except Exception as e:
+            rec["notes"] = f"skipped: {type(e).__name__}"
+            alert("insights_overlay_failed", "WARNING", f"notes not rendered: {type(e).__name__}: {e}"[:300], job)
         rec["publish"] = publish(store, rec, w, tree, live, job, db_gen=gen, lock=lock)
         return rec["publish"]
     finally:
