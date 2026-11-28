@@ -1,4 +1,4 @@
-include README.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt sync_engine.py server.json CITATION.cff
+include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt sync_engine.py server.json CITATION.cff
 # The root composite GitHub Action: the shipped tests
 # (tests/test_action_consumer.py) parse and pin-check it, so the sdist must
 # carry it or the sdist-guard reddens on a file the checkout always has.
@@ -93,6 +93,14 @@ include corpus/examples/sample-contribution.example.wav
 # every atlas/{records,contracts,implementations}/*.json directly, so the
 # sdist needs them the same way it needs corpus/ and examples/ above.
 recursive-include atlas *.json
+
+# Agent-discoverability surfaces: tests/test_agent_discoverability.py and
+# scripts/sync_core_loop.py read the Claude Code plugin + marketplace, the
+# Context7 file and the hotato-mcp shim package, so the sdist carries them.
+include context7.json
+recursive-include .claude-plugin *.json
+recursive-include plugins *
+recursive-include packages *
 
 global-exclude __pycache__ *.py[cod]
 

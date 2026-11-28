@@ -1,0 +1,21 @@
+{
+  "data_as_of": "2026-11-27T21:25:31Z",
+  "kinds": {
+    "dead-air": "VFA-2026-0006",
+    "latency-spike": "VFA-2026-0006",
+    "talk-over": "VFA-2026-0004"
+  },
+  "modes": {
+    "VFA-2026-0004": {
+      "id": "VFA-2026-0004",
+      "name": "agent-interrupts-caller",
+      "url": "https://hotato.dev/atlas/agent-interrupts-caller/"
+    },
+    "VFA-2026-0006": {
+      "id": "VFA-2026-0006",
+      "name": "dead-air-after-caller",
+      "url": "https://hotato.dev/atlas/dead-air-after-caller/"
+    }
+  },
+  "source": "https://hotato.dev/atlas/feed.json"
+}

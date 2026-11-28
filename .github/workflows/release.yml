@@ -6,33 +6,21 @@
 #      wheel into a fresh venv, and smoke-test it (`hotato run --suite barge-in`).
 #      Runs on every version tag push and on manual dispatch. PURELY A CHECK:
 #      it does not publish anything anywhere.
-#   2. publish-mcp-registry ....... OPERATOR-GATED, see the block below. Wires
+#   2. publish-mcp-registry ....... runs on every version tag, see the block below. Wires
 #      `mcp-publisher publish` against the root server.json so hotato becomes
 #      discoverable in the official MCP registry
 #      (https://registry.modelcontextprotocol.io). This job does NOT touch
 #      PyPI: PyPI publish stays the manual step in docs/RELEASE-CHECKLIST.md.
 #
 # ============================================================================
-# OPERATOR GATE -- READ BEFORE TOUCHING THIS FILE
+# REGISTRY PUBLISH ON EVERY RELEASE TAG
 # ============================================================================
-# The FIRST publish of "io.github.attenlabs/hotato" to the MCP registry is a
-# one-way, human-owned action: once the name is claimed there, it is public
-# and effectively permanent. `publish-mcp-registry` below is therefore gated
-# TWICE, on purpose:
-#
-#   (a) it only runs on `workflow_dispatch`, never on a tag push, AND
-#   (b) the dispatch must set confirm_registry_publish=true; the job's `if:`
-#       checks that input, so a tag push or a default dispatch never fires it.
-#
-# To publish a new version to the registry:
-#   1. An operator reviews server.json (name, description, package block,
-#      version) against the release being cut.
-#   2. The workflow is dispatched manually with confirm_registry_publish set
-#      to true, and the run is watched to completion.
-#
-# History: the first publish (one-way name claim) happened under a hardcoded
-# `if: false` lifted for that run; since 2026-07-16 the gate is the dispatch
-# input itself. Do not remove this comment block when editing the gate.
+# `publish-mcp-registry` runs after `sanity` passes, on every version tag push
+# (v*.*.*), and still on a manual dispatch with confirm_registry_publish=true
+# (re-publish without a new tag). The name io.github.attenlabs/hotato was
+# claimed on 2026-07-09, so the old first-claim gate is retired. `sanity`
+# refuses the run when server.json's version differs from pyproject.toml, so a
+# tag can never publish a stale entry. The job authenticates by GitHub OIDC.
 # ============================================================================
 
 name: release
@@ -44,9 +32,8 @@ on:
     inputs:
       confirm_registry_publish:
         description: >-
-          Publish server.json to the MCP registry. Has no effect until an
-          operator lifts the hardcoded `if: false` gate on the
-          publish-mcp-registry job (see the header comment in release.yml).
+          Re-publish server.json to the MCP registry without a new tag.
+          (A version tag push publishes it automatically.)
         type: boolean
         default: false
 
@@ -131,15 +118,10 @@ jobs:
             dist/*.cdx.json
           if-no-files-found: error
 
-  # OPERATOR-GATED. Read the block at the top of this file before touching
-  # the `if:` line. Left in place, intentionally inert, so the registry
-  # publish wiring exists and is reviewable ahead of the first real publish.
+  # Publishes on every version tag (and on a confirmed manual dispatch).
   publish-mcp-registry:
     needs: sanity
-    # Dispatch-gated (2026-07-16): runs ONLY on a manual workflow_dispatch with
-    # confirm_registry_publish=true, never on a tag push. Re-publishes
-    # server.json so the registry tracks the released version.
-    if: ${{ inputs.confirm_registry_publish == true }}
+    if: ${{ github.repository == 'attenlabs/hotato' && (startsWith(github.ref, 'refs/tags/v') || inputs.confirm_registry_publish == true) }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write # required for GitHub OIDC auth to the MCP registry
@@ -147,10 +129,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install mcp-publisher
+      # The registry resolves the PyPI package named in server.json, so the tag's
+      # version must be on PyPI first (PyPI publish is a separate manual step).
+      - name: Wait for PyPI to serve this version
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" \
-            | tar xz mcp-publisher
+          ver=$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')
+          for i in $(seq 1 60); do
+            if curl -fsS "https://pypi.org/pypi/hotato/${ver}/json" > /dev/null; then
+              echo "hotato ${ver} is on PyPI"; exit 0
+            fi
+            echo "waiting for hotato ${ver} on PyPI (${i}/60)"; sleep 30
+          done
+          echo "::error::hotato ${ver} did not appear on PyPI within 30 minutes; not publishing to the MCP registry. Publish to PyPI, then re-run this workflow with confirm_registry_publish=true."
+          exit 1
+
+      - name: Install mcp-publisher (pinned release, sha256 verified)
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.21
+          MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Authenticate to the MCP registry (GitHub OIDC)
         run: ./mcp-publisher login github-oidc

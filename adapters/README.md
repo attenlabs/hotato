@@ -105,6 +105,13 @@ hotato capture --stack pipecat --stereo captured.wav --expect yield
 `adapters/pipecat_capture.py` has the same recorder wired into a live pipeline
 template.
 
+### Inside your existing tests
+
+A Pipecat eval or a LiveKit Agents audio test can capture the session per
+party and assert the turn-taking checks with one added line
+(`hotato.integrations.pipecat.turn_taking`, `hotato.integrations.livekit.assert_turn_taking`):
+[`docs/integrations-pipecat-livekit.md`](../docs/integrations-pipecat-livekit.md).
+
 ## One-command demo (offline)
 
 Prove the capture-then-score loop before wiring anything. `--demo` copies a bundled

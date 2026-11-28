@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hotato-mcp"
+version = "1.22.0"
+description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin wrapper over hotato[mcp]."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Attention Labs, Inc." }]
+keywords = ["mcp", "mcp-server", "model-context-protocol", "voice-agents", "hotato"]
+dependencies = ["hotato[mcp]>=1.22.0"]
+
+[project.scripts]
+hotato-mcp = "hotato_mcp:main"
+
+[project.urls]
+Homepage = "https://hotato.dev"
+Documentation = "https://hotato.dev/docs/mcp"
+Repository = "https://github.com/attenlabs/hotato"
+
+[tool.setuptools.packages.find]
+where = ["src"]

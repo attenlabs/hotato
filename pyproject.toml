@@ -24,7 +24,8 @@ keywords = [
     "voice-agent-testing", "llm-eval", "evals", "regression-testing", "ci",
     "self-hosted", "offline", "barge-in", "turn-taking", "reliability",
     "observability", "mcp", "agent-native", "ollama", "livekit", "pipecat",
-    "vapi", "retell", "twilio",
+    "vapi", "retell", "twilio", "mcp-server", "model-context-protocol",
+    "turn-detection", "endpointing", "dead-air", "latency", "call-recording",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -45,6 +46,11 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Analysis",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Communications :: Telephony",
+    "Framework :: Pytest",
+    "Natural Language :: English",
+    "Typing :: Typed",
 ]
 # The core has ZERO required third-party dependencies: it is stdlib-only so it
 # runs anywhere with `uvx` and adds no supply-chain surface. numpy is used only
@@ -73,8 +79,16 @@ dev = ["pytest>=7", "jsonschema>=4", "setuptools>=77"]
 # need their frameworks; those are imported lazily and only on the live path.
 vapi = []
 twilio = []
+# The same extras carry the test integrations (hotato.integrations.livekit /
+# .pipecat): one line in an existing LiveKit pytest test or Pipecat eval
+# captures the session audio per party and asserts the turn-taking checks.
 livekit = ["livekit", "livekit-agents"]
 pipecat = ["pipecat-ai"]
+# OPTIONAL OpenTelemetry export (hotato.integrations.otel, `hotato autopsy
+# --otel`): findings as OTLP spans for Langfuse, Arize Phoenix, LangSmith or
+# any collector. Opt-in per run; timing findings only, never audio. Imported
+# lazily. Licenses: opentelemetry-sdk and the OTLP exporter are Apache-2.0.
+otel = ["opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20"]
 # OPTIONAL, NON-REFERENCE neural VAD cross-check (Silero VAD, MIT). Strictly
 # opt-in via `--backend neural`; the zero-dependency energy core stays the
 # reference for every published/golden number and is never affected by this
@@ -132,7 +146,7 @@ transcribe = ["faster-whisper>=1.0"]
 # unsigned verdict is used -- never a hollow signature.
 judge = []
 # Everything a contributor might want to exercise the live capture paths locally.
-all = ["mcp>=1.2.0,<3", "livekit", "livekit-agents", "pipecat-ai", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
+all = ["mcp>=1.2.0,<3", "livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
 
 [project.scripts]
 hotato = "hotato.cli:main"
@@ -147,7 +161,10 @@ hotato = "hotato.pytest_plugin"
 
 [project.urls]
 Homepage = "https://hotato.dev"
-Documentation = "https://github.com/attenlabs/hotato/tree/main/docs"
+Documentation = "https://hotato.dev/docs/"
+"Failure atlas" = "https://hotato.dev/atlas/"
+"MCP server" = "https://hotato.dev/docs/mcp"
+"llms.txt" = "https://hotato.dev/llms.txt"
 Repository = "https://github.com/attenlabs/hotato"
 Changelog = "https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/attenlabs/hotato/issues"
@@ -165,6 +182,8 @@ hotato = [
     # The starter per-model price table for `hotato observe cost --prices
     # starter`: a LOCAL estimate input the user edits, never a fetched rate.
     "data/prices.yaml",
+    # Atlas id snapshot (scripts/build_atlas_modes.py): finding kind -> failure mode.
+    "data/atlas_modes.json",
     # Bundled Silero VAD ONNX weights (MIT) + its attribution notice for the
     # OPTIONAL [neural] extra; loaded directly on onnxruntime (no torch).
     "data/silero_vad.onnx",
