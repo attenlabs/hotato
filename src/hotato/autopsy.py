@@ -510,13 +510,20 @@ def run_autopsy(
     *,
     cost_config: Optional[dict] = None,
     min_gap_sec: float = 2.0,
+    trace: Optional[dict] = None,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
     Stereo runs the existing deterministic scanner unchanged; mono runs the
     best-effort silence-timing pass; an unreadable input raises ``ValueError``
     with the reason (exit 2 at the CLI). The caller writes the HTML to
-    ``result["report_path"]``."""
+    ``result["report_path"]``.
+
+    ``trace`` is an optional already-validated voice trace
+    (:func:`hotato.autopsy_trace.load_trace`): it adds the additive ``trace``
+    block, a per-incident ``trace_evidence`` string where spans fall near the
+    incident, and a trace row in the report. Without it the output is
+    unchanged."""
     from . import scan as _scan
     from . import trust as _trust
 
@@ -599,7 +606,12 @@ def run_autopsy(
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
     }
-    html_str = build_report_html(result, tracks)
+    if trace is not None:
+        from . import autopsy_trace as _at
+
+        _at.attach_evidence(incidents, trace)
+        result["trace"] = _at.trace_block(trace)
+    html_str = build_report_html(result, tracks, trace=trace)
     return result, html_str
 
 
@@ -635,6 +647,8 @@ def render_text(result: dict) -> str:
             f"t={inc['t_sec']:.2f}s  {inc['detail']}"
         )
         lines.append(f"      {inc['plain_english']}")
+        if inc.get("trace_evidence"):
+            lines.append(f"      trace: {inc['trace_evidence']}")
         if result["mode"] == "mono":
             lines.append(
                 f"      confidence {inc['confidence']:.2f} "
@@ -677,7 +691,7 @@ def quick_start_text() -> str:
     to try, on the bundled rendered example call."""
     return (
         "usage: hotato autopsy RECORDING [--cost-config FILE] "
-        "[--format text|json]\n"
+        "[--trace voice_trace.jsonl] [--format text|json]\n"
         "\n"
         "Drop one call recording in; get the incidents out: barge-in, "
         "talk-over,\n"
@@ -714,6 +728,11 @@ _EXTRA_CSS = """
 .icost{color:%(cream)s;font-size:12.5px;margin:6px 0 2px;font-weight:600}
 .wavewrap{overflow-x:auto;margin:8px 0 2px;padding-bottom:4px}
 .scopenote{color:%(muted)s;font-size:12.5px;margin:6px 0 12px}
+"""
+
+# Only appended when a trace is attached, so a no-trace report is unchanged.
+_TRACE_CSS = """
+.itrace{color:%(cream)s;font-size:13px;margin:6px 0 2px}
 """
 
 
@@ -802,7 +821,7 @@ def _waveform_svg(tracks, duration: float, incidents: List[dict],
     return "".join(parts)
 
 
-def build_report_html(result: dict, tracks) -> str:
+def build_report_html(result: dict, tracks, trace: Optional[dict] = None) -> str:
     """ONE self-contained HTML file, in the report/analyze house style: the
     waveform with incident markers, then a card per incident with the same
     measured numbers the CLI printed. Zero external requests: every style is
@@ -812,6 +831,8 @@ def build_report_html(result: dict, tracks) -> str:
 
     esc = _report._esc
     css = _report._CSS % _report._C + _EXTRA_CSS % _report._C
+    if trace is not None:
+        css += _TRACE_CSS % _report._C
     total = result["total_incidents"]
     s = result["summary"]
 
@@ -838,6 +859,14 @@ def build_report_html(result: dict, tracks) -> str:
                 + _waveform_svg(tracks, result["duration_sec"],
                                 result["incidents"], _report._C)
                 + '</div>')
+    if trace is not None:
+        from . import autopsy_trace as _at
+
+        body.append('<div class="wavewrap">'
+                    + _at.trace_row_svg(trace.get("spans") or [],
+                                        result["duration_sec"], _report._C,
+                                        _WAVE_GUT, _WAVE_W)
+                    + '</div>')
     body.append('<div class="scopenote">The envelope is the same measured '
                 'per-frame energy the analysis walked; each marker is one '
                 'incident below.</div></section>')
@@ -861,6 +890,9 @@ def build_report_html(result: dict, tracks) -> str:
             f'<div class="idetail">{esc(inc["detail"])}</div>',
             f'<div class="iplain">{esc(inc["plain_english"])}</div>',
         ]
+        if inc.get("trace_evidence"):
+            parts.append(
+                f'<div class="itrace">trace: {esc(inc["trace_evidence"])}</div>')
         if "confidence" in inc:
             parts.append(
                 f'<div class="iconf">confidence {inc["confidence"]:.2f} '

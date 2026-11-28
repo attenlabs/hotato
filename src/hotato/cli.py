@@ -665,8 +665,11 @@ _EXIT_CODES: dict = {
             "without candidates; the count is reported), or a directory's "
             "folder health report was written (refused files listed with "
             "their reasons, never scored)"),
-        (2, "usage error, unreadable input (--stereo mode), or a directory "
-            "with no call recordings"),
+        (1, "folder mode with --against and --fail-on-worse: at least one "
+            "call is worse than in the earlier run"),
+        (2, "usage error, unreadable input (--stereo mode), a directory "
+            "with no call recordings, or an unusable --against (not a scan "
+            "envelope or folder, or no call matches by file name)"),
     ),
     "pin": (
         (0, "pinned: the incident became a portable .hotato contract bundle "
@@ -5064,8 +5067,15 @@ def _cmd_autopsy(args) -> int:
         return 0
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
+    trace_vt = None
+    if getattr(args, "trace", None):
+        from . import autopsy_trace as _autopsy_trace
+
+        # Validated up front, with trace attach's own loader: an invalid
+        # trace is exit 2 before any audio is read.
+        trace_vt = _autopsy_trace.load_trace(args.trace)
     result, html_str = _autopsy.run_autopsy(
-        args.recording, cost_config=cost_config)
+        args.recording, cost_config=cost_config, trace=trace_vt)
     report_dir = os.path.dirname(result["report_path"])
     if report_dir:
         os.makedirs(report_dir, exist_ok=True)
@@ -5148,8 +5158,31 @@ def _cmd_scan_folder(args) -> int:
 
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
+    from . import scangate as _scangate
+
+    if args.against is None and (args.fail_on_worse
+                                 or args.tolerance is not None):
+        raise ValueError(
+            "--fail-on-worse and --tolerance belong to the build-vs-build "
+            "gate: add --against PREVIOUS (an earlier scan envelope or the "
+            "earlier build's folder).")
+    tolerance = (_scangate.DEFAULT_TOLERANCE_SEC if args.tolerance is None
+                 else args.tolerance)
+    if tolerance < 0:
+        raise ValueError(f"--tolerance must be >= 0 seconds; got {tolerance}.")
+    previous = None
+    if args.against is not None:
+        # Resolved before the run's own work so an unusable --against is a
+        # clean exit 2 with nothing written.
+        previous = _scangate.load_previous(args.against,
+                                           min_gap_sec=args.min_gap)
     result, calls_raw = _scanfolder.run_scan_folder(
         args.directory, cost_config=cost_config, min_gap_sec=args.min_gap)
+    gate = None
+    if previous is not None:
+        gate = _scangate.compare_runs(
+            result["calls"], previous[0], previous[1],
+            tolerance_sec=tolerance, current_policy_sha=result["policy_sha"])
     # The per-call autopsy artifacts the worst-calls ranking links to (and
     # the envelopes `hotato pin` resolves), the folder report, and the
     # content-addressed summary envelope (its recorded_at provenance stamped
@@ -5157,10 +5190,16 @@ def _cmd_scan_folder(args) -> int:
     # -- the same persistence the platform health commands reuse.
     prior_runs = _scanfolder.persist_run(result, calls_raw)
     result["prior_runs"] = prior_runs
+    if gate is not None:
+        result["gate"] = gate
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
         print(_scanfolder.render_text(result, prior_runs))
+        if gate is not None:
+            print(_scangate.render_text(gate))
+    if gate is not None and args.fail_on_worse and gate["result"] == "worse":
+        return 1
     return 0
 
 
@@ -5207,6 +5246,10 @@ def _cmd_scan(args) -> int:
             "folder health report) or --stereo WAV (one recording's "
             "candidate moments)."
         )
+    if args.against is not None or args.fail_on_worse or args.tolerance is not None:
+        raise ValueError(
+            "--against, --fail-on-worse and --tolerance apply to the folder "
+            "mode (hotato scan DIR --against PREVIOUS), not to --stereo.")
     if args.cost_config:
         raise ValueError(
             "--cost-config applies to the folder health report "
@@ -9400,6 +9443,13 @@ def build_parser() -> argparse.ArgumentParser:
             "markers + per-incident cards) under hotato-output/, named by "
             "the content-derived autopsy id. est. cost lines render only "
             "with --cost-config; hotato ships no default dollar figure. "
+            "With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file "
+            "hotato trace attach takes) the report draws the trace as an "
+            "extra row on the same time scale and each incident the spans "
+            "fall near gets a trace_evidence sentence: when a TTS cancel was "
+            "requested against the caller onset and how long audio took to "
+            "stop, or the tool-call and first-token time inside a gap. Only "
+            "what the spans show; no cause is named. "
             "Offline; no audio leaves the machine."
         ),
         epilog=(
@@ -9409,6 +9459,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato autopsy call.wav\n"
             "  hotato autopsy call.mp3\n"
             "  hotato autopsy call.wav --cost-config costs.json\n"
+            "  hotato autopsy call.wav --trace voice_trace.jsonl\n"
             "  hotato autopsy --demo"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -9426,6 +9477,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "figures; only then do est. cost lines render. "
                          'Shape: {"currency": "USD", "per_incident": '
                          '{"dead-air": 3.0, "barge-in": 2.0}}')
+    au.add_argument("--trace", default=None, metavar="FILE",
+                    help="a hotato.voice_trace.v1 JSONL (the file hotato "
+                         "trace attach takes; times on the recording's own "
+                         "clock): adds a trace row to the report, a trace "
+                         "block to the JSON, and a trace_evidence sentence "
+                         "to each incident the spans fall near. An invalid "
+                         "file is refused (exit 2).")
     _add_format_arg(au, choices=("text", "json"))
     au.set_defaults(func=_cmd_autopsy)
 
@@ -9513,7 +9571,11 @@ def build_parser() -> argparse.ArgumentParser:
             "the per-category breakdown with worst measured magnitudes, and "
             "the worst-calls ranking linking to each call's own autopsy "
             "report, plus a machine-readable summary envelope and a "
-            "run-over-run trend strip when prior envelopes exist. Offline; "
+            "run-over-run trend strip when prior envelopes exist. With "
+            "--against PREVIOUS the folder run is also a build-vs-build "
+            "gate: calls are matched by file name and each call's critical "
+            "incidents are judged worse, better or same against the earlier "
+            "run (--fail-on-worse exits 1 on any worse). Offline; "
             "no accuracy percentage anywhere."
         ),
         epilog=(
@@ -9521,6 +9583,10 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato scan ./calls\n"
             "  hotato scan ./calls --cost-config costs.json\n"
+            "  hotato scan ./build-b-calls --against ./build-a-calls "
+            "--fail-on-worse\n"
+            "  hotato scan ./calls --against hotato-output/scan-0123456789ab.json "
+            "--tolerance 0.25\n"
             "  hotato scan --stereo full-call.wav\n"
             "  hotato scan --stereo full-call.wav --top 5\n"
             "  hotato scan --stereo full-call.wav --format json --out candidates.json\n"
@@ -9538,6 +9604,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="folder mode only: JSON mapping incident kinds to "
                          "YOUR per-incident figures; only then do est. cost "
                          "totals render")
+    sc.add_argument("--against", default=None, metavar="PREVIOUS",
+                    help="folder mode only, the build-vs-build gate: an "
+                         "earlier scan envelope (hotato-output/scan-<id>.json) "
+                         "or the earlier build's folder of recordings. Calls "
+                         "are matched by file name; per call and incident "
+                         "kind the CRITICAL incidents are worse (count up, "
+                         "or worst overlap/gap up by more than --tolerance), "
+                         "better, or same. Warning changes are reported and "
+                         "never gate. Unmatched calls are listed, never "
+                         "failed.")
+    sc.add_argument("--fail-on-worse", action="store_true",
+                    help="with --against: exit 1 when any call is worse")
+    sc.add_argument("--tolerance", type=float, default=None, metavar="SEC",
+                    help="with --against: seconds the worst magnitude may "
+                         "rise or fall before it counts (default 0.15)")
     sc.add_argument("--caller-channel", type=int, default=0)
     sc.add_argument("--agent-channel", type=int, default=1)
     sc.add_argument("--top", type=int, default=20,

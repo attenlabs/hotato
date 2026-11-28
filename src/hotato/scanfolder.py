@@ -298,9 +298,18 @@ def run_scan_folder(
         calls_raw.append((call_result, call_html))
 
         worst = None
+        kind_stats: dict = {}
         for inc in call_result["incidents"]:
             mag = _incident_magnitude(inc)
             worst = _worse(worst, mag)
+            ks = kind_stats.setdefault(inc["kind_key"], {
+                "critical": 0, "critical_worst_sec": None,
+                "warning": 0, "warning_worst_sec": None})
+            sev = "critical" if inc["severity"] == "CRITICAL" else "warning"
+            ks[sev] += 1
+            if mag is not None and (ks[sev + "_worst_sec"] is None
+                                    or mag["value"] > ks[sev + "_worst_sec"]):
+                ks[sev + "_worst_sec"] = mag["value"]
             k = inc["kind_key"]
             slot = by_kind.setdefault(
                 k, {"kind_key": k, "kind": inc["kind"], "count": 0,
@@ -326,6 +335,10 @@ def run_scan_folder(
             # ("<kind> in N of M calls this run").
             "kinds": sorted({inc["kind_key"]
                              for inc in call_result["incidents"]}),
+            # Per kind and severity: the count and the worst primary
+            # measurement (overlap_sec, gap_sec, ...). What the build-vs-build
+            # gate (hotato.scangate) compares.
+            "kind_stats": {k: kind_stats[k] for k in sorted(kind_stats)},
             "worst": worst,
             "report_path": call_result["report_path"],
         })
