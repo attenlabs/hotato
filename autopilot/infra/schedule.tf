@@ -8,18 +8,18 @@ resource "google_workflows_workflow" "run_jobs" {
 
 locals {
   schedules = {
-    atlas         = { cron = "0 * * * *", jobs = ["atlas"] }
-    atlas-recheck = { cron = "30 3 * * *", jobs = ["atlas-recheck"] }
-    atlas-audit   = { cron = "30 4 * * 3", jobs = ["atlas-audit"] }
-    atlas-watch   = { cron = "40 1,7,13,19 * * *", jobs = ["atlas-watch"] }
-    atlas-wheel   = { cron = "15 9 * * *", jobs = ["atlas-wheel"] }
+    atlas           = { cron = "0 * * * *", jobs = ["atlas"] }
+    atlas-recheck   = { cron = "30 3 * * *", jobs = ["atlas-recheck"] }
+    atlas-audit     = { cron = "30 4 * * 3", jobs = ["atlas-audit"] }
+    atlas-watch     = { cron = "40 1,7,13,19 * * *", jobs = ["atlas-watch"] }
+    atlas-wheel     = { cron = "15 9 * * *", jobs = ["atlas-wheel"] }
     insights-daily  = { cron = "30 22 * * *", jobs = ["insights-daily"] }
     insights-weekly = { cron = "0 14 * * 1", jobs = ["insights-weekly"] }
-    upkeep        = { cron = "0 2 * * *", jobs = ["upkeep"] }
-    freshness     = { cron = "0 3 * * *", jobs = ["freshness"] }
-    builder       = { cron = "0 4 * * *", jobs = ["builder", "reviewer"] }
-    simulate      = { cron = "0 5 * * *", jobs = ["simulate"] }
-    scorecard     = { cron = "0 6 * * 1", jobs = ["scorecard"] }
+    upkeep          = { cron = "0 2 * * *", jobs = ["upkeep"] }
+    freshness       = { cron = "0 3 * * *", jobs = ["freshness"] }
+    builder         = { cron = "0 4 * * *", jobs = ["builder", "reviewer"] }
+    simulate        = { cron = "0 5 * * *", jobs = ["simulate"] }
+    scorecard       = { cron = "0 6 * * 1", jobs = ["scorecard"] }
   }
 
   # Schedules that did not exist before this release are created paused, so they start only
