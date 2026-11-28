@@ -391,6 +391,38 @@ def test_live_mismatch_is_detected(tmp_path):
     assert site.live_mismatches(str(d), "https://h", live.get) == ["the live home page links a different stylesheet"]
 
 
+GEN_LLMS = """import sys
+sys.stdout.write(open("llms.txt").read().replace("README.md", "[README.md](https://raw/README.md)"))
+"""
+
+
+def _site_with_generator(tmp_path, gen=GEN_LLMS):
+    d = tmp_path / "s"
+    (d / "tools").mkdir(parents=True)
+    (d / "llms.txt").write_bytes(b"See README.md\n")
+    (d / "tools" / "gen_llms.py").write_text(gen)
+    (d / "index.html").write_text('<link rel="stylesheet" href="/assets/hotato.abcdef1234.css">')
+    return d
+
+
+def test_live_check_compares_the_served_llms_txt_not_the_committed_one(tmp_path):
+    # The site's staging script ships gen_llms.py's output, so the committed file never matches.
+    d = _site_with_generator(tmp_path)
+    css = b'href="/assets/hotato.abcdef1234.css"'
+    live = {"https://h/llms.txt": b"See [README.md](https://raw/README.md)\n", "https://h/": css}
+    assert site.live_mismatches(str(d), "https://h", live.get) == []
+    assert not any(p.name != "gen_llms.py" for p in (d / "tools").iterdir())  # nothing written
+    live["https://h/llms.txt"] = b"See README.md\n"  # the committed form is not what ships
+    assert site.live_mismatches(str(d), "https://h", live.get) == ["llms.txt differs from the live site"]
+
+
+def test_live_check_fails_closed_when_the_generator_fails(tmp_path):
+    d = _site_with_generator(tmp_path, gen="raise SystemExit(3)\n")
+    live = {"https://h/llms.txt": b"See README.md\n", "https://h/": b'href="/assets/hotato.abcdef1234.css"'}
+    assert site.live_mismatches(str(d), "https://h", live.get) == [
+        "llms.txt: the served form could not be built from this checkout"]
+
+
 STAGE = """#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
