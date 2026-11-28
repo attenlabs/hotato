@@ -1,6 +1,6 @@
 locals {
   gh_secrets       = ["github-bot-token"]
-  existing_secrets = ["github-bot-token", "cloudflare-pages-token"] # created by the owner's one-time setup script
+  existing_secrets = ["github-bot-token", "cloudflare-pages-token", "indexnow-key"] # created by the owner (indexnow-key: 27 Nov 2026, the key hotato.dev serves)
   sim_secrets      = ["telephony-account-sid", "telephony-auth-token", "voice-provider-api-key"]
   # OPTIONAL GitHub App credentials. Terraform makes the empty containers; jobs read them at
   # run time from Secret Manager (never as env refs, so a missing version breaks nothing) and
@@ -15,7 +15,7 @@ locals {
   # the hourly job (site checkout) and atlas-wheel (collector checkout) read the private
   # repositories; recheck and audit clone nothing and get none; only the hourly job deploys.
   atlas_repo_read_secrets = concat(["github-bot-token"], local.gh_app_secrets, local.atlas_repo_secrets)
-  atlas_publish_secrets   = concat(local.atlas_repo_read_secrets, ["cloudflare-pages-token"])
+  atlas_publish_secrets   = concat(local.atlas_repo_read_secrets, ["cloudflare-pages-token", "indexnow-key"])
 
   jobs_image        = "${var.region}-docker.pkg.dev/${var.project_id}/hotato/jobs:latest"
   placeholder_image = "us-docker.pkg.dev/cloudrun/container/hello"
