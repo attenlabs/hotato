@@ -679,8 +679,8 @@ incident kind, only CRITICAL incidents decide:
 
 | Verdict | When |
 | :-- | :-- |
-| worse | the critical count rose, or the worst critical magnitude rose by more than the tolerance |
-| better | the critical count fell, or the worst critical magnitude fell by more than the tolerance |
+| worse | the critical count rose; or, with the count unchanged, the worst critical magnitude rose by more than the tolerance |
+| better | the critical count fell; or, with the count unchanged, the worst critical magnitude fell by more than the tolerance |
 | same | neither |
 
 The magnitude is the incident's primary measurement: `overlap_sec` for
@@ -13737,7 +13737,9 @@ hotato trace export contracts/refund-cutoff-001.hotato --format otel --out otel.
 `voice_trace.jsonl` is JSONL (one meta line, then one line per span -- the
 same convention `evidence/frames.jsonl` uses), validating against
 `hotato.voice_trace.v1` (`src/hotato/schema/voice_trace.v1.json`) once
-reassembled by `hotato.trace.load_voice_trace_jsonl`:
+reassembled by `hotato.trace.load_voice_trace_jsonl`. On disk, the first line
+holds every key below except `spans`, plus `"_meta": true`; each later line is
+one span object. The reassembled object:
 
 ```json
 {

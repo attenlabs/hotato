@@ -4,13 +4,19 @@ Two runs of the same kind of folder (the calls recorded against build A and
 against build B) are matched call by call, by the recording's path inside the
 folder. Per call and per incident kind:
 
-  * worse   -- the CRITICAL count rose, or the worst measured magnitude of
-               the critical incidents (the incident's primary measurement:
-               ``gap_sec`` for dead air, ``overlap_sec`` for talk-over and
-               barge-in) rose by more than the tolerance;
-  * better  -- the reverse (fewer critical incidents, or a worst magnitude
-               lower by more than the tolerance);
+  * worse   -- the CRITICAL count rose; or, with the count unchanged, the
+               worst measured magnitude of the critical incidents (the
+               incident's primary measurement: ``gap_sec`` for dead air,
+               ``overlap_sec`` for talk-over and barge-in) rose by more than
+               the tolerance;
+  * better  -- the reverse (fewer critical incidents; or, with the count
+               unchanged, a worst magnitude lower by more than the tolerance);
   * same    -- neither.
+
+The count decides first: a build that removed an incident is better even
+when the one left is longer. Magnitude differences are rounded to the
+microsecond before the tolerance comparison, so a change of exactly the
+tolerance is "same" whatever the starting value.
 
 Only CRITICAL incidents decide worse or better. A change in the WARNING
 incidents (count or worst magnitude beyond the tolerance) is reported on its
@@ -90,12 +96,15 @@ def _side(stats: Optional[dict], sev: str) -> dict:
 
 def _judge(prev: dict, cur: dict, tol: float) -> str:
     """worse / better / same for one kind's side-by-side, count first."""
+    if cur["count"] != prev["count"]:
+        return "worse" if cur["count"] > prev["count"] else "better"
     pw, cw = prev["worst_sec"], cur["worst_sec"]
-    rose = pw is not None and cw is not None and cw - pw > tol
-    fell = pw is not None and cw is not None and pw - cw > tol
-    if cur["count"] > prev["count"] or rose:
+    if pw is None or cw is None:
+        return "same"
+    diff = round(cw - pw, 6)
+    if diff > tol:
         return "worse"
-    if cur["count"] < prev["count"] or fell:
+    if -diff > tol:
         return "better"
     return "same"
 

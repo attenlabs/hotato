@@ -161,7 +161,7 @@ def load_voice_trace_jsonl(path: str) -> dict:
         meta = json.loads(raw_lines[0])
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path!r} is not a readable voice trace: {exc}") from exc
-    if not meta.get("_meta") or meta.get("schema") != SCHEMA:
+    if not isinstance(meta, dict) or not meta.get("_meta") or meta.get("schema") != SCHEMA:
         raise ValueError(
             f"{path!r} is not a {SCHEMA} voice trace (missing/mismatched "
             "meta line)"

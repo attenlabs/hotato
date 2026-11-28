@@ -320,8 +320,8 @@ incident kind, only CRITICAL incidents decide:
 
 | Verdict | When |
 | :-- | :-- |
-| worse | the critical count rose, or the worst critical magnitude rose by more than the tolerance |
-| better | the critical count fell, or the worst critical magnitude fell by more than the tolerance |
+| worse | the critical count rose; or, with the count unchanged, the worst critical magnitude rose by more than the tolerance |
+| better | the critical count fell; or, with the count unchanged, the worst critical magnitude fell by more than the tolerance |
 | same | neither |
 
 The magnitude is the incident's primary measurement: `overlap_sec` for

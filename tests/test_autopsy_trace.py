@@ -112,7 +112,9 @@ def test_invalid_trace_is_refused_exit_2(tmp_path, monkeypatch, capsys):
     _write_trace(bad_span, [{"type": "tool_call", "start_sec": "soon"}])
     not_obj = tmp_path / "bad3.jsonl"
     _write_trace(not_obj, [["nope"]])
-    for p in (bad_meta, bad_span, not_obj, tmp_path / "missing.jsonl"):
+    list_meta = tmp_path / "bad4.jsonl"
+    list_meta.write_text('[1]\n')
+    for p in (bad_meta, bad_span, not_obj, list_meta, tmp_path / "missing.jsonl"):
         assert cli.main(["autopsy", wav, "--trace", str(p)]) == 2
         capsys.readouterr()
     assert not os.path.exists("hotato-output")

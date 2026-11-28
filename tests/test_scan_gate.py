@@ -186,6 +186,11 @@ def test_judge_unit_rules():
     assert j(p, {"count": 1, "worst_sec": 1.16}, 0.15) == "worse"
     assert j(p, {"count": 0, "worst_sec": None}, 0.15) == "better"
     assert j(p, {"count": 1, "worst_sec": 0.8}, 0.15) == "better"
+    # the count decides first: one incident removed is better even if the one left is longer
+    assert j({"count": 2, "worst_sec": 1.0}, {"count": 1, "worst_sec": 2.0}, 0.15) == "better"
+    # exactly the tolerance is "same" whatever the base (0.65 - 0.5 is 0.15000000000000002 in floats)
+    assert j({"count": 1, "worst_sec": 0.5}, {"count": 1, "worst_sec": 0.65}, 0.15) == "same"
+    assert j({"count": 1, "worst_sec": 0.65}, {"count": 1, "worst_sec": 0.5}, 0.15) == "same"
 
 
 def test_without_against_folder_output_is_unchanged(tmp_path, monkeypatch, capsys):
