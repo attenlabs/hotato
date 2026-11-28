@@ -82,11 +82,10 @@ import tempfile
 import wave
 from typing import List, Optional, Tuple
 
-from .atlas_ids import atlas_for_kind
-
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import energy_vad
+from .atlas_ids import atlas_for_kind
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
 

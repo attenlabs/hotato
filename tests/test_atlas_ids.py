@@ -6,7 +6,6 @@ import re
 import subprocess
 import sys
 
-
 from hotato import autopsy
 from hotato.atlas_ids import _snapshot, atlas_for_kind
 
