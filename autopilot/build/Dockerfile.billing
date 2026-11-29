@@ -1,0 +1,15 @@
+# One image for the billing service (hotato-billing) and the two billing jobs (hotato-sprint-fulfil,
+# hotato-meter). The service runs the default command; each job sets its own (python jobs/<name>.py).
+# Build context: the repository root. hotato itself is installed from /app, so the fulfilment job
+# scores with the same CLI a buyer runs; ffmpeg converts MP3 uploads to WAV.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY . .
+RUN pip install --no-cache-dir ".[cloud]" google-cloud-storage==2.18.2 \
+    && python -c "import hotato, fastapi, uvicorn, google.cloud.storage"
+WORKDIR /app/autopilot
+ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app/autopilot:/app/autopilot/jobs PORT=8080
+# Cloud Run sits behind a proxy: take the scheme and host from its headers so release links are https.
+CMD exec uvicorn billing.service:app --host 0.0.0.0 --port "$PORT" --proxy-headers --forwarded-allow-ips '*'

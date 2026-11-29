@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import api, connections, deps, web
+from . import admin, api, connections, deps, web
 from . import db as m
 from .config import Settings
 from .security import Vault
@@ -68,4 +68,5 @@ def create_app(settings: Optional[Settings] = None, *,
 
     app.include_router(web.router)
     app.include_router(api.router)
+    app.include_router(admin.router)
     return app

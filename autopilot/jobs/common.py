@@ -120,6 +120,20 @@ class Store:
             return json.dumps(fn(obj), indent=2, sort_keys=True).encode()
         return json.loads(self.update_bytes(key, wrap))
 
+    def list_keys(self, prefix):
+        """Every key under prefix, sorted (lock and temp files of local mode left out)."""
+        if self.local:
+            out = []
+            for root, _, files in os.walk(self.local):
+                for f in files:
+                    if f.endswith((".lock", ".tmp")):
+                        continue
+                    key = os.path.relpath(os.path.join(root, f), self.local).replace(os.sep, "/")
+                    if key.startswith(prefix):
+                        out.append(key)
+            return sorted(out)
+        return sorted(b.name for b in self._b().list_blobs(prefix=prefix))
+
     def append_jsonl(self, key, rows):
         """Append-only log: one JSON object per line."""
         rows = [rows] if isinstance(rows, dict) else list(rows)

@@ -38,6 +38,10 @@ class Settings:
     allow_signup: bool
     max_body_bytes: int
     session_days: int = 14
+    # Hosted operation only: the bearer token for /api/admin/v1 (tenant provisioning
+    # and usage). Empty = those routes do not exist (404). Self-hosting needs neither.
+    admin_token: str = ""
+    billing_url: str = ""   # shown on a suspended workspace: where to update billing
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -60,4 +64,23 @@ class Settings:
             allow_signup=overrides.get(
                 "allow_signup", _flag("HOTATO_CLOUD_ALLOW_SIGNUP", False)),
             max_body_bytes=int(os.environ.get("HOTATO_CLOUD_MAX_BODY_BYTES", 8 * 1024 * 1024)),
+            admin_token=_usable(overrides.get("admin_token", _admin_token())),
+            billing_url=os.environ.get("HOTATO_CLOUD_BILLING_URL", "").strip(),
         )
+
+
+def _admin_token() -> str:
+    """HOTATO_CLOUD_ADMIN_TOKEN, else the file HOTATO_CLOUD_ADMIN_TOKEN_FILE names (a mounted
+    secret). Shorter than the secret minimum = off, so a typo never opens the routes."""
+    tok = os.environ.get("HOTATO_CLOUD_ADMIN_TOKEN", "").strip()
+    path = os.environ.get("HOTATO_CLOUD_ADMIN_TOKEN_FILE", "").strip()
+    if not tok and path and os.path.exists(path):
+        from ..errors import open_regular  # FIFO-safe: a mounted secret is a regular file
+        with open_regular(path, "r", encoding="utf-8") as fh:
+            tok = fh.read().strip()
+    return tok
+
+
+def _usable(tok: str) -> str:
+    tok = (tok or "").strip()
+    return tok if len(tok) >= MIN_SECRET_LEN else ""
