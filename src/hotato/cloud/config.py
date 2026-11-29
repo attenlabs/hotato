@@ -75,7 +75,8 @@ def _admin_token() -> str:
     tok = os.environ.get("HOTATO_CLOUD_ADMIN_TOKEN", "").strip()
     path = os.environ.get("HOTATO_CLOUD_ADMIN_TOKEN_FILE", "").strip()
     if not tok and path and os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
+        from ..errors import open_regular  # FIFO-safe: a mounted secret is a regular file
+        with open_regular(path, "r", encoding="utf-8") as fh:
             tok = fh.read().strip()
     return tok
 
