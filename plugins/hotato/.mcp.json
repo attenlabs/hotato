@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "hotato": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "hotato[mcp]",
+        "hotato-mcp"
+      ]
+    }
+  }
+}

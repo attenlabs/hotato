@@ -1,0 +1,9 @@
+# A Pipecat Evals scenario file (pipecat.evals.scenario). Adjust the turns and
+# expectations to your bot; hotato needs only that the run is in audio mode
+# (the user's turns spoken to the bot) so there is audio to measure.
+name: turn-taking
+scenarios:
+  - name: greeting-and-question
+    turns:
+      - user: "Hi, I'd like to check the status of my order."
+      - user: "It's order number four five six."

@@ -1,0 +1,26 @@
+{
+  "name": "hotato",
+  "owner": {
+    "name": "Attention Labs, Inc."
+  },
+  "metadata": {
+    "description": "Call forensics and regression guards for voice agents."
+  },
+  "plugins": [
+    {
+      "name": "hotato",
+      "source": "./plugins/hotato",
+      "description": "Find what broke in a voice-agent call, pin it as a check, gate CI on it. Bundles the hotato MCP server and a skill.",
+      "version": "1.22.0",
+      "homepage": "https://hotato.dev",
+      "repository": "https://github.com/attenlabs/hotato",
+      "license": "MIT",
+      "keywords": [
+        "voice-agents",
+        "mcp",
+        "ci",
+        "evals"
+      ]
+    }
+  ]
+}

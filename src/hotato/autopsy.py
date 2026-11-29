@@ -85,6 +85,7 @@ from typing import List, Optional, Tuple
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import energy_vad
+from .atlas_ids import atlas_for_kind
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
 
@@ -571,6 +572,9 @@ def run_autopsy(
         inc["rank"] = rank
         inc["id"] = f"{apx}#{rank}"
         inc["kind"] = _KIND_LABELS[inc["kind_key"]]
+        atlas = atlas_for_kind(inc["kind_key"])
+        if atlas:
+            inc["atlas"] = atlas
     cost_summary = _apply_costs(incidents, cost_config)
 
     n_crit = sum(1 for i in incidents if i["severity"] == "CRITICAL")
@@ -635,6 +639,8 @@ def render_text(result: dict) -> str:
             f"t={inc['t_sec']:.2f}s  {inc['detail']}"
         )
         lines.append(f"      {inc['plain_english']}")
+        if inc.get("atlas"):
+            lines.append(f"      atlas: {inc['atlas']['id']}  {inc['atlas']['url']}")
         if result["mode"] == "mono":
             lines.append(
                 f"      confidence {inc['confidence']:.2f} "
@@ -861,6 +867,12 @@ def build_report_html(result: dict, tracks) -> str:
             f'<div class="idetail">{esc(inc["detail"])}</div>',
             f'<div class="iplain">{esc(inc["plain_english"])}</div>',
         ]
+        if inc.get("atlas"):
+            a = inc["atlas"]
+            parts.append(
+                '<div class="iatlas">atlas: '
+                f'{esc(a["id"])} {esc(a["url"])}</div>'
+            )
         if "confidence" in inc:
             parts.append(
                 f'<div class="iconf">confidence {inc["confidence"]:.2f} '

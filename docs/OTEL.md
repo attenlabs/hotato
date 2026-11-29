@@ -1,5 +1,9 @@
 # OTel ingest: two source shapes
 
+This page covers reading OTel traces INTO hotato. To send hotato's findings
+OUT to Langfuse, Arize Phoenix or LangSmith over OTLP, see
+[`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
+
 `hotato trace ingest --otel FILE` turns an OTel trace into hotato's own
 `hotato.voice_trace.v1` spans -- reading a file you already have (an
 exported trace, or a script's own event log) offline, once, and

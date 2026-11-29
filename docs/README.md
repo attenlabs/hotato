@@ -78,6 +78,7 @@ name that worked before 1.17 still runs unchanged.
 - [OBSERVE.md](OBSERVE.md) - LLM and voice observability from your OpenTelemetry spans, locally
 - [TRACE.md](TRACE.md) - voice traces: the pipeline-event timeline
 - [OTEL.md](OTEL.md) - ingest OTel traces into the `voice_trace` span format
+- [OTEL-EXPORT.md](OTEL-EXPORT.md) - export findings as OTel spans to Langfuse, Phoenix, LangSmith
 - [latency-waterfall.md](latency-waterfall.md) - per-hop latency waterfall from a scored call
 
 ### Test and simulate
@@ -100,7 +101,8 @@ name that worked before 1.17 still runs unchanged.
 
 - [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) - turn one bad call into a CI gate, step by step
 - [STARTER.md](STARTER.md) - `hotato lab init starter` scaffolds a CI gate and config
-- [PYTEST.md](PYTEST.md) - the pytest fixture and opt-in session gate
+- [PYTEST.md](PYTEST.md) - the pytest fixtures and opt-in session gate
+- [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
 - [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
 - [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only

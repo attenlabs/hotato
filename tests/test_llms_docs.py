@@ -254,24 +254,25 @@ def test_release_workflow_registry_publish_job_is_hard_gated():
     m = re.search(r"(?ms)^  publish-mcp-registry:\n(.*?)(?=^  \S|\Z)", text)
     assert m, "publish-mcp-registry job not found"
     publish_block = m.group(1)
-    # Gate (since 2026-07-16): the job fires ONLY on a manual dispatch that
-    # sets confirm_registry_publish=true. On a tag push the `inputs` context
-    # is empty, so the condition is false and the job never runs there. The
-    # original one-way first publish happened under a hardcoded `if: false`;
-    # this test now holds the dispatch-input invariant instead.
+    # Every version tag publishes (no manual gate); a confirmed dispatch
+    # still re-publishes without a tag.
     assert re.search(
-        r"^\s*if:\s*\$\{\{\s*inputs\.confirm_registry_publish\s*==\s*true\s*\}\}",
+        r"^\s*if:\s*\$\{\{\s*github\.repository == 'attenlabs/hotato' && "
+        r"\(startsWith\(github\.ref, 'refs/tags/v'\) \|\| inputs\.confirm_registry_publish == true\)\s*\}\}",
         publish_block, re.MULTILINE,
-    ), (
-        "publish-mcp-registry must be gated on the confirm_registry_publish "
-        "dispatch input (and therefore inert on tag pushes)"
-    )
+    ), "publish-mcp-registry must run on every v* tag push"
+    assert "needs: sanity" in publish_block
+    assert "github.repository == 'attenlabs/hotato'" in publish_block
+    assert "releases/latest" not in publish_block
+    assert re.search(r"MCP_PUBLISHER_SHA256: [0-9a-f]{64}", publish_block)
+    assert "sha256sum -c" in publish_block
+    assert "pypi.org/pypi/hotato/" in publish_block
     assert "mcp-publisher" in publish_block
 
     sm = re.search(r"(?ms)^  sanity:\n(.*?)(?=^  \S|\Z)", text)
     assert sm, "sanity job not found"
     assert "mcp-publisher" not in sm.group(1), (
-        "mcp-publisher must only be invoked inside the gated job"
+        "mcp-publisher must only be invoked inside the publish job"
     )
 
 
@@ -345,3 +346,12 @@ def test_citation_cff_is_valid_and_version_matches_pyproject():
     pyproject = _read("pyproject.toml")
     pm = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject)
     assert citation_version == pm.group(1)
+
+
+def test_server_json_description_carries_the_readme_promise_line():
+    """The registry description is the README's promise line (plus a short tail)."""
+    server = json.loads(_read("server.json"))
+    promise = "Find what broke in your agent calls. Pin it and CI stays red until you fix it."
+    assert promise in _read("README.md")
+    assert server["description"].startswith(promise)
+    assert len(server["description"]) <= 100

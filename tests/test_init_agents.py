@@ -17,7 +17,7 @@ import os
 import pytest
 
 from hotato import cli, initcmd
-from hotato.cli import _CORE_LOOP_STEPS
+from hotato.cli import _START_HERE_STEPS
 
 
 def _read(path):
@@ -41,7 +41,7 @@ def test_agents_md_created_when_absent_with_the_core_loop(tmp_path):
     assert initcmd.AGENTS_BLOCK_BEGIN in text
     assert initcmd.AGENTS_BLOCK_END in text
     # The registration reuses the CLI's own core loop, byte-congruent.
-    for cmd, _blurb in _CORE_LOOP_STEPS:
+    for cmd, _blurb in _START_HERE_STEPS:
         assert cmd in text
     assert "hotato describe --format json" in text
     assert initcmd.MCP_COMMAND in text
@@ -107,7 +107,7 @@ def test_claude_skill_written_when_claude_dir_exists(tmp_path):
     text = _read(skill)
     assert text.startswith("---\nname: hotato\n")
     assert "description:" in text
-    for cmd, _blurb in _CORE_LOOP_STEPS:
+    for cmd, _blurb in _START_HERE_STEPS:
         assert cmd in text
     # idempotent
     second = initcmd.register_agents(str(tmp_path))
@@ -157,7 +157,7 @@ def test_cursor_rule_written_when_cursor_dir_exists(tmp_path):
     text = _read(rule)
     assert text.startswith("---\ndescription:")
     assert "alwaysApply: false" in text
-    for cmd, _blurb in _CORE_LOOP_STEPS:
+    for cmd, _blurb in _START_HERE_STEPS:
         assert cmd in text
     second = initcmd.register_agents(str(tmp_path))
     assert _by_surface(second)["cursor-rule"]["action"] == "unchanged"

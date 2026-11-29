@@ -9,6 +9,30 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- Atlas ids on findings: an autopsy incident that maps one-to-one to a failure mode in
+  the public Atlas (talk-over, dead air, latency spike) prints its id and URL in the text
+  output, the JSON `atlas` field and the HTML report. The mapping ships as package data
+  (`scripts/build_atlas_modes.py`); nothing is fetched at runtime.
+- README opens with a five-line pytest test on a shipped sample call.
+- Pipecat and LiveKit test integrations: one added line in an existing
+  Pipecat eval (`with hotato.integrations.pipecat.turn_taking():`) or LiveKit
+  Agents audio test (`await hotato.integrations.livekit.assert_turn_taking(session)`)
+  captures the session audio per party and fails the test on talk-over, an
+  un-yielded barge-in or dead air, with the measured numbers. A bot-side
+  `recorder()` processor covers Pipecat suites run in other processes. The
+  checks (`hotato.turn_checks`, stdlib only) use `hotato autopsy`'s CRITICAL
+  bars as defaults and report per-turn response latency; a
+  `hotato_turn_taking` pytest fixture takes any two-channel WAV. Frameworks
+  are imported lazily through the existing `hotato[pipecat]` /
+  `hotato[livekit]` extras. Guide: `docs/integrations-pipecat-livekit.md`;
+  examples: `examples/pipecat-eval/`, `examples/livekit-pytest/`.
+- OpenTelemetry export (`hotato[otel]`): `hotato autopsy --otel` (or
+  `HOTATO_OTEL_EXPORT=1`) and `report.to_otel()` send one trace per call over
+  OTLP, with each check as a GenAI `gen_ai.evaluation.result` event and each
+  incident as a timed child span, for Langfuse, Arize Phoenix and LangSmith.
+  Endpoint and headers come from the standard `OTEL_EXPORTER_OTLP_*`
+  environment; an endpoint alone never turns export on. Findings only, never
+  audio. Guide with the environment for each tool: `docs/OTEL-EXPORT.md`.
 - Custom metrics: write a check as a plain Python function (`metric_*` in
   `./hotato_metrics/*.py`, a `--metrics PATH`, or a `hotato.metrics` entry
   point) and use it as `kind: custom` in an assertions file or a conversation

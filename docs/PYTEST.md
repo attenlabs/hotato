@@ -1,7 +1,7 @@
 # Pytest: the fixture and the gate
 
 Install hotato and the plugin registers itself: standard `pytest11` entry
-point, zero `conftest.py`, zero imports. It adds one fixture and one
+point, zero `conftest.py`, zero imports. It adds two fixtures and one
 opt-in session gate, both scoring with the CLI's engine and returning the
 same envelope every hotato surface emits.
 
@@ -34,6 +34,22 @@ The envelope is the standard machine shape (`schema_version` "1"): per
 event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
 Assert on whatever your test cares about.
+
+## The `hotato_turn_taking` fixture
+
+Assert the turn-taking checks (talk-over, an un-yielded barge-in, dead air,
+and optionally response latency) on any two-channel recording, caller on
+channel 0 and agent on channel 1:
+
+```python
+def test_no_dead_air(hotato_turn_taking):
+    report = hotato_turn_taking("session.wav", max_dead_air_sec=4.0)
+    assert report.metrics["turns"] >= 2
+```
+
+It fails the test with the measured numbers when a check goes past its
+limit. For a Pipecat eval or a LiveKit AgentSession test, which capture the
+recording for you in one line, see `docs/integrations-pipecat-livekit.md`.
 
 ## The `--hotato-suite` session gate
 
