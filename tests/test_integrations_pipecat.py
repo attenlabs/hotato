@@ -139,8 +139,11 @@ def test_a_recorder_shape_change_is_reported_not_swallowed(tmp_path):
 
 
 def test_stereo_path_for():
-    assert hp.stereo_path_for("runs/a/scenario.wav") == os.path.join(
-        "runs/a", "scenario.hotato.wav")
+    # Only the extension changes; the caller's own separators are kept, so the
+    # expected value is not built with os.path.join (a backslash on Windows).
+    assert hp.stereo_path_for("runs/a/scenario.wav") == "runs/a/scenario.hotato.wav"
+    assert hp.stereo_path_for(os.path.join("runs", "b.wav")) == os.path.join(
+        "runs", "b.hotato.wav")
 
 
 class FakeAudioBufferProcessor:
