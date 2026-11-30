@@ -400,8 +400,8 @@ _EXIT_CODES: dict = {
             "decompressed size past --max-bytes)"),
     ),
     "trace": (
-        (2, "no subcommand given (see hotato trace ingest/attach/export "
-            "--help)"),
+        (2, "no subcommand given (see hotato trace ingest/attach/export/"
+            "latency --help)"),
     ),
     "trace ingest": (
         (0, "voice_trace.jsonl written"),
@@ -421,6 +421,12 @@ _EXIT_CODES: dict = {
             "bridge JSONL"),
         (2, "usage error, no trace attached to the bundle, or an existing "
             "--out without --force"),
+    ),
+    "trace latency": (
+        (0, "the per-stage latency breakdown was printed (a stage measured "
+            "on fewer than 5 turns reads INCONCLUSIVE)"),
+        (2, "usage error, an unreadable or malformed OTel source, or a trace "
+            "with no recognized STT/LLM/TTS or turn spans"),
     ),
     "observe": (
         (2, "no subcommand given (see hotato observe capture/cost/"
@@ -1581,9 +1587,15 @@ def _cmd_report(args) -> int:
     # report.py never imports hotato.trace -- that would be a circular import)
     # and handed to the report builder purely as CONTEXT; it is never scored.
     trace = None
+    if args.trace and args.otel:
+        raise ValueError(
+            "--trace and --otel both attach a voice trace; pass one of them")
     if args.trace:
         from . import trace as _trace
         trace = _trace.load_voice_trace_jsonl(args.trace)
+    elif args.otel:
+        from . import trace as _trace
+        trace = _trace.load_otel_trace(args.otel)
     out = args.out
     if out is None:
         out = "hotato-report.md" if args.format == "md" else "hotato-report.html"
@@ -3519,6 +3531,23 @@ def _cmd_trace_export(args) -> int:
         print(_errors.safe_json_dumps(_trace.export_result_json(result), indent=2))
     else:
         print(_trace.render_export_text(result))
+    return 0
+
+
+def _cmd_trace_latency(args) -> int:
+    from . import latency_stages as _latency
+    from . import trace as _trace
+
+    vt = _trace.load_otel_trace(args.otel)
+    result = _latency.compute(vt)
+    if not result["recognized"]:
+        raise ValueError(result["message"])
+    fmt = vt["source"]["format"]
+    if args.format == "json":
+        print(_errors.safe_json_dumps(
+            _latency.result_json(result, source=args.otel, fmt=fmt), indent=2))
+    else:
+        print(_latency.render_text(result, source=args.otel, fmt=fmt))
     return 0
 
 
@@ -6779,6 +6808,14 @@ def build_parser() -> argparse.ArgumentParser:
                          "pipeline events (TTS cancel/stop, ASR partials, tool "
                          "calls) shown alongside the timing. Context only, "
                          "never scored; a redacted span shows [redacted].")
+    rp.add_argument("--otel", default=None, metavar="FILE",
+                    help="an OTel trace file (the shapes `hotato trace "
+                         "ingest` reads), parsed in memory with the same "
+                         "redaction defaults and attached like --trace. When "
+                         "its spans carry Pipecat or LiveKit STT/LLM/TTS "
+                         "stages, the report adds the per-stage latency table "
+                         "(P50/P95 per stage, n shown; see "
+                         "docs/LATENCY-STAGES.md).")
     rp.add_argument("--out", default=None, metavar="PATH",
                     help="where to write the report (default hotato-report.html, "
                          "or hotato-report.md with --format md)")
@@ -8116,7 +8153,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     trsub = tr.add_subparsers(dest="trace_command", required=True,
-                              metavar="ingest|attach|export")
+                              metavar="ingest|attach|export|latency")
 
     ti = trsub.add_parser(
         "ingest",
@@ -8235,6 +8272,38 @@ def build_parser() -> argparse.ArgumentParser:
                          "(--format is already claimed by the export "
                          "format on this subcommand)")
     te.set_defaults(func=_cmd_trace_export)
+
+    tl = trsub.add_parser(
+        "latency",
+        help="per-stage latency per turn (STT, LLM first token and total, "
+             "TTS first byte, end to end) with per-call P50/P95",
+        description=(
+            "Read --otel FILE (the same shapes `trace ingest` reads: a "
+            "standard OTel JSON export, a Collector file-exporter JSONL of "
+            "such exports, hotato's bridge JSONL, or an ingested "
+            "voice_trace.jsonl) and compute, per turn, the STT latency, the "
+            "LLM time to first token and total, the TTS time to first byte, "
+            "and the end-to-end response latency, from the span names and "
+            "attributes Pipecat and LiveKit Agents emit (see "
+            "docs/LATENCY-STAGES.md). Then per call, per stage: P50 and P95 "
+            "by the nearest-rank method with n shown; a stage measured on "
+            "fewer than 5 turns reads INCONCLUSIVE instead of percentiles. "
+            "Offline; reads the file only."
+        ),
+        epilog=(
+            _exit_codes_epilog("trace latency") + "\n\n"
+            "Examples:\n"
+            "  hotato trace latency --otel pipecat-trace.json\n"
+            "  hotato trace latency --otel livekit-trace.json --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    tl.add_argument("--otel", required=True, metavar="FILE",
+                    help="an OTel JSON export (resourceSpans), a JSONL of "
+                         "them, hotato's OTel bridge JSONL, or a "
+                         "voice_trace.jsonl")
+    _add_format_arg(tl, choices=("text", "json"))
+    tl.set_defaults(func=_cmd_trace_latency)
 
     # --- observe: local-first, deterministic LLM/voice observability --------
     ob = sub.add_parser(

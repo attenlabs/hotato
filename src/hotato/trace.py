@@ -62,6 +62,8 @@ __all__ = [
     "TOOL_LIFECYCLE_SPAN_TYPES",
     "TRACE_REL_PATH",
     "ingest_otel",
+    "parse_otel_source",
+    "load_otel_trace",
     "render_ingest_text",
     "ingest_result_json",
     "attach_trace",
@@ -395,6 +397,93 @@ def _sort_key(span: dict):
     return (t if t is not None else float("inf"),)
 
 
+def _merge_resource_spans_lines(text: str) -> Optional[dict]:
+    """A newline-delimited file of standard OTel JSON documents (the shape an
+    OTel Collector file exporter writes: one ``{"resourceSpans": [...]}``
+    object per line) merged into ONE document, or None when the text is not
+    that shape (so the bridge parser handles it)."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    merged = []
+    for ln in lines:
+        try:
+            rec = json.loads(ln)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(rec, dict) or "resourceSpans" not in rec:
+            return None
+        merged.extend(rec.get("resourceSpans") or [])
+    return {"resourceSpans": merged}
+
+
+def parse_otel_source(otel_path: str) -> dict:
+    """Read ``otel_path`` and parse it with the matching parser, writing
+    nothing. Three shapes: a standard OTel JSON export (one document with a
+    top-level ``resourceSpans`` array), a newline-delimited file of such
+    documents (an OTel Collector file exporter's output; merged), or hotato's
+    OTel bridge JSONL. Returns ``{"spans", "resource", "call_id", "format"}``
+    with the raw (not yet redacted) spans. Raises ``ValueError`` for an
+    unreadable file or a source with no spans."""
+    try:
+        with _open_regular(otel_path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as exc:
+        raise ValueError(f"{otel_path!r} is not readable: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{otel_path!r} is not a UTF-8 text file: {exc}") from exc
+
+    doc = None
+    try:
+        candidate = json.loads(text)
+        if isinstance(candidate, dict) and "resourceSpans" in candidate:
+            doc = candidate
+    except json.JSONDecodeError:
+        doc = _merge_resource_spans_lines(text)
+
+    try:
+        if doc is not None:
+            raw_spans, resource = _parse_otel_standard_json(doc)
+            return {"spans": raw_spans, "resource": resource, "call_id": None,
+                    "format": "otel-json"}
+        raw_spans, resource, src_call_id = _parse_bridge_jsonl(text)
+    except (AttributeError, TypeError) as exc:
+        # A JSON value of the wrong kind where an object or list was expected
+        # (a span that is a bare number, attributes that are a string, ...):
+        # a clear refusal, never a traceback.
+        raise ValueError(
+            f"{otel_path!r} is not a recognized OTel shape (expected a "
+            "resourceSpans export or hotato's bridge JSONL; see "
+            f"docs/OTEL.md): {exc}"
+        ) from exc
+    return {"spans": raw_spans, "resource": resource, "call_id": src_call_id,
+            "format": "otel-jsonl-bridge"}
+
+
+def load_otel_trace(otel_path: str, *, include_text: bool = False) -> dict:
+    """Parse ``otel_path`` into an in-memory ``hotato.voice_trace.v1`` object
+    (the same redaction defaults as ``trace ingest``: no call id, no agent
+    id, ASR text dropped unless ``include_text``), writing nothing. The
+    object has the shape :func:`load_voice_trace_jsonl` returns."""
+    src = parse_otel_source(otel_path)
+    spans = _redact_spans(src["spans"], include_text=include_text)
+    spans.sort(key=_sort_key)
+    resource = src["resource"]
+    return {
+        "schema": SCHEMA,
+        "created_by": CREATED_BY_INGEST,
+        "call_id": None,
+        "deployment": {
+            "stack": resource.get("stack") or resource.get("service.name"),
+            "agent_id": None,
+            "git_sha": resource.get("git_sha"),
+            "config_hash": resource.get("config_hash"),
+        },
+        "spans": spans,
+        "source": {"format": src["format"], "input_span_count": len(spans)},
+    }
+
+
 def ingest_otel(
     otel_path: str,
     *,
@@ -418,27 +507,9 @@ def ingest_otel(
             f"{out_path!r} already exists; pass --force to overwrite it, or "
             "choose a new --out"
         )
-    try:
-        with _open_regular(otel_path, "r", encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError as exc:
-        raise ValueError(f"{otel_path!r} is not readable: {exc}") from exc
-
-    doc = None
-    try:
-        candidate = json.loads(text)
-        if isinstance(candidate, dict) and "resourceSpans" in candidate:
-            doc = candidate
-    except json.JSONDecodeError:
-        pass
-
-    if doc is not None:
-        raw_spans, resource = _parse_otel_standard_json(doc)
-        src_call_id = None
-        fmt = "otel-json"
-    else:
-        raw_spans, resource, src_call_id = _parse_bridge_jsonl(text)
-        fmt = "otel-jsonl-bridge"
+    src = parse_otel_source(otel_path)
+    raw_spans, resource = src["spans"], src["resource"]
+    src_call_id, fmt = src["call_id"], src["format"]
 
     spans = _redact_spans(raw_spans, include_text=include_text)
     spans.sort(key=_sort_key)

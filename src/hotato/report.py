@@ -96,6 +96,7 @@ import math
 import os
 from typing import Any, Optional
 
+from . import latency_stages as _latency_stages
 from ._engine.score import ScoreConfig
 from ._stats import dist_summary
 from .acoustic import (
@@ -1975,6 +1976,12 @@ def _forensic_block(models: list, assertions: Optional[dict],
     if trace is None:
         return None
     block: dict = {"latency_waterfall": _latency_waterfall(trace)}
+    # Per-stage latency (STT / LLM / TTS / end to end, P50/P95 over turns):
+    # present only when the spans carry recognized stage spans (Pipecat /
+    # LiveKit shapes), so a trace without them renders exactly as before.
+    stages = _latency_stages.compute(trace)
+    if stages["recognized"]:
+        block["latency_stages"] = stages
     interrupted = _interrupted_speech(trace)
     if interrupted:
         block["interrupted_speech"] = interrupted
@@ -2049,6 +2056,27 @@ def _forensic_section(forensic: dict) -> str:
             '<table class="fxtab"><thead><tr><th>hop</th><th>latency</th>'
             f'<th>derived from</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
+    ls = forensic.get("latency_stages")
+    if ls is not None:
+        rows = []
+        for row in ls["stages"]:
+            p50, p95 = _latency_stages.stage_cells(row)
+            cls = "" if row["status"] == "measured" else ' class="fx-nc"'
+            rows.append(
+                '<tr>'
+                f'<td>{_esc(row["label"])}</td>'
+                f'<td{cls}>{_esc(p50)}</td>'
+                f'<td{cls}>{_esc(p95)}</td>'
+                f'<td>{row["n"]}</td>'
+                '</tr>')
+        parts.append(
+            f'<div class="fx-sub">Per-stage latency ({ls["turn_count"]} turn(s); '
+            f'{_esc(ls["turn_basis"])}; nearest-rank, under '
+            f'{ls["min_turns"]} measured turns INCONCLUSIVE)</div>')
+        parts.append(
+            '<table class="fxtab"><thead><tr><th>stage</th><th>P50</th>'
+            f'<th>P95</th><th>n</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+
     interrupted = forensic.get("interrupted_speech")
     if interrupted:
         items = []
@@ -2106,6 +2134,19 @@ def _forensic_md(forensic: dict) -> list:
         L.append(_md_row(["---"] * 3))
         for h in wf["hops"]:
             L.append(_md_row([h["label"], _fx_ms(h["ms"]), h["basis"]]))
+        L.append("")
+    ls = forensic.get("latency_stages")
+    if ls is not None:
+        L.append("### Per-stage latency")
+        L.append("")
+        L.append(f"{ls['turn_count']} turn(s); {ls['turn_basis']}; nearest-rank, "
+                 f"under {ls['min_turns']} measured turns INCONCLUSIVE.")
+        L.append("")
+        L.append(_md_row(["stage", "P50", "P95", "n"]))
+        L.append(_md_row(["---"] * 4))
+        for row in ls["stages"]:
+            p50, p95 = _latency_stages.stage_cells(row)
+            L.append(_md_row([row["label"], p50, p95, str(row["n"])]))
         L.append("")
     interrupted = forensic.get("interrupted_speech")
     if interrupted:

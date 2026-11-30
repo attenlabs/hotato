@@ -32,6 +32,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato rubric calibrate --review-labels DIR` reads those label files and
   reports per-rubric agreement with `n` and a Wilson 95% interval, with no
   pooled number; a rubric under 10 labels reads `INCONCLUSIVE`.
+- Per-stage latency: `hotato trace latency --otel FILE [--format text|json]`
+  computes per turn the STT latency, LLM time to first token and total, TTS
+  time to first byte and end-to-end response latency from Pipecat- and
+  LiveKit-shaped OTel spans, then per call P50/P95 per stage (nearest-rank, n
+  shown; INCONCLUSIVE under 5 measured turns). `hotato report --otel FILE` (or
+  `--trace`) adds the stage table to the report. `trace ingest` also reads an
+  OTel Collector file-exporter JSONL. Guide: `docs/LATENCY-STAGES.md`.
 - Atlas ids on findings: an autopsy incident that maps one-to-one to a failure mode in
   the public Atlas (talk-over, dead air, latency spike) prints its id and URL in the text
   output, the JSON `atlas` field and the HTML report. The mapping ships as package data

@@ -80,6 +80,7 @@ name that worked before 1.17 still runs unchanged.
 - [OTEL.md](OTEL.md) - ingest OTel traces into the `voice_trace` span format
 - [OTEL-EXPORT.md](OTEL-EXPORT.md) - export findings as OTel spans to Langfuse, Phoenix, LangSmith
 - [latency-waterfall.md](latency-waterfall.md) - per-hop latency waterfall from a scored call
+- [LATENCY-STAGES.md](LATENCY-STAGES.md) - per-turn STT, LLM, TTS, and end-to-end latency with per-call P50/P95 from Pipecat or LiveKit OTel traces
 
 ### Test and simulate
 
