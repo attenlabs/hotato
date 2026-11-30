@@ -145,6 +145,44 @@ with the same measured numbers the CLI printed. Zero external requests
 and zero scripts; the page renders the same bytes for the same recording
 on every run.
 
+## With a voice trace: `--trace voice_trace.jsonl`
+
+```bash
+hotato autopsy call.wav --trace voice_trace.jsonl
+```
+
+The file is the `hotato.voice_trace.v1` JSONL that
+[`hotato trace attach`](TRACE.md) takes, read by the same loader, with its
+times on the recording's own clock (seconds from the start of the
+recording). A file that is not that format, has a corrupt span line, or has
+a span without a string `type` or with a non-numeric time is refused with
+exit 2 and nothing is written.
+
+* **Report.** The trace is drawn as one extra row under the waveform, on
+  the same time scale and plot width.
+* **JSON.** The envelope gains an additive `trace` block
+  (`span_count`, `source_format`), and each incident the spans fall near
+  gains an additive `trace_evidence` string. An incident with no spans near
+  it has no `trace_evidence` key. Nothing else changes.
+* **Barge-in and talk-over.** From one second before the caller onset to
+  three seconds past the end of the overlap, the first
+  `tts_cancel_requested` span is stated against the onset ("cancel
+  requested at 3.40s, 0.41s after the caller onset"), and the first
+  `tts_audio_stopped` span after it against the cancel ("audio stopped at
+  4.10s, 0.70s after the cancel was requested"). A stop with no cancel span
+  is stated against the onset alone.
+* **Dead air and latency spikes.** Inside the gap: each `tool_call` span
+  with the seconds of it that fall in the gap ("a tool call (lookup_order)
+  took 2.00s of the 5.14s gap"), the `llm_first_token` time as an offset
+  into the gap, and any `tool_timeout` or `tool_retry` span.
+
+Only what the spans show is stated; no cause is named. Without `--trace`
+the CLI text, JSON, stored envelope and report are byte-identical to a run
+that never heard of traces. The report and envelope are named by the
+recording's id, so a run with `--trace` replaces the stored files of an
+earlier run on the same recording, and the later run without it replaces
+them back.
+
 ## The autopsy id
 
 `apx-` + the first 12 hex chars of the sha256 of the input file's bytes:
@@ -259,6 +297,60 @@ recurrence lines read from.
 your own per-incident figures, exactly as above. For one recording,
 `hotato scan --stereo call.wav` lists that call's candidate turn-taking
 moments, byte-for-byte on every run.
+
+## Build against build: `hotato scan DIR --against PREVIOUS`
+
+Record the same calls against two builds, scan both, and ask whether any
+call got worse:
+
+```bash
+hotato scan ./build-b-calls --against ./build-a-calls --fail-on-worse
+hotato scan ./build-b-calls --against hotato-output/scan-<id>.json --tolerance 0.25
+```
+
+`PREVIOUS` is the earlier build's folder of recordings (scanned the same
+way, nothing written for it) or a scan summary envelope an earlier
+`hotato scan DIR` stored (`scan-<id>.json`; an envelope stored by an older
+release lacks the per-kind numbers and is refused with that reason). The
+gate is separate from the trend strip, which reads prior runs of the same
+directory; here you name the run to compare against.
+
+Calls are matched by file name (the path inside the folder). Per call and
+incident kind, only CRITICAL incidents decide:
+
+| Verdict | When |
+| :-- | :-- |
+| worse | the critical count rose; or, with the count unchanged, the worst critical magnitude rose by more than the tolerance |
+| better | the critical count fell; or, with the count unchanged, the worst critical magnitude fell by more than the tolerance |
+| same | neither |
+
+The magnitude is the incident's primary measurement: `overlap_sec` for
+talk-over and barge-in, `gap_sec` for dead air. The tolerance is
+`--tolerance SEC` (default 0.15); a change of exactly the tolerance is
+same. A call is worse if any kind is worse, else better if any kind is
+better. Changes in WARNING incidents (a latency spike, a short overlap) are
+listed on their own and never change a verdict or the exit code. A call in
+only one of the two runs is listed as unmatched and never fails the gate.
+
+Text output is the usual folder report, then a tally line and a table of the
+calls that changed (every matched call is in the JSON):
+
+```
+  build gate vs build-a (folder): 1 worse, 0 better, 2 same of 3 matched calls; 0 with warning changes (reported, never gating); 1 unmatched; tolerance 0.15s
+  CALL      VERDICT  KIND          PREVIOUS -> CURRENT
+  call.wav  worse    barge-in      critical 0 -> 1 (worst 1.81s)
+  unmatched, only in this run: new.wav
+  gate: WORSE
+```
+
+With `--format json` the folder envelope gains an additive `gate` block
+(`result`, `tally`, `tolerance_sec`, per-call `calls`, `unmatched`).
+Exit codes: 1 when `--fail-on-worse` is set and any call is worse, else 0;
+2 for unusable input (a `PREVIOUS` that is neither a folder nor a scan
+envelope, no call matching by file name, a negative tolerance, or the gate
+flags without `--against`). When the two runs used different `--min-gap`
+values the text says so. Everything is read from the two runs' measured
+numbers, so the same two inputs print the same output.
 
 ## `hotato pin <autopsy-ref>`: incident to contract
 

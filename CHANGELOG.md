@@ -33,6 +33,14 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
   Endpoint and headers come from the standard `OTEL_EXPORTER_OTLP_*`
   environment; an endpoint alone never turns export on. Findings only, never
   audio. Guide with the environment for each tool: `docs/OTEL-EXPORT.md`.
+- `hotato autopsy WAV --trace voice_trace.jsonl`: the report draws the voice
+  trace as an extra row on the same time scale, the JSON gains an additive
+  `trace` block, and each incident the spans fall near gets a plain-words
+  `trace_evidence` (cancel and stop timing against the caller onset; tool-call
+  and first-token time inside a gap). Output without `--trace` is unchanged.
+- `hotato scan DIR --against PREVIOUS [--fail-on-worse] [--tolerance SEC]`: a
+  build-vs-build gate over two folder runs, matched by file name, judged on
+  critical incidents only; warning changes are reported and never fail.
 - Custom metrics: write a check as a plain Python function (`metric_*` in
   `./hotato_metrics/*.py`, a `--metrics PATH`, or a `hotato.metrics` entry
   point) and use it as `kind: custom` in an assertions file or a conversation

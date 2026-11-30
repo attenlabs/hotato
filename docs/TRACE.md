@@ -19,7 +19,9 @@ hotato trace export contracts/refund-cutoff-001.hotato --format otel --out otel.
 `voice_trace.jsonl` is JSONL (one meta line, then one line per span -- the
 same convention `evidence/frames.jsonl` uses), validating against
 `hotato.voice_trace.v1` (`src/hotato/schema/voice_trace.v1.json`) once
-reassembled by `hotato.trace.load_voice_trace_jsonl`:
+reassembled by `hotato.trace.load_voice_trace_jsonl`. On disk, the first line
+holds every key below except `spans`, plus `"_meta": true`; each later line is
+one span object. The reassembled object:
 
 ```json
 {
@@ -60,6 +62,10 @@ A span carries an open `type` string; common ones are
 forward-compatible with a span type this release doesn't name. One time
 shape per span: an interval carries `start_sec`/`end_sec`, a point event
 carries `time_sec`.
+
+A trace can also go straight onto a single recording's incident report:
+`hotato autopsy call.wav --trace voice_trace.jsonl` (see
+[`AUTOPSY.md`](AUTOPSY.md)).
 
 ## Redaction by default
 
