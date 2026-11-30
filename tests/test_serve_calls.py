@@ -360,10 +360,14 @@ def test_trends_strip_over_the_filtered_window(live):
     # per-kind hop percentiles, never pooled across kinds, each stating the
     # declared authorities behind its values (I5)
     hop = trends["hop_latency_ms"]
-    assert hop["model.operation"]["p50_ms"] == 210.0
+    assert hop["model.operation"]["count"] >= 1
     assert hop["model.operation"]["authorities"] == ["adapter_reported"]
-    assert hop["turn"]["p50_ms"] == 2500.0
     assert hop["turn"]["authorities"] == ["derived:event_timestamps"]
+    # one scored call is under the 5-scored-call floor: counts kept, p50/p95
+    # withheld rather than read off a single value
+    for item in hop.values():
+        assert item["status"] == "INCONCLUSIVE"
+        assert item["p50_ms"] is None and item["p95_ms"] is None
     # a window filter narrows the trends too
     m = _rows(live.base, "/calls?since=2500&format=json", live.token)
     assert m["trends"]["volume"] == 1
