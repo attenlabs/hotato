@@ -400,8 +400,8 @@ _EXIT_CODES: dict = {
             "decompressed size past --max-bytes)"),
     ),
     "trace": (
-        (2, "no subcommand given (see hotato trace ingest/attach/export "
-            "--help)"),
+        (2, "no subcommand given (see hotato trace ingest/attach/export/"
+            "latency --help)"),
     ),
     "trace ingest": (
         (0, "voice_trace.jsonl written"),
@@ -421,6 +421,12 @@ _EXIT_CODES: dict = {
             "bridge JSONL"),
         (2, "usage error, no trace attached to the bundle, or an existing "
             "--out without --force"),
+    ),
+    "trace latency": (
+        (0, "the per-stage latency breakdown was printed (a stage measured "
+            "on fewer than 5 turns reads INCONCLUSIVE)"),
+        (2, "usage error, an unreadable or malformed OTel source, or a trace "
+            "with no recognized STT/LLM/TTS or turn spans"),
     ),
     "observe": (
         (2, "no subcommand given (see hotato observe capture/cost/"
@@ -598,9 +604,13 @@ _EXIT_CODES: dict = {
             "non-local endpoint without --judge-egress-opt-in)"),
     ),
     "rubric calibrate": (
-        (0, "a reproducible agreement + selective-accuracy artifact was written"),
-        (2, "a usage error / unusable input: a missing --labeled directory, a "
-            "malformed label item, or a refused off-box judge"),
+        (0, "a reproducible agreement + selective-accuracy artifact was "
+            "written; with --review-labels, the per-rubric agreement report "
+            "was written (a rubric under 10 labels reads INCONCLUSIVE, still "
+            "exit 0)"),
+        (2, "a usage error / unusable input: a missing --labeled or "
+            "--review-labels directory, a malformed or edited label file, or "
+            "a refused off-box judge"),
     ),
     "scenario": (
         (2, "no subcommand given (see hotato scenario "
@@ -1577,9 +1587,15 @@ def _cmd_report(args) -> int:
     # report.py never imports hotato.trace -- that would be a circular import)
     # and handed to the report builder purely as CONTEXT; it is never scored.
     trace = None
+    if args.trace and args.otel:
+        raise ValueError(
+            "--trace and --otel both attach a voice trace; pass one of them")
     if args.trace:
         from . import trace as _trace
         trace = _trace.load_voice_trace_jsonl(args.trace)
+    elif args.otel:
+        from . import trace as _trace
+        trace = _trace.load_otel_trace(args.otel)
     out = args.out
     if out is None:
         out = "hotato-report.md" if args.format == "md" else "hotato-report.html"
@@ -3518,6 +3534,23 @@ def _cmd_trace_export(args) -> int:
     return 0
 
 
+def _cmd_trace_latency(args) -> int:
+    from . import latency_stages as _latency
+    from . import trace as _trace
+
+    vt = _trace.load_otel_trace(args.otel)
+    result = _latency.compute(vt)
+    if not result["recognized"]:
+        raise ValueError(result["message"])
+    fmt = vt["source"]["format"]
+    if args.format == "json":
+        print(_errors.safe_json_dumps(
+            _latency.result_json(result, source=args.otel, fmt=fmt), indent=2))
+    else:
+        print(_latency.render_text(result, source=args.otel, fmt=fmt))
+    return 0
+
+
 def _cmd_observe_capture(args) -> int:
     from . import observe as _observe
 
@@ -3951,6 +3984,8 @@ def _cmd_rubric_calibrate(args) -> int:
     provenance), never a marketing number. Exit 0 on a written artifact."""
     from . import rubric as R
 
+    if getattr(args, "review_labels", None):
+        return _rubric_calibrate_review_labels(args)
     items = R.load_labeled_corpus(args.labeled)
     judge = _build_judge(args)
     cache = None if getattr(args, "no_store", False) else _build_cache(args)
@@ -3974,6 +4009,28 @@ def _cmd_rubric_calibrate(args) -> int:
         )
         print(f"wrote reproducible calibration artifact to {args.out}",
               file=sys.stderr)
+    return 0
+
+
+def _rubric_calibrate_review_labels(args) -> int:
+    """``hotato rubric calibrate --review-labels DIR`` -- per-rubric agreement
+    between the console review queue's human labels and the automated verdict
+    each one reviews: n and a Wilson 95% interval per rubric, never one
+    pooled number. No judge runs on this path (the labels already carry both
+    sides)."""
+    from . import rubric as R
+
+    labels = R.load_review_labels(args.review_labels)
+    report = R.review_agreement(labels, source=args.review_labels)
+    text = _errors.safe_json_dumps(report, indent=2)
+    if args.out:
+        _atomic_write_text(args.out, text + "\n")
+        print(f"wrote per-rubric agreement report to {args.out}",
+              file=sys.stderr)
+    if args.format == "json":
+        print(text)
+    else:
+        sys.stdout.write(R.render_review_agreement_text(report))
     return 0
 
 
@@ -4600,42 +4657,55 @@ def _resolve_scenario_ref(ref):
 
 
 def _cmd_simulate_list(args) -> int:
-    """List the curated, seeded persona/scenario pack and exit. Each entry is a
-    hotato.scenario.v1 the deterministic scripted caller renders into a labelled
-    origin=simulated conversation; a fixed (scenario, seed) is byte-identical.
-    Run one with `hotato simulate <name>`."""
+    """List the curated, seeded simulate packs and exit: the persona pack and
+    the versioned red-team probe pack. Each entry is a hotato.scenario.v1 the
+    deterministic scripted caller renders into a labelled origin=simulated
+    conversation; a fixed (scenario, seed) is byte-identical. A red-team probe
+    names the `hotato assert packs` entry that scores the agent's reply. Run one
+    with `hotato simulate <name>`."""
     from . import simulate_pack as _pack
 
-    manifest = _pack.load_manifest()
-    entries = _pack.list_entries()
+    packs = []
+    for pid in _pack.pack_names():
+        manifest = _pack.load_manifest(pid)
+        entries = [dict(e, pack=pid) for e in _pack.list_entries(pid)]
+        packs.append({"pack": pid, "version": manifest.get("version"),
+                      "count": len(entries), "scenarios": entries})
+    every = [e for p in packs for e in p["scenarios"]]
     if args.format == "json":
         payload = {
             "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
             "kind": "simulate-pack",
-            "pack": manifest.get("pack", _pack.PACK_NAME),
-            "count": len(entries),
-            "scenarios": entries,
+            "count": len(every),
+            "packs": packs,
+            "scenarios": every,
         }
         print(_errors.safe_json_dumps(payload, indent=2))
         return 0
     print(
-        f"hotato simulate pack: {manifest.get('pack', _pack.PACK_NAME)} -- "
-        f"{len(entries)} curated scenario(s)"
-    )
-    print(
         "each renders a deterministic origin=simulated caller (never real); a "
         "fixed (scenario, seed) is byte-identical"
     )
-    width = max((len(e["name"]) for e in entries), default=0)
-    for e in entries:
-        cat = e.get("category", "")
+    for p in packs:
+        width = max((len(e["name"]) for e in p["scenarios"]), default=0)
         print(
-            f"  {e['name']:<{width}}  [{cat}] seed={e.get('seed')}  "
-            f"{e.get('title', '')}"
+            f"hotato simulate pack: {p['pack']} v{p['version']} -- "
+            f"{p['count']} curated scenario(s)"
         )
-        tests = e.get("tests")
-        if tests:
-            print(f"      {tests}")
+        for e in p["scenarios"]:
+            cat = e.get("category", "")
+            print(
+                f"  {e['name']:<{width}}  [{cat}] seed={e.get('seed')}  "
+                f"{e.get('title', '')}"
+            )
+            tests = e.get("tests")
+            if tests:
+                print(f"      {tests}")
+            if e.get("assert_pack"):
+                print(
+                    f"      assert pack: {e['assert_pack']} "
+                    f"(hotato assert run --pack {e['assert_pack']})"
+                )
     print("run one with: hotato simulate <name> --out ./sim")
     return 0
 
@@ -6738,6 +6808,14 @@ def build_parser() -> argparse.ArgumentParser:
                          "pipeline events (TTS cancel/stop, ASR partials, tool "
                          "calls) shown alongside the timing. Context only, "
                          "never scored; a redacted span shows [redacted].")
+    rp.add_argument("--otel", default=None, metavar="FILE",
+                    help="an OTel trace file (the shapes `hotato trace "
+                         "ingest` reads), parsed in memory with the same "
+                         "redaction defaults and attached like --trace. When "
+                         "its spans carry Pipecat or LiveKit STT/LLM/TTS "
+                         "stages, the report adds the per-stage latency table "
+                         "(P50/P95 per stage, n shown; see "
+                         "docs/LATENCY-STAGES.md).")
     rp.add_argument("--out", default=None, metavar="PATH",
                     help="where to write the report (default hotato-report.html, "
                          "or hotato-report.md with --format md)")
@@ -8075,7 +8153,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     trsub = tr.add_subparsers(dest="trace_command", required=True,
-                              metavar="ingest|attach|export")
+                              metavar="ingest|attach|export|latency")
 
     ti = trsub.add_parser(
         "ingest",
@@ -8194,6 +8272,38 @@ def build_parser() -> argparse.ArgumentParser:
                          "(--format is already claimed by the export "
                          "format on this subcommand)")
     te.set_defaults(func=_cmd_trace_export)
+
+    tl = trsub.add_parser(
+        "latency",
+        help="per-stage latency per turn (STT, LLM first token and total, "
+             "TTS first byte, end to end) with per-call P50/P95",
+        description=(
+            "Read --otel FILE (the same shapes `trace ingest` reads: a "
+            "standard OTel JSON export, a Collector file-exporter JSONL of "
+            "such exports, hotato's bridge JSONL, or an ingested "
+            "voice_trace.jsonl) and compute, per turn, the STT latency, the "
+            "LLM time to first token and total, the TTS time to first byte, "
+            "and the end-to-end response latency, from the span names and "
+            "attributes Pipecat and LiveKit Agents emit (see "
+            "docs/LATENCY-STAGES.md). Then per call, per stage: P50 and P95 "
+            "by the nearest-rank method with n shown; a stage measured on "
+            "fewer than 5 turns reads INCONCLUSIVE instead of percentiles. "
+            "Offline; reads the file only."
+        ),
+        epilog=(
+            _exit_codes_epilog("trace latency") + "\n\n"
+            "Examples:\n"
+            "  hotato trace latency --otel pipecat-trace.json\n"
+            "  hotato trace latency --otel livekit-trace.json --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    tl.add_argument("--otel", required=True, metavar="FILE",
+                    help="an OTel JSON export (resourceSpans), a JSONL of "
+                         "them, hotato's OTel bridge JSONL, or a "
+                         "voice_trace.jsonl")
+    _add_format_arg(tl, choices=("text", "json"))
+    tl.set_defaults(func=_cmd_trace_latency)
 
     # --- observe: local-first, deterministic LLM/voice observability --------
     ob = sub.add_parser(
@@ -9076,19 +9186,35 @@ def build_parser() -> argparse.ArgumentParser:
             _exit_codes_epilog("rubric calibrate") + "\n\n"
             "Each *.json item: {rubric, transcript, trace?, label:"
             "pass|fail|inconclusive, split?:train|held_out}.\n"
-            "Example:\n"
-            "  hotato rubric calibrate --labeled ./labeled --out agreement.json"
+            "--review-labels DIR reads the label files the hotato console "
+            "review queue writes (hotato.review-label.v1) and reports, per "
+            "rubric, n, agree/disagree, and the agreement with a Wilson 95% "
+            "interval -- never one pooled number; a rubric under 10 labels "
+            "reads INCONCLUSIVE.\n"
+            "Examples:\n"
+            "  hotato rubric calibrate --labeled ./labeled --out agreement.json\n"
+            "  hotato rubric calibrate --review-labels "
+            "~/.hotato/fleet/serve/default/review-labels"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    rc.add_argument("--labeled", required=True, metavar="DIR",
-                    help="a directory of *.json human-labeled calibration items")
+    rc_src = rc.add_mutually_exclusive_group(required=True)
+    rc_src.add_argument("--labeled", metavar="DIR",
+                        help="a directory of *.json human-labeled calibration "
+                             "items")
+    rc_src.add_argument("--review-labels", metavar="DIR",
+                        help="a directory of review-queue label files "
+                             "(hotato.review-label.v1, written by the hotato "
+                             "console review queue): report per-rubric "
+                             "agreement with n and a Wilson 95%% interval; no "
+                             "judge runs")
     rc.add_argument("--held-out-pct", type=int, default=30, metavar="PCT",
                     help="held-out percentage for items without an explicit "
                          "split (default 30); split is a stable hash of the "
                          "item id, so it is reproducible")
     rc.add_argument("--out", default=None, metavar="FILE",
-                    help="write the calibration artifact JSON here")
+                    help="write the calibration artifact (or, with "
+                         "--review-labels, the agreement report) JSON here")
     rc.add_argument("--format", default="text", choices=["text", "json"],
                     help="text summary (default) or the full artifact JSON")
     _add_judge_args(rc)
@@ -11817,8 +11943,10 @@ def build_parser() -> argparse.ArgumentParser:
             "default; a bearer token is generated + stored 0600 on first "
             "start if not supplied; every request is authenticated and "
             "audited; nothing leaves the machine. Every view reads with "
-            "SELECTs; the one write route is pin-to-contract on a call's "
-            "candidate moments (CSRF-fenced, audited, refuses with reason)."),
+            "SELECTs; the two write routes are pin-to-contract on a call's "
+            "candidate moments and a review label from the review queue "
+            "(one JSON file per label); both CSRF-fenced, audited, and "
+            "refuse with reason."),
         epilog=_exit_codes_epilog("serve"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

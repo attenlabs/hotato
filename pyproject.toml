@@ -195,6 +195,9 @@ hotato = [
     # alongside so the pack is self-describing in the wheel.
     "data/simulate/pack/*.json",
     "data/simulate/pack/*.md",
+    # The versioned red-team probe pack (hotato.simulate_pack): manifest + each
+    # probe scenario.v1, each naming the assert pack that scores it.
+    "data/simulate/redteam/*.json",
     # The bundled turn-taking gauntlet suite (hotato.gauntlet): the manifest of
     # standardized stress cases `hotato gauntlet` scores over the packaged
     # reference audio. The stimuli reuse data/audio/*.wav (already shipped).

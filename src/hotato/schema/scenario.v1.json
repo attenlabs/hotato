@@ -40,6 +40,19 @@
         "behavior": { "$ref": "#/definitions/behavior" }
       }
     },
+    "persona": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "description": "OPTIONAL named, versioned description of who the scripted caller is. `speaking_rate` is the caller's default pace (an explicit caller.behavior.speaking_rate or a variation_matrix rate wins). `interruption: none` alongside declared caller.behavior.interruptions is refused. There is no `noise` member: the scripted renderer writes a transcript and trace, never audio, so environment.noise stays the declared label. Bad values are refused by hotato.scenario.validate_scenario_doc (exit 2). Additive and gated -- a scenario without a persona renders byte-identically.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "accent": { "type": "string", "minLength": 1, "description": "A declared accent label (e.g. general-american)." },
+        "speaking_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "interruption": { "enum": ["none", "occasional", "frequent"], "description": "How often this caller cuts in." }
+      }
+    },
     "environment": {
       "type": "object",
       "additionalProperties": true,

@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "slow-speaker",
+  "persona": { "name": "deliberate-speaker", "version": 1, "accent": "general-american", "speaking_rate": 0.5, "interruption": "none" },
   "goal": { "type": "complete_request_slowly", "target": "prescription refill" },
   "facts": { "member_id": "M-7788" },
   "caller": {

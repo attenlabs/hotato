@@ -153,6 +153,21 @@ form.filters button{background:%(ember)s;color:%(on_accent)s;border:none;border-
 .cvchip.origin.real,.cvchip.origin.simulated,.cvchip.origin.muted{color:%(on_accent)s}
 section.card.conversation .cvorigin{display:flex;align-items:center;gap:2px}
 a.drill{color:%(agent)s;text-decoration:none}a.drill:hover{text-decoration:underline}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:%(card2)s;border:1px solid %(line)s;border-radius:10px;padding:9px 11px;
+ font-size:12px}
+.tile .td{color:%(muted)s;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ font-size:11.5px;margin-bottom:4px}
+.tile .tv{font-size:17px;font-weight:650;
+ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.tile.nodata{opacity:0.75}
+.nodata-txt{color:%(muted)s;font-style:italic}
+form.reviewform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;
+ font-size:12px}
+form.reviewform input,form.reviewform select{background:%(card2)s;color:%(cream)s;
+ border:1px solid %(line)s;border-radius:7px;padding:4px 7px;font-size:12px}
+form.reviewform button{background:%(ember)s;color:%(on_accent)s;border:none;
+ border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer}
 """) % _C
 
 
@@ -162,12 +177,14 @@ _STATUS_COLOR = {"PASS": "green", "FAIL": "red", "INCONCLUSIVE": "ember",
                  # a first-class refusal -- NOT_SCORABLE never reads as OK
                  "SCORED": "green", "NOT_SCORABLE": "ember"}
 
-# The top tabs, ordered as one product: live calls first, then the suite's CI
-# history, the failure groupings, the shareable records, and the ship gate
+# The top tabs, ordered as one product: live calls first, their per-day
+# trends and the human review queue, then the suite's CI history, the failure groupings, the shareable records, and the ship gate
 # (R10). The scenario matrix, the conversation inspector, a single call, and a
 # single record are drill-ins.
 _TABS = (
     ("/calls", "Calls"),
+    ("/trends", "Trends"),
+    ("/review", "Review"),
     ("/health", "Suite health"),
     ("/clusters", "Failure clusters"),
     ("/records", "Failure records"),
@@ -280,11 +297,12 @@ def _footer() -> str:
     return (
         '<div class="foot">'
         '<div class="fline"><b>Self-hosted.</b> Every view reads your workspace '
-        'with SELECTs; the one write action is pin-to-contract on a call\'s '
+        'with SELECTs; the two write actions are pin-to-contract on a call\'s '
         'candidate moments, which runs the same fleet review machinery as '
         '<span class="mono">hotato fleet review</span> / '
-        '<span class="mono">hotato label</span> and lands in the append-only '
-        'audit log.</div>'
+        '<span class="mono">hotato label</span>, and a review label a person '
+        'submits from the review queue (one JSON file per label). Both land '
+        'in the append-only audit log.</div>'
         '<div class="fline" style="color:%s">No telemetry, no external calls. '
         'Evidence (audio, traces, evaluations) stays on this machine. Every '
         'dimension is scored separately; there is no combined number.</div>'
@@ -1345,16 +1363,69 @@ def _calls_trends_html(trends: Optional[dict]) -> str:
                      '<div class="dimrow">')
         for kind, item in hop_latency.items():
             auth = ", ".join(item.get("authorities") or [])
+            if item.get("status") == "INCONCLUSIVE":
+                values = " &middot; INCONCLUSIVE"
+            else:
+                values = (f' &middot; p50 {_fmt_ms(item.get("p50_ms"))} &middot; '
+                          f'p95 {_fmt_ms(item.get("p95_ms"))}')
             parts.append(
                 f'<span class="dimtag"><span class="rel">{_esc(kind)}</span> '
-                f'<span class="mono">n={item.get("count", 0)} &middot; '
-                f'p50 {_fmt_ms(item.get("p50_ms"))} &middot; '
-                f'p95 {_fmt_ms(item.get("p95_ms"))}</span>'
+                f'<span class="mono">n={item.get("count", 0)}{values}</span>'
                 f'<div class="cldim">authority: <span class="mono">{_esc(auth)}'
                 '</span></div></span>')
         parts.append('</div>')
     parts.append(f'<div class="cldim" style="margin-top:8px">{_esc(trends.get("provenance") or "")}</div>')
     parts.append('</section>')
+    return "".join(parts)
+
+
+def _latency_distribution_html(dist: Optional[dict]) -> str:
+    """W2.5b panel: per-kind P5/P25/P50/P75/P95 (nearest-rank) with n. Under
+    the scored-call floor it reads INCONCLUSIVE and shows counts only -- the
+    data layer withheld the percentiles, so none can render here."""
+    if not dist:
+        return ""
+    names = dist.get("percentiles") or []
+    scored = dist.get("scored_calls", 0)
+    floor = dist.get("min_scored_calls", 0)
+    parts = ['<section class="card" id="latency-distribution">'
+             '<div class="cvsub">latency distribution &middot; scored calls '
+             f'&middot; nearest-rank &middot; <span class="mono">n = {_esc(scored)}'
+             '</span> scored calls</div>']
+    if dist.get("status") == "INCONCLUSIVE":
+        parts.append(
+            f'<div style="margin-top:8px">{_status_chip("INCONCLUSIVE")} '
+            f'<span class="cldim">{_esc(scored)} scored call(s) in this window; '
+            f'percentiles are reported from {_esc(floor)} scored calls.</span>'
+            '</div>')
+    kinds = dist.get("kinds") or {}
+    if dist.get("status") != "MEASURED":
+        names = []  # no percentile column at all under the scored-call floor
+    if kinds:
+        head = "".join(f'<th class="mono">{_esc(n.upper())}</th>' for n in names)
+        parts.append('<div class="tablewrap" style="margin-top:10px">'
+                     '<table class="ws"><thead><tr><th>hop kind</th>'
+                     '<th class="mono">n</th><th class="mono">calls</th>'
+                     f'{head}<th>authority</th></tr></thead><tbody>')
+        for kind, item in kinds.items():
+            pct = item.get("percentiles_ms")
+            if not names:
+                cells = ""
+            elif pct:
+                cells = "".join(f'<td class="mono">{_fmt_ms(pct.get(n))}</td>'
+                                for n in names)
+            else:
+                cells = (f'<td colspan="{len(names)}">'
+                         f'{_status_chip("INCONCLUSIVE")}</td>')
+            auth = ", ".join(item.get("authorities") or [])
+            parts.append(
+                f'<tr><td class="rel">{_esc(kind)}</td>'
+                f'<td class="mono">{_esc(item.get("n", 0))}</td>'
+                f'<td class="mono">{_esc(item.get("calls", 0))}</td>{cells}'
+                f'<td class="mono">{_esc(auth)}</td></tr>')
+        parts.append('</tbody></table></div>')
+    parts.append(f'<div class="cldim" style="margin-top:8px">'
+                 f'{_esc(dist.get("provenance") or "")}</div></section>')
     return "".join(parts)
 
 
@@ -1471,6 +1542,7 @@ def render_calls_feed(m: dict, *, etag: Optional[str] = None) -> str:
             'table for this workspace &middot; pin a candidate moment on any '
             'call to add one</span></div>')
     parts.append(_calls_trends_html(m.get("trends")))
+    parts.append(_latency_distribution_html(m.get("latency_distribution")))
 
     rows = m.get("rows") or []
     parts.append(f'<div class="cldim" style="margin-bottom:10px">'
@@ -1845,6 +1917,205 @@ def render_pin_refused(reason: str) -> str:
             f'<div class="notice">{_esc(reason)}</div>'
             '<div class="cldim">Nothing was written: a refused pin leaves no '
             'contract, no label, and no registry row.</div>')
+
+
+def render_write_refused(title: str, reason: str) -> str:
+    return (f'<h2 class="vh">{_esc(title)}</h2>'
+            f'<div class="notice">{_esc(reason)}</div>'
+            '<div class="cldim">Nothing was written.</div>')
+
+
+# =========================================================================
+# View 8 -- Trends (per-day tiles)
+# =========================================================================
+
+def _console_unwired_notice(m: dict, what: str) -> Optional[str]:
+    """The shared not-configured / no-sidecar notices, or ``None``."""
+    if not m.get("configured"):
+        return ('<div class="notice">Point the workspace at a production '
+                f'evidence database to see {_esc(what)} here: <span class="mono">'
+                'hotato console --production-db DB</span>.</div>')
+    if not (m.get("sidecar") or {}).get("present"):
+        return ('<div class="notice">No score sidecar beside this evidence '
+                'database yet. Start scoring with <span class="mono">hotato '
+                'console --production-db DB</span>, or build it once with '
+                '<span class="mono">hotato serve --production-db DB '
+                '--rebuild-scores</span>.</div>')
+    return None
+
+
+def _trend_tile(tile: dict, kinds: List[str]) -> str:
+    day = f'<div class="td">{_esc(tile.get("day"))}</div>'
+    if not tile.get("has_data"):
+        return (f'<div class="tile nodata">{day}'
+                '<div class="nodata-txt">no data</div></div>')
+    states = tile.get("states") or {}
+    parts = [f'<div class="tile">{day}',
+             f'<div class="tv">{_esc(tile.get("calls_scored"))}</div>'
+             '<div class="cldim">calls scored</div>']
+    others = []
+    if states.get("NOT_SCORABLE"):
+        others.append(f'{states["NOT_SCORABLE"]} not scorable')
+    if states.get("ERROR"):
+        others.append(f'{states["ERROR"]} error')
+    if others:
+        parts.append(f'<div class="cldim">{_esc(" · ".join(others))}</div>')
+    incidents = tile.get("incidents")
+    parts.append('<div style="margin-top:6px">')
+    if incidents is None:
+        parts.append('<div class="cldim">incidents: '
+                     '<span class="nodata-txt">no data</span></div>')
+    else:
+        for kind in kinds:
+            parts.append(f'<div class="cldim"><span class="rel">{_esc(kind)}'
+                         f'</span> <span class="mono">{_esc(incidents.get(kind, 0))}'
+                         '</span></div>')
+    parts.append('</div></div>')
+    return "".join(parts)
+
+
+def render_console_trends(m: dict) -> str:
+    window = m.get("window") or {}
+    parts = ['<h2 class="vh">Trends</h2>',
+             '<p class="vsub">One tile per UTC day: calls scored and incidents '
+             '(scorer-surfaced candidate moments) by type, from the console '
+             'score sidecar. A day with no score record reads no data.</p>']
+    notice = _console_unwired_notice(m, "per-day trends")
+    if notice:
+        parts.append(notice)
+        return "".join(parts)
+    parts.append(
+        '<form class="filters" method="get" action="/trends">'
+        f'<label>days<input name="days" value="{_esc(window.get("days") or "")}">'
+        '</label>'
+        f'<label>end (UTC day)<input name="end" value="{_esc(window.get("end") or "")}" '
+        'placeholder="YYYY-MM-DD"></label>'
+        '<button type="submit">show</button></form>')
+    latest = m.get("latest_day_with_data")
+    parts.append(
+        '<div class="cldim" style="margin-bottom:10px">'
+        f'<span class="mono">{_esc(window.get("start"))}</span> to '
+        f'<span class="mono">{_esc(window.get("end"))}</span> &middot; '
+        f'<span class="mono">{_esc(m.get("days_with_data", 0))}</span> of '
+        f'<span class="mono">{_esc(window.get("days"))}</span> days with data '
+        f'&middot; day = <span class="mono">{_esc(m.get("day_authority"))}</span>'
+        '</div>')
+    if latest and latest not in {t.get("day") for t in m.get("days") or []}:
+        href = "/trends?" + _urlencode([("days", window.get("days")),
+                                        ("end", latest)])
+        parts.append('<div class="notice">The latest day with data is '
+                     f'<span class="mono">{_esc(latest)}</span>, outside this '
+                     f'window: <a class="drill" href="{_esc(href)}">show the '
+                     'window ending that day</a>.</div>')
+    kinds = m.get("incident_kinds") or []
+    parts.append('<div class="tiles">')
+    for tile in m.get("days") or []:
+        parts.append(_trend_tile(tile, kinds))
+    parts.append('</div>')
+    return "".join(parts)
+
+
+# =========================================================================
+# View 9 -- Review queue
+# =========================================================================
+
+def _review_form(row: dict) -> str:
+    """One flagged call's label form. Plain HTML POST; neither the label nor
+    the reviewer is pre-filled -- a person chooses both."""
+    action = "/review/%s/label" % _quote(str(row.get("subject") or ""), safe="")
+    opts = ['<option value="">choose rubric</option>']
+    for item in row.get("flagged") or []:
+        opts.append(f'<option value="{_esc(item["rubric_id"])}">'
+                    f'{_esc(item["rubric_id"])}</option>')
+    return (
+        f'<form class="reviewform" method="post" action="{_esc(action)}">'
+        '<input type="hidden" name="evidence_sha256" '
+        f'value="{_esc(row.get("evidence_sha256"))}">'
+        f'<select name="rubric" required>{"".join(opts)}</select>'
+        '<label><input type="radio" name="label" value="pass" required> pass '
+        '(meets the rubric: the flag was wrong)</label>'
+        '<label><input type="radio" name="label" value="fail"> fail '
+        '(a failure: the flag was right)</label>'
+        '<input name="reviewer" required maxlength="120" '
+        'placeholder="reviewer name">'
+        '<input name="note" maxlength="2000" placeholder="note (optional)">'
+        '<button type="submit">Record label</button></form>')
+
+
+def render_review_queue(m: dict) -> str:
+    labels = m.get("labels") or {}
+    parts = ['<h2 class="vh">Review</h2>',
+             '<p class="vsub">Calls the scorer flagged (at least one candidate '
+             'moment). Record a pass or fail per flagged rubric under your '
+             'name; each label is saved as one JSON file and feeds '
+             '<span class="mono">hotato rubric calibrate --review-labels</span>.'
+             '</p>',
+             '<p class="vsub"><b>pass</b> = the call meets this rubric (the '
+             'flag was wrong); <b>fail</b> = the call fails this rubric (the '
+             'flag was right). A flag counts as an automated fail, so '
+             'calibration reads a fail label as agreement.</p>']
+    parts.append(
+        '<div class="cldim" style="margin-bottom:10px">labels '
+        f'<span class="mono">{_esc(labels.get("dir"))}</span> &middot; '
+        f'<span class="mono">{_esc(labels.get("count", 0))}</span> recorded '
+        f'&middot; calibrate: <span class="mono">{_esc(labels.get("calibrate"))}'
+        '</span></div>')
+    if labels.get("unreadable"):
+        parts.append('<div class="notice">Unreadable label file(s), not '
+                     'counted: <span class="mono">'
+                     f'{_esc(", ".join(labels["unreadable"]))}</span></div>')
+    notice = _console_unwired_notice(m, "the review queue")
+    if notice:
+        parts.append(notice)
+        return "".join(parts)
+    rows = m.get("rows") or []
+    parts.append(f'<div class="cldim" style="margin-bottom:10px">'
+                 f'<span class="mono">{_esc(m.get("row_count", 0))}</span> of '
+                 f'<span class="mono">{_esc(m.get("flagged_total", 0))}</span> '
+                 'flagged calls shown (newest arrival first).</div>')
+    if not rows:
+        parts.append('<div class="notice">No flagged calls to review.</div>')
+        return "".join(parts)
+    parts.append('<div class="tablewrap"><table class="ws"><thead><tr>'
+                 '<th>call</th><th>flagged rubrics</th><th>labels</th>'
+                 '</tr></thead><tbody>')
+    for row in rows:
+        flagged = "".join(
+            f'<div><span class="rel">{_esc(f["rubric_id"])}</span> '
+            f'<span class="mono">{_esc(f["candidate_count"])} moment(s)</span>'
+            '</div>' for f in row.get("flagged") or [])
+        recorded = "".join(
+            f'<div>{_status_chip(lab["label"].upper())} '
+            f'<span class="rel">{_esc(lab["rubric_id"])}</span> '
+            f'<span class="cldim">{_esc(lab["reviewer"])} &middot; '
+            f'{_esc(lab["created_at"])}</span></div>'
+            for lab in row.get("labels") or []
+        ) or '<span class="dash">-</span>'
+        parts.append(
+            f'<tr><td class="mono">{_call_link(row["subject"])}'
+            f'<div class="cldim">{_esc(row.get("reason") or "")}</div></td>'
+            f'<td>{flagged}</td>'
+            f'<td>{recorded}{_review_form(row)}</td></tr>')
+    parts.append('</tbody></table></div>')
+    return "".join(parts)
+
+
+def render_review_label_result(m: dict) -> str:
+    lab = m.get("label") or {}
+    return (
+        '<h2 class="vh">Label recorded</h2>'
+        '<section class="card"><div class="grid">'
+        + _kv("call", str(lab.get("subject")), mono=True)
+        + _kv("rubric", str(lab.get("rubric_id")), mono=True)
+        + _kv("label", str(lab.get("label")), mono=True)
+        + _kv("reviewer", str(lab.get("reviewer")))
+        + _kv("label id", str(lab.get("label_id")), mono=True)
+        + '</div>'
+        f'<div class="cldim" style="margin-top:10px">Saved as <span class="mono">'
+        f'{_esc(m.get("path"))}</span>.</div>'
+        '<div class="cldim" style="margin-top:6px">'
+        '<a class="drill" href="/review">back to the review queue</a></div>'
+        '</section>')
 
 
 # =========================================================================

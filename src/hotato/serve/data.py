@@ -59,6 +59,9 @@ __all__ = [
     "build_record_detail",
     "build_calls_feed",
     "build_call_detail",
+    "build_console_trends",
+    "build_review_queue",
+    "flagged_call",
 ]
 
 # The five conversation-QA dimensions (GPT Pro §2; never blended into one score).
@@ -1193,6 +1196,7 @@ def _calls_feed_shell(ws: str, filters: Dict[str, Any]) -> Dict[str, Any]:
         "contracts": None,
         "filters": filters,
         "trends": None,
+        "latency_distribution": None,
         "rows": [],
         "row_count": 0,
         "page": {"limit": filters["limit"], "cursor": filters["cursor"],
@@ -1311,6 +1315,8 @@ def build_calls_feed(ws: str, production_db: Optional[str], *,
             model["page"]["next_cursor"] = _encode_calls_cursor(
                 float(tail["last_event"]), tail["subject"])
         model["trends"] = _calls_trends(db, window_where, window_params)
+        model["latency_distribution"] = _latency_distribution(
+            db, window_where, window_params)
     finally:
         db.close()
     return model
@@ -1384,16 +1390,22 @@ def _calls_trends(db: sqlite3.Connection, window_where: List[str],
         slot = by_kind.setdefault(hop[0], {"values": [], "authorities": set()})
         slot["values"].append(float(hop[1]))
         slot["authorities"].add(hop[2])
+    scored = states.get("SCORED", 0)
+    # The same scored-call floor as the latency distribution panel: under it
+    # the strip keeps each kind's count and withholds p50/p95.
+    measured = scored >= LATENCY_MIN_SCORED_CALLS
     hop_latency = {
         kind: {
             "count": len(slot["values"]),
-            "p50_ms": _round3(_nearest_rank(slot["values"], 0.50)),
-            "p95_ms": _round3(_nearest_rank(slot["values"], 0.95)),
+            "status": "MEASURED" if measured else "INCONCLUSIVE",
+            "p50_ms": (_round3(_nearest_rank(slot["values"], 0.50))
+                       if measured else None),
+            "p95_ms": (_round3(_nearest_rank(slot["values"], 0.95))
+                       if measured else None),
             "authorities": sorted(slot["authorities"]),
         }
         for kind, slot in sorted(by_kind.items())
     }
-    scored = states.get("SCORED", 0)
     return {
         "volume": volume,
         "states": states,
@@ -1404,7 +1416,80 @@ def _calls_trends(db: sqlite3.Connection, window_where: List[str],
         "provenance": (
             "computed over the filtered window from the sidecar's evidence-"
             "derived rows; each hop kind keeps its own percentile and states "
-            "its declared authorities"
+            "its declared authorities; under %d scored calls p50/p95 are "
+            "withheld (INCONCLUSIVE)" % LATENCY_MIN_SCORED_CALLS
+        ),
+    }
+
+
+# The latency distribution panel (W2.5b): the five nearest-rank percentiles it
+# reports, and the scored-call floor below which it reports INCONCLUSIVE and
+# no percentile at all (a handful of calls is not a distribution).
+LATENCY_PERCENTILES = (("p5", 0.05), ("p25", 0.25), ("p50", 0.50),
+                       ("p75", 0.75), ("p95", 0.95))
+LATENCY_MIN_SCORED_CALLS = 5
+
+
+def _latency_distribution(db: sqlite3.Connection, window_where: List[str],
+                          window_params: List[Any]) -> Dict[str, Any]:
+    """W2.5b: the per-kind hop-latency distribution over the SCORED calls in
+    the filtered window -- P5/P25/P50/P75/P95, nearest-rank, with ``n`` (hop
+    values) and ``calls`` (scored calls contributing) beside every kind.
+
+    Kinds are never pooled. Under :data:`LATENCY_MIN_SCORED_CALLS` scored
+    calls the panel (and any kind with fewer contributing calls) is
+    ``INCONCLUSIVE`` and carries NO percentile -- the counts are shown, the
+    percentiles are withheld rather than read off a handful of values."""
+    joined = " AND ".join(window_where)
+    scored_calls = int(db.execute(
+        "SELECT COUNT(*) FROM scores s JOIN evidence.sessions e ON "
+        "e.subject = s.subject WHERE " + joined + " AND s.state = 'SCORED'",
+        window_params,
+    ).fetchone()[0])
+    by_kind: Dict[str, Dict[str, Any]] = {}
+    for hop in db.execute(
+        "SELECT h.kind, h.latency_ms, h.authority, h.subject FROM latency_hops h "
+        "JOIN scores s ON s.subject = h.subject "
+        "JOIN evidence.sessions e ON e.subject = h.subject "
+        "WHERE " + joined + " AND s.state = 'SCORED' "
+        "AND h.latency_ms IS NOT NULL",
+        window_params,
+    ):
+        slot = by_kind.setdefault(
+            hop[0], {"values": [], "authorities": set(), "subjects": set()})
+        slot["values"].append(float(hop[1]))
+        slot["authorities"].add(hop[2])
+        slot["subjects"].add(hop[3])
+    panel_ok = scored_calls >= LATENCY_MIN_SCORED_CALLS
+    kinds = {}
+    for kind, slot in sorted(by_kind.items()):
+        calls = len(slot["subjects"])
+        ok = panel_ok and calls >= LATENCY_MIN_SCORED_CALLS
+        item: Dict[str, Any] = {
+            "status": "MEASURED" if ok else "INCONCLUSIVE",
+            "n": len(slot["values"]),
+            "calls": calls,
+            "authorities": sorted(slot["authorities"]),
+            "percentiles_ms": None,
+        }
+        if ok:
+            item["percentiles_ms"] = {
+                name: _round3(_nearest_rank(slot["values"], q))
+                for name, q in LATENCY_PERCENTILES
+            }
+        kinds[kind] = item
+    return {
+        "status": "MEASURED" if panel_ok else "INCONCLUSIVE",
+        "scored_calls": scored_calls,
+        "min_scored_calls": LATENCY_MIN_SCORED_CALLS,
+        "percentiles": [name for name, _q in LATENCY_PERCENTILES],
+        "method": "nearest-rank",
+        "kinds": kinds,
+        "provenance": (
+            "hop latencies of the SCORED calls in the filtered window; each "
+            "kind keeps its own distribution and states its declared "
+            "authorities; under %d scored calls no percentile is reported"
+            % LATENCY_MIN_SCORED_CALLS
         ),
     }
 
@@ -1527,6 +1612,337 @@ def build_call_detail(ws: str, production_db: Optional[str],
             "access": "sqlite-mode-ro",
         },
     }
+
+
+# =========================================================================
+# View 8 -- Trends (per-day tiles over the console sidecar)
+# =========================================================================
+
+_TRENDS_DEFAULT_DAYS = 14
+_TRENDS_MAX_DAYS = 90
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DAY_SEC = 86400
+_FIRST_DAY_EPOCH = -62135596800  # 0001-01-01T00:00:00Z
+
+
+def _trend_day(epoch: float) -> str:
+    """UTC day (YYYY-MM-DD) of an epoch by date arithmetic, not time.gmtime:
+    Windows refuses gmtime for any instant before 1970."""
+    import datetime as _dt
+    return (_dt.date(1970, 1, 1) + _dt.timedelta(days=int(epoch // _DAY_SEC))).isoformat()
+
+
+def _day_start_epoch(day: str, label: str) -> int:
+    """Midnight UTC of a ``YYYY-MM-DD`` day as epoch seconds; anything else is
+    a refused usage error (400), never a silently substituted day."""
+    import calendar
+    import time as _time
+
+    if not isinstance(day, str) or not _DAY_RE.match(day):
+        raise ValueError(f"{label} must be a UTC day YYYY-MM-DD, got {day!r}")
+    try:
+        return calendar.timegm(_time.strptime(day, "%Y-%m-%d"))
+    except ValueError:
+        raise ValueError(f"{label} must be a UTC day YYYY-MM-DD, got {day!r}") from None
+
+
+def _trends_shell(ws: str, window: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "view": "console_trends",
+        "workspace": ws,
+        "configured": False,
+        "source": None,
+        "sidecar": {"path": None, "present": False},
+        "window": window,
+        "day_authority": _ARRIVAL_AUTHORITY,
+        "incident_kinds": [],
+        "days": [],
+        "days_with_data": 0,
+        "latest_day_with_data": None,
+        "definitions": {
+            "calls_scored": "sessions whose derived score record is SCORED "
+                            "(NOT_SCORABLE and ERROR are counted separately)",
+            "incidents": "candidate moments the deterministic scorer surfaced "
+                         "on that day's SCORED calls, counted per scan kind",
+            "no_data": "a day with no score record reads no data (null in "
+                       "JSON), never 0; incidents read no data on a day with "
+                       "no SCORED call",
+            "day": "UTC day of the session's arrival stamp",
+        },
+    }
+
+
+def build_console_trends(ws: str, production_db: Optional[str], *,
+                         days: Optional[str] = None,
+                         end: Optional[str] = None,
+                         now: Optional[float] = None) -> Dict[str, Any]:
+    """W2.5a: per-day tiles over the console sidecar -- calls scored and
+    incidents (scorer-surfaced candidate moments) by type, one tile per UTC
+    day of the window, oldest first.
+
+    A day with no score record carries ``has_data: false`` and ``null`` for
+    every count: it reads "no data", never 0. A day with records but no
+    SCORED call has ``calls_scored: 0`` (a measured count) and ``incidents:
+    null`` (nothing was measured). ``days`` (1..90, default 14) and ``end``
+    (``YYYY-MM-DD``, default the server's current UTC day) shape the window;
+    a malformed value raises ``ValueError`` (a 400)."""
+    import time as _time
+
+    try:
+        span = int(days) if days is not None else _TRENDS_DEFAULT_DAYS
+    except (TypeError, ValueError):
+        raise ValueError(f"days must be an integer, got {days!r}") from None
+    if not 1 <= span <= _TRENDS_MAX_DAYS:
+        raise ValueError(f"days must be 1..{_TRENDS_MAX_DAYS}")
+    if end is not None:
+        end_start = _day_start_epoch(end, "end")
+        end_source = "query"
+    else:
+        clock = _time.time() if now is None else float(now)
+        end_start = _day_start_epoch(_utc_day(clock), "end")
+        end_source = "server_clock_utc"
+    start = end_start - (span - 1) * _DAY_SEC
+    if start < _FIRST_DAY_EPOCH:
+        raise ValueError(f"end {end!r} with days={span} starts before "
+                         "0001-01-01")
+    try:
+        day_list = [_trend_day(start + i * _DAY_SEC) for i in range(span)]
+    except (OverflowError, OSError, ValueError):
+        raise ValueError(f"end {end!r} with days={span} reaches outside the "
+                         "representable calendar") from None
+    window = {"days": span, "start": day_list[0], "end": day_list[-1],
+              "end_source": end_source}
+
+    model = _trends_shell(ws, window)
+    if not production_db:
+        return model
+    production_path, console_path = _console_paths(production_db)
+    model["configured"] = True
+    model["source"] = {"production_db": production_path,
+                       "console_db": console_path, "access": "sqlite-mode-ro"}
+    model["sidecar"] = {"path": console_path,
+                        "present": os.path.isfile(console_path)}
+    if not model["sidecar"]["present"]:
+        return model
+
+    from ..console_store import SCORE_STATES
+
+    db = _open_console_ro(console_path, production_path)
+    try:
+        rows = db.execute(
+            "SELECT s.state AS state, s.dimensions_json AS dimensions_json, "
+            "e.last_event AS last_event FROM scores s JOIN evidence.sessions e "
+            "ON e.subject = s.subject WHERE e.state != 'DELETED' AND "
+            "e.last_event >= ? AND e.last_event < ?",
+            (start, end_start + _DAY_SEC),
+        ).fetchall()
+        latest = db.execute(
+            "SELECT MAX(e.last_event) FROM scores s JOIN evidence.sessions e "
+            "ON e.subject = s.subject WHERE e.state != 'DELETED'"
+        ).fetchone()[0]
+    finally:
+        db.close()
+
+    per_day: Dict[str, Dict[str, Any]] = {}
+    kinds: set = set()
+    for row in rows:
+        day = _trend_day(float(row["last_event"]))
+        slot = per_day.setdefault(day, {"states": {s: 0 for s in SCORE_STATES},
+                                        "incidents": {}})
+        slot["states"][row["state"]] = slot["states"].get(row["state"], 0) + 1
+        if row["state"] != "SCORED":
+            continue
+        dimensions = _parse_json_field(row["dimensions_json"])
+        for kind, item in (dimensions or {}).items():
+            if not isinstance(item, dict):
+                continue
+            count = item.get("candidate_count")
+            if isinstance(count, bool) or not isinstance(count, int):
+                continue
+            kinds.add(kind)
+            slot["incidents"][kind] = slot["incidents"].get(kind, 0) + count
+
+    ordered_kinds = sorted(kinds)
+    tiles = []
+    for day in day_list:
+        slot = per_day.get(day)
+        if slot is None:
+            tiles.append({"day": day, "has_data": False, "calls": None,
+                          "states": None, "calls_scored": None,
+                          "incidents": None, "incident_total": None})
+            continue
+        scored = slot["states"].get("SCORED", 0)
+        incidents = None
+        if scored:
+            incidents = {k: slot["incidents"].get(k, 0) for k in ordered_kinds}
+        tiles.append({
+            "day": day,
+            "has_data": True,
+            "calls": sum(slot["states"].values()),
+            "states": slot["states"],
+            "calls_scored": scored,
+            "incidents": incidents,
+            "incident_total": None if incidents is None else sum(incidents.values()),
+        })
+    model["incident_kinds"] = ordered_kinds
+    model["days"] = tiles
+    model["days_with_data"] = sum(1 for t in tiles if t["has_data"])
+    model["latest_day_with_data"] = (
+        None if latest is None else _trend_day(float(latest)))
+    return model
+
+
+# =========================================================================
+# View 9 -- Review queue (flagged calls awaiting a human pass/fail label)
+# =========================================================================
+
+_REVIEW_DEFAULT_LIMIT = 50
+_REVIEW_MAX_LIMIT = 200
+
+
+def _flagged_rubrics(dimensions: Any) -> List[Dict[str, Any]]:
+    """The scan kinds that flagged this call (candidate_count > 0), in kind
+    order. Each is a rubric a reviewer can label pass or fail."""
+    out = []
+    for kind in sorted(dimensions or {}):
+        item = dimensions[kind]
+        if not isinstance(item, dict):
+            continue
+        count = item.get("candidate_count")
+        if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            continue
+        out.append({"rubric_id": kind, "candidate_count": count,
+                    "worst_sec": item.get("worst_sec")})
+    return out
+
+
+def flagged_call(ws: str, production_db: Optional[str],
+                 subject: str) -> Optional[Dict[str, Any]]:
+    """One call's review-queue entry (score identity + flagged rubrics), or
+    ``None`` when the console is not wired, the sidecar is absent, or the
+    subject has no score record. A record that is not SCORED, or SCORED with
+    no candidate moment, comes back with ``flagged: []``."""
+    if not production_db or not subject:
+        return None
+    production_path, console_path = _console_paths(production_db)
+    if not os.path.isfile(console_path):
+        return None
+    db = _open_console_ro(console_path, production_path)
+    try:
+        row = db.execute(
+            "SELECT subject,state,reason,evidence_sha256,scorer_version,"
+            "config_sha256,dimensions_json FROM scores WHERE subject=?",
+            (subject,),
+        ).fetchone()
+    finally:
+        db.close()
+    if row is None:
+        return None
+    dimensions = _parse_json_field(row["dimensions_json"])
+    return {
+        "subject": row["subject"],
+        "score_state": row["state"],
+        "reason": row["reason"],
+        "evidence_sha256": row["evidence_sha256"],
+        "scorer_version": row["scorer_version"],
+        "config_sha256": row["config_sha256"],
+        "flagged": (_flagged_rubrics(dimensions)
+                    if row["state"] == "SCORED" else []),
+    }
+
+
+def build_review_queue(ws: str, production_db: Optional[str], labels_dir: str,
+                       *, limit: Optional[str] = None) -> Dict[str, Any]:
+    """W2.6a: the human review queue -- SCORED calls the deterministic scorer
+    flagged (at least one candidate moment), newest arrival first, each with
+    the rubrics (scan kinds) that flagged it and every label already recorded
+    for it from ``labels_dir`` (one JSON file per label; the queue only READS
+    that directory here). Nothing on this path writes a label."""
+    from .. import review_labels as _rl
+
+    try:
+        page_limit = int(limit) if limit is not None else _REVIEW_DEFAULT_LIMIT
+    except (TypeError, ValueError):
+        raise ValueError(f"limit must be an integer, got {limit!r}") from None
+    if not 1 <= page_limit <= _REVIEW_MAX_LIMIT:
+        raise ValueError(f"limit must be 1..{_REVIEW_MAX_LIMIT}")
+
+    loaded = _rl.read_labels_tolerant(labels_dir)
+    model: Dict[str, Any] = {
+        "view": "review_queue",
+        "workspace": ws,
+        "configured": False,
+        "source": None,
+        "sidecar": {"path": None, "present": False},
+        "labels": {
+            "dir": labels_dir,
+            "schema": _rl.SCHEMA,
+            "count": len(loaded["labels"]),
+            "unreadable": loaded["unreadable"],
+            "calibrate": "hotato rubric calibrate --review-labels "
+                         + shlex.quote(labels_dir),
+        },
+        "limit": page_limit,
+        "flagged_total": 0,
+        "rows": [],
+        "row_count": 0,
+        "labels_written_by": "POST /review/<subject>/label only (a person "
+                             "submits the form); no view and no worker "
+                             "writes a label",
+    }
+    if not production_db:
+        return model
+    production_path, console_path = _console_paths(production_db)
+    model["configured"] = True
+    model["source"] = {"production_db": production_path,
+                       "console_db": console_path, "access": "sqlite-mode-ro"}
+    model["sidecar"] = {"path": console_path,
+                        "present": os.path.isfile(console_path)}
+    if not model["sidecar"]["present"]:
+        return model
+
+    flagged_where = ("e.state != 'DELETED' AND s.state = 'SCORED' AND "
+                     "s.reason IS NOT NULL")
+    db = _open_console_ro(console_path, production_path)
+    try:
+        model["flagged_total"] = int(db.execute(
+            "SELECT COUNT(*) FROM scores s JOIN evidence.sessions e ON "
+            "e.subject = s.subject WHERE " + flagged_where).fetchone()[0])
+        picked = db.execute(
+            "SELECT s.subject AS subject, s.reason AS reason, "
+            "s.evidence_sha256 AS evidence_sha256, s.dimensions_json AS "
+            "dimensions_json, e.last_event AS last_event FROM scores s JOIN "
+            "evidence.sessions e ON e.subject = s.subject WHERE "
+            + flagged_where + " ORDER BY e.last_event DESC, s.subject ASC "
+            "LIMIT ?",
+            (page_limit,),
+        ).fetchall()
+    finally:
+        db.close()
+
+    by_subject: Dict[str, List[Dict[str, Any]]] = {}
+    for label in loaded["labels"]:
+        by_subject.setdefault(label["subject"], []).append(label)
+    rows = []
+    for row in picked:
+        flagged = _flagged_rubrics(_parse_json_field(row["dimensions_json"]))
+        if not flagged:
+            continue
+        labels = sorted(by_subject.get(row["subject"], []),
+                        key=lambda lab: (lab["created_at"], lab["label_id"]))
+        rows.append({
+            "subject": row["subject"],
+            "reason": row["reason"],
+            "evidence_sha256": row["evidence_sha256"],
+            "received_at": row["last_event"],
+            "received_authority": _ARRIVAL_AUTHORITY,
+            "flagged": flagged,
+            "labels": labels,
+            "label_count": len(labels),
+        })
+    model["rows"] = rows
+    model["row_count"] = len(rows)
+    return model
 
 
 def _ranked_candidates(candidates: Any) -> List[Dict[str, Any]]:

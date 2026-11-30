@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "over-eager-early-response",
+  "persona": { "name": "pausing-orderer", "version": 1, "accent": "general-american", "speaking_rate": 1.0, "interruption": "none" },
   "goal": { "type": "complete_multi_part_request", "target": "food order" },
   "facts": {},
   "caller": {

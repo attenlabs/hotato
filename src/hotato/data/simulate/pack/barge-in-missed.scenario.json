@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "barge-in-missed",
+  "persona": { "name": "decisive-corrector", "version": 1, "accent": "general-american", "speaking_rate": 1.0, "interruption": "occasional" },
   "goal": { "type": "interrupt_and_correct", "target": "shipping address" },
   "facts": {},
   "caller": {

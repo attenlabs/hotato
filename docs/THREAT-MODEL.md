@@ -264,11 +264,13 @@ it:
   printed `/?token=…` URL, then the token is stripped from the address bar
   via a redirect; it stays out of every response body. An unauthenticated
   request gets `401` before it's routed anywhere.
-- **Reads everywhere; one fenced write route.** Every view issues only
+- **Reads everywhere; two fenced write routes.** Every view issues only
   `SELECT`s against the registry and reads evidence blobs by digest. The
-  single write endpoint, `POST /calls/<id>/pin`, delegates to the same
-  fleet label/contract machinery the CLI drives, and is fenced beyond the
-  bearer/cookie auth above: the session cookie is `SameSite=Strict`, and a
+  write endpoints are `POST /calls/<id>/pin`, which delegates to the same
+  fleet label/contract machinery the CLI drives, and
+  `POST /review/<id>/label`, which writes one human review label as one
+  JSON file under `…/serve/<workspace>/review-labels/` (never replacing an
+  existing file). Both are fenced beyond the bearer/cookie auth above: the session cookie is `SameSite=Strict`, and a
   cookie-authenticated POST must carry a same-origin `Origin`/`Referer`
   header matching the request's own `Host` -- a forged cross-site form is
   refused `403` before any handler runs (a bearer-authenticated request
@@ -278,7 +280,7 @@ it:
   (`…/serve/<workspace>/audit.jsonl`, `0600`), recording who
   (token/session prefix, the secret stays out of it), what (method + path,
   token stripped from the query), when, and the response status of every
-  request -- pin attempts included, accepted or refused.
+  request -- pin and label attempts included, accepted or refused.
 - **Zero egress.** The server only binds a listening socket: no outbound
   connection, nothing that phones home. Audio, traces, and evaluations
   stay on the machine. A test allowlists loopback and fails if any view
