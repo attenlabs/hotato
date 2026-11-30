@@ -1,0 +1,680 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "pipecat-demo"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "pipecat-demo"
+     },
+     "spans": [
+      {
+       "name": "conversation",
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000060000000000",
+       "attributes": [
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "demo-conv"
+         }
+        },
+        {
+         "key": "conversation.type",
+         "value": {
+          "stringValue": "voice"
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000008000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000002200000000",
+       "endTimeUnixNano": "1764000002250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.2
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000002300000000",
+       "endTimeUnixNano": "1764000003200000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.4
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000003000000000",
+       "endTimeUnixNano": "1764000005000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.15
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000010000000000",
+       "endTimeUnixNano": "1764000018000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "2"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000012200000000",
+       "endTimeUnixNano": "1764000012250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.25
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000012300000000",
+       "endTimeUnixNano": "1764000013400000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.55
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000013000000000",
+       "endTimeUnixNano": "1764000015000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.2
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000020000000000",
+       "endTimeUnixNano": "1764000028000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "3"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000022200000000",
+       "endTimeUnixNano": "1764000022250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.18
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000022300000000",
+       "endTimeUnixNano": "1764000023150000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.38
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000023000000000",
+       "endTimeUnixNano": "1764000025000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.12
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000030000000000",
+       "endTimeUnixNano": "1764000038000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "4"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000032200000000",
+       "endTimeUnixNano": "1764000032250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.3
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000032300000000",
+       "endTimeUnixNano": "1764000033500000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.62
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000033000000000",
+       "endTimeUnixNano": "1764000035000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.25
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000040000000000",
+       "endTimeUnixNano": "1764000048000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "5"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000042200000000",
+       "endTimeUnixNano": "1764000042250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.22
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000042300000000",
+       "endTimeUnixNano": "1764000043250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.45
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000043000000000",
+       "endTimeUnixNano": "1764000045000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.18
+         }
+        }
+       ]
+      },
+      {
+       "name": "turn",
+       "startTimeUnixNano": "1764000050000000000",
+       "endTimeUnixNano": "1764000058000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "6"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ]
+      },
+      {
+       "name": "stt",
+       "startTimeUnixNano": "1764000052200000000",
+       "endTimeUnixNano": "1764000052250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.27
+         }
+        }
+       ]
+      },
+      {
+       "name": "llm",
+       "startTimeUnixNano": "1764000052300000000",
+       "endTimeUnixNano": "1764000053900000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.9
+         }
+        }
+       ]
+      },
+      {
+       "name": "tts",
+       "startTimeUnixNano": "1764000053000000000",
+       "endTimeUnixNano": "1764000055000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "42"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.3
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

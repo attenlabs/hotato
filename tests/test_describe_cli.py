@@ -38,7 +38,7 @@ _ALL_SUBCOMMANDS = [
     "counterexample export", "counterexample predicate",
     "contract", "contract create", "contract verify",
     "contract inspect", "contract pack", "contract unpack",
-    "trace", "trace ingest", "trace attach", "trace export",
+    "trace", "trace ingest", "trace attach", "trace export", "trace latency",
     "observe", "observe capture", "observe cost", "observe percentiles",
     "observe report",
     "assert", "assert init", "assert run", "assert packs", "assert metrics",
