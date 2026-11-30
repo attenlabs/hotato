@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "fast-interrupter",
+  "persona": { "name": "impatient-rusher", "version": 1, "accent": "general-american", "speaking_rate": 1.6, "interruption": "occasional" },
   "goal": { "type": "interrupt_early", "target": "agent greeting" },
   "facts": {},
   "caller": {

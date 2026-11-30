@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "dead-air-silence",
+  "persona": { "name": "hesitant-caller", "version": 1, "accent": "general-american", "speaking_rate": 0.6, "interruption": "none" },
   "goal": { "type": "resume_after_silence", "target": "stalled call" },
   "facts": {},
   "caller": {

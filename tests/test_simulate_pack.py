@@ -88,7 +88,8 @@ def test_every_pack_scenario_validates_against_json_schema():
     )
     for name in PACK.names():
         # validate the RAW file bytes, not the normalized doc
-        text = _pack_dir().joinpath(f"{name}.scenario.json").read_text(encoding="utf-8")
+        with open(PACK.scenario_path(name), encoding="utf-8") as fh:
+            text = fh.read()
         jsonschema.validate(instance=json.loads(text), schema=schema)
 
 
@@ -118,7 +119,8 @@ def test_every_pack_scenario_renders_sim_ok_and_simulated():
 
 def test_no_overall_score_anywhere_in_the_pack():
     for name in PACK.names():
-        text = _pack_dir().joinpath(f"{name}.scenario.json").read_text(encoding="utf-8")
+        with open(PACK.scenario_path(name), encoding="utf-8") as fh:
+            text = fh.read()
         assert "overall_score" not in text
 
 
@@ -184,6 +186,22 @@ def test_pack_covers_interruptions_and_backchannels():
     assert any(s["type"] == "backchannel" for s in spans)
 
 
+def test_every_pack_scenario_declares_a_persona():
+    # every scenario in every shipped pack carries a named, versioned persona
+    # whose pace agrees with the caller behaviour it renders.
+    for name in PACK.names():
+        with open(PACK.scenario_path(name), encoding="utf-8") as fh:
+            raw = json.load(fh)
+        persona = raw.get("persona")
+        assert isinstance(persona, dict), name
+        assert persona["name"] and persona["version"] >= 1, name
+        assert "noise" not in persona, name
+        doc = PACK.load_scenario(name)
+        assert persona["speaking_rate"] == doc["caller"]["behavior"]["speaking_rate"], name
+        declared = doc["caller"]["behavior"].get("interruptions") or []
+        assert (persona["interruption"] == "none") == (not declared), name
+
+
 def test_slow_speaker_keeps_its_declared_fact():
     doc = PACK.load_scenario("slow-speaker")
     rendered = SIM.render(doc, doc["seed"])
@@ -211,8 +229,14 @@ def test_cli_simulate_list_json(capsys):
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["kind"] == "simulate-pack"
-    assert payload["count"] == len(_EXPECTED_NAMES)
-    assert {e["name"] for e in payload["scenarios"]} == _EXPECTED_NAMES
+    assert payload["count"] == len(PACK.names())
+    assert {e["name"] for e in payload["scenarios"]} == set(PACK.names())
+    by_pack = {p["pack"]: p for p in payload["packs"]}
+    assert [p["pack"] for p in payload["packs"]] == PACK.pack_names()
+    persona = by_pack[PACK.PACK_NAME]
+    assert persona["count"] == len(_EXPECTED_NAMES)
+    assert {e["name"] for e in persona["scenarios"]} == _EXPECTED_NAMES
+    assert all(e["pack"] == PACK.PACK_NAME for e in persona["scenarios"])
     assert "overall_score" not in json.dumps(payload)
 
 

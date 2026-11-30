@@ -48,6 +48,8 @@ __all__ = [
     "KIND",
     "VERSION",
     "DEFAULT_SPEAKING_RATE",
+    "PERSONA_FIELDS",
+    "PERSONA_INTERRUPTION_STYLES",
     "EXAMPLE_FILENAME",
     "validate_scenario_doc",
     "parse_scenario",
@@ -65,6 +67,11 @@ KIND = "hotato.scenario"
 VERSION = 1
 
 DEFAULT_SPEAKING_RATE = 1.0
+
+# The OPTIONAL ``persona`` block's members and the closed set of interruption
+# styles it may declare (see :func:`_validate_persona`).
+PERSONA_FIELDS = ("name", "version", "accent", "speaking_rate", "interruption")
+PERSONA_INTERRUPTION_STYLES = ("none", "occasional", "frequent")
 
 # The minimal scenario shipped INSIDE the package (installed with the wheel under
 # ``hotato/data/simulate/``) so ``hotato simulate --example`` runs from a bare
@@ -337,6 +344,76 @@ def _validate_agent_mock(am: Any) -> None:
             "agent_mock.state must be a {resource: rows} post-call sandbox")
 
 
+def _validate_persona(persona: Any, caller: Dict[str, Any]) -> None:
+    """Validate the OPTIONAL ``persona`` block: a named, versioned description of
+    WHO the scripted caller is. ``name`` (non-empty string) and ``version``
+    (integer >= 1) identify it; ``accent`` (non-empty string label),
+    ``speaking_rate`` (positive finite number) and ``interruption`` (one of
+    :data:`PERSONA_INTERRUPTION_STYLES`) are optional.
+
+    ``speaking_rate`` is the caller's default pace: it applies when
+    ``caller.behavior.speaking_rate`` is absent, and an explicit behavior rate
+    (or a ``variation_matrix`` rate) wins. ``interruption: "none"`` alongside
+    declared ``caller.behavior.interruptions`` is a contradiction and refused.
+    There is no ``noise`` member: the scripted renderer writes a transcript and
+    trace, never audio, so it has no noise to mix (``environment.noise`` stays
+    the declared label). Additive and gated -- a scenario without a persona
+    validates and renders byte-identically."""
+    if persona is None:
+        return
+    if not isinstance(persona, dict):
+        raise ValueError(
+            "'persona' must be a mapping {name, version, accent?, "
+            "speaking_rate?, interruption?}"
+        )
+    _reject_overall_score(persona, "persona")
+    unknown = sorted(set(persona) - set(PERSONA_FIELDS))
+    if unknown:
+        raise ValueError(
+            f"persona has unknown field(s) {unknown}; allowed: "
+            f"{list(PERSONA_FIELDS)}"
+        )
+    name = persona.get("name")
+    if not name or not isinstance(name, str):
+        raise ValueError("persona.name is required and must be a non-empty string")
+    ver = persona.get("version")
+    if isinstance(ver, bool) or not isinstance(ver, int) or ver < 1:
+        raise ValueError(
+            f"persona.version is required and must be an integer >= 1, got {ver!r}"
+        )
+    if "accent" in persona:
+        accent = persona["accent"]
+        if not accent or not isinstance(accent, str):
+            raise ValueError(
+                f"persona.accent must be a non-empty string label, got {accent!r}"
+            )
+    if "speaking_rate" in persona:
+        rate = persona["speaking_rate"]
+        ok = not isinstance(rate, bool) and isinstance(rate, (int, float))
+        if ok:
+            try:  # a JSON integer too large for a float overflows here
+                ok = math.isfinite(float(rate)) and rate > 0
+            except OverflowError:
+                ok = False
+        if not ok:
+            raise ValueError(
+                f"persona.speaking_rate must be a positive number, got {rate!r}"
+            )
+    if "interruption" in persona:
+        style = persona["interruption"]
+        if style not in PERSONA_INTERRUPTION_STYLES:
+            raise ValueError(
+                f"persona.interruption must be one of "
+                f"{list(PERSONA_INTERRUPTION_STYLES)}, got {style!r}"
+            )
+        declared = (caller.get("behavior") or {}).get("interruptions") or []
+        if style == "none" and declared:
+            raise ValueError(
+                "persona.interruption is 'none' but caller.behavior declares "
+                f"{len(declared)} interruption(s); make them agree"
+            )
+
+
 def _validate_variables(variables: Any) -> None:
     """Validate the OPTIONAL ``variables`` block: a mapping of name -> a non-empty
     list of scalar values (strings or numbers). Each declared variable is a matrix
@@ -549,6 +626,7 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
     if env is not None and not isinstance(env, dict):
         raise ValueError("'environment' must be a mapping")
 
+    _validate_persona(doc.get("persona"), doc["caller"])
     _validate_variation_matrix(doc.get("variation_matrix"))
     _validate_agent_mock(doc.get("agent_mock"))
     _validate_variables(doc.get("variables"))
@@ -576,7 +654,10 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
     norm["seed"] = seed
     caller = dict(norm["caller"])
     behavior = dict(caller.get("behavior") or {})
-    behavior.setdefault("speaking_rate", DEFAULT_SPEAKING_RATE)
+    # The persona's pace is the default; an explicit behavior rate wins.
+    persona = doc.get("persona") or {}
+    behavior.setdefault(
+        "speaking_rate", persona.get("speaking_rate", DEFAULT_SPEAKING_RATE))
     caller["behavior"] = behavior
     norm["caller"] = caller
     return norm

@@ -4597,42 +4597,55 @@ def _resolve_scenario_ref(ref):
 
 
 def _cmd_simulate_list(args) -> int:
-    """List the curated, seeded persona/scenario pack and exit. Each entry is a
-    hotato.scenario.v1 the deterministic scripted caller renders into a labelled
-    origin=simulated conversation; a fixed (scenario, seed) is byte-identical.
-    Run one with `hotato simulate <name>`."""
+    """List the curated, seeded simulate packs and exit: the persona pack and
+    the versioned red-team probe pack. Each entry is a hotato.scenario.v1 the
+    deterministic scripted caller renders into a labelled origin=simulated
+    conversation; a fixed (scenario, seed) is byte-identical. A red-team probe
+    names the `hotato assert packs` entry that scores the agent's reply. Run one
+    with `hotato simulate <name>`."""
     from . import simulate_pack as _pack
 
-    manifest = _pack.load_manifest()
-    entries = _pack.list_entries()
+    packs = []
+    for pid in _pack.pack_names():
+        manifest = _pack.load_manifest(pid)
+        entries = [dict(e, pack=pid) for e in _pack.list_entries(pid)]
+        packs.append({"pack": pid, "version": manifest.get("version"),
+                      "count": len(entries), "scenarios": entries})
+    every = [e for p in packs for e in p["scenarios"]]
     if args.format == "json":
         payload = {
             "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
             "kind": "simulate-pack",
-            "pack": manifest.get("pack", _pack.PACK_NAME),
-            "count": len(entries),
-            "scenarios": entries,
+            "count": len(every),
+            "packs": packs,
+            "scenarios": every,
         }
         print(_errors.safe_json_dumps(payload, indent=2))
         return 0
     print(
-        f"hotato simulate pack: {manifest.get('pack', _pack.PACK_NAME)} -- "
-        f"{len(entries)} curated scenario(s)"
-    )
-    print(
         "each renders a deterministic origin=simulated caller (never real); a "
         "fixed (scenario, seed) is byte-identical"
     )
-    width = max((len(e["name"]) for e in entries), default=0)
-    for e in entries:
-        cat = e.get("category", "")
+    for p in packs:
+        width = max((len(e["name"]) for e in p["scenarios"]), default=0)
         print(
-            f"  {e['name']:<{width}}  [{cat}] seed={e.get('seed')}  "
-            f"{e.get('title', '')}"
+            f"hotato simulate pack: {p['pack']} v{p['version']} -- "
+            f"{p['count']} curated scenario(s)"
         )
-        tests = e.get("tests")
-        if tests:
-            print(f"      {tests}")
+        for e in p["scenarios"]:
+            cat = e.get("category", "")
+            print(
+                f"  {e['name']:<{width}}  [{cat}] seed={e.get('seed')}  "
+                f"{e.get('title', '')}"
+            )
+            tests = e.get("tests")
+            if tests:
+                print(f"      {tests}")
+            if e.get("assert_pack"):
+                print(
+                    f"      assert pack: {e['assert_pack']} "
+                    f"(hotato assert run --pack {e['assert_pack']})"
+                )
     print("run one with: hotato simulate <name> --out ./sim")
     return 0
 

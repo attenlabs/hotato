@@ -18,6 +18,9 @@ Seven common voice-agent test cases, ready to run with no file authoring:
 | `fast-interrupter` | A fast-paced caller cuts in early; a pacing/temperament variation. |
 | `slow-speaker` | A slow-paced caller spreads one request across long turns; a pacing/temperament variation. |
 
+Each entry declares a `persona` (name, version, accent, speaking rate,
+interruption style) describing its caller.
+
 ## Reproducibility
 
 Every entry pins a fixed `seed`. A fixed `(scenario, seed)` renders
