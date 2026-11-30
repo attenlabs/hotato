@@ -45,11 +45,17 @@ variable "plan_price_ids" {
   description = "Stripe price ids per Hotato Cloud plan, \"pro=price_a,price_b;team=price_c\". A paid subscription checkout whose price maps to no plan is not provisioned (alert plan_unknown; Stripe retries)."
 }
 
+variable "overage_price_ids" {
+  type        = string
+  default     = ""
+  description = "Comma list of the metered overage Stripe price ids (stripe-plans.out.json overage_prices). The billing service adds them to each new Pro or Team subscription after checkout (secret stripe-billing-key)."
+}
+
 locals {
   # hosted-admin-token is shared with the hosted app (hosted.tf), so either switch creates it.
   billing            = var.billing_enabled ? 1 : 0
   billing_dry_run    = var.billing_live ? "0" : "1"
-  billing_secrets    = toset(concat(var.billing_enabled ? ["stripe-webhook-secret", "stripe-restricted-key"] : [], var.billing_enabled || var.hosted_enabled ? ["hosted-admin-token"] : []))
+  billing_secrets    = toset(concat(var.billing_enabled ? ["stripe-webhook-secret", "stripe-restricted-key", "stripe-billing-key"] : [], var.billing_enabled || var.hosted_enabled ? ["hosted-admin-token"] : []))
   billing_hosted_url = var.hosted_app_url != "" ? var.hosted_app_url : try(google_cloud_run_v2_service.hosted[0].uri, "")
   billing_jobs_cfg   = { sprint-fulfil = { script = "sprint_fulfil.py", cron = "*/15 * * * *", timeout = 3600, cpu = "2", memory = "4Gi" }, meter = { script = "meter.py", cron = "7 * * * *", timeout = 900, cpu = "1", memory = "512Mi" } }
   billing_jobs       = var.billing_enabled ? local.billing_jobs_cfg : {}
@@ -180,7 +186,7 @@ resource "google_service_account_iam_member" "billing_signs_as_itself" {
 }
 
 resource "google_secret_manager_secret_iam_member" "billing_secrets" {
-  for_each  = var.billing_enabled ? toset(["stripe-webhook-secret", "hosted-admin-token"]) : toset([])
+  for_each  = var.billing_enabled ? toset(["stripe-webhook-secret", "stripe-billing-key", "hosted-admin-token"]) : toset([])
   secret_id = google_secret_manager_secret.billing[each.value].id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.billing[0].email}"
@@ -237,6 +243,10 @@ resource "google_cloud_run_v2_service" "billing" {
       env {
         name  = "PLAN_PRICE_IDS"
         value = var.plan_price_ids
+      }
+      env {
+        name  = "OVERAGE_PRICE_IDS"
+        value = var.overage_price_ids
       }
       env {
         name  = "GCP_PROJECT"

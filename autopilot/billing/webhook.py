@@ -24,11 +24,19 @@ sets the plan to free (status as for any ended subscription) and deletes nothing
 that names no mapped price waits for its subscription event; once that event is in and no price
 maps to a plan, provisioning alerts plan_unknown and fails, so Stripe retries once
 PLAN_PRICE_IDS is fixed.
+
+Overage prices: a Payment Link carries only the flat monthly price, so once a Pro or Team
+subscription checkout is provisioned (live only) every price in OVERAGE_PRICE_IDS (comma list)
+is added to the subscription as an item, unless the subscription already has it (it is read
+first, so a replay adds nothing twice). The key is the secret stripe-billing-key (Subscriptions
+write). A failure alerts overage_attach_failed with the subscription id and never blocks
+provisioning or the plan upgrade. The proof-sprint path never attaches.
 """
 import datetime as dt
 import json
 import os
 import re
+import urllib.parse
 
 import common
 from billing import plans, stripe_sig
@@ -38,6 +46,7 @@ SESSION_RE = re.compile(r"^cs_(test|live)_[A-Za-z0-9]{10,200}$")
 ORG_REF_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")  # Stripe's client_reference_id alphabet
 ACTIVE = {"active", "trialing", "past_due"}  # past_due keeps access while Stripe retries the card
 STALE_PROCESSING_S = 600
+STRIPE_API = "https://api.stripe.com/v1"
 
 
 class Exists(Exception):
@@ -67,6 +76,10 @@ def create_once(store, key, obj):
 
 def sprint_prices():
     return {p.strip() for p in os.environ.get("SPRINT_PRICE_ID", "").split(",") if p.strip()}
+
+
+def overage_prices():
+    return [p.strip() for p in os.environ.get("OVERAGE_PRICE_IDS", "").split(",") if p.strip()]
 
 
 def line_item_prices(session):
@@ -235,6 +248,8 @@ class Handler:
             if not order.get("plan"):  # a retry after PLAN_PRICE_IDS was fixed reads it again
                 order["plan"] = checkout_plan(s)
             order = self.provision(key, order)
+            if order.get("status") == "provisioned":
+                self.attach_overage(order.get("subscription"), order.get("plan"))
         return {"order": sid, "offer": offer, "status": order.get("status")}
 
     def provision(self, key, order):
@@ -277,6 +292,37 @@ class Handler:
         self.store.update_json(f"billing/subscriptions/{sub}.json",
                                lambda o: {**o, "order": order["session_id"]}, default={})
         return order
+
+    def attach_overage(self, sub_id, plan):
+        """Add each OVERAGE_PRICE_IDS price the Pro or Team subscription lacks. Never raises:
+        a failure is alerted with the subscription id and the plan upgrade stands."""
+        wanted = overage_prices()
+        if not wanted or not live() or not (plans.PLANS.get(plan) or {}).get("metered"):
+            return []
+        try:
+            key = common.read_secret("stripe-billing-key")
+            if not key:
+                raise RuntimeError("stripe-billing-key has no value")
+            auth = {"Authorization": f"Bearer {key}"}
+            _, body = common.http(
+                f"{STRIPE_API}/subscriptions/{urllib.parse.quote(str(sub_id), safe='')}",
+                headers=auth)
+            have = subscription_prices(json.loads(body))
+            added = []
+            for price in wanted:
+                if price in have:
+                    continue
+                common.http(
+                    f"{STRIPE_API}/subscription_items", method="POST", headers={
+                        **auth, "Content-Type": "application/x-www-form-urlencoded"},
+                    data=urllib.parse.urlencode({"subscription": sub_id, "price": price}).encode())
+                added.append(price)
+            return added
+        except Exception as exc:
+            common.alert("overage_attach_failed", "ERROR",
+                         f"subscription {sub_id}: overage prices not attached "
+                         f"({type(exc).__name__}: {exc}); the plan upgrade stands")
+            return []
 
     # ---- subscriptions -----------------------------------------------------
     def subscription(self, sub, created, deleted=False):

@@ -10,7 +10,7 @@
 Env: STATE_BUCKET, SPRINT_BUCKET, SITE_ORIGIN (default https://hotato.dev),
 GCP_PROJECT. Secrets (env first, else read from Secret Manager at run time, so an empty secret
 never blocks a deploy): stripe-webhook-secret (comma-separated for rotation),
-hosted-admin-token with HOSTED_APP_URL (optional). SPRINT_PRICE_ID (billing.webhook). DRY_RUN. Kill switch flags/billing-kill: 503 on every write.
+hosted-admin-token with HOSTED_APP_URL (optional), stripe-billing-key with OVERAGE_PRICE_IDS (optional). SPRINT_PRICE_ID (billing.webhook). DRY_RUN. Kill switch flags/billing-kill: 503 on every write.
 """
 import os
 import time
