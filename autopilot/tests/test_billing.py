@@ -190,7 +190,7 @@ def test_hosted_flow_provision_update_delete(store):
     _, body = post(h, evt("evt_d", "customer.subscription.updated", sub("active"), created=t0))
     assert body["result"]["stale"] is True and len(hosted.calls) == n
     post(h, evt("evt_e", "customer.subscription.deleted", sub("canceled"), created=t0 + 3))
-    assert hosted.calls[-1][2]["status"] == "suspended"
+    assert hosted.calls[-1][2]["status"] == "active"  # cancelled: back to Free, still usable
 
 
 def test_hosted_checkout_before_subscription_event(store):
@@ -323,7 +323,7 @@ def test_cancel_downgrades_to_free_and_deletes_nothing(store):
     post(h, evt("evt_a", "customer.subscription.created", sub(), created=t0))
     post(h, evt("evt_b", "checkout.session.completed", hosted_session(), created=t0 + 1))
     post(h, evt("evt_e", "customer.subscription.deleted", sub("canceled"), created=t0 + 2))
-    assert hosted.calls[-1] == ("status", "sub_123", {"status": "suspended", "plan": "free",
+    assert hosted.calls[-1] == ("status", "sub_123", {"status": "active", "plan": "free",
                                                       "period_start": 1700000000,
                                                       "period_end": 1702592000})
     assert all(c[0] in ("provision", "status") for c in hosted.calls)  # no delete call exists

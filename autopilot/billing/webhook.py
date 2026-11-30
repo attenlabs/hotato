@@ -154,7 +154,11 @@ def period_of(sub):
 
 
 def hosted_status(stripe_status, deleted=False):
-    return "active" if (not deleted and stripe_status in ACTIVE) else "suspended"
+    """A cancelled subscription falls back to the Free plan and stays usable (Free has hard
+    limits, so nothing is given away); an unpaid one is suspended until billing is fixed."""
+    if deleted:
+        return "active"
+    return "active" if stripe_status in ACTIVE else "suspended"
 
 
 class Handler:
