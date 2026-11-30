@@ -7,6 +7,7 @@ data "google_pubsub_topic" "budget_alerts" {
 data "archive_file" "killswitch" {
   type        = "zip"
   source_dir  = "${path.module}/function"
+  excludes    = ["__pycache__"] # a local test run must not change the archive and redeploy the function
   output_path = "${path.module}/.killswitch.zip"
 }
 
