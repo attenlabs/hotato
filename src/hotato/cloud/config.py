@@ -1,4 +1,22 @@
-"""Environment-driven settings. The secret is mandatory: no default, no dev key."""
+"""Environment-driven settings. The secret is mandatory: no default, no dev key.
+
+Hosted operation only (a self-hosted install needs none of these):
+
+- ``HOTATO_CLOUD_ADMIN_TOKEN`` / ``HOTATO_CLOUD_ADMIN_TOKEN_FILE``: bearer token of
+  the operator API at /api/admin/v1. Unset = those routes answer 404.
+- ``HOTATO_CLOUD_BILLING_URL``: where a suspended workspace updates billing; also
+  the upgrade target when a checkout link below is empty.
+- ``HOTATO_CLOUD_PLANS``: ``true`` turns plans on (plans.py): self-serve signup
+  lands on Free, a Free org at its monthly allowance gets HTTP 402, owners see
+  /billing. Default off.
+- ``HOTATO_CLOUD_CHECKOUT_PRO`` / ``HOTATO_CLOUD_CHECKOUT_TEAM``: Stripe Payment
+  Links for the Upgrade buttons; the page appends ``client_reference_id`` (the
+  org id) and ``prefilled_email``.
+- ``HOTATO_CLOUD_BILLING_PORTAL_URL``: the "Manage billing" link (Stripe customer
+  portal). Unset = no such link.
+- ``HOTATO_CLOUD_BILLING_EMAIL``: upgrade fallback as a mailto when neither a
+  checkout link nor the billing URL is set.
+"""
 
 from __future__ import annotations
 
@@ -42,6 +60,14 @@ class Settings:
     # and usage). Empty = those routes do not exist (404). Self-hosting needs neither.
     admin_token: str = ""
     billing_url: str = ""   # shown on a suspended workspace: where to update billing
+    # Hosted plans (plans.py). Off = no plan, no limit and no /billing page, as before.
+    # On = self-serve signup lands on Free, Free orgs are held to their allowance (402)
+    # and owners see /billing.
+    plans: bool = False
+    checkout_pro: str = ""         # Stripe Payment Link for Pro (HOTATO_CLOUD_CHECKOUT_PRO)
+    checkout_team: str = ""        # Stripe Payment Link for Team (HOTATO_CLOUD_CHECKOUT_TEAM)
+    billing_portal_url: str = ""   # "Manage billing" target (HOTATO_CLOUD_BILLING_PORTAL_URL)
+    billing_email: str = ""        # mailto fallback for upgrades (HOTATO_CLOUD_BILLING_EMAIL)
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -65,8 +91,18 @@ class Settings:
                 "allow_signup", _flag("HOTATO_CLOUD_ALLOW_SIGNUP", False)),
             max_body_bytes=int(os.environ.get("HOTATO_CLOUD_MAX_BODY_BYTES", 8 * 1024 * 1024)),
             admin_token=_usable(overrides.get("admin_token", _admin_token())),
-            billing_url=os.environ.get("HOTATO_CLOUD_BILLING_URL", "").strip(),
+            billing_url=_text(overrides, "billing_url", "HOTATO_CLOUD_BILLING_URL"),
+            plans=overrides.get("plans", _flag("HOTATO_CLOUD_PLANS", False)),
+            checkout_pro=_text(overrides, "checkout_pro", "HOTATO_CLOUD_CHECKOUT_PRO"),
+            checkout_team=_text(overrides, "checkout_team", "HOTATO_CLOUD_CHECKOUT_TEAM"),
+            billing_portal_url=_text(overrides, "billing_portal_url",
+                                     "HOTATO_CLOUD_BILLING_PORTAL_URL"),
+            billing_email=_text(overrides, "billing_email", "HOTATO_CLOUD_BILLING_EMAIL"),
         )
+
+
+def _text(overrides: dict, key: str, env: str) -> str:
+    return str(overrides.get(key, os.environ.get(env, "")) or "").strip()
 
 
 def _admin_token() -> str:

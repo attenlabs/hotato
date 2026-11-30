@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Billing - {{ billing_org.name }} - hotato{% endblock %}
+{% block body %}
+<h1>Billing</h1>
+<p class="sub">{{ billing_org.name }}{% if first_project %} / <a href="/p/{{ first_project.id }}/">back to projects</a>{% endif %}</p>
+{% if bill and bill.status != 'active' %}<p class="err" role="alert">This workspace is suspended until its billing is up to date. Your data is kept.</p>{% endif %}
+
+<div class="grid">
+  <div class="stat"><div class="k">Plan</div><div class="v">{{ plan.name if plan else 'No plan' }}</div>
+  {% if plan and plan.price_usd is not none %}<div class="muted">${{ plan.price_usd }} a month</div>
+  {% elif plan %}<div class="muted">Priced by contract</div>
+  {% else %}<div class="muted">No limits apply to this organisation</div>{% endif %}</div>
+  <div class="stat"><div class="k">Period</div><div class="v sm">{{ period.start.strftime('%Y-%m-%d') }} to {{ period_last.strftime('%Y-%m-%d') }}</div>
+  <div class="muted">Calendar month, UTC</div></div>
+  <div class="stat"><div class="k">Seats</div><div class="v">{{ seats }}{% if plan and plan.seats %} / {{ plan.seats }}{% endif %}</div>
+  <div class="muted">Members of this organisation</div></div>
+</div>
+
+<section class="card" aria-labelledby="use"><h2 id="use">Usage this period</h2>
+{% for mt in meters %}
+<div class="meter">
+  <label for="m-{{ mt.metric }}">{{ mt.label|capitalize }}:
+  {% if mt.limit is not none %}{{ mt.used }} of {{ mt.limit }}{% else %}{{ mt.used }}, no limit{% endif %}</label>
+  {% if mt.limit is not none %}<progress id="m-{{ mt.metric }}" max="{{ mt.limit }}" value="{{ [mt.used, mt.limit]|min }}">{{ mt.used }} of {{ mt.limit }}</progress>{% endif %}
+  {% if mt.over %}<p><span class="chip unknown">overage</span> {{ mt.over }} {{ mt.label }} past the allowance, billed at ${{ '%.2f'|format(mt.rate) }} each.</p>
+  {% elif plan and plan.hard_limits and mt.limit is not none and mt.used >= mt.limit %}<p><span class="chip fail">limit reached</span> New {{ mt.label }} are refused until the next period or an upgrade.</p>{% endif %}
+</div>
+{% endfor %}
+</section>
+
+<section class="card" aria-labelledby="up"><h2 id="up">Plans</h2>
+<div class="grid">
+{% for u in upgrades %}
+  <div class="stat"><div class="k">{{ u.plan.name }}</div><div class="v">${{ u.plan.price_usd }}<span class="muted h3"> a month</span></div>
+  <ul class="plain">
+    <li>{{ u.plan.scored_calls }} scored calls a month</li>
+    <li>{{ u.plan.sim_minutes }} simulation minutes a month</li>
+    <li>{{ u.plan.seats }} seats</li>
+    {% for f in u.plan.features %}<li>{{ f }}</li>{% endfor %}
+    <li class="muted">Past the allowance: ${{ '%.2f'|format(rates.scored_calls) }} a call, ${{ '%.2f'|format(rates.sim_minutes) }} a minute</li>
+  </ul>
+  {% if u.current %}<span class="chip pass">Current plan</span>
+  {% elif u.href %}<a class="btn" href="{{ u.href }}">Upgrade to {{ u.plan.name }}</a>
+  {% else %}<p class="muted">Ask the operator of this service to change the plan.</p>{% endif %}
+  </div>
+{% endfor %}
+  <div class="stat"><div class="k">Enterprise</div><div class="v sm">Priced by contract</div>
+  <ul class="plain"><li>No usage limits</li></ul>
+  {% if plan and plan.key == 'enterprise' %}<span class="chip pass">Current plan</span>
+  {% elif contact %}<a class="btn secondary" href="{{ contact }}">Contact us</a>{% endif %}
+  </div>
+</div>
+{% if portal %}<p><a class="btn secondary" href="{{ portal }}">Manage billing</a></p>{% endif %}
+</section>
+{% endblock %}

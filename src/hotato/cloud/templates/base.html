@@ -33,6 +33,7 @@
   <a href="{{ base }}/tests" {% if section == 'tests' %}aria-current="page"{% endif %}>Tests</a>
   <a href="{{ base }}/alerts" {% if section == 'alerts' %}aria-current="page"{% endif %}>Alerts</a>
   <a href="{{ base }}/settings" {% if section == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+  {% if request.app.state.settings.plans and ctx is defined and ctx.is_owner %}<a href="/billing?org={{ org.id|urlencode }}">Billing</a>{% endif %}
   {% if projects|length > 1 %}<a href="/">Switch project</a>{% endif %}
 </nav>
 {% endif %}

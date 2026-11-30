@@ -72,6 +72,13 @@ pre{background:%(bg)s;border:1px solid %(line)s;border-radius:10px;padding:10px 
 input.auto{width:auto}
 .pager{display:flex;gap:10px;align-items:center;margin-top:12px}
 details>summary{cursor:pointer;padding:6px 0}
+.meter{padding:6px 0 10px}
+progress{width:100%%;height:12px;border:1px solid %(line)s;border-radius:999px;overflow:hidden;
+ background:%(bg)s;-webkit-appearance:none;appearance:none}
+progress::-webkit-progress-bar{background:%(bg)s}
+progress::-webkit-progress-value{background:%(ember)s}
+progress::-moz-progress-bar{background:%(ember)s}
+ul.plain{list-style:none;padding:0;margin:8px 0 12px}ul.plain li{padding:2px 0}
 @media (max-width:560px){.turn{flex-wrap:wrap}.turn .who,.turn .t{flex:0 0 auto}}
 @media print{body{background:%(paper)s;color:%(paper_ink)s}.card,.stat{background:%(paper)s;border-color:%(paper_line)s}}
 """ % _C

@@ -20,10 +20,14 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
+    text,
 )
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from .plans import LEGACY_PLAN
 from .security import new_id
 
 
@@ -193,14 +197,19 @@ class ProjectRules(Base):
 
 class OrgBilling(Base):
     """Hosted billing state of one organisation. Self-hosted installs never write
-    a row, so nothing below applies to them. A new table, not new columns, so an
-    existing database gains it through create_all with no migration."""
+    a row, so nothing below applies to them. A row comes from the operator API, or
+    from self-serve signup when plans are on (HOTATO_CLOUD_PLANS)."""
     __tablename__ = "org_billing"
     org_id: Mapped[str] = mapped_column(
         ForeignKey("orgs.id", ondelete="CASCADE"), primary_key=True)
-    external_id: Mapped[str] = mapped_column(String(200), unique=True)  # Stripe subscription id
+    # Stripe subscription id; a self-serve org with no subscription yet holds
+    # SELF_SERVE_PREFIX + org id until POST /api/admin/v1/orgs/{id}/plan links one.
+    external_id: Mapped[str] = mapped_column(String(200), unique=True)
     customer_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | suspended
+    # plans.PLANS key. Added after the table shipped: ensure_schema adds it to an
+    # existing database (rows already there get plans.LEGACY_PLAN).
+    plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
     period_start: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     period_end: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
@@ -217,6 +226,59 @@ class CallUsage(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     call_id: Mapped[str] = mapped_column(String(200))
     first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SimUsage(Base):
+    """Simulated-call seconds of one test run, recorded the first time the run
+    reaches an organisation (``first_seen_at`` places it in a usage period).
+    Re-sending the run updates ``seconds`` and never adds a second row."""
+    __tablename__ = "sim_usage"
+    __table_args__ = (UniqueConstraint("project_id", "run_id"),
+                      Index("ix_sim_usage_org_seen", "org_id", "first_seen_at"))
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    run_id: Mapped[str] = mapped_column(String(200))
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+SELF_SERVE_PREFIX = "self:"
+
+# Columns added to tables that already shipped: (table, column, DDL type and default).
+# create_all never alters an existing table, so ensure_schema adds each one, once,
+# guarded by inspection. The DDL default fills the rows that predate the column in
+# the same single statement (no separate backfill to interrupt); the ORM always
+# writes the column itself, so that default never reaches a new row. org_billing
+# rows that predate plans came from the operator API, so they get LEGACY_PLAN
+# (unlimited) and no paying tenant becomes limited by the upgrade.
+ADDED_COLUMNS = (
+    ("org_billing", "plan", f"VARCHAR(20) NOT NULL DEFAULT '{LEGACY_PLAN}'"),
+)
+
+
+def _columns(engine, table: str) -> set:
+    return {c["name"] for c in inspect(engine).get_columns(table)}
+
+
+def ensure_schema(engine) -> list:
+    """create_all, then add any ADDED_COLUMNS an older database lacks. Idempotent:
+    a second run (or a second worker racing the first) changes nothing. Returns the
+    ``table.column`` names it added."""
+    Base.metadata.create_all(engine)
+    added = []
+    for table, column, ddl in ADDED_COLUMNS:
+        if column in _columns(engine, table):
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        except DBAPIError:
+            if column not in _columns(engine, table):
+                raise
+            continue  # another process added it between the inspection and the ALTER
+        added.append(f"{table}.{column}")
+    return added
 
 
 def make_engine(url: str):

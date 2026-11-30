@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, api, connections, deps, web
+from . import admin, api, connections, deps, plans, usage, web
 from . import db as m
 from .config import Settings
 from .security import Vault
@@ -25,7 +25,7 @@ def create_app(settings: Optional[Settings] = None, *,
     settings = settings or Settings.from_env(**overrides)
     app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None)
     engine = m.make_engine(settings.database_url)
-    m.Base.metadata.create_all(engine)
+    m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
     env.globals.update(spark=deps.spark, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
@@ -65,6 +65,13 @@ def create_app(settings: Optional[Settings] = None, *,
                                 headers=getattr(exc, "headers", None))
         return deps.render(request, "error.html", exc.status_code, status=exc.status_code,
                            message=str(exc.detail))
+
+    @app.exception_handler(usage.PlanLimit)
+    async def _plan_limit(request: Request, exc: usage.PlanLimit):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(exc.body(), status_code=402)
+        return deps.render(request, "plan_limit.html", 402, limit=exc,
+                           label=plans.METRIC_LABELS[exc.metric])
 
     app.include_router(web.router)
     app.include_router(api.router)
