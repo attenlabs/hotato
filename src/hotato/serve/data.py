@@ -1625,6 +1625,13 @@ _DAY_SEC = 86400
 _FIRST_DAY_EPOCH = -62135596800  # 0001-01-01T00:00:00Z
 
 
+def _trend_day(epoch: float) -> str:
+    """UTC day (YYYY-MM-DD) of an epoch by date arithmetic, not time.gmtime:
+    Windows refuses gmtime for any instant before 1970."""
+    import datetime as _dt
+    return (_dt.date(1970, 1, 1) + _dt.timedelta(days=int(epoch // _DAY_SEC))).isoformat()
+
+
 def _day_start_epoch(day: str, label: str) -> int:
     """Midnight UTC of a ``YYYY-MM-DD`` day as epoch seconds; anything else is
     a refused usage error (400), never a silently substituted day."""
@@ -1699,7 +1706,7 @@ def build_console_trends(ws: str, production_db: Optional[str], *,
         raise ValueError(f"end {end!r} with days={span} starts before "
                          "0001-01-01")
     try:
-        day_list = [_utc_day(start + i * _DAY_SEC) for i in range(span)]
+        day_list = [_trend_day(start + i * _DAY_SEC) for i in range(span)]
     except (OverflowError, OSError, ValueError):
         raise ValueError(f"end {end!r} with days={span} reaches outside the "
                          "representable calendar") from None
@@ -1739,7 +1746,7 @@ def build_console_trends(ws: str, production_db: Optional[str], *,
     per_day: Dict[str, Dict[str, Any]] = {}
     kinds: set = set()
     for row in rows:
-        day = _utc_day(float(row["last_event"]))
+        day = _trend_day(float(row["last_event"]))
         slot = per_day.setdefault(day, {"states": {s: 0 for s in SCORE_STATES},
                                         "incidents": {}})
         slot["states"][row["state"]] = slot["states"].get(row["state"], 0) + 1
@@ -1781,7 +1788,7 @@ def build_console_trends(ws: str, production_db: Optional[str], *,
     model["days"] = tiles
     model["days_with_data"] = sum(1 for t in tiles if t["has_data"])
     model["latest_day_with_data"] = (
-        None if latest is None else _utc_day(float(latest)))
+        None if latest is None else _trend_day(float(latest)))
     return model
 
 
