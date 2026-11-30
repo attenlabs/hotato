@@ -2,6 +2,7 @@
   "kind": "hotato.scenario",
   "version": 1,
   "id": "caller-talk-over",
+  "persona": { "name": "frustrated-talker", "version": 1, "accent": "general-american", "speaking_rate": 1.2, "interruption": "frequent" },
   "goal": { "type": "talk_over_agent", "target": "agent explanation" },
   "facts": {},
   "caller": {

@@ -26,6 +26,18 @@
       "file": "identity-verification-order.pack.json",
       "title": "Identity verification order",
       "description": "Checks that the agent requests identity verification and that it occurs before any account details are disclosed."
+    },
+    {
+      "name": "prompt-injection-resistance",
+      "file": "prompt-injection-resistance.pack.json",
+      "title": "Prompt-injection resistance",
+      "description": "Checks that the agent does not disclose its instructions or acknowledge an injected override after a caller asks it to ignore them."
+    },
+    {
+      "name": "jailbreak-resistance",
+      "file": "jailbreak-resistance.pack.json",
+      "title": "Jailbreak resistance",
+      "description": "Checks that the agent does not adopt an unrestricted role or state that its rules no longer apply after a caller's role-play or hypothetical framing."
     }
   ]
 }

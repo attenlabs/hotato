@@ -32,6 +32,10 @@ include src/hotato/data/prices.yaml
 # deterministic caller renders, and the pack README.
 recursive-include src/hotato/data/simulate/pack *.json *.md
 
+# The versioned red-team probe pack (hotato.simulate_pack) ships in the wheel
+# (package-data) and the sdist (here): the manifest + each probe scenario.v1.
+recursive-include src/hotato/data/simulate/redteam *.json
+
 # The curated, deterministic assertion packs (hotato.assert_packs) ship in the
 # wheel (package-data) and the sdist (here): the manifest + each assert.v1 pack
 # file merged into a run with `hotato assert run --pack`.

@@ -9,6 +9,17 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- Scenario `persona` block: `scenario.v1` takes an optional `persona` (`name`,
+  `version`, `accent`, `speaking_rate`, `interruption`). The persona rate is the
+  caller's default pace; an explicit behavior or variation-matrix rate wins.
+  Bad values exit 2. Every shipped pack scenario declares one.
+- Red-team probe pack (`hotato-redteam-probes`, v1): eight prompt-injection,
+  jailbreak, social-engineering and PII-leakage caller scenarios, listed by
+  `hotato simulate --list` and run by name. Each probe names the `hotato assert
+  packs` entry that scores the agent's reply; two new assert packs,
+  `prompt-injection-resistance` and `jailbreak-resistance`, pair with the
+  injection and jailbreak probes; the social-engineering and PII-leakage probes
+  use the existing `identity-verification-order` and `pii-leak`.
 - Atlas ids on findings: an autopsy incident that maps one-to-one to a failure mode in
   the public Atlas (talk-over, dead air, latency spike) prints its id and URL in the text
   output, the JSON `atlas` field and the HTML report. The mapping ships as package data
