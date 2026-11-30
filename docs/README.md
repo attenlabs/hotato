@@ -68,6 +68,7 @@ name that worked before 1.17 still runs unchanged.
 - [ASSERTIONS.md](ASSERTIONS.md) - deterministic typed assertions over transcript, trace, and timing
 - [RUBRIC.md](RUBRIC.md) - the model-judged rubric lane, scored with a pinned local model
 - [CUSTOM-METRICS.md](CUSTOM-METRICS.md) - your own checks as Python functions, reported like the built-in ones
+- [metrics.md](metrics.md) - the metric catalog: every metric hotato computes or judges, by family, generated from the code
 - [EXPLAIN.md](EXPLAIN.md) - root-cause-by-layer attribution from existing results
 - [STATE-ADAPTERS.md](STATE-ADAPTERS.md) - ground state assertions in your system of record
 - [scenarios/dtmf-verification.md](scenarios/dtmf-verification.md) - verify DTMF reached the far end

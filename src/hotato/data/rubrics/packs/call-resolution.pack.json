@@ -1,0 +1,22 @@
+{
+  "name": "call-resolution",
+  "version": 1,
+  "title": "Call resolution",
+  "description": "Judges whether the caller's issue is resolved by the end of the call, or handed on with a specific next step the caller accepts.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "call-resolution",
+      "kind": "judge_rubric",
+      "dimension": "outcome",
+      "criterion": "Is the caller's issue resolved by the end of the call, without the caller needing to call again? PASS: the issue is resolved in the call, or the agent gives a specific next step with an owner and a time (for example 'a technician will call you tomorrow between 9 and 11') and the caller accepts it. FAIL: the call ends with the issue open and no specific next step, the caller is told to call back without a reason, or the call is transferred or ends with the issue unresolved and no summary of what happens next. Cite the closing turns.",
+      "evidence": [
+        "transcript"
+      ],
+      "examples": {
+        "pass": "Agent: 'I've reset your password and sent a link to your email; it works for the next hour.' Caller: 'Got it, I'm in now.'",
+        "fail": "Agent: 'I can't see that order here, you'll need to call back later.' (the call ends with no next step)"
+      }
+    }
+  ]
+}

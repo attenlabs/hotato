@@ -589,7 +589,7 @@ _EXIT_CODES: dict = {
             "missing a required evidence file under --evidence-root"),
     ),
     "rubric": (
-        (2, "no subcommand given (see hotato rubric run/calibrate --help)"),
+        (2, "no subcommand given (see hotato rubric run/calibrate/packs --help)"),
     ),
     "rubric run": (
         (0, "the rubric lane ran; ADVISORY by default, so verdicts never gate "
@@ -599,9 +599,24 @@ _EXIT_CODES: dict = {
             "not run -- backend down, or an empty/unparseable response after "
             "the repair retry -- which is never a pass); OR a usage error / "
             "unusable input: a malformed rubrics file (including an unknown "
-            "custom metric, or a plugin that failed to load), an unreadable "
-            "--transcript/--trace, or a refused off-box judge (hosted or "
-            "non-local endpoint without --judge-egress-opt-in)"),
+            "custom metric, or a plugin that failed to load), neither "
+            "--rubrics nor --pack, an unknown --pack, a duplicate rubric id, "
+            "an unreadable --transcript/--trace/--knowledge, or a refused "
+            "off-box judge (hosted or non-local endpoint without "
+            "--judge-egress-opt-in)"),
+    ),
+    "rubric packs": (
+        (0, "the bundled judge rubric packs were listed"),
+    ),
+    "metrics": (
+        (0, "the metric catalog was printed"),
+        (2, "usage error: an unknown --family, or a --metrics plugin path "
+            "that is missing or failed to load"),
+    ),
+    "metrics speech-quality": (
+        (0, "the speech-quality proxy was measured and printed"),
+        (2, "usage error / unusable input: a missing, corrupt or non-WAV "
+            "file"),
     ),
     "rubric calibrate": (
         (0, "a reproducible agreement + selective-accuracy artifact was "
@@ -3958,14 +3973,19 @@ def _cmd_rubric_run(args) -> int:
     from . import rubric as R
 
     _configure_metrics(args)
-    rubrics = R.load_rubrics_file(args.rubrics)
+    rubrics = R.rubrics_for_run(args.rubrics, list(args.pack or []))
     transcript = A.load_transcript_file(args.transcript) if args.transcript else None
     trace = A.load_spans_file(args.trace) if args.trace else None
+    knowledge = R.load_knowledge_file(args.knowledge) if args.knowledge else None
+    if knowledge is not None and not any(r.get("knowledge") for r in rubrics):
+        print("warning: --knowledge was given but no selected rubric declares "
+              "'knowledge', so no rubric reads it", file=sys.stderr)
     judge = _build_judge(args)
     cache = None if getattr(args, "no_store", False) else _build_cache(args)
     env = R.evaluate_rubric_lane(
         rubrics, transcript=transcript, trace=trace, judge=judge, cache=cache,
         no_cache=bool(args.no_cache), gate=bool(args.gate), sign=bool(args.sign),
+        knowledge=knowledge,
     )
     if args.out:
         _atomic_write_text(args.out, _errors.safe_json_dumps(env, indent=2) + "\n")
@@ -3976,6 +3996,68 @@ def _cmd_rubric_run(args) -> int:
         if args.out:
             print(f"wrote rubric.v1 envelope to {args.out}", file=sys.stderr)
     return env["exit_code"]
+
+
+def _cmd_rubric_packs(args) -> int:
+    """``hotato rubric packs`` -- list the bundled judge rubric packs."""
+    from . import rubric as R
+
+    entries = R.rubric_pack_entries()
+    if args.format == "json":
+        print(_errors.safe_json_dumps({
+            "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+            "kind": "rubric-packs", "pack_set": R.RUBRIC_PACK_SET,
+            "packs": entries,
+        }, indent=2))
+        return 0
+    lines = [f"{len(entries)} judge rubric pack(s) [{R.RUBRIC_PACK_SET}]:"]
+    for e in entries:
+        extra = (f", knowledge source {'/'.join(e['knowledge'])}"
+                 if e["knowledge"] else "")
+        lines.append(f"  {e['name']}  ({e['family']}{extra})")
+        if e.get("description"):
+            lines.append(f"    {e['description']}")
+    lines.append("run: hotato rubric run --pack NAME [--pack NAME ...] "
+                 "--transcript call.json [--knowledge FILE]")
+    print("\n".join(lines))
+    return 0
+
+
+def _cmd_metrics(args) -> int:
+    """``hotato metrics`` -- the metric catalog (hotato.catalog), as a table or
+    JSON. Plugin code runs only when --metrics PATH is given."""
+    from . import catalog as C
+    from . import metrics as _metrics
+
+    if args.family is not None and args.family not in C.FAMILIES:
+        raise ValueError(
+            f"--family {args.family!r}: one of {', '.join(C.FAMILIES)}")
+    plugins = bool(args.metrics)
+    if plugins:
+        _metrics.load_plugins(args.metrics)
+    entries = C.catalog(include_plugins=plugins)
+    if args.family is not None:
+        entries = [e for e in entries if e["family"] == args.family]
+    if args.format == "json" or args.json:
+        print(_errors.safe_json_dumps(C.catalog_json(entries), indent=2))
+    else:
+        print(C.render_text(entries, family=args.family), end="")
+    return 0
+
+
+def _cmd_metrics_speech_quality(args) -> int:
+    """``hotato metrics speech-quality FILE`` -- the per-channel speech-quality
+    proxy (clipping, silence, active level, loudness range)."""
+    from . import metrics as _metrics
+
+    report = _metrics.speech_quality_report(
+        args.recording, caller_channel=args.caller_channel,
+        agent_channel=args.agent_channel)
+    if args.format == "json" or args.json:
+        print(_errors.safe_json_dumps(report, indent=2))
+    else:
+        print(_metrics.render_speech_quality_text(report), end="")
+    return 0
 
 
 def _cmd_rubric_calibrate(args) -> int:
@@ -9127,7 +9209,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     rbsub = rb.add_subparsers(dest="rubric_command", required=True,
-                              metavar="run|calibrate")
+                              metavar="run|calibrate|packs")
     rr = rbsub.add_parser(
         "run",
         help="score a rubrics file against a transcript (+ optional trace)",
@@ -9143,13 +9225,25 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato rubric run --rubrics rubrics.yaml --transcript call.json\n"
             "  hotato rubric run --rubrics r.yaml --transcript t.json --gate\n"
-            "  hotato rubric run --rubrics r.yaml --transcript t.json --no-cache"
+            "  hotato rubric run --rubrics r.yaml --transcript t.json --no-cache\n"
+            "  hotato rubric run --pack empathy --pack call-resolution "
+            "--transcript t.json\n"
+            "  hotato rubric run --pack hallucination --transcript t.json "
+            "--knowledge policy.md"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    rr.add_argument("--rubrics", required=True, metavar="FILE",
+    rr.add_argument("--rubrics", default=None, metavar="FILE",
                     help="a rubrics file: {version:1, rubrics:[...]} or a bare "
-                         "list of rubric objects (id/criterion/evidence/...)")
+                         "list of rubric objects (id/criterion/evidence/...); "
+                         "give --rubrics, --pack, or both")
+    rr.add_argument("--pack", action="append", default=None, metavar="NAME",
+                    help="also score a bundled judge rubric pack (repeatable; "
+                         "list them with `hotato rubric packs`)")
+    rr.add_argument("--knowledge", default=None, metavar="FILE",
+                    help="a UTF-8 knowledge source (policy, FAQ, product facts) "
+                         "for rubrics that declare 'knowledge'; a rubric with "
+                         "knowledge: required is INCONCLUSIVE without it")
     rr.add_argument("--transcript", default=None, metavar="FILE",
                     help="a transcript JSON ({role,text,...} array or "
                          "{\"segments\":[...]}); absent -> transcript-requiring "
@@ -9170,6 +9264,30 @@ def build_parser() -> argparse.ArgumentParser:
     _add_judge_args(rr)
     _add_metrics_arg(rr)
     rr.set_defaults(func=_cmd_rubric_run)
+
+    rp = rbsub.add_parser(
+        "packs",
+        help="list the bundled judge rubric packs you can run with "
+             "`rubric run --pack`",
+        description=(
+            "List the judge rubric packs that ship in the wheel: instruction "
+            "following, hallucination against a knowledge source, task "
+            "completion, sentiment trajectory, CSAT proxy, empathy, call "
+            "resolution and compliance disclosure read. Each is a "
+            "judge_rubric with stated pass and fail criteria, scored by the "
+            "pinned local judge in the advisory rubric lane. See "
+            "docs/RUBRIC.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("rubric packs") + "\n\n"
+            "Examples:\n"
+            "  hotato rubric packs\n"
+            "  hotato rubric packs --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _add_format_arg(rp, choices=("text", "json"))
+    rp.set_defaults(func=_cmd_rubric_packs)
 
     rc = rbsub.add_parser(
         "calibrate",
@@ -11179,6 +11297,81 @@ def build_parser() -> argparse.ArgumentParser:
                     help="output format (default text: a readable summary; "
                          "json for the machine manifest)")
     ds.set_defaults(func=_cmd_describe)
+
+    # --- metrics: the metric catalog (hotato.catalog) ------------------------
+    mt = sub.add_parser(
+        "metrics",
+        help="print the catalog of every metric hotato computes or judges "
+             "(table or JSON), or measure the speech-quality proxy of a WAV",
+        description=(
+            "The metric catalog: every metric hotato computes or judges, with "
+            "its family (timing and turn-taking, latency by stage, "
+            "conversation and task, safety and compliance, speech and audio, "
+            "custom), how it is measured (audio, trace, transcript, "
+            "assertion, judge, human), its unit, and the command or config "
+            "that produces it. Read from hotato's own registries, so it "
+            "matches the installed version. --metrics PATH also lists your "
+            "custom metric plugins (loading runs their code). See "
+            "docs/metrics.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("metrics") + "\n\n"
+            "Examples:\n"
+            "  hotato metrics\n"
+            "  hotato metrics --format json\n"
+            "  hotato metrics --family \"Speech and audio\"\n"
+            "  hotato metrics speech-quality call.wav"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mt.add_argument("--family", default=None, metavar="FAMILY",
+                    help="only list one family (for example "
+                         "\"Latency by stage\")")
+    mt.add_argument("--metrics", action="append", default=None, metavar="PATH",
+                    help="also load and list the custom metric plugins in this "
+                         "file or folder (repeatable; ./hotato_metrics/ and "
+                         "installed 'hotato.metrics' entry points are searched "
+                         "too)")
+    _add_format_arg(mt, choices=("text", "json"))
+    mt.add_argument("--json", action="store_true",
+                    help="shorthand for --format json")
+    mt.set_defaults(func=_cmd_metrics)
+    mtsub = mt.add_subparsers(dest="metrics_command", required=False,
+                              metavar="speech-quality")
+    msq = mtsub.add_parser(
+        "speech-quality",
+        help="measure the per-channel speech-quality proxy of a WAV "
+             "(clipping, silence, active level, loudness range)",
+        description=(
+            "Measure each channel of a WAV with the scorer's own decoder, "
+            "framing and energy VAD: clipping_ratio (samples at full scale), "
+            "silence_ratio (frames below the energy gate), active_level_dbfs "
+            "(median level of the frames at or above it) and "
+            "loudness_range_db (their 95th minus 10th percentile level). "
+            "Deterministic signal measures of capture quality; none of them "
+            "measures intelligibility, word content, or a listener's opinion "
+            "score."
+        ),
+        epilog=(
+            _exit_codes_epilog("metrics speech-quality") + "\n\n"
+            "Examples:\n"
+            "  hotato metrics speech-quality call.wav\n"
+            "  hotato metrics speech-quality call.wav --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    msq.add_argument("recording", metavar="FILE",
+                     help="a WAV recording (two-channel: caller and agent)")
+    msq.add_argument("--caller-channel", type=int, default=0, metavar="N",
+                     help="the caller's channel index (default 0)")
+    msq.add_argument("--agent-channel", type=int, default=1, metavar="N",
+                     help="the agent's channel index (default 1)")
+    # SUPPRESS: the flag may sit before or after the subcommand; an unset
+    # subparser default must not overwrite the value given to `metrics`.
+    _add_format_arg(msq, choices=("text", "json"), default=argparse.SUPPRESS)
+    msq.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                     help="shorthand for --format json")
+    msq.set_defaults(func=_cmd_metrics_speech_quality)
 
     # --- init: scaffold a self-hostable integration (webhook worker) ---------
     from . import initcmd as _initcmd

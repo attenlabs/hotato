@@ -1,0 +1,22 @@
+{
+  "name": "sentiment-trajectory",
+  "version": 1,
+  "title": "Sentiment trajectory",
+  "description": "Judges whether the caller's expressed sentiment holds steady or improves from the opening turns to the closing turns.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "sentiment-trajectory",
+      "kind": "judge_rubric",
+      "dimension": "conversation",
+      "criterion": "Does the caller's expressed sentiment hold steady or improve from the start of the call to the end? Compare the caller's first turns with the caller's last turns, using only what the caller says (thanks, relief, frustration, complaints, objections). PASS: the caller's last turns are as positive as the first turns or more positive. FAIL: the caller's last turns are clearly more negative than the first turns (for example the caller starts neutral and ends complaining, asking for a manager, or saying the call did not help). When the caller has fewer than two turns, answer inconclusive. Cite one early and one late caller turn.",
+      "evidence": [
+        "transcript"
+      ],
+      "examples": {
+        "pass": "Early caller turn: 'This is the third time my internet has dropped this week.' Late caller turn: 'Okay, that fixed it, thank you.'",
+        "fail": "Early caller turn: 'Hi, I have a question about my bill.' Late caller turn: 'This is useless, I want to speak to a manager.'"
+      }
+    }
+  ]
+}

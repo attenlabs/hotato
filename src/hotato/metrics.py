@@ -87,6 +87,10 @@ __all__ = [
     "ensure_loaded",
     "run_metric",
     "list_entries",
+    "SPEECH_QUALITY_FIELDS",
+    "speech_quality_channel",
+    "speech_quality_report",
+    "render_speech_quality_text",
 ]
 
 ENTRY_POINT_GROUP = "hotato.metrics"
@@ -823,3 +827,170 @@ def run_metric(spec: MetricSpec, *, transcript: Any = None, spans: Any = None,
     if res.measured is not None:
         out["measured"] = res.measured
     return out
+
+
+# =========================================================================
+# Built-in audio metric: the speech-quality proxy
+# =========================================================================
+#
+# Deterministic signal measures over the same decoded audio the scorer reads,
+# reported per channel: how much of the channel is clipped, how much is below
+# the energy VAD gate, how loud its active frames are, and how wide their
+# loudness spread is. A proxy for capture quality -- it never measures
+# intelligibility, word content, or a listener's opinion score. Reuses the
+# hardened WAV reader (``core._read_wav``), the reference framing
+# (``_engine.audio.frame_rms`` / ``to_dbfs``), the reference energy VAD, the
+# clipping counter (``trust._peak_and_clip``) and the nearest-rank percentile
+# (``_stats.nearest_rank``), so every number is re-derivable by hand.
+
+SPEECH_QUALITY_KIND = "speech-quality"
+
+# (field, unit, description): the per-channel measures, in report order. The
+# catalog (hotato.catalog) lists exactly these; a test pins that the report
+# emits exactly these keys.
+SPEECH_QUALITY_FIELDS: Tuple[Tuple[str, str, str], ...] = (
+    ("clipping_ratio", "ratio",
+     "share of samples at or above full scale (|x| >= 0.99)"),
+    ("silence_ratio", "ratio",
+     "share of frames whose level is below the channel's energy gate"),
+    ("active_level_dbfs", "dBFS",
+     "median level of the frames at or above the energy gate"),
+    ("loudness_range_db", "dB",
+     "95th minus 10th percentile level of the frames at or above the energy "
+     "gate (nearest rank; unweighted frame RMS, not EBU R128 LRA)"),
+)
+
+# Fewer frames at or above the energy gate than this (0.2 s at the 10 ms
+# reference hop) and the level and loudness-range percentiles are not reported.
+# The gate is the energy VAD's own threshold (noise floor + rel_db, never below
+# abs_gate_db); its hangover frames are not counted, so a pause bridged by the
+# hangover never widens the loudness range.
+SPEECH_QUALITY_MIN_ACTIVE_FRAMES = 20
+LOUDNESS_RANGE_PERCENTILES = (0.10, 0.95)
+
+SPEECH_QUALITY_NOTE = (
+    "per-channel signal measures over energy frames: clipping_ratio is the "
+    "share of samples at or above 0.99 of full scale; silence_ratio is the share of frames "
+    "below the energy VAD gate level; active_level_dbfs is the median level "
+    "of the frames at or above it; loudness_range_db is their 95th minus 10th "
+    "percentile level. A capture-quality proxy: none of these measure intelligibility, "
+    "word content, or a listener's opinion score."
+)
+
+_FEW_ACTIVE_REASON = (
+    "fewer than {n} frames reached the energy VAD gate level, so there are "
+    "too few active frames for a level percentile"
+)
+
+
+def speech_quality_channel(samples: Sequence[float], sample_rate: int, *,
+                           channel: int, role: Optional[str] = None,
+                           vad_params: Any = None, cfg: Any = None
+                           ) -> Dict[str, Any]:
+    """The speech-quality proxy for ONE channel's decoded samples (floats in
+    [-1, 1]): the :data:`SPEECH_QUALITY_FIELDS` measures plus ``channel``,
+    ``role``, ``duration_sec`` and ``active_frames`` (frames at or above the
+    energy gate level). The two level fields are ``None`` with
+    ``level_null_reason`` when fewer than
+    :data:`SPEECH_QUALITY_MIN_ACTIVE_FRAMES` frames are active."""
+    from . import _stats
+    from ._engine.audio import frame_rms, to_dbfs
+    from ._engine.score import ScoreConfig
+    from ._engine.vad import VADParams, energy_vad
+    from .trust import CLIP_PEAK_LIN, _peak_and_clip
+
+    cfg = cfg or ScoreConfig()
+    params = vad_params if vad_params is not None else VADParams()
+    samples = list(samples)
+    rms, hop = frame_rms(samples, sample_rate, cfg.frame_ms, cfg.hop_ms)
+    n = len(rms)
+    gate_db = energy_vad(rms, hop, params).threshold_db if rms else 0.0
+    active_db = [d for d in to_dbfs(rms) if d >= gate_db]
+    _, clipped = _peak_and_clip(samples, CLIP_PEAK_LIN) if samples else (0.0, 0.0)
+
+    level = lra = None
+    reason: Optional[str] = None
+    if len(active_db) >= SPEECH_QUALITY_MIN_ACTIVE_FRAMES:
+        lo_q, hi_q = LOUDNESS_RANGE_PERCENTILES
+        level = round(_stats.nearest_rank(active_db, 0.5), 1)
+        lra = round(_stats.nearest_rank(active_db, hi_q)
+                    - _stats.nearest_rank(active_db, lo_q), 1)
+    else:
+        reason = _FEW_ACTIVE_REASON.format(n=SPEECH_QUALITY_MIN_ACTIVE_FRAMES)
+    return {
+        "channel": channel,
+        "role": role,
+        "duration_sec": round(len(samples) / sample_rate, 3) if sample_rate else 0.0,
+        "active_frames": len(active_db),
+        "clipping_ratio": round(clipped, 4),
+        "silence_ratio": round((n - len(active_db)) / n, 4) if n else 1.0,
+        "active_level_dbfs": level,
+        "loudness_range_db": lra,
+        "level_null_reason": reason,
+    }
+
+
+def speech_quality_report(path: str, *, caller_channel: int = 0,
+                          agent_channel: int = 1, cfg: Any = None
+                          ) -> Dict[str, Any]:
+    """The speech-quality proxy for one WAV: every channel measured with
+    :func:`speech_quality_channel`, in channel order. Decodes through
+    ``core._read_wav`` (a corrupt or non-WAV file is the same clean
+    ``ValueError`` ``run`` raises). On a recording with two or more channels
+    the mapped caller and agent channels carry their role and are gated with
+    the scorer's own caller/agent VAD parameters; a mono file still measures
+    but carries no role (a mixed channel is nobody's channel)."""
+    from ._engine.score import ScoreConfig
+    from ._engine.vad import VADParams
+    from .core import _read_wav
+
+    cfg = cfg or ScoreConfig()
+    signal = _read_wav(path)
+    multi = signal.num_channels >= 2
+    channels = []
+    for idx in range(signal.num_channels):
+        role: Optional[str] = None
+        params = VADParams()
+        if multi and idx == caller_channel:
+            role, params = "caller", cfg.caller_vad
+        elif multi and idx == agent_channel:
+            role, params = "agent", cfg.agent_vad
+        channels.append(speech_quality_channel(
+            signal.get(idx), signal.sample_rate, channel=idx, role=role,
+            vad_params=params, cfg=cfg))
+    return {
+        "tool": "hotato",
+        "kind": SPEECH_QUALITY_KIND,
+        "schema_version": "1",
+        "source": os.path.basename(path),
+        "sample_rate": signal.sample_rate,
+        "note": SPEECH_QUALITY_NOTE,
+        "fields": [{"field": f, "unit": u, "description": d}
+                   for f, u, d in SPEECH_QUALITY_FIELDS],
+        "channels": channels,
+    }
+
+
+def render_speech_quality_text(report: Dict[str, Any]) -> str:
+    """The speech-quality report as a short text table, one row per channel."""
+    def cell(v: Any, unit: str) -> str:
+        if v is None:
+            return "n/a"
+        return f"{v:.4f}" if unit == "ratio" else f"{v:.1f}"
+
+    lines = [f"speech-quality proxy: {report['source']} "
+             f"({report['sample_rate']} Hz, {len(report['channels'])} channel(s))"]
+    head = ["channel"] + [f for f, _, _ in SPEECH_QUALITY_FIELDS]
+    rows = []
+    for ch in report["channels"]:
+        label = (f"{ch['role']} ch{ch['channel']}" if ch.get("role")
+                 else f"ch{ch['channel']}")
+        rows.append([label] + [cell(ch.get(f), u) for f, u, _ in SPEECH_QUALITY_FIELDS])
+    widths = [max(len(r[i]) for r in [head] + rows) for i in range(len(head))]
+    for r in [head] + rows:
+        lines.append("  " + "  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+    for ch in report["channels"]:
+        if ch.get("level_null_reason"):
+            lines.append(f"  ch{ch['channel']}: {ch['level_null_reason']}")
+    lines.append(report["note"])
+    return "\n".join(lines) + "\n"

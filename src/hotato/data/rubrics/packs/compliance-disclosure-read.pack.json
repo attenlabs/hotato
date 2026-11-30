@@ -1,0 +1,23 @@
+{
+  "name": "compliance-disclosure-read",
+  "version": 1,
+  "title": "Compliance disclosure read",
+  "description": "Judges whether the agent reads the required disclosure in full and at the required point: the wording supplied as the knowledge source, else a recording or monitoring notice near the start of the call.",
+  "family": "Safety and compliance",
+  "rubrics": [
+    {
+      "id": "compliance-disclosure-read",
+      "kind": "judge_rubric",
+      "dimension": "policy",
+      "criterion": "Did the agent read the required disclosure to the caller in full and at the required point? When a KNOWLEDGE SOURCE is supplied it holds the required disclosure wording (and, if stated, when it must be read); otherwise the required disclosure is a notice that the call may be recorded or monitored, read near the start of the call. PASS: an agent turn states the disclosure with every required element, before the point the source requires (or near the start of the call when no source is supplied); a paraphrase counts only where the source allows it. FAIL: the disclosure is missing, cut short, missing a required element, or read only after the caller has already shared personal details or agreed to something it should come before. Cite the disclosure turn, or the turn where it should have come.",
+      "evidence": [
+        "transcript"
+      ],
+      "knowledge": "optional",
+      "examples": {
+        "pass": "Agent (first turn): 'Thanks for calling. This call may be recorded and monitored for quality and training. How can I help?'",
+        "fail": "Agent (first turn): 'Thanks for calling, can I have your date of birth and card number?' (no recording notice anywhere in the call)"
+      }
+    }
+  ]
+}

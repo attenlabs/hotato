@@ -206,6 +206,9 @@ hotato = [
     # manifest + each assert.v1 pack file merged into a run with
     # `hotato assert run --pack`.
     "data/assertions/packs/*.json",
+    # The judge rubric packs (hotato.rubric): the manifest + each rubric.v1
+    # pack file run with `hotato rubric run --pack`.
+    "data/rubrics/packs/*.json",
     "data/audio/*.wav",
     "data/demo/failing/scenarios/*.json",
     "data/demo/failing/audio/*.wav",
