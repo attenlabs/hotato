@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -19,6 +20,14 @@ from .security import new_secret_token, sha256_hex
 
 SESSION_COOKIE = "hotato_session"
 ANON_COOKIE = "hotato_anon"
+DEMO_COOKIE = "hotato_demo"
+# The one account a demo session acts as: a viewer of the demo org only, with a
+# password hash no password matches, so nobody signs in as it. ".invalid" is a
+# reserved name: no mail ever reaches it.
+DEMO_EMAIL = "demo@hotato.invalid"
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+DEMO_READ_ONLY = ("This is the read-only demo workspace, so nothing here can be changed. "
+                  "Start free at /signup for a workspace of your own.")
 ROLES = ("owner", "member", "viewer")
 RUN_ROLES = ("owner", "member")
 
@@ -58,9 +67,42 @@ def set_cookie(request: Request, resp, name: str, value: str, *, max_age: Option
                     secure=is_https(request), path="/")
 
 
+# --------------------------------------------------------------------- demo
+
+def is_demo(request: Request) -> bool:
+    """A demo session: a valid signed demo cookie on a server with a demo org."""
+    st = request.app.state
+    if not st.settings.demo_org:
+        return False
+    return st.vault.demo_ok(request.cookies.get(DEMO_COOKIE, ""), time.time())
+
+
+def refuse_demo_writes(request: Request) -> None:
+    """THE read-only gate of the demo, installed once on the whole app (app.py),
+    so it runs ahead of every route, page and API alike, present and future: a
+    demo session may read (GET, HEAD, OPTIONS) and nothing else. Every write,
+    every usage count and every provider call sits behind a POST, so a demo
+    session reaches none of them."""
+    if request.method.upper() not in SAFE_METHODS and is_demo(request):
+        raise HTTPException(403, DEMO_READ_ONLY)
+
+
+def end_demo(request: Request, resp) -> None:
+    """Sign-in and signup pages end a demo session (the "Start free" path)."""
+    if DEMO_COOKIE in request.cookies:
+        resp.delete_cookie(DEMO_COOKIE, path="/")
+
+
 # ------------------------------------------------------------------ session
 
 def current_user(request: Request, db: DbSession = Depends(get_db)) -> Optional[m.User]:
+    if is_demo(request):
+        return db.scalar(select(m.User).where(m.User.email == DEMO_EMAIL))
+    return session_user(request, db)
+
+
+def session_user(request: Request, db: DbSession) -> Optional[m.User]:
+    """The signed-in account behind the session cookie, ignoring any demo session."""
     raw = request.cookies.get(SESSION_COOKIE)
     if not raw:
         return None

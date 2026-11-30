@@ -59,6 +59,8 @@ button.secondary,.btn.secondary{background:%(card2)s;color:%(cream)s;border:1px 
 button.danger{background:%(red)s}
 .err{border:1px solid %(red)s;background:%(red_wash)s;border-radius:10px;padding:10px 12px;margin:0 0 14px}
 .ok{border:1px solid %(green)s;border-radius:10px;padding:10px 12px;margin:0 0 14px}
+.demo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border:1px solid %(ember)s;
+ border-radius:10px;padding:10px 12px;margin:0 0 14px}
 .secret{word-break:break-all;background:%(bg)s;border:1px dashed %(ember)s;border-radius:10px;padding:10px 12px}
 pre{background:%(bg)s;border:1px solid %(line)s;border-radius:10px;padding:10px 12px;overflow-x:auto;margin:6px 0}
 .turn{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid %(line)s}

@@ -16,6 +16,10 @@ Hosted operation only (a self-hosted install needs none of these):
   portal). Unset = no such link.
 - ``HOTATO_CLOUD_BILLING_EMAIL``: upgrade fallback as a mailto when neither a
   checkout link nor the billing URL is set.
+- ``HOTATO_CLOUD_DEMO_ORG``: the id (or, for an org the seeder made the demo,
+  the slug of its name: lowercased, other characters as dashes) of the
+  organisation ``/demo`` opens, read-only and without an account. ``deploy/seed-demo.py --cloud`` creates and fills it.
+  Unset = ``/demo`` answers 404.
 
 Scheduled production monitor and alerts (any install):
 
@@ -93,6 +97,9 @@ class Settings:
     private_targets: bool = True
     # Base URL alert links point at (HOTATO_CLOUD_PUBLIC_URL); empty = path only.
     public_url: str = ""
+    # The organisation /demo opens read-only (HOTATO_CLOUD_DEMO_ORG: id or slug);
+    # empty = no demo.
+    demo_org: str = ""
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -129,6 +136,7 @@ class Settings:
             private_targets=overrides.get(
                 "private_targets", _flag("HOTATO_CLOUD_PRIVATE_TARGETS", not plans)),
             public_url=_text(overrides, "public_url", "HOTATO_CLOUD_PUBLIC_URL").rstrip("/"),
+            demo_org=_text(overrides, "demo_org", "HOTATO_CLOUD_DEMO_ORG"),
         )
 
 

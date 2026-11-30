@@ -24,6 +24,7 @@ from .deps import (
     client_ip,
     csrf_guard,
     current_user,
+    end_demo,
     get_db,
     note_attempt,
     owner_ctx,
@@ -34,6 +35,7 @@ from .deps import (
     require_user,
     safe_href,
     safe_next,
+    session_user,
     start_session,
     throttled,
     user_projects,
@@ -96,10 +98,13 @@ def _users_exist(db: DbSession) -> bool:
 
 
 @router.get("/login")
-def login_form(request: Request, next: str = "/", user=Depends(current_user)):
-    if user:
-        return redirect(safe_next(next))
-    return render(request, "login.html", next=safe_next(next), error=None)
+def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db)):
+    if session_user(request, db):
+        resp = redirect(safe_next(next))
+    else:
+        resp = render(request, "login.html", next=safe_next(next), error=None)
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/login", dependencies=[Depends(csrf_guard)])
@@ -160,8 +165,10 @@ def _signup_open(request: Request, db: DbSession) -> bool:
 
 @router.get("/signup")
 def signup_form(request: Request, db: DbSession = Depends(get_db)):
-    return render(request, "signup.html", open=_signup_open(request, db), error=None,
+    resp = render(request, "signup.html", open=_signup_open(request, db), error=None,
                   first=not _users_exist(db))
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/signup", dependencies=[Depends(csrf_guard)])
@@ -205,12 +212,13 @@ def _invite(db: DbSession, token: str) -> Optional[m.Invite]:
 
 
 @router.get("/invite/{token}")
-def invite_page(token: str, request: Request, db: DbSession = Depends(get_db),
-                user=Depends(current_user)):
+def invite_page(token: str, request: Request, db: DbSession = Depends(get_db)):
     inv = _invite(db, token)
     org = db.get(m.Org, inv.org_id) if inv else None
-    return render(request, "invite.html", user=user, invite=inv, org=org, error=None,
-                  token=token)
+    resp = render(request, "invite.html", user=session_user(request, db), invite=inv, org=org,
+                  error=None, token=token)
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/invite/{token}", dependencies=[Depends(csrf_guard)])

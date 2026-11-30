@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, api, connections, deps, plans, runs, simrun, usage, web
+from . import admin, api, connections, demo, deps, plans, runs, simrun, usage, web
 from . import db as m
 from .config import Settings
 from .security import Vault
@@ -28,14 +28,16 @@ def create_app(settings: Optional[Settings] = None, *,
     ``executor`` schedules console test runs (default: an in-process thread);
     ``case_runner`` runs one simulated call (default: the shipped engine)."""
     settings = settings or Settings.from_env(**overrides)
-    app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None)
+    # The demo's read-only gate sits on the app itself, ahead of every route.
+    app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(deps.refuse_demo_writes)])
     engine = m.make_engine(settings.database_url)
     m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
     env.globals.update(spark=deps.spark, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
                        fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
-                       timeline_svg=deps.timeline_svg)
+                       timeline_svg=deps.timeline_svg, is_demo=deps.is_demo)
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
@@ -83,6 +85,7 @@ def create_app(settings: Optional[Settings] = None, *,
 
     app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
     app.include_router(web.router)
+    app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
     return app

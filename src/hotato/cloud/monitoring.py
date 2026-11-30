@@ -100,9 +100,12 @@ def upsert_call(db: DbSession, project: m.Project, ev: dict, *, pk: Optional[str
         if pk:
             row.id = pk
         db.add(row)
-        if count_usage and db.scalar(select(m.CallUsage.id).where(
+        # no autoflush: the new row is not complete until its fields are set below
+        with db.no_autoflush:
+            counted = count_usage and db.scalar(select(m.CallUsage.id).where(
                 m.CallUsage.project_id == project.id,
-                m.CallUsage.call_id == ev["call_id"])) is None:
+                m.CallUsage.call_id == ev["call_id"])) is None
+        if counted:
             db.add(m.CallUsage(org_id=project.org_id, project_id=project.id,
                                call_id=ev["call_id"], first_seen_at=seen_at or m.utcnow()))
     row.stack, row.agent_id = ev["stack"], ev["agent_id"]
@@ -204,11 +207,14 @@ def smtp_ready() -> bool:
 class DbStore:
     """The store :class:`hotato.monitor.Monitor` writes to, over the database:
     a stored call is a Call row, the state is the ProjectMonitor row. Audio and
-    autopsy files go to ``work_dir``, a scratch directory the caller removes."""
+    autopsy files go to ``work_dir``, a scratch directory the caller removes.
+    ``count_usage=False`` stores calls without plan usage (the seeded demo)."""
 
     def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
-                 work_dir: str, default_cursor: float, now: dt.datetime):
+                 work_dir: str, default_cursor: float, now: dt.datetime, *,
+                 count_usage: bool = True):
         self.db, self.project, self.row, self.now = db, project, row, now
+        self.count_usage = count_usage
         self.root = self.events_dir = work_dir
         self.audio_dir = os.path.join(work_dir, "audio")
         self.autopsy_dir = os.path.join(work_dir, "autopsy")
@@ -251,7 +257,8 @@ class DbStore:
         doc["report_path"] = None  # the autopsy files are scratch, removed after the run
         ev = schemas.validate_event(doc)
         upsert_call(self.db, self.project, ev, pk=self.pks.get(ev["call_id"]),
-                    count_usage=bool(event.get("_analyzed")), seen_at=self.now)
+                    count_usage=self.count_usage and bool(event.get("_analyzed")),
+                    seen_at=self.now)
         self.db.commit()
         self.written += 1
         return ev["call_id"]
