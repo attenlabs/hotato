@@ -521,7 +521,7 @@ def run(store, rec, job="atlas"):
         charge(store, rec)
 
 
-def db_only(store, rec, job, argv, wait_s, models_needed=False):
+def db_only(store, rec, job, argv, wait_s, models_needed=False, github=False):
     """recheck, audit and owner commands: the store only, under the same lock and the same
     shrink guard as the hourly run (a deliberate shrink needs atlas/flags/allow-shrink)."""
     lock, held = locked(store, job, wait_s=wait_s)
@@ -529,7 +529,7 @@ def db_only(store, rec, job, argv, wait_s, models_needed=False):
         rec["skipped"] = f"store busy: {held.get('holder')} since {held.get('acquired')}"
         return rec["skipped"]
     try:
-        prepare(store, rec, job, models_needed=models_needed)
+        prepare(store, rec, job, models_needed=models_needed, github=github)
         w = Workdir()
         gen = state.fetch_db(store, w.db, job)
         w.keep_before()
@@ -582,7 +582,10 @@ def work_for(mode, extra=()):
     if mode == "run":
         return lambda store, rec: settle_after(store, rec, run)
     if mode in ("recheck", "audit"):
-        return lambda store, rec: db_only(store, rec, JOBS[mode], [mode], wait_s=2700)
+        # recheck makes one GitHub API call per stored issue (~2,700): without the token GitHub allows
+        # 60 an hour, so the nightly pass hit its timeout every night and saved nothing (29 Nov 2026)
+        return lambda store, rec: db_only(store, rec, JOBS[mode], [mode], wait_s=2700,
+                                          github=(mode == "recheck"))
     if mode == "cli":
         if not extra:
             raise SystemExit("usage: atlas_job.py cli <atlas subcommand> [args]")

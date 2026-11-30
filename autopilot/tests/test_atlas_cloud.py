@@ -1082,12 +1082,26 @@ def test_only_the_hourly_job_reads_the_pages_token():
 
 def test_recheck_and_audit_get_no_repository_credentials():
     _, block = tf_jobs()
-    for j in ("atlas-recheck", "atlas-audit"):
-        line = re.search(rf"^\s+{j}\s+= \{{.*$", block, re.M).group(0)
-        assert "optional_secrets = []" in line and "secrets = []" in line, j
+    line = re.search(r"^\s+atlas-audit\s+= \{.*$", block, re.M).group(0)
+    assert "optional_secrets = []" in line and "secrets = []" in line
+    # recheck clones nothing; it reads only the bot token, for GitHub's API rate limit (one call per
+    # stored issue), never the clone credentials (GitHub App, atlas-repos-token)
+    line = re.search(r"^\s+atlas-recheck\s+= \{.*$", block, re.M).group(0)
+    assert 'optional_secrets = ["github-bot-token"]' in line and " secrets = []" in line
+    assert "atlas_repo" not in line and "gh_app" not in line
     for j in ("atlas", "atlas-wheel"):
         line = re.search(rf"^\s+{j}\s+= \{{.*$", block, re.M).group(0)
         assert "atlas_repo_read_secrets" in line or "atlas_publish_secrets" in line, j
+
+
+def test_recheck_reads_the_github_token_and_audit_does_not(hourly, store, monkeypatch):
+    job, _ = hourly
+    seen = []
+    monkeypatch.setattr(job, "prepare", lambda *a, **k: seen.append(k.get("github", False)))
+    monkeypatch.setattr(job, "cli", lambda argv: 0)
+    job.work_for("recheck")(store, {})
+    job.work_for("audit")(store, {})
+    assert seen == [True, False]
 
 
 def test_alert_routing_emails_only_what_the_owner_must_act_on():
