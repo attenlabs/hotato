@@ -3,17 +3,33 @@
 {% block body %}
 <p><a href="/p/{{ project.id }}/tests/{{ run.id }}">&larr; Run {{ run.run_id }}</a></p>
 <h1>{{ case.name }}</h1>
-<p class="sub"><span class="chip {{ 'pass' if case.pass_all else 'fail' }}">pass_all: {{ 'pass' if case.pass_all else 'fail' }}</span>
- {{ case.passed }} of {{ case.repeats }} repeats passed ({{ fmt_pct(case.pass_rate) }}).</p>
+{% if sim_case %}<p class="sub"><span class="chip {{ sim_case.status }}">{{ sim_case.status }}</span>{% if sim_case.seconds %} {{ fmt_num(sim_case.seconds, 1) }}s call.{% endif %}</p>
+{% else %}<p class="sub"><span class="chip {{ 'pass' if case.pass_all else 'fail' }}">pass_all: {{ 'pass' if case.pass_all else 'fail' }}</span>
+ {{ case.passed }} of {{ case.repeats }} repeats passed ({{ fmt_pct(case.pass_rate) }}).</p>{% endif %}
 <section class="card"><h2>Scenario</h2>
-<p><strong>Persona.</strong> {{ case.persona }}</p><p><strong>Goal.</strong> {{ case.goal }}</p></section>
+<p><strong>{{ 'Used' if sim_case else 'Persona' }}.</strong> {{ case.persona }}</p><p><strong>{{ 'What it tests' if sim_case else 'Goal' }}.</strong> {{ case.goal }}</p>
+{% if sim_case and sim_case.error %}<p class="muted">{{ sim_case.error }}</p>{% endif %}</section>
+{% if sim_case %}
+{% if has_audio %}
+<section class="card" aria-labelledby="aud"><h2 id="aud">Recording</h2>
+<audio controls preload="metadata" src="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ case.id }}/audio"></audio></section>
+{% endif %}
+<section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>
+<div class="tl">{{ timeline_svg(sim_case.timeline) }}</div>
+{% if sim_case.timeline and sim_case.timeline.source %}<p class="muted">Source: {{ sim_case.timeline.source }}.</p>{% endif %}</section>
+<section class="card" aria-labelledby="met"><h2 id="met">Metrics</h2>
+{% if sim_case.metrics %}<div class="tablewrap"><table><thead><tr><th>Metric</th><th class="num">Value</th></tr></thead><tbody>
+{% for k, val in sim_case.metrics.items() %}<tr><td>{{ k|replace('_', ' ') }}</td><td class="num">{{ '-' if val is none else val }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted">No metrics were recorded for this call.</p>{% endif %}</section>
+{% endif %}
 <section class="card" aria-labelledby="crit"><h2 id="crit">Criteria</h2>
 {% if case.criteria %}<div class="tablewrap"><table><thead><tr><th>Criterion</th><th class="num">Pass rate</th></tr></thead><tbody>
 {% for c in case.criteria %}<tr><td>{{ c.name }}</td><td class="num">{{ fmt_pct(c.pass_rate) }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="muted">No criteria were judged for this case.</p>{% endif %}</section>
 {% for r in case.runs %}
 <section class="card" aria-labelledby="rep{{ r.run_index }}">
-  <h2 id="rep{{ r.run_index }}">Repeat {{ r.run_index }}</h2>
+  <h2 id="rep{{ r.run_index }}">{{ 'The call' if sim_case else 'Repeat ' ~ r.run_index }}</h2>
   {% if r.error %}<p class="err" role="alert">Error: {{ r.error }}</p>{% endif %}
   <h3 class="h3">Verdicts</h3>
   {% if r.verdicts %}

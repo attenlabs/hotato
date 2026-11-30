@@ -9,19 +9,24 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, api, connections, deps, plans, usage, web
+from . import admin, api, connections, deps, plans, runs, simrun, usage, web
 from . import db as m
 from .config import Settings
 from .security import Vault
 from .style import APP_CSS, APP_JS
 
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
-       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; connect-src 'self'")
+       "media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
+       "connect-src 'self'")
 
 
 def create_app(settings: Optional[Settings] = None, *,
-               probe: Optional[Callable] = None, **overrides) -> FastAPI:
-    """Refuses to build without HOTATO_CLOUD_SECRET (see config.Settings)."""
+               probe: Optional[Callable] = None,
+               executor: Optional[simrun.RunExecutor] = None,
+               case_runner: Optional[Callable] = None, **overrides) -> FastAPI:
+    """Refuses to build without HOTATO_CLOUD_SECRET (see config.Settings).
+    ``executor`` schedules console test runs (default: an in-process thread);
+    ``case_runner`` runs one simulated call (default: the shipped engine)."""
     settings = settings or Settings.from_env(**overrides)
     app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None)
     engine = m.make_engine(settings.database_url)
@@ -29,11 +34,14 @@ def create_app(settings: Optional[Settings] = None, *,
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
     env.globals.update(spark=deps.spark, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
-                       fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href)
+                       fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
+                       timeline_svg=deps.timeline_svg)
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
+    st.executor = executor or simrun.ThreadExecutor()
+    st.case_runner = case_runner or simrun.EngineCaseRunner()
     st.css, st.js = APP_CSS, APP_JS
 
     @app.middleware("http")
@@ -73,6 +81,7 @@ def create_app(settings: Optional[Settings] = None, *,
         return deps.render(request, "plan_limit.html", 402, limit=exc,
                            label=plans.METRIC_LABELS[exc.metric])
 
+    app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
     app.include_router(web.router)
     app.include_router(api.router)
     app.include_router(admin.router)

@@ -14,10 +14,11 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import connections, plans, queries, schemas, usage
+from . import connections, plans, queries, schemas, simrun, usage
 from . import db as m
 from .deps import (
     ANON_COOKIE,
+    ROLES,
     SESSION_COOKIE,
     ProjectCtx,
     client_ip,
@@ -259,7 +260,7 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
 @router.get("/")
 def home(request: Request, user=Depends(require_user), db: DbSession = Depends(get_db)):
     rows = user_projects(db, user)
-    if len(rows) == 1 and rows[0][2] == "member":
+    if len(rows) == 1 and rows[0][2] != "owner":
         return redirect(f"/p/{rows[0][0].id}/")
     orgs = {}
     for p, o, role in rows:
@@ -347,8 +348,11 @@ def tests(request: Request, page: int = 1, ctx: ProjectCtx = Depends(project_ctx
     q = select(m.TestRun).where(m.TestRun.project_id == ctx.project.id)
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = db.scalars(q.order_by(m.TestRun.started_at.desc()).offset((page - 1) * 50).limit(50)).all()
+    sims = {s.test_run_pk: s for s in db.scalars(select(m.SimRun).where(
+        m.SimRun.test_run_pk.in_([r.id for r in rows])))} if rows else {}
     return render(request, "tests.html", **_base(
-        request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50))))
+        request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50)),
+        sims=sims))
 
 
 def _run(db, ctx, run_pk) -> m.TestRun:
@@ -366,8 +370,15 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
     cases = db.scalars(select(m.TestCaseRow).where(
         m.TestCaseRow.test_run_pk == r.id, m.TestCaseRow.project_id == ctx.project.id)
         .order_by(m.TestCaseRow.name)).all()
+    sim = db.get(m.SimRun, r.id)
+    sim_cases = {}
+    if sim is not None:
+        sim_cases = {s.test_case_pk: s for s in db.scalars(select(m.SimCase).where(
+            m.SimCase.test_run_pk == r.id))}
+        order = {pk: s.seq for pk, s in sim_cases.items()}
+        cases = sorted(cases, key=lambda c: order.get(c.id, 0))
     return render(request, "testrun.html", **_base(request, ctx, user, db, "tests", run=r,
-                                                   cases=cases))
+                                                   cases=cases, sim=sim, sim_cases=sim_cases))
 
 
 @router.get("/p/{pid}/tests/{run_pk}/cases/{case_pk}")
@@ -379,7 +390,10 @@ def test_case(run_pk: str, case_pk: str, request: Request, ctx: ProjectCtx = Dep
         m.TestCaseRow.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
-    return render(request, "case.html", **_base(request, ctx, user, db, "tests", run=r, case=c))
+    sc = db.get(m.SimCase, c.id)
+    has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
+    return render(request, "case.html", **_base(request, ctx, user, db, "tests", run=r, case=c,
+                                                sim_case=sc, has_audio=has_audio))
 
 
 # --------------------------------------------------------------------- alerts
@@ -435,7 +449,7 @@ def _settings_ctx(request, ctx, user, db, **extra):
     conns = {c.provider: c for c in db.scalars(select(m.Connection).where(
         m.Connection.project_id == ctx.project.id))}
     return _base(request, ctx, user, db, "settings", members=members, tokens=tokens, conns=conns,
-                 providers=connections.PROVIDERS, base_url=str(request.base_url).rstrip("/"),
+                 providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
                  new_token=None, invite_link=None, error=None, **extra)
 
 
@@ -476,6 +490,11 @@ def connection_save(request: Request, provider: str = Form(""), api_key: str = F
     api_key = api_key.strip()
     if not api_key or len(api_key) > 500:
         raise HTTPException(400, "paste the API key")
+    if provider == "twilio":
+        try:
+            connections.twilio_pair(api_key)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
     enc = request.app.state.vault.encrypt(api_key)
     row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
                                                m.Connection.provider == provider))
@@ -518,8 +537,8 @@ def connection_delete(provider: str, ctx: ProjectCtx = Depends(owner_ctx),
 @router.post("/p/{pid}/settings/invites", dependencies=[Depends(csrf_guard)])
 def invite_create(request: Request, role: str = Form("member"), ctx: ProjectCtx = Depends(owner_ctx),
                   user=Depends(require_user), db: DbSession = Depends(get_db)):
-    if role not in ("owner", "member"):
-        raise HTTPException(400, "role must be owner or member")
+    if role not in ROLES:
+        raise HTTPException(400, "role must be owner, member or viewer")
     usage.enforce_seat(request, db, ctx.org.id)
     raw = new_secret_token()
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,

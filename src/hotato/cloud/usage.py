@@ -80,12 +80,38 @@ def record_sim_usage(db: DbSession, project: m.Project, run_id: str, seconds: fl
         row.seconds = seconds
 
 
-def plan_of(request: Request, db: DbSession, org_id: str) -> Optional[plans.Plan]:
-    """The org's plan when plans are on and it has a billing row, else None (no limits)."""
-    if not request.app.state.settings.plans:
+def plan_for(settings, db: DbSession, org_id: str) -> Optional[plans.Plan]:
+    """The org's plan when plans are on and it has a billing row, else None (no limits).
+    Takes the app Settings, so a worker with no request can ask."""
+    if not settings.plans:
         return None
     bill = db.get(m.OrgBilling, org_id)
     return plans.get(bill.plan) if bill is not None else None
+
+
+def plan_of(request: Request, db: DbSession, org_id: str) -> Optional[plans.Plan]:
+    return plan_for(request.app.state.settings, db, org_id)
+
+
+def sim_seconds_left(settings, db: DbSession, org_id: str) -> Optional[float]:
+    """Simulation seconds a hard-limit (Free) org has left this month; None when
+    its plan sets no hard limit on simulation minutes."""
+    plan = plan_for(settings, db, org_id)
+    if plan is None or not plan.hard_limits or plan.limit("sim_minutes") is None:
+        return None
+    used_min = usage_for(db, org_id, current_period())["sim_minutes"]
+    return max(0.0, plan.limit("sim_minutes") * 60.0 - used_min * 60.0)
+
+
+def add_sim_seconds(db: DbSession, project: m.Project, run_id: str, seconds: float) -> None:
+    """Add one finished simulated call's seconds to its run's usage row (created
+    the first time, which places the run in this month's period)."""
+    row = sim_row(db, project, run_id)
+    if row is None:
+        db.add(m.SimUsage(org_id=project.org_id, project_id=project.id, run_id=run_id,
+                          seconds=seconds))
+    else:
+        row.seconds = (row.seconds or 0.0) + seconds
 
 
 class PlanLimit(Exception):

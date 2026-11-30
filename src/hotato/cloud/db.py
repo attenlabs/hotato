@@ -64,7 +64,7 @@ class Membership(Base):
     id: Mapped[str] = _pk()
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    role: Mapped[str] = mapped_column(String(10))  # owner | member
+    role: Mapped[str] = mapped_column(String(10))  # owner | member | viewer (read-only)
 
 
 class Invite(Base):
@@ -163,6 +163,50 @@ class TestCaseRow(Base):
     pass_all: Mapped[bool] = mapped_column(Boolean)
     criteria: Mapped[Any] = mapped_column(JSON)
     runs: Mapped[Any] = mapped_column(JSON)
+
+
+class SimRun(Base):
+    """Execution state of a test run started from the console ("Run test"). The
+    TestRun row it hangs off holds the summary the Tests pages already show; a
+    pushed run has no SimRun row. ``status``: queued | running | done | failed."""
+    __tablename__ = "sim_runs"
+    test_run_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_runs.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)
+    target: Mapped[Any] = mapped_column(JSON)   # {"kind", "label", ...}; never a secret
+    config: Mapped[Any] = mapped_column(JSON)   # personas, probes, count, max_duration_s
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class SimCase(Base):
+    """One simulated call of a console run, 1:1 with its TestCaseRow. ``status``:
+    queued | running | passed | failed | error | blocked (the plan had no minutes
+    left when its turn came)."""
+    __tablename__ = "sim_cases"
+    __table_args__ = (Index("ix_sim_cases_run_seq", "test_run_pk", "seq"),)
+    test_case_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
+    test_run_pk: Mapped[str] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10))       # persona | probe
+    ref: Mapped[str] = mapped_column(String(200))       # persona id or probe id
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metrics: Mapped[Any] = mapped_column(JSON, default=dict)
+    timeline: Mapped[Any] = mapped_column(JSON, default=list)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class Call(Base):

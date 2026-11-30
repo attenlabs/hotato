@@ -57,10 +57,30 @@ def create_user(email: str, org_name: str, password: Optional[str]) -> int:
     return 0
 
 
+def drain() -> int:
+    """Execute every queued console test run, then exit (a worker or job entry)."""
+    from . import simrun
+    from .app import create_app
+    from .config import ConfigError
+
+    try:
+        app = create_app(executor=simrun.InlineExecutor())
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    n = simrun.drain(app.state)
+    print(f"executed {n} queued test run(s)")
+    return 0
+
+
 def main(argv=None) -> int:
     import argparse
     p = argparse.ArgumentParser(prog="python -m hotato.cloud")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--drain", action="store_true",
+                   help="execute queued console test runs, then exit (worker or job entry)")
     a = p.parse_args(argv)
+    if a.drain:
+        return drain()
     return serve(a.host, a.port)

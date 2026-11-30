@@ -16,6 +16,13 @@ Hosted operation only (a self-hosted install needs none of these):
   portal). Unset = no such link.
 - ``HOTATO_CLOUD_BILLING_EMAIL``: upgrade fallback as a mailto when neither a
   checkout link nor the billing URL is set.
+
+Console test runs (any install):
+
+- ``HOTATO_CLOUD_ARTIFACT_DIR``: directory for call recordings of console runs
+  (default ``hotato-cloud-artifacts``).
+- ``HOTATO_CLOUD_PRIVATE_TARGETS``: ``true`` lets a WebSocket target name a
+  loopback or private-network host. Default on, off when plans are on.
 """
 
 from __future__ import annotations
@@ -68,6 +75,12 @@ class Settings:
     checkout_team: str = ""        # Stripe Payment Link for Team (HOTATO_CLOUD_CHECKOUT_TEAM)
     billing_portal_url: str = ""   # "Manage billing" target (HOTATO_CLOUD_BILLING_PORTAL_URL)
     billing_email: str = ""        # mailto fallback for upgrades (HOTATO_CLOUD_BILLING_EMAIL)
+    # Console test runs ("Run test"): where call recordings land
+    # (HOTATO_CLOUD_ARTIFACT_DIR), and whether a WebSocket target may name a
+    # loopback or private-network host (HOTATO_CLOUD_PRIVATE_TARGETS; default on
+    # for a self-hosted install, off when hosted plans are on).
+    artifact_dir: str = "hotato-cloud-artifacts"
+    private_targets: bool = True
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -82,6 +95,7 @@ class Settings:
         db = overrides.get("database_url") or os.environ.get(
             "DATABASE_URL", "sqlite:///hotato-cloud.sqlite3")
         sec = os.environ.get("HOTATO_CLOUD_SECURE_COOKIES")
+        plans = overrides.get("plans", _flag("HOTATO_CLOUD_PLANS", False))
         return cls(
             secret=secret,
             database_url=normalize_database_url(db),
@@ -92,12 +106,16 @@ class Settings:
             max_body_bytes=int(os.environ.get("HOTATO_CLOUD_MAX_BODY_BYTES", 8 * 1024 * 1024)),
             admin_token=_usable(overrides.get("admin_token", _admin_token())),
             billing_url=_text(overrides, "billing_url", "HOTATO_CLOUD_BILLING_URL"),
-            plans=overrides.get("plans", _flag("HOTATO_CLOUD_PLANS", False)),
+            plans=plans,
             checkout_pro=_text(overrides, "checkout_pro", "HOTATO_CLOUD_CHECKOUT_PRO"),
             checkout_team=_text(overrides, "checkout_team", "HOTATO_CLOUD_CHECKOUT_TEAM"),
             billing_portal_url=_text(overrides, "billing_portal_url",
                                      "HOTATO_CLOUD_BILLING_PORTAL_URL"),
             billing_email=_text(overrides, "billing_email", "HOTATO_CLOUD_BILLING_EMAIL"),
+            artifact_dir=_text(overrides, "artifact_dir", "HOTATO_CLOUD_ARTIFACT_DIR")
+            or "hotato-cloud-artifacts",
+            private_targets=overrides.get(
+                "private_targets", _flag("HOTATO_CLOUD_PRIVATE_TARGETS", not plans)),
         )
 
 

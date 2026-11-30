@@ -19,6 +19,8 @@ from .security import new_secret_token, sha256_hex
 
 SESSION_COOKIE = "hotato_session"
 ANON_COOKIE = "hotato_anon"
+ROLES = ("owner", "member", "viewer")
+RUN_ROLES = ("owner", "member")
 
 
 class LoginRedirect(Exception):
@@ -140,6 +142,11 @@ class ProjectCtx:
     def is_owner(self) -> bool:
         return self.role == "owner"
 
+    @property
+    def can_run(self) -> bool:
+        """Owners and members start work (a console test run); viewers only read."""
+        return self.role in RUN_ROLES
+
 
 def project_ctx(pid: str, request: Request, user: m.User = Depends(require_user),
                 db: DbSession = Depends(get_db)) -> ProjectCtx:
@@ -169,6 +176,12 @@ def ensure_not_suspended(request: Request, db: DbSession, org_id: str) -> None:
 def owner_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
     if not ctx.is_owner:
         raise HTTPException(403, "only an organisation owner can do this")
+    return ctx
+
+
+def member_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
+    if not ctx.can_run:
+        raise HTTPException(403, "a viewer can read this project but not start runs")
     return ctx
 
 
@@ -226,6 +239,21 @@ def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> M
         f'role="img" aria-label="{Markup.escape(desc)}"><polyline fill="none" stroke="currentColor" '
         f'stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="{coords}"/>'
         f'<circle cx="{last[0]}" cy="{last[1]}" r="3" fill="currentColor"/></svg>')
+
+
+def timeline_svg(tl) -> Markup:
+    """The two-track caller/agent timeline of a console call, drawn by the HTML
+    report's own renderer (presentation attributes only, so it passes the CSP)."""
+    if not isinstance(tl, dict) or not tl.get("duration"):
+        return Markup('<p class="muted">No timeline for this call.</p>')
+    from ..report import _svg_timeline
+
+    def spans(key):
+        return [(float(a), float(b)) for a, b in (tl.get(key) or [])]
+    return Markup(_svg_timeline({
+        "duration": float(tl["duration"]), "caller_spans": spans("caller_spans"),
+        "agent_spans": spans("agent_spans"), "talkover_spans": spans("talkover_spans"),
+        "onset": None, "yield_abs": None}))
 
 
 def fmt_ts(t) -> str:

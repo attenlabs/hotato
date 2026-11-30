@@ -470,10 +470,10 @@ class VapiChatAgent(AgentTarget):
     stack = "vapi"
 
     def __init__(self, assistant_id: str, *, egress_opt_in: bool = False,
-                 base_url: str = "https://api.vapi.ai"):
+                 base_url: str = "https://api.vapi.ai", api_key: Optional[str] = None):
         _require_egress("Vapi", egress_opt_in)
         self.id, self.base_url = assistant_id, base_url.rstrip("/")
-        self._key = _stored_key("vapi", "VAPI_API_KEY")
+        self._key = api_key or _stored_key("vapi", "VAPI_API_KEY")
         self._prev: Optional[str] = None
 
     def start(self, case):
@@ -502,10 +502,10 @@ class RetellChatAgent(AgentTarget):
     reports_tool_calls = True
 
     def __init__(self, agent_id: str, *, egress_opt_in: bool = False,
-                 base_url: str = "https://api.retellai.com"):
+                 base_url: str = "https://api.retellai.com", api_key: Optional[str] = None):
         _require_egress("Retell", egress_opt_in)
         self.id, self.base_url = agent_id, base_url.rstrip("/")
-        self._key = _stored_key("retell", "RETELL_API_KEY")
+        self._key = api_key or _stored_key("retell", "RETELL_API_KEY")
         self._chat: Optional[str] = None
         self._vars: Dict[str, str] = {}
 

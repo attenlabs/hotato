@@ -50,7 +50,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from . import scenario as _scn
 from .errors import TOOL as _TOOL
@@ -71,6 +71,7 @@ __all__ = [
     "LOCAL_HOSTS",
     "check_chat_url",
     "drive_chat",
+    "drive_target",
     "transcript_doc",
     "write_transcript",
 ]
@@ -209,6 +210,23 @@ def drive_chat(
     --transcript`` consumes and ``turns`` carries the per-turn measured
     ``latency_ms``."""
     check_chat_url(url, egress_opt_in=egress_opt_in)
+
+    def post(payload: Dict[str, Any]) -> tuple:
+        reply, latency_ms = _post_turn(url, payload, timeout_sec)
+        return reply, latency_ms, []
+
+    out = _drive(scenario, seed, post, agent_replies="live-chat-http")
+    out["url"] = url
+    return {k: out[k] for k in ("scenario_id", "seed", "url", "conversation_id",
+                                "origin", "segments", "turns")}
+
+
+def _drive(scenario: Dict[str, Any], seed: int, post: Any, *, agent_replies: str,
+           max_duration_sec: Optional[float] = None) -> Dict[str, Any]:
+    """The scripted-caller loop :func:`drive_chat` and :func:`drive_target`
+    share. ``post(payload) -> (reply_text, latency_ms, tool_calls)`` delivers one
+    caller turn. With ``max_duration_sec``, no caller turn starts at or past that
+    point of the timeline (``stopped_at_limit`` says a turn was cut)."""
     doc = _scn.validate_scenario_doc(scenario)
     sid = doc["id"]
     seed = int(seed)
@@ -218,20 +236,24 @@ def drive_chat(
 
     segments: List[Dict[str, Any]] = []
     turns: List[Dict[str, Any]] = []
+    tool_calls: List[Dict[str, Any]] = []
+    stopped = False
     cursor = _LEAD_IN_SEC
     for idx, turn in enumerate(doc["caller"]["script"]):
+        if max_duration_sec is not None and cursor >= max_duration_sec:
+            stopped = True
+            break
         text = turn["say"]
         c_start = round(cursor, 3)
         c_end = round(c_start + _turn_duration_sec(text, rate), 3)
         segments.append({"role": "caller", "text": text, "start": c_start,
                          "end": c_end, "kind": "scripted"})
 
-        reply, latency_ms = _post_turn(
-            url,
+        reply, latency_ms, calls = post(
             {"conversation_id": conversation_id, "turn_index": idx,
              "text": text},
-            timeout_sec,
         )
+        tool_calls.extend(calls or [])
         a_start = round(c_end + latency_ms / 1000.0, 3)
         a_end = round(a_start + _turn_duration_sec(reply, rate), 3)
         segments.append({"role": "agent", "text": reply, "start": a_start,
@@ -249,20 +271,48 @@ def drive_chat(
     return {
         "scenario_id": sid,
         "seed": seed,
-        "url": url,
         "conversation_id": conversation_id,
         # The caller side is the scripted simulator's -- never a real caller;
-        # the agent text is YOUR agent's own replies, recorded verbatim over
-        # HTTP, named as such right here in the provenance.
+        # the agent text is YOUR agent's own replies, recorded verbatim,
+        # named as such right here in the provenance.
         "origin": {
             "kind": "simulated",
             "simulator": {"model_id": MODEL_ID, "scenario_id": sid,
                           "seed": seed},
-            "agent_replies": "live-chat-http",
+            "agent_replies": agent_replies,
         },
         "segments": segments,
         "turns": turns,
+        "tool_calls": tool_calls,
+        "stopped_at_limit": stopped,
     }
+
+
+def drive_target(
+    scenario: Dict[str, Any],
+    seed: int,
+    agent: Any,
+    *,
+    max_duration_sec: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Drive ``scenario``'s scripted caller turn plan against any
+    :class:`hotato.sim_test.AgentTarget` (Vapi chat, Retell chat, the HTTP chat
+    contract, or a caller-session adapter) with the same timeline construction
+    as :func:`drive_chat`. ``latency_ms`` is the measured ``agent.send`` round
+    trip. Returns :func:`drive_chat`'s keys (``target`` in place of ``url``) plus
+    ``tool_calls`` (what the target reported) and ``stopped_at_limit``."""
+    agent.start({"case_id": str(scenario.get("id") or "scenario"), "variables": {}})
+
+    def post(payload: Dict[str, Any]) -> tuple:
+        t0 = time.perf_counter()
+        reply = agent.send(payload["text"])
+        latency_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
+        return str(reply.text or ""), latency_ms, list(reply.tool_calls or [])
+
+    out = _drive(scenario, seed, post, max_duration_sec=max_duration_sec,
+                 agent_replies=f"live-{getattr(agent, 'stack', 'agent')}")
+    out["target"] = {"stack": getattr(agent, "stack", ""), "id": getattr(agent, "id", "")}
+    return out
 
 
 def transcript_doc(result: Dict[str, Any]) -> Dict[str, Any]:
