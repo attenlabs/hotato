@@ -18,6 +18,9 @@
 
 **Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
 
+**What hotato measures that others don't:** where the agent talked over the caller (talk-over), kept talking after a barge-in, or left the caller in dead air or a latency spike, measured from the call audio on any stack.
+On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms**.
+
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
 Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio. MIT.
@@ -42,6 +45,17 @@ Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio
 ## Quickstart
 
 ### CLI
+
+Score one recording for talk-over and silence, then turn the failure it finds into a CI test. This runs on the bundled sample, with no account and no key:
+
+```bash
+pip install hotato
+hotato check --demo                  # barge-in, talk-over and dead air from the audio; prints an apx- id
+hotato pin apx-d492a51b53ff          # pin that incident as a contract in contracts/
+hotato prove --contracts contracts   # the CI check: exit 1 while the failure reproduces
+```
+
+For your own call, `hotato check ./call.wav` prints the id to pin.
 
 `pip install hotato pytest`, then assert on a recorded call in five lines
 (`pytest test_call.py`, from a clone):
