@@ -15,22 +15,45 @@ Which checkout is a proof sprint: SPRINT_PRICE_ID (comma-separated Stripe price 
 set, and the session's line-item price, or its metadata price_id with offer=sprint (set on
 the Payment Link; Stripe copies it to each session), must be one of them. Unset fails closed:
 no sprint order is created. Any other one-time checkout creates nothing and is logged.
+
+Hosted Cloud plans (billing.plans): PLAN_PRICE_IDS maps Stripe price ids to plans. A paid
+subscription checkout with client_reference_id (the self-serve organisation id the app puts on
+its checkout link) upgrades that organisation in place; without one it provisions a new
+tenant with the plan. Subscription events set the plan and the status; a deleted subscription
+sets the plan to free (status as for any ended subscription) and deletes nothing. A checkout
+that names no mapped price waits for its subscription event; once that event is in and no price
+maps to a plan, provisioning alerts plan_unknown and fails, so Stripe retries once
+PLAN_PRICE_IDS is fixed.
+
+Overage prices: a Payment Link carries only the flat monthly price, so once a Pro or Team
+subscription checkout is provisioned (live only) every price in OVERAGE_PRICE_IDS (comma list)
+is added to the subscription as an item, unless the subscription already has it (it is read
+first, so a replay adds nothing twice). The key is the secret stripe-billing-key (Subscriptions
+write). A failure alerts overage_attach_failed with the subscription id and never blocks
+provisioning or the plan upgrade. The proof-sprint path never attaches.
 """
 import datetime as dt
 import json
 import os
 import re
+import urllib.parse
 
 import common
-from billing import stripe_sig
+from billing import plans, stripe_sig
 
 KILL_KEY = "flags/billing-kill"
 SESSION_RE = re.compile(r"^cs_(test|live)_[A-Za-z0-9]{10,200}$")
+ORG_REF_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")  # Stripe's client_reference_id alphabet
 ACTIVE = {"active", "trialing", "past_due"}  # past_due keeps access while Stripe retries the card
 STALE_PROCESSING_S = 600
+STRIPE_API = "https://api.stripe.com/v1"
 
 
 class Exists(Exception):
+    pass
+
+
+class PlanUnknown(Exception):
     pass
 
 
@@ -55,6 +78,10 @@ def sprint_prices():
     return {p.strip() for p in os.environ.get("SPRINT_PRICE_ID", "").split(",") if p.strip()}
 
 
+def overage_prices():
+    return [p.strip() for p in os.environ.get("OVERAGE_PRICE_IDS", "").split(",") if p.strip()]
+
+
 def line_item_prices(session):
     out = set()
     for item in ((session.get("line_items") or {}).get("data") or []):
@@ -63,6 +90,41 @@ def line_item_prices(session):
         if pid:
             out.add(pid)
     return out
+
+
+def subscription_prices(sub):
+    out = set()
+    for item in ((sub.get("items") or {}).get("data") or []):
+        price = item.get("price") or item.get("plan")
+        pid = price.get("id") if isinstance(price, dict) else price
+        if pid:
+            out.add(pid)
+    return out
+
+
+def checkout_plan(session):
+    """Plan of a subscription checkout from its line items (when expanded) or the Payment
+    Link's metadata price_id; None when neither maps (the subscription event supplies it)."""
+    prices = line_item_prices(session)
+    md_price = (session.get("metadata") or {}).get("price_id")
+    if md_price:
+        prices.add(md_price)
+    return plans.plan_for_prices(prices)
+
+
+def org_ref_of(session, sid):
+    """The self-serve organisation to upgrade, or None. A malformed value is never used in
+    a URL: it is alerted and the checkout provisions a new tenant instead."""
+    ref = session.get("client_reference_id")
+    if not ref:
+        return None
+    ref = str(ref)
+    if not ORG_REF_RE.match(ref):
+        common.alert("client_reference_malformed", "ERROR",
+                     f"checkout {sid}: client_reference_id has an unexpected shape; a new tenant "
+                     "is provisioned instead of upgrading an organisation")
+        return None
+    return ref
 
 
 def offer_of(session):
@@ -92,7 +154,11 @@ def period_of(sub):
 
 
 def hosted_status(stripe_status, deleted=False):
-    return "active" if (not deleted and stripe_status in ACTIVE) else "suspended"
+    """A cancelled subscription falls back to the Free plan and stays usable (Free has hard
+    limits, so nothing is given away); an unpaid one is suspended until billing is fixed."""
+    if deleted:
+        return "active"
+    return "active" if stripe_status in ACTIVE else "suspended"
 
 
 class Handler:
@@ -175,14 +241,19 @@ class Handler:
             # the buyer's page asks /orders/<id>/uploads for a signed URL per file
             order.update(status="awaiting_upload", upload_prefix=f"orders/{sid}/uploads/")
         else:
-            order.update(status="pending_provision", subscription=s.get("subscription"))
+            order.update(status="pending_provision", subscription=s.get("subscription"),
+                         plan=checkout_plan(s), client_reference_id=org_ref_of(s, sid))
         key = f"billing/orders/{sid}.json"
         try:
             create_once(self.store, key, order)
         except Exists:
             order = self.store.get_json(key)
         if offer == "hosted" and order.get("status") == "pending_provision":
+            if not order.get("plan"):  # a retry after PLAN_PRICE_IDS was fixed reads it again
+                order["plan"] = checkout_plan(s)
             order = self.provision(key, order)
+            if order.get("status") == "provisioned":
+                self.attach_overage(order.get("subscription"), order.get("plan"))
         return {"order": sid, "offer": offer, "status": order.get("status")}
 
     def provision(self, key, order):
@@ -192,19 +263,70 @@ class Handler:
         snap = self.store.get_json(f"billing/subscriptions/{sub}.json") or {}
         if not (self.hosted and live()):
             return order  # stays pending_provision; the next subscription event or a replay retries
-        res = self.hosted.provision({
-            "external_id": sub, "email": order.get("email"),
-            "org_name": order.get("name") or order.get("email"),
-            "customer_id": order.get("customer") or snap.get("customer"),
-            "status": snap.get("hosted_status", "active"),
-            "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
-        order.update(status="provisioned", org_id=res.get("org_id"),
+        plan = snap.get("plan") or order.get("plan")  # the subscription's own prices win
+        if plan is None and not snap:
+            return order  # the subscription event carries the prices; it provisions this order
+        if plan is None:
+            common.alert("plan_unknown", "ERROR",
+                         f"hosted checkout {order['session_id']} ({sub}): no price maps to a plan; "
+                         "set PLAN_PRICE_IDS. Not provisioned; Stripe retries the event")
+            raise PlanUnknown(sub)
+        customer = order.get("customer") or snap.get("customer")
+        org_ref = order.get("client_reference_id")
+        if org_ref:
+            res = self.hosted.set_org_plan(org_ref, {"plan": plan, "external_id": sub,
+                                                     "customer_id": customer})
+            if snap.get("period_start") is not None:  # else the next subscription event sets it
+                self.hosted.set_status(sub, {
+                    "status": snap.get("hosted_status", "active"), "plan": plan,
+                    "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
+            order.update(upgraded=True)
+            res = {**res, "org_id": res.get("org_id") or org_ref}
+        else:
+            res = self.hosted.provision({
+                "external_id": sub, "email": order.get("email"),
+                "org_name": order.get("name") or order.get("email"),
+                "customer_id": customer, "plan": plan,
+                "status": snap.get("hosted_status", "active"),
+                "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
+        order.update(status="provisioned", org_id=res.get("org_id"), plan=plan,
                      invite_path=res.get("invite_path") or order.get("invite_path"),
                      provisioned=now().isoformat())
         self.store.put_json(key, order)
         self.store.update_json(f"billing/subscriptions/{sub}.json",
                                lambda o: {**o, "order": order["session_id"]}, default={})
         return order
+
+    def attach_overage(self, sub_id, plan):
+        """Add each OVERAGE_PRICE_IDS price the Pro or Team subscription lacks. Never raises:
+        a failure is alerted with the subscription id and the plan upgrade stands."""
+        wanted = overage_prices()
+        if not wanted or not live() or not (plans.PLANS.get(plan) or {}).get("metered"):
+            return []
+        try:
+            key = common.read_secret("stripe-billing-key")
+            if not key:
+                raise RuntimeError("stripe-billing-key has no value")
+            auth = {"Authorization": f"Bearer {key}"}
+            _, body = common.http(
+                f"{STRIPE_API}/subscriptions/{urllib.parse.quote(str(sub_id), safe='')}",
+                headers=auth)
+            have = subscription_prices(json.loads(body))
+            added = []
+            for price in wanted:
+                if price in have:
+                    continue
+                common.http(
+                    f"{STRIPE_API}/subscription_items", method="POST", headers={
+                        **auth, "Content-Type": "application/x-www-form-urlencoded"},
+                    data=urllib.parse.urlencode({"subscription": sub_id, "price": price}).encode())
+                added.append(price)
+            return added
+        except Exception as exc:
+            common.alert("overage_attach_failed", "ERROR",
+                         f"subscription {sub_id}: overage prices not attached "
+                         f"({type(exc).__name__}: {exc}); the plan upgrade stands")
+            return []
 
     # ---- subscriptions -----------------------------------------------------
     def subscription(self, sub, created, deleted=False):
@@ -213,6 +335,8 @@ class Handler:
             raise ValueError("subscription id has an unexpected shape")
         start, end = period_of(sub)
         status = hosted_status(sub.get("status"), deleted)
+        prices = subscription_prices(sub)
+        plan = plans.FREE if deleted else plans.plan_for_prices(prices)
         key = f"billing/subscriptions/{sid}.json"
         stale = {"v": False}
 
@@ -222,15 +346,22 @@ class Handler:
                 return o
             return {**o, "stripe_status": "deleted" if deleted else sub.get("status"),
                     "hosted_status": status, "customer": sub.get("customer"),
+                    "plan": plan or o.get("plan"),
                     "period_start": start, "period_end": end, "event_created": created}
         snap = self.store.update_json(key, upd, default={})
         if stale["v"]:
             return {"subscription": sid, "stale": True}
+        if plan is None and prices:
+            common.alert("plan_unknown", "WARNING",
+                         f"subscription {sid}: no price maps to a plan (PLAN_PRICE_IDS); "
+                         "status updated, plan left as it was")
         order_id = snap.get("order")
         if order_id and self.hosted and live():
-            self.hosted.set_status(sid, {"status": status, "period_start": start,
-                                         "period_end": end})
-            return {"subscription": sid, "hosted_status": status, "applied": True}
+            body = {"status": status, "period_start": start, "period_end": end}
+            if plan:
+                body["plan"] = plan
+            self.hosted.set_status(sid, body)
+            return {"subscription": sid, "hosted_status": status, "plan": plan, "applied": True}
         if not order_id:  # checkout not seen or not provisioned yet: retry provisioning if pending
             for k in self.store.list_keys("billing/orders/"):
                 o = self.store.get_json(k) or {}

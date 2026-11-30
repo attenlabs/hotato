@@ -1,6 +1,7 @@
 """Client for the hosted app's operator API (hotato.cloud.admin). HOSTED_APP_URL plus the
 admin token (Secret Manager hosted-admin-token); never logged."""
 import json
+import urllib.parse
 import urllib.request
 
 
@@ -20,10 +21,22 @@ class HostedAdmin:
             return json.loads(r.read())
 
     def provision(self, body):
+        """Create (or update) the tenant for a subscription; optional "plan"."""
         return self._call("POST", "/tenants", body)
 
     def set_status(self, external_id, body):
-        return self._call("POST", f"/tenants/{external_id}/status", body)
+        """{"status", "period_start", "period_end", optional "plan"}."""
+        return self._call("POST", f"/tenants/{_seg(external_id)}/status", body)
+
+    def set_org_plan(self, org_id, body):
+        """Upgrade an existing self-serve organisation in place:
+        {"plan", "external_id", "customer_id"}."""
+        return self._call("POST", f"/orgs/{_seg(org_id)}/plan", body)
 
     def tenants(self):
         return self._call("GET", "/tenants")["tenants"]
+
+
+def _seg(value):
+    """One URL path segment: an id never adds a path or a query."""
+    return urllib.parse.quote(str(value), safe="")
