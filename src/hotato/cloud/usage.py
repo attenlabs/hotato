@@ -8,14 +8,16 @@ its ``first_seen_at`` falls in.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any, Dict, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Dict, NamedTuple, Optional
 
-from fastapi import Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
 from . import plans
+
+if TYPE_CHECKING:  # annotations only: the scheduled monitor imports this module without the web stack
+    from fastapi import Request
 
 UPGRADE_PATH = "/billing"
 

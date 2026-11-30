@@ -1,8 +1,8 @@
 # Production call monitoring: `hotato monitor`
 
 Connect a Vapi or Retell account and every new call is checked as it arrives.
-A rule that matches sends an alert to your chat, pager or webhook, and a bad
-call becomes a regression test with one command.
+A rule that matches sends an alert to Slack, Microsoft Teams, PagerDuty, email
+or a webhook, and a bad call becomes a regression test with one command.
 
 ```
 export VAPI_API_KEY=...                       # or: hotato connect vapi
@@ -87,7 +87,7 @@ A JSON list (or `{"rules": [...]}`) of:
 | `id` | unique name; part of the PagerDuty dedup key |
 | `when` | a metric test or an incident test |
 | `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
-| `channels` | any of `slack`, `pagerduty`, `webhook` |
+| `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
 | `cooldown_min` | minutes before a still-matching rule alerts again (default 15) |
 
 Metric test: `{"metric", "op", "value"}`; `op` is `<`, `>`, `<=` or `>=`.
@@ -111,6 +111,14 @@ retries it.
 | `slack` | `--slack-webhook-url` or `HOTATO_SLACK_WEBHOOK_URL` | Block Kit message: rule, call id, stack and agent, score, incidents, report link |
 | `pagerduty` | `--pagerduty-routing-key` or `HOTATO_PAGERDUTY_ROUTING_KEY` (Events API v2) | `trigger` with `dedup_key` `hotato-<rule id>-<agent id>`; `resolve` with the same key when the rule stops matching |
 | `webhook` | `--webhook-url` or `HOTATO_MONITOR_WEBHOOK_URL` | JSON via the same sender as `--notify`: `kind: "monitor-alert"`, rule, call, agent, score, incidents, report path |
+| `teams` | `--teams-webhook-url` or `HOTATO_TEAMS_WEBHOOK_URL` (a Teams incoming webhook) | MessageCard: rule, call id, stack and agent, score, incidents, an "Open in hotato" button when the report link is a URL |
+| `email` | `--email-to` or `HOTATO_ALERT_EMAIL_TO` (comma separated, up to 20), plus the SMTP relay below | Plain-text message, subject `Hotato alert: <rule> on call <id>`: rule, call, score, incidents, report link |
+
+Email goes through one SMTP relay set in the environment: `HOTATO_SMTP_HOST`
+and `HOTATO_SMTP_FROM` (required), `HOTATO_SMTP_PORT` (default 587),
+`HOTATO_SMTP_USER` and `HOTATO_SMTP_PASSWORD` (optional login). The connection
+always upgrades with STARTTLS and verifies the relay's certificate; a relay
+without STARTTLS is a failed delivery. Logs name only the relay's host and port.
 
 `HOTATO_PAGERDUTY_EVENTS_URL` overrides the Events API URL (for example the EU
 service region). `--report-url-base URL` makes alerts link to `URL/<report file>`

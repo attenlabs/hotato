@@ -15,7 +15,17 @@ from typing import Any, Optional
 TESTRUN_SCHEMA = "hotato.testrun.v1"
 EVENT_SCHEMA = "hotato.monitorevent.v1"
 SEVERITIES = ("info", "low", "medium", "warning", "high", "critical")
-CHANNELS = ("slack", "pagerduty", "webhook")
+CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
+# Scheduled production monitor (monitoring.py): how often a project pulls new calls.
+MONITOR_SCHEDULES = ("off", "hourly", "6h", "daily")
+SCHEDULE_LABELS = {"off": "Off", "hourly": "Every hour", "6h": "Every 6 hours",
+                   "daily": "Every day"}
+SCHEDULE_SECONDS = {"hourly": 3600, "6h": 6 * 3600, "daily": 24 * 3600}
+# Alert destinations a project saves: (field, label). Secrets are stored encrypted.
+DESTINATION_FIELDS = (("slack_url", "Slack incoming-webhook URL"),
+                      ("teams_url", "Microsoft Teams incoming-webhook URL"),
+                      ("webhook_url", "JSON webhook URL"),
+                      ("pagerduty_key", "PagerDuty routing key"))
 OPS = ("<", "<=", ">", ">=", "==", "!=")
 MAX_STR = 20000
 
@@ -283,4 +293,39 @@ def validate_rules(body: Any) -> list:
         rule["channels"] = list(chans)
         rule["cooldown_min"] = _int(r, "cooldown_min", p, lo=0)
         out.append(rule)
+    return out
+
+
+# ------------------------------------------------------------- destinations
+
+def validate_destinations(body: Any) -> dict:
+    """The alert destinations of one project: three http(s) webhook URLs, a
+    PagerDuty routing key and email recipients. Missing or empty = not set."""
+    from .. import monitor as _monitor
+    from .. import notify as _notify
+
+    o = _obj(body, "$")
+    out: dict = {}
+    for key in ("slack_url", "teams_url", "webhook_url"):
+        v = o.get(key)
+        if v in (None, ""):
+            continue
+        v = _str(o, key, "$", max_len=2000).strip()
+        try:
+            _notify.validate_notify_url(v)
+        except ValueError:
+            _fail(f"$.{key}", "must be an http:// or https:// URL with a host")
+        out[key] = v
+    pd = o.get("pagerduty_key")
+    if pd not in (None, ""):
+        pd = _str(o, "pagerduty_key", "$", max_len=200).strip()
+        if any(c.isspace() for c in pd):
+            _fail("$.pagerduty_key", "must not contain spaces")
+        out["pagerduty_key"] = pd
+    try:
+        emails = _monitor.parse_email_list(o.get("email_to"))
+    except ValueError as exc:
+        _fail("$.email_to", str(exc))
+    if emails:
+        out["email_to"] = emails
     return out

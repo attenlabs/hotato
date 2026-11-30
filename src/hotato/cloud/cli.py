@@ -1,4 +1,5 @@
-"""Server-side commands (need the extra): serve and admin create-user."""
+"""Server-side commands (need the extra): serve, drain, monitor-tick and admin
+create-user."""
 
 from __future__ import annotations
 
@@ -73,14 +74,34 @@ def drain() -> int:
     return 0
 
 
+def monitor_tick() -> int:
+    """Run every project monitor that is due now, then exit (a cron or Cloud Run
+    job entry). A failed project run is recorded on that project, not raised."""
+    from .config import ConfigError
+    from .monitoring import monitor_state, run_due_monitors, tick_summary
+
+    try:
+        state = monitor_state()
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(tick_summary(run_due_monitors(state=state)))
+    return 0
+
+
 def main(argv=None) -> int:
     import argparse
     p = argparse.ArgumentParser(prog="python -m hotato.cloud")
+    p.add_argument("command", nargs="?", choices=("serve", "monitor-tick"), default="serve",
+                   help="serve (default) runs the web app; monitor-tick runs every due "
+                        "project monitor once, then exits (cron or job entry)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--drain", action="store_true",
                    help="execute queued console test runs, then exit (worker or job entry)")
     a = p.parse_args(argv)
+    if a.command == "monitor-tick":
+        return monitor_tick()
     if a.drain:
         return drain()
     return serve(a.host, a.port)

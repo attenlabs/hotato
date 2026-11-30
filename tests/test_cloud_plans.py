@@ -490,6 +490,38 @@ def test_org_plan_endpoint_refusals():
         url, json={"plan": "pro", "external_id": "s"}).status_code == 404
 
 
+def test_org_plan_endpoint_refuses_an_org_linked_to_another_customer():
+    app = make_app()
+    b = Browser(app).signup("a@example.com")
+    url = f"/api/admin/v1/orgs/{b.org_id}/plan"
+    assert b.c.post(url, headers=H, json={"plan": "team", "external_id": "sub_a",
+                                          "customer_id": "cus_a"}).status_code == 200
+    before = billing_row(app, b.org_id)
+    # a buyer edits client_reference_id to this org and pays with their own customer
+    r = b.c.post(url, headers=H, json={"plan": "pro", "external_id": "sub_x",
+                                       "customer_id": "cus_x"})
+    assert r.status_code == 409
+    # a new subscription with no customer id cannot be checked, so it is refused too
+    assert b.c.post(url, headers=H, json={"plan": "pro",
+                                          "external_id": "sub_y"}).status_code == 409
+    after = billing_row(app, b.org_id)
+    assert (after.plan, after.external_id, after.customer_id) == (
+        before.plan, before.external_id, before.customer_id) == ("team", "sub_a", "cus_a")
+    # the same customer may change plan or subscription
+    r = b.c.post(url, headers=H, json={"plan": "pro", "external_id": "sub_a2",
+                                       "customer_id": "cus_a"})
+    assert r.status_code == 200 and r.json()["external_id"] == "sub_a2"
+    assert b.c.post(url, headers=H, json={"plan": "team"}).status_code == 200
+    # an unknown org is a 404 and creates nothing
+    with app.state.sessions() as db:
+        n = len(db.scalars(select(m.OrgBilling)).all())
+    assert b.c.post("/api/admin/v1/orgs/no-such-org/plan", headers=H,
+                    json={"plan": "pro", "external_id": "sub_z",
+                          "customer_id": "cus_z"}).status_code == 404
+    with app.state.sessions() as db:
+        assert len(db.scalars(select(m.OrgBilling)).all()) == n
+
+
 # ------------------------------------------------------------------ migration
 
 def test_plan_column_is_added_to_an_older_database(tmp_path):

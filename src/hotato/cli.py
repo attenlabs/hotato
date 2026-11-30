@@ -5222,6 +5222,8 @@ def _monitor_dest(args):
         slack_url=args.slack_webhook_url,
         pagerduty_key=args.pagerduty_routing_key,
         webhook_url=args.webhook_url,
+        teams_url=args.teams_webhook_url,
+        email_to=args.email_to,
         report_url_base=getattr(args, "report_url_base", None))
 
 
@@ -9957,20 +9959,23 @@ def build_parser() -> argparse.ArgumentParser:
     mo = sub.add_parser(
         "monitor",
         help="score every new Vapi or Retell call as it arrives and alert "
-             "Slack, PagerDuty or a webhook on your rules",
+             "Slack, PagerDuty, Teams, email or a webhook on your rules",
         description=(
             "Production call monitoring. `monitor run` lists new calls on a "
             "Vapi or Retell account, fetches each recording, checks it with "
             "the autopsy engine, writes one hotato.monitorevent.v1 file per "
             "call under STORE/events, and fires the alert rules in your "
-            "rules file to Slack, PagerDuty or a JSON webhook. A call is "
+            "rules file to Slack, PagerDuty, Microsoft Teams, a JSON webhook "
+            "or email. A call is "
             "scored once; a restart resumes from the stored cursor. "
             "`monitor test-alert` sends a labelled test alert through every "
             "channel your rules name. `monitor pin` turns a monitored call "
             "into a failure contract through the existing pin path. "
             "Destinations come from the flags or environment variables "
-            "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY and "
-            "HOTATO_MONITOR_WEBHOOK_URL; nothing is sent anywhere you did not "
+            "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY, "
+            "HOTATO_MONITOR_WEBHOOK_URL, HOTATO_TEAMS_WEBHOOK_URL and "
+            "HOTATO_ALERT_EMAIL_TO (email uses the HOTATO_SMTP_* relay "
+            "settings); nothing is sent anywhere you did not "
             "name. Format and rules: docs/MONITOR.md."
         ),
         epilog=_exit_codes_epilog("monitor"),
@@ -9989,6 +9994,14 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--webhook-url", default=None, metavar="URL",
                        help="generic JSON webhook URL (else "
                             "HOTATO_MONITOR_WEBHOOK_URL)")
+        p.add_argument("--teams-webhook-url", default=None, metavar="URL",
+                       help="Microsoft Teams incoming-webhook URL (else "
+                            "HOTATO_TEAMS_WEBHOOK_URL)")
+        p.add_argument("--email-to", default=None, metavar="ADDRS",
+                       help="email recipients, comma separated (else "
+                            "HOTATO_ALERT_EMAIL_TO); sent through the SMTP relay "
+                            "in HOTATO_SMTP_HOST / _PORT / _USER / _PASSWORD / "
+                            "_FROM with STARTTLS")
 
     mr = mosub.add_parser(
         "run",

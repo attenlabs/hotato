@@ -11,7 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import schemas, usage
+from . import monitoring, schemas, usage
 from .deps import get_db, token_project
 
 router = APIRouter(prefix="/api/v1/projects/{pid}")
@@ -96,26 +96,10 @@ async def ingest_events(pid: str, request: Request, db: DbSession = Depends(get_
     usage.enforce(request, db, project.org_id, "scored_calls", len(ids) - len(known))
     created = updated = 0
     for ev in events:  # all validated above: a bad event never leaves a partial write
-        row = db.scalar(select(m.Call).where(
-            m.Call.project_id == project.id, m.Call.call_id == ev["call_id"]))
-        if row is None:
-            row = m.Call(project_id=project.id, call_id=ev["call_id"])
-            db.add(row)
-            db.add(m.CallUsage(org_id=project.org_id, project_id=project.id,
-                               call_id=ev["call_id"]))
+        if monitoring.upsert_call(db, project, ev):
             created += 1
         else:
             updated += 1
-        row.stack, row.agent_id = ev["stack"], ev["agent_id"]
-        row.started_at, row.scored_at = ev["started_at"], ev["scored_at"]
-        row.ts = ev["started_at"] or ev["scored_at"]
-        row.duration_s, row.score = ev["duration_s"], ev["score"]
-        row.incidents, row.alerts_fired = ev["incidents"], ev["alerts_fired"]
-        row.report_path = ev["report_path"]
-        row.n_incidents = len(ev["incidents"])
-        types = sorted({i["type"] for i in ev["incidents"]})
-        row.incident_types = "," + ",".join(types) + "," if types else ","
-        db.flush()
     db.commit()
     return {"ok": True, "created": created, "updated": updated}
 

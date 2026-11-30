@@ -479,3 +479,193 @@ def test_call_score_is_per_call_voice_stability_score():
     assert call_score([]) == 100.0
     assert call_score([{"severity": "warning"}, {"severity": "warning"}]) == 100.0
     assert call_score([{"severity": "warning"}, {"severity": "critical"}]) == 0.0
+
+
+# --- Microsoft Teams and email -------------------------------------------------
+
+class FakeSMTP:
+    """Stands in for smtplib.SMTP: records every step and message."""
+
+    instances = []
+    fail_on = None       # a step name that raises, e.g. "login"
+
+    def __init__(self, host, port, timeout=None):
+        self.host, self.port, self.steps, self.sent = host, port, [], []
+        FakeSMTP.instances.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def _step(self, name, *args):
+        self.steps.append((name,) + args)
+        if FakeSMTP.fail_on == name:
+            import smtplib
+            raise smtplib.SMTPAuthenticationError(535, b"bad credentials SMTPSEKRET")
+
+    def ehlo(self):
+        self._step("ehlo")
+
+    def starttls(self, context=None):
+        assert context is not None   # a certificate-verifying context
+        self._step("starttls")
+
+    def login(self, user, password):
+        self._step("login", user, password)
+
+    def send_message(self, msg):
+        self._step("send")
+        self.sent.append(msg)
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    FakeSMTP.instances, FakeSMTP.fail_on = [], None
+    monkeypatch.setattr(mon.smtplib, "SMTP", FakeSMTP)
+    return mon.SmtpSettings(host="smtp.example", port=2525, user="alerts",
+                            password="SMTPSEKRET", sender="hotato@example.com")
+
+
+def test_teams_message_card(tmp_path, rx):
+    v = FakeVendor(tmp_path)
+    v.add("call-t", 1_999_999_000.0, "asst-1", BARGE)
+    rules = mon.load_rules(_rules(tmp_path, [
+        {"id": "talk-over", "when": {"incident_type": "barge-in"}, "channels": ["teams"]}]))
+    m, store = _monitor(tmp_path, v, rules,
+                        mon.Destinations(teams_url=rx.url + "/teams",
+                                         report_url_base="https://reports.example/x"))
+    m.run_cycle()
+    (card,) = rx.bodies("/teams")
+    assert card["@type"] == "MessageCard" and card["title"] == "Hotato alert: talk-over"
+    facts = {f["name"]: f["value"] for f in card["sections"][0]["facts"]}
+    assert facts["Score"] == "0 / 100" and facts["Call"] == "call-t on vapi (asst-1)"
+    assert "barge-in" in card["sections"][0]["text"]
+    uri = card["potentialAction"][0]["targets"][0]["uri"]
+    assert uri.startswith("https://reports.example/x/autopsy-apx-")
+    assert _event(store, "call-t")["alerts_fired"] == ["talk-over"]
+
+
+def test_email_alert_uses_starttls_and_a_plain_text_body(tmp_path, smtp):
+    v = FakeVendor(tmp_path)
+    v.add("call-e", 1_999_999_000.0, "asst-1", DEAD)
+    rules = mon.load_rules(_rules(tmp_path, [
+        {"id": "dead", "when": {"incident_type": "dead-air"}, "channels": ["email"]}]))
+    d = mon.Destinations(email_to="a@example.com, b@example.com", smtp=smtp,
+                         report_url_base="https://console.example/r")
+    m, store = _monitor(tmp_path, v, rules, d)
+    m.run_cycle()
+    (srv,) = FakeSMTP.instances
+    assert (srv.host, srv.port) == ("smtp.example", 2525)
+    assert [s[0] for s in srv.steps] == ["ehlo", "starttls", "ehlo", "login", "send"]
+    (msg,) = srv.sent
+    assert msg["To"] == "a@example.com, b@example.com"
+    assert msg["From"] == "hotato@example.com"
+    assert msg["Subject"] == "Hotato alert: dead on call call-e"
+    assert msg.get_content_type() == "text/plain"
+    body = msg.get_content()
+    assert "Rule: dead-air incident" in body and "Score: 0 / 100" in body
+    assert "Open in the console: https://console.example/r/autopsy-apx-" in body
+    assert _event(store, "call-e")["alerts_fired"] == ["dead"]
+
+
+def test_email_failure_is_fail_open_and_never_logs_secrets(tmp_path, smtp, capsys):
+    FakeSMTP.fail_on = "login"
+    v = FakeVendor(tmp_path)
+    v.add("c1", 1_999_999_000.0, "a", DEAD)
+    rules = mon.load_rules(_rules(tmp_path, [
+        {"id": "dead", "when": {"incident_type": "dead-air"}, "channels": ["email"]}]))
+    m, store = _monitor(tmp_path, v, rules,
+                        mon.Destinations(email_to="ops@example.com", smtp=smtp))
+    m.run_cycle()
+    err = capsys.readouterr().err
+    assert "smtp smtp.example:2525: delivery failed" in err
+    for secret in ("SMTPSEKRET", "alerts", "ops@example.com"):
+        assert secret not in err
+    assert _event(store, "c1")["alerts_fired"] == []   # not delivered -> not fired
+    # the same retry path as Slack: the next hit delivers once the relay works
+    FakeSMTP.fail_on = None
+    v.add("c2", 1_999_999_100.0, "a", DEAD)
+    m.run_cycle()
+    assert _event(store, "c2")["alerts_fired"] == ["dead"]
+
+
+def test_email_needs_recipients_and_a_relay():
+    with pytest.raises(ValueError, match="not an email address"):
+        mon.Destinations(email_to="ops@example.com, nope", use_env=False)
+    d = mon.Destinations(email_to="ops@example.com", use_env=False)
+    assert not d.configured("email")          # no SMTP relay
+    with pytest.raises(ValueError, match="HOTATO_SMTP_HOST"):
+        d.require([{"id": "r", "channels": ["email"]}])
+    assert mon.parse_email_list(["A@x.io", "a@x.io", " b@y.io "]) == ["A@x.io", "b@y.io"]
+    assert mon.send_email(mon.SmtpSettings(), ["a@x.io"], "s", "b") is False
+
+
+def test_use_env_false_ignores_every_environment_destination(monkeypatch):
+    for k in (mon.ENV_SLACK, mon.ENV_WEBHOOK, mon.ENV_TEAMS):
+        monkeypatch.setenv(k, "https://env.example/hook")
+    monkeypatch.setenv(mon.ENV_PAGERDUTY, "ENVKEY")
+    monkeypatch.setenv(mon.ENV_EMAIL_TO, "env@example.com")
+    monkeypatch.setenv(mon.ENV_SMTP_HOST, "smtp.env")
+    monkeypatch.setenv(mon.ENV_SMTP_FROM, "f@example.com")
+    assert all(mon.Destinations().configured(ch) for ch in mon.CHANNELS)
+    d = mon.Destinations(use_env=False)
+    assert not any(d.configured(ch) for ch in mon.CHANNELS)
+    assert d.pagerduty_url == mon.PAGERDUTY_EVENTS_URL
+
+
+def test_smtp_settings_from_env(monkeypatch):
+    monkeypatch.setenv(mon.ENV_SMTP_HOST, "smtp.example")
+    monkeypatch.setenv(mon.ENV_SMTP_PORT, "2525")
+    monkeypatch.setenv(mon.ENV_SMTP_USER, "u")
+    monkeypatch.setenv(mon.ENV_SMTP_PASSWORD, "p")
+    monkeypatch.setenv(mon.ENV_SMTP_FROM, "f@example.com")
+    s = mon.SmtpSettings.from_env()
+    assert (s.host, s.port, s.user, s.password, s.sender) == (
+        "smtp.example", 2525, "u", "p", "f@example.com")
+    assert s.configured
+    monkeypatch.setenv(mon.ENV_SMTP_PORT, "x")
+    with pytest.raises(ValueError):
+        mon.SmtpSettings.from_env()
+
+
+def test_email_subject_cannot_inject_a_header():
+    rule = {"id": "r\r\nBcc: evil@example.com",
+            "when": {"metric": "score", "op": "<", "value": 1.0}, "window": None}
+    subject, _ = mon.email_message(rule, mon._synthetic_event(), None)
+    assert "\n" not in subject and "\r" not in subject
+
+
+def test_send_notice_skips_pagerduty(rx, smtp):
+    d = mon.Destinations(slack_url=rx.url + "/s", teams_url=rx.url + "/t",
+                         webhook_url=rx.url + "/w", pagerduty_key="K",
+                         pagerduty_url=rx.url + "/pd", email_to="o@example.com", smtp=smtp,
+                         use_env=False)
+    sent = mon.send_notice(d, "Plan limit reached", "500 of 500 calls",
+                           link="https://console.example/billing")
+    assert sent == ["slack", "teams", "webhook", "email"]
+    assert rx.bodies("/pd") == []
+    assert rx.bodies("/w")[0]["kind"] == "monitor-notice"
+    assert rx.bodies("/t")[0]["potentialAction"][0]["targets"][0]["uri"].endswith("/billing")
+    assert "500 of 500" in FakeSMTP.instances[0].sent[0].get_content()
+
+
+def test_cli_test_alert_covers_teams_and_email(tmp_path, rx, smtp, monkeypatch, capsys):
+    monkeypatch.setenv(mon.ENV_SMTP_HOST, "smtp.example")
+    monkeypatch.setenv(mon.ENV_SMTP_FROM, "hotato@example.com")
+    rp = _rules(tmp_path, [{"id": "r1", "when": {"metric": "score", "op": "<", "value": 90},
+                            "channels": ["teams", "email"]}])
+    assert cli.main(["monitor", "test-alert", "--rules", rp,
+                     "--teams-webhook-url", rx.url + "/teams",
+                     "--email-to", "ops@example.com"]) == 0
+    assert rx.bodies("/teams")[0]["title"] == "TEST: Hotato alert: r1"
+    assert FakeSMTP.instances[0].sent[0]["Subject"].startswith("TEST: Hotato alert: r1")
+    assert "every test alert was delivered" in capsys.readouterr().out
+
+
+def test_cli_refuses_a_bad_email_recipient(tmp_path, capsys):
+    rp = _rules(tmp_path, [{"id": "r1", "when": {"metric": "score", "op": "<", "value": 90},
+                            "channels": ["email"]}])
+    assert cli.main(["monitor", "test-alert", "--rules", rp, "--email-to", "x"]) == 2
+    assert "not an email address" in capsys.readouterr().err

@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import connections, plans, queries, schemas, simrun, usage
+from . import connections, monitoring, plans, queries, schemas, simrun, usage
 from . import db as m
 from .deps import (
     ANON_COOKIE,
@@ -402,14 +402,39 @@ def _rules_row(db, ctx):
     return db.get(m.ProjectRules, ctx.project.id)
 
 
+def _monitor_conns(db, project_id):
+    """The saved connections a monitor can pull from: [(provider, label)]."""
+    have = set(db.scalars(select(m.Connection.provider).where(
+        m.Connection.project_id == project_id,
+        m.Connection.provider.in_(monitoring.PROVIDERS))))
+    return [(p, connections.PROVIDERS[p]) for p in monitoring.PROVIDERS if p in have]
+
+
+def _alerts_ctx(request, ctx, user, db, **extra):
+    row = _rules_row(db, ctx)
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    saved = monitoring.load_destinations(request.app.state.vault, mon) if mon else {}
+    st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
+    c = _base(
+        request, ctx, user, db, "alerts", text=pretty_json(row.rules if row else []),
+        rules=row.rules if row else [], error=None, saved=request.query_params.get("saved"),
+        example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/"),
+        mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
+        mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
+        monitor_saved=request.query_params.get("monitor_saved"),
+        dest_fields=schemas.DESTINATION_FIELDS, dest_set={k: bool(saved.get(k)) for k, _ in
+                                                         schemas.DESTINATION_FIELDS},
+        email_to=", ".join(saved.get("email_to") or []), smtp_ready=monitoring.smtp_ready(),
+        dest_error=None, dest_saved=request.query_params.get("dest_saved"),
+        channels=schemas.CHANNELS)
+    c.update(extra)
+    return c
+
+
 @router.get("/p/{pid}/alerts")
 def alerts(request: Request, ctx: ProjectCtx = Depends(project_ctx),
            user=Depends(require_user), db: DbSession = Depends(get_db)):
-    row = _rules_row(db, ctx)
-    return render(request, "alerts.html", **_base(
-        request, ctx, user, db, "alerts", text=pretty_json(row.rules if row else []),
-        rules=row.rules if row else [], error=None, saved=request.query_params.get("saved"),
-        example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/")))
+    return render(request, "alerts.html", **_alerts_ctx(request, ctx, user, db))
 
 
 @router.post("/p/{pid}/alerts", dependencies=[Depends(csrf_guard)])
@@ -427,9 +452,8 @@ def alerts_save(request: Request, rules_json: str = Form(""),
         except schemas.SchemaError as exc:
             err = str(exc)
     if err:
-        return render(request, "alerts.html", 400, **_base(
-            request, ctx, user, db, "alerts", text=rules_json, rules=[], error=err, saved=None,
-            example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/")))
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, text=rules_json, rules=[], error=err, saved=None))
     row = _rules_row(db, ctx)
     if row is None:
         row = m.ProjectRules(project_id=ctx.project.id, rules=rules)
@@ -437,6 +461,87 @@ def alerts_save(request: Request, rules_json: str = Form(""),
     row.rules, row.updated_at, row.updated_by = rules, m.utcnow(), user.id
     db.commit()
     return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
+
+
+def _monitor_row(db, project_id) -> m.ProjectMonitor:
+    row = db.get(m.ProjectMonitor, project_id)
+    if row is None:
+        row = m.ProjectMonitor(project_id=project_id, schedule="off", state={})
+        db.add(row)
+    return row
+
+
+@router.post("/p/{pid}/alerts/monitor", dependencies=[Depends(csrf_guard)])
+def monitor_save(request: Request, schedule: str = Form("off"), provider: str = Form(""),
+                 ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                 db: DbSession = Depends(get_db)):
+    """The project's scheduled monitor: how often it runs and which connection it
+    pulls from. A new schedule is due at the next tick; a new connection starts
+    from a fresh cursor."""
+    conns = [p for p, _ in _monitor_conns(db, ctx.project.id)]
+    provider = provider.strip()
+    err = None
+    if schedule not in schemas.MONITOR_SCHEDULES:
+        err = "Pick a schedule from the list."
+    elif provider and provider not in conns:
+        err = "Pick one of the saved connections."
+    elif schedule != "off" and not provider and not conns:
+        err = "Save a Vapi, Retell or Twilio key in Settings first; the monitor pulls calls from it."
+    elif schedule != "off" and not provider and len(conns) > 1:
+        err = "Several connections are saved: pick the one to monitor."
+    if err:
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, monitor_error=err))
+    row = _monitor_row(db, ctx.project.id)
+    provider = provider or (conns[0] if len(conns) == 1 else None)
+    if provider != row.provider:
+        row.provider, row.cursor, row.state = provider, None, {}
+        row.next_run_at = None
+    if schedule != row.schedule:
+        row.schedule, row.next_run_at = schedule, None
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?monitor_saved=1")
+
+
+@router.post("/p/{pid}/alerts/destinations", dependencies=[Depends(csrf_guard)])
+async def destinations_save(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                            user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Where the project's alerts go. A secret field left blank keeps the saved
+    value; its "remove" box clears it. Email recipients are replaced as typed."""
+    form = await request.form()
+    field = lambda k: str(form.get(k) or "").strip()  # noqa: E731
+    row = _monitor_row(db, ctx.project.id)
+    vault, settings = request.app.state.vault, request.app.state.settings
+    merged = dict(monitoring.load_destinations(vault, row))
+    for key, _ in schemas.DESTINATION_FIELDS:
+        if field(f"clear_{key}"):
+            merged.pop(key, None)
+        elif field(key):
+            merged[key] = field(key)
+    merged["email_to"] = field("email_to")
+    err = None
+    try:
+        dest = schemas.validate_destinations(merged)
+    except schemas.SchemaError as exc:
+        where, _, msg = str(exc).partition(": ")
+        labels = dict(schemas.DESTINATION_FIELDS, email_to="Email recipients")
+        err = f"{labels.get(where[2:], 'Destinations')}: {msg}."
+    else:
+        if not settings.private_targets:
+            for key in monitoring.URL_KEYS:
+                if dest.get(key) and not monitoring.public_url_ok(
+                        dest[key], resolver=lambda _h, _p: []):
+                    err = (f"{dict(schemas.DESTINATION_FIELDS)[key]}: this server does not "
+                           "send to loopback or private-network hosts.")
+    if err:
+        db.rollback()
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, dest_error=err))
+    monitoring.save_destinations(vault, row, dest)
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?dest_saved=1")
 
 
 # ------------------------------------------------------------------- settings

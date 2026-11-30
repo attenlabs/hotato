@@ -17,12 +17,22 @@ Hosted operation only (a self-hosted install needs none of these):
 - ``HOTATO_CLOUD_BILLING_EMAIL``: upgrade fallback as a mailto when neither a
   checkout link nor the billing URL is set.
 
+Scheduled production monitor and alerts (any install):
+
+- ``HOTATO_CLOUD_PUBLIC_URL``: the console's public base URL (for example
+  ``https://hotato.example.com``); alerts link to the call's page under it. Unset =
+  alerts carry the console path only.
+- ``HOTATO_SMTP_HOST`` / ``HOTATO_SMTP_PORT`` (default 587) / ``HOTATO_SMTP_USER`` /
+  ``HOTATO_SMTP_PASSWORD`` / ``HOTATO_SMTP_FROM``: the relay email alerts go
+  through, always with STARTTLS. Host and from are both needed for email alerts.
+
 Console test runs (any install):
 
 - ``HOTATO_CLOUD_ARTIFACT_DIR``: directory for call recordings of console runs
   (default ``hotato-cloud-artifacts``).
-- ``HOTATO_CLOUD_PRIVATE_TARGETS``: ``true`` lets a WebSocket target name a
-  loopback or private-network host. Default on, off when plans are on.
+- ``HOTATO_CLOUD_PRIVATE_TARGETS``: ``true`` lets a WebSocket target, or an alert
+  webhook destination, name a loopback or private-network host. Default on, off
+  when plans are on.
 """
 
 from __future__ import annotations
@@ -81,6 +91,8 @@ class Settings:
     # for a self-hosted install, off when hosted plans are on).
     artifact_dir: str = "hotato-cloud-artifacts"
     private_targets: bool = True
+    # Base URL alert links point at (HOTATO_CLOUD_PUBLIC_URL); empty = path only.
+    public_url: str = ""
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -116,6 +128,7 @@ class Settings:
             or "hotato-cloud-artifacts",
             private_targets=overrides.get(
                 "private_targets", _flag("HOTATO_CLOUD_PRIVATE_TARGETS", not plans)),
+            public_url=_text(overrides, "public_url", "HOTATO_CLOUD_PUBLIC_URL").rstrip("/"),
         )
 
 

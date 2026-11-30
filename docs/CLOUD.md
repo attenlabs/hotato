@@ -42,6 +42,35 @@ ignored, so a newer producer does not break ingest.
 The monitor fetches alert rules with `GET /api/v1/projects/{id}/rules` (bearer token). Rules
 are edited under Alerts.
 
+## Scheduled monitor
+
+The app can also pull and score a project's calls itself. Under Alerts an owner picks a
+schedule (off, every hour, every 6 hours, every day) and one of the project's saved Vapi,
+Retell or Twilio connections, and saves the destinations the rules send to: Slack, Microsoft
+Teams, a JSON webhook, a PagerDuty routing key and email recipients. Webhook URLs and the
+routing key are stored encrypted and never shown again; a blank field keeps the saved value.
+
+Runs happen when a scheduler calls the tick, for example every 5 minutes from cron or a Cloud
+Run job:
+
+```bash
+python -m hotato.cloud monitor-tick
+```
+
+Each tick runs every project whose next run is due. A run pulls the calls created since the
+last one, scores each recording, stores it as a call in the console, counts it as a scored
+call on the plan and sends the alerts its rules fire, each linking to the call's console page.
+A run is claimed before it starts, so overlapping ticks never run a project twice, and a
+repeated run stores nothing twice. Recordings and reports live in a scratch directory removed
+after the run. The last run's time, calls, alerts and status (or the vendor error) show under
+Alerts. On the Free plan a project at its monthly allowance is skipped with status `limit`, and
+one notice a month goes to its destinations (never PagerDuty). Exit 0 when the tick ran, 2 when
+the configuration is unusable.
+
+Tenants never reach the server's own monitor destinations: only the project's saved ones are
+used. With `HOTATO_CLOUD_PRIVATE_TARGETS` off, a webhook URL that reaches a loopback or
+private-network host is refused when saved and skipped when a run delivers.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -52,13 +81,17 @@ are edited under Alerts.
 | `HOTATO_CLOUD_SECURE_COOKIES` | Force the Secure cookie flag on or off. Default: on when the request is https. |
 | `HOTATO_CLOUD_TRUST_PROXY` | `true` when behind one reverse proxy: trust `X-Forwarded-Proto` and the last `X-Forwarded-For` hop. Leave false when exposed directly. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
+| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
+| `HOTATO_SMTP_HOST`, `HOTATO_SMTP_FROM` | The SMTP relay for email alerts (both required for email). Always STARTTLS. |
+| `HOTATO_SMTP_PORT`, `HOTATO_SMTP_USER`, `HOTATO_SMTP_PASSWORD` | Relay port (default 587) and optional login. |
 
 Run it behind a TLS-terminating proxy for anything but local use.
 
 ## Roles
 
 Owners manage tokens, connections, members, invites and projects. Members read everything in
-their organisation's projects and edit alert rules.
+their organisation's projects and edit alert rules. Only owners change the scheduled monitor
+and alert destinations.
 
 ## Backup
 

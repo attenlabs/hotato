@@ -1,0 +1,477 @@
+"""Scheduled production monitor, one per project.
+
+A project picks a schedule (off, every hour, every 6 hours, every day) and one of
+its saved connections (Vapi, Retell or Twilio). Each due run pulls the calls
+created since the project's cursor, scores each recording with the autopsy
+engine, stores it as a Call (the same row an ingested monitor event makes),
+counts it as a scored call under the plan and evaluates the project's alert
+rules, which post to the destinations the project saved: Slack, Microsoft Teams,
+a JSON webhook, PagerDuty or email.
+
+The machinery is :class:`hotato.monitor.Monitor`, unchanged: listing, fetching,
+the fetch retry queue, scoring, rule windows, cooldowns and channel delivery.
+This module gives it a database-backed store and the per-project settings.
+
+One tick function, :func:`run_due_monitors`, runs every project whose next run
+is due; a cron or a Cloud Run job calls it (``python -m hotato.cloud
+monitor-tick``). A run is claimed atomically (its next run time moves forward
+first), so two overlapping ticks never run one project twice, and the cursor
+plus the Call rows make a repeated run pull nothing it already stored.
+
+A Free organisation at its scored-call allowance is skipped: the run records
+"limit", and one notice per month goes to the project's destinations, never an
+alert per call or per run. Recordings and autopsy files live in a scratch
+directory removed after each run; nothing of the audio is kept.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import socket
+import tempfile
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session as DbSession
+
+from .. import errors as _errors
+from .. import monitor as _mon
+from . import connections, schemas, usage
+from . import db as m
+from .security import new_id
+from .simcases import _host_is_private
+
+PROVIDERS = ("vapi", "retell", "twilio")
+MAX_CALLS_PER_RUN = 100
+# Cloud rules use the ingest severities; the monitor compares warning and critical.
+SEVERITY_FLOOR = {"info": "warning", "low": "warning", "medium": "warning",
+                  "warning": "warning", "high": "critical", "critical": "critical"}
+STATUSES = ("ok", "error", "limit", "skipped")
+
+
+@dataclass
+class MonitorState:
+    """What a run needs: the app state has the same three attributes, so
+    ``run_due_monitors(state=app.state)`` works inside the web process too."""
+    settings: Any
+    sessions: Callable[[], DbSession]
+    vault: Any
+
+
+def monitor_state(settings=None) -> MonitorState:
+    """Settings from the environment, the database (schema ensured) and the vault:
+    everything a tick needs without the web stack."""
+    from .config import Settings
+    from .security import Vault
+
+    settings = settings or Settings.from_env()
+    engine = m.make_engine(settings.database_url)
+    m.ensure_schema(engine)
+    return MonitorState(settings, m.make_session_factory(engine), Vault(settings.secret))
+
+
+def _naive_utc(t: Optional[dt.datetime]) -> Optional[dt.datetime]:
+    if t is not None and t.tzinfo is not None:
+        t = t.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    return t
+
+
+def _epoch(t: dt.datetime) -> float:
+    return t.replace(tzinfo=dt.timezone.utc).timestamp()
+
+
+# ------------------------------------------------------------------ calls
+
+def upsert_call(db: DbSession, project: m.Project, ev: dict, *, pk: Optional[str] = None,
+                count_usage: bool = True, seen_at: Optional[dt.datetime] = None) -> bool:
+    """Create or update the Call row of one validated monitor event
+    (schemas.validate_event). A call seen for the first time gets one CallUsage
+    row when ``count_usage``; a re-sent call updates its row and never counts
+    twice. Returns True when the row was created."""
+    row = db.scalar(select(m.Call).where(m.Call.project_id == project.id,
+                                         m.Call.call_id == ev["call_id"]))
+    created = row is None
+    if created:
+        row = m.Call(project_id=project.id, call_id=ev["call_id"])
+        if pk:
+            row.id = pk
+        db.add(row)
+        if count_usage and db.scalar(select(m.CallUsage.id).where(
+                m.CallUsage.project_id == project.id,
+                m.CallUsage.call_id == ev["call_id"])) is None:
+            db.add(m.CallUsage(org_id=project.org_id, project_id=project.id,
+                               call_id=ev["call_id"], first_seen_at=seen_at or m.utcnow()))
+    row.stack, row.agent_id = ev["stack"], ev["agent_id"]
+    row.started_at, row.scored_at = ev["started_at"], ev["scored_at"]
+    row.ts = ev["started_at"] or ev["scored_at"]
+    row.duration_s, row.score = ev["duration_s"], ev["score"]
+    row.incidents, row.alerts_fired = ev["incidents"], ev["alerts_fired"]
+    row.report_path = ev["report_path"]
+    row.n_incidents = len(ev["incidents"])
+    types = sorted({i["type"] for i in ev["incidents"]})
+    row.incident_types = "," + ",".join(types) + "," if types else ","
+    db.flush()
+    return created
+
+
+# ------------------------------------------------------------------ rules
+
+def core_rules(raw: Any) -> Tuple[List[dict], List[str]]:
+    """The project's saved rules (schemas.validate_rules shape) as the monitor's
+    normalised rules. A rule the monitor cannot evaluate (an unknown metric or
+    severity, no channel) is left out and its id returned in ``skipped``."""
+    rules: List[dict] = []
+    skipped: List[str] = []
+    seen: set = set()
+    for i, r in enumerate(raw if isinstance(raw, list) else [], 1):
+        try:
+            when = dict(r.get("when") or {})
+            if "incident_type" in when:
+                when["incident_type"] = str(when.get("incident_type") or "").replace("_", "-")
+                sev = str(when.get("severity_at_least") or "warning").lower()
+                when["severity_at_least"] = SEVERITY_FLOOR.get(sev, sev)
+            rules.append(_mon._validate_rule(dict(r, when=when), i, seen))
+        except (ValueError, TypeError, AttributeError):
+            skipped.append(str(r.get("id")) if isinstance(r, dict) else f"#{i}")
+    return rules, skipped
+
+
+# ------------------------------------------------------------- destinations
+
+def load_destinations(vault, row: Optional[m.ProjectMonitor]) -> Dict[str, Any]:
+    if row is None or not row.destinations_enc:
+        return {}
+    return json.loads(vault.decrypt(row.destinations_enc))
+
+
+def save_destinations(vault, row: m.ProjectMonitor, dest: Dict[str, Any]) -> None:
+    row.destinations_enc = vault.encrypt(json.dumps(dest, sort_keys=True)) if dest else None
+
+
+def public_url_ok(url: str, resolver: Callable = socket.getaddrinfo) -> bool:
+    """False when the URL's host is loopback or private, by name or by any
+    address it resolves to (checked right before a run delivers to it)."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return False
+    if not host or host == "localhost" or host.endswith(".localhost") or _host_is_private(host):
+        return False
+    try:
+        infos = resolver(host, port)
+    except OSError:
+        return False
+    return not any(_host_is_private(str(i[4][0])) for i in infos)
+
+
+URL_KEYS = ("slack_url", "teams_url", "webhook_url")
+
+
+def build_destinations(settings, saved: Dict[str, Any], *,
+                       resolver: Callable = socket.getaddrinfo) -> Tuple[_mon.Destinations, List[str]]:
+    """The monitor's Destinations from what the project saved; never the server
+    environment, except the SMTP relay. Without private targets a webhook URL
+    that reaches a loopback or private host is dropped and its key returned."""
+    refused, urls = [], {}
+    for key in URL_KEYS:
+        url = saved.get(key)
+        if url and not settings.private_targets and not public_url_ok(url, resolver):
+            refused.append(key)
+            continue
+        urls[key] = url
+    dest = _mon.Destinations(
+        slack_url=urls.get("slack_url"), teams_url=urls.get("teams_url"),
+        webhook_url=urls.get("webhook_url"), pagerduty_key=saved.get("pagerduty_key"),
+        email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False)
+    return dest, refused
+
+
+def smtp_ready() -> bool:
+    try:
+        return _mon.SmtpSettings.from_env().configured
+    except ValueError:
+        return False
+
+
+# ------------------------------------------------------------------ store
+
+class DbStore:
+    """The store :class:`hotato.monitor.Monitor` writes to, over the database:
+    a stored call is a Call row, the state is the ProjectMonitor row. Audio and
+    autopsy files go to ``work_dir``, a scratch directory the caller removes."""
+
+    def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
+                 work_dir: str, default_cursor: float, now: dt.datetime):
+        self.db, self.project, self.row, self.now = db, project, row, now
+        self.root = self.events_dir = work_dir
+        self.audio_dir = os.path.join(work_dir, "audio")
+        self.autopsy_dir = os.path.join(work_dir, "autopsy")
+        for d in (self.audio_dir, self.autopsy_dir):
+            os.makedirs(d, exist_ok=True)
+        self.default_cursor = default_cursor
+        self.pks: Dict[str, str] = {}
+        self.written = 0
+
+    def has_event(self, call_id: str) -> bool:
+        return self.db.scalar(select(m.Call.id).where(
+            m.Call.project_id == self.project.id, m.Call.call_id == call_id)) is not None
+
+    def pk_for(self, call_id: str) -> str:
+        """The console id of a call's row: the stored one, else one reserved now
+        so an alert can link to the row written right after it."""
+        if call_id not in self.pks:
+            self.pks[call_id] = self.db.scalar(select(m.Call.id).where(
+                m.Call.project_id == self.project.id, m.Call.call_id == call_id)) or new_id()
+        return self.pks[call_id]
+
+    def load_state(self) -> dict:
+        st = self.row.state if isinstance(self.row.state, dict) else {}
+        cursor = self.row.cursor if self.row.cursor is not None else self.default_cursor
+        # Deep copies: the monitor mutates the nested dicts in place, and an in-place
+        # change to the loaded JSON would make SQLAlchemy see no change to save.
+        return {"cursor": cursor, "index": {},
+                "pending": json.loads(json.dumps(st.get("pending") or {})),
+                "rules": json.loads(json.dumps(st.get("rules") or {}))}
+
+    def save_state(self, st: dict) -> None:
+        old = self.row.state if isinstance(self.row.state, dict) else {}
+        self.row.cursor = st["cursor"]
+        # a fresh object, so the JSON column is seen as changed
+        self.row.state = json.loads(json.dumps(
+            dict(old, pending=st["pending"], rules=st["rules"])))
+
+    def write_event(self, event: dict) -> str:
+        doc = {k: v for k, v in event.items() if not k.startswith("_")}
+        doc["report_path"] = None  # the autopsy files are scratch, removed after the run
+        ev = schemas.validate_event(doc)
+        upsert_call(self.db, self.project, ev, pk=self.pks.get(ev["call_id"]),
+                    count_usage=bool(event.get("_analyzed")), seen_at=self.now)
+        self.db.commit()
+        self.written += 1
+        return ev["call_id"]
+
+
+class CloudMonitor(_mon.Monitor):
+    """The monitor with the cloud's stacks, a console link per alert, and a cap
+    on how many new calls one run takes (the Free plan's room)."""
+
+    stacks = PROVIDERS
+
+    def __init__(self, *args, link_for: Callable[[str], str], room: Optional[int] = None,
+                 **kwargs):
+        super().__init__(*args, **kwargs)
+        self.link_for, self.room = link_for, room
+        self.unconfigured: set = set()
+        base = self.lister
+
+        def capped(stack, creds, since=None, limit=50):
+            items = base(stack, creds, since=since, limit=limit)
+            if self.room is None:
+                return items
+            fresh = [it for it in items if not self.store.has_event(it["id"])]
+            fresh.sort(key=lambda it: it.get("created") or 0.0)  # oldest first
+            return fresh[:max(0, self.room)]
+
+        self.lister = capped
+
+    def _deliver(self, rule: dict, event: dict) -> bool:
+        ref = self.link_for(event["call_id"])
+        ok = False
+        for ch in rule["channels"]:
+            if not self.dest.configured(ch):
+                self.unconfigured.add(ch)
+                continue
+            if _mon._send_channel(self.dest, ch, rule, event, ref):
+                ok = True
+        return ok
+
+
+# -------------------------------------------------------------------- runs
+
+class MonitorError(Exception):
+    """A run cannot start (no connection, an undecryptable key): recorded as the
+    run's error, never raised to the tick."""
+
+
+def _connection(db: DbSession, vault, project_id: str,
+                provider: Optional[str]) -> Tuple[str, str]:
+    rows = {c.provider: c for c in db.scalars(select(m.Connection).where(
+        m.Connection.project_id == project_id, m.Connection.provider.in_(PROVIDERS)))}
+    if provider:
+        row = rows.get(provider)
+        if row is None:
+            raise MonitorError(f"the {connections.PROVIDERS.get(provider, provider)} connection "
+                               "was removed; save its key in Settings")
+    elif len(rows) == 1:
+        row = next(iter(rows.values()))
+    elif not rows:
+        raise MonitorError("no connection to pull from: save a Vapi, Retell or Twilio key "
+                           "in Settings")
+    else:
+        raise MonitorError("several connections are saved: pick the one to monitor")
+    try:
+        return row.provider, vault.decrypt(row.secret_enc)
+    except ValueError as exc:
+        raise MonitorError(str(exc)) from None
+
+
+def creds_for(provider: str, secret: str) -> dict:
+    if provider == "twilio":
+        try:
+            sid, tok = connections.twilio_pair(secret)
+        except ValueError as exc:
+            raise MonitorError(str(exc)) from None
+        return {"account_sid": sid, "auth_token": tok}
+    return {"api_key": secret}
+
+
+def _record(row: m.ProjectMonitor, now: dt.datetime, status: str, *, calls: int = 0,
+            alerts: int = 0, error: Optional[str] = None,
+            notes: Optional[List[str]] = None) -> dict:
+    row.last_run_at, row.last_status = now, status
+    row.last_calls, row.last_alerts = calls, alerts
+    row.last_error = error[:500] if error else None
+    st = dict(row.state) if isinstance(row.state, dict) else {}
+    st["notes"] = list(notes or [])
+    row.state = st
+    return {"project_id": row.project_id, "status": status, "calls": calls,
+            "alerts": alerts, "error": row.last_error, "notes": st["notes"]}
+
+
+def _safe_error(exc: BaseException, secret: Optional[str] = None) -> str:
+    text = _errors.sanitize_destinations_in_text(str(exc) or type(exc).__name__)
+    if secret:
+        text = text.replace(secret, "<redacted>")
+    return text
+
+
+def _limit_text(project: m.Project, plan, used: int, lim: int) -> str:
+    return (f"{project.name}: {used} of the {lim} scored calls the {plan.name} plan includes "
+            "this month are used, so the scheduled monitor skips new calls until the plan "
+            "renews next month or is upgraded.")
+
+
+def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *,
+                lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
+                resolver: Callable = socket.getaddrinfo) -> dict:
+    """One monitor run of one project, recorded on ``row`` (the caller commits).
+    Never raises for a vendor, key or delivery problem: that is the run's error."""
+    project = db.get(m.Project, row.project_id)
+    settings = state.settings
+    base = settings.public_url
+    bill = db.get(m.OrgBilling, project.org_id)
+    if bill is not None and bill.status != "active":
+        return _record(row, now, "skipped", error="the workspace is suspended")
+    secret = None
+    try:
+        provider, secret = _connection(db, state.vault, project.id, row.provider)
+        creds = creds_for(provider, secret)
+        dest, refused = build_destinations(settings, load_destinations(state.vault, row),
+                                           resolver=resolver)
+    except (MonitorError, ValueError) as exc:
+        return _record(row, now, "error", error=_safe_error(exc, secret))
+    notes = [f"{dict(schemas.DESTINATION_FIELDS)[k]} reaches a loopback or private-network "
+             "host and is not used" for k in refused]
+    st = row.state if isinstance(row.state, dict) else {}
+    pending = len(st.get("pending") or {})
+    room = None
+    plan = usage.plan_for(settings, db, project.org_id)
+    if plan is not None and plan.hard_limits and plan.limit("scored_calls") is not None:
+        lim = plan.limit("scored_calls")
+        used = usage.usage_for(db, project.org_id, usage.current_period(now))["scored_calls"]
+        room = lim - used - pending
+        if room <= 0:
+            period = f"{now:%Y-%m}"
+            if row.limit_notice != period:
+                sent = _mon.send_notice(dest, "Hotato monitor: plan limit reached",
+                                        _limit_text(project, plan, used, lim),
+                                        link=f"{base}{usage.UPGRADE_PATH}")
+                row.limit_notice = period
+                notes.append("limit notice sent to " + (", ".join(sent) or "no destination"))
+            return _record(row, now, "limit", notes=notes,
+                           error=f"plan limit reached: {used} of {lim} scored calls this month")
+    rules_row = db.get(m.ProjectRules, project.id)
+    rules, skipped = core_rules(rules_row.rules if rules_row else [])
+    notes += [f"rule {rid} is not evaluated by the monitor (unknown metric, severity or "
+              "no channel)" for rid in skipped]
+    interval = schemas.SCHEDULE_SECONDS.get(row.schedule, 3600)
+    with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
+        store = DbStore(db, project, row, work, _epoch(now) - interval, now)
+        mon = CloudMonitor(
+            provider, store, rules, dest, creds=creds, limit=MAX_CALLS_PER_RUN,
+            lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
+            link_for=lambda cid: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
+        try:
+            summary = mon.run_cycle()
+        except Exception as exc:  # noqa: BLE001 - a vendor outage is this run's error
+            db.rollback()
+            return _record(row, now, "error", calls=store.written,
+                           error=_safe_error(exc, secret), notes=notes)
+    notes += [f"a rule sends to {ch} but no {ch} destination is saved"
+              for ch in sorted(mon.unconfigured)]
+    if summary["retry"]:
+        notes.append(f"{summary['retry']} call(s) have no recording yet; the next run "
+                     "tries again")
+    return _record(row, now, "ok", calls=summary["scored"] + summary["unscored"],
+                   alerts=summary["alerts"], notes=notes)
+
+
+def due_filter(now: dt.datetime):
+    return (m.ProjectMonitor.schedule.in_(tuple(schemas.SCHEDULE_SECONDS)),
+            or_(m.ProjectMonitor.next_run_at.is_(None), m.ProjectMonitor.next_run_at <= now))
+
+
+def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
+                     lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
+                     resolver: Callable = socket.getaddrinfo) -> List[dict]:
+    """Run every project monitor that is due at ``now`` (naive UTC; default the
+    current time). Each run is claimed first by moving its next run time one
+    interval past ``now``, so overlapping ticks never run a project twice and a
+    second tick at the same ``now`` does nothing. Returns one result per run."""
+    state = state or monitor_state()
+    now = _naive_utc(now) or m.utcnow()
+    with state.sessions() as db:
+        due = db.scalars(select(m.ProjectMonitor.project_id).where(*due_filter(now))
+                         .order_by(m.ProjectMonitor.project_id)).all()
+    results = []
+    for pid in due:
+        with state.sessions() as db:
+            row = db.get(m.ProjectMonitor, pid)
+            if row is None or row.schedule not in schemas.SCHEDULE_SECONDS:
+                continue
+            nxt = now + dt.timedelta(seconds=schemas.SCHEDULE_SECONDS[row.schedule])
+            claimed = db.execute(
+                update(m.ProjectMonitor)
+                .where(m.ProjectMonitor.project_id == pid, *due_filter(now))
+                .values(next_run_at=nxt)
+                .execution_options(synchronize_session=False)).rowcount
+            db.commit()
+            if claimed != 1:
+                continue  # another tick took it
+            db.refresh(row)
+            try:
+                res = run_project(state, db, row, now, lister=lister, fetcher=fetcher,
+                                  resolver=resolver)
+            except Exception as exc:  # noqa: BLE001 - one project never stops the tick
+                db.rollback()
+                row = db.get(m.ProjectMonitor, pid)
+                res = _record(row, now, "error", error=_safe_error(exc))
+            db.commit()
+            results.append(res)
+    return results
+
+
+def tick_summary(results: List[dict]) -> str:
+    by: Dict[str, int] = {}
+    for r in results:
+        by[r["status"]] = by.get(r["status"], 0) + 1
+    parts = ", ".join(f"{n} {s}" for s, n in sorted(by.items())) or "none due"
+    return (f"monitor-tick: {len(results)} project run(s) ({parts}); "
+            f"{sum(r['calls'] for r in results)} call(s) stored, "
+            f"{sum(r['alerts'] for r in results)} alert(s) fired")

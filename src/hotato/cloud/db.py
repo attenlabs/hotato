@@ -239,6 +239,31 @@ class ProjectRules(Base):
     updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
+class ProjectMonitor(Base):
+    """The scheduled production monitor of one project (monitoring.py) and its
+    alert destinations. ``schedule``: schemas.MONITOR_SCHEDULES. ``cursor`` is the
+    newest call creation time (epoch seconds) already pulled; ``state`` holds the
+    fetch retry queue and per-rule alert state. ``destinations_enc`` is the
+    Vault-encrypted JSON of schemas.validate_destinations."""
+    __tablename__ = "project_monitors"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    schedule: Mapped[str] = mapped_column(String(10), default="off", index=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cursor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    state: Mapped[Any] = mapped_column(JSON, default=dict)
+    destinations_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    next_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    last_calls: Mapped[int] = mapped_column(Integer, default=0)
+    last_alerts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    limit_notice: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # "YYYY-MM"
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
 class OrgBilling(Base):
     """Hosted billing state of one organisation. Self-hosted installs never write
     a row, so nothing below applies to them. A row comes from the operator API, or

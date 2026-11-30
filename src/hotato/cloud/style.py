@@ -68,6 +68,8 @@ pre{background:%(bg)s;border:1px solid %(line)s;border-radius:10px;padding:10px 
 .turn .txt{flex:1;min-width:0;overflow-wrap:anywhere}
 .auth{max-width:420px;margin:8vh auto 0;padding:0 16px}
 .conn{border-top:1px solid %(line)s;padding:10px 0}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}
+.kv dt{color:%(muted)s}.kv dd{margin:0;overflow-wrap:anywhere}
 .nm{margin:0}.fit{flex:0 0 auto!important}.di{display:inline}.stat .v.sm{font-size:17px}.h3{font-size:14px}
 input.auto{width:auto}
 .pager{display:flex;gap:10px;align-items:center;margin-top:12px}
