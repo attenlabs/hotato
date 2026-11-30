@@ -211,7 +211,7 @@ def _read_one(path: str) -> Dict[str, Any]:
                              "bytes; not a review label")
         with open_regular(path, "r", encoding="utf-8") as fh:
             obj = json.load(fh)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"{path!r}: unreadable review label ({exc})") from None
     validate_label(obj, repr(path))
     if os.path.splitext(name)[0] != obj["label_id"]:

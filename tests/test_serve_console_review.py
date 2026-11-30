@@ -488,3 +488,11 @@ def test_calibrate_reads_the_labels_the_queue_wrote(live, capsys):
     assert rubric["n"] == 3
     assert rubric["status"] == "INCONCLUSIVE"
     assert rubric["agreement"] is None
+
+
+def test_a_deeply_nested_label_file_is_listed_unreadable_not_raised(tmp_path):
+    # 60,000 open brackets stay under the size cap but exceed Python's recursion limit
+    from hotato import review_labels
+    (tmp_path / ("rl-" + "a" * 24 + ".json")).write_text("[" * 60000, encoding="utf-8")
+    got = review_labels.read_labels_tolerant(str(tmp_path))
+    assert got["labels"] == [] and len(got["unreadable"]) == 1
