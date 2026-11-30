@@ -8,7 +8,8 @@ import pytest
 
 import common
 import meter
-from billing import stripe_sig, webhook
+from billing import hosted as hosted_mod
+from billing import plans, stripe_sig, webhook
 
 SECRET = "whsec_test_secret"
 SID = "cs_test_a1B2c3D4e5F6g7H8"
@@ -18,12 +19,17 @@ SID = "cs_test_a1B2c3D4e5F6g7H8"
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "0")
     monkeypatch.setenv("SPRINT_PRICE_ID", "price_sprint")
+    monkeypatch.setenv("PLAN_PRICE_IDS", "pro=price_pro;team=price_team_m,price_team_y")
     return common.Store(local_dir=str(tmp_path))
 
 
 class FakeHosted:
     def __init__(self):
         self.calls, self.rows = [], []
+
+    def set_org_plan(self, org_id, body):
+        self.calls.append(("org_plan", org_id, body))
+        return {"ok": True, "org_id": org_id}
 
     def provision(self, body):
         self.calls.append(("provision", body))
@@ -51,15 +57,18 @@ def sprint_session(**kw):
     return s
 
 
-def hosted_session():
-    return sprint_session(id="cs_test_hostedHOSTED01", mode="subscription",
-                          subscription="sub_123", customer="cus_9", amount_total=75000)
+def hosted_session(**kw):
+    s = sprint_session(id="cs_test_hostedHOSTED01", mode="subscription",
+                       subscription="sub_123", customer="cus_9", amount_total=9900,
+                       metadata={"price_id": "price_pro"})
+    s.update(kw)
+    return s
 
 
-def sub(status="active", **kw):
+def sub(status="active", price="price_pro", **kw):
     s = {"id": "sub_123", "object": "subscription", "status": status, "customer": "cus_9",
          "items": {"data": [{"current_period_start": 1700000000,
-                             "current_period_end": 1702592000}]}}
+                             "current_period_end": 1702592000, "price": {"id": price}}]}}
     s.update(kw)
     return s
 
@@ -173,7 +182,7 @@ def test_hosted_flow_provision_update_delete(store):
     assert kind == "provision" and body["external_id"] == "sub_123"
     assert body["period_start"] == 1700000000 and body["customer_id"] == "cus_9"
     post(h, evt("evt_c", "customer.subscription.updated", sub("unpaid"), created=t0 + 2))
-    assert hosted.calls[-1] == ("status", "sub_123", {"status": "suspended",
+    assert hosted.calls[-1] == ("status", "sub_123", {"status": "suspended", "plan": "pro",
                                                       "period_start": 1700000000,
                                                       "period_end": 1702592000})
     # an older update delivered late changes nothing
@@ -209,12 +218,156 @@ def test_period_from_subscription_or_items():
     assert webhook.period_of(sub()) == (1700000000, 1702592000)
 
 
+# ---- hosted plans ---------------------------------------------------------------
+
+def test_price_ids_parse_to_plans():
+    m = plans.parse_price_ids(" pro = price_a, price_b ;team=price_c;free=price_f;gold=price_g;junk")
+    assert m == {"price_a": "pro", "price_b": "pro", "price_c": "team"}
+    assert plans.parse_price_ids("") == {}
+    assert plans.plan_for_prices({"price_a", "price_c"}, m) == "team"  # larger allowance wins
+    assert plans.plan_for_prices({"price_x"}, m) is None
+
+
+def test_checkout_with_client_reference_upgrades_the_existing_org(store):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    t0 = int(time.time())
+    post(h, evt("evt_a", "customer.subscription.created", sub(price="price_team_y"), created=t0))
+    s = hosted_session(client_reference_id="0123456789abcdef01234567",
+                       metadata={"price_id": "price_team_y"})
+    status, body = post(h, evt("evt_b", "checkout.session.completed", s, created=t0 + 1))
+    assert status == 200 and body["result"]["status"] == "provisioned"
+    assert hosted.calls[0] == ("org_plan", "0123456789abcdef01234567",
+                               {"plan": "team", "external_id": "sub_123", "customer_id": "cus_9"})
+    assert hosted.calls[1] == ("status", "sub_123", {"status": "active", "plan": "team",
+                                                     "period_start": 1700000000,
+                                                     "period_end": 1702592000})
+    assert not [c for c in hosted.calls if c[0] == "provision"]
+    order = store.get_json("billing/orders/cs_test_hostedHOSTED01.json")
+    assert order["upgraded"] is True and order["org_id"] == "0123456789abcdef01234567"
+    assert order["plan"] == "team" and order["invite_path"] is None
+    # later subscription events reach the upgraded org through its subscription id
+    post(h, evt("evt_c", "customer.subscription.updated", sub(price="price_pro"), created=t0 + 2))
+    assert hosted.calls[-1] == ("status", "sub_123", {"status": "active", "plan": "pro",
+                                                      "period_start": 1700000000,
+                                                      "period_end": 1702592000})
+
+
+def test_upgrade_before_the_subscription_event_sends_no_period(store):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    post(h, evt("evt_b", "checkout.session.completed",
+                hosted_session(client_reference_id="org_abcdefgh12")))
+    assert [c[0] for c in hosted.calls] == ["org_plan"]
+    assert hosted.calls[0][2]["plan"] == "pro"
+    post(h, evt("evt_a", "customer.subscription.created", sub()))
+    assert hosted.calls[-1][0] == "status" and hosted.calls[-1][2]["period_start"] == 1700000000
+
+
+def test_malformed_client_reference_provisions_a_new_tenant(store, capsys):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    post(h, evt("evt_b", "checkout.session.completed",
+                hosted_session(client_reference_id="../../admin/v1/x")))
+    assert [c[0] for c in hosted.calls] == ["provision"]
+    alerts = [json.loads(x)["hotato_alert"] for x in capsys.readouterr().out.splitlines() if x]
+    assert "client_reference_malformed" in alerts
+
+
+def test_new_subscription_is_provisioned_with_its_plan(store):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    # no line items and no metadata on the session: the subscription's price decides
+    post(h, evt("evt_a", "customer.subscription.created", sub(price="price_team_m")))
+    post(h, evt("evt_b", "checkout.session.completed", hosted_session(metadata={})))
+    kind, body = hosted.calls[0]
+    assert kind == "provision" and body["plan"] == "team" and body["external_id"] == "sub_123"
+    assert store.get_json("billing/orders/cs_test_hostedHOSTED01.json")["plan"] == "team"
+    # line items alone are enough too
+    hosted2 = FakeHosted()
+    s = hosted_session(id="cs_test_itemsITEMS0001", subscription="sub_456", metadata={},
+                       line_items={"data": [{"price": {"id": "price_pro"}}]})
+    post(webhook.Handler(store, hosted2), evt("evt_i", "checkout.session.completed", s))
+    assert hosted2.calls[0][1]["plan"] == "pro"
+
+
+def test_checkout_without_a_price_waits_for_the_subscription_event(store, capsys):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    status, body = post(h, evt("evt_b", "checkout.session.completed", hosted_session(metadata={})))
+    assert status == 200 and body["result"]["status"] == "pending_provision"
+    assert hosted.calls == [] and "plan_unknown" not in capsys.readouterr().out
+    post(h, evt("evt_a", "customer.subscription.created", sub(price="price_team_m")))
+    assert hosted.calls[0][0] == "provision" and hosted.calls[0][1]["plan"] == "team"
+    assert store.get_json("billing/orders/cs_test_hostedHOSTED01.json")["status"] == "provisioned"
+
+
+def test_unmapped_price_is_not_provisioned_and_retries(store, monkeypatch, capsys):
+    monkeypatch.setenv("PLAN_PRICE_IDS", "")
+    hosted = FakeHosted()
+    post(webhook.Handler(store, hosted), evt("evt_a", "customer.subscription.created", sub()))
+    e = evt("evt_b", "checkout.session.completed", hosted_session())
+    assert post(webhook.Handler(store, hosted), e)[0] == 500
+    assert hosted.calls == []
+    assert store.get_json("billing/events/evt_b.json")["status"] == "failed"
+    assert "plan_unknown" in capsys.readouterr().out
+    monkeypatch.setenv("PLAN_PRICE_IDS", "pro=price_pro")  # fixed: Stripe's retry provisions
+    assert post(webhook.Handler(store, hosted), e)[0] == 200
+    assert hosted.calls[0][1]["plan"] == "pro"
+
+
+def test_cancel_downgrades_to_free_and_deletes_nothing(store):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    t0 = int(time.time())
+    post(h, evt("evt_a", "customer.subscription.created", sub(), created=t0))
+    post(h, evt("evt_b", "checkout.session.completed", hosted_session(), created=t0 + 1))
+    post(h, evt("evt_e", "customer.subscription.deleted", sub("canceled"), created=t0 + 2))
+    assert hosted.calls[-1] == ("status", "sub_123", {"status": "suspended", "plan": "free",
+                                                      "period_start": 1700000000,
+                                                      "period_end": 1702592000})
+    assert all(c[0] in ("provision", "status") for c in hosted.calls)  # no delete call exists
+    snap = store.get_json("billing/subscriptions/sub_123.json")
+    assert snap["plan"] == "free" and snap["stripe_status"] == "deleted"
+
+
+def test_update_with_unmapped_price_keeps_the_plan(store, capsys):
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    t0 = int(time.time())
+    post(h, evt("evt_b", "checkout.session.completed", hosted_session(), created=t0))
+    post(h, evt("evt_a", "customer.subscription.updated", sub(price="price_legacy"), created=t0 + 1))
+    assert "plan" not in hosted.calls[-1][2] and hosted.calls[-1][2]["status"] == "active"
+    assert store.get_json("billing/subscriptions/sub_123.json").get("plan") is None
+    assert "plan_unknown" in capsys.readouterr().out
+
+
+def test_hosted_client_quotes_ids_into_one_segment():
+    seen = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout):
+        seen.append((req.get_method(), req.full_url, json.loads(req.data)))
+        return Resp(b'{"ok": true}')
+    hc = hosted_mod.HostedAdmin("https://app.example/", "tok", opener=opener)
+    hc.set_org_plan("org/../x?y", {"plan": "pro", "external_id": "sub_1", "customer_id": "cus_1"})
+    assert seen[0][0] == "POST"
+    assert seen[0][1] == "https://app.example/api/admin/v1/orgs/org%2F..%2Fx%3Fy/plan"
+    assert seen[0][2]["plan"] == "pro"
+
+
 # ---- metering -------------------------------------------------------------------
 
-def tenant(n, **kw):
-    t = {"external_id": "sub_123", "customer_id": "cus_9", "status": "active",
-         "period_start": 1700000000, "period_end": int(time.time()) + 86400,
-         "calls_in_period": n}
+def tenant(calls=0, minutes=0, plan="pro", **kw):
+    t = {"external_id": "sub_123", "customer_id": "cus_9", "status": "active", "plan": plan,
+         "period_start": "2023-11-14T22:13:20+00:00", "period_end": int(time.time()) + 86400,
+         "usage": {"scored_calls": calls, "sim_minutes": minutes}}
     t.update(kw)
     return t
 
@@ -235,37 +388,87 @@ def run_meter(store, rows, posts, monkeypatch, mode="0"):
         common._RUN["mode"] = None
 
 
-def test_meter_free_allowance_then_deltas_once(store, monkeypatch):
+def by_event(posts, name):
+    return [p for p in posts if p["event_name"] == name]
+
+
+def test_meter_pro_overage_for_calls_and_minutes(store, monkeypatch):
     posts = []
-    assert run_meter(store, [tenant(900)], posts, monkeypatch) == {"sent": []}
-    run_meter(store, [tenant(1250)], posts, monkeypatch)
-    assert len(posts) == 1 and posts[0]["payload%5Bvalue%5D"] == "250"
-    assert posts[0]["event_name"] == "hotato_scored_call"
-    assert posts[0]["payload%5Bstripe_customer_id%5D"] == "cus_9"
-    assert posts[0]["identifier"] == "sub_123-1700000000-250"
-    run_meter(store, [tenant(1250)], posts, monkeypatch)  # nothing new: nothing sent
-    assert len(posts) == 1
-    run_meter(store, [tenant(1300)], posts, monkeypatch)
+    assert run_meter(store, [tenant(5000, 500)], posts, monkeypatch) == {"sent": []}
+    run_meter(store, [tenant(5250, 512.2)], posts, monkeypatch)
+    calls, mins = by_event(posts, "hotato_scored_call"), by_event(posts, "hotato_sim_minute")
+    assert len(calls) == 1 and calls[0]["payload%5Bvalue%5D"] == "250"
+    assert calls[0]["identifier"] == "sub_123-1700000000-250"
+    assert calls[0]["payload%5Bstripe_customer_id%5D"] == "cus_9"
+    assert len(mins) == 1 and mins[0]["payload%5Bvalue%5D"] == "13"  # 512.2 rounds up to 513
+    assert mins[0]["identifier"] == "sub_123-1700000000-sim-13"
+    ledger = store.get_json("billing/meter/sub_123/1700000000.json")
+    assert ledger["sent"] == 250 and ledger["sim_minutes_sent"] == 13
+
+
+def test_meter_is_idempotent_and_sends_only_deltas(store, monkeypatch):
+    posts = []
+    run_meter(store, [tenant(5250, 512)], posts, monkeypatch)
+    run_meter(store, [tenant(5250, 512)], posts, monkeypatch)  # nothing new: nothing sent
+    assert len(posts) == 2
+    run_meter(store, [tenant(5300, 512)], posts, monkeypatch)  # calls moved, minutes did not
+    assert len(posts) == 3 and posts[-1]["event_name"] == "hotato_scored_call"
     assert posts[-1]["payload%5Bvalue%5D"] == "50" and posts[-1]["identifier"].endswith("-300")
     # a new period starts its own ledger
-    run_meter(store, [tenant(1001, period_start=1702592000)], posts, monkeypatch)
-    assert posts[-1]["payload%5Bvalue%5D"] == "1"
+    run_meter(store, [tenant(5001, 501, period_start=1702592000)], posts, monkeypatch)
+    assert [p["payload%5Bvalue%5D"] for p in posts[-2:]] == ["1", "1"]
+
+
+def test_meter_team_allowances(store, monkeypatch):
+    posts = []
+    run_meter(store, [tenant(25000, 2500, plan="team")], posts, monkeypatch)
+    assert posts == []
+    run_meter(store, [tenant(25010, 2502, plan="team")], posts, monkeypatch)
+    assert [(p["event_name"], p["payload%5Bvalue%5D"]) for p in posts] == [
+        ("hotato_scored_call", "10"), ("hotato_sim_minute", "2")]
+
+
+def test_meter_never_bills_free_enterprise_or_unknown_plans(store, monkeypatch, capsys):
+    posts = []
+    rows = [tenant(99999, 9999, plan="free"), tenant(99999, 9999, plan="enterprise"),
+            tenant(99999, 9999, plan=None), tenant(99999, 9999, plan="gold")]
+    res = run_meter(store, rows, posts, monkeypatch)
+    assert posts == [] and res["sent"] == [] and len(res["not_metered"]) == 2
+    assert store.list_keys("billing/meter/") == []
+    assert "meter_unknown_plan" in capsys.readouterr().out
+
+
+def test_meter_after_downgrade_to_free_sends_nothing_more(store, monkeypatch):
+    posts = []
+    run_meter(store, [tenant(5100)], posts, monkeypatch)
+    assert len(posts) == 1
+    run_meter(store, [tenant(9000, plan="free")], posts, monkeypatch)
+    assert len(posts) == 1
+
+
+def test_meter_reads_rows_from_before_the_usage_field(store, monkeypatch):
+    posts = []
+    row = tenant(plan="pro", calls_in_period=5007)
+    del row["usage"]
+    run_meter(store, [row], posts, monkeypatch)
+    assert [(p["event_name"], p["payload%5Bvalue%5D"]) for p in posts] == [("hotato_scored_call", "7")]
 
 
 def test_meter_skips_incomplete_rows_and_dry_run(store, monkeypatch):
     posts = []
-    rows = [tenant(5000, customer_id=None), tenant(5000, calls_in_period=None),
-            tenant(5000, period_start=None)]
+    rows = [tenant(9000, customer_id=None), tenant(9000, period_start=None),
+            tenant(usage={"scored_calls": None, "sim_minutes": None})]
     assert run_meter(store, rows, posts, monkeypatch) == {"sent": []}
-    res = run_meter(store, [tenant(1100)], posts, monkeypatch, mode="1")
-    assert res["dry_run"] is True and res["would_send"][0]["value"] == 100 and posts == []
+    res = run_meter(store, [tenant(5100, 600)], posts, monkeypatch, mode="1")
+    assert res["dry_run"] is True and posts == []
+    assert [e["value"] for e in res["would_send"]] == [100, 100]
     assert store.list_keys("billing/meter/") == []
 
 
 def test_meter_kill_switch(store, monkeypatch):
     store.put_bytes("flags/billing-kill", b"stop")
     posts = []
-    assert run_meter(store, [tenant(5000)], posts, monkeypatch)["skipped"]
+    assert run_meter(store, [tenant(50000, 5000)], posts, monkeypatch)["skipped"]
     assert posts == []
 
 
@@ -273,13 +476,26 @@ def test_meter_duplicate_identifier_counts_as_sent(store):
     def post(url, method, data, headers):
         raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(
             b'{"error": {"message": "An event with this identifier already exists."}}'))
-    ev = meter.plan([tenant(1010)], store, 1000)[0]
+    ev = meter.plan([tenant(5010)], store)[0][0]
     assert meter.send(ev, "rk", post) == "duplicate"
 
     def post500(url, method, data, headers):
         raise urllib.error.HTTPError(url, 500, "err", {}, io.BytesIO(b"{}"))
     with pytest.raises(urllib.error.HTTPError):
         meter.send(ev, "rk", post500)
+
+
+def test_meter_crash_before_ledger_resends_the_same_identifier(store, monkeypatch):
+    posts, real = [], meter.record
+
+    def boom(_store, _ev):
+        raise RuntimeError("crash after send")
+    monkeypatch.setattr(meter, "record", boom)
+    with pytest.raises(RuntimeError):
+        run_meter(store, [tenant(5020)], posts, monkeypatch)
+    monkeypatch.setattr(meter, "record", real)
+    run_meter(store, [tenant(5020)], posts, monkeypatch)
+    assert [p["identifier"] for p in posts] == ["sub_123-1700000000-20"] * 2
 
 
 # ---- HTTP front end -------------------------------------------------------------

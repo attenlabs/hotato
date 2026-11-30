@@ -1,0 +1,17 @@
+# Builds the Hotato Cloud image (Dockerfile.cloud at the repository root: the team app) and pushes
+# it to the hotato Artifact Registry repository. Started by build/deploy-hosted.sh, which then
+# rolls it out to hotato-cloud; this file deploys nothing.
+substitutions:
+  _REGION: us-central1
+  _AR_REPO: hotato
+  _TAG: manual
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "Dockerfile.cloud",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/cloud:${_TAG}",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/cloud:latest", "."]
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/cloud:${_TAG}"
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/cloud:latest"
+options:
+  logging: CLOUD_LOGGING_ONLY

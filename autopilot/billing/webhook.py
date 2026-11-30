@@ -15,6 +15,15 @@ Which checkout is a proof sprint: SPRINT_PRICE_ID (comma-separated Stripe price 
 set, and the session's line-item price, or its metadata price_id with offer=sprint (set on
 the Payment Link; Stripe copies it to each session), must be one of them. Unset fails closed:
 no sprint order is created. Any other one-time checkout creates nothing and is logged.
+
+Hosted Cloud plans (billing.plans): PLAN_PRICE_IDS maps Stripe price ids to plans. A paid
+subscription checkout with client_reference_id (the self-serve organisation id the app puts on
+its checkout link) upgrades that organisation in place; without one it provisions a new
+tenant with the plan. Subscription events set the plan and the status; a deleted subscription
+sets the plan to free (status as for any ended subscription) and deletes nothing. A checkout
+that names no mapped price waits for its subscription event; once that event is in and no price
+maps to a plan, provisioning alerts plan_unknown and fails, so Stripe retries once
+PLAN_PRICE_IDS is fixed.
 """
 import datetime as dt
 import json
@@ -22,15 +31,20 @@ import os
 import re
 
 import common
-from billing import stripe_sig
+from billing import plans, stripe_sig
 
 KILL_KEY = "flags/billing-kill"
 SESSION_RE = re.compile(r"^cs_(test|live)_[A-Za-z0-9]{10,200}$")
+ORG_REF_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")  # Stripe's client_reference_id alphabet
 ACTIVE = {"active", "trialing", "past_due"}  # past_due keeps access while Stripe retries the card
 STALE_PROCESSING_S = 600
 
 
 class Exists(Exception):
+    pass
+
+
+class PlanUnknown(Exception):
     pass
 
 
@@ -63,6 +77,41 @@ def line_item_prices(session):
         if pid:
             out.add(pid)
     return out
+
+
+def subscription_prices(sub):
+    out = set()
+    for item in ((sub.get("items") or {}).get("data") or []):
+        price = item.get("price") or item.get("plan")
+        pid = price.get("id") if isinstance(price, dict) else price
+        if pid:
+            out.add(pid)
+    return out
+
+
+def checkout_plan(session):
+    """Plan of a subscription checkout from its line items (when expanded) or the Payment
+    Link's metadata price_id; None when neither maps (the subscription event supplies it)."""
+    prices = line_item_prices(session)
+    md_price = (session.get("metadata") or {}).get("price_id")
+    if md_price:
+        prices.add(md_price)
+    return plans.plan_for_prices(prices)
+
+
+def org_ref_of(session, sid):
+    """The self-serve organisation to upgrade, or None. A malformed value is never used in
+    a URL: it is alerted and the checkout provisions a new tenant instead."""
+    ref = session.get("client_reference_id")
+    if not ref:
+        return None
+    ref = str(ref)
+    if not ORG_REF_RE.match(ref):
+        common.alert("client_reference_malformed", "ERROR",
+                     f"checkout {sid}: client_reference_id has an unexpected shape; a new tenant "
+                     "is provisioned instead of upgrading an organisation")
+        return None
+    return ref
 
 
 def offer_of(session):
@@ -175,13 +224,16 @@ class Handler:
             # the buyer's page asks /orders/<id>/uploads for a signed URL per file
             order.update(status="awaiting_upload", upload_prefix=f"orders/{sid}/uploads/")
         else:
-            order.update(status="pending_provision", subscription=s.get("subscription"))
+            order.update(status="pending_provision", subscription=s.get("subscription"),
+                         plan=checkout_plan(s), client_reference_id=org_ref_of(s, sid))
         key = f"billing/orders/{sid}.json"
         try:
             create_once(self.store, key, order)
         except Exists:
             order = self.store.get_json(key)
         if offer == "hosted" and order.get("status") == "pending_provision":
+            if not order.get("plan"):  # a retry after PLAN_PRICE_IDS was fixed reads it again
+                order["plan"] = checkout_plan(s)
             order = self.provision(key, order)
         return {"order": sid, "offer": offer, "status": order.get("status")}
 
@@ -192,13 +244,33 @@ class Handler:
         snap = self.store.get_json(f"billing/subscriptions/{sub}.json") or {}
         if not (self.hosted and live()):
             return order  # stays pending_provision; the next subscription event or a replay retries
-        res = self.hosted.provision({
-            "external_id": sub, "email": order.get("email"),
-            "org_name": order.get("name") or order.get("email"),
-            "customer_id": order.get("customer") or snap.get("customer"),
-            "status": snap.get("hosted_status", "active"),
-            "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
-        order.update(status="provisioned", org_id=res.get("org_id"),
+        plan = snap.get("plan") or order.get("plan")  # the subscription's own prices win
+        if plan is None and not snap:
+            return order  # the subscription event carries the prices; it provisions this order
+        if plan is None:
+            common.alert("plan_unknown", "ERROR",
+                         f"hosted checkout {order['session_id']} ({sub}): no price maps to a plan; "
+                         "set PLAN_PRICE_IDS. Not provisioned; Stripe retries the event")
+            raise PlanUnknown(sub)
+        customer = order.get("customer") or snap.get("customer")
+        org_ref = order.get("client_reference_id")
+        if org_ref:
+            res = self.hosted.set_org_plan(org_ref, {"plan": plan, "external_id": sub,
+                                                     "customer_id": customer})
+            if snap.get("period_start") is not None:  # else the next subscription event sets it
+                self.hosted.set_status(sub, {
+                    "status": snap.get("hosted_status", "active"), "plan": plan,
+                    "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
+            order.update(upgraded=True)
+            res = {**res, "org_id": res.get("org_id") or org_ref}
+        else:
+            res = self.hosted.provision({
+                "external_id": sub, "email": order.get("email"),
+                "org_name": order.get("name") or order.get("email"),
+                "customer_id": customer, "plan": plan,
+                "status": snap.get("hosted_status", "active"),
+                "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
+        order.update(status="provisioned", org_id=res.get("org_id"), plan=plan,
                      invite_path=res.get("invite_path") or order.get("invite_path"),
                      provisioned=now().isoformat())
         self.store.put_json(key, order)
@@ -213,6 +285,8 @@ class Handler:
             raise ValueError("subscription id has an unexpected shape")
         start, end = period_of(sub)
         status = hosted_status(sub.get("status"), deleted)
+        prices = subscription_prices(sub)
+        plan = plans.FREE if deleted else plans.plan_for_prices(prices)
         key = f"billing/subscriptions/{sid}.json"
         stale = {"v": False}
 
@@ -222,15 +296,22 @@ class Handler:
                 return o
             return {**o, "stripe_status": "deleted" if deleted else sub.get("status"),
                     "hosted_status": status, "customer": sub.get("customer"),
+                    "plan": plan or o.get("plan"),
                     "period_start": start, "period_end": end, "event_created": created}
         snap = self.store.update_json(key, upd, default={})
         if stale["v"]:
             return {"subscription": sid, "stale": True}
+        if plan is None and prices:
+            common.alert("plan_unknown", "WARNING",
+                         f"subscription {sid}: no price maps to a plan (PLAN_PRICE_IDS); "
+                         "status updated, plan left as it was")
         order_id = snap.get("order")
         if order_id and self.hosted and live():
-            self.hosted.set_status(sid, {"status": status, "period_start": start,
-                                         "period_end": end})
-            return {"subscription": sid, "hosted_status": status, "applied": True}
+            body = {"status": status, "period_start": start, "period_end": end}
+            if plan:
+                body["plan"] = plan
+            self.hosted.set_status(sid, body)
+            return {"subscription": sid, "hosted_status": status, "plan": plan, "applied": True}
         if not order_id:  # checkout not seen or not provisioned yet: retry provisioning if pending
             for k in self.store.list_keys("billing/orders/"):
                 o = self.store.get_json(k) or {}
