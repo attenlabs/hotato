@@ -39,6 +39,11 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: Retell documents `POST https://api.retellai.com/v3/list-calls` (Bearer, body `limit`/`pagination_key`/`filter_criteria`, items carry `call_id`); hotato lists through it with cursor paging (`pagination_key`/`has_more`); `get-call` stays on v2
   - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; plain mono `recording_url` rejected unless `--allow-mono`
   - Channel basis: per-party channels on the `*_multi_channel_url` fields
+- **Telnyx** (read 2026-11-30 from Telnyx's public API reference)
+  - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
+  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
+  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Outbound: `hotato drive --stack telnyx` places a TeXML call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md))
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit`
   - Fetch recording: two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
@@ -59,9 +64,10 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
   - List recent calls: `GET https://api.bland.ai/v1/calls` → `calls[].call_id`
   - Fetch recording: `GET /v1/calls/{id}` → `recording_url`
   - Mono basis (verbatim): no stereo/channel field in the recording or call-details schema
-- **ElevenLabs Conversational AI**
-  - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `page_size`, `call_start_after_unix`) → `conversations[].conversation_id`
-  - Fetch recording: `GET /v1/convai/conversations/{id}/audio` → combined audio
+- **ElevenLabs Agents (Conversational AI)**
+  - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `agent_id`, `page_size`, `cursor`, `call_start_after_unix`) → `conversations[].conversation_id`, paged by `next_cursor` while `has_more`
+  - Fetch recording: `GET /v1/convai/conversations/{id}/audio` → combined audio, saved as `.mp3` when the bytes are MP3
+  - Transcript and metadata: `GET /v1/convai/conversations/{id}` → written beside the audio as `<audio>.call.json` (`hotato.call-record.v1`)
   - Mono basis (verbatim): docs state the audio "does not include separate caller/agent channels, only a combined full conversation MP3"
 - **Synthflow**
   - List recent calls: `GET https://api.synthflow.ai/v2/calls?model_id=…` (params `limit`, `from_date` epoch-ms) → `response.response.calls[].call_id`
@@ -85,8 +91,11 @@ the EU region. Single-call `capture`/`pull` by explicit id needs none of these.
 - **Deepgram Voice Agent API** (2026-07-07, confirmed absent) -- real-time
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
-  is never stored vendor-side. Capture it in your own infra instead (the
-  LiveKit/Pipecat pattern above).
+  is never stored vendor-side. Record it in the agent process instead and
+  import it with `hotato ingest --stack deepgram --event events.jsonl
+  --stereo call.wav`: the agent's own two-channel recording plus its log of
+  Deepgram server messages becomes a WAV and a `hotato.call-record.v1`
+  record (see [`INTEGRATIONS.md`](INTEGRATIONS.md)).
 - **PlayAI (formerly Play.ht)** (2026-07-07, dead endpoints verified) -- the
   conversational-agent product is retired: `play.ai` DNS does not resolve,
   `docs.play.ai` returns `DEPLOYMENT_NOT_FOUND`. The only live domain,
@@ -123,7 +132,7 @@ All of it is listed here so the supported set stays exact.
   a live account.
 
 Also researched, login-gated or SPA-only docs or transcript-only APIs: Daily,
-Ultravox, Hume EVI, Telnyx, Infobip, OpenAI Realtime, Amazon Connect, Parloa,
+Ultravox, Hume EVI, Infobip, OpenAI Realtime, Amazon Connect, Parloa,
 Sierra, Decagon, PolyAI, Voiceflow, Cognigy, Dialogflow CX, Genesys Cloud,
 NICE CXone. The integration spec carries the per-platform facts and gaps.
 

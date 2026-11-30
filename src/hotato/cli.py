@@ -118,7 +118,7 @@ _EXIT_CODES: dict = {
             "(the gate stays red; fix the agent)"),
         (2, "the fresh call produced no scorable moment (unusable fresh "
             "evidence; still red -- re-drive the call), a usage error, a stack "
-            "drive does not originate against (vapi/twilio only; see "
+            "drive does not originate against (vapi/twilio/telnyx only; see "
             "docs/RECAPTURE.md), missing credentials, the missing --yes egress "
             "opt-in, or a missing drive target"),
     ),
@@ -1179,9 +1179,9 @@ def _add_cred_args(parser) -> None:
     ~/.hotato/connections.json then the stack's environment variable, so after
     `hotato connect` they are optional."""
     parser.add_argument("--api-key", default=None,
-                        help="vendor API key (vapi/retell/bland/elevenlabs/"
-                             "synthflow/millis/cartesia); else the connection or "
-                             "the stack's env var")
+                        help="vendor API key (vapi/retell/telnyx/bland/"
+                             "elevenlabs/synthflow/millis/cartesia); else the "
+                             "connection or the stack's env var")
     parser.add_argument("--account-sid", default=None,
                         help="[twilio] Account SID (else the connection or "
                              "TWILIO_ACCOUNT_SID)")
@@ -1193,7 +1193,9 @@ def _add_cred_args(parser) -> None:
                              "(else the connection or SYNTHFLOW_MODEL_ID)")
     parser.add_argument("--agent-id", default=None,
                         help="[cartesia] agent id required by its list endpoint "
-                             "(else the connection or CARTESIA_AGENT_ID)")
+                             "(else the connection or CARTESIA_AGENT_ID); "
+                             "[elevenlabs] list one agent's conversations only "
+                             "(else the connection or ELEVENLABS_AGENT_ID)")
     parser.add_argument("--base-url", default=None,
                         help="[millis] regional API base (else the connection or "
                              "the US default)")
@@ -1485,6 +1487,7 @@ def _cmd_drive(args) -> int:
         out_path=args.out,
         yes=args.yes,
         contracts_out_dir=args.contracts_out,
+        connection_id=args.connection_id,
     )
     if args.format == "json":
         print(_errors.safe_json_dumps(_drivecmd.drive_result_json(result), indent=2))
@@ -5463,6 +5466,10 @@ def _cmd_ingest(args) -> int:
         fmt=args.format,
         top=args.top,
         min_gap=args.min_gap,
+        stereo=args.stereo,
+        caller=args.caller,
+        agent=args.agent,
+        keep=args.keep,
     )
 
 
@@ -6467,8 +6474,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bad call stays red), `hotato drive` produces the FRESH evidence a "
             "recapture needs to go green. It verifies the invariant on the new "
             "call; it does not assert the conversation is identical to the "
-            "frozen one. Origination is available for vapi and twilio; for any "
-            "other stack it points you at the manual recapture path "
+            "frozen one. Origination is available for vapi, twilio and telnyx; "
+            "for any other stack it points you at the manual recapture path "
             "(docs/RECAPTURE.md). Placing a call is real and billable, so it "
             "requires credentials, an explicit --yes egress opt-in, and a drive "
             "target; nothing dials without all three."
@@ -6481,10 +6488,14 @@ def build_parser() -> argparse.ArgumentParser:
             "+15551234567 --yes\n"
             "  hotato drive caller.scenario.json --stack twilio --to "
             "+15550000001 --from +15550000002 --yes\n"
+            "  hotato drive caller.scenario.json --stack telnyx --to "
+            "+15550000001 --from +15550000002 --yes\n"
             "\n"
             "vapi reads VAPI_API_KEY / VAPI_PHONE_NUMBER_ID / "
             "HOTATO_DRIVE_CUSTOMER_NUMBER; twilio reads TWILIO_ACCOUNT_SID / "
-            "TWILIO_AUTH_TOKEN / HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER. "
+            "TWILIO_AUTH_TOKEN / HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER; "
+            "telnyx reads TELNYX_API_KEY / TELNYX_CONNECTION_ID / "
+            "HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER. "
             "HOTATO_DRIVE_OPT_IN=1 is the env form of --yes."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -6494,29 +6505,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="a .hotato contract bundle (the red gate), or a "
              "hotato.scenario.v1 caller-stimulus file")
     dr.add_argument("--stack", default=None,
-                    help="voice stack to originate against (vapi or twilio); "
-                         "read from a .hotato bundle when omitted")
+                    help="voice stack to originate against (vapi, twilio or "
+                         "telnyx); read from a .hotato bundle when omitted")
     dr.add_argument("--expect", default=None, choices=["yield", "hold"],
                     help="the invariant to verify on the fresh call (default: "
                          "the contract's label; else yield)")
     dr.add_argument("--scenario", default=None,
-                    help="[twilio] a hotato.scenario.v1 scripted caller stimulus "
+                    help="[twilio|telnyx] a hotato.scenario.v1 scripted caller stimulus "
                          "when the input is a bundle (a bundle stores timing "
                          "evidence, not a caller script)")
     dr.add_argument("--assistant", default=None,
                     help="[vapi] the assistant/clone id to originate the call FROM")
     dr.add_argument("--api-key", default=None,
-                    help="[vapi] API key (else env VAPI_API_KEY)")
+                    help="[vapi|telnyx] API key (else env VAPI_API_KEY / "
+                         "TELNYX_API_KEY)")
+    dr.add_argument("--connection-id", dest="connection_id", default=None,
+                    help="[telnyx] the TeXML Application (connection) id to "
+                         "place the call through (else env TELNYX_CONNECTION_ID)")
     dr.add_argument("--account-sid", default=None,
                     help="[twilio] Account SID (else env TWILIO_ACCOUNT_SID)")
     dr.add_argument("--auth-token", default=None,
                     help="[twilio] Auth Token (else env TWILIO_AUTH_TOKEN)")
     dr.add_argument("--to", dest="to_number", default=None,
-                    help="[twilio] the agent's phone number to call (else env "
-                         "HOTATO_DRIVE_TO_NUMBER)")
+                    help="[twilio|telnyx] the agent's phone number to call "
+                         "(else env HOTATO_DRIVE_TO_NUMBER)")
     dr.add_argument("--from", dest="from_number", default=None,
-                    help="[twilio] your Twilio number to call from (else env "
-                         "HOTATO_DRIVE_FROM_NUMBER)")
+                    help="[twilio|telnyx] your Twilio/Telnyx number to call "
+                         "from (else env HOTATO_DRIVE_FROM_NUMBER)")
     dr.add_argument("--phone-number-id", dest="phone_number_id", default=None,
                     help="[vapi] the phoneNumberId to originate from (else env "
                          "VAPI_PHONE_NUMBER_ID)")
@@ -6577,7 +6592,7 @@ def build_parser() -> argparse.ArgumentParser:
             "to Hotato. After connecting, `hotato pull` / `hotato sweep` need no "
             "--api-key, and --stack is optional when exactly one stack is "
             "connected. Connectable stacks are the vendor-hosted-recording ones "
-            "(vapi, retell, twilio, bland, elevenlabs, synthflow, millis, "
+            "(vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, "
             "cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato "
             "setup`)."
         ),
@@ -6588,6 +6603,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  VAPI_API_KEY=YOUR_API_KEY hotato connect vapi\n"
             "  hotato connect twilio --account-sid AC... --auth-token AUTH_TOKEN\n"
             "  hotato connect synthflow --api-key YOUR_API_KEY --model-id MODEL_ID\n"
+            "  hotato connect elevenlabs --api-key YOUR_API_KEY --agent-id AGENT_ID\n"
+            "  hotato connect telnyx --api-key YOUR_API_KEY\n"
             "\n"
             "the second form reads the key from the environment instead of a flag."
         ),
@@ -6610,9 +6627,10 @@ def build_parser() -> argparse.ArgumentParser:
             "List a stack's recent recordings via its verified list endpoint and "
             "download each one by looping the same single-call fetch `hotato "
             "capture` uses, into a local directory. Dual-channel stacks (vapi, "
-            "twilio, retell) fetch a separated 2-channel file; mono/mixed stacks "
-            "(bland, elevenlabs, synthflow, millis, cartesia) require --allow-mono "
-            "and are indicative only. A recording that cannot be fetched is "
+            "twilio, retell, telnyx) fetch a separated 2-channel file; mono/mixed "
+            "stacks (bland, elevenlabs, synthflow, millis, cartesia) require "
+            "--allow-mono and are indicative only. ElevenLabs also writes each "
+            "conversation's transcript and metadata as <file>.call.json. A recording that cannot be fetched is "
             "reported as a clean skip with its reason and the pull continues -- "
             "one bad call never crashes the run. Everything scores "
             "OFFLINE, later or in the same invocation with --score; the only "
@@ -6626,6 +6644,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato pull --stack vapi --since 7d --score\n"
             "  hotato pull --stack retell --call-id c1 --call-id c2\n"
             "  hotato pull --stack bland --allow-mono --limit 20\n"
+            "  hotato pull --stack elevenlabs --agent-id AGENT_ID --allow-mono\n"
+            "  hotato pull --stack telnyx --since 1d\n"
             "\n"
             "with no --stack, pull uses your only connected stack."
         ),
@@ -10008,8 +10028,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    mr.add_argument("--stack", required=True, choices=("vapi", "retell"),
-                    help="the voice platform to monitor")
+    from . import monitor as _monitor_mod
+
+    mr.add_argument("--stack", required=True, choices=list(_monitor_mod.STACKS),
+                    help="the voice platform to monitor (elevenlabs needs "
+                         "--allow-mono: its audio is one combined channel)")
     mr.add_argument("--every", default="5m", metavar="INTERVAL",
                     help="time between cycles, e.g. 30s, 5m, 1h (default 5m)")
     mr.add_argument("--once", action="store_true",
@@ -10301,8 +10324,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato ingest --stack twilio --event payload.json\n"
             "  hotato ingest --stack livekit --event payload.json\n"
             "  hotato ingest --stack pipecat --event payload.json\n"
+            "  hotato ingest --stack deepgram --event agent-events.jsonl "
+            "--stereo session.wav --keep calls\n"
             "  vapi/retell/twilio read their API creds from the env; livekit "
-            "uses the egress file locator and pipecat your own event.\n\n"
+            "uses the egress file locator and pipecat your own event; deepgram "
+            "reads the agent's own event log and recording (its API keeps no "
+            "call history).\n\n"
             "Or skip the payload with a direct id:\n"
             "  hotato ingest --stack vapi --call-id CALL_ID --out candidates.html\n"
             "  hotato ingest --stack twilio --recording-sid RE... --format json\n\n"
@@ -10312,8 +10339,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ig.add_argument("--stack", required=True, choices=list(_capture.STACKS),
-                    help="voice stack the webhook came from")
+    from . import ingest as _ingest_mod
+
+    ig.add_argument("--stack", required=True, choices=list(_ingest_mod.STACKS),
+                    help="voice stack the webhook came from (deepgram: the "
+                         "agent's own event log and recording)")
     ig.add_argument("--event", metavar="PAYLOAD.json",
                     help="the platform webhook payload (JSON, or a form-encoded "
                          "body for Twilio); untrusted DATA, never executed")
@@ -10337,6 +10367,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stdout format (default text); JSON is the candidate list")
     ig.add_argument("--out", default=None, metavar="report.html",
                     help="also write an HTML candidate report here (all candidates)")
+    ig.add_argument("--stereo", default=None, metavar="FILE",
+                    help="[deepgram] the session's two-channel WAV the agent "
+                         "recorded (caller channel 0, agent channel 1)")
+    ig.add_argument("--caller", default=None, metavar="FILE",
+                    help="[deepgram] the caller's mono WAV (with --agent)")
+    ig.add_argument("--agent", default=None, metavar="FILE",
+                    help="[deepgram] the agent's mono WAV (with --caller)")
+    ig.add_argument("--keep", default=None, metavar="DIR",
+                    help="[deepgram] write deepgram__<id>.wav and its "
+                         "deepgram__<id>.call.json call record into DIR")
     ig.set_defaults(func=_cmd_ingest)
 
     # --- analyze: zero-config drop-a-folder discovery + hear-the-bug ---------

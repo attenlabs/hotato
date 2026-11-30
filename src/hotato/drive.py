@@ -10,7 +10,7 @@ pipeline unchanged. What was SCRIPTED is only the caller side, and the origin
 records that honestly (``origin.caller``) without ever claiming a human placed
 the call.
 
-Two providers, two honest directions:
+Three providers, two directions:
 
 * **Twilio** (:func:`place_call_twilio`) -- a FIXED-TIMELINE scripted caller.
   The scenario.v1 caller script is rendered to TwiML: one ``<Say>`` per
@@ -20,6 +20,12 @@ Two providers, two honest directions:
   regression driver -- deterministic and useful for catching a regression on a
   scripted turn sequence -- not a reactive caller. A caller that barges in when
   the agent actually starts talking is later work; this one speaks on a clock.
+
+* **Telnyx** (:func:`place_call_telnyx`) -- the same fixed-timeline scripted
+  caller over Telnyx TeXML (which accepts the same ``<Say>``/``<Pause>``
+  document), placed FROM your Telnyx number TO the agent's number through a
+  TeXML Application (``TELNYX_CONNECTION_ID``), recorded dual-channel. The
+  origin records ``caller: "scripted-texml"``.
 
 * **Vapi** (:func:`place_call_vapi`) -- originates a call FROM the assistant
   (the agent under test, e.g. a staging clone) TO a customer number. The
@@ -51,6 +57,7 @@ __all__ = [
     "render_twiml",
     "place_call_twilio",
     "place_call_vapi",
+    "place_call_telnyx",
     "TWILIO_TERMINAL_STATES",
     "VAPI_TERMINAL_STATES",
 ]
@@ -333,6 +340,193 @@ def place_call_twilio(
         "lifecycle_receipt": lifecycle_receipt,
         "origin": _real_origin(
             "twilio", call_sid, "scripted-twiml", recording_sid=recording_sid,
+            direction="inbound-to-agent",
+        ),
+    }
+
+
+# =========================================================================
+# Telnyx: place a scripted TeXML call and pull its dual-channel recording
+# =========================================================================
+
+def _telnyx_ids(*docs: Dict[str, Any]) -> Dict[str, str]:
+    """Collect the Telnyx call identifiers reported so far (create response,
+    status polls): the call control id / TeXML call sid, the leg id and the
+    session id. Later documents fill gaps, never overwrite."""
+    ids: Dict[str, str] = {}
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        for key in ("call_control_id", "call_sid", "call_leg_id",
+                    "call_session_id"):
+            val = doc.get(key)
+            if isinstance(val, str) and val and key not in ids:
+                ids[key] = val
+    return ids
+
+
+def _telnyx_recording_for(rows: Any, ids: Dict[str, str]) -> Optional[dict]:
+    """The first recording row whose session/leg/control id matches this call.
+    Matching client-side means a server that ignores the list filter can never
+    hand back another call's recording."""
+    wanted = set(ids.values())
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        for key in ("call_session_id", "call_leg_id", "call_control_id"):
+            val = row.get(key)
+            if isinstance(val, str) and val in wanted:
+                return row
+    return None
+
+
+def place_call_telnyx(
+    scenario: Dict[str, Any],
+    *,
+    to_number: str,
+    from_number: str,
+    api_key: str,
+    connection_id: str,
+    base_url: str = "https://api.telnyx.com",
+    voice: Optional[str] = None,
+    language: Optional[str] = None,
+    timeout: int = 30,
+    poll_interval: float = 3.0,
+    max_wait: float = 300.0,
+    out_path: Optional[str] = None,
+    allow_mono: bool = False,
+) -> Dict[str, Any]:
+    """Originate a Telnyx TeXML call that plays the scenario's FIXED-TIMELINE
+    scripted caller AT the agent, record it dual-channel, and return the
+    pulled recording. The Telnyx counterpart of :func:`place_call_twilio`:
+    TeXML accepts the same ``<Say>``/``<Pause>`` document
+    :func:`render_twiml` renders.
+
+    Flow (Telnyx Bearer auth ``TELNYX_API_KEY``, against ``base_url``):
+      1. Render the ``scenario.v1`` caller script (:func:`render_twiml`).
+      2. ``POST /v2/texml/calls/{connection_id}`` (the TeXML Application id)
+         with a JSON body of ``To`` (the agent's number), ``From`` (your Telnyx
+         number), ``Texml`` (the rendered document, inline), ``Record: true``
+         and ``RecordingChannels: "dual"`` -> the call id (``call_sid`` or
+         ``call_control_id``).
+      3. Poll ``GET /v2/calls/{id}`` until the call is no longer alive
+         (``is_alive: false``, or a terminal status string). A 404 on a poll
+         after the call was created reads as ended: Telnyx drops the live call
+         resource once a call is over.
+      4. Poll ``GET /v2/recordings?filter[call_session_id]=...`` (else
+         ``filter[call_leg_id]``) until this call's recording is listed, then
+         download its WAV through :func:`hotato.capture.capture_telnyx`
+         (2 channels required unless ``allow_mono``).
+
+    The ``Texml`` (inline document) and ``Record``/``RecordingChannels`` body
+    names follow Telnyx's TeXML REST reference; the filter names follow its
+    recordings reference. Rows are matched to this call client-side.
+
+    Returns ``{recording, provider, provider_call_id, recording_id, status,
+    lifecycle_receipt, origin}`` with ``origin.kind == "real"`` and
+    ``origin.caller == "scripted-texml"``. Placing the call reaches Telnyx and
+    costs a real call; the adapter layer gates it on credentials and an
+    explicit egress opt-in."""
+    from urllib.parse import urlencode
+
+    texml = render_twiml(scenario, voice=voice, language=language)
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    create_url = _tel.provider_lifecycle_url(
+        "telnyx", "create", base_url=base_url, connection_id=connection_id,
+    )
+    body = {
+        "To": to_number,
+        "From": from_number,
+        "Texml": texml,
+        "Record": True,
+        "RecordingChannels": "dual",
+    }
+    created = _tel.telnyx_data(_cap._require_json_object(
+        _cap._http_post_json(create_url, body, headers=headers, timeout=timeout),
+        "Telnyx create-call response",
+    ))
+    try:
+        call_id = _tel.provider_call_id("telnyx", created)
+    except _tel.TelephonyError as exc:
+        raise ValueError(str(exc) + "; cannot track the call to completion") from exc
+    call_url = _tel.provider_lifecycle_url(
+        "telnyx", "get", base_url=base_url, call_id=call_id,
+    )
+
+    def _fetch_call():
+        try:
+            doc = _cap._http_get_json(call_url, headers=headers, timeout=timeout)
+        except _cap._HTTPStatusError as exc:
+            if exc.code == 404:
+                return {"status": "ended", "hotato_note": "call resource gone"}
+            raise
+        return _tel.telnyx_data(_cap._require_json_object(
+            doc, f"Telnyx call {call_id!r}"))
+
+    call = _poll(
+        _fetch_call,
+        lambda c: _tel.provider_status_is_terminal("telnyx", _tel.telnyx_status(c)),
+        poll_interval=poll_interval, max_wait=max_wait,
+        what=f"Telnyx call {call_id} to end",
+    )
+    status = _tel.telnyx_status(call)
+    if not _tel.provider_status_is_success("telnyx", status):
+        raise ValueError(
+            f"Telnyx call {call_id} ended with status {status!r}; there is no "
+            "recording to score. (busy/failed/no-answer/canceled are real "
+            "outcomes, not agent verdicts.)"
+        )
+    duration = call.get("call_duration")
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) \
+            and duration <= 0:
+        raise ValueError(
+            f"Telnyx reports call {call_id} ended with call_duration "
+            f"{duration}: it was not answered, so there is no recording to score."
+        )
+
+    ids = _telnyx_ids(created, call)
+    ids.setdefault("call_control_id", call_id)
+    if ids.get("call_session_id"):
+        filt = {"filter[call_session_id]": ids["call_session_id"]}
+    elif ids.get("call_leg_id"):
+        filt = {"filter[call_leg_id]": ids["call_leg_id"]}
+    else:
+        filt = {"filter[call_control_id]": call_id}
+    rec_url = f"{base_url.rstrip('/')}/v2/recordings?{urlencode(filt)}"
+
+    def _fetch_recording():
+        doc = _cap._require_json_object(
+            _cap._http_get_json(rec_url, headers=headers, timeout=timeout),
+            f"Telnyx recordings for call {call_id!r}",
+        )
+        return _telnyx_recording_for(doc.get("data"), ids)
+
+    rec = _poll(
+        _fetch_recording, lambda r: r is not None,
+        poll_interval=poll_interval, max_wait=max_wait,
+        what=f"Telnyx recording for call {call_id} to be available",
+    )
+    recording_id = str(rec["id"])
+    recording = _cap.capture_telnyx(
+        recording_id=recording_id, api_key=api_key, out_path=out_path,
+        base_url=base_url, timeout=timeout, allow_mono=allow_mono,
+    )
+    lifecycle_receipt = _tel.build_lifecycle_receipt(
+        "telnyx",
+        call_id,
+        call,
+        operation="get",
+        observed_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+    return {
+        "recording": recording,
+        "provider": "telnyx",
+        "provider_call_id": call_id,
+        "recording_id": recording_id,
+        "status": status,
+        "lifecycle_receipt": lifecycle_receipt,
+        "origin": _real_origin(
+            "telnyx", call_id, "scripted-texml", recording_id=recording_id,
             direction="inbound-to-agent",
         ),
     }

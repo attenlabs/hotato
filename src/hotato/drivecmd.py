@@ -17,7 +17,8 @@ engine and no new network path:
 
 * the credential + egress gate and origination in :mod:`hotato.fleet.adapters`
   (:meth:`Adapter.run_scenario`), which itself calls
-  :func:`hotato.drive.place_call_vapi` / :func:`hotato.drive.place_call_twilio`;
+  :func:`hotato.drive.place_call_vapi` / :func:`hotato.drive.place_call_twilio`
+  / :func:`hotato.drive.place_call_telnyx`;
 * the SAME scorer :func:`hotato.core.run_single` that ``contract verify`` and
   ``hotato run`` use, to check the invariant against the fresh recording;
 * :func:`hotato.contract.inspect_contract` to read the declared invariant off a
@@ -25,7 +26,7 @@ engine and no new network path:
   scripted caller stimulus.
 
 Scope is stated plainly: hotato originates a real call only for the two stacks
-its origination path covers, ``vapi`` and ``twilio``. For any other stack, drive
+its origination path covers, ``vapi``, ``twilio`` and ``telnyx``. For any other stack, drive
 prints the manual recapture path (docs/RECAPTURE.md) instead of pretending to
 dial. Placing a call reaches the provider and costs a real, billable call, so it
 is triple-gated and never fires by import or by accident: credentials, an
@@ -58,7 +59,7 @@ __all__ = [
 # The only stacks hotato.drive can ORIGINATE a call against today. Any other
 # stack routes to the manual recapture path (docs/RECAPTURE.md), never a faked
 # origination.
-DRIVE_STACKS = ("vapi", "twilio")
+DRIVE_STACKS = ("vapi", "twilio", "telnyx")
 RECAPTURE_DOC = "docs/RECAPTURE.md"
 
 _TRUTHY = ("1", "true", "yes", "on")
@@ -137,7 +138,8 @@ def _load_case(input_path, *, stack, expect, max_talk_over_sec,
     if not stack:
         raise ValueError(
             "which stack should drive originate against? A scenario file does "
-            "not name a provider. Pass --stack vapi or --stack twilio.")
+            "not name a provider. Pass --stack vapi, --stack twilio or "
+            "--stack telnyx.")
     return {
         "id": scenario_doc.get("id") or "recapture",
         "stack": stack.lower(),
@@ -154,7 +156,7 @@ def _load_case(input_path, *, stack, expect, max_talk_over_sec,
 
 def _originate(case, *, assistant, api_key, account_sid, auth_token,
                to_number, from_number, phone_number_id, customer_number,
-               base_url, poll_interval, max_wait) -> dict:
+               base_url, poll_interval, max_wait, connection_id=None) -> dict:
     """Build the provider adapter + its ``run_scenario`` argument and originate.
 
     The adapter enforces two gates the CLI does not duplicate here: credentials
@@ -173,13 +175,20 @@ def _originate(case, *, assistant, api_key, account_sid, auth_token,
         _put(scenario_arg, "phone_number_id", phone_number_id)
         _put(scenario_arg, "customer_number", customer_number)
         clone_ref = assistant
-    else:  # twilio
-        adapter = _adapters.get_adapter(
-            "twilio",
-            account_sid=account_sid or os.environ.get("TWILIO_ACCOUNT_SID"),
-            auth_token=auth_token or os.environ.get("TWILIO_AUTH_TOKEN"))
-        # The scenario.v1 caller stimulus IS the twilio caller (rendered to
-        # TwiML). Copy it and merge the drive params so origination stays a
+    else:  # twilio / telnyx: the scripted-caller providers
+        if stack == "telnyx":
+            adapter = _adapters.get_adapter(
+                "telnyx",
+                api_key=api_key or os.environ.get("TELNYX_API_KEY"),
+                connection_id=(connection_id
+                               or os.environ.get("TELNYX_CONNECTION_ID")))
+        else:
+            adapter = _adapters.get_adapter(
+                "twilio",
+                account_sid=account_sid or os.environ.get("TWILIO_ACCOUNT_SID"),
+                auth_token=auth_token or os.environ.get("TWILIO_AUTH_TOKEN"))
+        # The scenario.v1 caller stimulus IS the twilio/telnyx caller (rendered
+        # to TwiML/TeXML). Copy it and merge the drive params so origination stays a
         # pure read of the loaded stimulus, never a mutation of it.
         scenario_arg = dict(case["scenario"])
         scenario_arg["egress_opt_in"] = True
@@ -234,6 +243,7 @@ def run_drive(
     out_path: Optional[str] = None,
     yes: bool = False,
     contracts_out_dir: Optional[str] = None,
+    connection_id: Optional[str] = None,
 ) -> dict:
     """Originate ONE fresh call against the live agent and score it against the
     declared invariant. Returns a result dict carrying ``outcome`` (``pass`` /
@@ -265,7 +275,7 @@ def run_drive(
         "source_kind": case["source_kind"],
     }
 
-    # HARD scope: hotato originates a live call only for vapi/twilio. Every
+    # HARD scope: hotato originates a live call only for DRIVE_STACKS. Every
     # other stack gets the manual recapture path, never a faked dial. Checked
     # before the opt-in / adapter, so nothing here touches credentials or the
     # network for an unsupported stack.
@@ -276,7 +286,7 @@ def run_drive(
             "exit_code": 2,
             "message": (
                 f"drive is not available for stack {case_stack or '(unknown)'!r}. "
-                f"hotato originates a live call for {' and '.join(DRIVE_STACKS)} "
+                f"hotato originates a live call for {', '.join(DRIVE_STACKS)} "
                 "only. For this stack, recapture the caller stimulus against the "
                 f"current agent yourself and score it: see {RECAPTURE_DOC}."
             ),
@@ -296,9 +306,9 @@ def run_drive(
         raise ValueError(
             "vapi drive needs --assistant ID: the assistant (typically a "
             "staging clone) to originate the fresh call from.")
-    if case_stack == "twilio" and case["scenario"] is None:
+    if case_stack in ("twilio", "telnyx") and case["scenario"] is None:
         raise ValueError(
-            "twilio drive needs a scripted caller stimulus (a hotato.scenario.v1 "
+            f"{case_stack} drive needs a scripted caller stimulus (a hotato.scenario.v1 "
             "with a caller.script). A .hotato bundle stores timing evidence, not "
             "a caller script, so pass --scenario FILE, or drive a scenario file "
             f"directly. See {RECAPTURE_DOC} for the manual recapture path.")
@@ -308,6 +318,7 @@ def run_drive(
         auth_token=auth_token, to_number=to_number, from_number=from_number,
         phone_number_id=phone_number_id, customer_number=customer_number,
         base_url=base_url, poll_interval=poll_interval, max_wait=max_wait,
+        connection_id=connection_id,
     )
 
     recording = result["recording"]

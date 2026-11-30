@@ -27,6 +27,9 @@ the origin records that plainly as `origin.caller`:
   driver built to catch a regression in a scripted sequence, not a live
   back-and-forth. A turn's reactive `when_agent_asks` / `after` label still
   speaks unconditionally, in order. `origin.caller = "scripted-twiml"`.
+- **Telnyx** sends the same rendered document as inline TeXML (Telnyx's
+  TwiML-compatible markup) through a TeXML Application: the same fixed
+  offsets, the same order. `origin.caller = "scripted-texml"`.
 - **Vapi** originates the call FROM the assistant under test (a staging
   clone) TO a customer number: the assistant is the party being measured,
   whoever answers is the other side. `origin.caller =
@@ -45,6 +48,17 @@ axis: every driven call states exactly how it was produced.
   - Poll until: `GET .../Calls/{CallSid}.json` -> `status == completed`.
   - Then pull: `GET .../Recordings.json?CallSid=...` -> `RecordingSid` ->
     existing `capture_twilio` (`?RequestedChannels=2`).
+- **Telnyx** (paths from Telnyx's public API reference, read 2026-11-30)
+  - Originate: `POST https://api.telnyx.com/v2/texml/calls/{connection_id}`
+    (Bearer `TELNYX_API_KEY`) with a JSON body of `To`/`From`/`Texml` +
+    `Record: true`, `RecordingChannels: "dual"`. `connection_id` is the
+    TeXML Application id.
+  - Poll until: `GET /v2/calls/{id}` -> `is_alive == false` (a 404 after the
+    call was created reads as ended; Telnyx drops a finished call's live
+    resource). A call with `call_duration` 0 was not answered and raises.
+  - Then pull: `GET /v2/recordings?filter[call_session_id]=...` -> the row
+    for this call (matched client-side) -> `capture_telnyx` ->
+    `download_urls.wav`, checked for 2 channels.
 - **Vapi**
   - Originate: `POST https://api.vapi.ai/call`
     `{assistantId, phoneNumberId, customer:{number}}`.
@@ -64,7 +78,8 @@ Placing a call reaches the provider's REST API and bills a phone call, so
 `run_scenario` requires BOTH before it dials:
 
 1. **Credentials** -- `VAPI_API_KEY`, or `TWILIO_ACCOUNT_SID` +
-   `TWILIO_AUTH_TOKEN` (via `hotato connect` or the environment).
+   `TWILIO_AUTH_TOKEN`, or `TELNYX_API_KEY` + `TELNYX_CONNECTION_ID` (via
+   `hotato connect`, the environment, or `--api-key` / `--connection-id`).
 2. **An explicit egress opt-in** -- set `HOTATO_DRIVE_OPT_IN=1`, or pass
    `egress_opt_in: true` on the scenario. Without it, `run_scenario` raises
    the same clean, structured refusal a hosted op has always given, and
@@ -75,6 +90,8 @@ the environment:
 
 - Twilio: `to_number` (the agent's number, `HOTATO_DRIVE_TO_NUMBER`),
   `from_number` (your Twilio number, `HOTATO_DRIVE_FROM_NUMBER`).
+- Telnyx: the same `to_number` / `from_number` (your Telnyx number), plus
+  `connection_id` (`TELNYX_CONNECTION_ID`).
 - Vapi: `phone_number_id` (`VAPI_PHONE_NUMBER_ID`), `customer_number`
   (`HOTATO_DRIVE_CUSTOMER_NUMBER`).
 
@@ -85,7 +102,7 @@ for the per-command rows.
 ## What it costs, and what it proves
 
 It bills one outbound phone call per scenario run -- even the deterministic
-Twilio caller is billed. The recording captures a live conversation;
+Twilio or Telnyx caller is billed. The recording captures a live conversation;
 whether the agent "passed," or the scripted caller's timing matched a live
 one, is the separate assert layer's job.
 
