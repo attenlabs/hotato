@@ -1,5 +1,19 @@
 # hotato docs
 
+Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+
+## The platform at a glance
+
+- Simulate: [SIMULATE.md](SIMULATE.md) (scenarios, the persona pack, red-team callers) and [TESTS.md](TESTS.md) (persona-driven conversation tests)
+- Evaluate: [ASSERTIONS.md](ASSERTIONS.md), [RUBRIC.md](RUBRIC.md), [CONVERSATION-TEST.md](CONVERSATION-TEST.md) (per-dimension scorecards)
+- Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
+- Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
+- CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
+- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md)
+- Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
+
+## Where to begin
+
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 The loop: `autopsy` one recording (or `scan` a folder, or pull a platform's
 recent calls with `vapi health`), `pin` the incident as a portable failure

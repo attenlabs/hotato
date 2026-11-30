@@ -16,13 +16,35 @@
 
 # hotato
 
-**Hotato simulates, monitors and gates voice agents in CI. Open source, local-first, with a hosted option.**
+**Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
 
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
-<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-demo-report.png" alt="The hotato report for the bundled demo call: the agent talks over a 2.0 s interruption, marked FAIL with the fix" width="720" style="max-width:100%;height:auto;">
+Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio. MIT.
 
-From a clone, with `pip install hotato pytest`, assert on a recorded call in five lines (`pytest test_call.py`):
+**[hotato.dev](https://hotato.dev)** &#183; [Docs](https://github.com/attenlabs/hotato/blob/main/docs/README.md) &#183; [Atlas](https://hotato.dev/atlas/)
+
+</div>
+
+## The platform
+
+| Area | What it does | Start here |
+| :-- | :-- | :-- |
+| **Simulate** | Seeded scripted callers: a persona pack, your own scenarios, and red-team callers (prompt injection, jailbreak, social engineering, PII leakage). | `hotato simulate --list` &#183; [SIMULATE.md](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md) |
+| **Evaluate** | Turn-timing metrics from the audio, assertions over transcript and trace, judge rubrics on a local model, scorecards across outcome, policy, conversation, speech, reliability. | `hotato check ./call.wav` &#183; [ASSERTIONS.md](https://github.com/attenlabs/hotato/blob/main/docs/ASSERTIONS.md) &#183; [RUBRIC.md](https://github.com/attenlabs/hotato/blob/main/docs/RUBRIC.md) |
+| **Monitor** | Checks new Vapi and Retell production calls on a schedule; alert rules page Slack, PagerDuty or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md) |
+| **Review** | A review queue of flagged calls; each pass/fail label is saved as a file and calibrates the judge. | `/review` in `hotato console` &#183; [WORKSPACE.md](https://github.com/attenlabs/hotato/blob/main/docs/WORKSPACE.md) |
+| **Trends and latency** | Per-turn STT, LLM and TTS latency with P50/P95 from OTel traces; daily trends and the latency distribution in the console. | `hotato trace latency --otel trace.json` &#183; [LATENCY-STAGES.md](https://github.com/attenlabs/hotato/blob/main/docs/LATENCY-STAGES.md) |
+| **CI gate** | Pins a failing call as a content-addressed contract; the GitHub Action fails the pull request while it still fails. | `hotato pin apx-<id>` &#183; [CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
+| **Team console** | Self-hosted team web app: scored calls, persona test runs, alert rules and connections. | `docker compose -f docker-compose.cloud.yml up -d --build` &#183; [CLOUD.md](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md) |
+| **Atlas** | Public reports of voice-agent failure modes across stacks, grouped by mode, regenerated hourly. | https://hotato.dev/atlas/ |
+
+## Quickstart
+
+### CLI
+
+`pip install hotato pytest`, then assert on a recorded call in five lines
+(`pytest test_call.py`, from a clone):
 
 ```python
 def test_agent_yields_to_interruption(hotato_score):
@@ -33,99 +55,29 @@ def test_agent_yields_to_interruption(hotato_score):
 ```
 
 The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([`docs/PYTEST.md`](https://github.com/attenlabs/hotato/blob/main/docs/PYTEST.md)).
+Or straight from the shell:
 
 ```bash
 pip install hotato
 hotato check --demo             # a bundled failing call: what broke, and when
 hotato check ./call.wav         # then your own recording
-hotato vapi health              # or your last 100 Vapi calls
+hotato vapi health              # or your recent Vapi calls
 ```
 
-Zero config. Vapi, Retell, Bland, Synthflow, Millis, or local audio.
-Works with any recording: mono, dual-channel, or a transcript. Timing math, not a judge. Offline. Free. MIT.
+### Docker
 
-**[hotato.dev](https://hotato.dev)**
-
-</div>
-
-## What it finds
-
-| Failure | What hotato measures |
-| :-- | :-- |
-| **Say-do gap** | The caller interrupts to cancel (a barge-in), the agent says "canceled", the booking tool fires anyway: turn timing from the audio, the tool call from your OTel trace. |
-| **Latency spike** | The pause before a reply going from 800 ms to over 2 s. |
-| **Dead air** | That pause reaching 5 s, or the line going quiet. |
-| **Talk-over** | The agent starts a fresh utterance over the caller. |
-
-The voice failure atlas: public reports of voice-agent failure modes, grouped by mode and regenerated hourly: https://hotato.dev/atlas/
-
-## Quickstart
-
-### Vapi
+The team console, self-hosted:
 
 ```bash
-pip install hotato
-export VAPI_API_KEY=...
-hotato vapi health --last 7d --output report.html
+export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
+export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
+docker compose -f docker-compose.cloud.yml up -d --build
 ```
 
-Open `report.html`: every critical incident, timestamped, and your Voice Stability Score.
+Open `http://127.0.0.1:8080`; the first `/signup` creates the first account ([`docs/CLOUD.md`](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md)).
+The read-only evidence workspace is `docker compose up -d` on `127.0.0.1:8321` ([`docs/SELF-HOST.md`](https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md)).
 
-### Retell
-
-```bash
-export RETELL_API_KEY=...
-hotato retell health --last 7d
-```
-
-It lists your recent Retell calls, or takes `--call-id` (repeatable) to name them.
-`hotato bland health`, `hotato synthflow health`, and `hotato millis health`
-follow the Vapi shape. Those stacks mix both voices onto one channel, so
-they measure silence timing, dead air and latency gaps, each finding with
-its measured confidence; barge-in and talk-over need two channels.
-
-### Local audio
-
-```bash
-hotato autopsy ./call.wav
-```
-
-Writes a self-contained HTML report to `hotato-output/`, plus the JSON
-`pin` reads. Open the HTML in your browser.
-
-## The core loop
-
-<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
-2. `hotato scan ./calls` -- the folder health report over a directory
-3. `hotato vapi health` -- pull recent Vapi calls and write the health report
-4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
-5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
-<!-- core-loop:end -->
-
-## From finding a bug to gating on it
-
-`autopsy` turns one recording into timestamped incidents. `scan` reads a
-folder and tracks the trend. When you are ready, move a finding into CI:
-`hotato pin` turns one incident into a portable failure check, and `hotato
-prove` re-runs every stored check and fails the build rather than pass on
-evidence it cannot re-read. Every verdict carries its own evidence across
-five dimensions: outcome, policy, conversation, speech, reliability.
-
-A pinned check re-measures its own stored recording, so it holds the build
-red on that bug and catches an edited bundle, a loosened policy, or an
-engine upgrade that scores the same bytes differently. Clearing it takes a
-fresh recording of the same moment against the current agent: `hotato drive
-<bundle>` places that call on Vapi or Twilio, and
-[`docs/RECAPTURE.md`](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md) is the walkthrough for every other
-stack.
-
-[Pin a bug →](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)
-
-For continuous use: run `hotato vapi health` on a schedule, and open
-`hotato console --production-db evidence.db` to watch calls land live.
-
-## Wire it into CI
+### CI
 
 The exit code **is** the verdict: `0` pass, `1` fail, `2` refuse (could not tell).
 
@@ -144,38 +96,66 @@ jobs:
 ```
 
 `contracts/` holds what `pin` wrote. Full workflow: [`docs/CI.md`](https://github.com/attenlabs/hotato/blob/main/docs/CI.md).
-Add `comment-pr: true` (with `pull-requests: write`) and each pull request gets
-one comment, updated in place: the verdict, what failed with its evidence, what
-the change fixed or broke against the base branch, and links to the Failure
-Records and evidence cards ([`docs/PR-COMMENT.md`](https://github.com/attenlabs/hotato/blob/main/docs/PR-COMMENT.md)).
+Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place:
+the verdict, what failed with its evidence, and what changed against the base branch ([`docs/PR-COMMENT.md`](https://github.com/attenlabs/hotato/blob/main/docs/PR-COMMENT.md)).
+
+## Why hotato
+
+- **Offline and deterministic.** The core is stdlib-only Python with no network call of its own; the same recording gives the same report, byte for byte.
+- **Audio-level timing.** It measures the gap between the two voices, where barge-in, talk-over and dead air live and a transcript cannot see.
+- **MIT, no seat cap.** Self-host the CLI, the console and the team app; no per-seat, per-run or per-event meter.
+- **Evidence you can re-run.** Every verdict carries its own evidence and links to the policy it stands on ([`docs/EVIDENCE-CONTRACT.md`](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md)).
+
+## What it finds
+
+| Failure | What hotato measures |
+| :-- | :-- |
+| **Say-do gap** | The caller interrupts to cancel (a barge-in), the agent says "canceled", the booking tool fires anyway: turn timing from the audio, the tool call from your OTel trace. |
+| **Latency spike** | The pause before a reply going from 800 ms to over 2 s. |
+| **Dead air** | That pause reaching 5 s, or the line going quiet. |
+| **Talk-over** | The agent starts a fresh utterance over the caller. |
+
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-demo-report.png" alt="The hotato report for the bundled demo call: the agent talks over a 2.0 s interruption, marked FAIL with the fix" width="720" style="max-width:100%;height:auto;">
+
+The voice failure atlas: public reports of voice-agent failure modes, grouped by mode and regenerated hourly: https://hotato.dev/atlas/
+
+Bland, Synthflow and Millis mix both voices onto one channel, so `hotato <stack> health` measures
+silence timing, dead air and latency gaps there, each finding with its measured confidence;
+barge-in and talk-over need two channels.
+
+## The core loop
+
+<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
+1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
+2. `hotato scan ./calls` -- the folder health report over a directory
+3. `hotato vapi health` -- pull recent Vapi calls and write the health report
+4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
+5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
+<!-- core-loop:end -->
+
+`hotato pin` turns one incident into a portable failure check; `hotato prove` re-measures every stored check
+and fails the build rather than pass on evidence it cannot re-read.
+Clearing a pinned check takes a fresh recording of the same moment: `hotato drive <bundle>` (Vapi or Twilio) or [`docs/RECAPTURE.md`](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
+
+For continuous use: `hotato monitor run` on Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
 
 ## Point your agent at it
 
-Point Claude Code, Cursor, or any coding agent at this repo: it reads
-[`AGENTS.md`](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) and runs the loop end to end offline, no key. Over local
-stdio the MCP server adds the scorer plus read/verify/propose tools:
+Point Claude Code, Cursor, or any coding agent at this repo: it reads [`AGENTS.md`](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) and runs the loop end to end offline, no key.
+Over local stdio the MCP server adds the scorer plus read/verify/propose tools:
 `uvx --from "hotato[mcp]" hotato-mcp` ([`docs/MCP.md`](https://github.com/attenlabs/hotato/blob/main/docs/MCP.md)). Deploying is yours.
-
-## Nothing leaves your machine
-
-hotato runs offline, on the machine that invokes it. The core is stdlib-only
-Python: no account, no key, no network call of its own. Your traces, prompts,
-and audio stay on your disk. Scoring with a language model you host yourself
-is a separate opt-in add-on, outside that core.
 
 ## Go deeper
 
 The whole loop, command by command: [`docs/LIFECYCLE.md`](https://github.com/attenlabs/hotato/blob/main/docs/LIFECYCLE.md).
 First touch to a CI gate: [`docs/GETTING-STARTED.md`](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
 Feed it what you already have: [`docs/CONNECT.md`](https://github.com/attenlabs/hotato/blob/main/docs/CONNECT.md) &#183;
-[`docs/TRACE.md`](https://github.com/attenlabs/hotato/blob/main/docs/TRACE.md) &#183; [`docs/SIMULATE.md`](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md).
-What every verdict stands on: [`docs/EVIDENCE-CONTRACT.md`](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md).
+[`docs/TRACE.md`](https://github.com/attenlabs/hotato/blob/main/docs/TRACE.md) &#183; [`docs/SIMULATE.md`](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md) &#183; [`docs/TESTS.md`](https://github.com/attenlabs/hotato/blob/main/docs/TESTS.md).
 Next to the hosted alternatives: [`docs/COMPARE.md`](https://github.com/attenlabs/hotato/blob/main/docs/COMPARE.md).
 
 The deep toolkit -- capture, simulation, load, benchmarking, the fix ladder,
 the fleet control plane -- lives under `hotato lab` (`hotato lab --help`).
-The public commands are durable. hotato lab moves faster, and every
-command name that worked before 1.17 still runs unchanged.
+The public commands are durable; every command name that worked before 1.17 still runs unchanged.
 
 ## Specifications
 
