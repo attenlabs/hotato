@@ -17,11 +17,13 @@ TOOLS = "Read,Edit,Write,Glob,Grep,Bash(pytest:*),Bash(python3 -m pytest:*),Bash
 
 
 # ---- pure logic -------------------------------------------------------------
-def top_item(md):
-    """First un-done numbered item: `N. title` (done items are marked `[x]`)."""
+def top_item(md, tag=None):
+    """First un-done numbered item: `N. title` (done items are marked `[x]`). With `tag`
+    (BUILDER_ITEM, e.g. "W2.6a"), the un-done item that starts with that tag, so parallel
+    executions each build a different item; None when no such item is open."""
     for ln in md.splitlines():
         m = re.match(r"^\s*\d+\.\s+(?!\[x\])(.*)$", ln)
-        if m:
+        if m and (not tag or m.group(1).strip().split(" ", 1)[0] == tag):
             return m.group(1).strip()
     return None
 
@@ -48,7 +50,7 @@ def agent_prompt(item):
 def agent_argv(prompt, model=None):
     return ["claude", "-p", prompt, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits",
             "--max-budget-usd", str(env_float("BUILDER_MAX_USD", 5)),
-            "--model", model or os.environ.get("BUILDER_MODEL", "claude-sonnet-4-5"), "--output-format", "text"]
+            "--model", model or os.environ.get("BUILDER_MODEL", "claude-sonnet-5-5"), "--output-format", "text"]
 
 
 def agent_env():
@@ -77,9 +79,10 @@ def work(store, rec):
             raise RuntimeError(f"git clone of {r} failed ({cp.returncode}): {redact(cp.stderr)[-300:]}")
         # keep the credential out of .git/config while the agent works in this checkout
         sh(["git", "remote", "set-url", "origin", f"https://github.com/{r}.git"], d)
-        item = top_item(open(os.path.join(d, BACKLOG)).read())
+        tag = os.environ.get("BUILDER_ITEM", "").strip() or None
+        item = top_item(open(os.path.join(d, BACKLOG)).read(), tag)
         if not item:
-            return {"skipped": "backlog empty"}
+            return {"skipped": f"no open backlog item {tag}" if tag else "backlog empty"}
         rec["item"] = item
         branch = f"autopilot/{slug(item)}-{now().strftime('%Y%m%d')}"
         sh(["git", "checkout", "-b", branch], d).check_returncode()

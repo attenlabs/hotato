@@ -162,6 +162,9 @@ def test_upkeep():
 # --- builder / reviewer
 def test_builder_logic():
     assert builder.top_item("# x\n1. [x] done\n2. next one\n3. later") == "next one"
+    md = "# x\n1. [x] W1 done\n2. W2.1a first\n3. W2.6a review queue\n4. W2.6b calibrate"
+    assert builder.top_item(md, "W2.6a") == "W2.6a review queue"
+    assert builder.top_item(md, "W1") is None and builder.top_item(md, "W2.6") is None
     assert builder.slug("Slack/PagerDuty alerting!") == "slack-pagerduty-alerting"
     assert builder.forbidden_paths(["docs/a.md", "autopilot/BACKLOG.md", "autopilot/gates/policy.py", "autopilot/jobs/x.py"]) == ["autopilot/gates/policy.py", "autopilot/jobs/x.py"]
     import os
