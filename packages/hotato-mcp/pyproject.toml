@@ -11,7 +11,27 @@ requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Attention Labs, Inc." }]
-keywords = ["mcp", "mcp-server", "model-context-protocol", "voice-agents", "hotato"]
+keywords = [
+    "mcp", "mcp-server", "model-context-protocol", "voice-agents", "hotato",
+    "voice-ai", "ai-agents", "llm-eval", "regression-testing", "barge-in",
+    "turn-taking",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Quality Assurance",
+    "Natural Language :: English",
+]
 dependencies = ["hotato[mcp]>=1.22.0"]
 
 [project.scripts]
@@ -21,6 +41,8 @@ hotato-mcp = "hotato_mcp:main"
 Homepage = "https://hotato.dev"
 Documentation = "https://hotato.dev/docs/mcp"
 Repository = "https://github.com/attenlabs/hotato"
+Changelog = "https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/attenlabs/hotato/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

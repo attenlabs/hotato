@@ -21,8 +21,11 @@
   "engines": {
     "node": ">=18.17"
   },
+  "author": "Attention Labs, Inc.",
+  "sideEffects": false,
   "scripts": {
     "build": "tsc",
+    "prepublishOnly": "npm run build && node --test",
     "typecheck": "tsc --noEmit",
     "test": "tsc && node --test"
   },
