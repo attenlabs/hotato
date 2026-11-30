@@ -107,3 +107,25 @@ model committed to a verdict), writing a reproducible artifact of raw
 counts, method, and provenance. Re-running on the same corpus with the same
 model reproduces the same split and verdicts: the numbers travel with
 their method and provenance built in.
+
+### Calibrating on review-queue labels
+
+```bash
+hotato rubric calibrate --review-labels ~/.hotato/fleet/serve/default/review-labels
+```
+
+`--review-labels DIR` reads the label files the `hotato console` review
+queue writes (`hotato.review-label.v1`, one JSON file per human pass/fail
+label; see [`docs/WORKSPACE.md`](WORKSPACE.md)). Each label already carries
+the automated verdict it reviews, so no judge runs. The report
+(`hotato.review-agreement.v1`) is **per rubric**: `n`, the agree and
+disagree counts, the human pass/fail split, the reviewers, and the agreement
+fraction with a **Wilson 95% interval**. There is no pooled number across
+rubrics. A rubric with fewer than 10 counted labels reads `INCONCLUSIVE`:
+`n` and the counts are shown, the agreement and its interval are `null`.
+When one reviewer labelled the same rubric on the same call more than once,
+their latest label counts and the earlier ones are reported as superseded.
+A missing directory, a directory with no label file, or a label file edited
+after it was written (its `label_id` no longer matches its content) is a
+usage error (exit 2). `--labeled` and `--review-labels` are mutually
+exclusive.

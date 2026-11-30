@@ -1,4 +1,5 @@
-"""Pin-to-contract: the workspace server's one write action (spec R9).
+"""Pin-to-contract: one of the workspace server's two write actions (spec R9;
+the other is the review label, :mod:`hotato.serve.review`).
 
 ``POST /calls/<subject>/pin`` turns ONE scored candidate moment from the
 console sidecar into a portable ``.hotato`` failure contract by delegating to

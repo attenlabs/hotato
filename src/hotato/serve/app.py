@@ -18,13 +18,15 @@ dependency. Design points:
   itself writes.
 * **Zero egress.** The server only binds a listening socket; it never opens an
   outbound connection and imports nothing that phones home. Evidence stays local.
-* **Reads everywhere, one write route.** Each GET opens its own
+* **Reads everywhere, two write routes.** Each GET opens its own
   :class:`Registry` connection (the registry is single-thread per connection)
-  and only ``SELECT``s. The single write route is ``POST /calls/<id>/pin``
-  (:mod:`hotato.serve.pin`): it delegates to the EXISTING fleet
-  label/contract machinery, is CSRF-fenced (same-origin check on cookie auth)
-  and audit-logged, and refuses -- with its reason, HTTP 4xx, no artifact --
-  exactly where the CLI would.
+  and only ``SELECT``s. The write routes are ``POST /calls/<id>/pin``
+  (:mod:`hotato.serve.pin`), which delegates to the EXISTING fleet
+  label/contract machinery, and ``POST /review/<id>/label``
+  (:mod:`hotato.serve.review`), which writes one human review label as one
+  JSON file under the workspace state dir. Both are CSRF-fenced (same-origin
+  check on cookie auth) and audit-logged, and refuse -- with their reason,
+  HTTP 4xx, nothing written -- on invalid input.
 
 Every view has a ``?format=json`` machine mirror built from the SAME model dict
 the HTML renderer formats, so the two can never diverge.
@@ -72,6 +74,8 @@ _EVIDENCE_MAX_BYTES = 5 * 1024 * 1024
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 # The one write route (R9): pin a scored candidate moment to a contract.
 _PIN_PATH = re.compile(r"^/calls/(.+)/pin$")
+# The review-queue write route (W2.6a): one human pass/fail label per POST.
+_REVIEW_LABEL_PATH = re.compile(r"^/review/(.+)/label$")
 
 
 def _safe_dirname(workspace: str) -> str:
@@ -136,6 +140,14 @@ class ServeContext:
         from .production_bridge import read_production_snapshot
 
         return read_production_snapshot(self.production_db)
+
+    @property
+    def labels_dir(self) -> str:
+        """Where this workspace's review labels live (one JSON file each),
+        beside the audit log and outside the derived score sidecar."""
+        from ..review_labels import default_labels_dir
+
+        return default_labels_dir(self.state_dir)
 
     def authenticate(self, headers, query) -> Tuple[bool, str, Optional[str], str]:
         """Authenticate a request. Returns ``(ok, who, set_cookie, via)`` where
@@ -289,7 +301,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, body, ctype, extra)
 
     def do_POST(self):  # noqa: N802 - http.server dispatch name
-        """The server's ONE write route: ``POST /calls/<subject>/pin`` (R9).
+        """The server's write routes: ``POST /calls/<subject>/pin`` (R9) and
+        ``POST /review/<subject>/label`` (W2.6a).
 
         Auth is the same bearer/cookie check every GET runs -- an
         unauthenticated POST is a 401 and is never routed (no courtesy landing
@@ -331,8 +344,8 @@ class _Handler(BaseHTTPRequestHandler):
             extra["Set-Cookie"] = cookie
 
         if via == "cookie" and not self._post_same_origin():
-            status, body, ctype, rextra = self._pin_refused(
-                ctx, fmt, 403,
+            status, body, ctype, rextra = self._write_refused(
+                ctx, fmt, 403, "Write refused", "/calls",
                 "cross-origin write refused: this POST authenticated with a "
                 "session cookie but carried no same-origin Origin/Referer "
                 "header. Use the workspace page's own form, or send "
@@ -365,6 +378,9 @@ class _Handler(BaseHTTPRequestHandler):
         return False
 
     def _route_post(self, ctx, path, fmt):
+        review = _REVIEW_LABEL_PATH.match(path)
+        if review:
+            return self._post_review_label(ctx, unquote(review.group(1)), fmt)
         match = _PIN_PATH.match(path)
         if not match:
             return self._not_found(ctx, fmt, "No such write route: " + path)
@@ -391,6 +407,34 @@ class _Handler(BaseHTTPRequestHandler):
                            workspace=ctx.workspace)
         return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
 
+    def _post_review_label(self, ctx, subject, fmt):
+        """Record one human review label (W2.6a). Every field comes from the
+        form the person submitted; a refusal writes nothing."""
+        from .review import ReviewRefused, record_label
+        try:
+            form = self._read_form()
+        except ValueError as exc:
+            return self._write_refused(ctx, fmt, 400, "Label refused",
+                                       "/review", str(exc))
+        try:
+            result = record_label(
+                workspace=ctx.workspace, production_db=ctx.production_db,
+                labels_dir=ctx.labels_dir, subject=subject,
+                rubric=form.get("rubric"), label=form.get("label"),
+                reviewer=form.get("reviewer"),
+                evidence_sha256=form.get("evidence_sha256"),
+                note=form.get("note"))
+        except ReviewRefused as refusal:
+            return self._write_refused(ctx, fmt, refusal.status,
+                                       "Label refused", "/review",
+                                       refusal.reason)
+        if fmt == "json":
+            return 200, _json_bytes(result), "application/json; charset=utf-8", {}
+        doc = _render.page("Label recorded", "/review",
+                           _render.render_review_label_result(result),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
     def _read_form(self, limit: int = 64 * 1024) -> dict:
         """The POST body as a flat form dict. Only
         ``application/x-www-form-urlencoded`` is accepted (the plain-HTML form
@@ -399,7 +443,7 @@ class _Handler(BaseHTTPRequestHandler):
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0]
         if ctype.strip().lower() != "application/x-www-form-urlencoded":
             raise ValueError(
-                "the pin form posts application/x-www-form-urlencoded; got "
+                "the form posts application/x-www-form-urlencoded; got "
                 + repr(ctype or None))
         try:
             length = int(self.headers.get("Content-Length") or "0")
@@ -410,6 +454,18 @@ class _Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8", "replace")
         return {key: values[0]
                 for key, values in parse_qs(raw, keep_blank_values=True).items()}
+
+    def _write_refused(self, ctx, fmt, status, title, active, reason):
+        """A refused write on any route: the status + reason, nothing
+        written."""
+        if fmt == "json":
+            return status, _json_bytes({"error": title.lower(),
+                                        "message": reason}), \
+                "application/json; charset=utf-8", {}
+        doc = _render.page(title, active,
+                           _render.render_write_refused(title, reason),
+                           workspace=ctx.workspace)
+        return status, doc.encode("utf-8"), "text/html; charset=utf-8", {}
 
     def _pin_refused(self, ctx, fmt, status, reason):
         """A refused pin: the status + reason, and NO artifact exists. One
@@ -436,6 +492,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._view(ctx, "health", query, fmt)
         if path == "/calls":
             return self._calls_feed(ctx, query, fmt)
+        if path == "/trends":
+            return self._trends(ctx, query, fmt)
+        if path == "/review":
+            return self._review_queue(ctx, query, fmt)
         if path.startswith("/calls/"):
             subject = unquote(path.split("/", 2)[2]) if path.count("/") >= 2 else ""
             return self._call_detail(ctx, subject, fmt)
@@ -534,6 +594,39 @@ class _Handler(BaseHTTPRequestHandler):
                            _render.render_calls_feed(model, etag=etag),
                            workspace=ctx.workspace)
         return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {"ETag": etag}
+
+    def _trends(self, ctx, query, fmt):
+        """Per-day tiles over the console sidecar (W2.5a): calls scored and
+        incidents by type. A day with no score record reads "no data" (null
+        in the JSON mirror), never 0. A malformed ``days``/``end`` is a 400."""
+        try:
+            model = _data.build_console_trends(
+                ctx.workspace, ctx.production_db, days=_q(query, "days"),
+                end=_q(query, "end"))
+        except ValueError as exc:
+            return self._bad_request(ctx, fmt, str(exc))
+        if fmt == "json":
+            return 200, _json_bytes(model), "application/json; charset=utf-8", {}
+        doc = _render.page("Trends", "/trends",
+                           _render.render_console_trends(model),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
+    def _review_queue(self, ctx, query, fmt):
+        """The human review queue (W2.6a): flagged calls with their labels.
+        Reading it never writes a label."""
+        try:
+            model = _data.build_review_queue(
+                ctx.workspace, ctx.production_db, ctx.labels_dir,
+                limit=_q(query, "limit"))
+        except ValueError as exc:
+            return self._bad_request(ctx, fmt, str(exc))
+        if fmt == "json":
+            return 200, _json_bytes(model), "application/json; charset=utf-8", {}
+        doc = _render.page("Review", "/review",
+                           _render.render_review_queue(model),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
 
     def _call_detail(self, ctx, subject, fmt):
         """One call's derived record (R6). The JSON mirror returns the same
@@ -885,7 +978,9 @@ def _print_banner(ctx, host, port, *, source, generated, state_dir, url,
         print("  token:     %s   (%s)" % (ctx.token, source), file=out)
     print("  audit log: %s   (append-only)"
           % os.path.join(state_dir, "audit.jsonl"), file=out)
-    print("  writes:    one route -- pin-to-contract (POST /calls/<id>/pin, "
-          "CSRF-fenced, audited); every view reads with SELECTs. No "
-          "telemetry, no external calls.", file=out)
+    print("  writes:    two routes -- pin-to-contract (POST /calls/<id>/pin) "
+          "and review labels (POST /review/<id>/label, one JSON file each "
+          "under %s); both CSRF-fenced and audited; every view reads with "
+          "SELECTs. No telemetry, no external calls." % ctx.labels_dir,
+          file=out)
     out.flush()

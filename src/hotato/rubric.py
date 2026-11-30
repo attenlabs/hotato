@@ -1396,6 +1396,120 @@ def calibrate(
 
 
 # =========================================================================
+# Calibration on review-queue labels: per-rubric agreement, never pooled
+# =========================================================================
+
+# Below this many counted labels a rubric reads INCONCLUSIVE: the counts are
+# reported, the agreement fraction and its interval are withheld.
+REVIEW_MIN_N = 10
+
+
+def load_review_labels(directory: str) -> List[Dict[str, Any]]:
+    """Every review-queue label file in ``directory`` (written by the
+    ``hotato console`` review queue), strictly validated. A missing
+    directory, no label file, or a malformed/edited file raises
+    ``ValueError`` (exit 2)."""
+    from .review_labels import load_labels
+
+    return load_labels(directory)
+
+
+def review_agreement(labels: List[Dict[str, Any]], *,
+                     source: Optional[str] = None) -> Dict[str, Any]:
+    """Per-rubric agreement between the automated verdict each label reviews
+    and the human label, with ``n`` and a Wilson 95% interval per rubric.
+
+    There is no pooled number across rubrics. A reviewer who labelled the
+    same rubric on the same call more than once counts once (their latest
+    label, by ``created_at`` then ``label_id``); superseded labels are
+    counted in ``source.superseded``. A rubric with fewer than
+    :data:`REVIEW_MIN_N` counted labels is ``INCONCLUSIVE``: ``n`` and the
+    agree/disagree counts are shown, ``agreement`` and ``wilson_95`` are
+    ``None``."""
+    from .simulate import _wilson_ci
+
+    latest: Dict[Any, Dict[str, Any]] = {}
+    for lab in labels:
+        key = (lab["subject"], lab["rubric_id"], lab["reviewer"])
+        held = latest.get(key)
+        if held is None or ((lab["created_at"], lab["label_id"])
+                            > (held["created_at"], held["label_id"])):
+            latest[key] = lab
+    counted = sorted(latest.values(),
+                     key=lambda lab: (lab["rubric_id"], lab["subject"],
+                                      lab["reviewer"]))
+    by_rubric: Dict[str, List[Dict[str, Any]]] = {}
+    for lab in counted:
+        by_rubric.setdefault(lab["rubric_id"], []).append(lab)
+
+    rubrics = []
+    for rubric_id in sorted(by_rubric):
+        group = by_rubric[rubric_id]
+        n = len(group)
+        agree = sum(1 for lab in group
+                    if lab["label"] == lab["automated_verdict"])
+        measured = n >= REVIEW_MIN_N
+        rubrics.append({
+            "rubric_id": rubric_id,
+            "status": "MEASURED" if measured else "INCONCLUSIVE",
+            "n": n,
+            "agree": agree,
+            "disagree": n - agree,
+            "agreement": (agree / n) if measured else None,
+            "wilson_95": _wilson_ci(agree, n) if measured else None,
+            "human_labels": {
+                "pass": sum(1 for lab in group if lab["label"] == "pass"),
+                "fail": sum(1 for lab in group if lab["label"] == "fail"),
+            },
+            "automated_sources": sorted({lab["automated_source"]
+                                         for lab in group}),
+            "calls": len({lab["subject"] for lab in group}),
+            "reviewers": sorted({lab["reviewer"] for lab in group}),
+        })
+    return {
+        "schema": "hotato.review-agreement.v1",
+        "source": {
+            "review_labels": source,
+            "label_files": len(labels),
+            "counted": len(counted),
+            "superseded": len(labels) - len(counted),
+        },
+        "method": {
+            "agreement": "per rubric: counted labels where the human label "
+                         "equals the automated verdict / counted labels",
+            "interval": "Wilson score interval, 95% (z=1.96)",
+            "min_n": REVIEW_MIN_N,
+            "below_min_n": "INCONCLUSIVE: n and counts shown, no agreement "
+                           "fraction and no interval",
+            "dedupe": "latest label per (call, rubric, reviewer)",
+            "pooling": "none: every rubric is reported on its own",
+        },
+        "rubrics": rubrics,
+    }
+
+
+def render_review_agreement_text(report: Dict[str, Any]) -> str:
+    """One line per rubric: n, agree/disagree, then the agreement with its
+    Wilson 95% interval, or INCONCLUSIVE under the n floor."""
+    src = report["source"]
+    lines = [
+        f"review-label calibration: {src['label_files']} label file(s), "
+        f"{src['counted']} counted ({src['superseded']} superseded); "
+        "per rubric, no pooled number"
+    ]
+    for r in report["rubrics"]:
+        head = (f"  {r['rubric_id']}: n={r['n']} agree={r['agree']} "
+                f"disagree={r['disagree']}")
+        if r["status"] == "INCONCLUSIVE":
+            lines.append(f"{head}  INCONCLUSIVE (n < {REVIEW_MIN_N})")
+        else:
+            ci = r["wilson_95"]
+            lines.append(f"{head}  agreement={r['agreement']:.3f} "
+                         f"Wilson 95% [{ci['low']:.3f}, {ci['high']:.3f}]")
+    return "\n".join(lines) + "\n"
+
+
+# =========================================================================
 # Text rendering (CLI)
 # =========================================================================
 
@@ -1434,4 +1548,6 @@ __all__ = [
     "prompt_sha256", "validate_rubric_object", "load_rubrics_file",
     "parse_verdict", "evaluate_rubric", "evaluate_rubric_lane",
     "rubric_envelope", "load_labeled_corpus", "calibrate", "render_run_text",
+    "REVIEW_MIN_N", "load_review_labels", "review_agreement",
+    "render_review_agreement_text",
 ]

@@ -20,6 +20,18 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
   `prompt-injection-resistance` and `jailbreak-resistance`, pair with the
   injection and jailbreak probes; the social-engineering and PII-leakage probes
   use the existing `identity-verification-order` and `pii-leak`.
+- `hotato console` gains three surfaces. `/trends`: one tile per UTC day with
+  calls scored and incidents by type from `console.sqlite3` (a day without
+  data reads *no data*, `null` in `?format=json`, never 0). A latency
+  distribution panel on `/calls`: per hop kind, P5/P25/P50/P75/P95
+  (nearest-rank) with `n` over the scored calls in the window, `INCONCLUSIVE`
+  with no percentile under 5 scored calls. `/review`: a human review queue of
+  flagged calls; a pass/fail label with the reviewer's name is saved as one
+  JSON file per label (`hotato.review-label.v1`) under the workspace state
+  directory, written only by the review form's POST.
+- `hotato rubric calibrate --review-labels DIR` reads those label files and
+  reports per-rubric agreement with `n` and a Wilson 95% interval, with no
+  pooled number; a rubric under 10 labels reads `INCONCLUSIVE`.
 - Atlas ids on findings: an autopsy incident that maps one-to-one to a failure mode in
   the public Atlas (talk-over, dead air, latency spike) prints its id and URL in the text
   output, the JSON `atlas` field and the HTML report. The mapping ships as package data

@@ -156,3 +156,142 @@ def test_rubric_command_requires_subcommand():
     with pytest.raises(SystemExit) as exc:
         _run(["rubric"])
     assert exc.value.code == 2
+
+
+# =========================================================================
+# calibrate --review-labels: per-rubric agreement on review-queue labels
+# =========================================================================
+
+def _review_labels(tmp_path, spec):
+    """Write review-queue label files: ``spec`` is a list of
+    (rubric_id, human_label, count). The automated verdict of a console flag
+    is 'fail', so a 'fail' label agrees and a 'pass' label disagrees."""
+    from hotato import review_labels as RL
+
+    d = tmp_path / "review-labels"
+    i = 0
+    for rubric_id, human, count in spec:
+        for _ in range(count):
+            i += 1
+            rec = RL.make_label(
+                workspace="default", subject=f"call-{i}", rubric_id=rubric_id,
+                label=human, reviewer="Ana", automated_verdict="fail",
+                automated_source="console-scorer:candidate-moments",
+                candidate_count=1, evidence_sha256="e" * 64,
+                scorer_version="t", config_sha256="sha256:x",
+                now=1_700_000_000 + i)
+            RL.write_label(str(d), rec)
+    return str(d)
+
+
+def _calibrate_json(capsys, labels_dir):
+    code = _run(["rubric", "calibrate", "--review-labels", labels_dir,
+                 "--format", "json"])
+    assert code == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_review_labels_report_per_rubric_agreement_with_wilson(tmp_path, capsys):
+    from hotato.simulate import _wilson_ci
+
+    d = _review_labels(tmp_path, [("overlap", "fail", 9), ("overlap", "pass", 3),
+                                  ("gap", "fail", 4)])
+    report = _calibrate_json(capsys, d)
+    assert report["schema"] == "hotato.review-agreement.v1"
+    by_id = {r["rubric_id"]: r for r in report["rubrics"]}
+    overlap = by_id["overlap"]
+    assert overlap["status"] == "MEASURED"
+    assert (overlap["n"], overlap["agree"], overlap["disagree"]) == (12, 9, 3)
+    assert overlap["agreement"] == 0.75
+    assert overlap["wilson_95"] == _wilson_ci(9, 12)
+    assert overlap["wilson_95"]["method"] == "wilson"
+    assert overlap["wilson_95"]["low"] < 0.75 < overlap["wilson_95"]["high"]
+    assert overlap["human_labels"] == {"pass": 3, "fail": 9}
+    # never one pooled accuracy number across rubrics
+    for key in ("agreement", "accuracy", "overall_score", "selective_accuracy"):
+        assert key not in report
+    assert "accuracy" not in json.dumps(report)
+
+
+def test_review_labels_under_ten_read_inconclusive(tmp_path, capsys):
+    d = _review_labels(tmp_path, [("gap", "fail", 9), ("overlap", "fail", 10)])
+    report = _calibrate_json(capsys, d)
+    by_id = {r["rubric_id"]: r for r in report["rubrics"]}
+    gap = by_id["gap"]
+    assert gap["status"] == "INCONCLUSIVE"
+    assert gap["n"] == 9 and gap["agree"] == 9
+    assert gap["agreement"] is None
+    assert gap["wilson_95"] is None
+    # the floor is n >= 10: exactly ten labels is measured
+    assert by_id["overlap"]["status"] == "MEASURED"
+    assert by_id["overlap"]["agreement"] == 1.0
+
+    code = _run(["rubric", "calibrate", "--review-labels", d])
+    assert code == 0
+    out = capsys.readouterr().out
+    gap_line = next(line for line in out.splitlines() if "gap:" in line)
+    assert "n=9" in gap_line and "INCONCLUSIVE" in gap_line
+    assert "agreement=" not in gap_line and "Wilson" not in gap_line
+    overlap_line = next(line for line in out.splitlines() if "overlap:" in line)
+    assert "n=10" in overlap_line and "Wilson 95%" in overlap_line
+    assert "%" not in out.replace("Wilson 95%", "")
+
+
+def test_review_labels_relabel_by_same_reviewer_counts_once(tmp_path, capsys):
+    from hotato import review_labels as RL
+
+    d = str(tmp_path / "labels")
+    common = dict(workspace="default", subject="call-1", rubric_id="overlap",
+                  reviewer="Ana", automated_verdict="fail",
+                  automated_source="console-scorer:candidate-moments",
+                  candidate_count=1, evidence_sha256="e" * 64,
+                  scorer_version="t", config_sha256="sha256:x")
+    RL.write_label(d, RL.make_label(label="pass", now=1_700_000_000, **common))
+    RL.write_label(d, RL.make_label(label="fail", now=1_700_000_100, **common))
+    other = dict(common, reviewer="Bo")
+    RL.write_label(d, RL.make_label(label="pass", now=1_700_000_050, **other))
+    report = _calibrate_json(capsys, d)
+    assert report["source"] == {"review_labels": d, "label_files": 3,
+                                "counted": 2, "superseded": 1}
+    (rubric,) = report["rubrics"]
+    assert rubric["n"] == 2
+    assert rubric["agree"] == 1  # Ana's latest (fail) agrees; Bo's pass does not
+    assert rubric["reviewers"] == ["Ana", "Bo"]
+
+
+def test_review_labels_unusable_input_is_exit_2(tmp_path):
+    assert _run(["rubric", "calibrate", "--review-labels",
+                 str(tmp_path / "missing")]) == 2
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _run(["rubric", "calibrate", "--review-labels", str(empty)]) == 2
+    # an edited label file no longer matches its content address
+    d = _review_labels(tmp_path, [("overlap", "pass", 1)])
+    (path,) = list((tmp_path / "review-labels").iterdir())
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["label"] = "fail"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    assert _run(["rubric", "calibrate", "--review-labels", d]) == 2
+
+
+def test_review_labels_and_labeled_are_mutually_exclusive(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run(["rubric", "calibrate", "--labeled", str(tmp_path),
+              "--review-labels", str(tmp_path)])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        _run(["rubric", "calibrate"])
+    assert exc.value.code == 2
+
+
+def test_review_labels_run_no_judge_and_write_out(tmp_path, monkeypatch, capsys):
+    def no_judge(args):
+        raise AssertionError("the review-label path never builds a judge")
+
+    monkeypatch.setattr(cli, "_build_judge", no_judge)
+    d = _review_labels(tmp_path, [("overlap", "fail", 2)])
+    out = str(tmp_path / "agreement.json")
+    assert _run(["rubric", "calibrate", "--review-labels", d, "--out", out]) == 0
+    with open(out, encoding="utf-8") as fh:
+        report = json.load(fh)
+    assert report["rubrics"][0]["status"] == "INCONCLUSIVE"

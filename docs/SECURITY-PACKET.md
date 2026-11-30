@@ -138,7 +138,8 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
 
 The threat model also covers the self-hosted team workspace (`hotato serve`):
 it binds `127.0.0.1` unless you pass `--host`, every request needs a token,
-and its one write route is protected against cross-site requests. Placing a
+and its two write routes (pin-to-contract and review labels) are protected
+against cross-site requests. Placing a
 live test call (`hotato drive`) needs an explicit confirmation.
 
 Recordings themselves carry sensitive content (names, account numbers,

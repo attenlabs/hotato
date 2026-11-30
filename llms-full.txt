@@ -11576,6 +11576,28 @@ counts, method, and provenance. Re-running on the same corpus with the same
 model reproduces the same split and verdicts: the numbers travel with
 their method and provenance built in.
 
+### Calibrating on review-queue labels
+
+```bash
+hotato rubric calibrate --review-labels ~/.hotato/fleet/serve/default/review-labels
+```
+
+`--review-labels DIR` reads the label files the `hotato console` review
+queue writes (`hotato.review-label.v1`, one JSON file per human pass/fail
+label; see [`docs/WORKSPACE.md`](WORKSPACE.md)). Each label already carries
+the automated verdict it reviews, so no judge runs. The report
+(`hotato.review-agreement.v1`) is **per rubric**: `n`, the agree and
+disagree counts, the human pass/fail split, the reviewers, and the agreement
+fraction with a **Wilson 95% interval**. There is no pooled number across
+rubrics. A rubric with fewer than 10 counted labels reads `INCONCLUSIVE`:
+`n` and the counts are shown, the agreement and its interval are `null`.
+When one reviewer labelled the same rubric on the same call more than once,
+their latest label counts and the earlier ones are reported as superseded.
+A missing directory, a directory with no label file, or a label file edited
+after it was written (its `label_id` no longer matches its content) is a
+usage error (exit 2). `--labeled` and `--review-labels` are mutually
+exclusive.
+
 
 ================================================================================
 FILE: docs/SECURITY-PACKET.md
@@ -11721,7 +11743,8 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
 
 The threat model also covers the self-hosted team workspace (`hotato serve`):
 it binds `127.0.0.1` unless you pass `--host`, every request needs a token,
-and its one write route is protected against cross-site requests. Placing a
+and its two write routes (pin-to-contract and review labels) are protected
+against cross-site requests. Placing a
 live test call (`hotato drive`) needs an explicit confirmation.
 
 Recordings themselves carry sensitive content (names, account numbers,
@@ -11754,10 +11777,10 @@ The stack is small on purpose:
 - **hotato**: the `pip`-installable package. A stdlib-only core, runtime
   dependency list empty, so the default image needs no network and no
   third-party package to run it.
-- **`hotato serve`**: the token-authenticated workspace (calls, suite health,
-  failure clusters, failure records, release readiness, plus scenario-matrix
-  and conversation-inspector drill-ins; one write route, pinning a call to a
-  contract). See [`docs/WORKSPACE.md`](WORKSPACE.md).
+- **`hotato serve`**: the token-authenticated workspace (calls, trends, the
+  review queue, suite health, failure clusters, failure records, release
+  readiness, plus scenario-matrix and conversation-inspector drill-ins; two
+  write routes, pinning a call to a contract and recording a review label). See [`docs/WORKSPACE.md`](WORKSPACE.md).
 - **Ollama** (optional): a local model judge scoring a transcript against
   criteria you write, opt-in behind a compose profile; the default stays local.
 
@@ -13978,11 +14001,13 @@ it:
   printed `/?token=…` URL, then the token is stripped from the address bar
   via a redirect; it stays out of every response body. An unauthenticated
   request gets `401` before it's routed anywhere.
-- **Reads everywhere; one fenced write route.** Every view issues only
+- **Reads everywhere; two fenced write routes.** Every view issues only
   `SELECT`s against the registry and reads evidence blobs by digest. The
-  single write endpoint, `POST /calls/<id>/pin`, delegates to the same
-  fleet label/contract machinery the CLI drives, and is fenced beyond the
-  bearer/cookie auth above: the session cookie is `SameSite=Strict`, and a
+  write endpoints are `POST /calls/<id>/pin`, which delegates to the same
+  fleet label/contract machinery the CLI drives, and
+  `POST /review/<id>/label`, which writes one human review label as one
+  JSON file under `…/serve/<workspace>/review-labels/` (never replacing an
+  existing file). Both are fenced beyond the bearer/cookie auth above: the session cookie is `SameSite=Strict`, and a
   cookie-authenticated POST must carry a same-origin `Origin`/`Referer`
   header matching the request's own `Host` -- a forged cross-site form is
   refused `403` before any handler runs (a bearer-authenticated request
@@ -13992,7 +14017,7 @@ it:
   (`…/serve/<workspace>/audit.jsonl`, `0600`), recording who
   (token/session prefix, the secret stays out of it), what (method + path,
   token stripped from the query), when, and the response status of every
-  request -- pin attempts included, accepted or refused.
+  request -- pin and label attempts included, accepted or refused.
 - **Zero egress.** The server only binds a listening socket: no outbound
   connection, nothing that phones home. Audio, traces, and evaluations
   stay on the machine. A test allowlists loopback and fails if any view
@@ -15398,7 +15423,7 @@ hotato serve: workspace 'default'
   token:     Ab3xQ_p1…                 (generated, stored 0600 at …/serve/default/token)
   open:      http://127.0.0.1:8321/?token=Ab3xQ_p1…
   audit log: /home/you/.hotato/fleet/serve/default/audit.jsonl   (append-only)
-  writes:    one route -- pin-to-contract (POST /calls/<id>/pin, CSRF-fenced, audited); every view reads with SELECTs. No telemetry, no external calls.
+  writes:    two routes -- pin-to-contract (POST /calls/<id>/pin) and review labels (POST /review/<id>/label, one JSON file each under …/serve/default/review-labels); both CSRF-fenced and audited; every view reads with SELECTs. No telemetry, no external calls.
 ```
 
 Open the `open:` URL in a browser; the server sets a session cookie and
@@ -15441,13 +15466,15 @@ exit codes apply.
 Every view has a machine mirror at `?format=json` (same auth, same data) so
 agents and scripts can drive the workspace without scraping HTML.
 
-The nav reads as one product: **Calls · Suite health · Failure clusters ·
-Failure records · Release readiness**; the scenario matrix, one call, one
-conversation, and one record are drill-ins.
+The nav reads as one product: **Calls · Trends · Review · Suite health ·
+Failure clusters · Failure records · Release readiness**; the scenario
+matrix, one call, one conversation, and one record are drill-ins.
 
 | View | URL | Shows |
 |---|---|---|
-| **Calls** | `/calls` | The console feed over scored production calls, with the "contracts protecting this agent" count in its header (see [The call feed](#the-call-feed-calls)). |
+| **Calls** | `/calls` | The console feed over scored production calls, with the "contracts protecting this agent" count in its header and the latency distribution panel (see [The call feed](#the-call-feed-calls)). |
+| **Trends** | `/trends` | One tile per UTC day: calls scored and incidents by type from the console sidecar; a day without data reads *no data* (see [Trends](#trends-trends)). |
+| **Review** | `/review` | The human review queue: flagged calls, each with a pass/fail label form; every label is saved as one JSON file (see [The review queue](#the-review-queue-review)). |
 | **One call** | `/calls/<id>` | One call's derived score record: per-dimension observations, ranked candidate moments **each with a pin-to-contract form**, the timing waterfall, evidence lanes, and the audio path as recorded. |
 | **Suite health** | `/health` | Your CI suite's history from the fleet registry: ingest counts, evaluated coverage, and per-dimension failure rate over time, **separated for real and simulated** conversations. Sparse days/dimensions read *not enough history* rather than a misleading point. No single combined quality score -- each dimension keeps its own number. (`/production` serves the same view for URL compatibility.) |
 | **Failure clusters** | `/clusters` | Failed evaluations and assertions grouped by **observable signature** (dimension + assertion kind + reason-class), with counts and drill-through into the inspector -- it groups what was observed; the cause stays yours to determine. |
@@ -15541,7 +15568,18 @@ dropped filter. Pagination is keyset (`cursor`, `limit`) -- every page is one
 bounded query, and the trends strip above the table reports call volume, the
 score-state split, the candidate-moment share, and per-kind hop-latency
 p50/p95 (nearest-rank) over the whole filtered window; hop kinds keep their
-own percentiles and state their authorities.
+own percentiles and state their authorities. With fewer than 5 scored calls
+in the window each kind shows its count and reads `INCONCLUSIVE`, with no
+p50/p95.
+
+Below the trends strip, the **latency distribution panel** reports, per hop
+kind, P5 / P25 / P50 / P75 / P95 (nearest-rank) over the hop latencies of the
+`SCORED` calls in the filtered window, with `n` (hop values) and the number
+of contributing calls beside each kind, plus its declared authorities. With
+fewer than 5 scored calls in the window the panel reads `INCONCLUSIVE` and
+shows the counts with no percentile (a kind with fewer than 5 contributing
+calls reads `INCONCLUSIVE` the same way). The JSON mirror carries the panel
+under `latency_distribution` (`percentiles_ms` is `null` when inconclusive).
 
 The feed's JSON mirror carries an `ETag` and answers a matching
 `If-None-Match` with a body-less 304. The page's small inline script polls
@@ -15566,6 +15604,54 @@ Where the session has finalized (`COMPLETE`/`DEGRADED`), the view also shows
 the exact `hotato production export-regression <id> --out DIR --db FILE`
 command that exports it as an offline-verifiable regression candidate.
 
+### Trends (`/trends`)
+
+`/trends` reads the console sidecar (joined read-only with the evidence
+database's sessions) and renders one tile per UTC day of the window, oldest
+first. Each tile shows the **calls scored** that day (`SCORED` records; any
+`NOT_SCORABLE` and `ERROR` counts are listed beneath) and the **incidents by
+type** -- the candidate moments the deterministic scorer surfaced on that
+day's scored calls, counted per scan kind. A session's day is the UTC day of
+its arrival stamp (`received:arrival_clock`).
+
+A day with no score record reads **no data** -- in the JSON mirror
+`has_data` is `false` and every count is `null`, never `0`. A day whose
+sessions all landed `NOT_SCORABLE`/`ERROR` shows `0` calls scored (a counted
+value) and *no data* for incidents (nothing was measured).
+
+The window is query-param driven: `days` (1-90, default 14) and `end`
+(`YYYY-MM-DD`, default the server's current UTC day); a malformed value is a
+400. When the latest day with data falls outside the window, the page links
+to the window ending on that day.
+
+### The review queue (`/review`)
+
+`/review` lists the calls the scorer flagged -- `SCORED` calls with at least
+one candidate moment -- newest arrival first, each with the rubrics that
+flagged it (the scan kinds with a candidate moment, for example
+`overlap_while_agent_talking`) and every label already recorded for it.
+
+Each row carries a plain HTML form: choose the rubric, choose `pass` or
+`fail`, enter your name, optionally add a note, and submit. Neither the label
+nor the reviewer is pre-filled. The POST (`/review/<id>/label`) refuses with
+its reason and writes nothing when the label or reviewer is missing, the
+rubric did not flag that call, the call is not flagged, or the page is stale
+(the form binds the score record's `evidence_sha256`).
+
+An accepted label is written as **one JSON file**
+(`hotato.review-label.v1`) at
+`<registry>/serve/<workspace>/review-labels/<label_id>.json`, beside the
+audit log and outside the derived sidecar, so labels survive a restart and a
+`--rebuild-scores`. Each file records the call, the rubric, the human label,
+the reviewer, the automated verdict it reviews (`fail`: the scorer surfaced
+a candidate moment), the scorer version, config hash, and evidence digest,
+and a UTC timestamp. `label_id` is the content address of the record; a new
+file never replaces an existing one. Labels are only written by this POST: no
+view and no worker writes one.
+
+`hotato rubric calibrate --review-labels DIR` reads these files and reports
+per-rubric agreement (see [`docs/RUBRIC.md`](RUBRIC.md)).
+
 ### Pin-to-contract (`POST /calls/<id>/pin`)
 
 Each top-ranked candidate moment on a SCORED call carries a small form:
@@ -15587,7 +15673,7 @@ record's `evidence_sha256`; a rebuilt sidecar refuses), or a trust-preflight
 refusal. The mint + label + registration step is atomic, so a refused pin
 leaves no contract, no label, and no registry row.
 
-The route is the server's one write action and is fenced three ways: the
+Both write routes (the pin and the review label) are fenced three ways: the
 same bearer/cookie auth as every view (an unauthenticated POST is 401), the
 session cookie's `SameSite=Strict`, and a same-origin check -- a
 cookie-authenticated POST must carry an `Origin` (or `Referer`) header
@@ -15609,7 +15695,7 @@ The token is compared in constant time (`hmac.compare_digest`). Without
 first start and stored `0600` at `<registry>/serve/<workspace>/token`, so
 a restart keeps the same URL. Sessions live only in memory, never
 persisted, never cross-tenant. The session cookie is `HttpOnly` +
-`SameSite=Strict`, and the one write route adds a same-origin check on
+`SameSite=Strict`, and both write routes add a same-origin check on
 cookie-authenticated POSTs (see
 [Pin-to-contract](#pin-to-contract-post-callsidpin)).
 
@@ -15624,9 +15710,10 @@ Every request appends one JSONL line to
 
 `who` is a token/session **prefix**, never the secret; the `token`
 parameter is stripped from the recorded query. The audit log is the only
-file the serve layer itself writes; a pin-to-contract POST additionally
-writes its contract bundle and registry rows through the fleet machinery,
-and each attempt is one audit line.
+file the serve layer writes on a read; a pin-to-contract POST additionally
+writes its contract bundle and registry rows through the fleet machinery, a
+review-label POST writes its one label file, and each attempt is one audit
+line.
 
 ## Binding 127.0.0.1 by default
 

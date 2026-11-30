@@ -11,10 +11,10 @@ The stack is small on purpose:
 - **hotato**: the `pip`-installable package. A stdlib-only core, runtime
   dependency list empty, so the default image needs no network and no
   third-party package to run it.
-- **`hotato serve`**: the token-authenticated workspace (calls, suite health,
-  failure clusters, failure records, release readiness, plus scenario-matrix
-  and conversation-inspector drill-ins; one write route, pinning a call to a
-  contract). See [`docs/WORKSPACE.md`](WORKSPACE.md).
+- **`hotato serve`**: the token-authenticated workspace (calls, trends, the
+  review queue, suite health, failure clusters, failure records, release
+  readiness, plus scenario-matrix and conversation-inspector drill-ins; two
+  write routes, pinning a call to a contract and recording a review label). See [`docs/WORKSPACE.md`](WORKSPACE.md).
 - **Ollama** (optional): a local model judge scoring a transcript against
   criteria you write, opt-in behind a compose profile; the default stays local.
 

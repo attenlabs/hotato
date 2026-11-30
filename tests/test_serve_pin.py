@@ -547,8 +547,9 @@ def test_nav_reads_as_one_product_in_order(live):
     assert code == 200
     nav = re.search(r'<nav class="tabs">(.*?)</nav>', body, re.S).group(1)
     labels = re.findall(r">([^<>]+)</a>", nav)
-    assert labels == ["Calls", "Suite health", "Failure clusters",
-                      "Failure records", "Release readiness"]
+    assert labels == ["Calls", "Trends", "Review", "Suite health",
+                      "Failure clusters", "Failure records",
+                      "Release readiness"]
 
 
 def test_suite_health_label_replaces_production_health(live):

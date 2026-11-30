@@ -598,9 +598,13 @@ _EXIT_CODES: dict = {
             "non-local endpoint without --judge-egress-opt-in)"),
     ),
     "rubric calibrate": (
-        (0, "a reproducible agreement + selective-accuracy artifact was written"),
-        (2, "a usage error / unusable input: a missing --labeled directory, a "
-            "malformed label item, or a refused off-box judge"),
+        (0, "a reproducible agreement + selective-accuracy artifact was "
+            "written; with --review-labels, the per-rubric agreement report "
+            "was written (a rubric under 10 labels reads INCONCLUSIVE, still "
+            "exit 0)"),
+        (2, "a usage error / unusable input: a missing --labeled or "
+            "--review-labels directory, a malformed or edited label file, or "
+            "a refused off-box judge"),
     ),
     "scenario": (
         (2, "no subcommand given (see hotato scenario "
@@ -3951,6 +3955,8 @@ def _cmd_rubric_calibrate(args) -> int:
     provenance), never a marketing number. Exit 0 on a written artifact."""
     from . import rubric as R
 
+    if getattr(args, "review_labels", None):
+        return _rubric_calibrate_review_labels(args)
     items = R.load_labeled_corpus(args.labeled)
     judge = _build_judge(args)
     cache = None if getattr(args, "no_store", False) else _build_cache(args)
@@ -3974,6 +3980,28 @@ def _cmd_rubric_calibrate(args) -> int:
         )
         print(f"wrote reproducible calibration artifact to {args.out}",
               file=sys.stderr)
+    return 0
+
+
+def _rubric_calibrate_review_labels(args) -> int:
+    """``hotato rubric calibrate --review-labels DIR`` -- per-rubric agreement
+    between the console review queue's human labels and the automated verdict
+    each one reviews: n and a Wilson 95% interval per rubric, never one
+    pooled number. No judge runs on this path (the labels already carry both
+    sides)."""
+    from . import rubric as R
+
+    labels = R.load_review_labels(args.review_labels)
+    report = R.review_agreement(labels, source=args.review_labels)
+    text = _errors.safe_json_dumps(report, indent=2)
+    if args.out:
+        _atomic_write_text(args.out, text + "\n")
+        print(f"wrote per-rubric agreement report to {args.out}",
+              file=sys.stderr)
+    if args.format == "json":
+        print(text)
+    else:
+        sys.stdout.write(R.render_review_agreement_text(report))
     return 0
 
 
@@ -9089,19 +9117,35 @@ def build_parser() -> argparse.ArgumentParser:
             _exit_codes_epilog("rubric calibrate") + "\n\n"
             "Each *.json item: {rubric, transcript, trace?, label:"
             "pass|fail|inconclusive, split?:train|held_out}.\n"
-            "Example:\n"
-            "  hotato rubric calibrate --labeled ./labeled --out agreement.json"
+            "--review-labels DIR reads the label files the hotato console "
+            "review queue writes (hotato.review-label.v1) and reports, per "
+            "rubric, n, agree/disagree, and the agreement with a Wilson 95% "
+            "interval -- never one pooled number; a rubric under 10 labels "
+            "reads INCONCLUSIVE.\n"
+            "Examples:\n"
+            "  hotato rubric calibrate --labeled ./labeled --out agreement.json\n"
+            "  hotato rubric calibrate --review-labels "
+            "~/.hotato/fleet/serve/default/review-labels"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    rc.add_argument("--labeled", required=True, metavar="DIR",
-                    help="a directory of *.json human-labeled calibration items")
+    rc_src = rc.add_mutually_exclusive_group(required=True)
+    rc_src.add_argument("--labeled", metavar="DIR",
+                        help="a directory of *.json human-labeled calibration "
+                             "items")
+    rc_src.add_argument("--review-labels", metavar="DIR",
+                        help="a directory of review-queue label files "
+                             "(hotato.review-label.v1, written by the hotato "
+                             "console review queue): report per-rubric "
+                             "agreement with n and a Wilson 95%% interval; no "
+                             "judge runs")
     rc.add_argument("--held-out-pct", type=int, default=30, metavar="PCT",
                     help="held-out percentage for items without an explicit "
                          "split (default 30); split is a stable hash of the "
                          "item id, so it is reproducible")
     rc.add_argument("--out", default=None, metavar="FILE",
-                    help="write the calibration artifact JSON here")
+                    help="write the calibration artifact (or, with "
+                         "--review-labels, the agreement report) JSON here")
     rc.add_argument("--format", default="text", choices=["text", "json"],
                     help="text summary (default) or the full artifact JSON")
     _add_judge_args(rc)
@@ -11830,8 +11874,10 @@ def build_parser() -> argparse.ArgumentParser:
             "default; a bearer token is generated + stored 0600 on first "
             "start if not supplied; every request is authenticated and "
             "audited; nothing leaves the machine. Every view reads with "
-            "SELECTs; the one write route is pin-to-contract on a call's "
-            "candidate moments (CSRF-fenced, audited, refuses with reason)."),
+            "SELECTs; the two write routes are pin-to-contract on a call's "
+            "candidate moments and a review label from the review queue "
+            "(one JSON file per label); both CSRF-fenced, audited, and "
+            "refuse with reason."),
         epilog=_exit_codes_epilog("serve"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
