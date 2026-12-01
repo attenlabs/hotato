@@ -1,39 +1,62 @@
 {% extends "base.html" %}
 {% block title %}Calls - {{ project.name }} - hotato{% endblock %}
 {% block body %}
-<h1>Calls</h1>
-<p class="sub">{{ total }} call{{ '' if total == 1 else 's' }} match.</p>
-<form method="get" class="card inline" aria-label="Filter calls">
-  <div><label for="since">Period</label>
-    <select id="since" name="since">{% for s in since_options %}<option value="{{ s }}" {% if s == f.since %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+<div class="pagehead"><div><h1>Calls</h1>
+<p class="sub">{{ total }} call{{ '' if total == 1 else 's' }} match.</p></div>
+<span class="grow"></span><a class="btn secondary" href="/p/{{ project.id }}/testset">Test set</a></div>
+{% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+<form method="get" class="card filters" aria-label="Search and filter calls">
+  <div class="search"><label for="q">Search</label>
+    <input id="q" name="q" type="search" value="{{ f.q }}" placeholder="Transcript text, call id or agent"></div>
+  <div class="inline">
   <div><label for="agent">Agent</label>
     <select id="agent" name="agent"><option value="">all</option>{% for a in agents %}<option value="{{ a }}" {% if a == f.agent %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>
-  <div><label for="it">Incident type</label><input id="it" name="incident_type" value="{{ f.incident_type }}"></div>
+  <div><label for="verdict">Verdict</label>
+    <select id="verdict" name="verdict"><option value="">all</option>{% for v in ('pass', 'fail') %}<option value="{{ v }}" {% if v == f.verdict %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="it">Metric failed</label>
+    <select id="it" name="incident_type"><option value="">any</option>{% for t in metrics %}<option value="{{ t }}" {% if t == f.incident_type %}selected{% endif %}>{{ t }}</option>{% endfor %}{% if f.incident_type and f.incident_type not in metrics %}<option value="{{ f.incident_type }}" selected>{{ f.incident_type }}</option>{% endif %}</select></div>
+  <div><label for="tag">Tag</label>
+    <select id="tag" name="tag"><option value="">any</option>{% for t in tags_all %}<option value="{{ t }}" {% if t == f.tag %}selected{% endif %}>{{ t }}</option>{% endfor %}{% if f.tag and f.tag not in tags_all %}<option value="{{ f.tag }}" selected>{{ f.tag }}</option>{% endif %}</select></div>
+  <div><label for="since">Period</label>
+    <select id="since" name="since">{% for s in since_options %}<option value="{{ s }}" {% if s == f.since %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+  <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ f.date_from }}"></div>
+  <div><label for="dto">To</label><input id="dto" name="date_to" type="date" value="{{ f.date_to }}"></div>
   <div><label for="sb">Score below</label><input id="sb" name="score_below" inputmode="decimal" value="{{ f.score_below }}"></div>
   <div class="fit"><label><input type="checkbox" name="only_incidents" value="1" class="auto" {% if f.only_incidents %}checked{% endif %}> With incidents</label></div>
   <div class="fit"><button type="submit">Filter</button></div>
+  </div>
+  <p class="muted nm small">A from or to date replaces the period.</p>
 </form>
 {% if rows %}
-<p class="muted">Stability score: 100 when a call has no critical incident, 0 when it has one. Warnings do not lower it; they are counted under Incidents.</p>
-<div class="card tablewrap"><table>
-<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th class="num">Stability score</th><th>Incidents</th></tr></thead>
+<form method="post" action="/p/{{ project.id }}/calls/testset" id="bulk">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+{% if ctx.can_run %}<div class="bulkbar"><button type="submit" class="secondary" data-needs-checked="call">Add to test set</button>
+<span class="muted small">Pins each selected call's top barge-in or talk-over as a CI contract.</span></div>{% endif %}
+<div class="card tablewrap"><table class="calls">
+<thead><tr>{% if ctx.can_run %}<th class="sel"><input type="checkbox" class="auto" data-check-all="call" aria-label="Select every call on this page"></th>{% endif %}<th>Time</th><th>Agent</th><th class="num">Duration</th><th>Status</th><th class="num">Stability score</th><th>Metrics</th><th>Tags</th></tr></thead>
 <tbody>
 {% for c in rows %}
-<tr><td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a></td>
+{% set v = verdict_of(c) %}
+<tr>{% if ctx.can_run %}<td class="sel"><input type="checkbox" class="auto" name="call" value="{{ c.id }}" aria-label="Select call {{ c.call_id }}"></td>{% endif %}
+<td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a><div class="muted mono small">{{ c.call_id }}</div></td>
 <td>{{ c.agent_id or '-' }} <span class="muted">{{ c.stack }}</span></td>
-<td class="num">{{ fmt_dur(c.duration_s) }}</td><td class="num">{{ fmt_num(c.score) }}</td>
-{% set n_crit = (c.incidents or [])|selectattr('severity', 'equalto', 'critical')|list|length %}
-<td>{% if c.n_incidents %}{% if n_crit %}<span class="chip fail">{{ n_crit }} critical</span> {% endif %}{% if c.n_incidents - n_crit %}<span class="chip unknown">{{ c.n_incidents - n_crit }} warning{{ 's' if c.n_incidents - n_crit != 1 }}</span> {% endif %}{{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
+<td class="num">{{ fmt_dur(c.duration_s) }}</td>
+<td><span class="chip {{ v }}">{{ 'not scored' if v == 'unscored' else v }}</span></td>
+<td class="num">{{ fmt_num(c.score) }}</td>
+<td>{% for ch in chips_of(c) %}<span class="chip {{ 'fail' if ch.critical else 'unknown' }}">{{ ch.label }}{% if ch.n > 1 %} &times;{{ ch.n }}{% endif %}</span> {% else %}<span class="muted">all passed</span>{% endfor %}</td>
+<td>{% for t in tags.get(c.id, []) %}<a class="chip tag" href="?tag={{ t|urlencode }}&amp;since=all">{{ t }}</a> {% endfor %}</td></tr>
 {% endfor %}
 </tbody></table></div>
+</form>
+<p class="muted small">Status fails on a critical incident. Stability score: 100 when a call has no critical incident, 0 when it has one. Warnings do not lower it: a warning shows as an amber chip under Metrics, a critical incident as a red one.</p>
 <div class="pager">
-  {% if page > 1 %}<a class="btn secondary" href="?since={{ f.since|urlencode }}&amp;agent={{ f.agent|urlencode }}&amp;incident_type={{ f.incident_type|urlencode }}&amp;score_below={{ f.score_below|urlencode }}&amp;only_incidents={{ f.only_incidents|urlencode }}&amp;page={{ page - 1 }}">Newer</a>{% endif %}
+  {% if page > 1 %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page - 1 }}">Newer</a>{% endif %}
   <span class="muted">Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn secondary" href="?since={{ f.since|urlencode }}&amp;agent={{ f.agent|urlencode }}&amp;incident_type={{ f.incident_type|urlencode }}&amp;score_below={{ f.score_below|urlencode }}&amp;only_incidents={{ f.only_incidents|urlencode }}&amp;page={{ page + 1 }}">Older</a>{% endif %}
+  {% if page < pages %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page + 1 }}">Older</a>{% endif %}
 </div>
 {% else %}
 <div class="card"><h2>No calls here</h2>
-<p>Widen the period, or send scored calls from the monitor:</p>
+<p>Widen the period or clear the search, or send scored calls from the monitor:</p>
 <pre>hotato cloud push ./monitor-events --url {{ request.base_url|string|trim('/') }} --project {{ project.id }} --token $HOTATO_TOKEN</pre></div>
 {% endif %}
 {% endblock %}

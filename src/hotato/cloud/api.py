@@ -109,3 +109,30 @@ def get_rules(pid: str, request: Request, db: DbSession = Depends(get_db)):
     project = token_project(request, pid, db)
     row = db.get(m.ProjectRules, project.id)
     return JSONResponse(row.rules if row else [], headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------- call transcripts
+
+@router.put("/calls/{call_id}/transcript")
+async def put_transcript(pid: str, call_id: str, request: Request,
+                         db: DbSession = Depends(get_db)):
+    """Attach the provider transcript of a call already sent as an event:
+    {"transcript": [{"role": "caller"|"agent", "text", "t", "end"?}], "source"?}.
+    The call page shows it beside the recording; the call list searches it.
+    A second PUT replaces it."""
+    from . import comments
+    project = token_project(request, pid, db)
+    body = await _json_body(request)
+    call = db.scalar(select(m.Call).where(m.Call.project_id == project.id,
+                                          m.Call.call_id == call_id))
+    if call is None:
+        raise HTTPException(404, "no call with that id; send its event first")
+    if not isinstance(body, dict):
+        return _bad(schemas.SchemaError("body: an object with a transcript list"))
+    try:
+        row = comments.store_transcript(db, call, body.get("transcript"),
+                                        str(body.get("source") or "provider"))
+    except comments.ReviewError as exc:
+        return _bad(schemas.SchemaError(str(exc)))
+    db.commit()
+    return {"ok": True, "call_id": call.call_id, "lines": len(row.lines)}

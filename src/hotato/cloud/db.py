@@ -375,3 +375,75 @@ def make_engine(url: str):
 
 def make_session_factory(engine):
     return sessionmaker(engine, expire_on_commit=False)
+
+
+# ------------------------------------------------- call review and the test set
+# Tables of the call page (comments.py) and the project's test set (testset.py).
+# New tables only, so create_all adds them to an existing database.
+
+class CallComment(Base):
+    """One comment on a call, optionally anchored to a moment of it (``at_s``)."""
+    __tablename__ = "call_comments"
+    __table_args__ = (Index("ix_call_comments_call_created", "call_pk", "created_at"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"))
+    author_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    author_email: Mapped[str] = mapped_column(String(320))
+    body: Mapped[str] = mapped_column(Text)
+    at_s: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class CallTag(Base):
+    __tablename__ = "call_tags"
+    __table_args__ = (UniqueConstraint("call_pk", "tag"),
+                      Index("ix_call_tags_project_tag", "project_id", "tag"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)
+    tag: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CallTranscript(Base):
+    """The provider transcript a call arrived with. ``lines``: [{"role": caller |
+    agent, "text", "t", "end"?}] in seconds from the call start; ``search`` is
+    the lower-cased text the call list's search matches."""
+    __tablename__ = "call_transcripts"
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    source: Mapped[str] = mapped_column(String(40), default="provider")
+    lines: Mapped[Any] = mapped_column(JSON)
+    search: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TestSetItem(Base):
+    """One pinned failure contract in a project's test set. ``bundle_path`` is
+    the ``<id>.hotato`` directory under the artifact root; ``source_kind`` is
+    call | case, and ``source_pk`` (+ ``source_run_pk`` for a case) points back
+    at the call or test case it was pinned from."""
+    __test__ = False
+    __tablename__ = "test_set_items"
+    __table_args__ = (UniqueConstraint("project_id", "contract_id"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    contract_id: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(String(300))
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_pk: Mapped[str] = mapped_column(String(32))
+    source_run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    source_label: Mapped[str] = mapped_column(String(200))
+    agent_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    incident_type: Mapped[str] = mapped_column(String(40))
+    onset_s: Mapped[float] = mapped_column(Float)
+    expect: Mapped[str] = mapped_column(String(5))
+    bundle_path: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)

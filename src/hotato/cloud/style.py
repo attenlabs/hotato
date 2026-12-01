@@ -155,3 +155,144 @@ document.addEventListener('click', function (e) {
   setTimeout(tick, 2000);
 })();
 """
+
+# ------------------------------------------------- call list and call page
+# (callview.py, comments.py, testset.py): page head, filters, tags, the
+# waveform player, transcript sync, comments.
+
+APP_CSS += """
+.pagehead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 16px;margin-bottom:12px}
+.pagehead h1{margin-bottom:2px}.pagehead .sub{margin-bottom:6px}
+.callmeta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.small{font-size:12.5px}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.filters .search{margin-bottom:10px}.filters .search label{margin-top:0}
+.filters .inline>div{flex:1 1 130px}
+.bulkbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px}
+table.calls td.sel,table.calls th.sel{width:28px}
+.chip.tag{background:%(bg)s;color:%(cream)s;text-decoration:none}
+.chip.unscored{background:%(card2)s;color:%(muted)s}
+.chip .x{background:none;border:0;color:%(muted)s;padding:0 0 0 4px;font-weight:700;cursor:pointer}
+.chip .x:hover{color:%(cream)s}
+.tagrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.tagadd{display:flex;gap:6px;align-items:center}.tagadd input{width:150px;padding:4px 9px}
+.tagadd button{padding:4px 12px}
+.pinform{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pinform select{padding:8px 10px}
+select.auto{width:auto}
+button.link{background:none;border:0;color:%(info)s;padding:0;font:inherit;font-weight:400;
+ text-decoration:underline;cursor:pointer}
+.player audio{margin-top:8px}
+svg.wave{width:100%%;min-width:520px;height:auto;cursor:pointer}
+svg.wave .mk:focus{outline:none}svg.wave .mk:focus line,svg.wave .mk:hover line{stroke-width:4}
+.cols{display:grid;gap:0 16px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+@media (max-width:800px){.cols{grid-template-columns:minmax(0,1fr)}}
+.stat.inset{background:%(bg)s;margin-bottom:12px}
+ul.evals{list-style:none;padding:0;margin:0}ul.evals li{padding:8px 0;border-bottom:1px solid %(line)s}
+ul.evals li:last-child{border-bottom:0}.ename{font-weight:650;margin:0 6px}
+ol.transcript{list-style:none;padding:0;margin:0;max-height:420px;overflow-y:auto;position:relative}
+.tl svg line.ph{stroke:%(cream)s}
+.tline{display:flex;gap:10px;padding:6px 8px;border-left:3px solid transparent;border-radius:6px;cursor:pointer}
+.tline:hover{background:%(card2)s}.tline.now{background:%(card2)s;border-left-color:%(ember)s}
+.tline .who{flex:0 0 52px;font-size:12px;font-weight:700}.tline.caller .who{color:%(caller)s}
+.tline.agent .who{color:%(agent)s}.tline .t{flex:0 0 52px;color:%(muted)s;font-size:12px}
+.tline .txt{flex:1;min-width:0;overflow-wrap:anywhere}
+ol.comments{list-style:none;padding:0;margin:0 0 12px}
+.comment{padding:10px 0;border-bottom:1px solid %(line)s}.comment:last-child{border-bottom:0}
+.chead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.cbody{margin:4px 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cform textarea{min-height:80px}
+""" % _C
+
+APP_JS += """
+(function () {
+  // Call page: one playhead on the waveform and the turn timeline, seek from
+  // a marker, a transcript line, a comment or the waveform, and the
+  // transcript line under the playhead highlighted.
+  var audio = document.getElementById('call-audio');
+  var view = document.querySelector('[data-callview]');
+  function num(el, k) { return parseFloat(el.getAttribute(k)) || 0; }
+  var dur = view ? num(view, 'data-dur') : 0;
+  var x0 = view ? num(view, 'data-x0') : 0, pw = view ? num(view, 'data-pw') : 0;
+  var vw = view ? num(view, 'data-vw') : 0;
+  var heads = [].slice.call(document.querySelectorAll('svg.wave line.ph'));
+  var tl = document.querySelector('[data-playhead] svg');
+  if (tl && dur) {
+    var holder = tl.parentNode, ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    ln.setAttribute('class', 'ph');
+    ln.setAttribute('y1', holder.getAttribute('data-y1'));
+    ln.setAttribute('y2', holder.getAttribute('data-y2'));
+    ln.setAttribute('stroke-width', '2');
+    ln.setAttribute('visibility', 'hidden');
+    tl.appendChild(ln); heads.push(ln);
+  }
+  var lines = [].slice.call(document.querySelectorAll('.tline[data-t]'));
+  var list = document.querySelector('ol.transcript');
+  var current = null;
+  function seek(t) {
+    if (!audio || isNaN(t)) return;
+    audio.currentTime = Math.max(0, t);
+    var p = audio.play(); if (p && p.catch) p.catch(function () {});
+  }
+  function paint() {
+    if (!audio) return;
+    var t = audio.currentTime;
+    if (dur) {
+      var x = String(x0 + Math.min(Math.max(t, 0), dur) / dur * pw);
+      heads.forEach(function (h) {
+        h.setAttribute('x1', x); h.setAttribute('x2', x); h.setAttribute('visibility', 'visible');
+      });
+    }
+    var now = null;
+    for (var i = 0; i < lines.length; i++) {
+      if (parseFloat(lines[i].getAttribute('data-t')) <= t + 0.05) now = lines[i]; else break;
+    }
+    if (now !== current) {
+      if (current) { current.classList.remove('now'); current.removeAttribute('aria-current'); }
+      if (now) {
+        now.classList.add('now'); now.setAttribute('aria-current', 'true');
+        if (list && (now.offsetTop < list.scrollTop ||
+            now.offsetTop + now.offsetHeight > list.scrollTop + list.clientHeight)) {
+          list.scrollTop = now.offsetTop - 8;
+        }
+      }
+      current = now;
+    }
+  }
+  if (audio) { audio.addEventListener('timeupdate', paint); audio.addEventListener('seeked', paint); }
+  document.addEventListener('click', function (e) {
+    var s = e.target.closest('[data-seek]');
+    if (s) { e.preventDefault(); seek(parseFloat(s.getAttribute('data-seek'))); return; }
+    var w = e.target.closest('svg.wave');
+    if (w && dur && vw) {
+      var r = w.getBoundingClientRect();
+      var t = ((e.clientX - r.left) / r.width * vw - x0) / pw * dur;
+      if (t >= 0 && t <= dur) seek(t);
+      return;
+    }
+    var n = e.target.closest('[data-now-into]');
+    if (n && audio) {
+      var inp = document.getElementById(n.getAttribute('data-now-into'));
+      if (inp) { inp.value = audio.currentTime.toFixed(2); inp.focus(); }
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var s = e.target.closest('[data-seek][role=button]');
+    if (s) { e.preventDefault(); seek(parseFloat(s.getAttribute('data-seek'))); }
+  });
+  // Call list: select every row, and no bulk submit with nothing selected.
+  document.addEventListener('change', function (e) {
+    var all = e.target.closest('[data-check-all]');
+    if (!all) return;
+    var name = all.getAttribute('data-check-all');
+    [].slice.call(document.querySelectorAll('input[type=checkbox][name="' + name + '"]'))
+      .forEach(function (b) { b.checked = all.checked; });
+  });
+  document.addEventListener('submit', function (e) {
+    var btn = e.target.querySelector('[data-needs-checked]');
+    if (!btn) return;
+    var name = btn.getAttribute('data-needs-checked');
+    if (!e.target.querySelector('input[name="' + name + '"]:checked')) e.preventDefault();
+  });
+})();
+"""
