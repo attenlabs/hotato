@@ -137,8 +137,13 @@ def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
         if missed:
             win = [(float(c["t_sec"]), float(c["t_sec"])
                     + float(reaction(c).get("search_window_sec") or 3.0)) for c in missed]
-            over = _talk_over_in(bands, win) or max(
-                float((c.get("durations") or {}).get("overlap_sec") or 0) for c in missed)
+            # The scanner's measured overlap for one missed onset; for several,
+            # the talk-over band seconds inside their windows (the same frames,
+            # without counting a band twice when two windows share it).
+            measured = [float((c.get("durations") or {}).get("overlap_sec") or 0)
+                        for c in missed]
+            over = measured[0] if len(missed) == 1 else (
+                _talk_over_in(bands, win) or max(measured))
             lead = "did not yield" if len(overlaps) == 1 else \
                 f"did not yield to {len(missed)} of {len(overlaps)} caller onsets"
             return [_verdict(False, f"{lead}, {over:.2f} s talk-over", category)], \

@@ -649,6 +649,7 @@ def activity_tracks(
     caller_channel: int = 0,
     agent_channel: int = 1,
     cfg: Optional[ScoreConfig] = None,
+    trimmed: bool = False,
 ) -> Tuple[List[bool], List[bool], float, int, float]:
     """The exact per-frame caller/agent VAD activity tracks ``scan_recording``
     walks, for callers that also need to DRAW the tracks (a per-moment timeline)
@@ -658,14 +659,20 @@ def activity_tracks(
     with the two boolean tracks trimmed to a common length. Same windowed pass,
     same ``energy_vad``, so the tracks line up frame-for-frame with the
     candidates ``scan_recording`` emits for the same file and config.
+
+    ``trimmed=True`` returns the tracks without the VAD's tail pad instead: the
+    ones ``scan_tracks`` measures an overlap DURATION on, so a talk-over band
+    drawn where both are active is the scanner's ``overlap_sec``, frame for frame.
     """
     if cfg is None:
         cfg = ScoreConfig()
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    caller = energy_vad(rms_c, hop, cfg.caller_vad).active
-    agent = energy_vad(rms_a, hop, cfg.agent_vad).active
+    c_vad = energy_vad(rms_c, hop, cfg.caller_vad)
+    a_vad = energy_vad(rms_a, hop, cfg.agent_vad)
+    caller = c_vad.active_trimmed if trimmed else c_vad.active
+    agent = a_vad.active_trimmed if trimmed else a_vad.active
     n = min(len(caller), len(agent))
     return caller[:n], agent[:n], hop, sample_rate, duration
 

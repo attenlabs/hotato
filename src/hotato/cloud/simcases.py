@@ -388,9 +388,16 @@ class EngineCaseRunner:
         os.makedirs(job.artifact_dir, exist_ok=True)
         path = self.phone_call(job, os.path.join(job.artifact_dir, "call.wav"))
         caller, agent, hop, _sr, dur = _scan.activity_tracks(path)
-        n = min(len(caller), len(agent))
+        # Talk-over is the scanner's measurement: both parties active on the
+        # tracks without the VAD's tail pad, the frames scan_tracks counts as
+        # overlap_sec. The padded tracks would add the pad to every band (2.66 s
+        # where the scanner, `hotato start --demo` and the site say 2.51 s). The
+        # two speech tracks and the silences stay on the padded tracks the
+        # scanner walks for gaps, so dead air matches its gap candidates.
+        c_ov, a_ov, _h, _s, _d = _scan.activity_tracks(path, trimmed=True)
+        n = min(len(caller), len(agent), len(c_ov), len(a_ov))
         frames = [{"t_sec": i * hop, "caller_active": caller[i], "agent_active": agent[i],
-                   "both": bool(caller[i] and agent[i])} for i in range(n)]
+                   "both": bool(c_ov[i] and a_ov[i])} for i in range(n)]
         spans = {k: [[round(a, 3), round(b, 3)] for a, b in _report._spans(frames, f, hop)]
                  for k, f in (("caller_spans", "caller_active"), ("agent_spans", "agent_active"),
                               ("talkover_spans", "both"))}

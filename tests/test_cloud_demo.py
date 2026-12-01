@@ -425,7 +425,7 @@ def test_persona_calls_carry_verdicts_not_completion(seeded, visitor):
     pid = seeded.state.pids["Support line"]
     run_pk, case_pk = _case(seeded, "Missed barge-in (hard interruption) (call 1)")
     run = visitor.get(f"/p/{pid}/tests/{run_pk}").text
-    assert 'class="chip failed"' in run and "did not yield, 2.66 s talk-over" in run
+    assert 'class="chip failed"' in run and "did not yield, 2.51 s talk-over" in run
     assert "Pass rate, judged calls" in run and ">100%<" not in run
     with seeded.state.sessions() as db:
         tr = db.get(m.TestRun, run_pk)
@@ -434,7 +434,7 @@ def test_persona_calls_carry_verdicts_not_completion(seeded, visitor):
     assert statuses.count("failed") >= 3 and 0 < tr.pass_rate < 1
     page = visitor.get(f"/p/{pid}/tests/{run_pk}/cases/{case_pk}").text
     assert "Recording: the bundled example fd-01-missed-interruption" in page
-    assert "1 talk-over (2.66 s)" in page and "Talk-over 2.66 s" in page
+    assert "1 talk-over (2.51 s)" in page and "Talk-over 2.51 s" in page
     assert "Pin as a CI test" in page and 'data-copy="pin-cmd"' in page
     assert re.search(r"hotato pin apx-[0-9a-f]{12}#1 --expect yield", page)
     assert "hotato prove --contracts contracts" in page
