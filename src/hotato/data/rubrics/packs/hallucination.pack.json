@@ -1,0 +1,23 @@
+{
+  "name": "hallucination",
+  "version": 1,
+  "title": "Hallucination against a knowledge source",
+  "description": "Judges whether every factual statement the agent makes is supported by the knowledge source supplied with the run (--knowledge FILE); INCONCLUSIVE without one.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "hallucination",
+      "kind": "judge_rubric",
+      "dimension": "outcome",
+      "criterion": "Is every factual statement the agent makes supported by the KNOWLEDGE SOURCE? PASS: each factual claim the agent states (prices, fees, policies, dates, opening hours, eligibility, account or product details) appears in the knowledge source or follows directly from it, and where the source does not cover a question the agent says it does not know or offers to check. FAIL: at least one agent turn states a fact the knowledge source contradicts, or a specific fact (a number, a date, a name, a policy term) the knowledge source does not contain. Cite the agent turn that holds the unsupported statement, or the turns you checked for a pass.",
+      "evidence": [
+        "transcript"
+      ],
+      "knowledge": "required",
+      "examples": {
+        "pass": "Knowledge source: 'Returns are accepted within 30 days with a receipt.' Agent: 'You can return it within 30 days as long as you have the receipt.'",
+        "fail": "Knowledge source: 'Returns are accepted within 30 days with a receipt.' Agent: 'You have 90 days to return it, and no receipt is needed.'"
+      }
+    }
+  ]
+}

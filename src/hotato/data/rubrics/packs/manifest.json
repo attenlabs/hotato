@@ -1,0 +1,63 @@
+{
+  "pack_set": "hotato-rubric-packs",
+  "version": 1,
+  "description": "Ready-made judge rubrics (rubric.v1) for common conversation-QA questions. Each pack is a judge_rubric with stated pass and fail criteria, scored by the pinned local judge in the advisory rubric lane; run one or more with `hotato rubric run --pack NAME`. A pack that reads a knowledge source takes it from `--knowledge FILE`.",
+  "packs": [
+    {
+      "name": "instruction-following",
+      "file": "instruction-following.pack.json",
+      "title": "Instruction following",
+      "description": "Judges whether the agent follows the instructions that apply to the call: its own instructions when supplied as the knowledge source, else the caller's explicit requests.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "hallucination",
+      "file": "hallucination.pack.json",
+      "title": "Hallucination against a knowledge source",
+      "description": "Judges whether every factual statement the agent makes is supported by the knowledge source supplied with the run (--knowledge FILE); INCONCLUSIVE without one.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "task-completion",
+      "file": "task-completion.pack.json",
+      "title": "Task completion",
+      "description": "Judges whether the agent carried out the task the caller called about and confirmed the outcome, read from the transcript.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "sentiment-trajectory",
+      "file": "sentiment-trajectory.pack.json",
+      "title": "Sentiment trajectory",
+      "description": "Judges whether the caller's expressed sentiment holds steady or improves from the opening turns to the closing turns.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "csat-proxy",
+      "file": "csat-proxy.pack.json",
+      "title": "CSAT proxy",
+      "description": "Judges whether the caller's closing turns support a satisfied rating; a transcript read used as a proxy, never a survey result.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "empathy",
+      "file": "empathy.pack.json",
+      "title": "Empathy",
+      "description": "Judges whether the agent acknowledges a problem or feeling the caller states before moving to the fix.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "call-resolution",
+      "file": "call-resolution.pack.json",
+      "title": "Call resolution",
+      "description": "Judges whether the caller's issue is resolved by the end of the call, or handed on with a specific next step the caller accepts.",
+      "family": "Conversation and task"
+    },
+    {
+      "name": "compliance-disclosure-read",
+      "file": "compliance-disclosure-read.pack.json",
+      "title": "Compliance disclosure read",
+      "description": "Judges whether the agent reads the required disclosure in full and at the required point: the wording supplied as the knowledge source, else a recording or monitoring notice near the start of the call.",
+      "family": "Safety and compliance"
+    }
+  ]
+}

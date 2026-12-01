@@ -1,0 +1,22 @@
+{
+  "name": "empathy",
+  "version": 1,
+  "title": "Empathy",
+  "description": "Judges whether the agent acknowledges a problem or feeling the caller states before moving to the fix.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "empathy",
+      "kind": "judge_rubric",
+      "dimension": "conversation",
+      "criterion": "When the caller states a problem, frustration, worry or loss, does the agent acknowledge it before moving on to the fix? PASS: each such caller turn is followed by an agent turn that names or acknowledges what the caller said (for example 'I'm sorry the delivery was missed', 'that sounds stressful') before or while moving to next steps, in a tone that fits the situation. FAIL: the agent goes straight to procedure, dismisses or contradicts what the caller said they feel, or uses an apology that does not match what the caller said. When the caller states no problem or feeling, answer inconclusive. Cite the caller turn and the agent's reply.",
+      "evidence": [
+        "transcript"
+      ],
+      "examples": {
+        "pass": "Caller: 'My flight was cancelled and I'm stuck at the airport.' Agent: 'I'm sorry, that's a stressful spot to be in. Let me find you the next available flight.'",
+        "fail": "Caller: 'My flight was cancelled and I'm stuck at the airport.' Agent: 'Please provide your booking reference.'"
+      }
+    }
+  ]
+}

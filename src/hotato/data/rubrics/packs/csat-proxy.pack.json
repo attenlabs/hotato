@@ -1,0 +1,22 @@
+{
+  "name": "csat-proxy",
+  "version": 1,
+  "title": "CSAT proxy",
+  "description": "Judges whether the caller's closing turns support a satisfied rating; a transcript read used as a proxy, never a survey result.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "csat-proxy",
+      "kind": "judge_rubric",
+      "dimension": "conversation",
+      "criterion": "Would the caller's own words at the end of the call support a satisfied rating? This is a read of the transcript used as a proxy, not a survey result. PASS: in the closing turns the caller expresses satisfaction or thanks for the outcome and does not repeat an unresolved complaint. FAIL: in the closing turns the caller expresses dissatisfaction, repeats an unresolved complaint, asks for a supervisor, or ends the call while objecting. When the closing turns carry no sentiment either way, answer inconclusive. Cite the closing caller turns.",
+      "evidence": [
+        "transcript"
+      ],
+      "examples": {
+        "pass": "Closing caller turn: 'Perfect, that's exactly what I needed. Thanks for your help.'",
+        "fail": "Closing caller turn: 'So I still don't have a refund. I'm not happy about this.'"
+      }
+    }
+  ]
+}

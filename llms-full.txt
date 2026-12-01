@@ -10664,6 +10664,7 @@ name that worked before 1.17 still runs unchanged.
 - [ASSERTIONS.md](ASSERTIONS.md) - deterministic typed assertions over transcript, trace, and timing
 - [RUBRIC.md](RUBRIC.md) - the model-judged rubric lane, scored with a pinned local model
 - [CUSTOM-METRICS.md](CUSTOM-METRICS.md) - your own checks as Python functions, reported like the built-in ones
+- [metrics.md](metrics.md) - the metric catalog: every metric hotato computes or judges, by family, generated from the code
 - [EXPLAIN.md](EXPLAIN.md) - root-cause-by-layer attribution from existing results
 - [STATE-ADAPTERS.md](STATE-ADAPTERS.md) - ground state assertions in your system of record
 - [scenarios/dtmf-verification.md](scenarios/dtmf-verification.md) - verify DTMF reached the far end
@@ -11952,6 +11953,57 @@ Inside a conversation-test, author the rubric in the `assertions.rubric`
 lane; `hotato test run` scores it inline (advisory; `--gate-judge` to gate),
 and the unified report shows a populated **Model-assisted (advisory)**
 shelf beside the deterministic one.
+
+## Rubric packs
+
+hotato ships ready-made judge rubrics for common conversation-QA questions.
+Each pack is one `judge_rubric` whose criterion states what passes and what
+fails, with a pass and a fail example. They run in the same advisory lane, on
+the same pinned local judge, with the same provenance and caching.
+
+| Pack | Judges | Dimension | Knowledge source |
+| --- | --- | --- | --- |
+| `instruction-following` | the agent follows its instructions (from the knowledge source) or the caller's explicit requests | policy | optional |
+| `hallucination` | every factual statement the agent makes is supported by the knowledge source | outcome | required |
+| `task-completion` | the caller's request was carried out and the outcome confirmed | outcome | none |
+| `sentiment-trajectory` | the caller's expressed sentiment holds steady or improves from start to end | conversation | none |
+| `csat-proxy` | the caller's closing turns support a satisfied rating (a transcript read, not a survey) | conversation | none |
+| `empathy` | the agent acknowledges a problem or feeling the caller states before moving on | conversation | none |
+| `call-resolution` | the issue is resolved, or handed on with a specific next step the caller accepts | outcome | none |
+| `compliance-disclosure-read` | the required disclosure is read in full at the required point | policy | optional |
+
+```bash
+hotato rubric packs                                   # list them (--format json)
+hotato rubric run --pack empathy --pack call-resolution --transcript call.json
+hotato rubric run --pack hallucination --transcript call.json --knowledge policy.md
+hotato rubric run --rubrics mine.yaml --pack task-completion --transcript call.json
+```
+
+`--pack` is repeatable and combines with `--rubrics`; a rubric id that appears
+twice is refused (exit 2) before any judge call. Every pack is listed in the
+[metric catalog](metrics.md).
+
+### Knowledge source
+
+A rubric can read reference text supplied with the run: a policy, an FAQ,
+product facts, or the agent's own instructions. Declare it on the rubric and
+pass the file with `--knowledge FILE` (UTF-8, at most 1 MiB):
+
+```yaml
+- id: refund-facts
+  criterion: "Is every refund term the agent states supported by the KNOWLEDGE SOURCE?"
+  evidence: [transcript]
+  knowledge: required      # or optional
+```
+
+- `knowledge: required`: without `--knowledge` the result is `INCONCLUSIVE`
+  with no model call, the same rule as a missing transcript.
+- `knowledge: optional`: the source is rendered when supplied; the criterion
+  says what to judge when it is not.
+- The source is rendered into the judge prompt under `KNOWLEDGE SOURCE`,
+  bound into the verdict's cache key, and recorded as
+  `input_refs.knowledge_sha256`. A rubric without `knowledge` never sees it,
+  so its prompt and cache key do not change.
 
 ## Result provenance (`rubric.v1`)
 

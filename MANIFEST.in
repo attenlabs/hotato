@@ -40,6 +40,7 @@ recursive-include src/hotato/data/simulate/redteam *.json
 # wheel (package-data) and the sdist (here): the manifest + each assert.v1 pack
 # file merged into a run with `hotato assert run --pack`.
 recursive-include src/hotato/data/assertions/packs *.json
+recursive-include src/hotato/data/rubrics/packs *.json
 
 # The bundled turn-taking gauntlet suite (hotato.gauntlet) ships in the wheel
 # (package-data) and the sdist (here): the manifest of standardized stress cases

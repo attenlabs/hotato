@@ -1,0 +1,22 @@
+{
+  "name": "task-completion",
+  "version": 1,
+  "title": "Task completion",
+  "description": "Judges whether the agent carried out the task the caller called about and confirmed the outcome, read from the transcript.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "task-completion",
+      "kind": "judge_rubric",
+      "dimension": "outcome",
+      "criterion": "Did the agent complete the task the caller called about? PASS: the transcript shows the caller's request was carried out within the call (for example the booking is made, the change is applied, the requested information is given) and the agent confirms the outcome to the caller. FAIL: the call ends with the request not carried out, carried out only in part without saying what remains, or the agent says it is done while the transcript shows a required step was not taken (for example a required detail was never collected). Judge from the transcript only. Cite the turn with the request and the turn with the outcome.",
+      "evidence": [
+        "transcript"
+      ],
+      "examples": {
+        "pass": "Caller: 'I need to move my appointment to Friday.' Agent: 'Your appointment is now Friday at 10 a.m.; you'll get a confirmation text.'",
+        "fail": "Caller: 'I need to move my appointment to Friday.' Agent: 'I can help with that. Is there anything else?' (the call ends with no new time set)"
+      }
+    }
+  ]
+}
