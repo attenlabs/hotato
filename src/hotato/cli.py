@@ -1176,6 +1176,9 @@ _EXIT_CODES.update(_UI_EXIT_CODES)
 from .optimize.cli import EXIT_CODES as _OPTIMIZE_EXIT_CODES  # noqa: E402
 
 _EXIT_CODES.update(_OPTIMIZE_EXIT_CODES)
+from .leaderboard.__main__ import EXIT_CODES as _LEADERBOARD_EXIT_CODES  # noqa: E402
+
+_EXIT_CODES.update(_LEADERBOARD_EXIT_CODES)
 
 
 def _exit_codes_epilog(key: str) -> str:
@@ -12379,6 +12382,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .optimize import cli as _optimize_cli
 
     _optimize_cli.register(sub, _exit_codes_epilog)
+
+    from .leaderboard import __main__ as _leaderboard_cli
+
+    _leaderboard_cli.register(sub, _exit_codes_epilog)
 
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.

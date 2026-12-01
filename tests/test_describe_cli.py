@@ -52,6 +52,7 @@ _ALL_SUBCOMMANDS = [
     "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
     "ui", "ui import",
     "optimize",
+    "leaderboard",
     "conversation", "conversation verify",
     "simulate",
     "autopsy", "pin",

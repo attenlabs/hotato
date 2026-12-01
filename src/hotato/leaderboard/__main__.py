@@ -25,10 +25,32 @@ from . import harness as _harness
 from . import page as _page
 from . import targets as _targets
 
+EXIT_CODES = {
+    "leaderboard": (
+        (0, "written"),
+        (2, "usage error or unusable input"),
+    ),
+}
+
+
+def register(sub, epilog_factory) -> None:
+    """``hotato leaderboard ...``: the same commands as ``python -m hotato.leaderboard``."""
+    lp = sub.add_parser(
+        "leaderboard",
+        help="run the turn-taking leaderboard battery against voice agents and "
+             "write results plus a static leaderboard page",
+        description="Subcommands: example-targets, battery, run, page. "
+                    "See docs/LEADERBOARD-METHOD.md.",
+        epilog=epilog_factory("leaderboard"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        add_help=False)
+    lp.add_argument("leaderboard_args", nargs=argparse.REMAINDER)
+    lp.set_defaults(func=lambda a: main(a.leaderboard_args or ["--help"]))
+
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="python -m hotato.leaderboard",
+        prog="hotato leaderboard",
         description="Run the turn-taking battery against configured targets and "
                     "write a results file and a static leaderboard fragment.")
     sub = p.add_subparsers(dest="cmd", required=True)
