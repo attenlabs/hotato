@@ -40,6 +40,7 @@ New here? Run `hotato autopsy ./call.wav` on one recording
 
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once; feed every hotato command from your platform
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
+- [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [PRODUCTION-MONITORING.md](PRODUCTION-MONITORING.md) - turn production call events into offline regression candidates
 - [WORKSPACE.md](WORKSPACE.md) - `hotato serve` and `hotato console`: the self-hosted team web workspace and the live call console
 - [SELF-HOST.md](SELF-HOST.md) - run the full workspace in your own VPC

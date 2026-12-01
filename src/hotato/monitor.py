@@ -1,9 +1,9 @@
 """``hotato monitor``: production call monitoring with alerts.
 
-Connect a Vapi or Retell account and every new call is fetched, checked with
-the autopsy engine, written as one event file, and judged against your alert
-rules; a rule that fires posts to Slack, PagerDuty, Microsoft Teams, a JSON
-webhook or email (SMTP with STARTTLS). A bad
+Connect a Vapi, Retell, ElevenLabs or Telnyx account and every new call is
+fetched, checked with the autopsy engine, written as one event file, and judged
+against your alert rules; a rule that fires posts to Slack, PagerDuty, Microsoft
+Teams, a JSON webhook or email (SMTP with STARTTLS). A bad
 call becomes a regression test with ``hotato monitor pin CALL_ID``.
 
 Everything here is a thin layer over machinery that already exists:
@@ -75,7 +75,9 @@ __all__ = [
 ]
 
 EVENT_SCHEMA = "hotato.monitorevent.v1"
-STACKS = ("vapi", "retell")
+# ElevenLabs audio is one combined channel (needs --allow-mono, scored
+# best-effort with a null score); Telnyx lists recordings, dual-channel.
+STACKS = ("vapi", "retell", "elevenlabs", "telnyx")
 CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
 METRICS = ("score", "incident_count", "critical_count", "warning_count",
            "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s")

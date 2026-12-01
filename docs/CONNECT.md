@@ -34,8 +34,9 @@ Per-stack credentials:
 | vapi | `--api-key` / `VAPI_API_KEY` |
 | retell | `--api-key` / `RETELL_API_KEY` |
 | twilio | `--account-sid` `--auth-token` / `TWILIO_ACCOUNT_SID` `TWILIO_AUTH_TOKEN` |
+| telnyx | `--api-key` / `TELNYX_API_KEY` |
 | bland | `--api-key` / `BLAND_API_KEY` |
-| elevenlabs | `--api-key` / `ELEVENLABS_API_KEY` |
+| elevenlabs | `--api-key` / `ELEVENLABS_API_KEY` (+ `--agent-id` / `ELEVENLABS_AGENT_ID` for one agent's conversations) |
 | synthflow | `--api-key` / `SYNTHFLOW_API_KEY` (+ `--model-id` / `SYNTHFLOW_MODEL_ID` to list) |
 | millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
@@ -69,7 +70,8 @@ instead:
 hotato pull --stack retell --call-id c1 --call-id c2
 ```
 
-For Twilio, `--call-id` values are Recording SIDs (`RE...`).
+For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
+they are recording ids; a Telnyx recording must be dual-channel WAV.
 
 **Mono / mixed stacks** (bland, elevenlabs, synthflow, millis, cartesia)
 produce one combined recording with no per-party channel; attributing
@@ -78,6 +80,12 @@ talk-over needs `--allow-mono`, and results stay indicative only:
 ```
 hotato pull --stack bland --allow-mono --limit 20
 ```
+
+An ElevenLabs pull also writes each conversation's transcript and metadata
+as `<audio>.call.json` (a `hotato.call-record.v1` file) beside the audio.
+Deepgram Voice Agent keeps no call history to pull; import a session with
+`hotato ingest --stack deepgram` instead. Per-provider setup:
+[`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
 
 ## 3. Sweep = pull + analyze
 

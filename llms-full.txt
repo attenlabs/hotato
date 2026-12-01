@@ -1986,8 +1986,9 @@ Per-stack credentials:
 | vapi | `--api-key` / `VAPI_API_KEY` |
 | retell | `--api-key` / `RETELL_API_KEY` |
 | twilio | `--account-sid` `--auth-token` / `TWILIO_ACCOUNT_SID` `TWILIO_AUTH_TOKEN` |
+| telnyx | `--api-key` / `TELNYX_API_KEY` |
 | bland | `--api-key` / `BLAND_API_KEY` |
-| elevenlabs | `--api-key` / `ELEVENLABS_API_KEY` |
+| elevenlabs | `--api-key` / `ELEVENLABS_API_KEY` (+ `--agent-id` / `ELEVENLABS_AGENT_ID` for one agent's conversations) |
 | synthflow | `--api-key` / `SYNTHFLOW_API_KEY` (+ `--model-id` / `SYNTHFLOW_MODEL_ID` to list) |
 | millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
@@ -2021,7 +2022,8 @@ instead:
 hotato pull --stack retell --call-id c1 --call-id c2
 ```
 
-For Twilio, `--call-id` values are Recording SIDs (`RE...`).
+For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
+they are recording ids; a Telnyx recording must be dual-channel WAV.
 
 **Mono / mixed stacks** (bland, elevenlabs, synthflow, millis, cartesia)
 produce one combined recording with no per-party channel; attributing
@@ -2030,6 +2032,12 @@ talk-over needs `--allow-mono`, and results stay indicative only:
 ```
 hotato pull --stack bland --allow-mono --limit 20
 ```
+
+An ElevenLabs pull also writes each conversation's transcript and metadata
+as `<audio>.call.json` (a `hotato.call-record.v1` file) beside the audio.
+Deepgram Voice Agent keeps no call history to pull; import a session with
+`hotato ingest --stack deepgram` instead. Per-provider setup:
+[`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
 
 ## 3. Sweep = pull + analyze
 
@@ -2109,6 +2117,11 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: Retell documents `POST https://api.retellai.com/v3/list-calls` (Bearer, body `limit`/`pagination_key`/`filter_criteria`, items carry `call_id`); hotato lists through it with cursor paging (`pagination_key`/`has_more`); `get-call` stays on v2
   - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; plain mono `recording_url` rejected unless `--allow-mono`
   - Channel basis: per-party channels on the `*_multi_channel_url` fields
+- **Telnyx** (read 2026-11-30 from Telnyx's public API reference)
+  - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
+  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
+  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Outbound: `hotato drive --stack telnyx` places a TeXML call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md))
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit`
   - Fetch recording: two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
@@ -2129,9 +2142,10 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
   - List recent calls: `GET https://api.bland.ai/v1/calls` → `calls[].call_id`
   - Fetch recording: `GET /v1/calls/{id}` → `recording_url`
   - Mono basis (verbatim): no stereo/channel field in the recording or call-details schema
-- **ElevenLabs Conversational AI**
-  - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `page_size`, `call_start_after_unix`) → `conversations[].conversation_id`
-  - Fetch recording: `GET /v1/convai/conversations/{id}/audio` → combined audio
+- **ElevenLabs Agents (Conversational AI)**
+  - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `agent_id`, `page_size`, `cursor`, `call_start_after_unix`) → `conversations[].conversation_id`, paged by `next_cursor` while `has_more`
+  - Fetch recording: `GET /v1/convai/conversations/{id}/audio` → combined audio, saved as `.mp3` when the bytes are MP3
+  - Transcript and metadata: `GET /v1/convai/conversations/{id}` → written beside the audio as `<audio>.call.json` (`hotato.call-record.v1`)
   - Mono basis (verbatim): docs state the audio "does not include separate caller/agent channels, only a combined full conversation MP3"
 - **Synthflow**
   - List recent calls: `GET https://api.synthflow.ai/v2/calls?model_id=…` (params `limit`, `from_date` epoch-ms) → `response.response.calls[].call_id`
@@ -2155,8 +2169,11 @@ the EU region. Single-call `capture`/`pull` by explicit id needs none of these.
 - **Deepgram Voice Agent API** (2026-07-07, confirmed absent) -- real-time
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
-  is never stored vendor-side. Capture it in your own infra instead (the
-  LiveKit/Pipecat pattern above).
+  is never stored vendor-side. Record it in the agent process instead and
+  import it with `hotato ingest --stack deepgram --event events.jsonl
+  --stereo call.wav`: the agent's own two-channel recording plus its log of
+  Deepgram server messages becomes a WAV and a `hotato.call-record.v1`
+  record (see [`INTEGRATIONS.md`](INTEGRATIONS.md)).
 - **PlayAI (formerly Play.ht)** (2026-07-07, dead endpoints verified) -- the
   conversational-agent product is retired: `play.ai` DNS does not resolve,
   `docs.play.ai` returns `DEPLOYMENT_NOT_FOUND`. The only live domain,
@@ -2193,7 +2210,7 @@ All of it is listed here so the supported set stays exact.
   a live account.
 
 Also researched, login-gated or SPA-only docs or transcript-only APIs: Daily,
-Ultravox, Hume EVI, Telnyx, Infobip, OpenAI Realtime, Amazon Connect, Parloa,
+Ultravox, Hume EVI, Infobip, OpenAI Realtime, Amazon Connect, Parloa,
 Sierra, Decagon, PolyAI, Voiceflow, Cognigy, Dialogflow CX, Genesys Cloud,
 NICE CXone. The integration spec carries the per-platform facts and gaps.
 
@@ -6785,6 +6802,9 @@ the origin records that plainly as `origin.caller`:
   driver built to catch a regression in a scripted sequence, not a live
   back-and-forth. A turn's reactive `when_agent_asks` / `after` label still
   speaks unconditionally, in order. `origin.caller = "scripted-twiml"`.
+- **Telnyx** sends the same rendered document as inline TeXML (Telnyx's
+  TwiML-compatible markup) through a TeXML Application: the same fixed
+  offsets, the same order. `origin.caller = "scripted-texml"`.
 - **Vapi** originates the call FROM the assistant under test (a staging
   clone) TO a customer number: the assistant is the party being measured,
   whoever answers is the other side. `origin.caller =
@@ -6803,6 +6823,17 @@ axis: every driven call states exactly how it was produced.
   - Poll until: `GET .../Calls/{CallSid}.json` -> `status == completed`.
   - Then pull: `GET .../Recordings.json?CallSid=...` -> `RecordingSid` ->
     existing `capture_twilio` (`?RequestedChannels=2`).
+- **Telnyx** (paths from Telnyx's public API reference, read 2026-11-30)
+  - Originate: `POST https://api.telnyx.com/v2/texml/calls/{connection_id}`
+    (Bearer `TELNYX_API_KEY`) with a JSON body of `To`/`From`/`Texml` +
+    `Record: true`, `RecordingChannels: "dual"`. `connection_id` is the
+    TeXML Application id.
+  - Poll until: `GET /v2/calls/{id}` -> `is_alive == false` (a 404 after the
+    call was created reads as ended; Telnyx drops a finished call's live
+    resource). A call with `call_duration` 0 was not answered and raises.
+  - Then pull: `GET /v2/recordings?filter[call_session_id]=...` -> the row
+    for this call (matched client-side) -> `capture_telnyx` ->
+    `download_urls.wav`, checked for 2 channels.
 - **Vapi**
   - Originate: `POST https://api.vapi.ai/call`
     `{assistantId, phoneNumberId, customer:{number}}`.
@@ -6822,7 +6853,8 @@ Placing a call reaches the provider's REST API and bills a phone call, so
 `run_scenario` requires BOTH before it dials:
 
 1. **Credentials** -- `VAPI_API_KEY`, or `TWILIO_ACCOUNT_SID` +
-   `TWILIO_AUTH_TOKEN` (via `hotato connect` or the environment).
+   `TWILIO_AUTH_TOKEN`, or `TELNYX_API_KEY` + `TELNYX_CONNECTION_ID` (via
+   `hotato connect`, the environment, or `--api-key` / `--connection-id`).
 2. **An explicit egress opt-in** -- set `HOTATO_DRIVE_OPT_IN=1`, or pass
    `egress_opt_in: true` on the scenario. Without it, `run_scenario` raises
    the same clean, structured refusal a hosted op has always given, and
@@ -6833,6 +6865,8 @@ the environment:
 
 - Twilio: `to_number` (the agent's number, `HOTATO_DRIVE_TO_NUMBER`),
   `from_number` (your Twilio number, `HOTATO_DRIVE_FROM_NUMBER`).
+- Telnyx: the same `to_number` / `from_number` (your Telnyx number), plus
+  `connection_id` (`TELNYX_CONNECTION_ID`).
 - Vapi: `phone_number_id` (`VAPI_PHONE_NUMBER_ID`), `customer_number`
   (`HOTATO_DRIVE_CUSTOMER_NUMBER`).
 
@@ -6843,7 +6877,7 @@ for the per-command rows.
 ## What it costs, and what it proves
 
 It bills one outbound phone call per scenario run -- even the deterministic
-Twilio caller is billed. The recording captures a live conversation;
+Twilio or Telnyx caller is billed. The recording captures a live conversation;
 whether the agent "passed," or the scripted caller's timing matched a live
 one, is the separate assert layer's job.
 
@@ -8584,6 +8618,10 @@ write a candidate report     ->  JSON always; --out an HTML report (optional)
 hotato ingest --stack {vapi|retell|twilio|livekit|pipecat} \
     (--event PAYLOAD.json | --call-id ID | --recording-sid RE...) \
     [--out report.html] [--format text|json] [--allow-mono] [--top N] [--min-gap S]
+
+hotato ingest --stack deepgram --event EVENTS.jsonl \
+    (--stereo CALL.wav | --caller CALLER.wav --agent AGENT.wav) \
+    [--keep DIR] [--out report.html] [--format text|json] [--top N] [--min-gap S]
 ```
 
 - **Exit 0** -- ran (candidates reported, possibly zero).
@@ -8642,6 +8680,7 @@ unconfirmed field is parsed **defensively** -- missing, never fabricated.
 | **twilio** | `recordingStatusCallback` | `RecordingSid` (confirmed; form-encoded body) | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` |
 | **livekit** | egress webhook | `egressInfo.fileResults[].location` / `.filename` (defensive) | none -- egress lands in your storage |
 | **pipecat** | your own event | `recording_path` / `recording_url` (defensive) | none -- you produced the file |
+| **deepgram** | none (no webhook, no call history) | the agent's own event log of Deepgram server messages (`--event`) | none -- you recorded the audio |
 
 For **vapi / retell / twilio**, `ingest` extracts the identifier and
 delegates the fetch to the same adapter `hotato capture` uses
@@ -8663,6 +8702,33 @@ hotato ingest --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_
 hotato ingest --stack twilio --recording-sid RE... --format json       # + TWILIO_*
 hotato ingest --stack pipecat --event event.json                        # local file
 ```
+
+### Deepgram Voice Agent: the agent's own recording and event log
+
+Deepgram's Voice Agent API is a live WebSocket and keeps no call history, so
+there is nothing to fetch. The agent process has what is needed: the audio it
+sent and played (one two-channel WAV, caller on channel 0 and agent on
+channel 1, or two mono WAVs at one sample rate) and the server messages it
+received, logged one JSON object per line with a client timestamp
+(`t_sec`, or `timestamp` in epoch seconds/ms or ISO 8601):
+
+```json
+{"t_sec": 0.0, "message": {"type": "Welcome", "request_id": "req-123"}}
+{"t_sec": 2.5, "message": {"type": "ConversationText", "role": "user", "content": "Where is my order?"}}
+{"t_sec": 3.0, "message": {"type": "AgentStartedSpeaking", "total_latency": 0.45}}
+```
+
+```bash
+hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+```
+
+The scan runs on the two-channel WAV as for any other stack. With `--keep`,
+the WAV and a `hotato.call-record.v1` record (transcript, function calls,
+`UserStartedSpeaking` / `AgentStartedSpeaking` / `AgentAudioDone` times and
+latencies) are written as `calls/deepgram__<request_id>.wav` and
+`.call.json`; `--format json` also carries the record as `call_record`. The
+audio paths are your own files, read directly. Nothing touches the network.
+Setup per provider: [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ## From a candidate to a regression test
 
@@ -8687,6 +8753,116 @@ Discovery needs one party per channel to attribute overlap. `--allow-mono`
 retell/twilio (matching `hotato capture`), but a mono mix still reports
 **not-scorable** (exit 2): overlap can't split between caller and agent.
 Record dual-channel for candidates.
+
+
+================================================================================
+FILE: docs/INTEGRATIONS.md
+================================================================================
+
+# Provider integrations: ElevenLabs, Deepgram, Telnyx
+
+This page covers three providers and how each one gets calls into hotato:
+which environment variables to set and the first command to run. ElevenLabs
+Agents calls are pulled from its API. Deepgram Voice Agent sessions are
+imported from files the agent writes itself. Telnyx calls are pulled from
+its recordings API, or placed outbound next to Twilio. Every path ends in the
+same offline scoring. The endpoint details for every stack are in
+[ADAPTER-STATUS.md](ADAPTER-STATUS.md).
+
+All three can write a **call record**: a `hotato.call-record.v1` JSON file
+beside the audio, named `<audio>.call.json`. It holds the call id, agent id,
+status, start time and duration, the transcript under `transcript.segments`
+(`role` `caller`/`agent`, `text`, `start` in seconds), tool or function
+calls, and the provider's own fields. `authority` says where it came from:
+`provider_reported` (the provider's API) or `client_event_log` (your agent's
+log). A turn's `end` stays `null` when the provider reports only its start.
+The record is a transcript file, so `hotato assert run --transcript
+<audio>.call.json` reads it directly.
+
+## ElevenLabs Agents
+
+| Variable | Needed for |
+| --- | --- |
+| `ELEVENLABS_API_KEY` | every call (header `xi-api-key`) |
+| `ELEVENLABS_AGENT_ID` | optional: list one agent's conversations only |
+
+```bash
+hotato connect elevenlabs --api-key "$ELEVENLABS_API_KEY" --agent-id AGENT_ID
+hotato pull --stack elevenlabs --since 7d --allow-mono
+```
+
+`pull` lists conversations (following `next_cursor` across pages), downloads
+each one's audio, and writes the transcript and metadata as the call record.
+If the record fetch fails, the audio is still kept and the pull entry
+carries `record_error`.
+
+ElevenLabs serves one combined MP3 per conversation, with no separate caller
+and agent channels. That is why `--allow-mono` is required, and timing on it
+is indicative only. The file is saved as `.mp3`, and hotato reads it
+through ffmpeg.
+
+## Deepgram Voice Agent
+
+Deepgram has no call history API: the Voice Agent is a live WebSocket, and
+nothing about a session is stored on Deepgram's side to list or download. So
+hotato does not pull Deepgram calls. It imports a session from what the
+agent process itself recorded:
+
+1. **The audio**, on the agent's own clock: the caller's microphone stream
+   and the agent's playback stream. Pass one two-channel WAV (caller on
+   channel 0, agent on channel 1) with `--stereo`, or two mono WAVs at the
+   same sample rate with `--caller` and `--agent`.
+2. **The event log**: the server messages the agent received (`Welcome`,
+   `ConversationText`, `UserStartedSpeaking`, `AgentStartedSpeaking`,
+   `AgentAudioDone`, `FunctionCallRequest`, `Error`, `Warning`), one JSON
+   object per line. Deepgram's messages carry no timestamp, so add one per
+   line: `t_sec` (seconds from the start of the recording), or `timestamp`
+   (epoch seconds, epoch milliseconds, or ISO 8601). The message can sit at
+   the top level of the line or under `message`.
+
+No variables are needed.
+
+```bash
+hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+```
+
+This writes `calls/deepgram__<request_id>.wav` and its call record, which
+includes the `AgentStartedSpeaking` latencies. It then scans the WAV for
+candidate moments. Nothing touches the network. More detail is in
+[INGEST.md](INGEST.md).
+
+## Telnyx
+
+| Variable | Needed for |
+| --- | --- |
+| `TELNYX_API_KEY` | every call (Bearer) |
+| `TELNYX_CONNECTION_ID` | `drive` only: the TeXML Application id the call is placed through |
+| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | `drive` only, or `--to` / `--from` |
+
+Pull recordings you already have:
+
+```bash
+hotato connect telnyx --api-key "$TELNYX_API_KEY"
+hotato pull --stack telnyx --since 1d
+```
+
+Record calls with `RecordingChannels=dual` (TeXML) or `record_channels=dual`
+(Call Control). hotato downloads the WAV and checks that it has 2 channels.
+A single-channel recording is refused unless you pass `--allow-mono`. If the
+parties come out swapped, score with `--caller-channel 1 --agent-channel 0`.
+
+Place an outbound test call, next to Twilio:
+
+```bash
+hotato drive caller.scenario.json --stack telnyx --to +15551230000 \
+    --from +15559870000 --connection-id "$TELNYX_CONNECTION_ID" --yes
+```
+
+The scenario's caller script is sent as inline TeXML to
+`POST /v2/texml/calls/{connection_id}`, recorded dual-channel. hotato then
+waits for the call to end, pulls the recording and scores it. Each run bills
+one phone call. `--yes` (or `HOTATO_DRIVE_OPT_IN=1`) is the required
+opt-in. More detail is in [DRIVE-A-CALL.md](DRIVE-A-CALL.md).
 
 
 ================================================================================
@@ -10622,6 +10798,7 @@ New here? Run `hotato autopsy ./call.wav` on one recording
 
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once; feed every hotato command from your platform
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
+- [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [PRODUCTION-MONITORING.md](PRODUCTION-MONITORING.md) - turn production call events into offline regression candidates
 - [WORKSPACE.md](WORKSPACE.md) - `hotato serve` and `hotato console`: the self-hosted team web workspace and the live call console
 - [SELF-HOST.md](SELF-HOST.md) - run the full workspace in your own VPC

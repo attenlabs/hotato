@@ -8,7 +8,7 @@
   "properties": {
     "schema": {"const": "hotato.telephony-receipt.v1"},
     "operation": {"enum": ["create", "get", "wait", "cancel"]},
-    "provider": {"enum": ["twilio", "vapi", "retell", "local"]},
+    "provider": {"enum": ["twilio", "vapi", "retell", "telnyx", "local"]},
     "call_id_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "observed_at": {"type": "string", "minLength": 1, "maxLength": 64},
     "authority": {"enum": ["provider_reported", "local_measured"]},

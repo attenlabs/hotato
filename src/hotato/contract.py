@@ -1707,7 +1707,7 @@ def render_verify_text(v: dict) -> str:
         )
         lines.append(
             "  Path to green: fix the agent, then recapture with `hotato "
-            "drive <bundle>` (vapi/twilio), or the manual path in "
+            "drive <bundle>` (vapi/twilio/telnyx), or the manual path in "
             "docs/RECAPTURE.md."
         )
     else:

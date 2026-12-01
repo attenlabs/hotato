@@ -454,7 +454,7 @@ class _CredentialGatedAdapter(Adapter):
         raise NotImplementedError(
             f"{self.stack} has no confirmed create-call API to originate a scored "
             "call; capture existing calls with capture_result / hotato pull, or "
-            "use a provider whose create-call endpoint is verified (vapi/twilio)")
+            "use a provider whose create-call endpoint is verified (vapi/twilio/telnyx)")
 
     @_unimplemented
     def capture_result(self, clone_ref, scenario=None, *, call_id=None, out_path=None):
@@ -699,6 +699,100 @@ class TwilioAdapter(Adapter):
                 "provider": "twilio"}
 
 
+class TelnyxAdapter(Adapter):
+    """Telephony-transport adapter for DRIVE-A-CALL over Telnyx TeXML, the
+    counterpart of :class:`TwilioAdapter`. It offers the offline config hash
+    plus the two drive ops, both credential-gated:
+
+    * ``run_scenario`` -- render the scenario.v1 caller script to TeXML and
+      place a FIXED-TIMELINE scripted call AT the agent through a TeXML
+      Application, recorded dual-channel, then pull it
+      (:func:`hotato.drive.place_call_telnyx`). Also requires an explicit
+      egress opt-in.
+    * ``capture_result`` -- pull a Telnyx recording by its ``recording_id``
+      (:func:`hotato.capture.capture_telnyx`).
+
+    Credentials are ``TELNYX_API_KEY`` (Bearer) plus, for ``run_scenario``,
+    the TeXML Application id ``TELNYX_CONNECTION_ID``. Nothing is cloned or
+    mutated."""
+    stack = "telnyx"
+
+    _OFFERED = frozenset({
+        "snapshot_config", "run_scenario", "capture_result",
+        "pull_recordings", "dual_channel_capture",
+    })
+    _CREDENTIALED = frozenset({
+        "run_scenario", "capture_result", "pull_recordings", "dual_channel_capture",
+    })
+
+    def __init__(self, api_key: Optional[str] = None,
+                 connection_id: Optional[str] = None):
+        self.api_key = api_key
+        self.connection_id = connection_id
+
+    def _offered(self) -> Set[str]:
+        return set(self._OFFERED)
+
+    def _has_credentials(self) -> bool:
+        return bool(self.api_key)
+
+    def _needs_credentials(self, cap: str) -> bool:
+        return cap in self._CREDENTIALED
+
+    def _need_key(self, cap):
+        if not self.api_key:
+            raise CapabilityError(
+                f"telnyx {cap} requires credentials (TELNYX_API_KEY); this "
+                "build never places a call silently")
+
+    def run_scenario(self, clone_ref, scenario):
+        """DRIVE a real, FIXED-TIMELINE scripted TeXML call at the agent and
+        pull its dual-channel recording. Gates before any dial: the API key, a
+        connection id, an explicit egress opt-in, and a ``to_number`` /
+        ``from_number`` (scenario or HOTATO_DRIVE_TO_NUMBER /
+        HOTATO_DRIVE_FROM_NUMBER). Returns drive.place_call_telnyx's result
+        (``origin.caller == "scripted-texml"``)."""
+        self._require("run_scenario"); self._need_key("run_scenario")
+        if not _drive_egress_opt_in(scenario):
+            raise CapabilityError(_DRIVE_REFUSAL)
+        from .. import drive as _drive
+        connection_id = self.connection_id or _drive_param(
+            scenario, "connection_id", env="TELNYX_CONNECTION_ID")
+        if not connection_id:
+            raise CapabilityError(
+                "telnyx run_scenario needs a connection_id (the TeXML "
+                "Application id, TELNYX_CONNECTION_ID); set it on the scenario "
+                "or the environment")
+        to_number = _drive_param(scenario, "to_number", env="HOTATO_DRIVE_TO_NUMBER")
+        from_number = _drive_param(scenario, "from_number", env="HOTATO_DRIVE_FROM_NUMBER")
+        if not to_number or not from_number:
+            raise CapabilityError(
+                "telnyx run_scenario needs a to_number (the agent's phone number, "
+                "HOTATO_DRIVE_TO_NUMBER) and a from_number (your Telnyx number, "
+                "HOTATO_DRIVE_FROM_NUMBER); set them on the scenario or the "
+                "environment")
+        base_url = _drive_param(
+            scenario, "base_url", env="TELNYX_BASE_URL",
+            default="https://api.telnyx.com")
+        return _drive.place_call_telnyx(
+            scenario, to_number=to_number, from_number=from_number,
+            api_key=self.api_key, connection_id=str(connection_id),
+            base_url=base_url, **_drive_poll_kwargs(scenario))
+
+    def capture_result(self, clone_ref=None, scenario=None, *, recording_id=None,
+                       out_path=None, allow_mono=False):
+        """Pull a Telnyx recording by ``recording_id`` and return
+        {recording, recording_id, provider}."""
+        self._require("capture_result"); self._need_key("capture_result")
+        if not recording_id:
+            raise ValueError("telnyx capture_result needs a recording_id to pull")
+        from .. import capture as _cap
+        rec = _cap.capture_telnyx(recording_id=recording_id, api_key=self.api_key,
+                                  out_path=out_path, allow_mono=allow_mono)
+        return {"recording": rec, "recording_id": recording_id,
+                "provider": "telnyx"}
+
+
 class LiveKitAdapter(Adapter):
     """Source-config target: offline config hashing only. A local scenario runner
     and config inspection are on the roadmap but NOT implemented yet, so discovery
@@ -786,6 +880,9 @@ def get_adapter(stack: str, **kw) -> Adapter:
         # into the constructor.
         return TwilioAdapter(account_sid=kw.get("account_sid"),
                              auth_token=kw.get("auth_token"))
+    if stack == "telnyx":
+        return TelnyxAdapter(api_key=kw.get("api_key"),
+                             connection_id=kw.get("connection_id"))
     if stack == "livekit":
         return LiveKitAdapter()
     if stack == "pipecat":
@@ -796,5 +893,5 @@ def get_adapter(stack: str, **kw) -> Adapter:
 
 
 __all__ = ["Adapter", "MockAdapter", "VapiAdapter", "RetellAdapter",
-           "TwilioAdapter", "LiveKitAdapter", "PipecatAdapter", "get_adapter",
+           "TwilioAdapter", "TelnyxAdapter", "LiveKitAdapter", "PipecatAdapter", "get_adapter",
            "CapabilityError", "CAPABILITIES"]
