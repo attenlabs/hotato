@@ -124,3 +124,6 @@ autopilot/infra/tfplan
 autopilot/build/private-wheels/
 *.pem
 .venv-cloud/
+
+# docker compose settings for the self-hosted console (may hold secrets)
+.env

@@ -102,7 +102,7 @@ docker compose -f docker-compose.cloud.yml up -d --build
 ```
 
 Open `http://127.0.0.1:8080`; the first `/signup` creates the first account ([`docs/CLOUD.md`](docs/CLOUD.md)).
-The read-only evidence workspace is `docker compose up -d` on `127.0.0.1:8321` ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)).
+From a clone, `docker compose up` starts the console with Postgres and a seeded demo workspace; the read-only evidence workspace is `docker compose --profile workspace up -d` on `127.0.0.1:8321` ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)).
 
 ### CI
 

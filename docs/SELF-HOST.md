@@ -1,10 +1,293 @@
 # Self-host hotato in your own cloud / VPC
 
-Run the complete conversation-QA team workspace on infrastructure you
-control. Call audio, transcripts, traces, and evaluations stay on your
-machine; the default stack binds a local port and stops there. This page
-covers: build, bring up, connect your calls, add a local judge, back up,
-upgrade.
+hotato ships two things you can run on infrastructure you control:
+
+- **The console** (`hotato cloud serve`): the team web app for agents, test
+  runs, scored production calls with their two-channel timelines and incident
+  markers, alert rules and connections. `docker compose up` starts it with
+  Postgres and a seeded demo workspace. One-click configs cover Render,
+  Railway and Fly, and a Helm chart covers Kubernetes. See [`CLOUD.md`](CLOUD.md)
+  for what the console does.
+- **The evidence workspace** (`hotato serve`): the read-only, token-authenticated
+  view over the registry and content-addressed evidence store, offline by
+  default. It runs from the same compose file behind the `workspace` profile;
+  see [Evidence workspace](#evidence-workspace-hotato-serve).
+
+---
+
+## Console with Docker
+
+Needs Docker Engine 24+ and the Compose v2 plugin, v2.24+. From a fresh clone:
+
+```bash
+git clone https://github.com/attenlabs/hotato
+cd hotato
+docker compose up
+```
+
+Compose builds the console image from this checkout (`Dockerfile.cloud`),
+starts Postgres, seeds the demo workspace, and prints where to go:
+
+```text
+hotato console
+  Open:     http://localhost:8080
+  Demo:     http://localhost:8080/demo  (read-only, no sign-in)
+  Sign in:  admin@hotato.local
+  Password: <generated>  (stored in /var/lib/hotato/hotato_admin_password)
+```
+
+Add `-d` to run it in the background; `docker compose logs console` prints the
+same lines again. Sign in with that account: it owns its own organisation
+(`Workspace`, one `Default` project) and can open the demo organisation
+read-only from the home page.
+
+What runs:
+
+| Service | What it is |
+|---|---|
+| `secrets` | One-shot: generates the Postgres password into the `hotato-secrets` volume (the `POSTGRES_PASSWORD` from `.env` instead, when set) |
+| `db` | Postgres 16; no published port, reachable on the compose network only |
+| `console` | The console behind `deploy/cloud-start.py`; published on `127.0.0.1:8080` |
+
+The start script (the image entrypoint) does the same on every host: it reads
+each setting from its variable or a `<NAME>_FILE`, generates the console secret
+and the first sign-in's password once into `HOTATO_STATE_DIR` when they are not
+given, waits for the database, creates any missing tables, seeds (or refreshes)
+the demo organisation with `hotato.cloud.demoseed`, creates the first sign-in,
+prints the lines above, and starts `hotato cloud serve`.
+
+The demo workspace comes from the recordings bundled with hotato and goes
+through the console's own scoring path with no network: two projects (a Vapi
+line and a Retell line), production calls over the last 30 days with their
+measured timing and fired alerts, two persona test runs with recordings and
+timelines, and a red-team run. Each start moves its dates up to the current
+hour; the row counts stay the same, and no other project is touched. The
+demo account has no password: `/demo` opens it read-only, and every write from
+a demo session is refused.
+
+### Settings
+
+Every setting is optional. Copy the example and edit it:
+
+```bash
+cp deploy/hotato.env.example .env
+chmod 0600 .env
+docker compose up -d
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HOTATO_PORT` | `8080` | Host port, bound to `127.0.0.1` |
+| `HOTATO_ADMIN_EMAIL` | `admin@hotato.local` | The first sign-in, created once. Set it to an existing account's email to create none |
+| `HOTATO_ADMIN_PASSWORD` | generated | Used only when that account is created |
+| `HOTATO_CLOUD_SECRET` | generated | Encrypts saved provider keys; keep it with your backups |
+| `POSTGRES_PASSWORD` | generated | Read by Postgres only when it first creates its data directory |
+| `DATABASE_URL` | the bundled Postgres | An external Postgres (`postgresql://user:pw@host:5432/db`) |
+| `HOTATO_SEED_DEMO` | `true` | Seed or refresh the demo organisation on every start |
+| `HOTATO_CLOUD_DEMO_ORG` | `demo` | The organisation `/demo` opens; empty (with `HOTATO_SEED_DEMO=false`) turns `/demo` off |
+| `HOTATO_CLOUD_TRUST_PROXY`, `HOTATO_CLOUD_PUBLIC_URL` | off, unset | Behind a TLS-terminating proxy: trust its headers, and the URL alerts link to |
+| `HOTATO_CLOUD_IMAGE` | `hotato-cloud:local` | `ghcr.io/attenlabs/hotato:cloud` runs the published image instead of a local build |
+
+Every other console variable in [`CLOUD.md`](CLOUD.md#environment-variables)
+(SMTP, plans, body limit) passes through from `.env` as well.
+
+Add teammates from Settings with an invite link, or create an account inside
+the container. `hotato-console exec` runs a command with the same settled
+settings the console uses:
+
+```bash
+docker compose exec console hotato-console exec hotato cloud admin create-user someone@example.com
+```
+
+Put a TLS-terminating reverse proxy in front for anything beyond your own
+machine, and set `HOTATO_CLOUD_TRUST_PROXY=true` and `HOTATO_CLOUD_PUBLIC_URL`.
+
+`docker-compose.cloud.yml` remains for installs that pass every secret by hand
+(`HOTATO_CLOUD_SECRET` and `POSTGRES_PASSWORD` exported, no demo seed, the
+first visit to `/signup` creates the first account).
+
+---
+
+## Console on Render
+
+`render.yaml` is a Render Blueprint: a Docker web service built from
+`Dockerfile.cloud`, a Render Postgres database wired in as `DATABASE_URL`,
+generated `HOTATO_CLOUD_SECRET` and `HOTATO_ADMIN_PASSWORD`, and the demo seed.
+
+1. In the Render dashboard choose **New > Blueprint** and pick your fork of
+   this repository.
+2. Apply. The deploy log prints the URL, the `/demo` link and the sign-in.
+   The password is the service's `HOTATO_ADMIN_PASSWORD` variable
+   (Environment tab).
+
+Recordings of console test runs live on the instance's disk and are replaced
+on each deploy (the demo's are re-seeded on start). Attach a Render disk and
+set `HOTATO_CLOUD_ARTIFACT_DIR` to a directory on it to keep them.
+
+---
+
+## Console on Railway
+
+`railway.json` builds `Dockerfile.cloud` and gates each deploy on `/healthz`.
+
+1. **New Project > Deploy from GitHub repo**, pick your fork.
+2. Add a database: **+ New > Database > PostgreSQL**.
+3. On the hotato service, set the variables:
+
+   ```text
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   HOTATO_CLOUD_SECRET=<48 random characters>
+   HOTATO_ADMIN_PASSWORD=<a password, 10+ characters>
+   HOTATO_SEED_DEMO=true
+   HOTATO_CLOUD_TRUST_PROXY=true
+   ```
+
+   Generate the secret with
+   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
+4. **Settings > Networking > Generate Domain**. The deploy log prints the URL
+   (from `RAILWAY_PUBLIC_DOMAIN`), the `/demo` link and the sign-in.
+
+---
+
+## Console on Fly.io
+
+`fly.toml` builds `Dockerfile.cloud`, serves on port 8080 behind Fly's TLS
+proxy with a `/healthz` check, and turns on the demo seed.
+
+```bash
+fly launch --copy-config --no-deploy --name <your-app>
+fly postgres create --name <your-app>-db
+fly postgres attach <your-app>-db --app <your-app>      # sets DATABASE_URL
+fly secrets set --app <your-app> \
+  HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))") \
+  HOTATO_ADMIN_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(16))")
+fly deploy --app <your-app>
+fly logs --app <your-app>       # the URL, the /demo link and the sign-in
+```
+
+As on Render, test-run recordings live on the machine's disk; mount a Fly
+volume and point `HOTATO_CLOUD_ARTIFACT_DIR` at it to keep them.
+
+---
+
+## Console on Kubernetes (Helm)
+
+The chart in `deploy/helm/hotato` runs the console as a Deployment with a
+Service, an optional Ingress, and either a single-instance Postgres
+StatefulSet in the release or an external database. It needs no chart
+repository and no dependency download.
+
+```bash
+helm install hotato ./deploy/helm/hotato
+kubectl port-forward svc/hotato 8080:80      # then http://localhost:8080
+```
+
+The install notes print the URL, the `/demo` link, the sign-in and the
+command that reads its password from the chart's Secret. Common values:
+
+```bash
+# behind an ingress controller, with TLS
+helm install hotato ./deploy/helm/hotato \
+  --set ingress.enabled=true --set ingress.className=nginx \
+  --set ingress.hosts[0].host=hotato.example.com \
+  --set ingress.hosts[0].paths[0].path=/ \
+  --set ingress.hosts[0].paths[0].pathType=Prefix \
+  --set ingress.tls[0].hosts[0]=hotato.example.com \
+  --set ingress.tls[0].secretName=hotato-tls
+
+# an external Postgres instead of the bundled one
+helm install hotato ./deploy/helm/hotato \
+  --set postgresql.enabled=false \
+  --set externalDatabase.existingSecret=hotato-db --set externalDatabase.existingSecretKey=url
+
+# keep test-run recordings on a volume
+helm install hotato ./deploy/helm/hotato --set persistence.enabled=true
+```
+
+The console secret, the first sign-in's password and the Postgres password
+are generated on install and kept on every `helm upgrade` (the chart reads
+them back from its Secret with `lookup`). Tools that render without cluster
+access (`helm template`, Argo CD, Flux) cannot read them back and would
+generate new ones on every sync: create the Secret yourself and set
+`secrets.existingSecret` there. Back up the Secret before `helm uninstall`;
+the Postgres volume outlives the release and keeps the old password. Turning
+the ingress on also turns on `HOTATO_CLOUD_TRUST_PROXY` and sets the public
+URL from the first host. Keep `replicaCount: 1` with the demo seed on (every
+replica seeds on start).
+
+---
+
+## Upgrade the console
+
+On start the console creates any missing tables and adds the columns a newer
+release lists; it does not rewrite existing data. Back up first (below).
+
+```bash
+# Docker
+git pull                         # or check out the release tag you want
+docker compose up -d --build
+
+# Helm
+helm upgrade hotato ./deploy/helm/hotato --reset-then-reuse-values
+```
+
+Render and Railway redeploy on each push to the tracked branch; on Fly run
+`fly deploy`. Generated secrets survive an upgrade: they live in the
+`hotato-state` volume (Docker) or the chart's Secret (Helm).
+
+Moving from `docker-compose.cloud.yml` to the default stack: put the same
+`POSTGRES_PASSWORD` and `HOTATO_CLOUD_SECRET` in `.env`, and set
+`HOTATO_ADMIN_EMAIL` to your existing owner's email. The default stack's
+database volume is `hotato_hotato-cloud-db`, the name the old file used when
+run from a directory named `hotato`.
+
+---
+
+## Back up the console
+
+Everything is in Postgres, plus the console secret and test-run recordings in
+the `hotato-state` volume. Saved provider keys cannot be decrypted without
+the secret, so back it up with the database.
+
+```bash
+# database
+docker compose exec -T db pg_dump -U hotato hotato > hotato-console.sql
+# secret, first sign-in password, recordings
+docker run --rm -v hotato_hotato-state:/state -v "$PWD":/backup alpine \
+  tar czf /backup/hotato-state.tgz -C /state .
+```
+
+Restore into a fresh stack:
+
+```bash
+docker compose up -d db
+docker compose exec -T db psql -U hotato hotato < hotato-console.sql
+docker run --rm -v hotato_hotato-state:/state -v "$PWD":/backup alpine \
+  sh -c "cd /state && tar xzf /backup/hotato-state.tgz && chown -R 10001 /state"
+docker compose up -d
+```
+
+On Kubernetes:
+
+```bash
+kubectl exec statefulset/hotato-postgresql -- pg_dump -U hotato hotato > hotato-console.sql
+kubectl get secret hotato -o yaml > hotato-secret.yaml      # store it like a password
+```
+
+Render, Railway and Fly Postgres take their own scheduled backups; keep a copy
+of `HOTATO_CLOUD_SECRET` with them.
+
+---
+
+# Evidence workspace (`hotato serve`)
+
+Run the conversation-QA evidence workspace on infrastructure you control.
+Call audio, transcripts, traces, and evaluations stay on your machine; the
+workspace binds a local port and stops there. It sits behind the `workspace`
+compose profile: pass `--profile workspace`, or put
+`COMPOSE_PROFILES=workspace` in `.env` and every `docker compose` command below
+includes it. This part covers: build, bring up, connect your calls, add a
+local judge, back up, upgrade.
 
 The stack is small on purpose:
 
@@ -35,7 +318,7 @@ What makes up the deployment:
 | File | What it is |
 |---|---|
 | `Dockerfile` | Multi-stage, slim, non-root image that installs hotato from source |
-| `docker-compose.yml` | The workspace service, an optional judge, and a one-shot demo seeder |
+| `docker-compose.yml` | The console stack by default; the workspace service (`workspace` profile), an optional judge, and a one-shot demo seeder |
 | `deploy/entrypoint.sh` | Injects the bearer token from a secret/env, then starts the server |
 | `deploy/healthcheck.py` | The container HEALTHCHECK (authenticated GET over loopback) |
 | `deploy/seed-demo.py` | Seeds a small, clearly-labelled example dataset (optional) |
@@ -49,7 +332,7 @@ What makes up the deployment:
 From the repository root:
 
 ```bash
-docker compose build
+docker compose build hotato-workspace
 ```
 
 Builds `hotato-selfhost:local` from local source. Two extras build in with
@@ -57,9 +340,9 @@ build args when you need them in the workspace container:
 
 ```bash
 # add a local faster-whisper ASR pass (offline once a model is cached):
-docker compose build --build-arg WITH_TRANSCRIBE=1
+docker compose build --build-arg WITH_TRANSCRIBE=1 hotato-workspace
 # add the Ed25519 evidence-signing layer (cryptography):
-docker compose build --build-arg WITH_SIGN=1
+docker compose build --build-arg WITH_SIGN=1 hotato-workspace
 ```
 
 The default build installs the stdlib-only core, keeping the image small and
@@ -71,7 +354,7 @@ voice pipeline instead, kept out of this container by design.
 ## Bring it up
 
 ```bash
-docker compose up -d
+docker compose --profile workspace up -d
 ```
 
 The workspace publishes to host loopback only:
@@ -110,12 +393,12 @@ dimensions, both direct and simulated origins) by running the one-shot
 seeder:
 
 ```bash
-docker compose --profile demo run --rm hotato-init
+docker compose run --rm hotato-init
 ```
 
-The seeder lives in the `demo` compose profile, so a plain
-`docker compose up -d` skips it; `--profile demo` above targets it
-directly. This data is labeled and scoped to itself -- it says nothing
+The seeder lives in its own `workspace-demo` compose profile, so
+`docker compose --profile workspace up -d` skips it; naming the service
+above runs it directly. This data is labeled and scoped to itself -- it says nothing
 about any agent you run. Each conversation's `origin` (direct vs
 simulated) is tracked separately, so the two never mix.
 
@@ -130,8 +413,9 @@ volume first:
 ```bash
 # your own data in its own workspace, leaving the demo in `default`:
 docker compose exec hotato-workspace hotato fleet ingest --home /data -w acme ...
-# or wipe everything (demo + all data) and start clean:
-docker compose down -v
+# or wipe the workspace (demo + all its data) and start clean; the console's
+# volumes are left alone:
+docker compose rm -sf hotato-workspace && docker volume rm hotato_hotato-data
 ```
 
 `python3 /opt/hotato-deploy/seed-demo.py --clear` prints the reset
@@ -184,7 +468,7 @@ The rubric lane scores a transcript against criteria with a local model.
 The default judge is an Ollama daemon; enable it with the `judge` profile:
 
 ```bash
-docker compose --profile judge up -d
+docker compose --profile workspace --profile judge up -d
 ```
 
 The Ollama service stays off any published port, reachable only on the
@@ -306,8 +590,8 @@ is a rebuild:
 
 ```bash
 git pull                       # or check out the release tag you want
-docker compose build --pull    # rebuild the image
-docker compose up -d           # recreate the workspace container
+docker compose build --pull hotato-workspace   # rebuild the image
+docker compose --profile workspace up -d       # recreate the workspace container
 ```
 
 The `/data` volume is untouched by a rebuild, so your registry and evidence
@@ -327,17 +611,17 @@ Self-host is the whole QA platform, running on infrastructure you own.
 
 ## Air-gapped deployment
 
-The default stack (the workspace alone) runs offline at run time, so it
+The workspace runs offline at run time, so it
 works on an air-gapped host once the image is present: bring the image over
 instead of pulling it on the target:
 
 ```bash
 # on a connected machine
-docker compose build
+docker compose build hotato-workspace
 docker save hotato-selfhost:local | gzip > hotato-selfhost.tar.gz
 # move the tarball to the air-gapped host, then:
 gunzip -c hotato-selfhost.tar.gz | docker load
-docker compose up -d
+docker compose --profile workspace up -d hotato-workspace
 ```
 
 This is air-gapped once its one-time steps are done: the judge profile

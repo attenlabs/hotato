@@ -20,7 +20,8 @@ This is EXAMPLE data, honestly labelled:
   not a claim about any real agent.
 
 Keep your own calls clear of it by ingesting into a different workspace id (the
-demo lives in ``default``), or reset the volume (``docker compose down -v``).
+demo lives in ``default``), or reset the volume (``docker compose rm -sf
+hotato-workspace && docker volume rm hotato_hotato-data``).
 ``--clear`` prints reset guidance; the registry exposes no row-delete API, so a
 volume reset is the reliable way to remove the example data.
 
@@ -69,8 +70,9 @@ def _clear(reg, ws: str) -> None:
     deleter = getattr(reg, "delete_agent", None) or getattr(reg, "remove_agent", None)
     if deleter is None:
         print("seed-demo: this registry build exposes no agent-delete method; "
-              "to clear the demo, stop the stack and remove the /data volume "
-              "(docker compose down -v).", file=sys.stderr)
+              "to clear the demo, stop the workspace and remove the /data volume "
+              "(docker compose rm -sf hotato-workspace && docker volume rm "
+              "hotato_hotato-data).", file=sys.stderr)
         return
     try:
         deleter(ws, _AGENT)

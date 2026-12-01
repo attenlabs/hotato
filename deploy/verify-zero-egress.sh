@@ -33,6 +33,9 @@ set -euo pipefail
 
 IMAGE="hotato-selfhost:local"
 WORKSPACE_SVC="hotato-workspace"
+# The workspace sits behind the `workspace` compose profile (the default stack
+# is the console); enable it for every compose call below.
+export COMPOSE_PROFILES="workspace${COMPOSE_PROFILES:+,$COMPOSE_PROFILES}"
 CANARY_NET="hotato-zero-egress-canary-net"
 CANARY_CTR="hotato-zero-egress-canary"
 PASS=0

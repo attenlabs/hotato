@@ -2,8 +2,12 @@
 #
 #   docker build -f Dockerfile.cloud -t hotato-cloud .
 #
-# Installs from the local source. Runs as a non-root user and listens on 8080.
-# The app refuses to start without HOTATO_CLOUD_SECRET. See docs/CLOUD.md.
+# Installs from the local source. Runs as a non-root user and listens on $PORT
+# (default 8080). The entrypoint (deploy/cloud-start.py) settles the secret and
+# the database URL, seeds the demo workspace when HOTATO_SEED_DEMO=true, prints
+# the URL and the sign-in, then runs `hotato cloud serve`. The console refuses to
+# start without a secret: set HOTATO_CLOUD_SECRET, or HOTATO_STATE_DIR on a
+# persistent volume so one is generated and kept there. See docs/SELF-HOST.md.
 FROM python:3.12-slim AS builder
 WORKDIR /src
 COPY pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in ./
@@ -13,10 +17,18 @@ RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir ".[clou
 FROM python:3.12-slim
 RUN useradd --create-home --uid 10001 hotato
 COPY --from=builder /opt/venv /opt/venv
-ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1
+COPY deploy/cloud-start.py deploy/seed-demo.py /opt/hotato-deploy/
+# hotato-console = the entrypoint; `hotato-console exec CMD` runs CMD with the same
+# settled settings (for `hotato cloud admin create-user` inside the container).
+# /var/lib/hotato is owned by the app user so a fresh named volume inherits it.
+RUN chmod 0755 /opt/hotato-deploy/cloud-start.py /opt/hotato-deploy/seed-demo.py \
+ && ln -s /opt/hotato-deploy/cloud-start.py /usr/local/bin/hotato-console \
+ && mkdir -p /var/lib/hotato && chown hotato:hotato /var/lib/hotato
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PORT=8080
 USER hotato
 WORKDIR /home/hotato
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4).status == 200 else 1)"
-CMD ["hotato", "cloud", "serve", "--host", "0.0.0.0", "--port", "8080"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["python", "-c", "import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8080'), timeout=4).status == 200 else 1)"]
+ENTRYPOINT ["python", "/opt/hotato-deploy/cloud-start.py"]
+CMD []
