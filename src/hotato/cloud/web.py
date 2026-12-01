@@ -6,17 +6,30 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import math
 import re
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import agents as agents_mod
-from . import connections, monitoring, plans, queries, schemas, simrun, turns, usage
+from . import (
+    callview,
+    comments,
+    connections,
+    monitoring,
+    plans,
+    queries,
+    schemas,
+    simrun,
+    testset,
+    turns,
+    usage,
+)
 from . import db as m
 from .api import _json_body
 from .deps import (
@@ -324,49 +337,42 @@ def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 
 def _float_or_none(v: str) -> Optional[float]:
     try:
-        return float(v) if v.strip() else None
+        f = float(v) if v.strip() else None
     except ValueError:
         return None
+    return f if f is None or math.isfinite(f) else None
 
 
 @router.get("/p/{pid}/calls")
 def calls(request: Request, agent: str = "", since: str = "7d", incident_type: str = "",
-          only_incidents: str = "", score_below: str = "", page: int = 1,
+          only_incidents: str = "", score_below: str = "", page: int = 1, q: str = "",
+          verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
           ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
           db: DbSession = Depends(get_db)):
     page = max(1, min(page, 10000))
-    rows, total = queries.calls_page(
-        db, ctx.project.id, agent=agent or None, since=since, incident_type=incident_type or None,
+    verdict = verdict if verdict in callview.VERDICTS else ""
+    rows, total = callview.search_calls(
+        db, ctx.project.id, q=q, agent=agent, verdict=verdict, incident_type=incident_type,
+        tag=tag, since=since, date_from=date_from, date_to=date_to,
         only_incidents=bool(only_incidents), score_below=_float_or_none(score_below), page=page)
     f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
-             score_below=score_below)
+             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
+             date_to=date_to)
     return render(request, "calls.html", **_base(
         request, ctx, user, db, "calls", rows=rows, total=total, page=page, f=f,
         pages=max(1, -(-total // queries.PAGE)), agents=queries.call_filters(db, ctx.project.id),
-        since_options=list(queries.SINCE)))
+        since_options=list(queries.SINCE), qs=urlencode({k: v for k, v in f.items() if v}),
+        metrics=callview.metric_options(db, ctx.project.id),
+        tags_all=comments.project_tags(db, ctx.project.id),
+        tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
+        verdict_of=callview.verdict, chips_of=callview.metric_chips,
+        notice=request.query_params.get("notice", "")[:300]))
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
 def call_detail(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
-    c = _call(db, ctx, call_pk)
-    has_audio = bool(simrun.audio_file(request.app.state.settings, c.audio_path))
-    tl = c.timeline if isinstance(c.timeline, dict) else None
-    # a call is offered as a CI test when it carries a critical barge-in or
-    # talk-over: the moment `hotato pin` turns into a yield contract
-    target = turns.pin_target((tl or {}).get("incidents") or [])
-    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
-                   for i in c.incidents or [])
-    pin_cmd = None
-    if critical and has_audio and target and target.get("ref") \
-            and target.get("severity") == "critical":
-        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
-    elif critical:
-        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
-    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
-    return render(request, "call.html", **_base(
-        request, ctx, user, db, "calls", call=c, has_audio=has_audio, timeline=tl,
-        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl)))
+    return _call_page(request, ctx, user, db, _call(db, ctx, call_pk))
 
 
 def _call(db, ctx, call_pk) -> m.Call:
@@ -439,21 +445,37 @@ def _verdicts(case: m.TestCaseRow) -> list:
 @router.get("/p/{pid}/tests/{run_pk}/cases/{case_pk}")
 def test_case(run_pk: str, case_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return _case_page(request, ctx, user, db, run_pk, case_pk)
+
+
+def _case_row(db, ctx, run_pk, case_pk):
     r = _run(db, ctx, run_pk)
     c = db.scalar(select(m.TestCaseRow).where(
         m.TestCaseRow.id == case_pk, m.TestCaseRow.test_run_pk == r.id,
         m.TestCaseRow.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
+    return r, c
+
+
+def _case_page(request, ctx, user, db, run_pk, case_pk, status=200, **extra):
+    r, c = _case_row(db, ctx, run_pk, case_pk)
     sc = db.get(m.SimCase, c.id)
     has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
     tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
     pin = tl.get("pin") or {}
     pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if has_audio else None
-    return render(request, "case.html", **_base(
+    pinned = testset.item_for_case(db, r, c)
+    extra.setdefault("testset_error", None)
+    return render(request, "case.html", status, **_base(
         request, ctx, user, db, "tests", run=r, case=c, sim_case=sc, has_audio=has_audio,
         reason=turns.reason(_verdicts(c)), pin_cmd=pin_cmd,
-        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl)))
+        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl),
+        can_pin=bool(has_audio and pin.get("ref") and ctx.can_run), pinned=pinned,
+        pinned_href=testset.source_href(pinned) if pinned else None,
+        pinned_cmd=testset.verify_command(pinned) if pinned else None,
+        pinned_bundle=bool(pinned and testset.bundle_dir(request.app.state.settings, pinned)),
+        **extra))
 
 
 # --------------------------------------------------------------------- alerts
@@ -1061,3 +1083,282 @@ async def ingest_webhook(pid: str, provider: str, request: Request, background: 
         return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
     background.add_task(score_webhook_call, request.app.state, project.id, provider, item)
     return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202)
+
+
+# ------------------------------------------------- call page, review, test set
+
+def writer_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
+    """Owners and members comment, tag and pin; a viewer only reads."""
+    if not ctx.can_run:
+        raise HTTPException(403, "a viewer can read this project but not change it")
+    return ctx
+
+
+def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
+    """The call page: header, audio, the two-channel waveform with incident
+    markers, the turn timeline, transcript, metric verdicts, comments, tags."""
+    settings = request.app.state.settings
+    audio = simrun.audio_file(settings, c.audio_path)
+    tl = c.timeline if isinstance(c.timeline, dict) else None
+    # a call is offered as a CI test when it carries a critical barge-in or
+    # talk-over: the moment `hotato pin` turns into a yield contract
+    target = turns.pin_target((tl or {}).get("incidents") or [])
+    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
+                   for i in c.incidents or [])
+    pin_cmd = None
+    if critical and audio and target and target.get("ref") \
+            and target.get("severity") == "critical":
+        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
+    elif critical:
+        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
+    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
+    pk = callview.peaks(audio)
+    incidents = callview.incidents_for(c, tl)
+    duration = callview.duration_of(c, tl, pk[2] if pk else None)
+    pin_target = testset.pick_incident(incidents)
+    pinned = [it for it in testset.items(db, ctx.project.id)
+              if it.source_kind == "call" and it.source_pk == c.id]
+    for key in ("comment_error", "tag_error", "testset_error", "draft"):
+        extra.setdefault(key, None)
+    return render(request, "call.html", status, **_base(
+        request, ctx, user, db, "calls", call=c, has_audio=bool(audio), timeline=tl,
+        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl),
+        verdict=callview.verdict(c), evaluators=callview.evaluators(c, tl),
+        incidents=incidents, duration=duration,
+        wave=callview.waveform_svg(duration, pk, tl, incidents) if duration else None,
+        geom=callview.timeline_geometry(), transcript=comments.transcript(db, c),
+        comments=comments.list_comments(db, c),
+        tags=comments.call_tags(db, ctx.project.id, [c.id])[c.id],
+        can_write=ctx.can_run, can_pin=bool(audio and pin_target and ctx.can_run),
+        pin_target=pin_target, pinned=pinned,
+        pinned_at={round(it.onset_s, 2) for it in pinned},
+        can_edit=lambda cm: comments.can_edit(cm, user),
+        can_delete=lambda cm: comments.can_delete(cm, user, ctx.is_owner),
+        notice=request.query_params.get("notice", "")[:300], **extra))
+
+
+def _back(ctx, c, anchor=""):
+    return redirect(f"/p/{ctx.project.id}/calls/{c.id}{anchor}")
+
+
+def _tl(c: m.Call):
+    return c.timeline if isinstance(c.timeline, dict) else None
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments", dependencies=[Depends(csrf_guard)])
+def comment_add(call_pk: str, request: Request, body: str = Form(""), at_s: str = Form(""),
+                ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+                db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        at = comments.parse_at(at_s, callview.duration_of(c, _tl(c), None))
+        comments.add_comment(db, c, user, body, at)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, comment_error=str(exc),
+                          draft={"body": body[:comments.MAX_BODY], "at_s": at_s[:20]})
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+def _comment(db, ctx, call_pk, comment_id):
+    c = _call(db, ctx, call_pk)
+    row = comments.get_comment(db, c, comment_id)
+    if row is None:
+        raise HTTPException(404, "not found")
+    return c, row
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments/{comment_id}/edit",
+             dependencies=[Depends(csrf_guard)])
+def comment_edit(call_pk: str, comment_id: str, request: Request, body: str = Form(""),
+                 at_s: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c, row = _comment(db, ctx, call_pk, comment_id)
+    if not comments.can_edit(row, user):
+        raise HTTPException(403, "only the author can edit a comment")
+    try:
+        at = comments.parse_at(at_s, callview.duration_of(c, _tl(c), None))
+        comments.edit_comment(row, user, body, at)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, comment_error=str(exc))
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments/{comment_id}/delete",
+             dependencies=[Depends(csrf_guard)])
+def comment_delete(call_pk: str, comment_id: str, ctx: ProjectCtx = Depends(writer_ctx),
+                   user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c, row = _comment(db, ctx, call_pk, comment_id)
+    if not comments.can_delete(row, user, ctx.is_owner):
+        raise HTTPException(403, "only the author or an owner can delete a comment")
+    db.delete(row)
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+@router.post("/p/{pid}/calls/{call_pk}/tags", dependencies=[Depends(csrf_guard)])
+def tag_add(call_pk: str, request: Request, tag: str = Form(""),
+            ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+            db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        comments.add_tag(db, c, tag)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, tag_error=str(exc))
+    db.commit()
+    return _back(ctx, c)
+
+
+@router.post("/p/{pid}/calls/{call_pk}/tags/delete", dependencies=[Depends(csrf_guard)])
+def tag_delete(call_pk: str, tag: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+               db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    comments.remove_tag(db, c, tag)
+    db.commit()
+    return _back(ctx, c)
+
+
+def _testset_done(ctx, request, db, added: int, notes: list):
+    """After pins: re-measure the set (a run under Tests) and open the test set."""
+    run = testset.run(request.app.state.settings, db, ctx.project) if added else None
+    db.commit()
+    params = {"added": str(added)}
+    if run is not None:
+        params["run"] = run.id
+    if notes:
+        params["notice"] = notes[0][:300]
+        params["skipped"] = str(len(notes))
+    return redirect(f"/p/{ctx.project.id}/testset?" + urlencode(params))
+
+
+def _pin_call(request, ctx, user, db, c: m.Call, expect="yield", at_s=None):
+    incident = testset.pick_incident(callview.incidents_for(c, _tl(c)), at_s)
+    return testset.add(request.app.state.settings, db, ctx.project, user, source_kind="call",
+                       source_pk=c.id, label=c.call_id, audio_rel=c.audio_path,
+                       incident=incident, expect=expect, agent_id=c.agent_id)
+
+
+@router.post("/p/{pid}/calls/{call_pk}/testset", dependencies=[Depends(csrf_guard)])
+def call_to_testset(call_pk: str, request: Request, expect: str = Form("yield"),
+                    at_s: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        _item, created = _pin_call(request, ctx, user, db, c, expect, _float_or_none(at_s))
+    except testset.TestSetError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, testset_error=str(exc))
+    notes = [] if created else ["This moment is already in the test set."]
+    return _testset_done(ctx, request, db, int(created), notes)
+
+
+@router.post("/p/{pid}/calls/testset", dependencies=[Depends(csrf_guard)])
+async def calls_to_testset(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                           user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Bulk "Add to test set" from the call list: each selected call's top
+    barge-in or talk-over, expect yield. A call that cannot be pinned is
+    skipped with its reason."""
+    form = await request.form()
+    pks = list(dict.fromkeys(str(v) for v in form.getlist("call")))[:100]
+    if not pks:
+        return redirect(f"/p/{ctx.project.id}/calls?" + urlencode(
+            {"notice": "Select one or more calls first."}))
+    added, notes = 0, []
+    for pk in pks:
+        c = db.scalar(select(m.Call).where(m.Call.id == pk, m.Call.project_id == ctx.project.id))
+        if c is None:
+            continue
+        try:
+            _item, created = _pin_call(request, ctx, user, db, c)
+        except testset.TestSetError as exc:
+            notes.append(f"{c.call_id}: {exc}")
+            continue
+        added += int(created)
+        if not created:
+            notes.append(f"{c.call_id}: already in the test set.")
+    return _testset_done(ctx, request, db, added, notes)
+
+
+@router.post("/p/{pid}/tests/{run_pk}/cases/{case_pk}/testset",
+             dependencies=[Depends(csrf_guard)])
+def case_to_testset(run_pk: str, case_pk: str, request: Request,
+                    ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    r, c = _case_row(db, ctx, run_pk, case_pk)
+    sc = db.get(m.SimCase, c.id)
+    tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
+    pin = tl.get("pin") or {}
+    incident = None
+    if pin.get("ref"):
+        incident = next((i for i in tl.get("incidents") or [] if i.get("ref") == pin["ref"]),
+                        None)
+    try:
+        _item, created = testset.add(
+            request.app.state.settings, db, ctx.project, user, source_kind="case",
+            source_pk=c.id, source_run_pk=r.id, label=c.name, incident=incident,
+            audio_rel=sc.audio_path if sc is not None else None,
+            expect=pin.get("expect") or "yield", agent_id=r.agent_id)
+    except testset.TestSetError as exc:
+        db.rollback()
+        return _case_page(request, ctx, user, db, run_pk, case_pk, 400, testset_error=str(exc))
+    notes = [] if created else ["This moment is already in the test set."]
+    return _testset_done(ctx, request, db, int(created), notes)
+
+
+@router.get("/p/{pid}/testset")
+def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    settings = request.app.state.settings
+    rows = testset.items(db, ctx.project.id)
+    runs = testset.latest_runs(db, ctx.project.id)
+    last = {}
+    if runs:
+        last = {c.case_id: c for c in db.scalars(select(m.TestCaseRow).where(
+            m.TestCaseRow.test_run_pk == runs[0].id))}
+    qp = request.query_params
+    added = qp.get("added", "")
+    return render(request, "testset.html", **_base(
+        request, ctx, user, db, "tests", items=rows, runs=runs, last=last,
+        just_ran=next((r for r in runs if r.id == qp.get("run")), None),
+        added=int(added) if added.isdigit() else None,
+        notice=qp.get("notice", "")[:300], href=testset.source_href,
+        verify_cmd=testset.verify_command, repo_dir=testset.REPO_DIR,
+        has_bundle={it.id: bool(testset.bundle_dir(settings, it)) for it in rows},
+        expect_text=testset.EXPECT_TEXT, can_write=ctx.can_run))
+
+
+@router.post("/p/{pid}/testset/run", dependencies=[Depends(csrf_guard)])
+def testset_run(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                db: DbSession = Depends(get_db)):
+    run = testset.run(request.app.state.settings, db, ctx.project)
+    db.commit()
+    if run is None:
+        return redirect(f"/p/{ctx.project.id}/testset")
+    return redirect(f"/p/{ctx.project.id}/tests/{run.id}")
+
+
+@router.post("/p/{pid}/testset/{item_id}/delete", dependencies=[Depends(csrf_guard)])
+def testset_remove(item_id: str, request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                   db: DbSession = Depends(get_db)):
+    item = testset.get_item(db, ctx.project.id, item_id)
+    if item is None:
+        raise HTTPException(404, "not found")
+    testset.remove(request.app.state.settings, db, item)
+    return redirect(f"/p/{ctx.project.id}/testset")
+
+
+@router.get("/p/{pid}/testset/{item_id}/bundle.zip")
+def testset_bundle(item_id: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                   db: DbSession = Depends(get_db)):
+    item = testset.get_item(db, ctx.project.id, item_id)
+    data = testset.bundle_zip(request.app.state.settings, item) if item else None
+    if data is None:
+        raise HTTPException(404, "not found")
+    name = f"{item.contract_id}.hotato.zip"
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "private, no-store"})
