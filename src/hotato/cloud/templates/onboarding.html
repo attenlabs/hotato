@@ -105,9 +105,12 @@
 <p><a class="btn" href="/p/{{ project.id }}/tests/new">Run a sample test</a> Simulated callers call your agent; pick the target and the personas on the next page.</p>
 {% endif %}
 {% if demo_href %}<p><a class="btn secondary" href="{{ demo_href }}">Open the demo workspace</a> Example calls, runs and alerts from the bundled sample recordings, read-only.</p>{% endif %}
+{% if local_ui|default(none) %}
+{% include "_next_step.html" %}
+{% else %}
 <details><summary>Send results from your machine</summary>
-<p>Create an API token in <a href="/p/{{ project.id }}/settings">Settings</a>, then push artifacts:</p>
-<pre>hotato cloud push ./out --url {{ base_url }} --project {{ project.id }} --token $HOTATO_TOKEN</pre>
+{% include "_next_step.html" %}
 </details>
+{% endif %}
 </section>
 {% endblock %}

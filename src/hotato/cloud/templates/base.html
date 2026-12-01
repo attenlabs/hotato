@@ -18,8 +18,12 @@
   {% endif %}
   <span class="grow"></span>
   {% if is_demo(request) %}
+  {% if request.app.state.settings.allow_signup %}
   <a class="btn" href="/signup">Start free</a>
   <a href="/login">Sign in</a>
+  {% else %}
+  <a class="btn" href="/login">Sign in</a>
+  {% endif %}
   {% elif user %}
   <span class="muted">{{ user.email }}</span>
   <form method="post" action="/logout" class="nm">
@@ -45,7 +49,7 @@
 </nav>
 {% endif %}
 {% if is_demo(request) %}
-<div class="demo" role="note"><strong>Demo workspace</strong> <span>Example projects, calls, test runs and alerts from the bundled sample recordings. Read-only: nothing here can be changed.</span> <span class="grow"></span><a class="btn" href="/signup">Start free</a></div>
+<div class="demo" role="note"><strong>Demo workspace</strong> <span>Example projects, calls, test runs and alerts from the bundled sample recordings. Read-only: nothing here can be changed.</span> <span class="grow"></span>{% if request.app.state.settings.allow_signup %}<a class="btn" href="/signup">Start free</a>{% else %}<a class="btn" href="/login">Sign in</a>{% endif %}</div>
 {% endif %}
 <main id="main">
 {% block body %}{% endblock %}

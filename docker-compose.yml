@@ -2,9 +2,12 @@
 #
 #   docker compose up
 #
+# Port 8080 taken? HOTATO_PORT=8081 docker compose up
+#
 # starts the console (agents, test runs, calls, alerts) with Postgres and a seeded
 # demo workspace on http://localhost:8080, and prints the URL, the read-only
-# /demo link and the sign-in. Settings are optional: copy deploy/hotato.env.example
+# /demo link and the sign-in. The first sign-in's own project starts with the
+# demo's failing calls as removable sample data, ready to pin. Settings are optional: copy deploy/hotato.env.example
 # to .env and edit it. Without one, the Postgres password, the console secret and
 # the first sign-in's password are generated on first start and kept in volumes.
 # See docs/SELF-HOST.md.

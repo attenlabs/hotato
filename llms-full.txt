@@ -97,15 +97,26 @@ Committed starters: [`examples/livekit-starter`](examples/livekit-starter/), [`e
 
 ### Docker
 
-The team console, self-hosted, from a clone:
+The team console, self-hosted, from a clone, in one command:
 
 ```bash
 docker compose up
 ```
 
-It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)). Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](docs/CLOUD.md)).
+Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
 
-Advanced, every secret passed by hand (the first `/signup` creates the first account):
+It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)). That owner's own project starts with the demo's failing calls as sample data: open one, press **Add to test set**, then **Run test set**. Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](docs/CLOUD.md)).
+
+The same console on your laptop, with no Docker and no account, filled with the demo workspace:
+
+```bash
+pip install 'hotato[cloud]'
+hotato ui --demo
+```
+
+Details: [`docs/LOCAL-UI.md`](docs/LOCAL-UI.md).
+
+Advanced, for production installs that pass every secret by hand (no demo; the first `/signup` creates the first account):
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
@@ -10415,11 +10426,19 @@ No Docker, no account, no environment variables.
 
 ```bash
 pip install 'hotato[cloud]'
-hotato ui
+hotato ui --demo
 ```
 
-The browser opens already signed in. Stop it with Ctrl-C; the next `hotato ui`
-picks up where you left off.
+The browser opens already signed in, on the demo workspace: calls with their
+timelines, failing calls to pin, test runs and alerts. Open a failing call,
+press **Add to test set**, then **Run test set**: the pinned failure becomes a
+CI contract. Stop it with Ctrl-C; the next `hotato ui` picks up where you left
+off.
+
+Plain `hotato ui` starts with your own empty project. Its first call is one
+command away: in the folder where `hotato ui` runs, `hotato check --demo`
+writes a scored report to `hotato-output/`, which the console watches. Port
+8765 taken? `hotato ui --demo --port 8766`.
 
 ## What the first run creates
 
@@ -10440,10 +10459,12 @@ and prints a link that carries it:
   hotato ui  ·  /home/you/.hotato/console
   sign in:  http://127.0.0.1:8765/local/login?token=...
   watching: /home/you/project/hotato-output
+  first run: the workspace is empty. Run `hotato check --demo` in /home/you/project for one scored call, or restart with `hotato ui --demo` for the demo workspace.
   stop:     press Ctrl-C
 ```
 
-The browser is pointed at that link (skipped with `--no-open`, when stdout is
+The `first run` line shows on the first start without `--demo` only. The
+browser is pointed at that link (skipped with `--no-open`, when stdout is
 not a terminal, in CI, or when `HOTATO_NO_BROWSER` is set). Opening the link
 signs the browser in for 14 days. Signing out, or a new browser, needs the link
 again; `hotato ui` prints a fresh one on every start.
@@ -13588,6 +13609,8 @@ cd hotato
 docker compose up
 ```
 
+Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
+
 Compose builds the console image from this checkout (`Dockerfile.cloud`),
 starts Postgres, seeds the demo workspace, and prints where to go:
 
@@ -13604,6 +13627,19 @@ same lines again. Sign in with that account: it owns its own organisation
 (`Workspace`, one `Default` project) and can open the demo organisation
 read-only from the home page.
 
+On the first start, the `Default` project gets copies of the demo's failing
+calls, recordings included, tagged `sample`. They are the owner's to change:
+open one from Calls, press **Add to test set**, then **Run test set** on the
+test set page, and the pinned failure re-measures as a CI contract. **Remove
+sample data** on the Calls page deletes the copies and their recordings
+(contracts already pinned stay); a later start does not copy them again. The
+demo organisation itself stays read-only.
+
+Calls of your own arrive through a connection (Settings > Connections, then
+**Pull calls now**) or from your machine: create a push token under Settings >
+API tokens, then run `hotato cloud push ./out --url <console URL> --project
+<project id> --token <token>`.
+
 What runs:
 
 | Service | What it is |
@@ -13616,8 +13652,9 @@ The start script (the image entrypoint) does the same on every host: it reads
 each setting from its variable or a `<NAME>_FILE`, generates the console secret
 and the first sign-in's password once into `HOTATO_STATE_DIR` when they are not
 given, waits for the database, creates any missing tables, seeds (or refreshes)
-the demo organisation with `hotato.cloud.demoseed`, creates the first sign-in,
-prints the lines above, and starts `hotato cloud serve`.
+the demo organisation with `hotato.cloud.demoseed`, creates the first sign-in
+(copying the demo's failing calls into its project the first time), prints the
+lines above, and starts `hotato cloud serve`.
 
 The demo workspace comes from the recordings bundled with hotato and goes
 through the console's own scoring path with no network: two projects (a Vapi

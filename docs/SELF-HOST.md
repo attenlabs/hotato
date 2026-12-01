@@ -25,6 +25,8 @@ cd hotato
 docker compose up
 ```
 
+Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
+
 Compose builds the console image from this checkout (`Dockerfile.cloud`),
 starts Postgres, seeds the demo workspace, and prints where to go:
 
@@ -41,6 +43,19 @@ same lines again. Sign in with that account: it owns its own organisation
 (`Workspace`, one `Default` project) and can open the demo organisation
 read-only from the home page.
 
+On the first start, the `Default` project gets copies of the demo's failing
+calls, recordings included, tagged `sample`. They are the owner's to change:
+open one from Calls, press **Add to test set**, then **Run test set** on the
+test set page, and the pinned failure re-measures as a CI contract. **Remove
+sample data** on the Calls page deletes the copies and their recordings
+(contracts already pinned stay); a later start does not copy them again. The
+demo organisation itself stays read-only.
+
+Calls of your own arrive through a connection (Settings > Connections, then
+**Pull calls now**) or from your machine: create a push token under Settings >
+API tokens, then run `hotato cloud push ./out --url <console URL> --project
+<project id> --token <token>`.
+
 What runs:
 
 | Service | What it is |
@@ -53,8 +68,9 @@ The start script (the image entrypoint) does the same on every host: it reads
 each setting from its variable or a `<NAME>_FILE`, generates the console secret
 and the first sign-in's password once into `HOTATO_STATE_DIR` when they are not
 given, waits for the database, creates any missing tables, seeds (or refreshes)
-the demo organisation with `hotato.cloud.demoseed`, creates the first sign-in,
-prints the lines above, and starts `hotato cloud serve`.
+the demo organisation with `hotato.cloud.demoseed`, creates the first sign-in
+(copying the demo's failing calls into its project the first time), prints the
+lines above, and starts `hotato cloud serve`.
 
 The demo workspace comes from the recordings bundled with hotato and goes
 through the console's own scoring path with no network: two projects (a Vapi
