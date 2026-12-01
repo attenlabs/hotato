@@ -3,6 +3,7 @@
 {% block body %}
 <h1>Alerts</h1>
 <p class="sub">The scheduled monitor pulls this project's new calls, scores them and applies these rules to each one. The same rules are served to a self-run monitor.</p>
+<p class="muted"><a href="/p/{{ project.id }}/evaluators">Evaluators</a> &middot; <a href="/p/{{ project.id }}/review">Review</a></p>
 {% if saved %}<p class="ok" role="status">Rules saved. The monitor applies them from its next run.</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 
@@ -26,15 +27,50 @@
 
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
-<div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th></tr></thead><tbody>
+<div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
 {% for r in rules %}
 <tr><td class="mono">{{ r.id }}</td>
 <td>{% if r.when.metric is defined %}{{ r.when.metric }} {{ r.when.op }} {{ r.when.value }}{% else %}{{ r.when.incident_type }} at {{ r.when.severity_at_least }} or worse{% endif %}</td>
 <td>{% if r.window %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
-<td>{{ r.channels|join(', ') or '-' }}</td><td class="num">{{ r.cooldown_min }} min</td></tr>
+<td>{{ r.channels|join(', ') or '-' }}</td><td class="num">{{ r.cooldown_min }} min</td>
+{% if ctx.can_run %}<td><form method="post" action="/p/{{ project.id }}/alerts/rules/{{ r.id|urlencode }}/delete" class="nm">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Delete rule {{ r.id }}">Delete</button></form></td>{% endif %}</tr>
 {% endfor %}</tbody></table></div></section>
 {% endif %}
-<section class="card" aria-labelledby="ed"><h2 id="ed">Rules JSON</h2>
+{% if ctx.can_run %}
+<section class="card" aria-labelledby="nr"><h2 id="nr">New rule</h2>
+{% if rule_error %}<p class="err" role="alert">{{ rule_error }}</p>{% endif %}
+<form method="post" action="/p/{{ project.id }}/alerts/rules">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <fieldset><legend class="muted">Alert when</legend>
+  <div class="checks">
+  <label><input type="radio" name="kind" value="metric" {% if rule_v.kind != 'incident' %}checked{% endif %}><span>A call metric crosses a threshold</span></label>
+  <label><input type="radio" name="kind" value="incident" {% if rule_v.kind == 'incident' %}checked{% endif %}><span>A call has an incident at a severity</span></label>
+  </div></fieldset>
+  <div class="inline">
+    <div><label for="r-metric">Metric</label><select id="r-metric" name="metric">{% for x in rule_metrics %}<option value="{{ x }}" {% if rule_v.metric == x %}selected{% endif %}>{{ x|replace('_', ' ') }}</option>{% endfor %}</select></div>
+    <div class="fit"><label for="r-op">Operator</label><select id="r-op" name="op">{% for x in rule_ops %}<option value="{{ x }}" {% if rule_v.op == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+    <div><label for="r-value">Threshold</label><input id="r-value" name="value" inputmode="decimal" value="{{ rule_v.value or '' }}"></div>
+  </div>
+  <div class="inline">
+    <div><label for="r-itype">Incident type</label><select id="r-itype" name="incident_type">{% for x in rule_incidents %}<option value="{{ x }}" {% if rule_v.incident_type == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+    <div><label for="r-sev">At least</label><select id="r-sev" name="severity">{% for x in rule_severities %}<option value="{{ x }}" {% if rule_v.severity == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="inline">
+    <div><label for="r-wc">Window: over the last N calls (blank = every call)</label><input id="r-wc" name="window_calls" type="number" min="1" value="{{ rule_v.window_calls or '' }}"></div>
+    <div><label for="r-wh">Fire when at least this many match</label><input id="r-wh" name="window_hits" type="number" min="1" value="{{ rule_v.window_hits or '' }}"></div>
+    <div><label for="r-cd">Cooldown, minutes</label><input id="r-cd" name="cooldown_min" type="number" min="0" value="{{ rule_v.cooldown_min or '15' }}"></div>
+  </div>
+  <fieldset><legend class="muted">Send to</legend>
+  <div class="checks">{% for ch in channels %}<label><input type="checkbox" name="channels" value="{{ ch }}" {% if ch in rule_v.channels %}checked{% endif %}><span>{{ ch|capitalize }}</span></label>{% endfor %}</div>
+  </fieldset>
+  <label for="r-id">Rule id (blank = named from the condition)</label>
+  <input id="r-id" name="rule_id" maxlength="100" value="{{ rule_v.rule_id or '' }}">
+  <p><button type="submit">Add rule</button></p>
+</form>
+</section>
+{% endif %}
+<details class="card" {% if error %}open{% endif %}><summary><h2 id="ed" class="di">Advanced: edit the rules as JSON</h2></summary>
 <form method="post" action="/p/{{ project.id }}/alerts">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label for="rules_json">A list of rules</label>
@@ -44,7 +80,7 @@
 </form>
 <script type="text/plain" id="example-rules">{{ example }}</script>
 <p class="muted">Each rule has an id, a condition (a metric comparison, or an incident type at a minimum severity), an optional window of calls, channels ({{ channels|join(', ') }}) and a cooldown in minutes.</p>
-</section>
+</details>
 
 <section class="card" aria-labelledby="dst"><h2 id="dst">Destinations</h2>
 {% if dest_saved %}<p class="ok" role="status">Destinations saved.</p>{% endif %}

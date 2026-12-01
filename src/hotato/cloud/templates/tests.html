@@ -3,6 +3,7 @@
 {% block body %}
 <h1>Tests</h1>
 <p class="sub">Persona simulation runs, newest first.{% if ctx.can_run %} <a class="btn" href="/p/{{ project.id }}/tests/new">Run test</a>{% endif %}</p>
+<p class="muted"><a href="/p/{{ project.id }}/scenarios">Scenarios</a> &middot; <a href="/p/{{ project.id }}/evaluators">Evaluators</a> &middot; <a href="/p/{{ project.id }}/review">Review</a></p>
 {% if rows %}
 <div class="card tablewrap"><table>
 <thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Agent</th><th class="num">Cases</th><th class="num">Pass rate</th><th class="num">All repeats passed</th></tr></thead><tbody>

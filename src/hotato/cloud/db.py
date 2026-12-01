@@ -317,6 +317,94 @@ class SimUsage(Base):
     first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
 
+# --------------------------------------------- scenarios, evaluators, review
+
+class Scenario(Base):
+    """One saved test scenario of a project: the fields of a ``hotato test run``
+    case file (sim_test.parse_case), so YAML export and import round-trip with
+    the CLI. ``kind``: scenario | redteam. ``persona_ref`` names the shipped
+    persona or red-team probe whose scripted caller the console drives; None
+    means a custom persona, whose goal lines are the caller's script."""
+    __tablename__ = "scenarios"
+    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="scenario")
+    name: Mapped[str] = mapped_column(String(200))
+    persona_ref: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    persona: Mapped[str] = mapped_column(Text)
+    goal: Mapped[str] = mapped_column(Text)
+    success_criteria: Mapped[Any] = mapped_column(JSON, default=list)   # expected outcome
+    forbidden: Mapped[Any] = mapped_column(JSON, default=list)
+    expected_tool_calls: Mapped[Any] = mapped_column(JSON, default=list)
+    max_turns: Mapped[int] = mapped_column(Integer, default=12)
+    repeat: Mapped[int] = mapped_column(Integer, default=1)
+    variables: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ScenarioSchedule(Base):
+    """A project's scheduled scenario run (simrun.queue_due_schedules):
+    ``cadence`` is simrun.SCENARIO_CADENCES; ``target`` the run target (never a
+    secret); ``scenario_ids`` the scenarios each run holds."""
+    __tablename__ = "scenario_schedules"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    cadence: Mapped[str] = mapped_column(String(10), default="off", index=True)
+    target: Mapped[Any] = mapped_column(JSON, default=dict)
+    scenario_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    max_duration_s: Mapped[int] = mapped_column(Integer, default=180)
+    next_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ProjectEvaluators(Base):
+    """Per-project evaluator settings (evaluators.py): ``config`` maps an
+    evaluator key to {"enabled": bool, "op": str, "threshold": float}; a key
+    that is absent takes the catalogue default."""
+    __tablename__ = "project_evaluators"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    config: Mapped[Any] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ReviewItem(Base):
+    """A call or simulated case in the review queue. ``source``: call | case;
+    ``ref_pk`` the Call id or TestCaseRow id. ``reason``: "manual" or
+    "rule:<evaluator key>". A reviewer's label: ``correct`` (the measured result
+    is right or wrong), ``expected`` (yield | hold), ``note``. ``fixture_id``
+    names the regression fixture written from the label, when one was."""
+    __tablename__ = "review_items"
+    __table_args__ = (UniqueConstraint("project_id", "source", "ref_pk"),
+                      Index("ix_review_items_project_status", "project_id", "status"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(10))
+    ref_pk: Mapped[str] = mapped_column(String(32))
+    run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(String(120), default="manual")
+    status: Mapped[str] = mapped_column(String(10), default="open")   # open | done
+    flagged_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    flagged_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    correct: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    expected: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    reviewed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    fixture_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    fixture_detail: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
 SELF_SERVE_PREFIX = "self:"
 
 # Columns added to tables that already shipped: (table, column, DDL type and default).

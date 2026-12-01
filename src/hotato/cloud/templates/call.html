@@ -130,6 +130,7 @@
 {% endif %}
 </section>
 
+{% if panel is defined %}{% include "_evals.html" %}{% endif %}
 {% if pin_cmd %}
 <section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
 {% if can_pin %}<p>Add to test set (above) makes the contract here. To pin it from your own checkout with the open-source <code>hotato</code> CLI instead, save the recording as <code class="mono">{{ call.call_id }}.wav</code> and run:</p>
