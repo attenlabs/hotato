@@ -1143,6 +1143,7 @@ def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
               if it.source_kind == "call" and it.source_pk == c.id]
     for key in ("comment_error", "tag_error", "testset_error", "draft"):
         extra.setdefault(key, None)
+    extra.setdefault("trace", _otlp_view(db, c))
     return render(request, "call.html", status, **_base(
         request, ctx, user, db, "calls", call=c, has_audio=bool(audio), timeline=tl,
         pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl),
@@ -2121,3 +2122,36 @@ def install_log_redaction() -> None:
         lg = logging.getLogger(name)
         if not any(isinstance(f, TokenRedactFilter) for f in lg.filters):
             lg.addFilter(TokenRedactFilter())
+
+
+# ------------------------------------------------- OTLP/HTTP trace receiver
+
+@router.post("/v1/traces")
+async def otlp_traces(request: Request, db: DbSession = Depends(get_db)):
+    """OpenTelemetry traces over OTLP/HTTP (JSON or protobuf, gzip or none),
+    scoped by the project API token in the bearer header. Each conversation
+    joins the call whose id it carries, or a new call; its per-stage latency
+    is recomputed (otlp.py, docs/OTEL.md)."""
+    from . import otlp
+    return await otlp.receive(request, db)
+
+
+@router.get("/p/{pid}/calls/{call_pk}/trace")
+def call_trace_page(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """A call's OpenTelemetry trace: latency by stage (P50, P95, n), every
+    turn's stages with the span each value was read from, the span waterfall."""
+    from . import otlp
+    c = _call(db, ctx, call_pk)
+    row = otlp.call_trace(db, c)
+    if row is None:
+        raise HTTPException(404, "this call has no OpenTelemetry trace")
+    return render(request, "call_trace.html", **_base(
+        request, ctx, user, db, "calls", call=c, trace=otlp.view(row),
+        waterfall=otlp.waterfall_svg(row)))
+
+
+def _otlp_view(db, c: m.Call):
+    """The call page's latency-by-stage card data, when the call has a trace."""
+    from . import otlp
+    return otlp.view(otlp.call_trace(db, c))

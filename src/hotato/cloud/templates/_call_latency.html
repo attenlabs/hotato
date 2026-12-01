@@ -1,0 +1,9 @@
+<section class="card" aria-labelledby="lat"><h2 id="lat">Latency by stage</h2>
+{% if trace.recognized %}
+<div class="tablewrap"><table><thead><tr><th>Stage</th><th class="num">P50</th><th class="num">P95</th><th class="num">n</th></tr></thead><tbody>
+{% for s in trace.stages %}<tr><td>{{ s.label }}</td><td class="num mono">{{ s.p50 }}</td><td class="num mono">{{ s.p95 }}</td><td class="num">{{ s.n }}</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="muted small">From {{ trace.n_spans }} OpenTelemetry span{{ 's' if trace.n_spans != 1 }}, nearest-rank over the turns that measured each stage; under {{ trace.min_turns }} turns a stage reads INCONCLUSIVE.</p>
+{% else %}<p class="muted">{{ trace.n_spans }} OpenTelemetry span{{ 's' if trace.n_spans != 1 }} received; none is a recognized STT, turn-detection, LLM or TTS span.</p>{% endif %}
+<p><a href="/p/{{ project.id }}/calls/{{ call.id }}/trace">Open the trace</a></p>
+</section>
