@@ -64,7 +64,7 @@ class Membership(Base):
     id: Mapped[str] = _pk()
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    role: Mapped[str] = mapped_column(String(10))  # owner | member
+    role: Mapped[str] = mapped_column(String(10))  # owner | member | viewer (read-only)
 
 
 class Invite(Base):
@@ -165,6 +165,50 @@ class TestCaseRow(Base):
     runs: Mapped[Any] = mapped_column(JSON)
 
 
+class SimRun(Base):
+    """Execution state of a test run started from the console ("Run test"). The
+    TestRun row it hangs off holds the summary the Tests pages already show; a
+    pushed run has no SimRun row. ``status``: queued | running | done | failed."""
+    __tablename__ = "sim_runs"
+    test_run_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_runs.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)
+    target: Mapped[Any] = mapped_column(JSON)   # {"kind", "label", ...}; never a secret
+    config: Mapped[Any] = mapped_column(JSON)   # personas, probes, count, max_duration_s
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class SimCase(Base):
+    """One simulated call of a console run, 1:1 with its TestCaseRow. ``status``:
+    queued | running | passed | failed | error | blocked (the plan had no minutes
+    left when its turn came)."""
+    __tablename__ = "sim_cases"
+    __table_args__ = (Index("ix_sim_cases_run_seq", "test_run_pk", "seq"),)
+    test_case_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
+    test_run_pk: Mapped[str] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10))       # persona | probe
+    ref: Mapped[str] = mapped_column(String(200))       # persona id or probe id
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metrics: Mapped[Any] = mapped_column(JSON, default=dict)
+    timeline: Mapped[Any] = mapped_column(JSON, default=list)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class Call(Base):
     __tablename__ = "calls"
     __table_args__ = (UniqueConstraint("project_id", "call_id"),
@@ -191,6 +235,31 @@ class ProjectRules(Base):
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
     rules: Mapped[Any] = mapped_column(JSON)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ProjectMonitor(Base):
+    """The scheduled production monitor of one project (monitoring.py) and its
+    alert destinations. ``schedule``: schemas.MONITOR_SCHEDULES. ``cursor`` is the
+    newest call creation time (epoch seconds) already pulled; ``state`` holds the
+    fetch retry queue and per-rule alert state. ``destinations_enc`` is the
+    Vault-encrypted JSON of schemas.validate_destinations."""
+    __tablename__ = "project_monitors"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    schedule: Mapped[str] = mapped_column(String(10), default="off", index=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cursor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    state: Mapped[Any] = mapped_column(JSON, default=dict)
+    destinations_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    next_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    last_calls: Mapped[int] = mapped_column(Integer, default=0)
+    last_alerts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    limit_notice: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # "YYYY-MM"
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 

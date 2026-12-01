@@ -162,13 +162,23 @@ async def set_org_plan(org_id: str, request: Request, db: DbSession = Depends(ge
             raise HTTPException(409, "that external id belongs to another organisation")
     elif row is None:
         raise HTTPException(422, "external_id is required for an organisation with no billing row")
+    # The org id this acts on comes from client_reference_id, which a buyer can edit
+    # in the Payment Link URL: an org already linked to a Stripe customer only takes
+    # a subscription from that same customer, so nobody can relink someone else's org.
+    cust = str(b.get("customer_id") or "").strip()[:200]
+    if row is not None and row.customer_id:
+        if cust and cust != row.customer_id:
+            raise HTTPException(409, "that organisation is linked to a different customer")
+        if not cust and ext and ext != row.external_id:
+            raise HTTPException(409, "a new subscription for a linked organisation needs "
+                                     "its customer_id")
     if row is None:
         row = m.OrgBilling(org_id=org_id, external_id=ext, status="active")
         db.add(row)
     elif ext:
         row.external_id = ext
-    if b.get("customer_id"):
-        row.customer_id = str(b["customer_id"])[:200]
+    if cust:
+        row.customer_id = cust
     row.plan = plan
     row.updated_at = m.utcnow()
     db.commit()

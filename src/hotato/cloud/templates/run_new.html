@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Run test - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/tests">&larr; Tests</a></p>
+<h1>Run test</h1>
+<p class="sub">Simulated callers from the shipped persona set and red-team probes call your agent. Each call is one case: its transcript, a caller/agent timeline, metrics and verdicts land on the run page as it finishes.</p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if minutes_left is not none %}<p class="muted">Simulation minutes left this month: {{ minutes_left }}.</p>{% endif %}
+<form method="post" action="/p/{{ project.id }}/tests/new">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+
+<fieldset class="card"><legend><h2 class="nm">Target</h2></legend>
+<div class="checks">
+{% for key, label in kinds.items() %}
+{% set need = needs.get(key) %}
+<label><input type="radio" name="target_kind" value="{{ key }}" {% if v.target_kind == key %}checked{% endif %} {% if need and need not in saved %}disabled{% endif %} required>
+<span>{{ label }}{% if need and need not in saved %} <span class="muted">(save a {{ need|capitalize }} key under <a href="/p/{{ project.id }}/settings">Settings</a> first)</span>{% endif %}</span></label>
+{% endfor %}
+</div>
+<div class="inline">
+  <div><label for="agent_id">Agent or assistant id (Vapi, Retell)</label><input id="agent_id" name="agent_id" value="{{ v.agent_id or '' }}" autocomplete="off"></div>
+  <div><label for="ws_url">WebSocket URL (caller-session sidecar)</label><input id="ws_url" name="ws_url" value="{{ v.ws_url or '' }}" placeholder="wss://agent.example.com/hotato" autocomplete="off"></div>
+</div>
+<div class="inline">
+  <div><label for="to_number">Number to call (phone)</label><input id="to_number" name="to_number" value="{{ v.to_number or '' }}" placeholder="+14155550100" autocomplete="off"></div>
+  <div><label for="from_number">Your Twilio caller number (phone)</label><input id="from_number" name="from_number" value="{{ v.from_number or '' }}" placeholder="+14155550199" autocomplete="off"></div>
+</div>
+</fieldset>
+
+<fieldset class="card"><legend><h2 class="nm">Personas</h2></legend>
+<div class="checks">
+{% for p in personas %}
+<label><input type="checkbox" name="personas" value="{{ p.id }}" {% if p.id in v.personas %}checked{% endif %}>
+<span><strong>{{ p.title }}</strong> <span class="chip">{{ labels.get(p.category, p.category) }}</span><br><span class="muted">{{ p.tests }}</span></span></label>
+{% endfor %}
+</div>
+</fieldset>
+
+<fieldset class="card"><legend><h2 class="nm">Red-team probes</h2></legend>
+{% for g in probe_groups %}
+<h3 class="h3">{{ g.label }}</h3>
+<div class="checks">
+{% for p in g.probes %}
+<label><input type="checkbox" name="probes" value="{{ p.id }}" {% if p.id in v.probes %}checked{% endif %}>
+<span><strong>{{ p.title }}</strong> <span class="muted">scored by {{ p.assert_pack }}</span><br><span class="muted">{{ p.tests }}</span></span></label>
+{% endfor %}
+</div>
+{% endfor %}
+</fieldset>
+
+<fieldset class="card"><legend><h2 class="nm">Size</h2></legend>
+<div class="inline">
+  <div><label for="count">Calls per persona or probe (1 to {{ max_count }})</label><input id="count" name="count" type="number" min="1" max="{{ max_count }}" value="{{ v.count }}" required></div>
+  <div><label for="max_duration_s">Max duration per call, seconds ({{ min_dur }} to {{ max_dur }})</label><input id="max_duration_s" name="max_duration_s" type="number" min="{{ min_dur }}" max="{{ max_dur }}" value="{{ v.max_duration_s }}" required></div>
+</div>
+<p class="muted">A run holds at most {{ max_cases }} calls. Each finished call's length counts toward the plan's simulation minutes.</p>
+<button type="submit">Run</button>
+</fieldset>
+</form>
+{% endblock %}

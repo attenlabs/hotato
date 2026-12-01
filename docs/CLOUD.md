@@ -42,6 +42,35 @@ ignored, so a newer producer does not break ingest.
 The monitor fetches alert rules with `GET /api/v1/projects/{id}/rules` (bearer token). Rules
 are edited under Alerts.
 
+## Scheduled monitor
+
+The app can also pull and score a project's calls itself. Under Alerts an owner picks a
+schedule (off, every hour, every 6 hours, every day) and one of the project's saved Vapi,
+Retell or Twilio connections, and saves the destinations the rules send to: Slack, Microsoft
+Teams, a JSON webhook, a PagerDuty routing key and email recipients. Webhook URLs and the
+routing key are stored encrypted and never shown again; a blank field keeps the saved value.
+
+Runs happen when a scheduler calls the tick, for example every 5 minutes from cron or a Cloud
+Run job:
+
+```bash
+python -m hotato.cloud monitor-tick
+```
+
+Each tick runs every project whose next run is due. A run pulls the calls created since the
+last one, scores each recording, stores it as a call in the console, counts it as a scored
+call on the plan and sends the alerts its rules fire, each linking to the call's console page.
+A run is claimed before it starts, so overlapping ticks never run a project twice, and a
+repeated run stores nothing twice. Recordings and reports live in a scratch directory removed
+after the run. The last run's time, calls, alerts and status (or the vendor error) show under
+Alerts. On the Free plan a project at its monthly allowance is skipped with status `limit`, and
+one notice a month goes to its destinations (never PagerDuty). Exit 0 when the tick ran, 2 when
+the configuration is unusable.
+
+Tenants never reach the server's own monitor destinations: only the project's saved ones are
+used. With `HOTATO_CLOUD_PRIVATE_TARGETS` off, a webhook URL that reaches a loopback or
+private-network host is refused when saved and skipped when a run delivers.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -52,13 +81,48 @@ are edited under Alerts.
 | `HOTATO_CLOUD_SECURE_COOKIES` | Force the Secure cookie flag on or off. Default: on when the request is https. |
 | `HOTATO_CLOUD_TRUST_PROXY` | `true` when behind one reverse proxy: trust `X-Forwarded-Proto` and the last `X-Forwarded-For` hop. Leave false when exposed directly. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
+| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
+| `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
+| `HOTATO_SMTP_HOST`, `HOTATO_SMTP_FROM` | The SMTP relay for email alerts (both required for email). Always STARTTLS. |
+| `HOTATO_SMTP_PORT`, `HOTATO_SMTP_USER`, `HOTATO_SMTP_PASSWORD` | Relay port (default 587) and optional login. |
 
 Run it behind a TLS-terminating proxy for anything but local use.
+
+## Public demo workspace
+
+`/demo` opens one organisation read-only to anyone, with no account: a visitor
+browses its projects, calls, test runs, recordings and alerts, under a banner
+marking it as the demo with a **Start free** link to signup.
+
+```bash
+export HOTATO_CLOUD_DEMO_ORG=demo
+python3 deploy/seed-demo.py --cloud    # same DATABASE_URL and secret as the app
+```
+
+The seeder fills the org with that id, or the demo org whose name slugs to the
+value; with neither, it creates the org under that id. It never adopts an
+existing org by a slug of its name: point it at an existing org by id. The data
+comes from the recordings bundled with hotato, through the console's own code paths
+and with no network: two projects (Vapi and Retell), 40 calls over the last 30
+days scored by the scheduled monitor's path with their fired alerts, two persona
+test runs with their recordings and timelines, and a red-team run of the shipped
+probes against a scripted example agent with three seeded defects. It writes no
+plan usage, saves no provider key and leaves the monitor schedule off. Re-running
+replaces the seeded rows in place and moves their dates up to the hour of the
+run, so the row counts stay the same; other projects in the org are left alone.
+
+A demo session is a signed cookie, so opening the demo writes nothing. It acts
+as a viewer account that belongs to the demo org only and has no password. One
+dependency on the whole app refuses every request other than GET, HEAD and
+OPTIONS from a demo session with 403, ahead of every page and API route, so a
+demo session never writes, never counts usage and never reaches a provider.
+Opening `/login` or `/signup` ends the demo session.
 
 ## Roles
 
 Owners manage tokens, connections, members, invites and projects. Members read everything in
-their organisation's projects and edit alert rules.
+their organisation's projects and edit alert rules. Only owners change the scheduled monitor
+and alert destinations.
 
 ## Backup
 

@@ -45,7 +45,7 @@
 {% if ctx.is_owner %}
 <form method="post" action="/p/{{ project.id }}/settings/connections" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ key }}">
-  <div><label for="k-{{ key }}">{{ 'Replace' if c else 'Save' }} {{ label }} API key</label>
+  <div><label for="k-{{ key }}">{{ 'Replace' if c else 'Save' }} {{ label }} API key ({{ key_hints[key] }})</label>
   <input id="k-{{ key }}" name="api_key" type="password" autocomplete="off" required></div>
   <div class="fit"><button type="submit">Save key</button></div>
 </form>
@@ -62,7 +62,7 @@
 {% if ctx.is_owner %}
 <form method="post" action="/p/{{ project.id }}/settings/invites" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <div><label for="role">Invite as</label><select id="role" name="role"><option value="member">member</option><option value="owner">owner</option></select></div>
+  <div><label for="role">Invite as</label><select id="role" name="role"><option value="member">member</option><option value="viewer">viewer (read only)</option><option value="owner">owner</option></select></div>
   <div class="fit"><button type="submit">Create invite link</button></div>
 </form>
 {% endif %}
