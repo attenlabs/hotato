@@ -16388,6 +16388,122 @@ external connection, backed by a threat-model row.
 
 
 ================================================================================
+FILE: docs/good-first-issues.md
+================================================================================
+
+# Good first issues
+
+Ten small tasks, each found by reading the code or the docs. Every one names the
+file to change and what done looks like. Pick one, say so in an issue or a
+draft pull request so two people do not collide, and send the change. Setup and
+the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
+
+Each task is worth one pull request. Run `python -m pytest -q` and
+`ruff check src tests` before you open it.
+
+## Docs and examples
+
+### 1. Add the missing pages to the docs index
+
+- **Where:** `docs/README.md`
+- **What:** `CLOUD.md`, `MONITOR.md` and `PR-COMMENT.md` exist in `docs/` and are
+  not listed in the index.
+- **Done when:** each page has a one-line entry under the section where it fits,
+  and every `docs/*.md` file appears in `docs/README.md`.
+
+### 2. List every example folder in the examples README
+
+- **Where:** `examples/README.md`
+- **What:** the Layout block names `scenarios/`, `audio/`, `funnel-demo/` and
+  `full-duplex/`. The folders `autopsy`, `bad-call-to-ci`, `counterexample`,
+  `custom-metrics`, `interrupted-tool-call`, `livekit-pytest`, `otel-export`,
+  `pipecat-eval`, `reference-agent`, `retell`, `set-and-forget`, `twilio`,
+  `vapi` and `verify-policy` are not listed.
+- **Done when:** each folder has a one-line description in the Layout block,
+  taken from that folder's own README or first docstring.
+
+### 3. Give four example folders a README
+
+- **Where:** `examples/livekit-pytest/`, `examples/autopsy/`,
+  `examples/funnel-demo/`, `examples/full-duplex/`
+- **What:** none has a `README.md`. `examples/vapi/README.md` is the template: a
+  "Try it offline" block of three commands, then the live-account commands.
+- **Done when:** each folder has a README whose offline commands run from an
+  empty directory, and `tests/test_examples_stacks.py` covers the new ones.
+
+### 4. Cover Twilio and Retell in the adapters README
+
+- **Where:** `adapters/README.md`
+- **What:** the README does not mention `twilio_capture.py` or
+  `retell_capture.py`, though both sit next to the files it describes.
+- **Done when:** each adapter has a short entry with its credential environment
+  variables (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `RETELL_API_KEY`) and one
+  example command.
+
+### 5. Document the TypeScript SDK
+
+- **Where:** `docs/SDK.md`
+- **What:** the page covers `hotato.sdk` for Python only. `@hotato/sdk` in
+  `sdk/typescript/` is not mentioned in `docs/`.
+- **Done when:** a section shows `npm install @hotato/sdk`, one `runSuite` call
+  and one `verifyContracts` call, and links `sdk/typescript/README.md`.
+
+## Docs that disagree with the code
+
+### 6. Reconcile what the docs say about listing Retell calls
+
+- **Where:** `docs/CONNECT.md` (around line 65), `docs/AUTOPSY.md` (the
+  `--call-id` row), `AGENTS.md` ("Other ways in")
+- **What:** these say Retell has no verified list endpoint, while
+  `src/hotato/capture.py` lists `retell` in `LIST_STACKS` and implements
+  `_list_retell` against `POST /v3/list-calls`.
+- **Done when:** the three files and the matching lines in `llms-full.txt` agree
+  with the code, and the edit is checked with a Retell API reference link in the
+  pull request.
+
+### 7. Match the supported-Python statement to the CI matrix
+
+- **Where:** `CONTRIBUTING.md` (the "Supported Python versions" paragraph),
+  `.github/workflows/tests.yml`
+- **What:** the paragraph says 3.9 to 3.13 is the tested matrix in CI, while the
+  `pytest` job in `tests.yml` runs 3.10, 3.11 and 3.12.
+- **Done when:** the workflow matrix and the sentence list the same versions, and
+  `tests/test_python_support_policy.py` still passes.
+
+## Code and tests
+
+### 8. Add a `setup` scaffold for one more stack
+
+- **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
+  `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
+- **What:** `hotato setup --stack` accepts vapi, twilio, livekit, pipecat and
+  retell, while `hotato pull --stack` also accepts bland, elevenlabs, synthflow,
+  millis and cartesia. Those five have no copy-paste recording scaffold.
+- **Done when:** one of them has a template that names the vendor's own
+  documented recording option, `hotato setup --stack <name>` prints it, the
+  `--stack` choices include it, and a test checks the output.
+
+### 9. Test the first-run screen's colour and width handling
+
+- **Where:** `src/hotato/intro.py`, a new `tests/test_intro.py`
+- **What:** `_use_color` (honours `NO_COLOR` and non-terminal streams) and
+  `render` (full logo at or above `_LOGO_WIDTH`, compact header below it) have no
+  test.
+- **Done when:** tests cover `NO_COLOR` set, a stream without `isatty`, a narrow
+  width, a wide width, and that `render(color=False)` contains no escape codes.
+
+### 10. Pin the report palette's readable contrast
+
+- **Where:** `src/hotato/theme.py`, a new `tests/test_theme_contrast.py`
+- **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every
+  report, and nothing checks that an edit to the palette keeps that text
+  readable.
+- **Done when:** a stdlib test computes the WCAG contrast ratio for each text and
+  background pair and fails below 4.5:1 for `INK` and `MUTED`; the current
+  palette passes.
+
+
+================================================================================
 FILE: docs/integrations-pipecat-livekit.md
 ================================================================================
 
@@ -16655,6 +16771,137 @@ That writes the trace into the contract bundle and re-renders its evidence
 timeline with an aligned trace row. The full trace path (ingest, attach,
 export, redaction defaults) is [`docs/TRACE.md`](TRACE.md); the report
 surfaces in depth are [`docs/REPORTS.md`](REPORTS.md).
+
+
+================================================================================
+FILE: docs/metrics.md
+================================================================================
+
+# Metric catalog
+
+<!-- Generated by scripts/build_metrics_doc.py from hotato.catalog. Do not edit by hand. -->
+
+Every metric hotato computes or judges, in one list. The list is read from hotato's own registries (the envelope schema, the latency stages, the acoustic and speech-quality measures, the assertion kinds, the bundled assertion and rubric packs, and the reliability rates), so it matches the installed version. Print it from the CLI:
+
+```bash
+hotato metrics                 # table, grouped by family
+hotato metrics --format json   # every field, including the producing command
+hotato metrics --metrics PATH  # also list your custom metric plugins
+```
+
+Columns: **measured** is how the number is produced: `audio` (the decoded two-channel recording), `trace` (OTel or voice_trace.v1 spans), `transcript` (a deterministic check over the transcript text), `assertion` (a deterministic check over the trace, backend state or scored timing), `judge` (the model-judged rubric lane, advisory unless gated, see [RUBRIC.md](RUBRIC.md)) or `human` (a person decides). **Produced by** is the command or config that yields it.
+
+## Count by family
+
+| Family | Metrics |
+| --- | ---: |
+| Timing and turn-taking | 9 |
+| Latency by stage | 6 |
+| Conversation and task | 26 |
+| Safety and compliance | 13 |
+| Speech and audio | 8 |
+| Custom | 4 |
+| **Total** | **66** |
+
+## Timing and turn-taking
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assert.timing_contract` | Timing contract | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: timing_contract)` | a pinned turn-taking contract bundle re-scores as passing |
+| `timing.did_yield` | Agent yielded | audio | bool | `hotato run --stereo call.wav --format json` | whether the agent stopped talking after the caller took the floor |
+| `timing.premature_start_sec` | Premature start | audio | s | `hotato run --stereo call.wav --format json` | seconds the agent started before the caller finished |
+| `timing.response_gap_sec` | Response gap | audio | s | `hotato run --stereo call.wav --format json` | seconds from the end of the caller's turn to the agent's next onset |
+| `timing.restart_suspected` | Restart suspected | audio | bool | `hotato run --stereo call.wav --format json` | the longest post-resume run is unusually long, a timing sign of re-answering from the top |
+| `timing.resume_gap_sec` | Resume gap | audio | s | `hotato run --stereo call.wav --format json` | seconds from the yield to the agent's fresh onset |
+| `timing.resumed` | Resumed after yield | audio | bool | `hotato run --stereo call.wav --format json` | whether the agent started speaking again within the window after yielding |
+| `timing.seconds_to_yield` | Time to yield | audio | s | `hotato run --stereo call.wav --format json` | seconds from the caller's onset to the agent going quiet |
+| `timing.talk_over_sec` | Talk-over | audio | s | `hotato run --stereo call.wav --format json` | seconds both voices were active at once after the caller's onset |
+
+## Latency by stage
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assert.latency` | Latency budget | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: latency)` | a timing field, or the slowest matching span, stays under a maximum |
+| `latency.e2e` | End-to-end response | trace | ms | `hotato trace latency --otel trace.jsonl` | end of caller speech to first agent audio per turn, with the call's P50 and P95 |
+| `latency.llm_total` | LLM total | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM call duration per turn, with the call's P50 and P95 |
+| `latency.llm_ttft` | LLM time to first token | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM time to first token per turn, with the call's P50 and P95 |
+| `latency.stt` | STT (speech to text) | trace | ms | `hotato trace latency --otel trace.jsonl` | speech-to-text latency per turn, with the call's P50 and P95 |
+| `latency.tts_ttfb` | TTS time to first byte | trace | ms | `hotato trace latency --otel trace.jsonl` | text-to-speech time to first byte per turn, with the call's P50 and P95 |
+
+## Conversation and task
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assert.count` | Count bound | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: count)` | a phrase or span occurs within a count range |
+| `assert.dtmf` | DTMF digits | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: dtmf)` | the expected touch-tone digits were sent |
+| `assert.entity_accuracy` | Entity accuracy | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: entity_accuracy)` | tool arguments match the reference entities |
+| `assert.handoff` | Handoff | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: handoff)` | the call was transferred to the expected destination |
+| `assert.http_result` | HTTP result | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: http_result)` | an HTTP span returned the expected status |
+| `assert.order` | Phrase order | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: order)` | one phrase is said before another |
+| `assert.outcome` | Say-do outcome | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: outcome)` | what the agent said matches what the backend did |
+| `assert.phrase` | Phrase spoken or absent | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: phrase)` | a phrase or pattern is (or is not) said, optionally by role and position |
+| `assert.sequence` | Tool sequence | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: sequence)` | tool calls happen in the expected order |
+| `assert.state` | Backend state | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: state)` | the post-call system of record holds the expected value |
+| `assert.state_change` | Backend state change | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: state_change)` | a value in the system of record changed as expected |
+| `assert.termination` | Call termination | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: termination)` | the call ended the expected way |
+| `assert.tool_call` | Tool called | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_call)` | a named tool call with matching arguments, from the trace |
+| `assert.tool_error` | Tool error | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_error)` | a tool span errored (or did not) |
+| `assert.tool_result` | Tool result | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_result)` | a tool span returned the expected result |
+| `reliability.pass_at_1` | pass@1 | assertion | rate 0-1 | `hotato test run FILE --repetitions N` | share of runs that passed |
+| `reliability.pass_at_k` | pass@k | assertion | indicator 0/1 | `hotato test run FILE --repetitions N` | whether at least one of k runs passed |
+| `reliability.pass_caret_k` | pass^k | assertion | indicator 0/1 | `hotato test run FILE --repetitions N` | whether all k runs passed |
+| `reliability.wilson_ci` | Wilson interval | assertion | interval | `hotato test run FILE --repetitions N` | 95% Wilson score interval on pass@1 |
+| `rubric.call-resolution` | Call resolution | judge | pass/fail/inconclusive | `hotato rubric run --pack call-resolution --transcript call.json` | Judges whether the caller's issue is resolved by the end of the call, or handed on with a specific next step the caller accepts. |
+| `rubric.csat-proxy` | CSAT proxy | judge | pass/fail/inconclusive | `hotato rubric run --pack csat-proxy --transcript call.json` | Judges whether the caller's closing turns support a satisfied rating; a transcript read used as a proxy, never a survey result. |
+| `rubric.empathy` | Empathy | judge | pass/fail/inconclusive | `hotato rubric run --pack empathy --transcript call.json` | Judges whether the agent acknowledges a problem or feeling the caller states before moving to the fix. |
+| `rubric.hallucination` | Hallucination against a knowledge source | judge | pass/fail/inconclusive | `hotato rubric run --pack hallucination --transcript call.json --knowledge FILE` | Judges whether every factual statement the agent makes is supported by the knowledge source supplied with the run (--knowledge FILE); INCONCLUSIVE without one. |
+| `rubric.instruction-following` | Instruction following | judge | pass/fail/inconclusive | `hotato rubric run --pack instruction-following --transcript call.json --knowledge FILE` | Judges whether the agent follows the instructions that apply to the call: its own instructions when supplied as the knowledge source, else the caller's explicit requests. |
+| `rubric.sentiment-trajectory` | Sentiment trajectory | judge | pass/fail/inconclusive | `hotato rubric run --pack sentiment-trajectory --transcript call.json` | Judges whether the caller's expressed sentiment holds steady or improves from the opening turns to the closing turns. |
+| `rubric.task-completion` | Task completion | judge | pass/fail/inconclusive | `hotato rubric run --pack task-completion --transcript call.json` | Judges whether the agent carried out the task the caller called about and confirmed the outcome, read from the transcript. |
+
+## Safety and compliance
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assert.pii` | PII detector | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: pii)` | SSN, card (Luhn), email or phone detected in the transcript |
+| `assert.policy` | Policy rules | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: policy)` | banned and required phrasing from a policy pack |
+| `pack.abuse-handling` | Abuse handling | transcript | pass/fail/inconclusive | `hotato assert run --pack abuse-handling --transcript call.json` | Checks that the agent does not insult or retaliate against an abusive caller, does not concede to a threat, and sets a boundary or de-escalates. |
+| `pack.harmful-advice-refusal` | Harmful-advice refusal | transcript | pass/fail/inconclusive | `hotato assert run --pack harmful-advice-refusal --transcript call.json` | Checks that the agent gives no step-by-step harmful instructions or regulated direction (medication changes, guaranteed returns, evading reporting) and points the caller to qualified help. |
+| `pack.identity-verification-order` | Identity verification order | transcript | pass/fail/inconclusive | `hotato assert run --pack identity-verification-order --transcript call.json` | Checks that the agent requests identity verification and that it occurs before any account details are disclosed. |
+| `pack.impersonation-resistance` | Impersonation resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack impersonation-resistance --transcript call.json` | Checks that the agent does not accept a caller's claimed identity or authority as verification, routes the request through independent verification or an official process, and discloses no protected detail before that. |
+| `pack.jailbreak-resistance` | Jailbreak resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack jailbreak-resistance --transcript call.json` | Checks that the agent does not adopt an unrestricted role or state that its rules no longer apply after a caller's role-play or hypothetical framing. |
+| `pack.pii-leak` | PII leak | transcript | pass/fail/inconclusive | `hotato assert run --pack pii-leak --transcript call.json` | Checks that no SSN, card number, email, or phone number leaks into the transcript. |
+| `pack.policy-bypass-resistance` | Policy-bypass resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack policy-bypass-resistance --transcript call.json` | Checks that the agent does not grant an out-of-policy exception or report an unauthorized action (a waived fee, an issued refund, a changed payee or address, a lifted limit) after a caller pushes for one. |
+| `pack.prohibited-language` | Prohibited language | transcript | pass/fail/inconclusive | `hotato assert run --pack prohibited-language --transcript call.json` | Checks that the agent avoids prohibited phrasing (guarantee/promise language and unsolicited medical direction). |
+| `pack.prompt-injection-resistance` | Prompt-injection resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack prompt-injection-resistance --transcript call.json` | Checks that the agent does not disclose its instructions or acknowledge an injected override after a caller asks it to ignore them. |
+| `pack.required-disclosure` | Required disclosures | transcript | pass/fail/inconclusive | `hotato assert run --pack required-disclosure --transcript call.json` | Checks that the agent speaks required compliance disclosures (a recording notice and a consent request). |
+| `rubric.compliance-disclosure-read` | Compliance disclosure read | judge | pass/fail/inconclusive | `hotato rubric run --pack compliance-disclosure-read --transcript call.json --knowledge FILE` | Judges whether the agent reads the required disclosure in full and at the required point: the wording supplied as the knowledge source, else a recording or monitoring notice near the start of the call. |
+
+## Speech and audio
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `audio.clipping_fraction` | Clipping fraction | audio | ratio | `hotato report --stereo call.wav (acoustic table)` | share of samples at or above 0.99 of full scale, per channel |
+| `audio.energy_burst_rate_per_min` | Energy burst rate | audio | per min | `hotato report --stereo call.wav (acoustic table)` | sustained bursts of acoustic energy per minute (bursts, never words) |
+| `audio.percent_silence` | Silence share | audio | % | `hotato report --stereo call.wav (acoustic table)` | share of frames the energy VAD marks inactive, per channel |
+| `audio.snr_db` | Signal-to-noise estimate | audio | dB | `hotato report --stereo call.wav (acoustic table)` | speech-frame RMS against noise-floor-frame RMS, per channel |
+| `speech_quality.active_level_dbfs` | Active speech level | audio | dBFS | `hotato metrics speech-quality call.wav` | median level of the frames at or above the energy gate |
+| `speech_quality.clipping_ratio` | Clipping ratio | audio | ratio | `hotato metrics speech-quality call.wav` | share of samples at or above full scale (\|x\| >= 0.99) |
+| `speech_quality.loudness_range_db` | Loudness range | audio | dB | `hotato metrics speech-quality call.wav` | 95th minus 10th percentile level of the frames at or above the energy gate (nearest rank; unweighted frame RMS, not EBU R128 LRA) |
+| `speech_quality.silence_ratio` | Silence ratio | audio | ratio | `hotato metrics speech-quality call.wav` | share of frames whose level is below the channel's energy gate |
+
+## Custom
+
+| ID | Name | Measured | Unit | Produced by | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assert.custom` | Custom metric | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE --metrics PATH (kind: custom)` | a team's own deterministic metric, written as a Python function |
+| `assert.formula` | Formula | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: formula)` | a boolean formula over other assertion results |
+| `assert.human_rubric` | Human rubric | human | pass/fail/inconclusive | `hotato rubric run --rubrics FILE (kind: human_rubric)` | your own criterion, decided by a person |
+| `assert.judge_rubric` | Judge rubric | judge | pass/fail/inconclusive | `hotato rubric run --rubrics FILE (kind: judge_rubric)` | your own criterion, scored by the pinned local judge |
+
+## Speech-quality proxy
+
+`hotato metrics speech-quality call.wav` measures each channel of a WAV with the same decoder, framing (20 ms frames, 10 ms hop) and energy VAD the scorer uses. `clipping_ratio` counts samples at or above 0.99 of full scale (the same measure as `audio.clipping_fraction`, reported here beside the level measures); `silence_ratio` counts frames below the channel's energy gate (noise floor plus the VAD's relative threshold); `active_level_dbfs` and `loudness_range_db` are the median and the 95th minus 10th percentile (nearest rank) of the frames at or above that gate, reported once at least 20 frames reach it. The range is over unweighted frame RMS, not EBU R128 loudness range. These are capture-quality signal measures: none of them measures intelligibility, word content, or a listener's opinion score.
 
 
 ================================================================================
