@@ -12,6 +12,13 @@ The audio here is synthetic: deterministic, band-limited, energy-shaped noise. I
 is a runnable floor and a regression guard. Real validity comes from your own
 labelled calls (see the repo `CONTRIBUTING.md`).
 
+## Starter repos
+
+`livekit-starter/` and `pipecat-starter/` are minimal agent repos with hotato
+already wired in: each is the committed output of
+`hotato init --stack <livekit|pipecat> --ci github --agents`. Their tests run
+offline against the sample call bundled with hotato (`pytest -q tests`).
+
 ## Scope
 
 - Reproducible timing against overridable thresholds. Every number below is a

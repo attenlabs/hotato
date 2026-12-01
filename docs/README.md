@@ -24,7 +24,9 @@ every doc to the step it belongs to.
 New here? Run `hotato autopsy ./call.wav` on one recording
 (**[AUTOPSY.md](AUTOPSY.md)**), or start with
 **[GETTING-STARTED.md](GETTING-STARTED.md)**. The whole loop on one page:
-**[LIFECYCLE.md](LIFECYCLE.md)**.
+**[LIFECYCLE.md](LIFECYCLE.md)**. Wiring hotato into your own agent repo
+(a config, a pytest test, a GitHub workflow and an AGENTS.md section in one
+command): **[INIT.md](INIT.md)**.
 
 ## The loop: find what broke, then pin it
 
@@ -33,6 +35,7 @@ New here? Run `hotato autopsy ./call.wav` on one recording
 - [CONTRACTS.md](CONTRACTS.md) - failure contracts: a portable CI bundle of one call moment
 - [CI.md](CI.md) - `prove` and the CI gate: fail the pull request on the pinned evidence, offline
 - [GETTING-STARTED.md](GETTING-STARTED.md) - one path from first touch to a CI gate
+- [INIT.md](INIT.md) - `hotato init --ci github --agents`: wire talk-over, cut-off and dead-air checks into your agent repo; the LiveKit and Pipecat starter repos; the measured time to first finding
 - [START.md](START.md) - guided first run on the bundled demo data
 - [WHY.md](WHY.md) - four timing failures a text-level eval cannot see
 

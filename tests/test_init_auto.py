@@ -381,10 +381,12 @@ def test_cli_auto_refusal_json_is_structured_error(tmp_path, monkeypatch, capsys
     assert "could not auto-detect" in err["message"]
 
 
-def test_cli_init_bare_still_needs_a_mode(tmp_path, monkeypatch):
-    # `hotato init` with no subcommand and no mode is still a usage error.
+def test_cli_init_bare_does_not_run_auto(tmp_path, monkeypatch):
+    # `hotato init` with no subcommand wires the checks (generic stack); it
+    # never runs the --auto starter kit, which refuses on an empty repo.
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init"]) == 2
+    assert cli.main(["init"]) == 0
+    assert not (tmp_path / "HOTATO.md").exists()
 
 
 def test_existing_init_starter_still_works(tmp_path):

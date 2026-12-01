@@ -1,0 +1,41 @@
+# Time to first finding: a fresh virtualenv on ubuntu-latest, the README's first
+# quickstart block run exactly as written (pip install from this checkout), and
+# the wall-clock seconds until hotato reports its first finding.
+# scripts/time_to_first_finding.py does the measuring; the JSON is uploaded as an
+# artifact. Measurement only: it never gates a merge.
+
+name: time to first finding
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Build backend for the offline wheel build
+        run: python -m pip install "setuptools>=77"
+      - name: Measure
+        run: python scripts/time_to_first_finding.py --out time-to-first-finding.json
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f time-to-first-finding.json ]; then
+            python -c "import json; d = json.load(open('time-to-first-finding.json')); print('Time to first finding: %s s (README commands %s s, venv %s s)' % (d['seconds_to_first_finding'], d['readme_commands_seconds'], d['venv_seconds']))" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: time-to-first-finding
+          path: time-to-first-finding.json
+          if-no-files-found: warn

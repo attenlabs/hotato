@@ -78,6 +78,19 @@ hotato check ./call.wav         # then your own recording
 hotato vapi health              # or your recent Vapi calls
 ```
 
+### Wire it into your agent repo
+
+From the root of a LiveKit, Pipecat, Vapi, Retell, Twilio, ElevenLabs, Deepgram or Telnyx agent repo:
+
+```bash
+pip install hotato pytest
+hotato init --ci github --agents             # stack read from your dependencies; --dry-run prints the plan
+pytest -q tests/test_hotato_turn_taking.py   # talk-over, cut-off and dead air, offline
+```
+
+It writes `hotato.checks.json`, a pytest test on the hotato plugin, a GitHub workflow and an `AGENTS.md` section, and never overwrites a file that exists.
+Committed starters: [`examples/livekit-starter`](https://github.com/attenlabs/hotato/blob/main/examples/livekit-starter/), [`examples/pipecat-starter`](https://github.com/attenlabs/hotato/blob/main/examples/pipecat-starter/). Details: [`docs/INIT.md`](https://github.com/attenlabs/hotato/blob/main/docs/INIT.md).
+
 ### Docker
 
 The team console, self-hosted:

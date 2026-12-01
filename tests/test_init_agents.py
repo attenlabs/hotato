@@ -273,10 +273,12 @@ def test_cli_init_agents_format_json(tmp_path, monkeypatch, capsys):
     assert {s["surface"] for s in doc["surfaces"]} == {"agents-md", "mcp"}
 
 
-def test_cli_bare_init_is_still_a_usage_error(tmp_path, monkeypatch, capsys):
+def test_cli_bare_init_wires_checks_not_agents(tmp_path, monkeypatch, capsys):
+    # Bare `hotato init` wires the turn-taking checks (tests/test_init_wire.py);
+    # it registers no agent surface unless --agents is passed.
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init"]) == 2
-    assert "subcommand" in capsys.readouterr().err
+    assert cli.main(["init"]) == 0
+    assert (tmp_path / "hotato.checks.json").exists()
     assert not (tmp_path / "AGENTS.md").exists()
 
 
