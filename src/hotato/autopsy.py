@@ -34,12 +34,12 @@ scanner's ``candidate_plain_english`` sentence rides along unchanged):
   BARGE-IN        the caller took the floor while the agent was talking
                   (scan: ``overlap_while_agent_talking``). CRITICAL when the
                   agent kept talking over the caller for more than the
-                  prompt-yield ceiling (1.0 s, the same bar
+                  prompt-yield ceiling (0.815 s, the same bar
                   ``investigate label`` pins) or never went quiet in the
                   search window.
   TALK-OVER       the agent started a fresh utterance over the caller
                   (scan: ``agent_start_during_caller``). CRITICAL past the
-                  same 1.0 s ceiling.
+                  same 0.815 s ceiling.
   DEAD AIR        a long everything-stopped gap (scan: ``long_response_gap``
                   at >= 5.0 s, ``agent_stop_no_caller``, or a mono silence
                   span >= 5.0 s). CRITICAL at >= 5.0 s.
