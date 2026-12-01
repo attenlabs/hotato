@@ -50,6 +50,7 @@ _ALL_SUBCOMMANDS = [
     "rubric", "rubric run", "rubric calibrate", "rubric packs",
     "scenario", "scenario init", "scenario generate", "scenario validate",
     "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
+    "ui", "ui import",
     "conversation", "conversation verify",
     "simulate",
     "autopsy", "pin",
