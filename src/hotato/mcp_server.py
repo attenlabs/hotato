@@ -20,6 +20,13 @@ clone-scoped actions that recompute, never deploy (``experiment_create``,
 deployment approval always stays a human gate. Everything runs locally; no audio
 leaves the machine.
 
+The core-loop tools mirror the CLI one command each (``check``, ``scan``,
+``pull``, ``health``, ``pin``, ``prove``, ``run_scenarios``, ``list_scenarios``,
+``generate_scenarios``, ``describe_metrics``, ``describe``, ``list_incidents``)
+and return the JSON that command prints with ``--format json``; ``pull`` and
+``health`` are the only ones that reach the network (the stack's own recording
+API, with stored credentials).
+
 Every tool response carries a uniform control envelope (plan §17): four keys ride
 on EVERY response -- ``evidence_status`` (or null for a pure read that carries no
 verdict), ``refusal_reason`` (or null), ``artifact_digests`` (a list, or []), and
@@ -1134,6 +1141,547 @@ TOOL_NAMES = (
 )
 
 
+# --- core-loop tools: one MCP tool per CLI action, returning the CLI's own JSON ---
+# Each tool builds the argv of ONE hotato command, runs it in-process with
+# ``--format json``, and returns exactly the JSON that command prints, plus the
+# four control-envelope keys, ``exit_code`` (when the command's own payload
+# does not carry it) and ``cli_command`` (the equivalent shell line). The shape
+# is therefore the CLI's shape by construction, and tests/test_agent_native.py
+# compares the two byte for byte after removing those added keys.
+#
+# CORE_TOOL_SPECS is the single inventory the tests read: the CLI command path
+# each tool runs and the tool-parameter -> CLI-flag map it emits. A flag named
+# here that the CLI's ``describe`` manifest does not carry fails the suite.
+# ``paths`` are parameters the command reads (sandboxed like voice_eval_run's
+# recordings); ``writes`` are parameters it writes to (sandboxed like its
+# report_path, so an existing file that hotato did not produce is never
+# overwritten). A positional value starting with "-" is refused, so no tool
+# argument can turn into a CLI flag.
+
+CORE_TOOL_ADDED_KEYS = (
+    "evidence_status", "refusal_reason", "artifact_digests",
+    "pending_irreversible_action", "exit_code", "cli_command",
+)
+
+# Stacks with a ``hotato <stack> health`` command (core loop step 3).
+HEALTH_STACKS = ("vapi", "retell", "bland", "synthflow", "millis")
+
+CORE_TOOL_SPECS = {
+    "check": {
+        "command": ("check",),
+        "positional": ("recording",),
+        "options": {"trace": "--trace", "cost_config": "--cost-config"},
+        "switches": {"demo": "--demo"},
+        "paths": ("recording", "trace", "cost_config"),
+        "writes": (),
+        "measured": True,
+    },
+    "scan": {
+        "command": ("scan",),
+        "positional": ("directory",),
+        "options": {
+            "stereo": "--stereo", "against": "--against",
+            "tolerance": "--tolerance", "top": "--top", "min_gap": "--min-gap",
+            "caller_channel": "--caller-channel",
+            "agent_channel": "--agent-channel", "out": "--out",
+        },
+        "switches": {"fail_on_worse": "--fail-on-worse"},
+        "paths": ("directory", "stereo", "against"),
+        "writes": ("out",),
+        "measured": True,
+    },
+    "pull": {
+        "command": ("lab", "pull"),
+        "options": {"stack": "--stack", "since": "--since", "limit": "--limit",
+                    "out": "--out"},
+        "repeat": {"call_ids": "--call-id"},
+        "switches": {"allow_mono": "--allow-mono", "score": "--score"},
+        "writes": ("out",),
+        "measured": False,
+    },
+    "health": {
+        # the first command token is the ``stack`` argument (HEALTH_STACKS)
+        "command": ("{stack}", "health"),
+        "options": {"last": "--last", "limit": "--limit", "dir": "--dir",
+                    "output": "--output"},
+        "repeat": {"call_ids": "--call-id"},
+        "writes": ("dir", "output"),
+        "measured": True,
+    },
+    "pin": {
+        "command": ("pin",),
+        "positional": ("ref",),
+        "options": {"expect": "--expect", "from_dir": "--from", "out": "--out",
+                    "reviewer": "--reviewer"},
+        "switches": {"force": "--force"},
+        "paths": ("from_dir",),
+        "writes": ("out",),
+        "measured": True,
+    },
+    "prove": {
+        "command": ("prove",),
+        "options": {
+            "contracts": "--contracts", "suite": "--suite", "agent": "--agent",
+            "before": "--before", "after": "--after", "min_n": "--min-n",
+            "name": "--name", "out": "--out", "junit": "--junit",
+        },
+        "switches": {"gauntlet": "--gauntlet"},
+        "paths": ("contracts", "suite", "before", "after"),
+        "writes": ("out", "junit"),
+        "measured": True,
+    },
+    "run_scenarios": {
+        "command": ("lab", "simulate"),
+        "positional": ("scenario",),
+        "options": {"seed": "--seed", "repetitions": "--repetitions",
+                    "out": "--out", "conversation_test": "--conversation-test",
+                    "matrix": "--matrix"},
+        "paths": ("conversation_test", "matrix"),
+        "writes": ("out",),
+        "measured": False,
+    },
+    "list_scenarios": {
+        "command": ("lab", "simulate"),
+        "fixed": ("--list",),
+        "measured": False,
+    },
+    "generate_scenarios": {
+        "command": ("lab", "scenario", "generate"),
+        "options": {"prompt": "--prompt", "out": "--out", "stack": "--stack",
+                    "max_scenarios": "--max"},
+        "paths": ("prompt",),
+        "writes": ("out",),
+        "measured": False,
+    },
+    "describe_metrics": {
+        "command": ("lab", "metrics"),
+        "options": {"family": "--family"},
+        "measured": False,
+    },
+    "describe": {
+        "command": ("describe",),
+        "measured": False,
+    },
+    "list_incidents": {
+        # A read over the autopsy envelopes `check` / `scan` persisted; it
+        # runs no command. Each listed incident is the `check` JSON incident
+        # unchanged, plus the call it came from and whether `pin` accepts it.
+        "command": ("check",),
+        "no_command": True,
+        "paths": ("from_dir",),
+        "measured": False,
+    },
+}
+
+CORE_TOOL_NAMES = tuple(CORE_TOOL_SPECS)
+TOOL_NAMES = TOOL_NAMES + CORE_TOOL_NAMES
+
+_CORE_TOOL_DESCRIPTIONS = {
+    "check": (
+        "Find what broke in ONE call recording (`hotato check`): barge-in, "
+        "talk-over, dead air and latency incidents with timestamps and measured "
+        "magnitudes, plus a self-contained HTML report under hotato-output/. "
+        "Two channels (caller and agent separate) give every incident kind; "
+        "mono gives silence timing only. `demo=true` runs the bundled demo call. "
+        "Returns the CLI's --format json payload. Offline."
+    ),
+    "scan": (
+        "Folder health report over a directory of call recordings (`hotato "
+        "scan DIR`): the share of calls with no critical incident, the "
+        "per-category breakdown and the worst calls, each with its own autopsy "
+        "id for `pin`. `against` compares with an earlier scan; with "
+        "`fail_on_worse` a worse call is exit 1. `stereo` lists one "
+        "recording's candidate moments instead. Returns the CLI's JSON. Offline."
+    ),
+    "pull": (
+        "Download a stack's recent call recordings into a local folder "
+        "(`hotato lab pull`), using the credentials stored by `hotato connect` or "
+        "the stack's API-key environment variable; credentials are never "
+        "accepted as tool arguments. This is the one network call: the "
+        "recording download from the stack's own API. Dual-channel stacks: "
+        "vapi, twilio, retell, telnyx. Returns the CLI's JSON."
+    ),
+    "health": (
+        "Pull a platform's recent calls and write the health report "
+        "(`hotato <stack> health`, stack one of vapi, retell, bland, synthflow, "
+        "millis). Uses the stored connection or the API-key environment "
+        "variable; downloads recordings from the stack's API, scores them "
+        "locally. Returns the CLI's JSON."
+    ),
+    "pin": (
+        "Pin one incident as a portable failure contract (`hotato pin "
+        "apx-<id>#<rank>`), from the envelope `check` or `scan` stored. "
+        "BARGE-IN and TALK-OVER incidents on two-channel calls pin; `expect` "
+        "is the human yield/hold decision (default yield). A pinned contract "
+        "stays red in CI until the agent is fixed and the call recaptured. "
+        "Returns the CLI's JSON. Offline."
+    ),
+    "prove": (
+        "The CI gate (`hotato prove`): re-measure the pinned contracts and any "
+        "other activated check (suite, before/after, gauntlet) into one proof. "
+        "exit_code 0 only when every activated check passed; 1 failed; 2 "
+        "refused or inconclusive, never green. Returns the CLI's JSON "
+        "(hotato.proof.v1). Offline."
+    ),
+    "run_scenarios": (
+        "Run a scenario with the deterministic scripted caller (`hotato "
+        "lab simulate`): a hotato.scenario.v1 file path or a bundled scenario name "
+        "from list_scenarios. A seeded replay is byte-identical; every run is "
+        "labelled origin=simulated. Returns the CLI's JSON. Offline."
+    ),
+    "list_scenarios": (
+        "List the bundled scenario packs, including the red-team probes "
+        "(`hotato lab simulate --list`). Read-only. Returns the CLI's JSON."
+    ),
+    "generate_scenarios": (
+        "Write a scenario suite from an agent's system prompt file (`hotato "
+        "lab scenario generate`): every stated capability crossed with the failure "
+        "modes, deterministic and offline. A starting point to edit. Returns "
+        "the CLI's JSON."
+    ),
+    "describe_metrics": (
+        "The metric catalog (`hotato lab metrics`): every metric hotato computes or "
+        "judges, its family, how it is measured, its unit and the command that "
+        "produces it. Read-only. Returns the CLI's JSON."
+    ),
+    "describe": (
+        "The CLI's generated capability manifest (`hotato describe`): the core "
+        "loop, every subcommand, its flags and exit codes. Read-only."
+    ),
+    "list_incidents": (
+        "List the incidents `check` and `scan` stored under hotato-output/ (or "
+        "`from_dir`), each exactly as `check` returned it plus its call "
+        "(autopsy_id, source) and `pinnable` (whether `pin` accepts it). "
+        "Filter by `autopsy_id` or `severity` (CRITICAL or WARNING). Read-only."
+    ),
+}
+
+_CLI_LOCK = None
+
+
+def _cli_lock():
+    global _CLI_LOCK
+    if _CLI_LOCK is None:
+        import threading
+
+        _CLI_LOCK = threading.Lock()
+    return _CLI_LOCK
+
+
+def core_tool_argv(tool: str, /, **params) -> list:
+    """The hotato argv (without the program name) the core tool ``name`` runs
+    for ``params``. ``None`` / ``False`` parameters are omitted; ``--format
+    json`` is always appended. Pure: touches no file."""
+    spec = CORE_TOOL_SPECS[tool]
+    argv = [tok.format(**params) for tok in spec["command"]]
+    for param in spec.get("positional", ()):
+        if params.get(param) is not None:
+            argv.append(str(params[param]))
+    argv.extend(spec.get("fixed", ()))
+    for param, flag in spec.get("options", {}).items():
+        if params.get(param) is not None:
+            argv.extend([flag, str(params[param])])
+    for param, flag in spec.get("repeat", {}).items():
+        for value in params.get(param) or ():
+            argv.extend([flag, str(value)])
+    for param, flag in spec.get("switches", {}).items():
+        if params.get(param):
+            argv.append(flag)
+    argv.extend(["--format", "json"])
+    return argv
+
+
+def _cli_json(argv: list) -> dict:
+    """Run one hotato command in-process and return the JSON it printed.
+
+    sys.stdout/sys.stderr are captured (the MCP stdio transport must never
+    receive a stray line), and a lock serialises the redirect across core
+    tools. The subprocess these command paths can start (ffmpeg, for an
+    mp3/m4a in ``check``) runs with its output captured, so nothing reaches
+    file descriptor 1. An argparse refusal
+    (SystemExit with usage text on stderr) or a command that printed no JSON
+    becomes the shared structured error object, never an exception."""
+    import contextlib
+    import io
+    import json as _json
+
+    from . import cli as _cli
+
+    out, err = io.StringIO(), io.StringIO()
+    with _cli_lock(), contextlib.redirect_stdout(out), \
+            contextlib.redirect_stderr(err):
+        try:
+            code = _cli.main(list(argv))
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 2
+    text = out.getvalue().strip()
+    payload = None
+    if text:
+        try:
+            payload = _json.loads(text)
+        except ValueError:
+            start = text.find("{")
+            if start >= 0:
+                try:
+                    payload, _ = _json.JSONDecoder().raw_decode(text[start:])
+                except ValueError:
+                    payload = None
+    if not isinstance(payload, dict):
+        message = (err.getvalue().strip().splitlines() or [text or
+                   "the command printed no JSON"])[-1]
+        return _errors.error_object("usage_error", message)
+    payload.setdefault("exit_code", code if code is not None else 0)
+    return payload
+
+
+def _core_digests(name: str, payload: dict) -> list:
+    """Content-addressed digests a core tool response carries: the pinned
+    contract's canonical digest, or the proof's content id."""
+    if name == "pin":
+        digest = ((payload.get("contract") or {}).get("attestation")
+                  or {}).get("canonical_digest")
+        return [digest] if digest else []
+    if name == "prove" and payload.get("content_id"):
+        return [payload["content_id"]]
+    return []
+
+
+def _guard_output_path(path: str, param: str) -> str:
+    """Sandbox a core tool's OUTPUT path (a file or a directory it writes).
+
+    Same threat model as :func:`_guard_report_path`: the resolved path must
+    stay inside ``HOTATO_MCP_REPORT_DIR`` when it is set, else inside the
+    server's working directory (where ``check`` writes hotato-output/) or the
+    OS temp directory. An existing regular file is overwritten only when it is
+    already hotato-produced (carries the ``hotato`` marker in its first 4 KB).
+
+    Raises ValueError (surfaced as the shared structured error) on refusal."""
+    import tempfile
+
+    real = os.path.realpath(os.path.expanduser(path))
+    base = os.environ.get("HOTATO_MCP_REPORT_DIR", "").strip()
+    if base:
+        roots = [os.path.realpath(os.path.expanduser(base))]
+        label = f"HOTATO_MCP_REPORT_DIR ({base})"
+    else:
+        roots = [os.path.realpath(os.getcwd()),
+                 os.path.realpath(tempfile.gettempdir())]
+        label = ("the server working directory or the OS temp directory; set "
+                 "HOTATO_MCP_REPORT_DIR to write elsewhere")
+    inside = False
+    for r in roots:
+        try:
+            if os.path.commonpath([r, real]) == r:
+                inside = True
+                break
+        except ValueError:  # different drives (Windows)
+            continue
+    if not inside:
+        raise ValueError(
+            f"{param} must resolve inside {label}; refusing to write {path!r}.")
+    if os.path.isfile(real):
+        try:
+            with _open_regular(real, "r", encoding="utf-8", errors="ignore") as fh:
+                head = fh.read(4096)
+        except OSError as exc:
+            raise ValueError(
+                f"{param} {path!r} already exists and cannot be inspected "
+                f"before overwrite ({exc}).") from exc
+        if "hotato" not in head.lower():
+            raise ValueError(
+                f"{param} {path!r} already exists and is not a hotato-produced "
+                "file; refusing to overwrite it. Choose a new path.")
+    return path
+
+
+def _looks_like_path(value: str) -> bool:
+    return (os.sep in value or "/" in value or value.endswith(".json")
+            or value.startswith("."))
+
+
+def run_core_tool(tool: str, /, **params) -> dict:
+    """Run the core tool ``name``: sandbox its path parameters, run the CLI
+    command, and give the payload the uniform control envelope."""
+    import shlex
+
+    spec = CORE_TOOL_SPECS[tool]
+    for param in spec.get("positional", ()):
+        value = params.get(param)
+        if value is not None and str(value).startswith("-"):
+            raise ValueError(
+                f"{param} must not start with '-' (got {value!r}); a tool "
+                "argument is never passed through as a CLI flag")
+    for param in spec.get("paths", ()):
+        value = params.get(param)
+        if value:
+            _guard_input_path(str(value), param)
+    for param in spec.get("writes", ()):
+        value = params.get(param)
+        if value:
+            _guard_output_path(str(value), param)
+    if tool == "run_scenarios" and params.get("scenario") \
+            and _looks_like_path(str(params["scenario"])):
+        _guard_input_path(str(params["scenario"]), "scenario")
+    if tool == "health" and params.get("stack") not in HEALTH_STACKS:
+        raise ValueError(
+            f"stack must be one of {', '.join(HEALTH_STACKS)} (got "
+            f"{params.get('stack')!r})")
+    argv = core_tool_argv(tool, **params)
+    payload = _cli_json(argv)
+    payload["cli_command"] = "hotato " + " ".join(shlex.quote(a) for a in argv)
+    if payload.get("ok") is False:
+        return _control_error(payload)
+    measured = spec.get("measured") and payload.get("exit_code") in (0, 1)
+    return _envelope(
+        payload,
+        evidence_status=_evidence.TIER_MEASURED if measured else None,
+        artifact_digests=_core_digests(tool, payload),
+    )
+
+
+def mcp_list_incidents(from_dir: Optional[str] = None,
+                       autopsy_id: Optional[str] = None,
+                       severity: Optional[str] = None) -> dict:
+    """Every incident in the autopsy envelopes under ``from_dir`` (default the
+    directory `check` writes, hotato-output/), newest call first by file name
+    order, each the `check` JSON incident unchanged plus ``autopsy_id``,
+    ``source``, ``mode`` and ``pinnable``."""
+    import glob
+
+    from . import pincmd as _pin
+
+    base = from_dir or _pin.DEFAULT_FROM_DIR
+    _guard_input_path(base, "from_dir")
+    if not os.path.isdir(base):
+        raise ValueError(
+            f"from_dir {base!r} is not a directory; run check (or scan) first, "
+            "or pass the directory that holds its autopsy-<id>.json files")
+    sev = severity.upper() if severity else None
+    if sev not in (None, "CRITICAL", "WARNING"):
+        raise ValueError(f"severity must be CRITICAL or WARNING (got {severity!r})")
+    incidents, calls = [], []
+    for path in sorted(glob.glob(os.path.join(base, "autopsy-apx-*.json"))):
+        apx = os.path.basename(path)[len("autopsy-"):-len(".json")]
+        if autopsy_id and apx != autopsy_id:
+            continue
+        doc = _pin._load_envelope(apx, base)
+        calls.append(apx)
+        for inc in doc["incidents"]:
+            if sev and inc.get("severity") != sev:
+                continue
+            row = dict(inc)
+            row["autopsy_id"] = apx
+            row["source"] = doc.get("source")
+            row["mode"] = doc.get("mode")
+            row["pinnable"] = bool(
+                doc.get("mode") == "stereo"
+                and inc.get("scan_kind") in _pin.EXPECT_BY_SCAN_KIND)
+            incidents.append(row)
+    return _envelope({
+        "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+        "kind": "incident-list", "from": base, "calls": calls,
+        "count": len(incidents), "incidents": incidents, "exit_code": 0,
+    })
+
+
+def _register_core_tools(server) -> None:
+    """Register the core-loop tools (CORE_TOOL_SPECS) on ``server``."""
+    d = _CORE_TOOL_DESCRIPTIONS
+
+    @server.tool(name="check", description=d["check"])
+    def check(recording: Optional[str] = None, demo: bool = False,
+              trace: Optional[str] = None,
+              cost_config: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "check", recording=recording, demo=demo,
+                        trace=trace, cost_config=cost_config)
+
+    @server.tool(name="scan", description=d["scan"])
+    def scan(directory: Optional[str] = None, stereo: Optional[str] = None,
+             against: Optional[str] = None, fail_on_worse: bool = False,
+             tolerance: Optional[float] = None, top: Optional[int] = None,
+             min_gap: Optional[float] = None,
+             caller_channel: Optional[int] = None,
+             agent_channel: Optional[int] = None,
+             out: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "scan", directory=directory,
+                        stereo=stereo, against=against,
+                        fail_on_worse=fail_on_worse, tolerance=tolerance,
+                        top=top, min_gap=min_gap, caller_channel=caller_channel,
+                        agent_channel=agent_channel, out=out)
+
+    @server.tool(name="pull", description=d["pull"])
+    def pull(stack: Optional[str] = None, since: Optional[str] = None,
+             limit: Optional[int] = None, call_ids: Optional[list] = None,
+             out: Optional[str] = None, allow_mono: bool = False,
+             score: bool = False) -> dict:
+        return _guarded(run_core_tool, "pull", stack=stack, since=since,
+                        limit=limit, call_ids=call_ids, out=out,
+                        allow_mono=allow_mono, score=score)
+
+    @server.tool(name="health", description=d["health"])
+    def health(stack: str = "vapi", last: Optional[str] = None,
+               limit: Optional[int] = None, call_ids: Optional[list] = None,
+               dir: Optional[str] = None,
+               output: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "health", stack=stack, last=last,
+                        limit=limit, call_ids=call_ids, dir=dir, output=output)
+
+    @server.tool(name="pin", description=d["pin"])
+    def pin(ref: str, expect: Optional[str] = None,
+            from_dir: Optional[str] = None, out: Optional[str] = None,
+            reviewer: Optional[str] = None, force: bool = False) -> dict:
+        return _guarded(run_core_tool, "pin", ref=ref, expect=expect,
+                        from_dir=from_dir, out=out, reviewer=reviewer,
+                        force=force)
+
+    @server.tool(name="prove", description=d["prove"])
+    def prove(contracts: Optional[str] = None, suite: Optional[str] = None,
+              agent: Optional[str] = None, before: Optional[str] = None,
+              after: Optional[str] = None, min_n: Optional[int] = None,
+              gauntlet: bool = False, name: Optional[str] = None,
+              out: Optional[str] = None,
+              junit: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "prove", contracts=contracts,
+                        suite=suite, agent=agent, before=before, after=after,
+                        min_n=min_n, gauntlet=gauntlet, name=name, out=out,
+                        junit=junit)
+
+    @server.tool(name="run_scenarios", description=d["run_scenarios"])
+    def run_scenarios(scenario: str, seed: Optional[int] = None,
+                      repetitions: Optional[int] = None,
+                      out: Optional[str] = None,
+                      conversation_test: Optional[str] = None,
+                      matrix: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "run_scenarios", scenario=scenario,
+                        seed=seed, repetitions=repetitions, out=out,
+                        conversation_test=conversation_test, matrix=matrix)
+
+    @server.tool(name="list_scenarios", description=d["list_scenarios"])
+    def list_scenarios() -> dict:
+        return _guarded(run_core_tool, "list_scenarios")
+
+    @server.tool(name="generate_scenarios", description=d["generate_scenarios"])
+    def generate_scenarios(prompt: str, out: str,
+                           stack: Optional[str] = None,
+                           max_scenarios: Optional[int] = None) -> dict:
+        return _guarded(run_core_tool, "generate_scenarios", prompt=prompt,
+                        out=out, stack=stack, max_scenarios=max_scenarios)
+
+    @server.tool(name="describe_metrics", description=d["describe_metrics"])
+    def describe_metrics(family: Optional[str] = None) -> dict:
+        return _guarded(run_core_tool, "describe_metrics", family=family)
+
+    @server.tool(name="describe", description=d["describe"])
+    def describe() -> dict:
+        return _guarded(run_core_tool, "describe")
+
+    @server.tool(name="list_incidents", description=d["list_incidents"])
+    def list_incidents(from_dir: Optional[str] = None,
+                       autopsy_id: Optional[str] = None,
+                       severity: Optional[str] = None) -> dict:
+        return _guarded(mcp_list_incidents, from_dir, autopsy_id, severity)
+
+
 def build_server():
     """Construct the MCP server with the scoring tool and the fleet tools registered."""
     from . import __version__ as _hotato_version
@@ -1307,6 +1855,7 @@ def build_server():
                       work_dir: str = ".") -> dict:
         return _guarded(mcp_clone_cleanup, home, workspace_id, trial_id, receipt_id, stack, work_dir)
 
+    _register_core_tools(server)
     return server
 
 
