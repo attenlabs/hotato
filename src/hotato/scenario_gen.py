@@ -37,8 +37,9 @@ can predict the output from the prompt):
    callers", "you handle", ...). The clause AFTER the stem is split on ``,``,
    ``and``, ``or`` and ``/``; each segment's first token is the verb and the
    rest (up to 4 tokens) is the object. A segment with no object of its own
-   inherits the LAST segment's object, because "book, cancel or reschedule
-   appointments" attaches one object to three verbs. A segment is kept only if
+   inherits the NEAREST FOLLOWING segment's object (else the last one),
+   because "book, cancel or reschedule appointments" attaches one object to
+   three verbs, and "... and answer questions" after it starts a new list. A segment is kept only if
    its verb is in :data:`_VERB_LEXICON` or it is the clause's only segment --
    an unknown lone verb is more likely a real capability than a parse artefact.
 4. REQUIRED DATA. Sentences matching :data:`_COLLECT_PATTERNS` ("always ask for
@@ -87,6 +88,8 @@ __all__ = [
     "write_suite",
     "render_json_text",
     "render_text_summary",
+    "synthetic_value",
+    "diagonal_order",
 ]
 
 # --- 1/2: normalisation + sentence split -----------------------------------
@@ -245,13 +248,16 @@ def _extract_capabilities(sentences: List[str]) -> List[Dict[str, Any]]:
             spoken = " ".join(_clean_phrase([verb] + rest, 6))
             parsed.append((verb, obj, spoken))
         # One object shared across several verbs: "book, cancel or reschedule
-        # appointments" names its object once, at the END of the list.
+        # appointments" names its object once, at the END of its list. A verb
+        # with no object takes the NEAREST FOLLOWING segment's object, so a
+        # second list in the same clause ("... and answer questions") does not
+        # lend its object to the first; with none following, the last one.
         last_obj = next((o for _, o, _s in reversed(parsed) if o), [])
-        for verb, obj, spoken in parsed:
+        for i, (verb, obj, spoken) in enumerate(parsed):
             head = verb.split()[0]
             if head not in _VERB_LEXICON and len(parsed) > 1:
                 continue
-            obj = obj or last_obj
+            obj = obj or next((o for _, o, _s in parsed[i + 1:] if o), last_obj)
             phrase = " ".join([verb] + list(obj)).strip()
             slug = _slug(phrase)
             if slug in seen:
@@ -547,6 +553,24 @@ def _synthetic_value(label: str, salt: str) -> str:
     if "amount" in low or "total" in low or "price" in low:
         return f"{10 + h % 200}.{h % 100:02d}"
     return f"{chr(ord('A') + h % 26)}-{1000 + h % 9000}"
+
+
+def synthetic_value(label: str, salt: str) -> str:
+    """Public name of the deterministic placeholder for a datum the prompt says
+    the agent must collect (``hotato.prompt2tests`` fills case variables with
+    it). Same label and salt, same value."""
+    return _synthetic_value(label, salt)
+
+
+def diagonal_order(*sizes: int) -> List[Tuple[int, ...]]:
+    """Every index tuple of a grid with the given axis sizes, in DIAGONAL order
+    (by the sum of the indices, ties broken left to right): the n-axis form of
+    :func:`_pair_order`. A truncation of the result spans every axis instead of
+    exhausting the first one."""
+    grid: List[Tuple[int, ...]] = [()]
+    for n in sizes:
+        grid = [t + (i,) for t in grid for i in range(max(0, int(n)))]
+    return sorted(grid, key=lambda t: (sum(t),) + t)
 
 
 # --- generation -------------------------------------------------------------

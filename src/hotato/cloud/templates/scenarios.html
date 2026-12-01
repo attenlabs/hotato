@@ -18,7 +18,8 @@
 {% if tab in ('scenarios', 'redteam') %}
 {% set kind = 'redteam' if tab == 'redteam' else 'scenario' %}
 {% if ctx.can_run %}<p class="actions"><a class="btn" href="{{ base }}/new?kind={{ kind }}">{{ 'New red-team probe' if kind == 'redteam' else 'New scenario' }}</a>
-{% if kind == 'scenario' %}<a class="btn secondary" href="{{ base }}?tab=personas">Start from a persona</a>{% endif %}</p>{% endif %}
+{% if kind == 'scenario' %}<a class="btn secondary" href="{{ base }}?tab=personas">Start from a persona</a>{% endif %}
+<a class="btn secondary" href="{{ base }}/generate">Generate from prompt</a></p>{% endif %}
 {% if shown %}
 <form method="post" action="{{ base }}/run">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -50,8 +51,8 @@
 {% if kind == 'redteam' %}<h2>No red-team probes yet</h2>
 <p class="muted">Add a probe from the library below: each one tries a prompt injection, a jailbreak, a data leak or a policy bypass, and is scored by its shipped assertion pack.</p>
 {% else %}<h2>No scenarios yet</h2>
-<p class="muted">Start from a persona in the library, write a custom one, or import <code>hotato test run</code> case files.</p>
-{% if ctx.can_run %}<p class="actions"><a class="btn" href="{{ base }}?tab=personas">Browse personas</a> <a class="btn secondary" href="{{ base }}?tab=import">Import YAML</a></p>{% endif %}{% endif %}
+<p class="muted">Start from a persona in the library, write a custom one, generate a set from your agent's prompt, or import <code>hotato test run</code> case files.</p>
+{% if ctx.can_run %}<p class="actions"><a class="btn" href="{{ base }}?tab=personas">Browse personas</a> <a class="btn secondary" href="{{ base }}/generate">Generate from prompt</a> <a class="btn secondary" href="{{ base }}?tab=import">Import YAML</a></p>{% endif %}{% endif %}
 </div>
 {% endif %}
 {% if kind == 'redteam' %}
