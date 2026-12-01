@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato-mcp"
-version = "1.22.0"
+version = "1.23.0"
 description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin wrapper over hotato[mcp]."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Natural Language :: English",
 ]
-dependencies = ["hotato[mcp]>=1.22.0"]
+dependencies = ["hotato[mcp]>=1.23.0"]
 
 [project.scripts]
 hotato-mcp = "hotato_mcp:main"

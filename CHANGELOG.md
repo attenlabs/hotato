@@ -8,6 +8,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-01
+
 ### Added
 - `hotato.integrations.livekit_reporter.HotatoReporter` (attach to a LiveKit
   `AgentSession`; scores its recording at job shutdown) and
