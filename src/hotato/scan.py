@@ -486,10 +486,22 @@ def scan_tracks(
                       if idx + 1 < len(caller_runs) else None)
         if nxt_caller is not None and nxt_caller - ce < silence_frames:
             continue  # not a turn end, the same turn resumes
+        start = ce
         if agent[ce]:
-            continue  # the agent was already talking at the turn end
-        next_agent = next((s for s, _ in agent_runs if s >= ce), None)
-        gap = ((next_agent - ce) if next_agent is not None else (n - ce)) * hop
+            # The agent was still talking at the turn end. When its run goes on
+            # past the caller's proximity window, a silence after it is block
+            # 4's agent_stop_no_caller. When it stops INSIDE that window, block
+            # 4 skips it (caller energy is nearby) and this block skipped it
+            # too, so a call where both parties stop together and then nobody
+            # speaks again (fd-02: caller ends at 2.32 s, agent at 2.34 s, then
+            # 5.66 s of silence) produced no candidate at all. The silence is
+            # measured from the agent's stop instead.
+            a_end = next((e for s, e in agent_runs if s <= ce < e), None)
+            if a_end is None or a_end >= n or a_end - ce > proximity_frames:
+                continue  # the agent kept the floor; block 4 owns any later stop
+            start = a_end
+        next_agent = next((s for s, _ in agent_runs if s >= start), None)
+        gap = ((next_agent - start) if next_agent is not None else (n - start)) * hop
         if gap < min_gap_sec:
             continue
         candidates.append({

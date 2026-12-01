@@ -35,7 +35,7 @@ def create_app(settings: Optional[Settings] = None, *,
     m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
-    env.globals.update(spark=deps.spark, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
+    env.globals.update(spark=deps.spark, spark_bars=deps.spark_bars, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
                        fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
                        timeline_svg=deps.timeline_svg, is_demo=deps.is_demo)
     st = app.state

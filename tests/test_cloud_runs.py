@@ -268,7 +268,8 @@ def test_phone_run_serves_the_recording(tmp_path):
                       from_number="+14155550199", personas=[], count="1"))
     case = rows(app, m.TestCaseRow, test_run_pk=pk)[0]
     sc = rows(app, m.SimCase, test_case_pk=case.id)[0]
-    assert sc.status == "passed" and sc.audio_path and not Path(sc.audio_path).is_absolute()
+    # a phone probe has no transcript, so nothing judges it: completed, not passed
+    assert sc.status == "completed" and sc.audio_path and not Path(sc.audio_path).is_absolute()
     assert sc.metrics["call_seconds"] > 0 and "talk_over_seconds" in sc.metrics
     url = f"/p/{b.pid}/tests/{pk}/cases/{case.id}/audio"
     page = b.c.get(f"/p/{b.pid}/tests/{pk}/cases/{case.id}").text
@@ -398,10 +399,11 @@ def test_free_org_runs_until_its_minutes_run_out(tmp_path):
     pk = run_pk(b.run(count="2"))
     assert len(seen) == 1 and seen[0] == pytest.approx(10.0, abs=1.0)  # capped to what is left
     cases = sorted(rows(app, m.SimCase, test_run_pk=pk), key=lambda c: c.seq)
-    assert [c.status for c in cases] == ["passed", "blocked", "blocked", "blocked"]
+    # the stub outcome carries no verdict: the call completed, nothing judged it
+    assert [c.status for c in cases] == ["completed", "blocked", "blocked", "blocked"]
     assert simrun.NO_MINUTES in cases[1].error
     tr = rows(app, m.TestRun, id=pk)[0]
-    assert tr.pass_rate == 1.0 and tr.n_pass_all == 1  # blocked calls never ran
+    assert tr.pass_rate == 0.0 and tr.n_pass_all == 0  # nothing judged; blocked never ran
     assert rows(app, m.SimUsage, run_id=tr.run_id)[0].seconds == 30.0
 
 

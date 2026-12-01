@@ -135,14 +135,45 @@ def _autopsy(path: str) -> dict:
     return result
 
 
+# Which bundled recordings each persona's demo calls use: recordings whose
+# turn-taking is the moment the persona exercises, so a scenario's text and its
+# recording agree. A persona not listed here takes the recordings in turn.
+PERSONA_SAMPLES = {
+    "barge-in-missed": ("fd-01-missed-interruption", "01-hard-interruption",
+                        "05-telephony-8khz"),
+    "caller-talk-over": ("03-filler-start", "02-backchannel-mhm", "06-double-talk"),
+    "backchannel-not-floor-take": ("02-backchannel-mhm", "fd-02-backchannel-yielded",
+                                   "07-echo-bleed"),
+    "dead-air-silence": ("fd-02-backchannel-yielded", "08-rapid-turn-taking",
+                         "04-correction"),
+    "fast-interrupter": ("04-correction", "06-double-talk", "07-echo-bleed"),
+    "over-eager-early-response": ("08-rapid-turn-taking", "01-hard-interruption",
+                                  "05-telephony-8khz"),
+    "slow-speaker": ("04-correction", "06-double-talk", "03-filler-start"),
+}
+
+
+def sample_name(path: str) -> str:
+    return os.path.basename(path).replace(".example.wav", "")
+
+
+def _persona_sample(srcs: List[str], persona: str, i: int, seq: int) -> str:
+    by_name = {sample_name(p): p for p in srcs}
+    names = PERSONA_SAMPLES.get(persona) or ()
+    if names and names[(i - 1) % len(names)] in by_name:
+        return by_name[names[(i - 1) % len(names)]]
+    return srcs[seq % len(srcs)]
+
+
 @lru_cache(maxsize=None)
-def _phone_outcome(src: str, copy_path: str) -> simcases.CaseOutcome:
+def _phone_outcome(src: str, copy_path: str, category: str = "") -> simcases.CaseOutcome:
     """A phone run's outcome for one bundled recording, measured by the console's
-    phone path (two-track timeline, talk-over, candidate moments)."""
+    phone path (two-track timeline, talk-over, candidate moments, and the
+    persona's turn-taking verdict when ``category`` names its expectation)."""
     job = simcases.CaseJob(kind="persona", ref="", scenario={}, seed=0,
                            target={"kind": "phone"}, secret=None,
                            max_duration_s=simcases.DEFAULT_DURATION_S,
-                           artifact_dir=os.path.dirname(copy_path))
+                           artifact_dir=os.path.dirname(copy_path), category=category)
     return simcases.EngineCaseRunner(phone_call=lambda _j, _out: copy_path)(job)
 
 
@@ -258,7 +289,7 @@ class _SeedMonitor(monitoring.CloudMonitor):
 
 
 def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject,
-                now: dt.datetime, samples: List[str]) -> Tuple[int, int]:
+                now: dt.datetime, samples: Dict[str, str], root: str) -> Tuple[int, int]:
     """The project's production calls, oldest first, through the monitor's
     scoring and rule path; returns (calls, alerts fired)."""
     rules = schemas.validate_rules(RULES)
@@ -282,7 +313,7 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
         for i in range(n):
             back = 90 + (span * (n - 1 - i)) // max(n - 1, 1) + (i * 37) % 120
             started = now - dt.timedelta(minutes=back)
-            src = samples[i % len(samples)]
+            src = list(samples)[i % len(samples)]
             result = _autopsy(src)
             cid = f"{spec.stack}-demo-{i + 1:03d}"
             store.pks[cid] = did(org.id, "call", spec.key, cid)
@@ -292,6 +323,11 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
                                  "agent_id": spec.agents[i % len(spec.agents)]},
                                 st, result, None, src)
             fired += len(event["alerts_fired"])
+            call = db.get(m.Call, store.pks[cid])
+            if call is not None:
+                tl = copy.deepcopy(_phone_outcome(src, samples[src]).timeline)
+                call.timeline = tl
+                call.audio_path = os.path.relpath(os.path.realpath(samples[src]), root)
             last = started
             st["cursor"] = _epoch(started)
         store.save_state(st)
@@ -329,19 +365,22 @@ def _seed_run(db: DbSession, org: m.Org, project: m.Project, user: m.User, spec:
     label = "Persona" if spec.kind == "persona" else "Red-team probe"
     for seq, (e, i) in enumerate(rows):
         cat = simcases.CATEGORY_LABELS.get(e["category"], e["category"])
+        src = _persona_sample(srcs, e["id"], i, seq) if spec.kind == "persona" else None
+        used = f"{label}: {e['id']} ({cat})"
+        if src:
+            used += f". Recording: the bundled example {sample_name(src)}"
         case = m.TestCaseRow(
             id=did(org.id, "case", spec.key, str(seq)), project_id=project.id, test_run_pk=pk,
             case_id=f"{e['id']}#{i}", name=f"{e['title']} (call {i})",
-            persona=f"{label}: {e['id']} ({cat})", goal=e["tests"], repeats=1, passed=0,
+            persona=used, goal=e["tests"], repeats=1, passed=0,
             pass_rate=0.0, pass_all=False, criteria=[], runs=[])
         db.add(case)
         db.flush()
         sc = m.SimCase(test_case_pk=case.id, test_run_pk=pk, project_id=project.id, seq=seq,
                        kind=spec.kind, ref=e["id"], status="queued", metrics={}, timeline={})
         db.add(sc)
-        if spec.kind == "persona":
-            src = srcs[seq % len(srcs)]
-            out = copy.deepcopy(_phone_outcome(src, samples[src]))
+        if src:
+            out = copy.deepcopy(_phone_outcome(src, samples[src], e["category"]))
             out.audio_path = os.path.relpath(os.path.realpath(samples[src]), root)
             audio += 1
         else:
@@ -366,12 +405,11 @@ def seed_demo(db: DbSession, org_ref: str, artifact_dir: str,
     user = _ensure_account(db, org)
     root = os.path.realpath(artifact_dir)   # as simrun.artifact_root resolves it
     samples = _install_samples(root)
-    srcs = list(samples)
     projects, calls, alerts = {}, 0, 0
     for n, spec in enumerate(PROJECTS):
         p = _ensure_project(db, org, spec, now - dt.timedelta(days=45, minutes=-n))
         projects[spec.key] = p
-        c, a = _seed_calls(db, org, p, spec, now, srcs)
+        c, a = _seed_calls(db, org, p, spec, now, samples, root)
         calls, alerts = calls + c, alerts + a
     runs = cases = audio = 0
     for spec in RUNS:

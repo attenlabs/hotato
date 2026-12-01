@@ -3,27 +3,50 @@
 {% block body %}
 <p><a href="/p/{{ project.id }}/calls">&larr; Calls</a></p>
 <h1>Call <span class="mono">{{ call.call_id }}</span></h1>
+{% set n_crit = (call.incidents or [])|length - n_warn %}
 <div class="grid">
   <div class="stat"><div class="k">Time</div><div class="v sm">{{ fmt_ts(call.ts) }}</div></div>
   <div class="stat"><div class="k">Agent</div><div class="v sm">{{ call.agent_id or '-' }}</div><span class="muted">{{ call.stack }}</span></div>
   <div class="stat"><div class="k">Duration</div><div class="v">{{ fmt_dur(call.duration_s) }}</div></div>
-  <div class="stat"><div class="k">Score</div><div class="v">{{ fmt_num(call.score) }}</div></div>
+  <div class="stat"><div class="k">Stability score</div><div class="v">{{ fmt_num(call.score, 0) }}</div>
+    <span class="muted">{% if call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
 </div>
+{% if timeline %}
+<section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>
+<div class="tl">{{ timeline_svg(timeline) }}</div>
+{% if summary %}<p class="muted nm">Measured: {{ summary }}{% if timeline.source %} Source: {{ timeline.source }}.{% endif %}</p>{% endif %}</section>
+{% endif %}
+{% if has_audio %}
+<section class="card" aria-labelledby="aud"><h2 id="aud">Recording</h2>
+<audio controls preload="metadata" src="/p/{{ project.id }}/calls/{{ call.id }}/audio"></audio></section>
+{% endif %}
 <section class="card" aria-labelledby="inc"><h2 id="inc">Incidents</h2>
 {% if call.incidents %}
 <div class="tablewrap"><table><thead><tr><th>Type</th><th>Severity</th><th class="num">At</th><th>Detail</th></tr></thead><tbody>
-{% for i in call.incidents %}<tr><td>{{ i.type }}</td><td><span class="chip">{{ i.severity }}</span></td><td class="num">{{ fmt_num(i.at_s, 1) }}s</td><td>{{ i.detail }}</td></tr>{% endfor %}
+{% for i in call.incidents %}<tr><td>{{ i.type }}</td><td><span class="chip sev-{{ i.severity }}">{{ i.severity }}</span></td><td class="num">{{ fmt_num(i.at_s, 2) }}s</td><td>{{ i.detail }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No incidents were recorded for this call.</p>{% endif %}
 </section>
+{% if pin_cmd %}
+<section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
+{% if has_audio %}<p>Turn this call's barge-in into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code class="mono">{{ call.call_id }}.wav</code>, then run:</p>
+{% else %}<p>This call was pushed from a local monitor. Pin it from that monitor's store with the open-source <code>hotato</code> CLI:</p>{% endif %}
+<pre id="pin-cmd">{{ pin_cmd }}</pre>
+<p class="actions"><button type="button" class="secondary" data-copy="pin-cmd">Copy commands</button>
+{% if has_audio %}<a class="btn secondary" href="/p/{{ project.id }}/calls/{{ call.id }}/audio" download="{{ call.call_id }}.wav">Download the recording</a>{% endif %}</p>
+<p class="muted nm"><code>hotato pin</code> freezes the incident as a contract under <code>contracts/</code>; <code>hotato prove</code> in CI fails when an agent build repeats it.</p>
+</section>
+{% endif %}
 <section class="card" aria-labelledby="al"><h2 id="al">Alerts fired</h2>
 {% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted">No alert rule fired on this call.</p>{% endif %}
 </section>
-<section class="card" aria-labelledby="rp"><h2 id="rp">Report</h2>
 {% if call.report_path %}
+<section class="card" aria-labelledby="rp"><h2 id="rp">Report</h2>
   {% set href = safe_href(call.report_path) %}
   {% if href %}<p><a href="{{ href }}" rel="noopener noreferrer">Open the report</a></p>
   {% else %}<p>The report is a file on the machine that scored this call:</p><pre>{{ call.report_path }}</pre>{% endif %}
-{% else %}<p class="muted">The monitor did not write a report for this call.</p>{% endif %}
 </section>
+{% elif not timeline %}
+<p class="muted">No report file or recording is stored for this call: the incidents above are what the monitor measured, and the recording it scored is not kept.</p>
+{% endif %}
 {% endblock %}

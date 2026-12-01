@@ -226,6 +226,11 @@ class Call(Base):
     incidents: Mapped[Any] = mapped_column(JSON)
     alerts_fired: Mapped[Any] = mapped_column(JSON)
     report_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The call's recording under the artifact root and its two-track timeline,
+    # when they were kept (the demo seed keeps both; the hosted monitor removes
+    # its scratch recordings after scoring, so its calls have neither).
+    audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    timeline: Mapped[Any] = mapped_column(JSON, nullable=True)
     n_incidents: Mapped[int] = mapped_column(Integer, default=0)
     incident_types: Mapped[str] = mapped_column(Text, default=",")  # ",a,b," for filtering
 
@@ -323,6 +328,8 @@ SELF_SERVE_PREFIX = "self:"
 # (unlimited) and no paying tenant becomes limited by the upgrade.
 ADDED_COLUMNS = (
     ("org_billing", "plan", f"VARCHAR(20) NOT NULL DEFAULT '{LEGACY_PLAN}'"),
+    ("calls", "audio_path", "TEXT"),
+    ("calls", "timeline", "JSON"),
 )
 
 
