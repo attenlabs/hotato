@@ -1141,3 +1141,262 @@ def test_the_build_installs_the_job_requirements_before_testing():
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     build = open(os.path.join(root, "autopilot", "build", "cloudbuild.yaml")).read()
     assert "-r autopilot/requirements.txt" in build
+
+
+# ---- the nightly recheck stops on its own clock (1 Dec 2026) -----------------------------------
+# hotato-atlas-recheck printed nothing for 90 minutes and was killed at the Cloud Run timeout every
+# night: one fetch per stored report (~2,900, about 1.9 s each with the writes to the cache bucket)
+# needs longer than the task is given, and nothing was saved. It now prints progress, stops between
+# two reports at its soft deadline, saves what it checked, reuses today's answers on the retry, and
+# fails with the reason.
+
+FAKE_HTTP = '''
+import json, os
+
+class FetchResult:
+    def __init__(self, url, status, body="", fetched_at="", from_cache=False):
+        self.url, self.status, self.body, self.fetched_at, self.from_cache = url, status, body, fetched_at, from_cache
+
+class PoliteFetcher:
+    def __init__(self, cache_dir, offline=False):
+        self.cache_dir, self.offline, self.network = cache_dir, offline, []
+
+    def cache_path_for(self, url):
+        return os.path.join(self.cache_dir, url.rsplit("/", 1)[-1] + ".json")
+
+    def _read_cache(self, url):
+        doc = json.load(open(self.cache_path_for(url)))
+        return FetchResult(url, doc["status"], "cached", doc["fetched_at"], True)
+
+    def get(self, url, robots_check=True, extra_headers=None):
+        self.network.append(url)
+        return FetchResult(url, 200, "fresh", "now")
+'''
+
+
+@pytest.fixture
+def fake_http(fake_atlas, tmp_path):
+    pkg = tmp_path / "fakepkg" / "atlas"
+    (pkg / "http.py").write_text(FAKE_HTTP)
+    importlib.invalidate_caches()
+    from atlas import http as H
+    return H
+
+
+def recheck_loop(H, cache, urls, seen, db=None):
+    """The collector's shape: one fetch per report, every Exception caught per report."""
+    def run(argv):
+        f = H.PoliteFetcher(cache)
+        for u in urls:
+            try:
+                seen.append(f.get(u).body)
+            except Exception:
+                seen.append("error")
+            if db:
+                conn = sqlite3.connect(db)
+                conn.execute("CREATE TABLE IF NOT EXISTS checks (url TEXT)")
+                conn.execute("INSERT INTO checks VALUES (?)", (u,))
+                conn.commit()
+                conn.close()
+        return 0
+    return run
+
+
+def test_the_budget_stops_the_collector_loop_between_two_reports(fake_http, tmp_path, monkeypatch):
+    import atlas_job as job
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    t = [0.0]
+    restore = job.budgeted_fetches(100, 0, mono=lambda: t[0])
+    f, got = fake_http.PoliteFetcher(str(tmp_path)), []
+    got.append(f.get("https://api.github.com/repos/o/r/issues/1").body)
+    t[0] = 101
+    with pytest.raises(job.BudgetSpent):
+        try:  # the collector's per-report `except Exception` must not swallow it
+            f.get("https://api.github.com/repos/o/r/issues/2")
+        except Exception:
+            pytest.fail("BudgetSpent was caught as an Exception")
+    restore()
+    assert got == ["fresh"] and runwatch.counter("fetched") == 1
+    assert fake_http.PoliteFetcher.get.__name__ == "get" and "budgeted" not in fake_http.PoliteFetcher.get.__qualname__
+
+
+def test_run_collector_reports_an_early_stop(fake_http, tmp_path, monkeypatch):
+    import atlas_job as job
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    seen = []
+    urls = [f"https://x/{i}" for i in range(5)]
+    monkeypatch.setattr(job, "cli", recheck_loop(fake_http, str(tmp_path), urls, seen))
+    w, rec = job.Workdir(), {}
+    assert job.run_collector(w, rec, ["recheck"], budget_s=0) == (0, True)
+    assert seen == [] and "time budget" in rec["stopped"]
+    rec = {}
+    assert job.run_collector(w, rec, ["recheck"], budget_s=3600) == (0, False)
+    assert seen == ["fresh"] * 5 and rec["fetches"] == {"fetched": 5, "reused": 0}
+    assert job.run_collector(w, {}, ["audit"]) == (0, False)  # no budget: the plain command
+
+
+def envelope(cache, name, status, fetched_at):
+    os.makedirs(cache, exist_ok=True)
+    with open(os.path.join(cache, name + ".json"), "w") as fh:
+        json.dump({"status": status, "fetched_at": fetched_at}, fh)
+
+
+def test_only_a_recent_definitive_answer_is_reused(fake_http, tmp_path):
+    import atlas_job as job
+    cache = str(tmp_path / "cache")
+    at = dt.datetime(2026, 12, 1, 6, 0, tzinfo=dt.timezone.utc)
+    envelope(cache, "ok", 200, "2026-12-01T04:00:00Z")
+    envelope(cache, "gone", 404, "2026-12-01T04:00:00Z")
+    envelope(cache, "limited", 403, "2026-12-01T04:00:00Z")
+    envelope(cache, "old", 200, "2026-11-30T04:00:00Z")
+    envelope(cache, "future", 200, "2026-12-01T09:00:00Z")
+    f = fake_http.PoliteFetcher(cache)
+    hit = job.reusable(f, "https://x/ok", 20 * 3600, at=at)
+    assert hit.from_cache and hit.fetched_at == "2026-12-01T04:00:00Z"  # the real fetch time is kept
+    assert job.reusable(f, "https://x/gone", 20 * 3600, at=at).status == 404
+    for name in ("limited", "old", "future", "missing"):
+        assert job.reusable(f, f"https://x/{name}", 20 * 3600, at=at) is None, name
+    assert job.reusable(f, "https://x/ok", 0, at=at) is None
+    assert job.reusable(fake_http.PoliteFetcher(cache, offline=True), "https://x/ok", 20 * 3600, at=at) is None
+
+
+def test_a_retry_reuses_todays_answers_and_fetches_only_the_rest(fake_http, tmp_path, monkeypatch):
+    import atlas_job as job
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    cache = str(tmp_path / "cache")
+    stamp = job.now().replace(microsecond=0).isoformat()
+    for i in range(3):
+        envelope(cache, str(i), 200, stamp)
+    seen = []
+    monkeypatch.setattr(job, "cli", recheck_loop(fake_http, cache, [f"https://x/{i}" for i in range(5)], seen))
+    rec = {}
+    assert job.run_collector(job.Workdir(), rec, ["recheck"], budget_s=3600) == (0, False)
+    assert seen == ["cached"] * 3 + ["fresh"] * 2
+    assert rec["fetches"] == {"fetched": 2, "reused": 3}
+
+
+def test_a_recheck_out_of_time_saves_what_it_checked_and_fails_with_the_reason(hourly, store, fake_http,
+                                                                             tmp_path, monkeypatch, capsys):
+    job, _ = hourly
+    import runwatch
+    runwatch.reset("atlas-recheck")
+
+    def stops_midway(argv):
+        if "publish" in argv:
+            return hourly[1](argv)
+        db = argv[argv.index("--db") + 1]
+        conn = sqlite3.connect(db)
+        conn.execute("CREATE TABLE IF NOT EXISTS checks_done (n INTEGER)")
+        conn.execute("INSERT INTO checks_done VALUES (1)")
+        conn.commit()
+        conn.close()
+        raise job.BudgetSpent("time budget of 10s spent")
+    monkeypatch.setattr(job, "cli", stops_midway)
+    rec = {}
+    with pytest.raises(job.RecheckIncomplete) as err:
+        job.db_only(store, rec, "atlas-recheck", ["recheck"], wait_s=0, deadline_s=3600)
+    assert "stopped at its time budget" in str(err.value)
+    assert len(state.Objects(store).generations(state.DB_KEY)) == 2  # the partial pass was saved
+    saved = tmp_path / "saved.db"
+    saved.write_bytes(state.Objects(store).read(state.DB_KEY)[0])
+    assert sqlite3.connect(str(saved)).execute("SELECT count(*) FROM checks_done").fetchone() == (1,)
+    assert state.Objects(store).read(state.LOCK_KEY)[0] is None  # the writer lock was released
+    out = capsys.readouterr().out
+    assert '"progress": "stage"' in out and '"stage": "recheck"' in out and '"stage": "save"' in out
+
+
+def test_no_time_left_after_the_lock_changes_nothing_and_says_why(hourly, store, monkeypatch):
+    job, _ = hourly
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    with pytest.raises(job.RecheckIncomplete) as err:
+        job.db_only(store, {}, "atlas-recheck", ["recheck"], wait_s=2700, deadline_s=30)
+    assert "no time left" in str(err.value)
+    assert len(state.Objects(store).generations(state.DB_KEY)) == 1
+    assert state.Objects(store).read(state.LOCK_KEY)[0] is None
+
+
+def test_the_lock_wait_leaves_room_for_the_recheck(hourly, store, monkeypatch):
+    job, _ = hourly
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    waits = []
+    real = job.state.Lock.acquire
+    monkeypatch.setattr(job.state.Lock, "acquire", lambda self, wait_s=0, poll_s=30: waits.append(wait_s) or real(self, 0))
+    job.db_only(store, {}, "atlas-recheck", ["recheck"], wait_s=2700, deadline_s=1200)
+    assert waits and waits[0] <= 600
+
+
+def test_recheck_deadlines_sit_inside_the_task_timeout(monkeypatch):
+    import atlas_job as job
+    tf = read("infra", "main.tf")
+    for mode, name in (("recheck", "atlas-recheck"), ("run", "atlas"), ("audit", "atlas-audit")):
+        timeout = int(re.search(rf"^\s+{name}\s+= \{{.*?timeout = (\d+)", tf, re.M).group(1))
+        assert job.task_timeout_s(mode) == timeout, mode
+        assert job.soft_deadline_s(mode) < job.hard_deadline_s(mode) < timeout
+    assert job.soft_deadline_s("recheck") == 4200 and job.hard_deadline_s("recheck") == 5100
+    monkeypatch.setenv("ATLAS_SOFT_DEADLINE_S", "60")
+    assert job.soft_deadline_s("recheck") == 60
+
+
+def test_the_watchdog_names_the_stage_releases_the_lock_and_exits(capsys):
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    runwatch.stage("recheck")
+    released, codes = [], []
+    runwatch.on_timeout(lambda: released.append(True))
+    runwatch.expire(5100, exit=codes.append, out=open(os.devnull, "w"))
+    out = capsys.readouterr().out
+    assert "job_deadline" in out and "stage 'recheck'" in out
+    assert released == [True] and codes == [3]
+
+
+def test_the_watchdog_thread_prints_progress_then_fires(capsys):
+    import time as _t
+    import runwatch
+    codes = []
+    halt = runwatch.start("atlas-recheck", hard_s=1.2, every_s=0.3, exit=codes.append)
+    try:
+        for _ in range(50):
+            if codes:
+                break
+            _t.sleep(0.1)
+    finally:
+        halt()
+    out = capsys.readouterr().out
+    assert codes == [3] and '"progress": "alive"' in out and "job_deadline" in out
+
+
+def test_sigterm_unwinds_so_the_lock_is_released():
+    import atlas_job as job
+    import runwatch
+    runwatch.reset("atlas-recheck")
+    runwatch.stage("recheck")
+    with pytest.raises(SystemExit) as err:
+        job._terminated(15, None)
+    assert "signal 15" in str(err.value) and "recheck" in str(err.value)
+
+
+def test_gemini_calls_carry_a_timeout(fake_atlas, monkeypatch):
+    import types
+    import atlas_job as job
+    seen = {}
+
+    class Client:
+        def __init__(self, **kw):
+            seen.update(kw)
+    fake = types.ModuleType("google.genai")
+    fake.Client = Client
+    monkeypatch.setitem(sys.modules, "google.genai", fake)
+    if "google" in sys.modules:
+        monkeypatch.setattr(sys.modules["google"], "genai", fake, raising=False)
+    else:
+        pkg = types.ModuleType("google")
+        pkg.genai = fake
+        monkeypatch.setitem(sys.modules, "google", pkg)
+    monkeypatch.setenv("GCP_PROJECT", "p")
+    job.GeminiEngine(model="gemini-2.5-flash")._c()
+    assert seen["http_options"] == {"timeout": 180000}
