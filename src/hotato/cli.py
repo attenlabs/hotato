@@ -1169,6 +1169,9 @@ _EXIT_CODES["check"] = _EXIT_CODES["autopsy"]
 from .cloud_cli import EXIT_CODES as _CLOUD_EXIT_CODES  # noqa: E402
 
 _EXIT_CODES.update(_CLOUD_EXIT_CODES)
+from .localui import EXIT_CODES as _UI_EXIT_CODES  # noqa: E402
+
+_EXIT_CODES.update(_UI_EXIT_CODES)
 
 
 def _exit_codes_epilog(key: str) -> str:
@@ -6244,7 +6247,7 @@ _PUBLIC_SURFACE = frozenset({
     # Onboarding
     "start", "demo", "doctor",
     # Continuous use
-    "console", "production", "serve", "monitor", "cloud",
+    "console", "production", "serve", "monitor", "cloud", "ui",
     # Checks
     "contract", "test",
     # Agent-native
@@ -12364,6 +12367,10 @@ def build_parser() -> argparse.ArgumentParser:
     from . import cloud_cli as _cloud_cli
 
     _cloud_cli.register(sub, _exit_codes_epilog)
+
+    from . import localui as _localui
+
+    _localui.register(sub, _exit_codes_epilog)
 
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.
