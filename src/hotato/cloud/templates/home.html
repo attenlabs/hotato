@@ -2,7 +2,7 @@
 {% block title %}Projects - hotato{% endblock %}
 {% block body %}
 <h1>Projects</h1>
-<p class="sub">Pick a project to see its calls, test runs and alerts.</p>
+<p class="sub">Pick a project to see its agents, calls, runs and alerts. A new project opens on its setup steps: pick your voice platform, paste its key, pull your calls.</p>
 {% for o in orgs %}
 <section class="card" aria-labelledby="org-{{ o.org.id }}">
   <h2 id="org-{{ o.org.id }}">{{ o.org.name }} <span class="chip">{{ o.role }}</span></h2>

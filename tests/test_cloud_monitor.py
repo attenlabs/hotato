@@ -560,23 +560,30 @@ def test_console_monitor_settings_and_last_run(tmp_path):
     p = f"/p/{b.pid}"
     page = b.c.get(f"{p}/alerts")
     assert page.status_code == 200 and "Scheduled monitor" in page.text
-    # no connection yet
+    # the controls live under Settings > Connections; Alerts shows the status
+    assert f'action="{p}/alerts/monitor"' not in page.text and f"{p}/settings#monitor" in page.text
+    page = b.c.get(f"{p}/settings").text
+    assert 'id="monitor"' in page and f'action="{p}/settings/monitor"' in page
+    # no connection yet (the old Alerts URL still accepts the form)
     r = b.post(f"{p}/alerts/monitor", {"schedule": "hourly", "provider": ""},
-               form_page=f"{p}/alerts")
+               form_page=f"{p}/settings")
     assert r.status_code == 400 and "Save a Vapi, Retell or Twilio key" in r.text
     assert b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk-1"},
                   form_page=f"{p}/settings").status_code == 303
-    assert b.post(f"{p}/alerts/monitor", {"schedule": "weekly", "provider": ""},
-                  form_page=f"{p}/alerts").status_code == 400
-    assert b.post(f"{p}/alerts/monitor", {"schedule": "hourly", "provider": "retell"},
-                  form_page=f"{p}/alerts").status_code == 400
-    r = b.post(f"{p}/alerts/monitor", {"schedule": "hourly", "provider": ""},
-               form_page=f"{p}/alerts")
-    assert r.status_code == 303 and r.headers["location"].endswith("monitor_saved=1")
+    assert b.post(f"{p}/settings/monitor", {"schedule": "weekly", "provider": ""},
+                  form_page=f"{p}/settings").status_code == 400
+    assert b.post(f"{p}/settings/monitor", {"schedule": "hourly", "provider": "retell"},
+                  form_page=f"{p}/settings").status_code == 400
+    r = b.post(f"{p}/settings/monitor", {"schedule": "hourly", "provider": ""},
+               form_page=f"{p}/settings")
+    assert r.status_code == 303 and r.headers["location"] == f"{p}/settings?monitor_saved=1#monitor"
     row = monitor_row(app, b.pid)
     assert (row.schedule, row.provider, row.next_run_at) == ("hourly", "vapi", None)
-    page = b.c.get(f"{p}/alerts?monitor_saved=1").text
+    page = b.c.get(f"{p}/settings?monitor_saved=1").text
     assert "Monitor settings saved." in page and "Every hour" in page
+    assert "Every hour" in b.c.get(f"{p}/alerts").text
+    r = b.c.get(f"{p}/alerts/monitor")
+    assert r.status_code == 303 and r.headers["location"] == f"{p}/settings#monitor"
     # a run shows its time, calls, alerts and status
     now = now_utc()
     v = Recording(tmp_path)
@@ -594,9 +601,10 @@ def test_console_monitor_settings_and_last_run(tmp_path):
                                     RuntimeError("vendor down")))
     page = b.c.get(f"{p}/alerts").text
     assert "Error" in page and "vendor down" in page and ">error<" in page
+    assert "vendor down" in b.c.get(f"{p}/settings").text
     # switching off keeps the history; a new connection starts from a fresh cursor
     assert b.post(f"{p}/alerts/monitor", {"schedule": "off", "provider": "vapi"},
-                  form_page=f"{p}/alerts").status_code == 303
+                  form_page=f"{p}/settings").status_code == 303
     assert monitor_row(app, b.pid).schedule == "off"
 
 
@@ -657,8 +665,29 @@ def test_only_owners_change_the_monitor_and_destinations():
         page = b.c.get(f"{p}/alerts")
         assert page.status_code == 200 and "Scheduled monitor" in page.text
         assert f'action="{p}/alerts/monitor"' not in page.text
-        assert b.post(f"{p}/alerts/monitor", {"schedule": "hourly", "provider": ""},
-                      form_page=f"{p}/alerts").status_code == 403
+        assert f'action="{p}/settings/monitor"' not in b.c.get(f"{p}/settings").text
+        for path in (f"{p}/alerts/monitor", f"{p}/settings/monitor"):
+            assert b.post(path, {"schedule": "hourly", "provider": ""},
+                          form_page=f"{p}/alerts").status_code == 403
         assert b.post(f"{p}/alerts/destinations", {"email_to": "x@example.com"},
                       form_page=f"{p}/alerts").status_code == 403
     assert monitor_row(app, owner.pid) is None
+
+
+def test_off_row_runs_alert_through_the_saved_destinations(tmp_path, rx):
+    """A webhook call (or a pull from another connection) runs on a scratch row;
+    the project's saved destinations still receive its alerts."""
+    app = make_app(public_url=CONSOLE + "/")
+    _, pid = seed(app, rules=RULES, dest={"webhook_url": rx.url + "/hook"})
+    now = now_utc()
+    created = monitoring._epoch(now) - 60
+    v = Recording(tmp_path)
+    v.add("w1", created, "a1", DEAD)
+    with app.state.sessions() as db:
+        res = monitoring.run_now(app.state, db, pid, "vapi", now,
+                                 items=[{"id": "w1", "created": created, "agent_id": "a1"}],
+                                 fetcher=v.fetcher)
+    assert res["status"] == "ok" and res["alerts"] >= 1, res
+    assert "low-score" in calls(app, pid)["w1"].alerts_fired
+    assert rx.bodies("/hook")
+    assert monitor_row(app, pid).last_run_at is None             # the monitor's own row untouched

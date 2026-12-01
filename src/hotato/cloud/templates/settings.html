@@ -50,8 +50,56 @@
   <div class="fit"><button type="submit">Save key</button></div>
 </form>
 {% endif %}
+{% if c %}
+{% if pull_result and pull_provider == key %}
+{% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ label }}. <a href="/p/{{ project.id }}/calls">Open Calls</a></p>
+{% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
+{% if pull_result.notes %}<ul class="muted">{% for n in pull_result.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if key in pull_providers and ctx.can_run %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/pull" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="settings">
+  <p><button class="secondary" type="submit">Pull calls now</button></p>
+</form>
+{% endif %}
+{% if key in ingest_providers %}
+<p class="muted">End-of-call webhook: <code>{{ base_url }}/p/{{ project.id }}/ingest/{{ key }}?token=YOUR_API_TOKEN</code> queues each finished call for scoring.</p>
+{% endif %}
+{% endif %}
 </div>
 {% endfor %}
+
+<div class="conn" id="monitor">
+<h3 class="h3">Scheduled monitor</h3>
+{% if monitor_saved %}<p class="ok" role="status">Monitor settings saved.</p>{% endif %}
+{% if monitor_error %}<p class="err" role="alert">{{ monitor_error }}</p>{% endif %}
+<dl class="kv">
+  <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
+  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ providers.get(mon.provider, mon.provider) }}</dd>{% endif %}
+  {% if mon and mon.last_run_at %}
+  <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
+  <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
+  <dt>Alerts fired</dt><dd>{{ mon.last_alerts }}</dd>
+  {% if mon.last_error %}<dt>{{ 'Error' if mon.last_status == 'error' else 'Detail' }}</dt><dd>{{ mon.last_error }}</dd>{% endif %}
+  {% endif %}
+  {% if mon and mon.next_run_at and mon.schedule != 'off' %}<dt>Next run</dt><dd>{{ fmt_ts(mon.next_run_at) }} or later</dd>{% endif %}
+</dl>
+{% if mon_notes %}<ul class="muted">{% for n in mon_notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/monitor" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="schedule">Run</label><select id="schedule" name="schedule">
+  {% for skey, slabel in schedules.items() %}<option value="{{ skey }}" {% if (mon.schedule if mon else 'off') == skey %}selected{% endif %}>{{ slabel }}</option>{% endfor %}
+  </select></div>
+  <div><label for="mon-provider">Connection</label><select id="mon-provider" name="provider">
+  {% if mon_conns|length != 1 %}<option value="">Pick a connection</option>{% endif %}
+  {% for ckey, clabel in mon_conns %}<option value="{{ ckey }}" {% if mon and mon.provider == ckey %}selected{% endif %}>{{ clabel }}</option>{% endfor %}
+  </select></div>
+  <div class="fit"><button type="submit">Save monitor</button></div>
+</form>
+{% endif %}
+<p class="muted">Each run pulls the calls created since the last run from the connection, scores each one as a scored call on the plan, and sends the alerts the rules under <a href="/p/{{ project.id }}/alerts">Alerts</a> fire.</p>
+</div>
 </section>
 
 <section class="card" aria-labelledby="mem"><h2 id="mem">Members of {{ org.name }}</h2>

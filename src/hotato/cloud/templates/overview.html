@@ -5,8 +5,10 @@
 <p class="sub">{{ project.name }}</p>
 {% if ov.total_calls == 0 and not ov.latest_run %}
 <div class="card">
-  <h2>Send your first results</h2>
-  <p>Create an API token in <a href="/p/{{ project.id }}/settings">Settings</a>, then push artifacts from your machine:</p>
+  <h2>Get your first calls</h2>
+  <p class="actions"><a class="btn" href="/p/{{ project.id }}/onboarding#pull">Pull calls now</a>
+  <a class="btn secondary" href="/p/{{ project.id }}/onboarding#sample">Run a sample test</a></p>
+  <p class="muted">Or create an API token in <a href="/p/{{ project.id }}/settings">Settings</a> and push artifacts from your machine:</p>
   <pre>hotato cloud push ./out --url {{ request.base_url|string|trim('/') }} --project {{ project.id }} --token $HOTATO_TOKEN</pre>
 </div>
 {% endif %}
