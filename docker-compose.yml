@@ -1,21 +1,115 @@
-# hotato self-host — the complete conversation-QA team workspace, in your own
-# cloud/VPC. `docker compose up -d` stands up the read-only workspace on
-# 127.0.0.1:8321 over a private volume; nothing leaves the host on the default
-# path. See docs/SELF-HOST.md.
+# hotato self-host. From a fresh clone:
 #
-#   docker compose up -d                       # workspace only (zero external calls)
-#   docker compose run --rm hotato-init        # optional: seed example data
-#   docker compose --profile judge up -d       # + a LOCAL Ollama model judge (opt-in)
+#   docker compose up
 #
-# Only the workspace port is published, and only to host loopback. The Ollama
-# service (judge profile) publishes NO port — it is reachable only on the private
-# compose network.
+# starts the console (agents, test runs, calls, alerts) with Postgres and a seeded
+# demo workspace on http://localhost:8080, and prints the URL, the read-only
+# /demo link and the sign-in. Settings are optional: copy deploy/hotato.env.example
+# to .env and edit it. Without one, the Postgres password, the console secret and
+# the first sign-in's password are generated on first start and kept in volumes.
+# See docs/SELF-HOST.md.
+#
+#   docker compose up -d                         # console + Postgres (default)
+#   docker compose --profile workspace up -d     # + the read-only evidence workspace
+#                                                #   (`hotato serve`) on 127.0.0.1:8321
+#   docker compose run --rm hotato-init          # seed the workspace's example data
+#   docker compose --profile workspace --profile judge up -d
+#                                                # + a LOCAL Ollama model judge
+#
+# Every published port is bound to host loopback only. Postgres and Ollama publish
+# no port: they are reachable only on the private compose network.
 
 name: hotato
 
 services:
-  # ---- the team workspace: `hotato serve`, read-only, token-authenticated -----
+  # ---- one-shot: the Postgres password, generated once into a private volume --
+  # Uses the postgres image (already pulled for `db`), so it adds no download. A
+  # POSTGRES_PASSWORD in .env is written instead. Postgres reads it only when it
+  # first creates its data directory; changing it later needs ALTER USER.
+  secrets:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        f=/secrets/postgres_password
+        if [ -n "$${POSTGRES_PASSWORD}" ]; then
+          printf '%s' "$${POSTGRES_PASSWORD}" > "$$f"
+        elif [ ! -s "$$f" ]; then
+          head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$$f"
+        fi
+        chmod 0444 "$$f"
+    volumes:
+      - hotato-secrets:/secrets
+    networks:
+      - hotato-net
+
+  # ---- Postgres for the console ------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: hotato
+      POSTGRES_DB: hotato
+      POSTGRES_PASSWORD_FILE: /run/hotato-secrets/postgres_password
+    volumes:
+      # Back this up to back up the console (docs/SELF-HOST.md § Backup).
+      - hotato-cloud-db:/var/lib/postgresql/data
+      - hotato-secrets:/run/hotato-secrets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotato -d hotato"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - hotato-net
+    # Intentionally NO `ports:`; the console reaches it on the compose network.
+
+  # ---- the console: `hotato cloud serve` behind deploy/cloud-start.py ----------
+  console:
+    build:
+      context: .
+      dockerfile: Dockerfile.cloud
+    # Set HOTATO_CLOUD_IMAGE=ghcr.io/attenlabs/hotato:cloud to run the published image.
+    image: ${HOTATO_CLOUD_IMAGE:-hotato-cloud:local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_USER: hotato
+      POSTGRES_DB: hotato
+      POSTGRES_PASSWORD_FILE: /run/hotato-secrets/postgres_password
+      # Generated secrets and call recordings live here (the hotato-state volume).
+      HOTATO_STATE_DIR: /var/lib/hotato
+      HOTATO_SEED_DEMO: ${HOTATO_SEED_DEMO:-true}
+      HOTATO_CLOUD_DEMO_ORG: ${HOTATO_CLOUD_DEMO_ORG-demo}
+      HOTATO_ADMIN_EMAIL: ${HOTATO_ADMIN_EMAIL:-admin@hotato.local}
+      HOTATO_PORT: ${HOTATO_PORT:-8080}
+    # Loopback only; put a TLS-terminating proxy in front for anything else and
+    # set HOTATO_CLOUD_TRUST_PROXY=true and HOTATO_CLOUD_PUBLIC_URL in .env.
+    ports:
+      - "127.0.0.1:${HOTATO_PORT:-8080}:8080"
+    volumes:
+      - hotato-state:/var/lib/hotato
+      - hotato-secrets:/run/hotato-secrets:ro
+    networks:
+      - hotato-net
+    security_opt:
+      - no-new-privileges:true
+
+  # ---- the evidence workspace: `hotato serve`, read-only, token-authenticated --
   hotato-workspace:
+    profiles: ["workspace"]
     build:
       context: .
       dockerfile: Dockerfile
@@ -27,6 +121,7 @@ services:
     restart: unless-stopped
     # Token + optional judge wiring. Copy deploy/hotato.env.example to
     # deploy/hotato.env and edit; it is optional (a token is generated if unset).
+    # The console's .env is not read here, so its secrets stay out of this container.
     env_file:
       - path: ./deploy/hotato.env
         required: false
@@ -52,15 +147,16 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # ---- optional: seed a small, clearly-labelled EXAMPLE dataset (one-shot) -----
-  # `docker compose run --rm hotato-init` populates the five views so a first
-  # boot is not empty. It is EXAMPLE data — clear it before ingesting real calls:
+  # ---- optional: seed the workspace with EXAMPLE data (one-shot) ---------------
+  # `docker compose run --rm hotato-init` populates the five workspace views so a
+  # first boot is not empty. It is EXAMPLE data; clear it before ingesting calls:
   #   docker compose exec hotato-workspace python3 /opt/hotato-deploy/seed-demo.py --clear
   hotato-init:
-    profiles: ["demo"]
+    profiles: ["workspace-demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: hotato-selfhost:local
-    depends_on:
-      - hotato-workspace
     entrypoint: ["python3", "/opt/hotato-deploy/seed-demo.py"]
     command: ["--registry", "/data", "--workspace", "default"]
     volumes:
@@ -88,10 +184,13 @@ networks:
   # projects). Egress is NOT the concern this network solves — the zero-egress
   # guarantee is the workspace server's runtime behaviour (it opens no outbound
   # connection), proven by deploy/verify-zero-egress.sh. Published-port privacy
-  # is enforced by the 127.0.0.1 mapping above.
+  # is enforced by the 127.0.0.1 mappings above.
   hotato-net:
     driver: bridge
 
 volumes:
-  hotato-data:
+  hotato-cloud-db:      # console database (Postgres)
+  hotato-state:         # console secret, first sign-in password, call recordings
+  hotato-secrets:       # generated Postgres password
+  hotato-data:          # evidence workspace registry
   ollama-models:

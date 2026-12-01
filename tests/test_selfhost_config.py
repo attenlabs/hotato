@@ -135,13 +135,21 @@ def test_compose_is_valid_yaml_with_expected_services(compose):
 
 def test_compose_profiles(compose):
     services = compose["services"]
-    assert "demo" in services["hotato-init"].get("profiles", []), \
-        "hotato-init must be behind the 'demo' profile"
+    # The default `docker compose up` is the console stack; the workspace and
+    # its helpers are opt-in profiles.
+    assert services["hotato-workspace"].get("profiles") == ["workspace"], \
+        "the workspace must sit behind the 'workspace' profile"
+    init = services["hotato-init"].get("profiles", [])
+    assert init and "workspace" not in init, \
+        "hotato-init must be behind its own profile, so `--profile workspace up` never seeds"
     assert "judge" in services["ollama"].get("profiles", []), \
         "ollama must be behind the 'judge' profile"
-    # the workspace itself must NOT be gated behind a profile
-    assert not services["hotato-workspace"].get("profiles"), \
-        "the workspace must start by default (no profile)"
+    for name in ("console", "db", "secrets"):
+        assert not services[name].get("profiles"), f"{name} must start by default"
+    # `docker compose run --rm hotato-init` must work without the workspace
+    # profile: no dependency on a profiled service, and it can build its image.
+    assert not services["hotato-init"].get("depends_on")
+    assert services["hotato-init"].get("build")
 
 
 def test_compose_publishes_only_loopback_workspace_port(compose):
@@ -302,9 +310,10 @@ def _docker_available() -> bool:
 @pytest.mark.skipif(not _docker_available(),
                     reason="no Docker daemon; config-level tests cover the rest")
 def test_docker_compose_config_valid():
-    r = subprocess.run(["docker", "compose", "config"], cwd=str(REPO_ROOT),
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"docker compose config failed: {r.stderr}"
+    for args in ([], ["--profile", "workspace", "--profile", "judge"]):
+        r = subprocess.run(["docker", "compose", *args, "config"], cwd=str(REPO_ROOT),
+                           capture_output=True, text=True)
+        assert r.returncode == 0, f"docker compose {args} config failed: {r.stderr}"
 
 
 @pytest.mark.skipif(

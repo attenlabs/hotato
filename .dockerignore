@@ -51,3 +51,9 @@ venv
 .idea
 .vscode
 .DS_Store
+
+# Dockerfile.cloud installs the package, whose metadata names README.pypi.md.
+!README.pypi.md
+
+# the optional compose .env holds secrets; never send it into a build.
+.env

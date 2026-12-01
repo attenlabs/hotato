@@ -63,6 +63,9 @@ include NOTICE
 # broken container config fails the sdist-guard, not a customer's VPC. Without
 # these the extracted sdist has tests/ but not the files those tests check.
 include Dockerfile docker-compose.yml .dockerignore
+# The console self-host: its image, the second compose file, and the Render /
+# Railway / Fly configs that tests/test_selfhost_console.py checks.
+include Dockerfile.cloud docker-compose.cloud.yml render.yaml railway.json fly.toml
 recursive-include deploy *
 
 # Corpus and examples: ship the SMALL, non-audio test dependencies so the
