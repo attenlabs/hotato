@@ -281,25 +281,30 @@ def test_malformed_client_reference_provisions_a_new_tenant(store, capsys):
 class RefusingHosted(FakeHosted):
     """The hosted app answering set_org_plan (and set_status) with an HTTP error."""
 
-    def __init__(self, org_plan_code=None, status_code=None):
-        super().__init__()
-        self.org_plan_code, self.status_code = org_plan_code, status_code
+    # the hosted app's own refusal details (src/hotato/cloud/admin.py)
+    DETAILS = {403: "the checkout reference is not signed for this organisation",
+               404: "no organisation with that id",
+               409: "that organisation is linked to a different customer"}
 
-    @staticmethod
-    def _err(code):
+    def __init__(self, org_plan_code=None, status_code=None, detail=None):
+        super().__init__()
+        self.org_plan_code, self.status_code, self.detail = org_plan_code, status_code, detail
+
+    def _err(self, code, default):
+        detail = self.detail if self.detail is not None else default
         return urllib.error.HTTPError("https://app.example/api", code, "refused", {},
-                                      io.BytesIO(json.dumps({"detail": f"why {code}"}).encode()))
+                                      io.BytesIO(json.dumps({"detail": detail}).encode()))
 
     def set_org_plan(self, org_id, body):
         self.calls.append(("org_plan", org_id, body))
         if self.org_plan_code:
-            raise self._err(self.org_plan_code)
+            raise self._err(self.org_plan_code, self.DETAILS.get(self.org_plan_code, "err"))
         return {"ok": True, "org_id": org_id}
 
     def set_status(self, ext, body):
         self.calls.append(("status", ext, body))
         if self.status_code:
-            raise self._err(self.status_code)
+            raise self._err(self.status_code, "no tenant with that external id")
         return {"ok": True}
 
 
@@ -313,7 +318,7 @@ def test_refused_reference_provisions_a_new_tenant_with_an_invite(store, capsys,
     assert [c[0] for c in hosted.calls] == ["org_plan", "provision"]
     assert hosted.calls[1][1]["external_id"] == "sub_123" and hosted.calls[1][1]["plan"] == "pro"
     order = store.get_json("billing/orders/cs_test_hostedHOSTED01.json")
-    assert order["reference_refused"] == f"{code}: why {code}"
+    assert order["reference_refused"] == f"{code}: {RefusingHosted.DETAILS[code]}"
     assert order["invite_path"] == "/invite/tok" and order["org_id"] == "org1"
     assert not order.get("upgraded")
     alerts = [json.loads(x)["hotato_alert"] for x in capsys.readouterr().out.splitlines() if x]
@@ -322,6 +327,25 @@ def test_refused_reference_provisions_a_new_tenant_with_an_invite(store, capsys,
     post(h, evt("evt_b2", "checkout.session.completed", hosted_session(client_reference_id=REF)))
     assert [c[0] for c in hosted.calls] == ["org_plan", "provision"]
     assert "client_reference_refused" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("code,detail", [(404, "not found"), (403, "Forbidden"),
+                                         (404, ""), (409, "something else")])
+def test_deployment_fault_on_the_reference_is_retried_not_refused(store, capsys, code, detail):
+    """The admin API off (404 "not found"), a wrong HOSTED_APP_URL or a Cloud Run IAM denial
+    is not the hosted app refusing the reference: the event fails and Stripe retries, and the
+    order is not marked refused, so the retry still upgrades the buyer's own org."""
+    hosted = RefusingHosted(org_plan_code=code, detail=detail)
+    h = webhook.Handler(store, hosted)
+    s = hosted_session(client_reference_id=REF)
+    assert post(h, evt("evt_b", "checkout.session.completed", s))[0] == 500
+    assert [c[0] for c in hosted.calls] == ["org_plan"]
+    order = store.get_json("billing/orders/cs_test_hostedHOSTED01.json") or {}
+    assert not order.get("reference_refused")
+    assert "client_reference_refused" not in capsys.readouterr().out
+    hosted.org_plan_code = None  # the deployment is fixed: Stripe's retry upgrades in place
+    assert post(h, evt("evt_b", "checkout.session.completed", s))[0] == 200
+    assert store.get_json("billing/orders/cs_test_hostedHOSTED01.json").get("upgraded") is True
 
 
 def test_refused_reference_then_a_failing_provision_retries_straight_to_the_new_tenant(store):
@@ -641,3 +665,16 @@ def test_sprint_needs_the_configured_price(store, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out.splitlines()[0])["hotato_alert"] == "sprint_price_unset"
     # subscriptions stay hosted with or without the setting
     assert post(h, evt("evt_h", "checkout.session.completed", hosted_session()))[1]["result"]["offer"] == "hosted"
+
+
+def test_status_event_when_the_admin_api_is_off_is_retried(store):
+    """A 404 that is not the hosted app's "no tenant" answer (admin API off or misrouted)
+    must not mark the subscription hosted_missing: Stripe retries the event."""
+    hosted = RefusingHosted()
+    h = webhook.Handler(store, hosted)
+    t0 = int(time.time())
+    post(h, evt("evt_b", "checkout.session.completed", hosted_session(), created=t0))
+    hosted.status_code, hosted.detail = 404, "not found"
+    status, _ = post(h, evt("evt_d", "customer.subscription.deleted", sub(), created=t0 + 1))
+    assert status == 500
+    assert not (store.get_json("billing/subscriptions/sub_123.json") or {}).get("hosted_missing")

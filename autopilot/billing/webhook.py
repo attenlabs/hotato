@@ -53,6 +53,17 @@ SESSION_RE = re.compile(r"^cs_(test|live)_[A-Za-z0-9]{10,200}$")
 ORG_REF_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")  # Stripe's client_reference_id alphabet
 REF_SIG_LEN = 32  # "<org id>_<32 hex signature>", signed by the hosted app (security.checkout_ref)
 REF_REFUSED = (403, 404, 409)  # the hosted app will never accept this reference: no retry
+# ...but only when the refusal is the hosted app's own answer: an admin API that is off (404
+# "not found"), a wrong HOSTED_APP_URL or a Cloud Run IAM denial (403) is a deployment fault
+# that Stripe's retry must outlive, so those raise like a 5xx.
+REF_REFUSED_DETAILS = (
+    "the checkout reference is not signed",
+    "no organisation with that id",
+    "that external id belongs to another",
+    "that organisation is linked to a different customer",
+    "a new subscription for a linked organisation",
+)
+NO_TENANT_DETAIL = "no tenant with that external id"
 ACTIVE = {"active", "trialing", "past_due"}  # past_due keeps access while Stripe retries the card
 STALE_PROCESSING_S = 600
 STRIPE_API = "https://api.stripe.com/v1"
@@ -307,11 +318,12 @@ class Handler:
                 res = self.hosted.set_org_plan(org_id, {"plan": plan, "external_id": sub,
                                                         "customer_id": customer, "ref": org_ref})
             except urllib.error.HTTPError as exc:
-                if exc.code not in REF_REFUSED:
-                    raise  # 5xx: Stripe retries
+                reason = _http_reason(exc)
+                if exc.code not in REF_REFUSED or not reason.startswith(REF_REFUSED_DETAILS):
+                    raise  # 5xx or a deployment fault: Stripe retries
                 # refused for good (unsigned or foreign reference, unknown org, org linked to
                 # another customer): never fail the event, provision a new tenant instead
-                order.update(reference_refused=f"{exc.code}: {_http_reason(exc)}")
+                order.update(reference_refused=f"{exc.code}: {reason}")
                 self.store.put_json(key, order)  # a retry goes straight to the new tenant
                 common.alert("client_reference_refused", "ERROR",
                              f"checkout {order['session_id']} ({sub}): the hosted app refused "
@@ -406,8 +418,8 @@ class Handler:
             try:
                 self.hosted.set_status(sid, body)
             except urllib.error.HTTPError as exc:
-                if exc.code != 404:
-                    raise  # 5xx: Stripe retries
+                if exc.code != 404 or not _http_reason(exc).startswith(NO_TENANT_DETAIL):
+                    raise  # 5xx, or the admin API off or misrouted: Stripe retries
                 # no tenant carries this subscription any more (its org was relinked to a
                 # newer one): nothing to apply, so the event is handled, not retried
                 self.store.update_json(key, lambda o: {**o, "hosted_missing": now().isoformat()},
