@@ -24,7 +24,7 @@
 {% for it in items %}
 {% set lc = last.get(it.contract_id) %}
 <tr><td>{{ it.name }}<div class="muted mono small">{{ it.contract_id }}</div></td>
-<td><a href="{{ href(it) }}">{{ it.source_label }}</a>{% if it.agent_id %} <span class="muted">{{ it.agent_id }}</span>{% endif %}</td>
+<td>{% if it.id in gone|default([]) %}{{ it.source_label }} <span class="muted small">(call removed)</span>{% else %}<a href="{{ href(it) }}">{{ it.source_label }}</a>{% endif %}{% if it.agent_id %} <span class="muted">{{ it.agent_id }}</span>{% endif %}</td>
 <td>{{ it.expect }}<div class="muted small">{{ expect_text[it.expect] }}</div></td>
 <td>{% if lc %}<a class="chip {{ 'pass' if lc.pass_all else 'fail' }}" href="/p/{{ project.id }}/tests/{{ lc.test_run_pk }}/cases/{{ lc.id }}">{{ 'pass' if lc.pass_all else 'fail' }}</a>{% else %}<span class="muted">not run</span>{% endif %}</td>
 <td>{{ fmt_ts(it.created_at) }}</td>
@@ -46,6 +46,12 @@
 {% endif %}
 {% else %}
 <div class="card"><h2>No contracts in the test set</h2>
-<p>Open a call with a barge-in or talk-over and press <strong>Add to test set</strong>, or select calls in the <a href="/p/{{ project.id }}/calls">call list</a>. The contract is made on the server from the stored recording.</p></div>
+{% if can_write %}
+<p>Open a call with a barge-in or talk-over and press <strong>Add to test set</strong>, or select calls in the <a href="/p/{{ project.id }}/calls">call list</a>. The contract is made on the server from the stored recording.</p>
+{% elif is_demo(request) %}
+<p>The demo workspace is read-only. In a project of your own, open a failing call and press <strong>Add to test set</strong> to pin it as a CI contract.</p>
+{% else %}
+<p>You can read this project but not change it. An owner or member pins a contract from a call with a barge-in or talk-over; it shows here.</p>
+{% endif %}</div>
 {% endif %}
 {% endblock %}

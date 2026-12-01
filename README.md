@@ -93,15 +93,26 @@ Committed starters: [`examples/livekit-starter`](examples/livekit-starter/), [`e
 
 ### Docker
 
-The team console, self-hosted, from a clone:
+The team console, self-hosted, from a clone, in one command:
 
 ```bash
 docker compose up
 ```
 
-It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)). Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](docs/CLOUD.md)).
+Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
 
-Advanced, every secret passed by hand (the first `/signup` creates the first account):
+It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)). That owner's own project starts with the demo's failing calls as sample data: open one, press **Add to test set**, then **Run test set**. Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](docs/CLOUD.md)).
+
+The same console on your laptop, with no Docker and no account, filled with the demo workspace:
+
+```bash
+pip install 'hotato[cloud]'
+hotato ui --demo
+```
+
+Details: [`docs/LOCAL-UI.md`](docs/LOCAL-UI.md).
+
+Advanced, for production installs that pass every secret by hand (no demo; the first `/signup` creates the first account):
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")

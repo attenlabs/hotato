@@ -5,6 +5,7 @@
 <p class="sub">{{ total }} call{{ '' if total == 1 else 's' }} match.</p></div>
 <span class="grow"></span><a class="btn secondary" href="/p/{{ project.id }}/testset">Test set</a></div>
 {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+{% if n_samples|default(0) %}{% include "_samples_note.html" %}{% endif %}
 <form method="get" class="card filters" aria-label="Search and filter calls">
   <div class="search"><label for="q">Search</label>
     <input id="q" name="q" type="search" value="{{ f.q }}" placeholder="Transcript text, call id or agent"></div>
@@ -56,7 +57,7 @@
 </div>
 {% else %}
 <div class="card"><h2>No calls here</h2>
-<p>Widen the period or clear the search, or send scored calls from the monitor:</p>
-<pre>hotato cloud push ./monitor-events --url {{ request.base_url|string|trim('/') }} --project {{ project.id }} --token $HOTATO_TOKEN</pre></div>
+<p>Widen the period or clear the search.</p>
+{% set push_path = './monitor-events' %}{% include "_next_step.html" %}</div>
 {% endif %}
 {% endblock %}

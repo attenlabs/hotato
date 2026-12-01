@@ -221,6 +221,9 @@ def create_local_app(root: Path, *, demo: bool = False, allow_any_host: bool = F
     st.local_token = token or secrets.token_urlsafe(32)
     st.local_owner = owner
     st.local_workspace = ws
+    # empty states name this mode's next step: `hotato check --demo` in the
+    # folder whose hotato-output/ is watched, or a restart with --demo
+    st.templates.globals["local_ui"] = {"folder": str(Path(DEFAULT_WATCH).resolve().parent)}
 
     def local_login(request):
         token = request.query_params.get("token", "")
@@ -528,6 +531,7 @@ def serve(root: Path, *, host: Optional[str] = None, port: int = DEFAULT_PORT,
         print(f"error: port {port} on {bind} is in use (pick another with --port)",
               file=sys.stderr)
         return 2
+    first_run = not Workspace(Path(root)).db_path.exists()
     try:
         if demo:
             print("hotato ui: filling the demo workspace...", file=sys.stderr)
@@ -552,9 +556,13 @@ def serve(root: Path, *, host: Optional[str] = None, port: int = DEFAULT_PORT,
         return res
 
     watcher = Watcher(folders, _import)
-    print(f"\n  hotato ui  ·  {st.local_workspace.root}", file=sys.stderr)
+    print(f"\n  hotato ui  ·  {st.local_workspace.root.resolve()}", file=sys.stderr)
     print(f"  sign in:  {url}", file=sys.stderr)
     print("  watching: " + ", ".join(str(f) for f in folders), file=sys.stderr)
+    if first_run and not demo:
+        print("  first run: the workspace is empty. Run `hotato check --demo` in "
+              f"{folders[0].parent} for one scored call, or restart with "
+              "`hotato ui --demo` for the demo workspace.", file=sys.stderr)
     print("  stop:     press Ctrl-C\n", file=sys.stderr)
     thread = threading.Thread(target=watcher.run, name="hotato-ui-watch", daemon=True)
     thread.start()

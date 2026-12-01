@@ -6,12 +6,14 @@
 {% if ov.total_calls == 0 and not ov.latest_run %}
 <div class="card">
   <h2>Get your first calls</h2>
+  {% if ctx.can_run %}
   <p class="actions"><a class="btn" href="/p/{{ project.id }}/onboarding#pull">Pull calls now</a>
   <a class="btn secondary" href="/p/{{ project.id }}/onboarding#sample">Run a sample test</a></p>
-  <p class="muted">Or create an API token in <a href="/p/{{ project.id }}/settings">Settings</a> and push artifacts from your machine:</p>
-  <pre>hotato cloud push ./out --url {{ request.base_url|string|trim('/') }} --project {{ project.id }} --token $HOTATO_TOKEN</pre>
+  {% endif %}
+  {% include "_next_step.html" %}
 </div>
 {% endif %}
+{% if n_samples|default(0) %}{% include "_samples_note.html" %}{% endif %}
 <div class="grid">
   <div class="stat"><div class="k">Calls, last 24 hours</div><div class="v">{{ ov.calls_24h }}</div></div>
   <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ ov.calls_7d }}</div>

@@ -6,11 +6,19 @@ No Docker, no account, no environment variables.
 
 ```bash
 pip install 'hotato[cloud]'
-hotato ui
+hotato ui --demo
 ```
 
-The browser opens already signed in. Stop it with Ctrl-C; the next `hotato ui`
-picks up where you left off.
+The browser opens already signed in, on the demo workspace: calls with their
+timelines, failing calls to pin, test runs and alerts. Open a failing call,
+press **Add to test set**, then **Run test set**: the pinned failure becomes a
+CI contract. Stop it with Ctrl-C; the next `hotato ui` picks up where you left
+off.
+
+Plain `hotato ui` starts with your own empty project. Its first call is one
+command away: in the folder where `hotato ui` runs, `hotato check --demo`
+writes a scored report to `hotato-output/`, which the console watches. Port
+8765 taken? `hotato ui --demo --port 8766`.
 
 ## What the first run creates
 
@@ -31,10 +39,12 @@ and prints a link that carries it:
   hotato ui  ·  /home/you/.hotato/console
   sign in:  http://127.0.0.1:8765/local/login?token=...
   watching: /home/you/project/hotato-output
+  first run: the workspace is empty. Run `hotato check --demo` in /home/you/project for one scored call, or restart with `hotato ui --demo` for the demo workspace.
   stop:     press Ctrl-C
 ```
 
-The browser is pointed at that link (skipped with `--no-open`, when stdout is
+The `first run` line shows on the first start without `--demo` only. The
+browser is pointed at that link (skipped with `--no-open`, when stdout is
 not a terminal, in CI, or when `HOTATO_NO_BROWSER` is set). Opening the link
 signs the browser in for 14 days. Signing out, or a new browser, needs the link
 again; `hotato ui` prints a fresh one on every start.

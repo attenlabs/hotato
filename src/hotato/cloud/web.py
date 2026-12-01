@@ -331,7 +331,8 @@ def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     ov = queries.overview(db, ctx.project.id)
     if _needs_setup(request, db, ctx, ov):
         return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
-    return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov))
+    return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov,
+                                                    n_samples=sample_calls(db, ctx)))
 
 
 # ---------------------------------------------------------------------- calls
@@ -367,7 +368,8 @@ def calls(request: Request, agent: str = "", since: str = "7d", incident_type: s
         tags_all=comments.project_tags(db, ctx.project.id),
         tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
         verdict_of=callview.verdict, chips_of=callview.metric_chips,
-        notice=request.query_params.get("notice", "")[:300]))
+        notice=request.query_params.get("notice", "")[:300],
+        n_samples=sample_calls(db, ctx)))
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
@@ -1362,7 +1364,8 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
         notice=qp.get("notice", "")[:300], href=testset.source_href,
         verify_cmd=testset.verify_command, repo_dir=testset.REPO_DIR,
         has_bundle={it.id: bool(testset.bundle_dir(settings, it)) for it in rows},
-        expect_text=testset.EXPECT_TEXT, can_write=ctx.can_run))
+        expect_text=testset.EXPECT_TEXT, can_write=ctx.can_run,
+        gone=gone_sources(db, ctx, rows)))
 
 
 @router.post("/p/{pid}/testset/run", dependencies=[Depends(csrf_guard)])
@@ -1402,6 +1405,37 @@ def testset_bundle(item_id: str, request: Request, ctx: ProjectCtx = Depends(pro
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{name}"',
         "Cache-Control": "private, no-store"})
+
+
+# --------------------------------------------------------------- sample data
+# Copies of the demo's failing calls in an owner's own project (samples.py).
+
+from . import samples as samples_mod  # noqa: E402
+
+
+def sample_calls(db, ctx: ProjectCtx) -> int:
+    """How many sample calls the project holds (the Calls and Overview note)."""
+    return samples_mod.count(db, ctx.project.id)
+
+
+def gone_sources(db, ctx: ProjectCtx, items) -> set:
+    """Ids of test-set items pinned from a call that no longer exists (a
+    removed sample call): the test set shows their label without a link."""
+    pks = {it.source_pk for it in items if it.source_kind == "call"}
+    if not pks:
+        return set()
+    live = set(db.scalars(select(m.Call.id).where(m.Call.project_id == ctx.project.id,
+                                                  m.Call.id.in_(pks))))
+    return {it.id for it in items if it.source_kind == "call" and it.source_pk not in live}
+
+
+@router.post("/p/{pid}/samples/delete", dependencies=[Depends(csrf_guard)])
+def samples_remove(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                   db: DbSession = Depends(get_db)):
+    """Remove sample data: the project's sample calls and their recordings."""
+    n = samples_mod.remove(request.app.state.settings, db, ctx.project.id)
+    note = f"Removed {n} sample call{'s' if n != 1 else ''}." if n else "No sample calls to remove."
+    return redirect(f"/p/{ctx.project.id}/calls?" + urlencode({"notice": note}))
 
 
 # ------------------------------------------------------------------ scenarios

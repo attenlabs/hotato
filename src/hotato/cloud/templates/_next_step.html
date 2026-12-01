@@ -1,0 +1,18 @@
+{# The next step to get calls into a project, per mode: under `hotato ui`
+   (local_ui is set) a command in the watched folder; on a server, the push
+   token from Settings > API tokens and the push command. A demo visitor gets
+   neither. Set push_path before including to name the folder pushed. #}
+{% set lu = local_ui|default(none) %}
+{% if is_demo(request) %}
+{% elif lu %}
+<p>Score a call on this machine: in <code>{{ lu.folder }}</code>, run</p>
+<pre>hotato check --demo</pre>
+<p>Its report lands in <code>hotato-output/</code>, which this console watches, and the call appears here within seconds. Or stop the console and start it again with <code>hotato ui --demo</code> to fill the demo workspace.</p>
+{% else %}
+{% if ctx.is_owner %}
+<p>Create a push token under <a href="/p/{{ project.id }}/settings#tok">Settings &gt; API tokens</a>, then send scored calls from your machine with it:</p>
+{% else %}
+<p>An owner of this project creates the push token under Settings &gt; API tokens; with it, send scored calls from your machine:</p>
+{% endif %}
+<pre>hotato cloud push {{ push_path|default('./out') }} --url {{ request.base_url|string|trim('/') }} --project {{ project.id }} --token $HOTATO_TOKEN</pre>
+{% endif %}

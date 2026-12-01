@@ -27,7 +27,9 @@ Behaviour switches:
 - ``HOTATO_ADMIN_EMAIL``: create this owner account once, with its own
   organisation and a viewer seat in the demo organisation. Seeding turns it on
   with ``admin@hotato.local``, because the demo account closes the console's
-  open first sign-up.
+  open first sign-up. When the demo is seeded, the account's own project gets
+  copies of the demo's failing calls as removable sample data (copied once),
+  so the owner can pin one into the test set and run it.
 - ``HOTATO_DB_WAIT``: seconds to wait for the database (default 60).
 - ``HOTATO_CLOUD_PUBLIC_URL``: alert links point under it; when unset it is
   taken from ``RENDER_EXTERNAL_URL``, ``RAILWAY_PUBLIC_DOMAIN`` or ``FLY_APP_NAME``.
@@ -290,6 +292,27 @@ def ensure_admin(db, email: str, password_for_new: Callable[[], str],
     return status, password
 
 
+def copy_samples(db, email: str, demo_org_id: str, artifact_dir: str) -> Tuple[int, str]:
+    """Copy the demo's failing calls (recordings included) into the first
+    project ``email`` owns outside the demo organisation, tagged as sample
+    data, so the first owner can pin one into the test set and run it.
+    Returns ``(calls added, project name)``."""
+    from sqlalchemy import select
+
+    from hotato.cloud import db as m
+    from hotato.cloud import samples
+
+    proj = db.scalar(
+        select(m.Project).join(m.Membership, m.Membership.org_id == m.Project.org_id)
+        .join(m.User, m.User.id == m.Membership.user_id)
+        .where(m.User.email == email, m.Membership.role == "owner",
+               m.Project.org_id != demo_org_id)
+        .order_by(m.Project.created_at, m.Project.id))
+    if proj is None:
+        return 0, ""
+    return samples.copy_once(db, demo_org_id, proj.id, artifact_dir), proj.name
+
+
 def prepare(env: Mapping[str, str]) -> Optional[Dict[str, str]]:
     """Wait for the database, seed the demo, create the first sign-in. Returns
     the sign-in for the banner (or None). Seed or account errors are printed and
@@ -336,6 +359,18 @@ def prepare(env: Mapping[str, str]) -> Optional[Dict[str, str]]:
             print("cloud-start: could not create the sign-in %s: %s" % (email, exc),
                   file=sys.stderr)
             return None
+        if demo_id:
+            # once per project (a marker file under the artifact root): a start
+            # cut short retries, sample data the owner removed stays removed
+            try:
+                with sessions() as db:
+                    n, name = copy_samples(db, email, demo_id, settings.artifact_dir)
+                if n:
+                    print("cloud-start: copied %d failing demo calls into %r as sample data "
+                          "(remove them from its Calls page)." % (n, name))
+            except Exception as exc:  # noqa: BLE001
+                print("cloud-start: the sample calls were not copied: %s" % exc,
+                      file=sys.stderr)
         if status == "exists" and holder["src"] not in ("env", "file", "stored"):
             holder["pw"] = ""
         return {"email": email,
