@@ -171,6 +171,77 @@ _DEMO_SCENARIO = {
 }
 
 
+# --- platforms in their own modules (src/hotato/<platform>_pull.py) --------
+# Each module holds list_calls(creds, since, limit), fetch(ident, creds,
+# out_path, allow_mono=) and, where the platform returns a transcript,
+# call_record(ident, creds, audio_path). Modules are imported on first use, so
+# importing capture stays cheap. Field/endpoint basis: each module docstring
+# and docs/INTEGRATIONS-COVERAGE.md.
+PLATFORM_MODULES = {
+    "ultravox": "ultravox_pull",
+    "vocode": "vocode_pull",
+    "daily": "daily_pull",
+    "plivo": "plivo_pull",
+    "genesys": "genesys_pull",
+    "amazon-connect": "amazon_connect_pull",
+    "dialogflow-cx": "dialogflow_cx_pull",
+    "kore": "kore_pull",
+}
+# Amazon Connect documents its stereo layout (customer left, agent right), so
+# it joins the trusted two-channel set; the others do not document which party
+# is on which channel and are scored behind --allow-mono.
+_PLATFORM_DUAL = ("amazon-connect",)
+_PLATFORM_RECORDS = ("ultravox", "vocode", "daily", "amazon-connect",
+                     "dialogflow-cx", "kore")
+_PLATFORM_SPECS = {
+    "ultravox": {"fields": ["api_key"], "optional": ["agent_id"],
+                 "env": {"api_key": "ULTRAVOX_API_KEY",
+                         "agent_id": "ULTRAVOX_AGENT_ID"}},
+    "vocode": {"fields": ["api_key"], "optional": [],
+               "env": {"api_key": "VOCODE_API_KEY"}},
+    "daily": {"fields": ["api_key"], "optional": [],
+              "env": {"api_key": "DAILY_API_KEY"}},
+    "plivo": {"fields": ["auth_id", "auth_token"], "optional": [],
+              "env": {"auth_id": "PLIVO_AUTH_ID", "auth_token": "PLIVO_AUTH_TOKEN"}},
+    "genesys": {"fields": ["client_id", "client_secret"], "optional": ["base_url"],
+                "env": {"client_id": "GENESYS_CLIENT_ID",
+                        "client_secret": "GENESYS_CLIENT_SECRET",
+                        "base_url": "GENESYS_API_HOST"}},
+    "amazon-connect": {"fields": ["access_key_id", "secret_access_key", "region",
+                                  "instance_id"],
+                       "optional": ["session_token"],
+                       "env": {"access_key_id": "AWS_ACCESS_KEY_ID",
+                               "secret_access_key": "AWS_SECRET_ACCESS_KEY",
+                               "region": "AWS_REGION",
+                               "instance_id": "AMAZON_CONNECT_INSTANCE_ID",
+                               "session_token": "AWS_SESSION_TOKEN"}},
+    "dialogflow-cx": {"fields": ["access_token", "agent"],
+                      "optional": ["audio_bucket", "audio_prefix"],
+                      "env": {"access_token": "GOOGLE_OAUTH_ACCESS_TOKEN",
+                              "agent": "DIALOGFLOW_AGENT",
+                              "audio_bucket": "DIALOGFLOW_AUDIO_BUCKET",
+                              "audio_prefix": "DIALOGFLOW_AUDIO_PREFIX"}},
+    "kore": {"fields": ["api_key", "project_id"], "optional": ["base_url"],
+             "env": {"api_key": "KORE_API_KEY", "project_id": "KORE_PROJECT_ID",
+                     "base_url": "KORE_BASE_URL"}},
+}
+CAPTURE_STACKS = CAPTURE_STACKS + tuple(PLATFORM_MODULES)
+DUAL_PULL_STACKS = DUAL_PULL_STACKS + _PLATFORM_DUAL
+PULL_STACKS = PULL_STACKS + tuple(PLATFORM_MODULES)
+CONNECT_STACKS = PULL_STACKS
+LIST_STACKS = LIST_STACKS + tuple(PLATFORM_MODULES)
+STACK_CHANNELS.update({s: ("dual" if s in _PLATFORM_DUAL else "mono")
+                       for s in PLATFORM_MODULES})
+CONNECT_SPECS.update(_PLATFORM_SPECS)
+
+
+def _platform(stack: str):
+    """The module implementing ``stack`` (imported on first use)."""
+    import importlib
+
+    return importlib.import_module(f".{PLATFORM_MODULES[stack]}", __package__)
+
+
 # --- bundled resources ----------------------------------------------------
 
 def _bundled_audio(name: str):
@@ -362,6 +433,10 @@ class _CredentialSafeRedirectHandler:
                         for h in list(collection):
                             if h.lower() in (
                                 "authorization", "proxy-authorization", "cookie",
+                                # key headers (Ultravox, Kore.ai, ElevenLabs)
+                                "x-api-key", "xi-api-key",
+                                # AWS session token (Amazon Connect S3 GetObject)
+                                "x-amz-security-token",
                             ):
                                 del collection[h]
                 # A 3xx can point the request at an internal / metadata IP just as
@@ -1528,6 +1603,30 @@ def run_capture(
         )
         return report(env, fmt)
 
+    if stack in PLATFORM_MODULES:
+        ident = call_id or recording_sid
+        if not ident:
+            raise ValueError(
+                f"{stack} capture needs --call-id (an id from `hotato pull --stack "
+                f"{stack}` or your {stack} console) and credentials "
+                f"({', '.join(CONNECT_SPECS[stack]['env'][f] for f in CONNECT_SPECS[stack]['fields'])}"
+                f") or `hotato connect {stack}`.")
+        creds = resolve_creds(stack, _overrides_from(api_key, account_sid, auth_token))
+        dual = STACK_CHANNELS.get(stack) == "dual"
+        if not dual and not allow_mono:
+            raise ValueError(
+                f"{stack} does not document which party is on which channel, so "
+                f"its recording is treated as mono/mixed; {_MONO_WHY}. To score it "
+                "anyway (degraded, indicative only) pass --allow-mono or set "
+                "HOTATO_ALLOW_MONO=1.")
+        path = fetch_one(stack, ident, creds, out, allow_mono=allow_mono)
+        sys.stderr.write(f"[{stack}] downloaded recording -> {path}\n")
+        env = _score_capture(
+            stack, path, onset=onset, expect=expect,
+            caller_channel=caller_channel, agent_channel=agent_channel,
+        )
+        return report(env, fmt)
+
     # livekit / pipecat: no direct fetch -- point at setup + the file path.
     hint = {
         "livekit": (
@@ -2008,6 +2107,11 @@ _LIST_FUNCS = {
     "cartesia": _list_cartesia,
 }
 
+_LIST_FUNCS.update({
+    s: (lambda creds, since, limit, _s=s: _platform(_s).list_calls(creds, since, limit))
+    for s in PLATFORM_MODULES
+})
+
 
 def list_calls(stack, creds, *, since=None, limit=50):
     """List up to ``limit`` recent recordings for ``stack`` using ONLY the
@@ -2269,6 +2373,8 @@ def fetch_one(stack, ident, creds, out_path=None, *, allow_mono=False):
                              base_url=creds.get("base_url") or "https://api-west.millis.ai")
     if stack == "cartesia":
         return capture_cartesia(call_id=ident, api_key=creds["api_key"], out_path=out_path)
+    if stack in PLATFORM_MODULES:
+        return _platform(stack).fetch(ident, creds, out_path, allow_mono=allow_mono)
     raise ValueError(f"{stack!r} has no direct fetch adapter.")
 
 
@@ -2294,6 +2400,10 @@ def resolve_stack(stack: Optional[str]) -> str:
         f"several stacks are connected ({', '.join(conn)}); pass --stack to pick "
         "one."
     )
+
+
+_CLI_CRED_FLAGS = ("api_key", "account_sid", "auth_token", "model_id", "agent_id",
+                   "base_url")
 
 
 def resolve_creds(stack: str, overrides: Optional[dict] = None) -> dict:
@@ -2322,8 +2432,11 @@ def resolve_creds(stack: str, overrides: Optional[dict] = None) -> dict:
             creds[field] = val
     missing = [f for f in spec["fields"] if not creds.get(f)]
     if missing:
+        # A flag is named only where the CLI has one; other fields come from
+        # their environment variable or the connection store.
         hints = ", ".join(
-            f"--{f.replace('_', '-')} / {spec['env'].get(f, '')}" for f in missing
+            (f"--{f.replace('_', '-')} / " if f in _CLI_CRED_FLAGS else "")
+            + spec['env'].get(f, '') for f in missing
         )
         raise ValueError(
             f"{stack} is missing credentials ({', '.join(missing)}). Provide "
@@ -2445,6 +2558,12 @@ def _elevenlabs_record(ident, creds, audio_path):
 _RECORD_FUNCS = {
     "elevenlabs": _elevenlabs_record,
 }
+
+_RECORD_FUNCS.update({
+    s: (lambda ident, creds, audio_path, _s=s:
+        _platform(_s).call_record(ident, creds, audio_path))
+    for s in _PLATFORM_RECORDS
+})
 
 
 def _write_pulled_record(stack, ident, creds, audio_path, entry, log) -> None:

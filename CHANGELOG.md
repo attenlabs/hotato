@@ -8,6 +8,22 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-01
+
+### Added
+- The console as the product: `docker compose up` self-hosts it with Postgres and a seeded demo, and `hotato ui --demo` runs it on a laptop with SQLite and no Docker.
+- First run: pick a voice platform, paste a key, "Pull calls now", an Agents page, a webhook receiver, and sample failing calls the owner can turn into tests.
+- Call page: two-channel waveform with incident markers, a transcript synced to the audio, comments, tags, and "Add to test set"; call list search.
+- Scenarios, personas, evaluators, a review queue, an alert-rule form, and scheduled runs that count against the plan.
+- `hotato generate --from-prompt`: a scenario set and evaluators from the agent's own prompt (offline template expansion without a key); failed calls replay as tests.
+- `hotato optimize`: reflective prompt search and a turn-taking settings search, every candidate in an audit log.
+- `hotato leaderboard`: the turn-taking leaderboard battery, results file and static page.
+- OpenTelemetry: an OTLP/HTTP trace receiver (`POST /v1/traces`) that maps voice spans to calls and per-stage latency.
+- Eight more voice platform pulls, OpenAI Realtime live hooks, and agent-native skills, a Claude Code plugin and MCP core-loop tools.
+
+### Changed
+- Heavy console work (pulls, test-set runs, webhook calls) runs as background jobs with per-project limits; webhook tokens are redacted from access logs.
+
 ## [1.23.0] - 2026-12-01
 
 ### Added

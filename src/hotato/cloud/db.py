@@ -317,6 +317,94 @@ class SimUsage(Base):
     first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
 
+# --------------------------------------------- scenarios, evaluators, review
+
+class Scenario(Base):
+    """One saved test scenario of a project: the fields of a ``hotato test run``
+    case file (sim_test.parse_case), so YAML export and import round-trip with
+    the CLI. ``kind``: scenario | redteam. ``persona_ref`` names the shipped
+    persona or red-team probe whose scripted caller the console drives; None
+    means a custom persona, whose goal lines are the caller's script."""
+    __tablename__ = "scenarios"
+    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="scenario")
+    name: Mapped[str] = mapped_column(String(200))
+    persona_ref: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    persona: Mapped[str] = mapped_column(Text)
+    goal: Mapped[str] = mapped_column(Text)
+    success_criteria: Mapped[Any] = mapped_column(JSON, default=list)   # expected outcome
+    forbidden: Mapped[Any] = mapped_column(JSON, default=list)
+    expected_tool_calls: Mapped[Any] = mapped_column(JSON, default=list)
+    max_turns: Mapped[int] = mapped_column(Integer, default=12)
+    repeat: Mapped[int] = mapped_column(Integer, default=1)
+    variables: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ScenarioSchedule(Base):
+    """A project's scheduled scenario run (simrun.queue_due_schedules):
+    ``cadence`` is simrun.SCENARIO_CADENCES; ``target`` the run target (never a
+    secret); ``scenario_ids`` the scenarios each run holds."""
+    __tablename__ = "scenario_schedules"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    cadence: Mapped[str] = mapped_column(String(10), default="off", index=True)
+    target: Mapped[Any] = mapped_column(JSON, default=dict)
+    scenario_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    max_duration_s: Mapped[int] = mapped_column(Integer, default=180)
+    next_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ProjectEvaluators(Base):
+    """Per-project evaluator settings (evaluators.py): ``config`` maps an
+    evaluator key to {"enabled": bool, "op": str, "threshold": float}; a key
+    that is absent takes the catalogue default."""
+    __tablename__ = "project_evaluators"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    config: Mapped[Any] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ReviewItem(Base):
+    """A call or simulated case in the review queue. ``source``: call | case;
+    ``ref_pk`` the Call id or TestCaseRow id. ``reason``: "manual" or
+    "rule:<evaluator key>". A reviewer's label: ``correct`` (the measured result
+    is right or wrong), ``expected`` (yield | hold), ``note``. ``fixture_id``
+    names the regression fixture written from the label, when one was."""
+    __tablename__ = "review_items"
+    __table_args__ = (UniqueConstraint("project_id", "source", "ref_pk"),
+                      Index("ix_review_items_project_status", "project_id", "status"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(10))
+    ref_pk: Mapped[str] = mapped_column(String(32))
+    run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(String(120), default="manual")
+    status: Mapped[str] = mapped_column(String(10), default="open")   # open | done
+    flagged_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    flagged_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    correct: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    expected: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    reviewed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    fixture_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    fixture_detail: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
 SELF_SERVE_PREFIX = "self:"
 
 # Columns added to tables that already shipped: (table, column, DDL type and default).
@@ -375,3 +463,143 @@ def make_engine(url: str):
 
 def make_session_factory(engine):
     return sessionmaker(engine, expire_on_commit=False)
+
+
+# ------------------------------------------------- call review and the test set
+# Tables of the call page (comments.py) and the project's test set (testset.py).
+# New tables only, so create_all adds them to an existing database.
+
+class CallComment(Base):
+    """One comment on a call, optionally anchored to a moment of it (``at_s``)."""
+    __tablename__ = "call_comments"
+    __table_args__ = (Index("ix_call_comments_call_created", "call_pk", "created_at"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"))
+    author_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    author_email: Mapped[str] = mapped_column(String(320))
+    body: Mapped[str] = mapped_column(Text)
+    at_s: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class CallTag(Base):
+    __tablename__ = "call_tags"
+    __table_args__ = (UniqueConstraint("call_pk", "tag"),
+                      Index("ix_call_tags_project_tag", "project_id", "tag"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)
+    tag: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CallTranscript(Base):
+    """The provider transcript a call arrived with. ``lines``: [{"role": caller |
+    agent, "text", "t", "end"?}] in seconds from the call start; ``search`` is
+    the lower-cased text the call list's search matches."""
+    __tablename__ = "call_transcripts"
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    source: Mapped[str] = mapped_column(String(40), default="provider")
+    lines: Mapped[Any] = mapped_column(JSON)
+    search: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TestSetItem(Base):
+    """One pinned failure contract in a project's test set. ``bundle_path`` is
+    the ``<id>.hotato`` directory under the artifact root; ``source_kind`` is
+    call | case, and ``source_pk`` (+ ``source_run_pk`` for a case) points back
+    at the call or test case it was pinned from."""
+    __test__ = False
+    __tablename__ = "test_set_items"
+    __table_args__ = (UniqueConstraint("project_id", "contract_id"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    contract_id: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(String(300))
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_pk: Mapped[str] = mapped_column(String(32))
+    source_run_pk: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    source_label: Mapped[str] = mapped_column(String(200))
+    agent_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    incident_type: Mapped[str] = mapped_column(String(40))
+    onset_s: Mapped[float] = mapped_column(Float)
+    expect: Mapped[str] = mapped_column(String(5))
+    bundle_path: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ------------------------------------------------------------- background jobs
+# Work that leaves the web request (jobs.py): "Pull calls now", test-set runs,
+# webhook calls and their retries. A new table only, so create_all adds it.
+
+class Job(Base):
+    """One background job of a project. ``kind``: jobs.KINDS; ``status``:
+    queued | running | done | failed | skipped. ``slot`` is
+    ``<project id>:<kind>`` while a one-at-a-time job is queued or running and
+    NULL otherwise; its unique index keeps one such job in flight per project
+    on SQLite and Postgres alike (NULLs never collide). ``run_after`` holds a
+    retry back until that time."""
+    __tablename__ = "cloud_jobs"
+    __table_args__ = (Index("ix_cloud_jobs_project_kind", "project_id", "kind", "created_at"),
+                      Index("ix_cloud_jobs_status_run_after", "status", "run_after"),
+                      Index("ix_cloud_jobs_creator", "created_by", "created_at"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    slot: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    result: Mapped[Any] = mapped_column(JSON, default=dict)
+    progress: Mapped[Any] = mapped_column(JSON, default=dict)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    run_after: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    beat_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+# ------------------------------------------------ OpenTelemetry traces (OTLP)
+# Tables of the OTLP/HTTP receiver (otlp.py). New tables only, so create_all
+# adds them to an existing database.
+
+class CallTrace(Base):
+    """The OpenTelemetry spans a call received over OTLP (POST /v1/traces) and
+    the per-stage latency computed from them. ``origin``: ``otlp`` when the
+    trace created the call, ``attached`` when it joined a call already stored.
+    ``spans`` holds otel_voice.flatten records (content attributes dropped);
+    ``latency`` is latency_stages.compute over them."""
+    __tablename__ = "call_traces"
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    origin: Mapped[str] = mapped_column(String(10), default="otlp")
+    stack: Mapped[str] = mapped_column(String(100), default="otel")
+    spans: Mapped[Any] = mapped_column(JSON, default=list)
+    latency: Mapped[Any] = mapped_column(JSON, default=dict)
+    n_spans: Mapped[int] = mapped_column(Integer, default=0)
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CallTraceId(Base):
+    """A trace id already filed under a call, so a later batch of the same
+    trace (an exporter sends a trace in several requests) joins that call."""
+    __tablename__ = "call_trace_ids"
+    __table_args__ = (UniqueConstraint("project_id", "trace_id"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    trace_id: Mapped[str] = mapped_column(String(64))
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)

@@ -13,15 +13,17 @@ tables. One call is run by the app's ``case_runner``
 
 from __future__ import annotations
 
+import datetime as dt
 import os
+import re
 import threading
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import usage
+from . import jobs, usage
 from .security import new_id
 from .simcases import (  # noqa: F401 - re-exported for the routes and templates
     CATEGORY_LABELS,
@@ -38,9 +40,13 @@ from .simcases import (  # noqa: F401 - re-exported for the routes and templates
     FormError,
     catalogue_entry,
     parse_form,
+    parse_target,
     personas,
     probes,
     probes_by_category,
+    scenario_checks,
+    scenario_doc,
+    scenario_snapshot,
 )
 
 RUN_ACTIVE = ("queued", "running")
@@ -230,18 +236,22 @@ def _run_cases(state, run_pk: str, project: m.Project, run_id: str, target: Dict
                 break
             sc.status, sc.started_at = "running", m.utcnow()
             db.commit()
-            entry = catalogue_entry(sc.kind, sc.ref) or {}
+            spec = _scenario_spec(config, sc)
+            entry = _case_entry(sc, spec)
             limit = float(config["max_duration_s"])
             job = CaseJob(kind=sc.kind, ref=sc.ref, scenario={}, seed=int(entry.get("seed", 0)),
                           target=target, secret=secret,
                           max_duration_s=limit if left is None else min(limit, left),
                           artifact_dir=os.path.join(artifact_root(st), project.id, run_pk,
                                                     sc.test_case_pk),
-                          assert_pack=entry.get("assert_pack"), private_ok=st.private_targets)
+                          assert_pack=entry.get("assert_pack"), private_ok=st.private_targets,
+                          category=_case_category(spec, entry))
             case_pk = sc.test_case_pk
         try:
-            job.scenario = simulate_pack.load_scenario(job.ref)
+            job.scenario = _case_scenario(job, spec, simulate_pack)
             out = runner(job)
+            if spec is not None:
+                out.verdicts = list(out.verdicts) + scenario_checks(spec, target["kind"], out)
         except Exception as exc:  # noqa: BLE001 - one call's failure is that call's result
             out = CaseOutcome(error=f"{type(exc).__name__}: {exc}"[:500])
         if out.audio_path:
@@ -343,6 +353,7 @@ def drain(state, limit: Optional[int] = None) -> int:
     many runs this call executed."""
     with state.sessions() as db:
         reap_stale(db)
+        queue_due_schedules(db, settings=getattr(state, "settings", None))
     done = 0
     while limit is None or done < limit:
         with state.sessions() as db:
@@ -353,3 +364,173 @@ def drain(state, limit: Optional[int] = None) -> int:
         if execute_run(state, pk) is not None:
             done += 1
     return done
+
+
+# ------------------------------------------------------------ scenario runs
+#
+# A run of saved scenarios (db.Scenario) uses the same tables and executor: each
+# call is a SimCase of kind "scenario" whose ref is the scenario id, and the
+# run's config keeps a snapshot of every scenario it holds.
+
+JUDGE_SCENARIOS = ("hotato-assert", "deterministic scenario checks")
+SCENARIO_CADENCES = {"off": "Off", "hourly": "Every hour", "daily": "Every day",
+                     "weekly": "Every week"}
+CADENCE_SECONDS = {"hourly": 3600, "daily": 24 * 3600, "weekly": 7 * 24 * 3600}
+
+
+def _scenario_spec(config: Dict[str, Any], sc: m.SimCase) -> Optional[Dict[str, Any]]:
+    if sc.kind != "scenario":
+        return None
+    return (config.get("scenarios") or {}).get(sc.ref)
+
+
+def _case_entry(sc: m.SimCase, spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The shipped persona or probe a call drives (its seed and assertion pack)."""
+    if sc.kind != "scenario":
+        return catalogue_entry(sc.kind, sc.ref) or {}
+    if not spec or not spec.get("persona_ref"):
+        return {}
+    kind = "persona" if spec.get("kind") == "scenario" else "probe"
+    return catalogue_entry(kind, spec["persona_ref"]) or {}
+
+
+def _case_category(spec: Optional[Dict[str, Any]], entry: Dict[str, Any]) -> Optional[str]:
+    """A scenario call's turn-taking expectation: its shipped persona's category;
+    none for a probe or a custom persona. None keeps the catalogue lookup."""
+    if spec is None:
+        return None
+    return entry.get("category", "") if spec.get("kind") == "scenario" else ""
+
+
+def _case_scenario(job: CaseJob, spec: Optional[Dict[str, Any]], pack) -> Dict[str, Any]:
+    """The scenario.v1 document one call drives: a shipped one by name, or a
+    custom persona's script built from the scenario's goal lines."""
+    if job.kind != "scenario":
+        return pack.load_scenario(job.ref)
+    if spec is None:
+        raise ValueError("this run holds no copy of the scenario")
+    if spec.get("persona_ref"):
+        return pack.load_scenario(spec["persona_ref"])
+    return scenario_doc(spec, job.seed)
+
+
+def create_scenario_run(db: DbSession, project: m.Project, user_id: str,
+                        target: Dict[str, Any], scenarios: List[m.Scenario],
+                        max_duration_s: int) -> m.TestRun:
+    """Queue a run of saved scenarios: each scenario repeats its own ``repeat``
+    times. Raises FormError (nothing queued) for an empty selection, too many
+    calls, or a custom scenario with no line for the caller to say. The caller
+    commits."""
+    if not scenarios:
+        raise FormError("Pick at least one scenario.")
+    if not MIN_DURATION_S <= int(max_duration_s) <= MAX_DURATION_S:
+        raise FormError(f"Max duration is {MIN_DURATION_S} to {MAX_DURATION_S} seconds.")
+    snaps = {s.id: scenario_snapshot(s) for s in scenarios}
+    for s in scenarios:
+        if not s.persona_ref:
+            try:
+                scenario_doc(snaps[s.id])
+            except ValueError as exc:
+                raise FormError(f"Scenario {s.name!r}: {exc}.") from None
+    n = sum(max(1, min(int(s.repeat or 1), MAX_COUNT)) for s in scenarios)
+    if n > MAX_CASES:
+        raise FormError(f"That is {n} calls; a run holds at most {MAX_CASES}.")
+    now = m.utcnow()
+    tr = m.TestRun(
+        project_id=project.id, run_id=f"console-{now:%Y%m%dT%H%M%S}-{new_id()[:8]}",
+        started_at=now, finished_at=now, agent_stack=target["kind"],
+        agent_id=str(target.get("label") or "")[:200], judge_provider=JUDGE_SCENARIOS[0],
+        judge_model=JUDGE_SCENARIOS[1], n_cases=n, pass_rate=0.0, n_pass_all=0)
+    db.add(tr)
+    db.flush()
+    db.add(m.SimRun(test_run_pk=tr.id, project_id=project.id, status="queued",
+                    target=target, created_by=user_id,
+                    config={"personas": [], "probes": [], "count": 1,
+                            "max_duration_s": int(max_duration_s), "scenarios": snaps}))
+    seq = 0
+    for s in scenarios:
+        label = "Red-team probe" if s.kind == "redteam" else "Scenario"
+        slug = re.sub(r"[^a-z0-9]+", "-", s.name.lower()).strip("-")[:120] or "scenario"
+        for i in range(1, max(1, min(int(s.repeat or 1), MAX_COUNT)) + 1):
+            case = m.TestCaseRow(
+                project_id=project.id, test_run_pk=tr.id, case_id=f"{slug}-{s.id[:6]}#{i}",
+                name=f"{s.name} (call {i})"[:300], persona=f"{label}: {s.persona}",
+                goal=s.goal, repeats=1, passed=0, pass_rate=0.0, pass_all=False,
+                criteria=[], runs=[])
+            db.add(case)
+            db.flush()
+            db.add(m.SimCase(test_case_pk=case.id, test_run_pk=tr.id, project_id=project.id,
+                             seq=seq, kind="scenario", ref=s.id, status="queued", metrics={},
+                             timeline={}))
+            seq += 1
+    return tr
+
+
+def _due_schedules(now):
+    return (m.ScenarioSchedule.cadence.in_(tuple(CADENCE_SECONDS)),
+            or_(m.ScenarioSchedule.next_run_at.is_(None),
+                m.ScenarioSchedule.next_run_at <= now))
+
+
+def queue_due_schedules(db: DbSession, now=None, settings=None) -> List[str]:
+    """Queue one run for every scenario schedule that is due at ``now`` (naive
+    UTC). Each schedule is claimed first by moving its next run one interval
+    past ``now``, so overlapping workers never queue it twice. A schedule that
+    cannot run (its scenarios were deleted, say) records why. With
+    ``settings``, a scheduled run counts against the plan exactly as Run now
+    does: an organisation with no simulation minutes left skips that interval,
+    recorded as a skipped scheduled run (the Tests page lists it) instead of a
+    queued run whose calls are all blocked. Returns the queued run ids;
+    commits."""
+    now = now or m.utcnow()
+    queued = []
+    for pid in db.scalars(select(m.ScenarioSchedule.project_id).where(*_due_schedules(now))
+                          .order_by(m.ScenarioSchedule.project_id)).all():
+        row = db.get(m.ScenarioSchedule, pid)
+        nxt = now + dt.timedelta(seconds=CADENCE_SECONDS[row.cadence])
+        claimed = db.execute(update(m.ScenarioSchedule)
+                             .where(m.ScenarioSchedule.project_id == pid, *_due_schedules(now))
+                             .values(next_run_at=nxt)
+                             .execution_options(synchronize_session=False)).rowcount
+        db.commit()
+        if claimed != 1:
+            continue
+        db.refresh(row)
+        project = db.get(m.Project, pid)
+        ids = list(row.scenario_ids or [])
+        rows = db.scalars(select(m.Scenario).where(m.Scenario.project_id == pid,
+                                                   m.Scenario.id.in_(ids))).all() if ids else []
+        rows = sorted(rows, key=lambda s: ids.index(s.id))
+        skip = _schedule_limit(settings, db, project) if settings is not None else None
+        if skip:
+            row.last_error, row.last_run_at = skip, now
+            jobs.record(db, pid, jobs.SCHEDULE, "skipped", error=skip, now=now)
+            db.commit()
+            continue
+        try:
+            if not rows:
+                raise FormError("the scheduled scenarios were deleted; pick scenarios again")
+            tr = create_scenario_run(db, project, row.created_by or "schedule",
+                                     dict(row.target or {}), rows, row.max_duration_s)
+            row.last_run_pk, row.last_error = tr.id, None
+            queued.append(tr.id)
+        except FormError as exc:
+            db.rollback()
+            row = db.get(m.ScenarioSchedule, pid)
+            row.last_error = str(exc)[:500]
+        row.last_run_at = now
+        db.commit()
+    return queued
+
+
+def _schedule_limit(settings, db: DbSession, project: m.Project) -> Optional[str]:
+    """Why a scheduled run cannot start under the organisation's plan, or None.
+    The same test as Run now (usage.enforce of one simulated second): a
+    hard-limit plan with no simulation minutes left skips the interval."""
+    left = usage.sim_seconds_left(settings, db, project.org_id)
+    if left is None or left >= 1.0:
+        return None
+    plan = usage.plan_for(settings, db, project.org_id)
+    return (f"Skipped at the plan limit: the {plan.name} plan's {plan.limit('sim_minutes')} "
+            "simulation minutes this month are used, so this scheduled run did not start. "
+            "The schedule runs again at its next interval once the plan renews or is upgraded.")

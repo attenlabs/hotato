@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
@@ -429,9 +430,12 @@ def _count_email(row: m.ProjectMonitor, org_id: str, day: str, mon: "CloudMonito
 
 def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *,
                 lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
-                resolver: Callable = socket.getaddrinfo) -> dict:
+                resolver: Callable = socket.getaddrinfo, limit: int = MAX_CALLS_PER_RUN,
+                backfill_s: Optional[float] = None) -> dict:
     """One monitor run of one project, recorded on ``row`` (the caller commits).
-    Never raises for a vendor, key or delivery problem: that is the run's error."""
+    Never raises for a vendor, key or delivery problem: that is the run's error.
+    A row with no cursor yet starts ``backfill_s`` back (default one schedule
+    interval); ``limit`` caps the calls one run lists."""
     project = db.get(m.Project, row.project_id)
     settings = state.settings
     base = settings.public_url
@@ -478,9 +482,9 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     day, cap = f"{now:%Y-%m-%d}", email_daily_cap()
     emailed, cap_logged = email_sent_today(db, project.org_id, day)
     with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
-        store = DbStore(db, project, row, work, _epoch(now) - interval, now)
+        store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now)
         mon = CloudMonitor(
-            provider, store, rules, dest, creds=creds, limit=MAX_CALLS_PER_RUN,
+            provider, store, rules, dest, creds=creds, limit=limit,
             lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
             email_room=max(0, cap - emailed),
             link_for=lambda cid: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
@@ -546,6 +550,131 @@ def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
             db.commit()
             results.append(res)
     return results
+
+
+# ------------------------------------------------------------- run it now
+
+PULL_NOW_LIMIT = 20
+PULL_NOW_BACKFILL_S = 7 * 86400
+_SHARED_STATE = ("rules", "email")  # what an off-row run writes back: alert windows, email cap
+
+
+def run_now(state, db: DbSession, project_id: str, provider: str,
+            now: Optional[dt.datetime] = None, *, items: Optional[List[dict]] = None,
+            lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
+            resolver: Callable = socket.getaddrinfo, limit: int = PULL_NOW_LIMIT,
+            attempts: int = 0) -> dict:
+    """The scheduled monitor's run, started now for one saved connection: the
+    "Pull calls now" button (``items`` None: list the calls since the cursor, a
+    first pull reaching back 7 days for the newest ``limit``), or the calls an
+    end-of-call webhook names (``items``: lister items, nothing listed).
+
+    A pull from the connection the monitor uses (or the first pull, which makes
+    it the monitor's connection) runs on the monitor's own row, so its cursor
+    moves and its last run shows the pull. Any other run uses a scratch row that
+    starts from the monitor's alert state and writes only that back (rule windows,
+    cooldowns, the email count), so the monitor's cursor never moves past calls
+    it has not listed; a webhook call whose recording is not ready joins the
+    monitor's retry queue when the monitor pulls the same connection on a
+    schedule. Otherwise such a call is named in the result's ``waiting`` list,
+    for the caller to retry (jobs.py). ``attempts`` is how many fetches of the
+    ``items`` already failed: the monitor stores the call unscored once its
+    fetch attempts run out. Commits. Returns run_project's result."""
+    now = _naive_utc(now) or m.utcnow()
+    real = db.get(m.ProjectMonitor, project_id)
+    if real is None:
+        try:
+            db.add(m.ProjectMonitor(project_id=project_id, schedule="off", state={}))
+            db.commit()
+        except IntegrityError:  # a concurrent first run (Retell sends two end events) made it
+            db.rollback()
+        real = db.get(m.ProjectMonitor, project_id)
+    if items is None and real.provider is None:
+        real.provider, real.cursor = provider, None
+    if items is None and real.provider == provider:
+        row = real
+    else:
+        st = real.state if isinstance(real.state, dict) else {}
+        row = m.ProjectMonitor(  # never added to the session: nothing of it is stored as is
+            project_id=project_id, schedule="off", provider=provider, cursor=None,
+            limit_notice=real.limit_notice, destinations_enc=real.destinations_enc,
+            state=json.loads(json.dumps({k: st[k] for k in _SHARED_STATE if k in st})))
+        if items is not None:
+            fixed = [dict(it) for it in items]
+            lister = lambda stack, creds, since=None, limit=50: [dict(i) for i in fixed]  # noqa: E731
+            if attempts > 0:
+                row.state = dict(row.state, pending={
+                    it["id"]: {"attempts": int(attempts), "created": it.get("created"),
+                               "agent_id": it.get("agent_id")} for it in fixed})
+    db.commit()  # the monitor row outlives a vendor error's rollback inside the run
+    res = run_project(state, db, row, now, lister=lister, fetcher=fetcher, resolver=resolver,
+                      limit=limit, backfill_s=PULL_NOW_BACKFILL_S)
+    res["waiting"] = []
+    if row is not real:
+        real = db.get(m.ProjectMonitor, project_id) or real
+        new = row.state if isinstance(row.state, dict) else {}
+        merged = dict(real.state) if isinstance(real.state, dict) else {}
+        merged.update({k: new[k] for k in _SHARED_STATE if k in new})
+        monitored = real.provider == provider and real.schedule in schemas.SCHEDULE_SECONDS
+        if monitored and new.get("pending"):
+            merged["pending"] = dict(merged.get("pending") or {}, **new["pending"])
+        elif new.get("pending"):
+            stored = set(db.scalars(select(m.Call.call_id).where(
+                m.Call.project_id == project_id, m.Call.call_id.in_(list(new["pending"])))))
+            res["waiting"] = sorted(c for c in new["pending"] if c not in stored)
+        real.state = json.loads(json.dumps(merged))  # a fresh object: seen as changed
+        real.limit_notice = row.limit_notice
+    db.commit()
+    return res
+
+
+WEBHOOK_PROVIDERS = ("vapi", "retell")
+_VAPI_END = "end-of-call-report"
+_RETELL_END = ("call_ended", "call_analyzed")
+
+
+class WebhookError(ValueError):
+    """A webhook body that is not the provider's documented shape."""
+
+
+def webhook_item(provider: str, body: Any) -> Optional[dict]:
+    """The call a provider's end-of-call webhook names, as a lister item
+    (``{"id", "created", "agent_id"}``), or None for any other event the same URL
+    receives (status updates, transcripts, call started).
+
+    Vapi posts ``{"message": {"type": "end-of-call-report", "call": {"id",
+    "assistantId", "createdAt"}}}``; Retell posts ``{"event": "call_ended" |
+    "call_analyzed", "call": {"call_id", "agent_id", "start_timestamp"}}``."""
+    from ..capture import _as_epoch
+
+    if not isinstance(body, dict):
+        raise WebhookError("the body is not a JSON object")
+    if provider == "vapi":
+        msg = body.get("message")
+        if not isinstance(msg, dict):
+            raise WebhookError("a Vapi server message carries a message object")
+        if msg.get("type") != _VAPI_END:
+            return None
+        call = msg.get("call") if isinstance(msg.get("call"), dict) else {}
+        assistant = msg.get("assistant") if isinstance(msg.get("assistant"), dict) else {}
+        cid = call.get("id")
+        created = call.get("createdAt") or call.get("startedAt") or msg.get("startedAt")
+        agent = call.get("assistantId") or assistant.get("id")
+    elif provider == "retell":
+        if body.get("event") not in _RETELL_END:
+            if not isinstance(body.get("event"), str):
+                raise WebhookError("a Retell webhook carries an event name")
+            return None
+        call = body.get("call") if isinstance(body.get("call"), dict) else {}
+        cid, created, agent = call.get("call_id"), call.get("start_timestamp"), call.get("agent_id")
+    else:
+        raise WebhookError(f"no webhook receiver for {provider}")
+    if not isinstance(cid, str) or not cid.strip():
+        raise WebhookError("the end-of-call event names no call id")
+    item = {"id": cid.strip()[:200], "created": _as_epoch(created)}
+    if agent:
+        item["agent_id"] = str(agent)[:200]
+    return item
 
 
 def tick_summary(results: List[dict]) -> str:

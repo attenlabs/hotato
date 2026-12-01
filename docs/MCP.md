@@ -1,12 +1,15 @@
 # MCP: the hotato server
 
-hotato ships an MCP server, `hotato-mcp`, over stdio, with fifteen tools:
-one scoring tool, `voice_eval_run` (returns the identical JSON envelope,
-`schema_version` "1", the CLI emits); three counterexample tools that reduce
-a failing scenario to a smaller case that still fails, then re-check it
-offline; and eleven fleet tools -- eight that read and propose over a local
-workspace, three that recompute inside a throwaway clone and hand the deploy
-decision back to you. Everything, audio included, stays on your machine.
+hotato ships an MCP server, `hotato-mcp`, over stdio, with 27 tools:
+twelve core-loop tools that each run one CLI command (`check`, `scan`,
+`pull`, `health`, `pin`, `prove`, ...) and return the JSON it prints with
+`--format json`; one scoring tool, `voice_eval_run` (returns the identical
+JSON envelope, `schema_version` "1", the CLI emits); three counterexample
+tools that reduce a failing scenario to a smaller case that still fails, then
+re-check it offline; and eleven fleet tools -- eight that read and propose
+over a local workspace, three that recompute inside a throwaway clone and hand
+the deploy decision back to you. Everything, audio included, stays on your
+machine; `pull` and `health` download recordings from your stack's own API.
 
 Every tool response carries a uniform control envelope: four keys, pure
 reads included, so an autonomous caller parses one shape: `evidence_status`
@@ -172,6 +175,39 @@ Edit `~/.codex/config.toml`:
 command = "uvx"
 args = ["--from", "hotato[mcp]", "hotato-mcp"]
 ```
+
+## The core-loop tools
+
+Each CLI action of the core loop has its own tool, so an agent runs the same
+loop a person runs in the terminal. Each returns exactly the JSON the command prints with
+`--format json`, plus the four control keys above, `exit_code` (when the
+command's payload does not already carry it) and `cli_command`, the
+equivalent shell line. `tests/test_agent_native.py` compares each tool's
+output with the CLI's, key for key.
+
+| Tool | CLI command | Does |
+| --- | --- | --- |
+| `check` | `hotato check` | incidents in one recording (barge-in, talk-over, dead air, latency) plus the HTML report; `demo=true` uses the bundled call |
+| `scan` | `hotato scan` | folder health report over a directory of recordings; `against` + `fail_on_worse` gates build against build |
+| `pull` | `hotato lab pull` | download a stack's recent recordings with the credentials `hotato connect` stored (never passed as a tool argument) |
+| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, bland, synthflow or millis and write the health report |
+| `pin` | `hotato pin` | pin one incident (`apx-<id>#<rank>`) as a portable failure contract; `expect` is the human yield/hold label |
+| `prove` | `hotato prove` | the CI gate: re-measure pinned contracts and any other activated check into one proof |
+| `run_scenarios` | `hotato lab simulate` | run a scenario file or bundled scenario with the deterministic scripted caller |
+| `list_scenarios` | `hotato lab simulate --list` | the bundled scenario packs, red-team probes included |
+| `generate_scenarios` | `hotato lab scenario generate` | a scenario suite from an agent's system prompt file |
+| `describe_metrics` | `hotato lab metrics` | the metric catalog |
+| `describe` | `hotato describe` | the CLI's generated capability manifest |
+| `list_incidents` | reads `check` output | stored incidents, each as `check` returned it plus its call and whether `pin` accepts it |
+
+Path arguments go through the same sandbox as `voice_eval_run`. Paths a tool
+reads stay inside the server's working directory, the OS temp directory and
+hotato's bundled fixtures, or `HOTATO_MCP_INPUT_DIR` when it is set. Paths it
+writes (`out`, `junit`, `dir`, `output`) stay inside the working directory or
+the OS temp directory, or `HOTATO_MCP_REPORT_DIR` when it is set, and an
+existing file hotato did not produce is never overwritten. A positional
+argument that starts with `-` is refused, so no argument becomes a CLI flag. The skills that walk an agent through
+these tools are in [`AGENT-NATIVE.md`](AGENT-NATIVE.md).
 
 ## The scoring tool: `voice_eval_run`
 

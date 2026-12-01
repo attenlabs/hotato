@@ -1,0 +1,874 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "concierge-agent"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "livekit-agents"
+     },
+     "spans": [
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000001",
+       "name": "agent_session",
+       "kind": 1,
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000050000000000",
+       "attributes": [
+        {
+         "key": "lk.room_name",
+         "value": {
+          "stringValue": "call-7f3a"
+         }
+        },
+        {
+         "key": "lk.job_id",
+         "value": {
+          "stringValue": "AJ_kd83Hs"
+         }
+        },
+        {
+         "key": "lk.agent_name",
+         "value": {
+          "stringValue": "concierge"
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000002",
+       "name": "user_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000001800000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000003",
+       "name": "user_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000002000000000",
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.3
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.35
+         }
+        },
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "I need to move my appointment"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000004",
+       "name": "eou_detection",
+       "kind": 1,
+       "startTimeUnixNano": "1764000001800000000",
+       "endTimeUnixNano": "1764000002300000000",
+       "attributes": [
+        {
+         "key": "lk.eou.probability",
+         "value": {
+          "doubleValue": 0.91
+         }
+        },
+        {
+         "key": "lk.eou.endpointing_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000005",
+       "name": "agent_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002400000000",
+       "endTimeUnixNano": "1764000007000000000",
+       "attributes": [
+        {
+         "key": "lk.generation_id",
+         "value": {
+          "stringValue": "gen_1"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000006",
+       "name": "llm_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002400000000",
+       "endTimeUnixNano": "1764000003500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000005"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000007",
+       "name": "llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002420000000",
+       "endTimeUnixNano": "1764000003450000000",
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "lk.llm_metrics",
+         "value": {
+          "stringValue": "{\"ttft\": 0.35, \"duration\": 1.03}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000006"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000008",
+       "name": "tts_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002900000000",
+       "endTimeUnixNano": "1764000005500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000005"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000009",
+       "name": "tts_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002920000000",
+       "endTimeUnixNano": "1764000005400000000",
+       "attributes": [
+        {
+         "key": "lk.tts_metrics",
+         "value": {
+          "stringValue": "{\"ttfb\": 0.2}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000008"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000a",
+       "name": "agent_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000003120000000",
+       "endTimeUnixNano": "1764000005500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000005"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000b",
+       "name": "user_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000010000000000",
+       "endTimeUnixNano": "1764000011800000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000c",
+       "name": "user_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000010000000000",
+       "endTimeUnixNano": "1764000012000000000",
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.28
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        },
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "I need to move my appointment"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000d",
+       "name": "eou_detection",
+       "kind": 1,
+       "startTimeUnixNano": "1764000011800000000",
+       "endTimeUnixNano": "1764000012300000000",
+       "attributes": [
+        {
+         "key": "lk.eou.probability",
+         "value": {
+          "doubleValue": 0.91
+         }
+        },
+        {
+         "key": "lk.eou.endpointing_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000e",
+       "name": "agent_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012400000000",
+       "endTimeUnixNano": "1764000017000000000",
+       "attributes": [
+        {
+         "key": "lk.generation_id",
+         "value": {
+          "stringValue": "gen_2"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000000f",
+       "name": "llm_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012400000000",
+       "endTimeUnixNano": "1764000013500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b2000000000e"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000010",
+       "name": "llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012420000000",
+       "endTimeUnixNano": "1764000013450000000",
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "lk.llm_metrics",
+         "value": {
+          "stringValue": "{\"ttft\": 0.41, \"duration\": 1.03}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b2000000000f"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000011",
+       "name": "tts_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012900000000",
+       "endTimeUnixNano": "1764000015500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b2000000000e"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000012",
+       "name": "tts_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012920000000",
+       "endTimeUnixNano": "1764000015400000000",
+       "attributes": [
+        {
+         "key": "lk.tts_metrics",
+         "value": {
+          "stringValue": "{\"ttfb\": 0.25}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000011"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000013",
+       "name": "agent_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000013170000000",
+       "endTimeUnixNano": "1764000015500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b2000000000e"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000014",
+       "name": "user_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000020000000000",
+       "endTimeUnixNano": "1764000021800000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000015",
+       "name": "user_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000020000000000",
+       "endTimeUnixNano": "1764000022000000000",
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.33
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.42
+         }
+        },
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "I need to move my appointment"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000016",
+       "name": "eou_detection",
+       "kind": 1,
+       "startTimeUnixNano": "1764000021800000000",
+       "endTimeUnixNano": "1764000022300000000",
+       "attributes": [
+        {
+         "key": "lk.eou.probability",
+         "value": {
+          "doubleValue": 0.91
+         }
+        },
+        {
+         "key": "lk.eou.endpointing_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000017",
+       "name": "agent_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022400000000",
+       "endTimeUnixNano": "1764000027000000000",
+       "attributes": [
+        {
+         "key": "lk.generation_id",
+         "value": {
+          "stringValue": "gen_3"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000018",
+       "name": "llm_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022400000000",
+       "endTimeUnixNano": "1764000023500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000017"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000019",
+       "name": "llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022420000000",
+       "endTimeUnixNano": "1764000023450000000",
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "lk.llm_metrics",
+         "value": {
+          "stringValue": "{\"ttft\": 0.33, \"duration\": 1.03}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000018"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001a",
+       "name": "tts_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022900000000",
+       "endTimeUnixNano": "1764000025500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000017"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001b",
+       "name": "tts_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022920000000",
+       "endTimeUnixNano": "1764000025400000000",
+       "attributes": [
+        {
+         "key": "lk.tts_metrics",
+         "value": {
+          "stringValue": "{\"ttfb\": 0.18}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b2000000001a"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001c",
+       "name": "agent_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000023100000000",
+       "endTimeUnixNano": "1764000025500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000017"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001d",
+       "name": "user_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000030000000000",
+       "endTimeUnixNano": "1764000031800000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001e",
+       "name": "user_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000030000000000",
+       "endTimeUnixNano": "1764000032000000000",
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.25
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.61
+         }
+        },
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "I need to move my appointment"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000001f",
+       "name": "eou_detection",
+       "kind": 1,
+       "startTimeUnixNano": "1764000031800000000",
+       "endTimeUnixNano": "1764000032300000000",
+       "attributes": [
+        {
+         "key": "lk.eou.probability",
+         "value": {
+          "doubleValue": 0.91
+         }
+        },
+        {
+         "key": "lk.eou.endpointing_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000020",
+       "name": "agent_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032400000000",
+       "endTimeUnixNano": "1764000037000000000",
+       "attributes": [
+        {
+         "key": "lk.generation_id",
+         "value": {
+          "stringValue": "gen_4"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000021",
+       "name": "llm_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032400000000",
+       "endTimeUnixNano": "1764000033500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000020"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000022",
+       "name": "llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032420000000",
+       "endTimeUnixNano": "1764000033450000000",
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "lk.llm_metrics",
+         "value": {
+          "stringValue": "{\"ttft\": 0.52, \"duration\": 1.03}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000021"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000023",
+       "name": "tts_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032900000000",
+       "endTimeUnixNano": "1764000035500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000020"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000024",
+       "name": "tts_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032920000000",
+       "endTimeUnixNano": "1764000035400000000",
+       "attributes": [
+        {
+         "key": "lk.tts_metrics",
+         "value": {
+          "stringValue": "{\"ttfb\": 0.3}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000023"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000025",
+       "name": "agent_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000033220000000",
+       "endTimeUnixNano": "1764000035500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000020"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000026",
+       "name": "user_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000040000000000",
+       "endTimeUnixNano": "1764000041800000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000027",
+       "name": "user_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000040000000000",
+       "endTimeUnixNano": "1764000042000000000",
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.31
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.45
+         }
+        },
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "I need to move my appointment"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000028",
+       "name": "eou_detection",
+       "kind": 1,
+       "startTimeUnixNano": "1764000041800000000",
+       "endTimeUnixNano": "1764000042300000000",
+       "attributes": [
+        {
+         "key": "lk.eou.probability",
+         "value": {
+          "doubleValue": 0.91
+         }
+        },
+        {
+         "key": "lk.eou.endpointing_delay",
+         "value": {
+          "doubleValue": 0.5
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b20000000029",
+       "name": "agent_turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042400000000",
+       "endTimeUnixNano": "1764000047000000000",
+       "attributes": [
+        {
+         "key": "lk.generation_id",
+         "value": {
+          "stringValue": "gen_5"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b20000000001"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000002a",
+       "name": "llm_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042400000000",
+       "endTimeUnixNano": "1764000043500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000029"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000002b",
+       "name": "llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042420000000",
+       "endTimeUnixNano": "1764000043450000000",
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "lk.llm_metrics",
+         "value": {
+          "stringValue": "{\"ttft\": 0.38, \"duration\": 1.03}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b2000000002a"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000002c",
+       "name": "tts_node",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042900000000",
+       "endTimeUnixNano": "1764000045500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000029"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000002d",
+       "name": "tts_request",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042920000000",
+       "endTimeUnixNano": "1764000045400000000",
+       "attributes": [
+        {
+         "key": "lk.tts_metrics",
+         "value": {
+          "stringValue": "{\"ttfb\": 0.22}"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "b2000000002c"
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "b2000000002e",
+       "name": "agent_speaking",
+       "kind": 1,
+       "startTimeUnixNano": "1764000043140000000",
+       "endTimeUnixNano": "1764000045500000000",
+       "attributes": [],
+       "status": {},
+       "parentSpanId": "b20000000029"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -39,7 +39,7 @@ Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio
 | **Review** | A review queue of flagged calls; each pass/fail label is saved as a file and calibrates the judge. | `/review` in `hotato console` &#183; [WORKSPACE.md](https://github.com/attenlabs/hotato/blob/main/docs/WORKSPACE.md) |
 | **Trends and latency** | Per-turn STT, LLM and TTS latency with P50/P95 from OTel traces; daily trends and the latency distribution in the console. | `hotato trace latency --otel trace.json` &#183; [LATENCY-STAGES.md](https://github.com/attenlabs/hotato/blob/main/docs/LATENCY-STAGES.md) |
 | **CI gate** | Pins a failing call as a content-addressed contract; the GitHub Action fails the pull request while it still fails. | `hotato pin apx-<id>` &#183; [CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
-| **Team console** | Self-hosted team web app: scored calls, persona test runs, alert rules and connections. | `docker compose -f docker-compose.cloud.yml up -d --build` &#183; [CLOUD.md](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md) |
+| **Team console** | Self-hosted team web app: scored calls, persona test runs, alert rules and connections. | `docker compose up` &#183; [CLOUD.md](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md) |
 | **Atlas** | Public reports of voice-agent failure modes across stacks, grouped by mode, regenerated hourly. | https://hotato.dev/atlas/ |
 
 ## Quickstart
@@ -93,7 +93,26 @@ Committed starters: [`examples/livekit-starter`](https://github.com/attenlabs/ho
 
 ### Docker
 
-The team console, self-hosted:
+The team console, self-hosted, from a clone, in one command:
+
+```bash
+docker compose up
+```
+
+Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
+
+It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md)). That owner's own project starts with the demo's failing calls as sample data: open one, press **Add to test set**, then **Run test set**. Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md)).
+
+The same console on your laptop, with no Docker and no account, filled with the demo workspace:
+
+```bash
+pip install 'hotato[cloud]'
+hotato ui --demo
+```
+
+Details: [`docs/LOCAL-UI.md`](https://github.com/attenlabs/hotato/blob/main/docs/LOCAL-UI.md).
+
+Advanced, for production installs that pass every secret by hand (no demo; the first `/signup` creates the first account):
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
@@ -101,8 +120,7 @@ export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsa
 docker compose -f docker-compose.cloud.yml up -d --build
 ```
 
-Open `http://127.0.0.1:8080`; the first `/signup` creates the first account ([`docs/CLOUD.md`](https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md)).
-The read-only evidence workspace is `docker compose up -d` on `127.0.0.1:8321` ([`docs/SELF-HOST.md`](https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md)).
+The read-only evidence workspace is `docker compose --profile workspace up -d` on `127.0.0.1:8321`.
 
 ### CI
 
@@ -116,10 +134,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v1.23.0
+      - uses: attenlabs/hotato@v1.24.0
         with:
           contracts: contracts/
-          hotato-version: 1.23.0
+          hotato-version: 1.24.0
 ```
 
 `contracts/` holds what `pin` wrote. Full workflow: [`docs/CI.md`](https://github.com/attenlabs/hotato/blob/main/docs/CI.md).

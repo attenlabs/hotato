@@ -8,18 +8,107 @@ stdlib-only and never imports it.
 ## Self-host in one command
 
 ```bash
+docker compose up
+```
+
+From a fresh clone this builds the console, starts Postgres, generates the secrets, seeds a
+read-only demo workspace and prints the URL and the first sign-in's password. Open
+`http://localhost:8080`. Everyone else joins through an invite link from Settings. Settings,
+upgrades and the one-click hosts: [`SELF-HOST.md`](SELF-HOST.md).
+
+Advanced: to pass every secret by hand, with no demo seed, use the manual compose file. The
+first visit to `/signup` then creates the first account and its organisation; after that
+sign-up closes unless you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
+
+```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
 export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
 docker compose -f docker-compose.cloud.yml up -d --build
 ```
 
-Open `http://127.0.0.1:8080`. The first visit to `/signup` creates the first account and
-its organisation; after that sign-up closes unless you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
-Everyone else joins through an invite link from Settings, or you run
-`hotato cloud admin create-user someone@example.com` inside the container.
+Create an account inside either container with `hotato cloud admin create-user someone@example.com`.
 
 Without Docker: `pip install 'hotato[cloud]'`, set `HOTATO_CLOUD_SECRET`, run
 `hotato cloud serve --port 8080` (SQLite file `hotato-cloud.sqlite3` in the working directory).
+
+## First run: connect a platform, pull calls
+
+The project nav is Overview, Agents, Calls, Scenarios, Runs, Evaluators, Review, Alerts and
+Settings (plus Billing for owners when plans are on). A project with no connection, no calls
+and no runs opens on three setup steps:
+
+1. Pick your platform: one tile per supported connection (Vapi, Retell, Twilio).
+2. Paste its key (owners). It is saved encrypted, as under Settings > Connections, with the
+   same **Test connection** check.
+3. **Pull calls now** runs the scheduled monitor's pull once, right away: the first pull takes
+   the newest 20 calls of the last 7 days, later pulls the calls created since. Each call is
+   stored; a two-channel recording is scored (a scored call on the plan). The page lists the
+   first calls with a link to the latest one.
+
+A project without traffic can **Run a sample test** instead: one should-yield and one
+should-hold persona call a Vapi or Retell agent picked from the platform's agent list, with the
+Run test form's defaults. **Open the demo workspace** appears when the server has one.
+`?setup=skip` on the project URL opens the Overview.
+
+**Agents** lists the agents on the connected platforms (Vapi assistants, Retell agents) merged
+with the agent ids on the project's calls, one row per platform and agent: last call time, calls
+in the last 7 days and the pass rate over them (the share with no critical incident). A
+connection with neither shows one row for itself. An agent's page lists its recent calls.
+
+## End-of-call webhook
+
+Vapi and Retell can send each finished call as it ends. Point the platform's end-of-call
+webhook (Vapi server URL, Retell webhook URL) at the project's ingest URL and send a project
+API token in a header:
+
+```text
+POST https://hotato.example.com/p/<project-id>/ingest/vapi
+POST https://hotato.example.com/p/<project-id>/ingest/retell
+Authorization: Bearer <project API token>      (or X-Hotato-Token: <token>)
+```
+
+Use the header form wherever the platform lets you set a header. A
+`?token=<project API token>` query parameter still works for a platform
+that only takes a URL; the console removes the token from the request line it writes to the
+uvicorn and gunicorn access logs, but a proxy or load balancer in front may log the full URL.
+
+A Vapi `end-of-call-report` or a Retell `call_ended` / `call_analyzed` event answers 202 and
+queues the call as a background job: its recording is fetched with the project's saved key and
+scored by the same run as **Pull calls now**, so rules and alerts apply. Other events answer
+200 and are ignored; a call already stored is not fetched again, and the same call sent twice
+while it waits is queued once. The receiver never moves the scheduled monitor's cursor.
+
+A call whose recording is not ready yet is tried again 2, 7, 17 and 30 minutes after the
+event, five tries in all; after the fifth it is stored unscored. When the project's scheduled
+monitor pulls the same platform, the call joins the monitor's retry queue instead.
+
+## Background jobs and limits
+
+**Pull calls now**, **Run test set** (and the re-check after **Add to test set**) and webhook
+calls run as background jobs, so the page answers at once and shows the job's progress until
+it finishes. Jobs are stored in the `cloud_jobs` table; each server process runs up to four at
+a time.
+
+- One pull and one test-set run can be in flight per project. A second click while one runs
+  opens the running one instead of starting another.
+- Each member can start 6 pulls and test-set runs in 10 minutes, across projects. Past that
+  the page says how many minutes until the next can start. Pinning a call still adds it to the
+  test set; only the re-check waits.
+- A job whose server stopped (a restart, a crash) is marked failed: after 15 minutes queued or
+  30 minutes running. Its place frees up and the page says to start it again.
+- The test set keeps its newest 200 runs; older runs are deleted with their cases, review
+  items and recordings.
+- With plans on, a scheduled scenario run due while the organisation's hard-limit plan has
+  no simulation minutes left is skipped: no run is created, the schedule moves to its next
+  interval, and the Tests page lists the skip with its reason.
+- Finished jobs are deleted after 30 days.
+
+The platform agent list (Agents, the sample-test picker) is cached for 5 minutes per key, and
+a platform error for 60 seconds. **Refresh** on the Agents page lists every platform again
+now; saving a new key lists it afresh.
+
+`python -m hotato.cloud monitor-tick` and `python -m hotato.cloud --drain` also run every
+queued job that is due, including a webhook retry whose timer died with a restart.
 
 ## Send data to it
 
@@ -44,9 +133,10 @@ are edited under Alerts.
 
 ## Scheduled monitor
 
-The app can also pull and score a project's calls itself. Under Alerts an owner picks a
-schedule (off, every hour, every 6 hours, every day) and one of the project's saved Vapi,
-Retell or Twilio connections, and saves the destinations the rules send to: Slack, Microsoft
+The app can also pull and score a project's calls itself. Under Settings > Connections an
+owner picks a schedule (off, every hour, every 6 hours, every day) and one of the project's
+saved Vapi, Retell or Twilio connections; under Alerts they save the destinations the rules
+send to: Slack, Microsoft
 Teams, a JSON webhook, a PagerDuty routing key and email recipients. Webhook URLs and the
 routing key are stored encrypted and never shown again; a blank field keeps the saved value.
 
@@ -63,7 +153,7 @@ call on the plan and sends the alerts its rules fire, each linking to the call's
 A run is claimed before it starts, so overlapping ticks never run a project twice, and a
 repeated run stores nothing twice. Recordings and reports live in a scratch directory removed
 after the run. The last run's time, calls, alerts and status (or the vendor error) show under
-Alerts. On the Free plan a project at its monthly allowance is skipped with status `limit`, and
+Settings > Connections and Alerts. On the Free plan a project at its monthly allowance is skipped with status `limit`, and
 one notice a month goes to its destinations (never PagerDuty). Exit 0 when the tick ran, 2 when
 the configuration is unusable.
 

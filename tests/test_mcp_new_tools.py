@@ -276,6 +276,18 @@ _MINIMAL_CALL = {
     "artifact_verify": lambda t: t("x"),
 }
 
+# The core-loop tools route every body through run_core_tool (list_incidents
+# through mcp_list_incidents), each wrapped in the same _guarded choke point.
+_TOOL_DELEGATE.update({
+    name: ("mcp_list_incidents" if name == "list_incidents" else "run_core_tool")
+    for name in m.CORE_TOOL_NAMES
+})
+_MINIMAL_CALL.update({
+    "pin": lambda t: t("apx-000000000000#1"),
+    "run_scenarios": lambda t: t("s.json"),
+    "generate_scenarios": lambda t: t("prompt.txt", "out"),
+})
+
 
 @pytest.mark.parametrize("exc,expect_code", [
     # a HANDLED class routes through errors.classify to its SPECIFIC schema code

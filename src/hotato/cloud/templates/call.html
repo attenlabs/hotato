@@ -2,34 +2,140 @@
 {% block title %}Call {{ call.call_id }} - hotato{% endblock %}
 {% block body %}
 <p><a href="/p/{{ project.id }}/calls">&larr; Calls</a></p>
-<h1>Call <span class="mono">{{ call.call_id }}</span></h1>
 {% set n_crit = (call.incidents or [])|length - n_warn %}
-<div class="grid">
-  <div class="stat"><div class="k">Time</div><div class="v sm">{{ fmt_ts(call.ts) }}</div></div>
-  <div class="stat"><div class="k">Agent</div><div class="v sm">{{ call.agent_id or '-' }}</div><span class="muted">{{ call.stack }}</span></div>
-  <div class="stat"><div class="k">Duration</div><div class="v">{{ fmt_dur(call.duration_s) }}</div></div>
-  <div class="stat"><div class="k">Stability score</div><div class="v">{{ fmt_num(call.score, 0) }}</div>
-    <span class="muted">{% if call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
+<div class="pagehead">
+<div><h1>Call <span class="mono">{{ call.call_id }}</span></h1>
+<p class="sub callmeta"><span class="chip {{ verdict }}">{{ 'not scored' if verdict == 'unscored' else verdict }}</span>
+<span>{{ call.agent_id or 'no agent id' }} <span class="muted">{{ call.stack }}</span></span>
+<span>{{ fmt_ts(call.ts) }}</span><span>{{ fmt_dur(call.duration_s) }}</span></p></div>
+<span class="grow"></span>
+<div class="actions">
+{% if can_pin %}
+<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/testset" class="pinform">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="at_s" value="{{ '%.2f'|format(pin_target.at_s) }}">
+<label for="expect" class="vh">What the agent should have done</label>
+<select id="expect" name="expect" class="auto"><option value="yield">expect yield: stop talking</option><option value="hold">expect hold: keep talking</option></select>
+<button type="submit">Add to test set</button>
+</form>
+{% endif %}
+{% if pinned %}<a class="btn secondary" href="/p/{{ project.id }}/testset">In the test set ({{ pinned|length }})</a>{% endif %}
 </div>
+</div>
+{% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+{% if testset_error %}<p class="err" role="alert">{{ testset_error }}</p>{% endif %}
+<div class="tagrow" aria-label="Tags">
+{% for t in tags %}
+{% if can_write %}<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/tags/delete" class="di">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ t }}">
+<span class="chip tag">{{ t }} <button type="submit" class="x" aria-label="Remove tag {{ t }}">&times;</button></span></form>
+{% else %}<span class="chip tag">{{ t }}</span>{% endif %}
+{% endfor %}
+{% if can_write %}<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/tags" class="tagadd">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label for="newtag" class="vh">Add a tag</label><input id="newtag" name="tag" maxlength="40" placeholder="Add a tag">
+<button type="submit" class="secondary">Add</button></form>{% endif %}
+</div>
+{% if tag_error %}<p class="err" role="alert">{{ tag_error }}</p>{% endif %}
+
+{% if wave or has_audio %}
+<section class="card player" aria-labelledby="aud" data-callview data-dur="{{ duration or 0 }}" data-x0="{{ geom.x0 }}" data-pw="{{ geom.pw }}" data-vw="{{ geom.vw }}">
+<h2 id="aud">Recording</h2>
+{% if wave %}<div class="tl">{{ wave }}</div>{% endif %}
+{% if has_audio %}<audio id="call-audio" controls preload="metadata" src="/p/{{ project.id }}/calls/{{ call.id }}/audio"></audio>
+<p class="muted nm small">Caller on the top channel, agent below. Select a marker or a point on the waveform to play from that moment.</p>
+{% else %}<p class="muted nm small">Speech of each party from the stored timeline, with one marker per incident.</p>{% endif %}
+</section>
+{% endif %}
+
 {% if timeline %}
 <section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>
-<div class="tl">{{ timeline_svg(timeline) }}</div>
+<div class="tl" data-playhead data-y1="{{ geom.y1 }}" data-y2="{{ geom.y2 }}">{{ timeline_svg(timeline) }}</div>
 {% if summary %}<p class="muted nm">Measured: {{ summary }}{% if timeline.source %} Source: {{ timeline.source }}.{% endif %}</p>{% endif %}</section>
 {% endif %}
-{% if has_audio %}
-<section class="card" aria-labelledby="aud"><h2 id="aud">Recording</h2>
-<audio controls preload="metadata" src="/p/{{ project.id }}/calls/{{ call.id }}/audio"></audio></section>
+
+<div class="cols">
+<div class="colmain">
+{% if transcript %}
+<section class="card" aria-labelledby="trh"><h2 id="trh">Transcript</h2>
+<ol class="transcript" aria-label="Transcript, select a line to play from it">
+{% for ln in transcript.lines %}
+<li class="tline {{ ln.role }}" data-seek="{{ '%.2f'|format(ln.t) }}" data-t="{{ ln.t }}" tabindex="0" role="button"><span class="who">{{ ln.role }}</span><span class="t mono">{{ fmt_num(ln.t, 1) }}s</span><span class="txt">{{ ln.text }}</span></li>
+{% endfor %}
+</ol>
+<p class="muted nm small">Source: {{ transcript.source }}.</p>
+</section>
 {% endif %}
+
 <section class="card" aria-labelledby="inc"><h2 id="inc">Incidents</h2>
-{% if call.incidents %}
-<div class="tablewrap"><table><thead><tr><th>Type</th><th>Severity</th><th class="num">At</th><th>Detail</th></tr></thead><tbody>
-{% for i in call.incidents %}<tr><td>{{ i.type }}</td><td><span class="chip sev-{{ i.severity }}">{{ i.severity }}</span></td><td class="num">{{ fmt_num(i.at_s, 2) }}s</td><td>{{ i.detail }}</td></tr>{% endfor %}
+{% if incidents %}
+<div class="tablewrap"><table><thead><tr><th>#</th><th>Type</th><th>Severity</th><th class="num">At</th><th>Detail</th></tr></thead><tbody>
+{% for i in incidents %}<tr><td>{{ loop.index }}</td><td>{{ i.type }}{% if (i.at_s|round(2)) in pinned_at %} <span class="chip">in test set</span>{% endif %}</td><td><span class="chip sev-{{ i.severity }}">{{ i.severity }}</span></td>
+<td class="num">{% if has_audio %}<button type="button" class="link" data-seek="{{ '%.2f'|format(i.at_s) }}">{{ fmt_num(i.at_s, 2) }}s</button>{% else %}{{ fmt_num(i.at_s, 2) }}s{% endif %}</td><td>{{ i.detail }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No incidents were recorded for this call.</p>{% endif %}
 </section>
+</div>
+
+<div class="colside">
+<section class="card" aria-labelledby="met"><h2 id="met">Metrics</h2>
+<div class="stat inset"><div class="k">Stability score</div><div class="v">{{ fmt_num(call.score, 0) }}</div>
+<span class="muted">{% if call.score is none and trace is defined and trace and trace.origin == 'otlp' %}not scored: created from an OpenTelemetry trace, no recording{% elif call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
+{% if evaluators %}
+<ul class="evals">
+{% for e in evaluators %}
+<li><span class="chip {{ {'fail': 'fail', 'warn': 'unknown', 'pass': 'pass'}.get(e.state, '') }}">{{ {'fail': 'fail', 'warn': 'warning', 'pass': 'pass'}.get(e.state, 'measured') }}</span>
+<span class="ename">{{ e.label }}</span> <span class="mono">{{ e.value }}</span>
+<div class="muted small">{{ e.desc }}{% if e.detail %}: {{ e.detail }}{% endif %}</div></li>
+{% endfor %}
+</ul>
+{% endif %}
+</section>
+{% if trace is defined and trace %}{% include "_call_latency.html" %}{% endif %}
+
+<section class="card" aria-labelledby="al"><h2 id="al">Alerts fired</h2>
+{% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted">No alert rule fired on this call.</p>{% endif %}
+</section>
+</div>
+</div>
+
+<section class="card" id="comments" aria-labelledby="cmh"><h2 id="cmh">Comments</h2>
+{% if comments %}
+<ol class="comments">
+{% for cm in comments %}
+<li class="comment"><div class="chead"><strong>{{ cm.author_email }}</strong> <span class="muted">{{ fmt_ts(cm.created_at) }}{% if cm.updated_at %}, edited{% endif %}</span>
+{% if cm.at_s is not none %}<button type="button" class="link" data-seek="{{ '%.2f'|format(cm.at_s) }}">at {{ fmt_num(cm.at_s, 2) }}s</button>{% endif %}</div>
+<p class="cbody">{{ cm.body }}</p>
+{% if can_write and (can_edit(cm) or can_delete(cm)) %}<div class="actions">
+{% if can_edit(cm) %}<details><summary>Edit</summary>
+<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/comments/{{ cm.id }}/edit">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label for="eb-{{ cm.id }}">Comment</label><textarea id="eb-{{ cm.id }}" name="body" rows="3" maxlength="4000">{{ cm.body }}</textarea>
+<label for="ea-{{ cm.id }}">At (seconds, optional)</label><input id="ea-{{ cm.id }}" name="at_s" inputmode="decimal" value="{{ '' if cm.at_s is none else cm.at_s }}">
+<p class="actions"><button type="submit">Save</button></p></form></details>{% endif %}
+{% if can_delete(cm) %}<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/comments/{{ cm.id }}/delete" class="di">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Delete</button></form>{% endif %}
+</div>{% endif %}</li>
+{% endfor %}
+</ol>
+{% endif %}
+{% if comment_error %}<p class="err" role="alert">{{ comment_error }}</p>{% endif %}
+{% if can_write %}
+<form method="post" action="/p/{{ project.id }}/calls/{{ call.id }}/comments" class="cform">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label for="cbody">Add a comment</label><textarea id="cbody" name="body" rows="3" maxlength="4000" required>{{ draft.body if draft else '' }}</textarea>
+<div class="inline"><div><label for="cat">At (seconds, optional)</label><input id="cat" name="at_s" inputmode="decimal" value="{{ draft.at_s if draft else '' }}"></div>
+{% if has_audio %}<div class="fit"><button type="button" class="secondary" data-now-into="cat">Use the playback time</button></div>{% endif %}
+<div class="fit"><button type="submit">Comment</button></div></div>
+</form>
+{% endif %}
+</section>
+
+{% if panel is defined %}{% include "_evals.html" %}{% endif %}
 {% if pin_cmd %}
 <section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
-{% if has_audio %}<p>Turn this call's barge-in into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code class="mono">{{ call.call_id }}.wav</code>, then run:</p>
+{% if can_pin %}<p>Add to test set (above) makes the contract here. To pin it from your own checkout with the open-source <code>hotato</code> CLI instead, save the recording as <code class="mono">{{ call.call_id }}.wav</code> and run:</p>
+{% elif has_audio %}<p>Turn this call's barge-in into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code class="mono">{{ call.call_id }}.wav</code>, then run:</p>
 {% else %}<p>This call was pushed from a local monitor. Pin it from that monitor's store with the open-source <code>hotato</code> CLI:</p>{% endif %}
 <pre id="pin-cmd">{{ pin_cmd }}</pre>
 <p class="actions"><button type="button" class="secondary" data-copy="pin-cmd">Copy commands</button>
@@ -37,9 +143,6 @@
 <p class="muted nm"><code>hotato pin</code> freezes the incident as a contract under <code>contracts/</code>; <code>hotato prove</code> in CI fails when an agent build repeats it.</p>
 </section>
 {% endif %}
-<section class="card" aria-labelledby="al"><h2 id="al">Alerts fired</h2>
-{% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted">No alert rule fired on this call.</p>{% endif %}
-</section>
 {% if call.report_path %}
 <section class="card" aria-labelledby="rp"><h2 id="rp">Report</h2>
   {% set href = safe_href(call.report_path) %}

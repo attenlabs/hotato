@@ -5,17 +5,34 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
+import math
 import re
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import connections, monitoring, plans, queries, schemas, simrun, turns, usage
+from . import agents as agents_mod
+from . import (
+    callview,
+    comments,
+    connections,
+    jobs,
+    monitoring,
+    plans,
+    queries,
+    schemas,
+    simrun,
+    testset,
+    turns,
+    usage,
+)
 from . import db as m
+from .api import _json_body
 from .deps import (
     ANON_COOKIE,
     ROLES,
@@ -25,7 +42,9 @@ from .deps import (
     csrf_guard,
     current_user,
     end_demo,
+    ensure_not_suspended,
     get_db,
+    member_ctx,
     note_attempt,
     owner_ctx,
     pretty_json,
@@ -296,7 +315,7 @@ def create_project(org_id: str, name: str = Form(""), user=Depends(require_user)
     p = m.Project(org_id=org_id, name=name)
     db.add(p)
     db.commit()
-    return redirect(f"/p/{p.id}/settings")
+    return redirect(f"/p/{p.id}/onboarding")
 
 
 def _base(request, ctx: ProjectCtx, user, db, section, **extra):
@@ -310,56 +329,53 @@ def _base(request, ctx: ProjectCtx, user, db, section, **extra):
 def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
              user=Depends(require_user), db: DbSession = Depends(get_db)):
     ov = queries.overview(db, ctx.project.id)
-    return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov))
+    if _needs_setup(request, db, ctx, ov):
+        return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
+    return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov,
+                                                    n_samples=sample_calls(db, ctx)))
 
 
 # ---------------------------------------------------------------------- calls
 
 def _float_or_none(v: str) -> Optional[float]:
     try:
-        return float(v) if v.strip() else None
+        f = float(v) if v.strip() else None
     except ValueError:
         return None
+    return f if f is None or math.isfinite(f) else None
 
 
 @router.get("/p/{pid}/calls")
 def calls(request: Request, agent: str = "", since: str = "7d", incident_type: str = "",
-          only_incidents: str = "", score_below: str = "", page: int = 1,
+          only_incidents: str = "", score_below: str = "", page: int = 1, q: str = "",
+          verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
           ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
           db: DbSession = Depends(get_db)):
     page = max(1, min(page, 10000))
-    rows, total = queries.calls_page(
-        db, ctx.project.id, agent=agent or None, since=since, incident_type=incident_type or None,
+    verdict = verdict if verdict in callview.VERDICTS else ""
+    rows, total = callview.search_calls(
+        db, ctx.project.id, q=q, agent=agent, verdict=verdict, incident_type=incident_type,
+        tag=tag, since=since, date_from=date_from, date_to=date_to,
         only_incidents=bool(only_incidents), score_below=_float_or_none(score_below), page=page)
     f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
-             score_below=score_below)
+             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
+             date_to=date_to)
     return render(request, "calls.html", **_base(
         request, ctx, user, db, "calls", rows=rows, total=total, page=page, f=f,
         pages=max(1, -(-total // queries.PAGE)), agents=queries.call_filters(db, ctx.project.id),
-        since_options=list(queries.SINCE)))
+        since_options=list(queries.SINCE), qs=urlencode({k: v for k, v in f.items() if v}),
+        metrics=callview.metric_options(db, ctx.project.id),
+        tags_all=comments.project_tags(db, ctx.project.id),
+        tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
+        verdict_of=callview.verdict, chips_of=callview.metric_chips,
+        notice=request.query_params.get("notice", "")[:300],
+        n_samples=sample_calls(db, ctx)))
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
 def call_detail(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
-    c = _call(db, ctx, call_pk)
-    has_audio = bool(simrun.audio_file(request.app.state.settings, c.audio_path))
-    tl = c.timeline if isinstance(c.timeline, dict) else None
-    # a call is offered as a CI test when it carries a critical barge-in or
-    # talk-over: the moment `hotato pin` turns into a yield contract
-    target = turns.pin_target((tl or {}).get("incidents") or [])
-    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
-                   for i in c.incidents or [])
-    pin_cmd = None
-    if critical and has_audio and target and target.get("ref") \
-            and target.get("severity") == "critical":
-        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
-    elif critical:
-        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
-    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
-    return render(request, "call.html", **_base(
-        request, ctx, user, db, "calls", call=c, has_audio=has_audio, timeline=tl,
-        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl)))
+    return _call_page(request, ctx, user, db, _call(db, ctx, call_pk))
 
 
 def _call(db, ctx, call_pk) -> m.Call:
@@ -391,7 +407,8 @@ def tests(request: Request, page: int = 1, ctx: ProjectCtx = Depends(project_ctx
         m.SimRun.test_run_pk.in_([r.id for r in rows])))} if rows else {}
     return render(request, "tests.html", **_base(
         request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50)),
-        sims=sims))
+        sims=sims, skipped=jobs.recent(db, ctx.project.id, jobs.SCHEDULE, "skipped")
+        if page == 1 else []))
 
 
 def _run(db, ctx, run_pk) -> m.TestRun:
@@ -421,7 +438,8 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
     return render(request, "testrun.html", **_base(
         request, ctx, user, db, "tests", run=r, cases=cases, sim=sim, sim_cases=sim_cases,
         reasons=reasons, n_judged=sum(1 for s in statuses if s in simrun.CASE_JUDGED),
-        n_completed=statuses.count("completed")))
+        n_completed=statuses.count("completed"),
+        run_evals=run_eval_summary(db, ctx, cases, sim_cases)))
 
 
 def _verdicts(case: m.TestCaseRow) -> list:
@@ -432,21 +450,38 @@ def _verdicts(case: m.TestCaseRow) -> list:
 @router.get("/p/{pid}/tests/{run_pk}/cases/{case_pk}")
 def test_case(run_pk: str, case_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return _case_page(request, ctx, user, db, run_pk, case_pk)
+
+
+def _case_row(db, ctx, run_pk, case_pk):
     r = _run(db, ctx, run_pk)
     c = db.scalar(select(m.TestCaseRow).where(
         m.TestCaseRow.id == case_pk, m.TestCaseRow.test_run_pk == r.id,
         m.TestCaseRow.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
+    return r, c
+
+
+def _case_page(request, ctx, user, db, run_pk, case_pk, status=200, **extra):
+    r, c = _case_row(db, ctx, run_pk, case_pk)
     sc = db.get(m.SimCase, c.id)
     has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
     tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
     pin = tl.get("pin") or {}
     pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if has_audio else None
-    return render(request, "case.html", **_base(
+    pinned = testset.item_for_case(db, r, c)
+    extra.setdefault("testset_error", None)
+    return render(request, "case.html", status, **_base(
         request, ctx, user, db, "tests", run=r, case=c, sim_case=sc, has_audio=has_audio,
         reason=turns.reason(_verdicts(c)), pin_cmd=pin_cmd,
-        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl)))
+        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl),
+        can_pin=bool(has_audio and pin.get("ref") and ctx.can_run), pinned=pinned,
+        pinned_href=testset.source_href(pinned) if pinned else None,
+        pinned_cmd=testset.verify_command(pinned) if pinned else None,
+        pinned_bundle=bool(pinned and testset.bundle_dir(request.app.state.settings, pinned)),
+        panel=eval_panel(db, ctx, "case", c.id, evaluators.for_case(db, ctx.project.id, c, sc)),
+        **extra))
 
 
 # --------------------------------------------------------------------- alerts
@@ -480,6 +515,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         email_to=", ".join(saved.get("email_to") or []), smtp_ready=monitoring.smtp_ready(),
         dest_error=None, dest_saved=request.query_params.get("dest_saved"),
         channels=schemas.CHANNELS)
+    c.update(rule_form_ctx())
     c.update(extra)
     return c
 
@@ -524,6 +560,7 @@ def _monitor_row(db, project_id) -> m.ProjectMonitor:
     return row
 
 
+@router.post("/p/{pid}/settings/monitor", dependencies=[Depends(csrf_guard)])
 @router.post("/p/{pid}/alerts/monitor", dependencies=[Depends(csrf_guard)])
 def monitor_save(request: Request, schedule: str = Form("off"), provider: str = Form(""),
                  ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
@@ -543,7 +580,7 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
     elif schedule != "off" and not provider and len(conns) > 1:
         err = "Several connections are saved: pick the one to monitor."
     if err:
-        return render(request, "alerts.html", 400, **_alerts_ctx(
+        return render(request, "settings.html", 400, **_settings_ctx(
             request, ctx, user, db, monitor_error=err))
     row = _monitor_row(db, ctx.project.id)
     provider = provider or (conns[0] if len(conns) == 1 else None)
@@ -554,7 +591,7 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
         row.schedule, row.next_run_at = schedule, None
     row.updated_at, row.updated_by = m.utcnow(), user.id
     db.commit()
-    return redirect(f"/p/{ctx.project.id}/alerts?monitor_saved=1")
+    return redirect(f"/p/{ctx.project.id}/settings?monitor_saved=1#monitor")
 
 
 @router.post("/p/{pid}/alerts/destinations", dependencies=[Depends(csrf_guard)])
@@ -608,7 +645,8 @@ def _settings_ctx(request, ctx, user, db, **extra):
         m.Connection.project_id == ctx.project.id))}
     return _base(request, ctx, user, db, "settings", members=members, tokens=tokens, conns=conns,
                  providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
-                 new_token=None, invite_link=None, error=None, **extra)
+                 new_token=None, invite_link=None, error=None,
+                 **{**_monitor_settings(request, db, ctx), **extra})
 
 
 @router.get("/p/{pid}/settings")
@@ -800,3 +838,1320 @@ def billing(request: Request, org: str = "", user=Depends(require_user),
                   seats=seats, upgrades=upgrades, first_project=first, rates=plans.OVERAGE_USD,
                   portal=safe_href(st.billing_portal_url),
                   contact=contact_href(st, f"Enterprise plan for {o.name}"))
+
+
+# ------------------------------------------------------- first run: onboarding
+
+log = logging.getLogger(__name__)
+SAMPLE_CATEGORIES = ("should_yield", "should_hold")  # one persona each: a yield and a hold
+FIRST_CALLS = 10
+
+
+def _conns(db, project_id) -> dict:
+    return {c.provider: c for c in db.scalars(select(m.Connection).where(
+        m.Connection.project_id == project_id).order_by(m.Connection.provider))}
+
+
+def _needs_setup(request, db, ctx, ov) -> bool:
+    """A project with no connection, no calls and no test runs opens on the
+    setup steps instead of an empty Overview (``?setup=skip`` shows the Overview)."""
+    if ov["total_calls"] or ov["latest_run"] or request.query_params.get("setup") == "skip":
+        return False
+    return not _conns(db, ctx.project.id)
+
+
+def _agent_lister(request):
+    """The platform agent lister, answered from the app's cache while fresh."""
+    base = getattr(request.app.state, "agent_lister", None) or connections.list_agents
+    cache = getattr(request.app.state, "agent_cache", None)
+    return cache.lister(base) if cache is not None else base
+
+
+def _monitor_settings(request, db, ctx) -> dict:
+    """What the Settings > Connections monitor block and the pull buttons need."""
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
+    out = dict(mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
+               mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
+               monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
+               pull_provider=None, pull_providers=monitoring.PROVIDERS,
+               ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+    out.update(_pull_view(request, db, ctx))
+    return out
+
+
+def sample_form(provider: str, agent_id: str) -> dict:
+    """The Run test form a "Run a sample test" button submits: the form's
+    defaults (one call per persona, the default max duration) against the
+    picked agent, with the first should-yield and should-hold personas."""
+    personas = simrun.personas()
+    picked = [p for p in (next((x["id"] for x in personas if x["category"] == cat), None)
+                          for cat in SAMPLE_CATEGORIES) if p]
+    if not picked and personas:
+        picked = [personas[0]["id"]]
+    return {"target_kind": provider, "agent_id": agent_id.strip(), "count": "1",
+            "max_duration_s": str(simrun.DEFAULT_DURATION_S), "personas": picked, "probes": []}
+
+
+def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict:
+    conns = _conns(db, ctx.project.id)
+    provider = provider or request.query_params.get("provider", "")
+    if provider not in connections.PROVIDERS:
+        provider = next(iter(conns), "")
+    first_calls = db.scalars(select(m.Call).where(m.Call.project_id == ctx.project.id)
+                             .order_by(m.Call.ts.desc()).limit(FIRST_CALLS)).all()
+    # the sample test calls an agent on a platform the simulator dials (Vapi, Retell)
+    sample_provider = provider if provider in conns and \
+        simrun.TARGET_CONNECTION.get(provider) == provider else ""
+    sample_agents, sample_note = [], None
+    if sample_provider and not first_calls and ctx.can_run:
+        try:
+            key = request.app.state.vault.decrypt(conns[sample_provider].secret_enc)
+            sample_agents = list(_agent_lister(request)(sample_provider, key) or [])
+        except ValueError as exc:
+            sample_note = str(exc)
+    c = _base(request, ctx, user, db, "overview", conns=conns, provider=provider,
+              providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS,
+              conn=conns.get(provider), first_calls=first_calls,
+              step=3 if provider in conns else (2 if provider else 1),
+              base_url=str(request.base_url).rstrip("/"),
+              pull_providers=monitoring.PROVIDERS, ingest_providers=monitoring.WEBHOOK_PROVIDERS,
+              sample_provider=sample_provider, sample_agents=sample_agents,
+              sample_note=sample_note,
+              demo_href="/demo" if request.app.state.settings.demo_org else None,
+              key_error=None, pull_result=None, sample_error=None)
+    c.update(_pull_view(request, db, ctx))
+    c.update(extra)
+    return c
+
+
+@router.get("/p/{pid}/onboarding")
+def onboarding(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
+
+
+@router.post("/p/{pid}/onboarding/connection", dependencies=[Depends(csrf_guard)])
+def onboarding_connection(request: Request, provider: str = Form(""), api_key: str = Form(""),
+                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
+    """Step 2: save the platform key through the Settings save, then come back."""
+    if provider not in connections.PROVIDERS:
+        raise HTTPException(400, "pick a platform")
+    key, err = api_key.strip(), None
+    if not key or len(key) > 500:
+        err = f"Paste the {connections.KEY_HINTS[provider]}."
+    elif provider == "twilio":
+        try:
+            connections.twilio_pair(key)
+        except ValueError as exc:
+            err = f"{str(exc)[:1].upper()}{str(exc)[1:]}."
+    if err:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, key_error=err))
+    connection_save(request, provider=provider, api_key=key, ctx=ctx, db=db)
+    return redirect(f"/p/{ctx.project.id}/onboarding?provider={provider}#pull")
+
+
+@router.post("/p/{pid}/onboarding/{provider}/test", dependencies=[Depends(csrf_guard)])
+def onboarding_test(provider: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                    db: DbSession = Depends(get_db)):
+    connection_test(provider, request, ctx=ctx, db=db)
+    return redirect(f"/p/{ctx.project.id}/onboarding?provider={provider}#key")
+
+
+@router.post("/p/{pid}/settings/connections/{provider}/pull", dependencies=[Depends(csrf_guard)])
+def connection_pull(provider: str, request: Request, back: str = Form(""),
+                    ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    """Pull calls now: the scheduled monitor's run, once, for one saved
+    connection, as a background job (jobs.py). Returns at once to the page,
+    which polls the job and shows what it stored. A pull already in flight
+    for the project is shown instead of starting a second one."""
+    if provider not in monitoring.PROVIDERS or provider not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "no saved connection for that platform")
+    st = request.app.state
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, {"provider": provider})
+    except jobs.RateLimited as exc:
+        if back == "settings":
+            return render(request, "settings.html", 429, **_settings_ctx(
+                request, ctx, user, db, pull_error=exc.message, pull_provider=provider))
+        return render(request, "onboarding.html", 429, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=exc.message))
+    if created:
+        jobs.submit(st, job.id)
+    params = {"job": job.id}
+    if not created:
+        params["already"] = "1"
+    if back == "settings":
+        return redirect(f"/p/{ctx.project.id}/settings?{urlencode(params)}#monitor")
+    params = {"provider": (job.payload or {}).get("provider") or provider, **params}
+    return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(params)}#pull")
+
+
+@router.post("/p/{pid}/onboarding/sample-run", dependencies=[Depends(csrf_guard)])
+def onboarding_sample_run(request: Request, provider: str = Form(""), agent_id: str = Form(""),
+                          ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
+    """Run a sample test: the Run test form's defaults against one agent."""
+    st = request.app.state
+    form = sample_form(provider, agent_id)
+    try:
+        spec = simrun.parse_form(form, lambda k: list(form.get(k) or []),
+                                 saved=set(_conns(db, ctx.project.id)),
+                                 private_ok=st.settings.private_targets)
+    except simrun.FormError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, sample_error=str(exc)))
+    usage.enforce(request, db, ctx.org.id, "sim_minutes", 1 / 60)
+    tr = simrun.create_run(db, ctx.project, user, spec)
+    db.commit()
+    st.executor.submit(st, tr.id)
+    return redirect(f"/p/{ctx.project.id}/tests/{tr.id}")
+
+
+@router.get("/p/{pid}/alerts/monitor")
+def monitor_moved(ctx: ProjectCtx = Depends(project_ctx)):
+    return redirect(f"/p/{ctx.project.id}/settings#monitor")
+
+
+# ---------------------------------------------------------------------- agents
+
+@router.get("/p/{pid}/agents")
+def agents_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                user=Depends(require_user), db: DbSession = Depends(get_db)):
+    rows, notes = agents_mod.rows(db, request.app.state.vault, ctx.project.id,
+                                  lister=_agent_lister(request))
+    return render(request, "agents.html", **_base(
+        request, ctx, user, db, "agents", rows=rows, notes=notes,
+        has_conns=bool(_conns(db, ctx.project.id)),
+        cache_min=int(agents_mod.AGENT_CACHE_S // 60),
+        refreshed=request.query_params.get("refreshed") == "1"))
+
+
+@router.get("/p/{pid}/agents/{stack}/{agent_ref:path}")
+def agent_page(stack: str, agent_ref: str, request: Request,
+               ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
+               db: DbSession = Depends(get_db)):
+    agent_id = None if agent_ref == agents_mod.NONE_REF else agent_ref
+    calls = agents_mod.recent_calls(db, ctx.project.id, stack, agent_id)
+    if not calls and stack not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "not found")
+    s = agents_mod.stats(db, ctx.project.id, stack=stack, agent_id=agent_id, one=True)
+    return render(request, "agent.html", **_base(
+        request, ctx, user, db, "agents", stack=stack, agent_id=agent_id, calls=calls,
+        platform=connections.PROVIDERS.get(stack, stack),
+        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0, "pass_rate": None}))
+
+
+# ------------------------------------------------------------ webhook receiver
+
+def _ingest_project(request: Request, pid: str, db: DbSession) -> m.Project:
+    """The project of an API token from an ``Authorization: Bearer`` header
+    (the documented form), an ``X-Hotato-Token`` header, or ``?token=`` for a
+    platform that cannot set headers (the access log redacts it, see
+    :func:`install_log_redaction`); a token is valid for its own project only."""
+    raw = request.query_params.get("token") or request.headers.get("x-hotato-token") or ""
+    auth = request.headers.get("authorization", "")
+    if not raw and auth.lower().startswith("bearer "):
+        raw = auth[7:]
+    raw = raw.strip()
+    if not raw:
+        raise HTTPException(401, "missing token: send a project API token as "
+                                 "'Authorization: Bearer <token>' (or ?token=)")
+    tok = db.scalar(select(m.ApiToken).where(m.ApiToken.token_hash == sha256_hex(raw),
+                                             m.ApiToken.revoked_at.is_(None)))
+    if tok is None:
+        raise HTTPException(401, "invalid or revoked token")
+    project = db.get(m.Project, pid) if tok.project_id == pid else None
+    if project is None:
+        raise HTTPException(404, "not found")
+    ensure_not_suspended(request, db, project.org_id)
+    now = m.utcnow()
+    if tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1):
+        tok.last_used_at = now
+        db.commit()
+    return project
+
+
+@router.post("/p/{pid}/ingest/{provider}")
+async def ingest_webhook(pid: str, provider: str, request: Request,
+                         db: DbSession = Depends(get_db)):
+    """A platform's end-of-call webhook (Vapi server messages, Retell call
+    events). The call it names is queued as a background job (jobs.py) and
+    scored by the same run as Pull calls now, with the project's saved key;
+    a recording that is not ready yet is retried a bounded number of times.
+    The same call sent again while it is queued is queued once. Other events
+    are acknowledged."""
+    try:
+        if provider not in monitoring.WEBHOOK_PROVIDERS:
+            raise HTTPException(404, "no webhook receiver for that platform")
+        project = _ingest_project(request, pid, db)
+        body = await _json_body(request)
+        try:
+            item = monitoring.webhook_item(provider, body)
+        except monitoring.WebhookError as exc:
+            raise HTTPException(422, str(exc)) from None
+        if item is None:
+            return JSONResponse({"ok": True, "queued": False})
+        if provider not in _conns(db, project.id):
+            raise HTTPException(409, f"save the {connections.PROVIDERS[provider]} key in "
+                                     "Settings > Connections; the recording is fetched with it")
+    except HTTPException as exc:
+        return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
+    st = request.app.state
+    job = jobs.enqueue_webhook(db, project.id, provider, item)
+    if job is not None:
+        jobs.submit(st, job.id)
+    jobs.sweep(st)  # retries whose timer a restart dropped
+    return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202)
+
+
+# ------------------------------------------------- call page, review, test set
+
+def writer_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
+    """Owners and members comment, tag and pin; a viewer only reads."""
+    if not ctx.can_run:
+        raise HTTPException(403, "a viewer can read this project but not change it")
+    return ctx
+
+
+def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
+    """The call page: header, audio, the two-channel waveform with incident
+    markers, the turn timeline, transcript, metric verdicts, comments, tags."""
+    settings = request.app.state.settings
+    audio = simrun.audio_file(settings, c.audio_path)
+    tl = c.timeline if isinstance(c.timeline, dict) else None
+    # a call is offered as a CI test when it carries a critical barge-in or
+    # talk-over: the moment `hotato pin` turns into a yield contract
+    target = turns.pin_target((tl or {}).get("incidents") or [])
+    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
+                   for i in c.incidents or [])
+    pin_cmd = None
+    if critical and audio and target and target.get("ref") \
+            and target.get("severity") == "critical":
+        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
+    elif critical:
+        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
+    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
+    pk = callview.peaks(audio)
+    incidents = callview.incidents_for(c, tl)
+    duration = callview.duration_of(c, tl, pk[2] if pk else None)
+    pin_target = testset.pick_incident(incidents)
+    pinned = [it for it in testset.items(db, ctx.project.id)
+              if it.source_kind == "call" and it.source_pk == c.id]
+    for key in ("comment_error", "tag_error", "testset_error", "draft"):
+        extra.setdefault(key, None)
+    extra.setdefault("trace", _otlp_view(db, c))
+    return render(request, "call.html", status, **_base(
+        request, ctx, user, db, "calls", call=c, has_audio=bool(audio), timeline=tl,
+        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl),
+        verdict=callview.verdict(c), evaluators=callview.evaluators(c, tl),
+        incidents=incidents, duration=duration,
+        wave=callview.waveform_svg(duration, pk, tl, incidents) if duration else None,
+        geom=callview.timeline_geometry(), transcript=comments.transcript(db, c),
+        comments=comments.list_comments(db, c),
+        tags=comments.call_tags(db, ctx.project.id, [c.id])[c.id],
+        can_write=ctx.can_run, can_pin=bool(audio and pin_target and ctx.can_run),
+        pin_target=pin_target, pinned=pinned,
+        pinned_at={round(it.onset_s, 2) for it in pinned},
+        can_edit=lambda cm: comments.can_edit(cm, user),
+        can_delete=lambda cm: comments.can_delete(cm, user, ctx.is_owner),
+        panel=eval_panel(db, ctx, "call", c.id, evaluators.for_call(db, ctx.project.id, c)),
+        notice=request.query_params.get("notice", "")[:300], **extra))
+
+
+def _back(ctx, c, anchor=""):
+    return redirect(f"/p/{ctx.project.id}/calls/{c.id}{anchor}")
+
+
+def _tl(c: m.Call):
+    return c.timeline if isinstance(c.timeline, dict) else None
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments", dependencies=[Depends(csrf_guard)])
+def comment_add(call_pk: str, request: Request, body: str = Form(""), at_s: str = Form(""),
+                ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+                db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        at = comments.parse_at(at_s, callview.duration_of(c, _tl(c), None))
+        comments.add_comment(db, c, user, body, at)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, comment_error=str(exc),
+                          draft={"body": body[:comments.MAX_BODY], "at_s": at_s[:20]})
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+def _comment(db, ctx, call_pk, comment_id):
+    c = _call(db, ctx, call_pk)
+    row = comments.get_comment(db, c, comment_id)
+    if row is None:
+        raise HTTPException(404, "not found")
+    return c, row
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments/{comment_id}/edit",
+             dependencies=[Depends(csrf_guard)])
+def comment_edit(call_pk: str, comment_id: str, request: Request, body: str = Form(""),
+                 at_s: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c, row = _comment(db, ctx, call_pk, comment_id)
+    if not comments.can_edit(row, user):
+        raise HTTPException(403, "only the author can edit a comment")
+    try:
+        at = comments.parse_at(at_s, callview.duration_of(c, _tl(c), None))
+        comments.edit_comment(row, user, body, at)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, comment_error=str(exc))
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+@router.post("/p/{pid}/calls/{call_pk}/comments/{comment_id}/delete",
+             dependencies=[Depends(csrf_guard)])
+def comment_delete(call_pk: str, comment_id: str, ctx: ProjectCtx = Depends(writer_ctx),
+                   user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c, row = _comment(db, ctx, call_pk, comment_id)
+    if not comments.can_delete(row, user, ctx.is_owner):
+        raise HTTPException(403, "only the author or an owner can delete a comment")
+    db.delete(row)
+    db.commit()
+    return _back(ctx, c, "#comments")
+
+
+@router.post("/p/{pid}/calls/{call_pk}/tags", dependencies=[Depends(csrf_guard)])
+def tag_add(call_pk: str, request: Request, tag: str = Form(""),
+            ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+            db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        comments.add_tag(db, c, tag)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, tag_error=str(exc))
+    db.commit()
+    return _back(ctx, c)
+
+
+@router.post("/p/{pid}/calls/{call_pk}/tags/delete", dependencies=[Depends(csrf_guard)])
+def tag_delete(call_pk: str, tag: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+               db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    comments.remove_tag(db, c, tag)
+    db.commit()
+    return _back(ctx, c)
+
+
+def _testset_done(ctx, request, db, added: int, notes: list, user=None):
+    """After pins: commit, start a re-measure of the set as a background job
+    (a run under Tests) and open the test set, which polls it. A run already
+    in flight, or the member's rate limit, adds a note instead; the pins are
+    kept either way."""
+    db.commit()
+    params = {"added": str(added)}
+    if added:
+        job, created, err = _start_testset(request, db, ctx, user)
+        if job is not None:
+            params["job"] = job.id
+        if err or (job is not None and not created):
+            notes = [err or "A test-set run was already in progress; press Run test set when "
+                     "it finishes to include the new contract."] + notes
+    if notes:
+        params["notice"] = notes[0][:300]
+        params["skipped"] = str(len(notes))
+    return redirect(f"/p/{ctx.project.id}/testset?" + urlencode(params))
+
+
+def _pin_call(request, ctx, user, db, c: m.Call, expect="yield", at_s=None):
+    incident = testset.pick_incident(callview.incidents_for(c, _tl(c)), at_s)
+    return testset.add(request.app.state.settings, db, ctx.project, user, source_kind="call",
+                       source_pk=c.id, label=c.call_id, audio_rel=c.audio_path,
+                       incident=incident, expect=expect, agent_id=c.agent_id)
+
+
+@router.post("/p/{pid}/calls/{call_pk}/testset", dependencies=[Depends(csrf_guard)])
+def call_to_testset(call_pk: str, request: Request, expect: str = Form("yield"),
+                    at_s: str = Form(""), ctx: ProjectCtx = Depends(writer_ctx),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    try:
+        _item, created = _pin_call(request, ctx, user, db, c, expect, _float_or_none(at_s))
+    except testset.TestSetError as exc:
+        db.rollback()
+        return _call_page(request, ctx, user, db, c, 400, testset_error=str(exc))
+    notes = [] if created else ["This moment is already in the test set."]
+    return _testset_done(ctx, request, db, int(created), notes, user)
+
+
+@router.post("/p/{pid}/calls/testset", dependencies=[Depends(csrf_guard)])
+async def calls_to_testset(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                           user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Bulk "Add to test set" from the call list: each selected call's top
+    barge-in or talk-over, expect yield. A call that cannot be pinned is
+    skipped with its reason."""
+    form = await request.form()
+    pks = list(dict.fromkeys(str(v) for v in form.getlist("call")))[:100]
+    if not pks:
+        return redirect(f"/p/{ctx.project.id}/calls?" + urlencode(
+            {"notice": "Select one or more calls first."}))
+    added, notes = 0, []
+    for pk in pks:
+        c = db.scalar(select(m.Call).where(m.Call.id == pk, m.Call.project_id == ctx.project.id))
+        if c is None:
+            continue
+        try:
+            _item, created = _pin_call(request, ctx, user, db, c)
+        except testset.TestSetError as exc:
+            notes.append(f"{c.call_id}: {exc}")
+            continue
+        added += int(created)
+        if not created:
+            notes.append(f"{c.call_id}: already in the test set.")
+    return _testset_done(ctx, request, db, added, notes, user)
+
+
+@router.post("/p/{pid}/tests/{run_pk}/cases/{case_pk}/testset",
+             dependencies=[Depends(csrf_guard)])
+def case_to_testset(run_pk: str, case_pk: str, request: Request,
+                    ctx: ProjectCtx = Depends(writer_ctx), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    r, c = _case_row(db, ctx, run_pk, case_pk)
+    sc = db.get(m.SimCase, c.id)
+    tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
+    pin = tl.get("pin") or {}
+    incident = None
+    if pin.get("ref"):
+        incident = next((i for i in tl.get("incidents") or [] if i.get("ref") == pin["ref"]),
+                        None)
+    try:
+        _item, created = testset.add(
+            request.app.state.settings, db, ctx.project, user, source_kind="case",
+            source_pk=c.id, source_run_pk=r.id, label=c.name, incident=incident,
+            audio_rel=sc.audio_path if sc is not None else None,
+            expect=pin.get("expect") or "yield", agent_id=r.agent_id)
+    except testset.TestSetError as exc:
+        db.rollback()
+        return _case_page(request, ctx, user, db, run_pk, case_pk, 400, testset_error=str(exc))
+    notes = [] if created else ["This moment is already in the test set."]
+    return _testset_done(ctx, request, db, int(created), notes, user)
+
+
+@router.get("/p/{pid}/testset")
+def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    settings = request.app.state.settings
+    rows = testset.items(db, ctx.project.id)
+    runs = testset.latest_runs(db, ctx.project.id)
+    last = {}
+    if runs:
+        last = {c.case_id: c for c in db.scalars(select(m.TestCaseRow).where(
+            m.TestCaseRow.test_run_pk == runs[0].id))}
+    qp = request.query_params
+    added = qp.get("added", "")
+    job = jobs.get(db, ctx.project.id, qp.get("job", "")) if qp.get("job") else None
+    job = job if job is not None and job.kind == jobs.TESTSET else None
+    ran = ((job.result or {}).get("run_pk") if job is not None and job.status == "done"
+           else qp.get("run"))
+    return render(request, "testset.html", **_base(
+        request, ctx, user, db, "tests", items=rows, runs=runs, last=last,
+        job=job, already=qp.get("already") == "1", keep_runs=testset.KEEP_RUNS,
+        just_ran=next((r for r in runs if r.id == ran), None),
+        added=int(added) if added.isdigit() else None,
+        notice=qp.get("notice", "")[:300], href=testset.source_href,
+        verify_cmd=testset.verify_command, repo_dir=testset.REPO_DIR,
+        has_bundle={it.id: bool(testset.bundle_dir(settings, it)) for it in rows},
+        expect_text=testset.EXPECT_TEXT, can_write=ctx.can_run,
+        gone=gone_sources(db, ctx, rows)))
+
+
+@router.post("/p/{pid}/testset/run", dependencies=[Depends(csrf_guard)])
+def testset_run(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Run test set: re-measure every contract as a background job and open
+    the test set, which polls it; a run already in flight is shown instead."""
+    if not testset.items(db, ctx.project.id):
+        return redirect(f"/p/{ctx.project.id}/testset")
+    job, created, err = _start_testset(request, db, ctx, user)
+    if err:
+        return redirect(f"/p/{ctx.project.id}/testset?" + urlencode({"notice": err}))
+    params = {"job": job.id}
+    if not created:
+        params["already"] = "1"
+    return redirect(f"/p/{ctx.project.id}/testset?" + urlencode(params))
+
+
+@router.post("/p/{pid}/testset/{item_id}/delete", dependencies=[Depends(csrf_guard)])
+def testset_remove(item_id: str, request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                   db: DbSession = Depends(get_db)):
+    item = testset.get_item(db, ctx.project.id, item_id)
+    if item is None:
+        raise HTTPException(404, "not found")
+    testset.remove(request.app.state.settings, db, item)
+    return redirect(f"/p/{ctx.project.id}/testset")
+
+
+@router.get("/p/{pid}/testset/{item_id}/bundle.zip")
+def testset_bundle(item_id: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                   db: DbSession = Depends(get_db)):
+    item = testset.get_item(db, ctx.project.id, item_id)
+    data = testset.bundle_zip(request.app.state.settings, item) if item else None
+    if data is None:
+        raise HTTPException(404, "not found")
+    name = f"{item.contract_id}.hotato.zip"
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "private, no-store"})
+
+
+# --------------------------------------------------------------- sample data
+# Copies of the demo's failing calls in an owner's own project (samples.py).
+
+from . import samples as samples_mod  # noqa: E402
+
+
+def sample_calls(db, ctx: ProjectCtx) -> int:
+    """How many sample calls the project holds (the Calls and Overview note)."""
+    return samples_mod.count(db, ctx.project.id)
+
+
+def gone_sources(db, ctx: ProjectCtx, items) -> set:
+    """Ids of test-set items pinned from a call that no longer exists (a
+    removed sample call): the test set shows their label without a link."""
+    pks = {it.source_pk for it in items if it.source_kind == "call"}
+    if not pks:
+        return set()
+    live = set(db.scalars(select(m.Call.id).where(m.Call.project_id == ctx.project.id,
+                                                  m.Call.id.in_(pks))))
+    return {it.id for it in items if it.source_kind == "call" and it.source_pk not in live}
+
+
+@router.post("/p/{pid}/samples/delete", dependencies=[Depends(csrf_guard)])
+def samples_remove(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                   db: DbSession = Depends(get_db)):
+    """Remove sample data: the project's sample calls and their recordings."""
+    n = samples_mod.remove(request.app.state.settings, db, ctx.project.id)
+    note = f"Removed {n} sample call{'s' if n != 1 else ''}." if n else "No sample calls to remove."
+    return redirect(f"/p/{ctx.project.id}/calls?" + urlencode({"notice": note}))
+
+
+# ------------------------------------------------------------------ scenarios
+# Scenarios, personas and red-team probes; their runs, schedule and YAML.
+
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+
+from . import evaluators, review, simcases  # noqa: E402
+from .deps import is_demo, member_ctx  # noqa: E402
+
+SCENARIO_TABS = ("scenarios", "redteam", "personas", "import", "schedule")
+TARGET_FIELDS = ("target_kind", "agent_id", "to_number", "from_number", "ws_url")
+
+
+def _saved_providers(db, project_id) -> set:
+    return set(db.scalars(select(m.Connection.provider).where(
+        m.Connection.project_id == project_id)))
+
+
+def _scenario_rows(db, project_id, kind=None):
+    q = select(m.Scenario).where(m.Scenario.project_id == project_id)
+    if kind:
+        q = q.where(m.Scenario.kind == kind)
+    return db.scalars(q.order_by(m.Scenario.name)).all()
+
+
+def _scenario(db, ctx, sid) -> m.Scenario:
+    s = db.scalar(select(m.Scenario).where(m.Scenario.id == sid,
+                                           m.Scenario.project_id == ctx.project.id))
+    if s is None:
+        raise HTTPException(404, "not found")
+    return s
+
+
+def _target_values(src) -> dict:
+    return {k: str(src.get(k) or "") for k in TARGET_FIELDS}
+
+
+def _scenarios_ctx(request, ctx, user, db, tab, **extra):
+    rows = _scenario_rows(db, ctx.project.id)
+    sched = db.get(m.ScenarioSchedule, ctx.project.id)
+    left = usage.sim_seconds_left(request.app.state.settings, db, ctx.org.id)
+    tv = _target_values(sched.target if sched is not None and sched.target else {})
+    if sched is not None and sched.target:
+        tv["target_kind"] = sched.target.get("kind", "")
+        tv["ws_url"] = sched.target.get("url", "")
+    c = _base(
+        request, ctx, user, db, "scenarios", tab=tab, rows=rows,
+        shown=[r for r in rows if r.kind == ("redteam" if tab == "redteam" else "scenario")],
+        n_scenarios=sum(1 for r in rows if r.kind == "scenario"),
+        n_redteam=sum(1 for r in rows if r.kind == "redteam"),
+        personas=simcases.personas(), probe_groups=simcases.probes_by_category(),
+        labels=simcases.CATEGORY_LABELS, kinds=simcases.TARGET_KINDS,
+        needs=simcases.TARGET_CONNECTION, saved=_saved_providers(db, ctx.project.id),
+        v=dict(tv, max_duration_s=str(sched.max_duration_s if sched else
+                                      simcases.DEFAULT_DURATION_S),
+               chosen=list(sched.scenario_ids or []) if sched else []),
+        run_v={"target_kind": "", "max_duration_s": str(simcases.DEFAULT_DURATION_S),
+               "chosen": []},
+        sched=sched, cadences=simrun.SCENARIO_CADENCES, min_dur=simcases.MIN_DURATION_S,
+        max_dur=simcases.MAX_DURATION_S, max_cases=simcases.MAX_CASES,
+        minutes_left=None if left is None else round(left / 60.0, 1),
+        error=None, notice=request.query_params.get("notice"),
+        tool_lines=simcases.tool_lines)
+    c.update(extra)
+    return c
+
+
+@router.get("/p/{pid}/scenarios")
+def scenarios(request: Request, tab: str = "scenarios", ctx: ProjectCtx = Depends(project_ctx),
+              user=Depends(require_user), db: DbSession = Depends(get_db)):
+    tab = tab if tab in SCENARIO_TABS else "scenarios"
+    return render(request, "scenarios.html", **_scenarios_ctx(request, ctx, user, db, tab))
+
+
+def _editor(request, ctx, user, db, scenario, values, *, error=None, status=200):
+    kind = values.get("kind") or "scenario"
+    return render(request, "scenario.html", status, **_base(
+        request, ctx, user, db, "scenarios", scenario=scenario, v=values, error=error,
+        library=simcases.personas() if kind == "scenario" else simcases.probes(),
+        labels=simcases.CATEGORY_LABELS, kinds=simcases.SCENARIO_KINDS,
+        custom=simcases.CUSTOM, max_count=simcases.MAX_COUNT,
+        max_lines=simcases.MAX_SCRIPT_LINES, saved=request.query_params.get("saved")))
+
+
+def _form_values(spec) -> dict:
+    """The editor's field values for scenario fields (a row or a spec dict)."""
+    get = spec.get if isinstance(spec, dict) else (lambda k, d=None: getattr(spec, k, d))
+    return {"kind": get("kind") or "scenario", "name": get("name") or "",
+            "persona_ref": get("persona_ref") or simcases.CUSTOM,
+            "persona": "" if get("persona_ref") else (get("persona") or ""),
+            "goal": get("goal") or "",
+            "success_criteria": "\n".join(get("success_criteria") or []),
+            "forbidden": "\n".join(get("forbidden") or []),
+            "expected_tool_calls": simcases.tool_lines(get("expected_tool_calls")),
+            "max_turns": str(get("max_turns") or 12), "repeat": str(get("repeat") or 1),
+            "variables": "\n".join(f"{k}={v}" for k, v in (get("variables") or {}).items())}
+
+
+def _apply_spec(row: m.Scenario, spec: dict, user) -> None:
+    for k in simcases.CASE_KEYS + ("kind", "persona_ref"):
+        setattr(row, k, spec[k])
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+
+
+def _name_taken(db, ctx, name, exclude=None) -> bool:
+    q = select(m.Scenario.id).where(m.Scenario.project_id == ctx.project.id,
+                                    m.Scenario.name == name)
+    if exclude:
+        q = q.where(m.Scenario.id != exclude)
+    return db.scalar(q) is not None
+
+
+@router.get("/p/{pid}/scenarios/new")
+def scenario_new(request: Request, kind: str = "scenario", source: str = "",
+                 ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                 db: DbSession = Depends(get_db)):
+    kind = kind if kind in simcases.SCENARIO_KINDS else "scenario"
+    values = _form_values({"kind": kind, "max_turns": 12, "repeat": 1})
+    if source:
+        try:
+            values = _form_values(simcases.library_spec(kind, source))
+        except simcases.FormError as exc:
+            raise HTTPException(404, str(exc))
+    return _editor(request, ctx, user, db, None, values)
+
+
+@router.post("/p/{pid}/scenarios/new", dependencies=[Depends(csrf_guard)])
+async def scenario_create(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    form = await request.form()
+    values = {k: str(form.get(k) or "") for k in _form_values({})}
+    try:
+        spec = simcases.parse_scenario_form(form)
+        if _name_taken(db, ctx, spec["name"]):
+            raise simcases.FormError("A scenario with that name exists; pick another name.")
+    except simcases.FormError as exc:
+        return _editor(request, ctx, user, db, None, values, error=str(exc), status=400)
+    row = m.Scenario(project_id=ctx.project.id)
+    _apply_spec(row, spec, user)
+    db.add(row)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/scenarios/{row.id}?saved=1")
+
+
+def _case_file_name(name: str) -> str:
+    return (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80] or "scenario") + ".yaml"
+
+
+@router.get("/p/{pid}/scenarios/export.zip")
+def scenarios_export(request: Request, kind: str = "", ctx: ProjectCtx = Depends(project_ctx),
+                     db: DbSession = Depends(get_db)):
+    """Every scenario as a ``hotato test run`` case file, one per file, in a zip
+    whose folder ``hotato test run scenarios/ --agent ...`` reads."""
+    import io
+    import zipfile
+    buf, used = io.BytesIO(), set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for s in _scenario_rows(db, ctx.project.id, kind or None):
+            fn = _case_file_name(s.name)
+            stem, n = fn[:-5], 2
+            while fn in used:
+                fn, n = f"{stem}-{n}.yaml", n + 1
+            used.add(fn)
+            z.writestr(f"scenarios/{fn}", simcases.dump_yaml(simcases.scenario_snapshot(s)))
+    return Response(buf.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="hotato-scenarios.zip"'})
+
+
+@router.post("/p/{pid}/scenarios/import", dependencies=[Depends(csrf_guard)])
+async def scenarios_import(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                           user=Depends(require_user), db: DbSession = Depends(get_db)):
+    form = await request.form()
+    text = str(form.get("cases_text") or "")
+    upload = form.get("cases_file")
+    if hasattr(upload, "read") and getattr(upload, "filename", ""):
+        raw = await upload.read(simcases.MAX_IMPORT_BYTES + 1)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+    try:
+        if text is None:
+            raise simcases.FormError("The uploaded file is not UTF-8 text.")
+        specs = simcases.parse_cases_text(text, "import")
+    except simcases.FormError as exc:
+        return render(request, "scenarios.html", 400, **_scenarios_ctx(
+            request, ctx, user, db, "import", error=str(exc), import_text=text or ""))
+    taken = set(db.scalars(select(m.Scenario.name).where(
+        m.Scenario.project_id == ctx.project.id)))
+    for spec in specs:
+        name, n = spec["name"], 2
+        while name in taken:
+            name, n = f"{spec['name'][:190]} ({n})", n + 1
+        taken.add(name)
+        row = m.Scenario(project_id=ctx.project.id)
+        _apply_spec(row, dict(spec, name=name), user)
+        db.add(row)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/scenarios?notice=imported-{len(specs)}")
+
+
+def _run_target(request, db, ctx, form) -> dict:
+    return simcases.parse_target(form, saved=_saved_providers(db, ctx.project.id),
+                                 private_ok=request.app.state.settings.private_targets)
+
+
+def _chosen(db, ctx, ids) -> list:
+    ids = [i for i in dict.fromkeys(ids) if i]
+    rows = db.scalars(select(m.Scenario).where(m.Scenario.project_id == ctx.project.id,
+                                               m.Scenario.id.in_(ids))).all() if ids else []
+    return sorted(rows, key=lambda s: ids.index(s.id))
+
+
+def _duration(form) -> int:
+    try:
+        return int(str(form.get("max_duration_s") or simcases.DEFAULT_DURATION_S))
+    except ValueError:
+        raise simcases.FormError("Max duration is a whole number of seconds.") from None
+
+
+@router.post("/p/{pid}/scenarios/run", dependencies=[Depends(csrf_guard)])
+async def scenarios_run(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                        user=Depends(require_user), db: DbSession = Depends(get_db)):
+    form = await request.form()
+    tab = str(form.get("tab") or "scenarios")
+    tab = tab if tab in ("scenarios", "redteam") else "scenarios"
+    run_v = dict(_target_values(form), max_duration_s=str(form.get("max_duration_s") or ""),
+                 chosen=form.getlist("scenario"))
+    try:
+        target = _run_target(request, db, ctx, form)
+        tr = simrun.create_scenario_run(db, ctx.project, user.id, target,
+                                        _chosen(db, ctx, form.getlist("scenario")),
+                                        _duration(form))
+    except simcases.FormError as exc:
+        db.rollback()
+        return render(request, "scenarios.html", 400, **_scenarios_ctx(
+            request, ctx, user, db, tab, error=str(exc), run_v=run_v))
+    db.rollback()  # validated; the 402 check runs before anything is stored
+    usage.enforce(request, db, ctx.org.id, "sim_minutes", 1 / 60)
+    tr = simrun.create_scenario_run(db, ctx.project, user.id, target,
+                                    _chosen(db, ctx, form.getlist("scenario")), _duration(form))
+    db.commit()
+    request.app.state.executor.submit(request.app.state, tr.id)
+    return redirect(f"/p/{ctx.project.id}/tests/{tr.id}")
+
+
+@router.post("/p/{pid}/scenarios/schedule", dependencies=[Depends(csrf_guard)])
+async def scenarios_schedule(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                             user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """The project's scheduled scenario run. The first run is one interval after
+    saving; a worker (``python -m hotato.cloud --drain``) queues each due run."""
+    form = await request.form()
+    cadence = str(form.get("cadence") or "off")
+    try:
+        if cadence not in simrun.SCENARIO_CADENCES:
+            raise simcases.FormError("Pick how often the scenarios run.")
+        row = db.get(m.ScenarioSchedule, ctx.project.id)
+        if cadence == "off":
+            if row is not None:
+                row.cadence, row.next_run_at, row.updated_at = "off", None, m.utcnow()
+                db.commit()
+            return redirect(f"/p/{ctx.project.id}/scenarios?tab=schedule&notice=schedule-off")
+        target = _run_target(request, db, ctx, form)
+        chosen = _chosen(db, ctx, form.getlist("scenario"))
+        dur = _duration(form)
+        simrun.create_scenario_run(db, ctx.project, user.id, target, chosen, dur)
+        db.rollback()  # the same checks a run makes; nothing is queued now
+    except simcases.FormError as exc:
+        db.rollback()
+        v = dict(_target_values(form), max_duration_s=str(form.get("max_duration_s") or ""),
+                 chosen=form.getlist("scenario"))
+        return render(request, "scenarios.html", 400, **_scenarios_ctx(
+            request, ctx, user, db, "schedule", error=str(exc), v=v))
+    row = db.get(m.ScenarioSchedule, ctx.project.id)
+    if row is None:
+        row = m.ScenarioSchedule(project_id=ctx.project.id)
+        db.add(row)
+    now = m.utcnow()
+    row.cadence, row.target, row.scenario_ids = cadence, target, [s.id for s in chosen]
+    row.max_duration_s, row.created_by, row.updated_at = dur, user.id, now
+    row.next_run_at = now + dt.timedelta(seconds=simrun.CADENCE_SECONDS[cadence])
+    row.last_error = None
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/scenarios?tab=schedule&notice=schedule-saved")
+
+
+@router.get("/p/{pid}/scenarios/{sid}")
+def scenario_edit(sid: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                  user=Depends(require_user), db: DbSession = Depends(get_db)):
+    s = _scenario(db, ctx, sid)
+    return _editor(request, ctx, user, db, s, _form_values(s))
+
+
+@router.post("/p/{pid}/scenarios/{sid}", dependencies=[Depends(csrf_guard)])
+async def scenario_update(sid: str, request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    s = _scenario(db, ctx, sid)
+    form = await request.form()
+    values = {k: str(form.get(k) or "") for k in _form_values({})}
+    try:
+        spec = simcases.parse_scenario_form(form)
+        if _name_taken(db, ctx, spec["name"], exclude=s.id):
+            raise simcases.FormError("A scenario with that name exists; pick another name.")
+    except simcases.FormError as exc:
+        return _editor(request, ctx, user, db, s, values, error=str(exc), status=400)
+    _apply_spec(s, spec, user)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/scenarios/{s.id}?saved=1")
+
+
+@router.post("/p/{pid}/scenarios/{sid}/delete", dependencies=[Depends(csrf_guard)])
+def scenario_delete(sid: str, ctx: ProjectCtx = Depends(member_ctx),
+                    db: DbSession = Depends(get_db)):
+    s = _scenario(db, ctx, sid)
+    tab = "redteam" if s.kind == "redteam" else "scenarios"
+    db.delete(s)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/scenarios?tab={tab}&notice=deleted")
+
+
+@router.get("/p/{pid}/scenarios/{sid}/export.yaml")
+def scenario_export(sid: str, ctx: ProjectCtx = Depends(project_ctx),
+                    db: DbSession = Depends(get_db)):
+    s = _scenario(db, ctx, sid)
+    return Response(simcases.dump_yaml(simcases.scenario_snapshot(s)),
+                    media_type="application/yaml; charset=utf-8", headers={
+                        "Content-Disposition": f'attachment; filename="{_case_file_name(s.name)}"'})
+
+
+# ----------------------------------------------------------------- evaluators
+
+@router.get("/p/{pid}/evaluators")
+def evaluators_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return _evaluators_render(request, ctx, user, db)
+
+
+def _evaluators_render(request, ctx, user, db, *, evals=None, error=None, status=200):
+    evals = evals if evals is not None else evaluators.settings(db, ctx.project.id)
+    groups = [(key, label, [e for e in evals if e["group"] == key])
+              for key, label in evaluators.GROUPS]
+    return render(request, "evaluators.html", status, **_base(
+        request, ctx, user, db, "evaluators", groups=groups, ops=list(evaluators.OPS),
+        applies_labels=evaluators.APPLIES_LABELS, error=error,
+        saved=request.query_params.get("saved"),
+        cli=[e["cli"] for e in evals if e["enabled"] and e.get("cli")
+             and e["group"] in ("assert_packs", "rubric_packs")]))
+
+
+@router.post("/p/{pid}/evaluators", dependencies=[Depends(csrf_guard)])
+async def evaluators_save(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    form = await request.form()
+    try:
+        config = evaluators.parse_form(form)
+    except evaluators.FormError as exc:
+        return _evaluators_render(request, ctx, user, db, error=str(exc), status=400)
+    evaluators.save(db, ctx.project.id, config, user.id)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/evaluators?saved=1")
+
+
+def eval_panel(db, ctx, source: str, ref_pk: str, results: list) -> dict:
+    """What the evaluator panel on a call or case page shows: the results and
+    the item's place in the review queue."""
+    item = db.scalar(select(m.ReviewItem).where(
+        m.ReviewItem.project_id == ctx.project.id, m.ReviewItem.source == source,
+        m.ReviewItem.ref_pk == ref_pk))
+    return {"results": results, "item": item, "source": source, "ref_pk": ref_pk}
+
+
+def run_eval_summary(db, ctx, cases, sim_cases) -> list:
+    """Per evaluator over a run's cases: how many passed, failed or were measured."""
+    evals = evaluators.settings(db, ctx.project.id)
+    out: dict = {}
+    for c in cases:
+        for r in evaluators.evaluate(evals, "case", evaluators.case_metrics(sim_cases.get(c.id)),
+                                     evaluators.case_verdicts(c)):
+            row = out.setdefault(r["key"], {"label": r["label"], "rule": r["rule"],
+                                            "pass": 0, "fail": 0, "other": 0})
+            row[r["verdict"] if r["verdict"] in ("pass", "fail") else "other"] += 1
+    return list(out.values())
+
+
+# --------------------------------------------------------------------- review
+
+def _review_item(db, ctx, item_id) -> m.ReviewItem:
+    it = db.scalar(select(m.ReviewItem).where(m.ReviewItem.id == item_id,
+                                              m.ReviewItem.project_id == ctx.project.id))
+    if it is None:
+        raise HTTPException(404, "not found")
+    return it
+
+
+def _review_render(request, ctx, user, db, status_filter, item=None, *, error=None, code=200):
+    if ctx.can_run and not is_demo(request):
+        try:
+            if review.flag_by_rules(db, ctx.project.id):
+                db.commit()
+        except IntegrityError:
+            db.rollback()  # a concurrent page load queued the same items first
+    q = select(m.ReviewItem).where(m.ReviewItem.project_id == ctx.project.id)
+    counts = {s: db.scalar(select(func.count()).select_from(
+        q.where(m.ReviewItem.status == s).subquery())) or 0 for s in ("open", "done")}
+    rows = db.scalars(q.where(m.ReviewItem.status == status_filter)
+                      .order_by(m.ReviewItem.flagged_at.desc()).limit(200)).all()
+    labels = {e["key"]: e["label"] for e in evaluators.catalogue()}
+    detail = None
+    if item is not None:
+        call, case, sc = review.subject(db, item)
+        mo = review.moment(db, request.app.state.settings, item)
+        if call is not None:
+            results = evaluators.for_call(db, ctx.project.id, call)
+            href = f"/p/{ctx.project.id}/calls/{call.id}"
+            tl = call.timeline if isinstance(call.timeline, dict) else None
+        elif case is not None:
+            results = evaluators.for_case(db, ctx.project.id, case, sc)
+            href = f"/p/{ctx.project.id}/tests/{case.test_run_pk}/cases/{case.id}"
+            tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else None
+        else:
+            results, href, tl = [], None, None
+        reviewer = db.get(m.User, item.reviewed_by) if item.reviewed_by else None
+        detail = {"results": results, "href": href, "timeline": tl, "moment": mo,
+                  "has_audio": mo["audio"] is not None, "reviewer": reviewer,
+                  "files": bool(review.fixture_files(request.app.state.settings, item))}
+    return render(request, "review.html", code, **_base(
+        request, ctx, user, db, "review", rows=rows, counts=counts, status=status_filter,
+        item=item, detail=detail, error=error, reason_label=review.reason_label,
+        rule_labels=labels, expects=review.EXPECTS, saved=request.query_params.get("saved")))
+
+
+@router.get("/p/{pid}/review")
+def review_queue(request: Request, status: str = "open", ctx: ProjectCtx = Depends(project_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return _review_render(request, ctx, user, db, status if status in ("open", "done") else "open")
+
+
+@router.post("/p/{pid}/review/flag", dependencies=[Depends(csrf_guard)])
+def review_flag(source: str = Form(""), ref_pk: str = Form(""),
+                ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                db: DbSession = Depends(get_db)):
+    if source == "call":
+        c = _call(db, ctx, ref_pk)
+        title, run_pk = f"Call {c.call_id}", None
+    elif source == "case":
+        case = db.scalar(select(m.TestCaseRow).where(m.TestCaseRow.id == ref_pk,
+                                                     m.TestCaseRow.project_id == ctx.project.id))
+        if case is None:
+            raise HTTPException(404, "not found")
+        title, run_pk = case.name, case.test_run_pk
+    else:
+        raise HTTPException(400, "source must be call or case")
+    item, _ = review.flag(db, ctx.project.id, source, ref_pk, title=title, run_pk=run_pk,
+                          user_id=user.id)
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/review/{item.id}")
+
+
+@router.get("/p/{pid}/review/{item_id}")
+def review_detail(item_id: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                  user=Depends(require_user), db: DbSession = Depends(get_db)):
+    item = _review_item(db, ctx, item_id)
+    return _review_render(request, ctx, user, db, item.status, item)
+
+
+@router.post("/p/{pid}/review/{item_id}", dependencies=[Depends(csrf_guard)])
+def review_label(item_id: str, request: Request, correct: str = Form(""),
+                 expected: str = Form(""), note: str = Form(""), fixture: str = Form(""),
+                 ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                 db: DbSession = Depends(get_db)):
+    item = _review_item(db, ctx, item_id)
+    if correct not in ("", "yes", "no") or expected not in ("",) + review.EXPECTS:
+        return _review_render(request, ctx, user, db, item.status, item, code=400,
+                              error="Pick correct or incorrect, and yield or hold, from the form.")
+    review.label(db, request.app.state.settings, item, user,
+                 correct={"yes": True, "no": False}.get(correct), expected=expected or None,
+                 note=note, make_fixture=bool(fixture))
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/review/{item.id}?saved=1")
+
+
+@router.get("/p/{pid}/review/{item_id}/fixture.zip")
+def review_fixture(item_id: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                   db: DbSession = Depends(get_db)):
+    item = _review_item(db, ctx, item_id)
+    files = review.fixture_files(request.app.state.settings, item)
+    if not files:
+        raise HTTPException(404, "no fixture was written for this item")
+    return Response(review.fixture_zip(files), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{item.fixture_id}.zip"'})
+
+
+# ------------------------------------------------------- alert rules as a form
+
+RULE_INCIDENT_TYPES = ("any", "barge-in", "talk-over", "dead-air", "latency-spike",
+                       "echo-suspected")
+
+
+def rule_form_ctx() -> dict:
+    from .. import monitor as _mon
+    return {"rule_metrics": _mon.METRICS, "rule_ops": tuple(_mon.OPS),
+            "rule_incidents": RULE_INCIDENT_TYPES, "rule_severities": _mon.SEVERITIES,
+            "rule_error": None, "rule_v": {"kind": "metric", "cooldown_min": "15",
+                                           "channels": []}}
+
+
+def parse_rule_form(form, existing: list) -> dict:
+    """One alert rule from the form fields, in the saved-rules shape."""
+    from .. import monitor as _mon
+    kind = str(form.get("kind") or "metric")
+    rid = str(form.get("rule_id") or "").strip()[:100]
+    if kind == "metric":
+        metric, op = str(form.get("metric") or ""), str(form.get("op") or "")
+        if metric not in _mon.METRICS or op not in _mon.OPS:
+            raise schemas.SchemaError("Pick a metric and an operator from the lists.")
+        val = _float_or_none(str(form.get("value") or ""))
+        if val is None:
+            raise schemas.SchemaError("The threshold is a number.")
+        when = {"metric": metric, "op": op, "value": val}
+        rid = rid or metric.replace("_", "-")
+    elif kind == "incident":
+        itype, sev = str(form.get("incident_type") or ""), str(form.get("severity") or "")
+        if itype not in RULE_INCIDENT_TYPES or sev not in _mon.SEVERITIES:
+            raise schemas.SchemaError("Pick an incident type and a severity from the lists.")
+        when = {"incident_type": itype, "severity_at_least": sev}
+        rid = rid or f"{itype}-{sev}"
+    else:
+        raise schemas.SchemaError("Pick a metric or an incident condition.")
+    calls, hits = (str(form.get(k) or "").strip() for k in ("window_calls", "window_hits"))
+    window = None
+    if calls or hits:
+        try:
+            window = {"calls": int(calls), "min_hits": int(hits or 1)}
+        except ValueError:
+            raise schemas.SchemaError("The window is two whole numbers.") from None
+    try:
+        cooldown = int(str(form.get("cooldown_min") or "15"))
+    except ValueError:
+        raise schemas.SchemaError("The cooldown is a whole number of minutes.") from None
+    chans = [c for c in form.getlist("channels") if c]
+    if not chans:
+        raise schemas.SchemaError("Pick at least one channel.")
+    rule = {"id": rid, "when": when, "window": window, "channels": chans,
+            "cooldown_min": cooldown}
+    return schemas.validate_rules(list(existing) + [rule])[-1]
+
+
+@router.post("/p/{pid}/alerts/rules", dependencies=[Depends(csrf_guard)])
+async def alert_rule_add(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                         user=Depends(require_user), db: DbSession = Depends(get_db)):
+    form = await request.form()
+    row = _rules_row(db, ctx)
+    existing = list(row.rules) if row is not None and isinstance(row.rules, list) else []
+    try:
+        rule = parse_rule_form(form, existing)
+    except schemas.SchemaError as exc:
+        msg = str(exc)
+        if msg.startswith("$["):
+            msg = msg.split(": ", 1)[-1]
+            msg = f"Rule: {msg[:1].upper()}{msg[1:]}."
+        v = {k: str(form.get(k) or "") for k in (
+            "kind", "rule_id", "metric", "op", "value", "incident_type", "severity",
+            "window_calls", "window_hits", "cooldown_min")}
+        v["channels"] = form.getlist("channels")
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, rule_error=msg, rule_v=v))
+    if row is None:
+        row = m.ProjectRules(project_id=ctx.project.id, rules=[])
+        db.add(row)
+    row.rules, row.updated_at, row.updated_by = existing + [rule], m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
+
+
+@router.post("/p/{pid}/alerts/rules/{rule_id}/delete", dependencies=[Depends(csrf_guard)])
+def alert_rule_delete(rule_id: str, ctx: ProjectCtx = Depends(member_ctx),
+                      user=Depends(require_user), db: DbSession = Depends(get_db)):
+    row = _rules_row(db, ctx)
+    if row is not None and isinstance(row.rules, list):
+        row.rules = [r for r in row.rules if r.get("id") != rule_id]
+        row.updated_at, row.updated_by = m.utcnow(), user.id
+        db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
+
+
+# ------------------------------------------------------------ background jobs
+# Pull calls now, test-set runs and webhook calls run as jobs (jobs.py); the
+# pages poll a job's status document.
+
+def _pull_view(request, db, ctx) -> dict:
+    """The pull job a page was sent back with (``?job=``): while it runs, the
+    page polls it; once finished, its result shows like a pull's."""
+    out = {"pull_job": None, "pull_notice": None, "pull_error": None}
+    jid = request.query_params.get("job", "")
+    job = jobs.get(db, ctx.project.id, jid) if jid else None
+    if job is None or job.kind != jobs.PULL:
+        return out
+    if job.status in jobs.ACTIVE:
+        jobs.reap(db, job)
+    out["pull_job"], out["pull_provider"] = job, (job.payload or {}).get("provider")
+    if job.status == "done":
+        out["pull_result"] = job.result or {}
+    elif job.status in jobs.FINISHED:
+        out["pull_result"] = {"status": "error", "error": job.error or "the pull stopped",
+                              "notes": []}
+    if request.query_params.get("already") == "1":
+        out["pull_notice"] = ("A pull for this project was already running, so no second "
+                              "one was started; this is that pull.")
+    return out
+
+
+def _start_testset(request, db, ctx, user) -> tuple:
+    """Start a re-measure of the project's test set as a job: ``(job, created,
+    error)``. ``error`` is the rate-limit message (no job then)."""
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id if user else None, jobs.TESTSET)
+    except jobs.RateLimited as exc:
+        return None, False, exc.message
+    if created:
+        jobs.submit(request.app.state, job.id)
+    return job, created, None
+
+
+@router.get("/p/{pid}/jobs/{job_id}")
+def job_status(job_id: str, ctx: ProjectCtx = Depends(project_ctx),
+               db: DbSession = Depends(get_db)):
+    """A background job's status document (jobs.status_doc), for the pages
+    that poll it."""
+    job = jobs.get(db, ctx.project.id, job_id)
+    if job is None:
+        raise HTTPException(404, "not found")
+    if job.status in jobs.ACTIVE:
+        jobs.reap(db, job)
+    return JSONResponse(jobs.status_doc(job))
+
+
+@router.post("/p/{pid}/agents/refresh", dependencies=[Depends(csrf_guard)])
+def agents_refresh(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                   db: DbSession = Depends(get_db)):
+    """Refresh: drop the project's cached platform agent lists, so the Agents
+    page lists them again from each platform."""
+    cache = getattr(request.app.state, "agent_cache", None)
+    if cache is not None:
+        cache.forget(agents_mod.connection_keys(db, request.app.state.vault, ctx.project.id))
+    return redirect(f"/p/{ctx.project.id}/agents?refreshed=1")
+
+
+# ---------------------------------------------------- access-log redaction
+# A platform that cannot set headers sends the webhook token as ?token=. The
+# token must never reach a log line, so the server's access log (uvicorn's
+# "uvicorn.access" logger, which the app's serve command leaves off but a
+# deployment may turn on) is filtered to redact it.
+
+_TOKEN_QUERY = re.compile(r"((?:^|[?&])token=)[^&#\s\"']*", re.IGNORECASE)
+REDACTED = "[redacted]"
+ACCESS_LOGGERS = ("uvicorn.access", "gunicorn.access")
+
+
+def redact_token_query(text: str) -> str:
+    """``text`` with every ``token=`` query value replaced by ``[redacted]``."""
+    return _TOKEN_QUERY.sub(lambda mo: mo.group(1) + REDACTED, text)
+
+
+class TokenRedactFilter(logging.Filter):
+    """Redacts ``token=`` query values in a log record's message and args."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "token=" in record.msg.lower():
+            record.msg = redact_token_query(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_token_query(a) if isinstance(a, str) else a
+                                for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: redact_token_query(v) if isinstance(v, str) else v
+                           for k, v in record.args.items()}
+        return True
+
+
+def install_log_redaction() -> None:
+    """Add :class:`TokenRedactFilter` to the access loggers, once."""
+    for name in ACCESS_LOGGERS:
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, TokenRedactFilter) for f in lg.filters):
+            lg.addFilter(TokenRedactFilter())
+
+
+# ------------------------------------------------- OTLP/HTTP trace receiver
+
+@router.post("/v1/traces")
+async def otlp_traces(request: Request, db: DbSession = Depends(get_db)):
+    """OpenTelemetry traces over OTLP/HTTP (JSON or protobuf, gzip or none),
+    scoped by the project API token in the bearer header. Each conversation
+    joins the call whose id it carries, or a new call; its per-stage latency
+    is recomputed (otlp.py, docs/OTEL.md)."""
+    from . import otlp
+    return await otlp.receive(request, db)
+
+
+@router.get("/p/{pid}/calls/{call_pk}/trace")
+def call_trace_page(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """A call's OpenTelemetry trace: latency by stage (P50, P95, n), every
+    turn's stages with the span each value was read from, the span waterfall."""
+    from . import otlp
+    c = _call(db, ctx, call_pk)
+    row = otlp.call_trace(db, c)
+    if row is None:
+        raise HTTPException(404, "this call has no OpenTelemetry trace")
+    return render(request, "call_trace.html", **_base(
+        request, ctx, user, db, "calls", call=c, trace=otlp.view(row),
+        waterfall=otlp.waterfall_svg(row)))
+
+
+def _otlp_view(db, c: m.Call):
+    """The call page's latency-by-stage card data, when the call has a trace."""
+    from . import otlp
+    return otlp.view(otlp.call_trace(db, c))

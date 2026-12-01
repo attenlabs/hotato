@@ -243,8 +243,40 @@ micro-pause reads as a yield.
 - `llms.txt` and `llms-full.txt` are the machine index; `llms-full.txt` inlines
   every doc for a single-fetch context dump.
 - MCP (local stdio): `uvx --from "hotato[mcp]" hotato-mcp` exposes the
-  `voice_eval_run` scorer and read/verify/propose fleet tools. Note the footgun:
-  `uvx hotato-mcp` without `--from` fails. Configs: `docs/MCP.md`.
+  core-loop tools (`check`, `scan`, `pull`, `health`, `pin`, `prove`,
+  `run_scenarios`, `list_scenarios`, `generate_scenarios`, `describe_metrics`,
+  `describe`, `list_incidents`), each returning the JSON its CLI command prints
+  with `--format json`, plus the `voice_eval_run` scorer and read/verify/propose
+  fleet tools. Note the footgun: `uvx hotato-mcp` without `--from` fails.
+  Configs: `docs/MCP.md`.
+
+## Skills and the Claude Code plugin
+
+Each skill is a short `SKILL.md` in `skills/<name>/` with the exact commands
+and the JSON fields to read. The Claude Code plugin (`/plugin marketplace add
+attenlabs/hotato`, then `/plugin install hotato@hotato`) bundles them with the
+MCP server; other agents read `skills/` directly (`npx skills add
+attenlabs/hotato`). Details: `docs/AGENT-NATIVE.md`.
+
+| Skill | Use it when |
+|---|---|
+| `test-my-voice-agent` | testing a deployed agent on its recent calls: connect, pull, check, pin |
+| `turn-taking-debug` | mapping an incident to the platform setting to change, from the fix map and fix plan |
+| `add-voice-ci` | adding the GitHub Actions or GitLab CI (Jenkins, Azure, CircleCI) gate |
+| `red-team-my-agent` | running the bundled adversarial caller probes and scoring the replies |
+| `generate-scenarios` | writing scenario files from an agent's system prompt |
+
+## How an agent works in a repo with hotato
+
+- Run `hotato prove --contracts contracts` before you report a voice fix as
+  done. Exit 0 is the only pass; 1 is a failure, 2 is refused or inconclusive.
+- A contract that pins a known failure stays red until the agent is fixed and
+  the call recaptured. Don't delete or relabel it to turn CI green.
+- The yield/hold label on a pin is the person's decision. Propose one with the
+  incident's measurements; don't infer what the caller meant.
+- Don't handle API keys: the person runs `hotato connect <stack>` once, and
+  `pull` and `<stack> health` read the stored connection.
+- Read `--format json` payloads and exit codes; don't parse the text output.
 
 ## Scope boundaries (properties of how it works)
 

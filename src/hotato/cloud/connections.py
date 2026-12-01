@@ -8,7 +8,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from typing import Tuple
+from typing import Any, Dict, List, Tuple
 
 PROVIDERS = {
     "vapi": "Vapi",
@@ -37,6 +37,8 @@ def twilio_pair(secret: str) -> Tuple[str, str]:
 def probe(provider: str, api_key: str, timeout: float = 10.0) -> Tuple[bool, str]:
     """One cheap authenticated read. Returns (ok, short human detail); the key
     is never part of the detail."""
+    if provider in _PLATFORM_PROBES:
+        return _probe_platform(provider, api_key, timeout)
     if provider == "vapi":
         req = urllib.request.Request(
             "https://api.vapi.ai/call?limit=1",
@@ -67,3 +69,231 @@ def probe(provider: str, api_key: str, timeout: float = 10.0) -> Tuple[bool, str
         return False, f"{PROVIDERS[provider]} answered HTTP {exc.code}"
     except (urllib.error.URLError, TimeoutError, OSError):
         return False, f"could not reach {PROVIDERS[provider]}"
+
+
+# The agents a saved key can see, per platform: Vapi lists assistants, Retell
+# lists agents (one entry per published version, so ids repeat). Twilio has no
+# agent object, so its connection stands for one agent of its own.
+AGENT_LISTS = {
+    "vapi": ("https://api.vapi.ai/assistant?limit=100", "id", "name"),
+    "retell": ("https://api.retellai.com/list-agents", "agent_id", "agent_name"),
+}
+
+
+def list_agents(provider: str, api_key: str, timeout: float = 5.0) -> List[Dict[str, str]]:
+    """[{"id", "name"}] for every agent the key can see, deduplicated by id, in
+    the platform's order; [] for a platform without an agent list. One GET to a
+    fixed host. Raises ValueError with a short detail (never the key)."""
+    spec = AGENT_LISTS.get(provider)
+    if spec is None:
+        return []
+    url, id_key, name_key = spec
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}",
+                                               "Accept": "application/json",
+                                               "User-Agent": "hotato-cloud"})
+    label = PROVIDERS[provider]
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
+            data = json.loads(resp.read(2_000_000).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ValueError(f"{label} rejected the key (HTTP {exc.code})") from None
+        raise ValueError(f"{label} answered HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ValueError(f"could not reach {label}") from None
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError(f"{label} answered with something other than JSON") from None
+    return agents_from_payload(provider, data)
+
+
+def agents_from_payload(provider: str, data: Any) -> List[Dict[str, str]]:
+    """The agent list out of one platform's list response (a JSON array)."""
+    spec = AGENT_LISTS.get(provider)
+    if spec is None:
+        return []
+    if not isinstance(data, list):
+        raise ValueError(f"{PROVIDERS[provider]} agent list is not a JSON array")
+    _, id_key, name_key = spec
+    out: Dict[str, Dict[str, str]] = {}
+    for a in data:
+        if isinstance(a, dict) and a.get(id_key):
+            aid = str(a[id_key])[:200]
+            out.setdefault(aid, {"id": aid, "name": str(a.get(name_key) or "")[:200]})
+    return list(out.values())
+
+
+# --------------------------------------------------- more voice platforms
+# The pull integrations in hotato.capture (one module per platform). Each key
+# field holds one string; platforms that authenticate with several values join
+# them with colons in a fixed order, like Twilio's SID:TOKEN.
+_PLATFORM_PROVIDERS = {
+    "elevenlabs": ("ElevenLabs", "ElevenLabs API key"),
+    "bland": ("Bland", "Bland API key"),
+    "telnyx": ("Telnyx", "Telnyx API key"),
+    "ultravox": ("Ultravox", "Ultravox API key"),
+    "vocode": ("Vocode", "Vocode API key"),
+    "daily": ("Daily / Pipecat Cloud", "Daily API key"),
+    "plivo": ("Plivo", "AUTH_ID:AUTH_TOKEN"),
+    "genesys": ("Genesys Cloud",
+                "CLIENT_ID:CLIENT_SECRET, optionally followed by @api.<region host>"),
+    "amazon-connect": ("Amazon Connect", "ACCESS_KEY_ID:SECRET_ACCESS_KEY:REGION:INSTANCE_ID"),
+    "kore": ("Kore.ai", "PROJECT_ID:API_KEY"),
+}
+PROVIDERS.update({k: v[0] for k, v in _PLATFORM_PROVIDERS.items()})
+KEY_HINTS.update({k: v[1] for k, v in _PLATFORM_PROVIDERS.items()})
+
+
+def split_key(provider: str, secret: str) -> dict:
+    """The credential fields of a stored key for a platform in
+    ``_PLATFORM_PROVIDERS``; ValueError (naming the expected shape, never the
+    value) when the key does not have that shape."""
+    s = (secret or "").strip()
+    if provider == "plivo":
+        aid, _, tok = s.partition(":")
+        if not aid or not tok:
+            raise ValueError("a Plivo key is AUTH_ID:AUTH_TOKEN")
+        return {"auth_id": aid, "auth_token": tok}
+    if provider == "genesys":
+        # The host suffix is the text after the LAST "@", and only when it names
+        # an api. host; otherwise the whole value is the pair (a secret may
+        # contain "@", and must never reach the host check's error text).
+        pair, sep, host = s.rpartition("@")
+        if not sep or not host.lower().startswith(("api.", "https://api.")):
+            pair, host = s, ""
+        cid, _, csec = pair.partition(":")
+        if not cid or not csec:
+            raise ValueError("a Genesys Cloud key is CLIENT_ID:CLIENT_SECRET, optionally "
+                             "followed by @api.<region host>")
+        out = {"client_id": cid, "client_secret": csec}
+        if host:
+            out["base_url"] = host
+        return out
+    if provider == "amazon-connect":
+        parts = s.split(":")
+        if len(parts) != 4 or not all(parts):
+            raise ValueError("an Amazon Connect key is "
+                             "ACCESS_KEY_ID:SECRET_ACCESS_KEY:REGION:INSTANCE_ID")
+        return dict(zip(("access_key_id", "secret_access_key", "region", "instance_id"), parts))
+    if provider == "kore":
+        pid, _, key = s.partition(":")
+        if not pid or not key:
+            raise ValueError("a Kore.ai key is PROJECT_ID:API_KEY")
+        return {"project_id": pid, "api_key": key}
+    if not s:
+        raise ValueError("paste the API key")
+    return {"api_key": s}
+
+
+def _req_elevenlabs(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.elevenlabs.io/v1/convai/conversations?page_size=1",
+                                  headers={"xi-api-key": c["api_key"]})
+
+
+def _req_bland(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.bland.ai/v1/calls",
+                                  headers={"authorization": c["api_key"]})
+
+
+def _req_telnyx(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.telnyx.com/v2/recordings?page%5Bsize%5D=1",
+                                  headers={"Authorization": f"Bearer {c['api_key']}"})
+
+
+def _req_ultravox(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.ultravox.ai/api/calls?pageSize=1",
+                                  headers={"X-API-Key": c["api_key"]})
+
+
+def _req_vocode(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.vocode.dev/v1/calls/list?page=1&size=1",
+                                  headers={"Authorization": f"Bearer {c['api_key']}"})
+
+
+def _req_daily(c: dict) -> urllib.request.Request:
+    return urllib.request.Request("https://api.daily.co/v1/recordings?limit=1",
+                                  headers={"Authorization": f"Bearer {c['api_key']}"})
+
+
+def _req_plivo(c: dict) -> urllib.request.Request:
+    from urllib.parse import quote
+
+    basic = base64.b64encode(f"{c['auth_id']}:{c['auth_token']}".encode()).decode()
+    return urllib.request.Request(
+        f"https://api.plivo.com/v1/Account/{quote(c['auth_id'], safe='')}/Recording/?limit=1",
+        headers={"Authorization": f"Basic {basic}"})
+
+
+def _req_genesys(c: dict) -> urllib.request.Request:
+    from urllib.parse import urlencode
+
+    from .. import genesys_pull
+
+    login = genesys_pull.api_host(c).replace("https://api.", "https://login.", 1)
+    basic = base64.b64encode(f"{c['client_id']}:{c['client_secret']}".encode()).decode()
+    return urllib.request.Request(
+        f"{login}/oauth/token", method="POST",
+        data=urlencode({"grant_type": "client_credentials"}).encode(),
+        headers={"Authorization": f"Basic {basic}",
+                 "Content-Type": "application/x-www-form-urlencoded"})
+
+
+def _req_amazon_connect(c: dict) -> urllib.request.Request:
+    import time
+
+    from .. import amazon_connect_pull as acp
+
+    now = time.time()
+    url = f"https://connect.{acp._region(c)}.amazonaws.com/search-contacts"
+    body = json.dumps({"InstanceId": c["instance_id"], "MaxResults": 1,
+                       "TimeRange": {"Type": "INITIATION_TIMESTAMP",
+                                     "StartTime": int(now - 86400), "EndTime": int(now)}},
+                      separators=(",", ":")).encode()
+    headers = acp._sign(c, "POST", url, "connect", body,
+                        extra={"content-type": "application/json"})
+    return urllib.request.Request(url, method="POST", data=body, headers=headers)
+
+
+def _req_kore(c: dict) -> urllib.request.Request:
+    import time
+    from urllib.parse import quote, urlencode
+
+    now = time.time()
+    q = urlencode({"fromDate": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 86400)),
+                   "toDate": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                   "limit": "1"})
+    return urllib.request.Request(
+        f"https://agents.kore.ai/api/public/analytics/projects/"
+        f"{quote(c['project_id'], safe='')}/conversation-history?{q}",
+        headers={"x-api-key": c["api_key"]})
+
+
+_PLATFORM_PROBES = {
+    "elevenlabs": _req_elevenlabs,
+    "bland": _req_bland,
+    "telnyx": _req_telnyx,
+    "ultravox": _req_ultravox,
+    "vocode": _req_vocode,
+    "daily": _req_daily,
+    "plivo": _req_plivo,
+    "genesys": _req_genesys,
+    "amazon-connect": _req_amazon_connect,
+    "kore": _req_kore,
+}
+
+
+def _probe_platform(provider: str, api_key: str, timeout: float) -> Tuple[bool, str]:
+    name = PROVIDERS[provider]
+    try:
+        req = _PLATFORM_PROBES[provider](split_key(provider, api_key))
+    except ValueError as exc:
+        return False, str(exc)
+    req.add_header("User-Agent", "hotato-cloud")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https hosts
+            return (200 <= resp.status < 300), f"{name} answered HTTP {resp.status}"
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return False, f"{name} rejected the key (HTTP {exc.code})"
+        return False, f"{name} answered HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False, f"could not reach {name}"

@@ -95,6 +95,9 @@ def _parse_text(text: str, path: str) -> Any:
         return json.loads(text)
     except json.JSONDecodeError:
         pass
+    dumped = read_dumped_case(text)
+    if dumped is not None:
+        return dumped
     try:
         from .assert_ import parse_assertions_yaml
         return parse_assertions_yaml(text)
@@ -104,6 +107,38 @@ def _parse_text(text: str, path: str) -> Any:
             f"for YAML ({exc}). Write the case as JSON or `pip install "
             "pyyaml`."
         ) from exc
+
+
+_DUMPED_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?: (.+))?$")
+
+
+def read_dumped_case(text: str) -> Optional[Dict[str, Any]]:
+    """Read exactly the YAML :func:`dump_case` writes (``key: <JSON>`` and
+    ``  - <JSON>`` lines, ``#`` comments), so a dumped case reads back with its
+    JSON escapes (a ``\\n`` in a goal) decoded even without PyYAML. None for
+    any other text; the general fallback parser takes it."""
+    doc: Dict[str, Any] = {}
+    open_list: Optional[List[Any]] = None
+    try:
+        # Split on "\n" only: dump_case leaves U+2028/U+2029/U+0085 raw
+        # (ensure_ascii=False), and str.splitlines would cut a JSON value there.
+        for line in text.replace("\r\n", "\n").split("\n"):
+            if not line.strip() or line.startswith("#"):
+                continue
+            if line.startswith("  - ") and open_list is not None:
+                open_list.append(json.loads(line[4:]))
+                continue
+            m = _DUMPED_KEY_RE.match(line)
+            if not m or m.group(1) in doc:
+                return None
+            if m.group(2) is None:
+                open_list = doc[m.group(1)] = []
+            else:
+                doc[m.group(1)] = json.loads(m.group(2))
+                open_list = None
+    except ValueError:
+        return None
+    return doc or None
 
 
 def _subst(text: str, variables: Dict[str, str], field: str) -> str:

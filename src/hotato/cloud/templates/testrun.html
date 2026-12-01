@@ -42,4 +42,5 @@ Target {{ sim.target.label }} ({{ sim.target.kind }}). Started {{ fmt_ts(run.sta
 {% endfor %}</tbody>
 {% endif %}
 </table></div>
+{% if run_evals %}{% include "_run_evals.html" %}{% endif %}
 {% endblock %}
