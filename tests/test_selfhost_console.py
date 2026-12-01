@@ -525,7 +525,7 @@ def test_chart_metadata():
     assert chart["apiVersion"] == "v2" and chart["name"] == "hotato"
     assert chart["type"] == "application"
     names = {p.name for p in _templates()}
-    for must in ("deployment.yaml", "service.yaml", "ingress.yaml", "secret.yaml",
+    for must in ("deployment.yaml", "service.yaml", "ingress.yaml", "app-secret.yaml",
                  "postgresql.yaml", "pvc.yaml", "_helpers.tpl", "NOTES.txt"):
         assert must in names
 
