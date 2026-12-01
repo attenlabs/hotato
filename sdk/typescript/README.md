@@ -4,14 +4,18 @@ Typed TypeScript client for [hotato](https://github.com/attenlabs/hotato), local
 
 ## Install
 
-Build from source in this repo (npm publish is a separate step):
+```bash
+npm install @hotato/sdk
+```
+
+Node 18.17 or newer. The package ships ES modules with type declarations.
+
+To build from a checkout instead:
 
 ```bash
 cd sdk/typescript
 npm install && npm run build
 ```
-
-Depend on it with `"@hotato/sdk": "file:../hotato/sdk/typescript"`.
 
 The client launches `hotato` from PATH (`pip install hotato`). `hotatoBin` accepts any launcher:
 
