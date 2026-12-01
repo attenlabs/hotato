@@ -80,7 +80,7 @@
 <div class="colside">
 <section class="card" aria-labelledby="met"><h2 id="met">Metrics</h2>
 <div class="stat inset"><div class="k">Stability score</div><div class="v">{{ fmt_num(call.score, 0) }}</div>
-<span class="muted">{% if call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
+<span class="muted">{% if call.score is none and trace is defined and trace and trace.origin == 'otlp' %}not scored: created from an OpenTelemetry trace, no recording{% elif call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
 {% if evaluators %}
 <ul class="evals">
 {% for e in evaluators %}
@@ -91,6 +91,7 @@
 </ul>
 {% endif %}
 </section>
+{% if trace is defined and trace %}{% include "_call_latency.html" %}{% endif %}
 
 <section class="card" aria-labelledby="al"><h2 id="al">Alerts fired</h2>
 {% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted">No alert rule fired on this call.</p>{% endif %}

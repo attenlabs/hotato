@@ -17,12 +17,12 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 | Family | Metrics |
 | --- | ---: |
 | Timing and turn-taking | 9 |
-| Latency by stage | 6 |
+| Latency by stage | 7 |
 | Conversation and task | 26 |
 | Safety and compliance | 13 |
 | Speech and audio | 8 |
 | Custom | 4 |
-| **Total** | **66** |
+| **Total** | **67** |
 
 ## Timing and turn-taking
 
@@ -48,6 +48,7 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 | `latency.llm_ttft` | LLM time to first token | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM time to first token per turn, with the call's P50 and P95 |
 | `latency.stt` | STT (speech to text) | trace | ms | `hotato trace latency --otel trace.jsonl` | speech-to-text latency per turn, with the call's P50 and P95 |
 | `latency.tts_ttfb` | TTS time to first byte | trace | ms | `hotato trace latency --otel trace.jsonl` | text-to-speech time to first byte per turn, with the call's P50 and P95 |
+| `latency.turn_detection` | Turn detection | trace | ms | `hotato trace latency --otel trace.jsonl` | end-of-turn decision delay per turn (lk.end_of_turn_delay or an eou_detection span), with the call's P50 and P95 |
 
 ## Conversation and task
 

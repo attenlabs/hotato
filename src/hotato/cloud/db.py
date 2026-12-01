@@ -535,3 +535,38 @@ class TestSetItem(Base):
     bundle_path: Mapped[str] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ------------------------------------------------ OpenTelemetry traces (OTLP)
+# Tables of the OTLP/HTTP receiver (otlp.py). New tables only, so create_all
+# adds them to an existing database.
+
+class CallTrace(Base):
+    """The OpenTelemetry spans a call received over OTLP (POST /v1/traces) and
+    the per-stage latency computed from them. ``origin``: ``otlp`` when the
+    trace created the call, ``attached`` when it joined a call already stored.
+    ``spans`` holds otel_voice.flatten records (content attributes dropped);
+    ``latency`` is latency_stages.compute over them."""
+    __tablename__ = "call_traces"
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    origin: Mapped[str] = mapped_column(String(10), default="otlp")
+    stack: Mapped[str] = mapped_column(String(100), default="otel")
+    spans: Mapped[Any] = mapped_column(JSON, default=list)
+    latency: Mapped[Any] = mapped_column(JSON, default=dict)
+    n_spans: Mapped[int] = mapped_column(Integer, default=0)
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CallTraceId(Base):
+    """A trace id already filed under a call, so a later batch of the same
+    trace (an exporter sends a trace in several requests) joins that call."""
+    __tablename__ = "call_trace_ids"
+    __table_args__ = (UniqueConstraint("project_id", "trace_id"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    trace_id: Mapped[str] = mapped_column(String(64))
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)

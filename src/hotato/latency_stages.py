@@ -8,16 +8,24 @@ it) and computes, for every turn:
   (``metrics.ttfb`` on a Pipecat ``stt`` span, ``lk.transcription_delay`` on
   any span, e.g. a LiveKit ``user_turn``), else the duration of an ``stt``
   span;
+* **turn detection** -- the end-of-turn decision delay: ``lk.end_of_turn_delay``
+  on any span before the turn's LLM call (LiveKit ``user_turn`` /
+  ``eou_detection``), else the duration of an ``eou_detection`` /
+  ``turn_detection`` span;
 * **LLM time to first token** -- ``metrics.ttfb`` (Pipecat), ``lk.response.ttft``
   or ``lk.llm_metrics.ttft`` (LiveKit), ``gen_ai.response.time_to_first_chunk``,
   else an ``llm_first_token`` marker minus the LLM span start;
 * **LLM total** -- the LLM span's own duration (else ``lk.llm_metrics.duration``);
+  an OpenTelemetry GenAI ``realtime_inference`` span (one speech-to-speech
+  generation) counts as the turn's LLM call;
 * **TTS time to first byte** -- ``metrics.ttfb`` (Pipecat), ``lk.response.ttfb``
   or ``lk.tts_metrics.ttfb`` (LiveKit), else the first agent audio onset minus
   the TTS span start;
 * **end-to-end response** -- ``lk.e2e_latency`` when the trace carries it, else
   first agent audio minus the end of the caller's speech, both read from span
-  timestamps (see ``_e2e``).
+  timestamps (see ``_e2e``). A GenAI ``user_speech`` span is caller speech;
+  with no agent audio or TTS span, a ``realtime_inference`` start stands in
+  for the agent's response start and the basis says so.
 
 Then, per stage, the call's P50 and P95 over the turns that measured it, by the
 nearest-rank method (``hotato._stats.nearest_rank``), with n shown. A stage
@@ -57,6 +65,7 @@ MIN_TURNS = 5
 # (key, label) in display order.
 STAGES: Tuple[Tuple[str, str], ...] = (
     ("stt", "STT (speech to text)"),
+    ("turn_detection", "Turn detection"),
     ("llm_ttft", "LLM time to first token"),
     ("llm_total", "LLM total"),
     ("tts_ttfb", "TTS time to first byte"),
@@ -71,8 +80,13 @@ _LLM_NAMES = ("llm", "llm_request", "llm_node", "llm_response")
 _TTS_NAMES = ("tts", "tts_request", "tts_node")
 _FIRST_TOKEN_NAMES = ("llm_first_token",)
 _AGENT_AUDIO_NAMES = ("agent_audio_active", "agent_speaking")
-_CALLER_AUDIO_NAMES = ("caller_audio_active", "user_speaking")
-_LLM_OPERATIONS = ("chat", "text_completion", "generate_content")
+_CALLER_AUDIO_NAMES = ("caller_audio_active", "user_speaking", "user_speech")
+_TURN_DETECT_NAMES = ("eou_detection", "turn_detection")
+_LLM_OPERATIONS = ("chat", "text_completion", "generate_content", "realtime_inference")
+# OpenTelemetry GenAI realtime spans (semantic-conventions-genai v0.1.0, status
+# Development): ``realtime_inference {model}`` and ``user_speech``.
+_REALTIME_OPERATION = "realtime_inference"
+_USER_SPEECH_OPERATION = "user_speech"
 
 # Latency attributes, each in seconds. A plain key is read directly; a
 # (key, field) pair reads ``field`` from a JSON object stored under ``key``
@@ -84,11 +98,14 @@ _LLM_TTFT_ATTRS = ("metrics.ttfb", "lk.response.ttft",
 _LLM_TOTAL_ATTRS = (("lk.llm_metrics", "duration"),)
 _TTS_TTFB_ATTRS = ("metrics.ttfb", "lk.response.ttfb", ("lk.tts_metrics", "ttfb"))
 _E2E_ATTRS = ("lk.e2e_latency",)
+_TURN_DETECT_ATTRS = ("lk.end_of_turn_delay",)
 
 _RECOGNIZED_TEXT = (
     "turn spans (turn, agent_turn); STT (stt, stt_request, or any span with "
-    "lk.transcription_delay); LLM (llm, llm_request, llm_node, llm_response, "
-    "or a gen_ai chat span); TTS (tts, tts_request, tts_node)"
+    "lk.transcription_delay); turn detection (eou_detection, turn_detection, "
+    "or any span with lk.end_of_turn_delay); LLM (llm, llm_request, llm_node, "
+    "llm_response, or a gen_ai chat or realtime_inference span); TTS (tts, "
+    "tts_request, tts_node)"
 )
 
 
@@ -177,12 +194,22 @@ def _ms(sec: float) -> float:
     return round(sec * 1000.0, 3)
 
 
+def _operation(span: dict) -> str:
+    op = _attrs(span).get("gen_ai.operation.name")
+    return op.strip().lower() if isinstance(op, str) else ""
+
+
+def _is_realtime(span: dict) -> bool:
+    t = _type(span)
+    return (_operation(span) == _REALTIME_OPERATION or t == _REALTIME_OPERATION
+            or t.startswith(_REALTIME_OPERATION + " "))
+
+
 def _is_llm(span: dict) -> bool:
     t = _type(span)
-    if t in _LLM_NAMES or t.startswith("chat "):
+    if t in _LLM_NAMES or t.startswith("chat ") or _is_realtime(span):
         return True
-    op = _attrs(span).get("gen_ai.operation.name")
-    return isinstance(op, str) and op.strip().lower() in _LLM_OPERATIONS and t not in _TURN_NAMES
+    return _operation(span) in _LLM_OPERATIONS and t not in _TURN_NAMES
 
 
 def _is_stt(span: dict) -> bool:
@@ -199,8 +226,10 @@ def _kind(span: dict) -> Optional[str]:
         return "first_token"
     if t in _AGENT_AUDIO_NAMES:
         return "agent_audio"
-    if t in _CALLER_AUDIO_NAMES:
+    if t in _CALLER_AUDIO_NAMES or _operation(span) == _USER_SPEECH_OPERATION:
         return "caller_audio"
+    if t in _TURN_DETECT_NAMES:
+        return "turn_detect"
     if _is_llm(span):
         return "llm"
     if _is_stt(span):
@@ -327,6 +356,8 @@ def _turn(win: dict, by_kind: Dict[str, List[dict]], *, hi_open: bool) -> dict:
     first_audio: Optional[Tuple[float, str]] = None
     if agent_onsets:
         first_audio = (agent_onsets[0], "first agent audio onset")
+    elif tts is None and llm is not None and _is_realtime(llm):
+        first_audio = (llm_start, f"{_type(llm)} start")
     if tts is None:
         stages["tts_ttfb"] = _stage(None, "no TTS span in this turn")
     else:
@@ -364,6 +395,9 @@ def _turn(win: dict, by_kind: Dict[str, List[dict]], *, hi_open: bool) -> dict:
         else:
             stages["stt"] = _stage(None, f"no STT latency attribute on {name}")
 
+    stages["turn_detection"] = _turn_detection(
+        [s for s in by_kind["any"] if _start(s) > look and _start(s) <= cutoff])
+
     caller_ends = [_end(s) for s in by_kind["caller_audio"]
                    if _has_end(s) and _start(s) > look and _end(s) <= cutoff]
     if caller_ends:
@@ -376,6 +410,22 @@ def _turn(win: dict, by_kind: Dict[str, List[dict]], *, hi_open: bool) -> dict:
         "start_sec": round(lo, 6),
         "stages": {k: stages[k] for k, _ in STAGES},
     }
+
+
+def _turn_detection(cands: List[dict]) -> dict:
+    """The turn's end-of-turn decision delay: the latest span before the LLM
+    call carrying ``lk.end_of_turn_delay``, else the latest turn-detection
+    span's own duration."""
+    latest_first = sorted(cands, key=lambda s: (_end(s), _start(s)), reverse=True)
+    for s in latest_first:
+        v, key = _attr_sec(s, _TURN_DETECT_ATTRS)
+        if v is not None:
+            return _stage(_ms(v), f"{key} on {_type(s)}")
+    for s in latest_first:
+        if _kind(s) == "turn_detect" and _has_end(s):
+            return _stage(_ms(_end(s) - _start(s)), f"{_type(s)} span duration")
+    return _stage(None, "no turn-detection span or lk.end_of_turn_delay before this "
+                        "turn's LLM call")
 
 
 def _e2e(carriers: List[dict], first_audio, speech_end) -> dict:
@@ -436,10 +486,12 @@ def compute(spans: Any) -> dict:
         spans = spans.get("spans") or []
     spans = [s for s in (spans or []) if isinstance(s, dict)]
     by_kind: Dict[str, List[dict]] = {k: [] for k in (
-        "turn", "stt", "llm", "tts", "first_token", "agent_audio", "caller_audio")}
+        "turn", "stt", "llm", "tts", "first_token", "agent_audio", "caller_audio",
+        "turn_detect", "any")}
     for s in spans:
         if _start(s) is None:
             continue
+        by_kind["any"].append(s)
         k = _kind(s)
         if k is not None:
             by_kind[k].append(s)
@@ -531,8 +583,8 @@ def render_text(result: dict, *, source: str = "", fmt: str = "") -> str:
         lines.append(f"  {row['label']:26s} {p50:>14s} {p95:>14s} {row['n']:>4d}")
     if result["turns"]:
         lines.append("  per turn (ms):")
-        lines.append(f"  {'turn':>4s} {'start_s':>8s} {'stt':>9s} {'llm_ttft':>9s} "
-                     f"{'llm_total':>9s} {'tts_ttfb':>9s} {'e2e':>9s}")
+        lines.append(f"  {'turn':>4s} {'start_s':>8s} {'stt':>9s} {'turn_det':>9s} "
+                     f"{'llm_ttft':>9s} {'llm_total':>9s} {'tts_ttfb':>9s} {'e2e':>9s}")
         for t in result["turns"]:
             st = t["stages"]
             lines.append(

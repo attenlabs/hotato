@@ -118,6 +118,8 @@ _LATENCY_CMD = "hotato trace latency --otel trace.jsonl"
 # latency_stages.STAGES key -> description (the name is the stage's own label)
 _LATENCY_LABELS: Dict[str, str] = {
     "stt": "speech-to-text latency per turn, with the call's P50 and P95",
+    "turn_detection": "end-of-turn decision delay per turn (lk.end_of_turn_delay or "
+                      "an eou_detection span), with the call's P50 and P95",
     "llm_ttft": "LLM time to first token per turn, with the call's P50 and P95",
     "llm_total": "LLM call duration per turn, with the call's P50 and P95",
     "tts_ttfb": "text-to-speech time to first byte per turn, with the call's P50 and P95",

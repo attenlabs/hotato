@@ -1,0 +1,768 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "pipecat-agent"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "pipecat"
+     },
+     "spans": [
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000001",
+       "name": "conversation",
+       "kind": 1,
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000050000000000",
+       "attributes": [
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        },
+        {
+         "key": "conversation.type",
+         "value": {
+          "stringValue": "voice"
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000002",
+       "name": "turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000000000000000",
+       "endTimeUnixNano": "1764000008000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000001"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000003",
+       "name": "stt",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002200000000",
+       "endTimeUnixNano": "1764000002250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "what time do you open"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.2
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000002"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000004",
+       "name": "llm",
+       "kind": 1,
+       "startTimeUnixNano": "1764000002300000000",
+       "endTimeUnixNano": "1764000003200000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.4
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000002"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000005",
+       "name": "tts",
+       "kind": 1,
+       "startTimeUnixNano": "1764000003000000000",
+       "endTimeUnixNano": "1764000005000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "We open at nine."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "16"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.15
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000002"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000006",
+       "name": "turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000010000000000",
+       "endTimeUnixNano": "1764000018000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "2"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000001"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000007",
+       "name": "stt",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012200000000",
+       "endTimeUnixNano": "1764000012250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "what time do you open"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.25
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000006"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000008",
+       "name": "llm",
+       "kind": 1,
+       "startTimeUnixNano": "1764000012300000000",
+       "endTimeUnixNano": "1764000013400000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.55
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000006"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000009",
+       "name": "tts",
+       "kind": 1,
+       "startTimeUnixNano": "1764000013000000000",
+       "endTimeUnixNano": "1764000015000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "We open at nine."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "16"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.2
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000006"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000a",
+       "name": "turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000020000000000",
+       "endTimeUnixNano": "1764000028000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "3"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000001"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000b",
+       "name": "stt",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022200000000",
+       "endTimeUnixNano": "1764000022250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "what time do you open"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.18
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000a"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000c",
+       "name": "llm",
+       "kind": 1,
+       "startTimeUnixNano": "1764000022300000000",
+       "endTimeUnixNano": "1764000023150000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.38
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000a"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000d",
+       "name": "tts",
+       "kind": 1,
+       "startTimeUnixNano": "1764000023000000000",
+       "endTimeUnixNano": "1764000025000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "We open at nine."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "16"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.12
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000a"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000e",
+       "name": "turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000030000000000",
+       "endTimeUnixNano": "1764000038000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "4"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000001"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c3000000000f",
+       "name": "stt",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032200000000",
+       "endTimeUnixNano": "1764000032250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "what time do you open"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.3
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000e"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000010",
+       "name": "llm",
+       "kind": 1,
+       "startTimeUnixNano": "1764000032300000000",
+       "endTimeUnixNano": "1764000033500000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.62
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000e"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000011",
+       "name": "tts",
+       "kind": 1,
+       "startTimeUnixNano": "1764000033000000000",
+       "endTimeUnixNano": "1764000035000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "We open at nine."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "16"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.25
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c3000000000e"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000012",
+       "name": "turn",
+       "kind": 1,
+       "startTimeUnixNano": "1764000040000000000",
+       "endTimeUnixNano": "1764000048000000000",
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "5"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "pc-conv-42"
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000001"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000013",
+       "name": "stt",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042200000000",
+       "endTimeUnixNano": "1764000042250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "what time do you open"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.22
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000012"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000014",
+       "name": "llm",
+       "kind": 1,
+       "startTimeUnixNano": "1764000042300000000",
+       "endTimeUnixNano": "1764000043250000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.45
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000012"
+      },
+      {
+       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+       "spanId": "c30000000015",
+       "name": "tts",
+       "kind": 1,
+       "startTimeUnixNano": "1764000043000000000",
+       "endTimeUnixNano": "1764000045000000000",
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "We open at nine."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "16"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.18
+         }
+        }
+       ],
+       "status": {},
+       "parentSpanId": "c30000000012"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -9567,15 +9567,18 @@ machine unless you pull it from your own stack
 FILE: docs/LATENCY-STAGES.md
 ================================================================================
 
-# Per-stage latency: STT, LLM, TTS, and end to end
+# Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
 `hotato trace latency --otel FILE` reads the OpenTelemetry trace of one call
 and breaks every turn's response latency into its pipeline stages: speech to
-text (STT), the LLM's time to first token and total time, the TTS time to first
-byte, and the end-to-end response latency (caller stops speaking to first agent
-audio). Then, per call and per stage, it reports P50 and P95 over the turns with
-n shown. It reads the span names and attributes Pipecat and LiveKit Agents emit
-when their OpenTelemetry tracing is on, works offline, and only reads the file.
+text (STT), the end-of-turn decision (turn detection), the LLM's time to first
+token and total time, the TTS time to first byte, and the end-to-end response
+latency (caller stops speaking to first agent audio). Then, per call and per
+stage, it reports P50 and P95 over the turns with n shown. It reads the span
+names and attributes Pipecat and LiveKit Agents emit when their OpenTelemetry
+tracing is on, and the OpenTelemetry GenAI realtime spans, works offline, and
+only reads the file. The console computes the same breakdown for traces sent
+to its OTLP receiver ([`docs/OTEL.md`](OTEL.md)).
 
 ```bash
 hotato trace latency --otel trace.json
@@ -9604,24 +9607,28 @@ hotato trace latency: 6 turn(s) from tests/data/otel/pipecat-turns.otel.json (ot
   method: nearest-rank, n shown; under 5 measured turns a stage is INCONCLUSIVE
   stage                                 P50            P95    n
   STT (speech to text)               220 ms         300 ms    6
+  Turn detection               not captured              -    0
   LLM time to first token            450 ms         900 ms    6
   LLM total                          950 ms        1600 ms    6
   TTS time to first byte             180 ms         300 ms    6
   End-to-end response               1150 ms        1320 ms    6
   per turn (ms):
-  turn  start_s       stt  llm_ttft llm_total  tts_ttfb       e2e
-     1    0.000     200.0     400.0     900.0     150.0    1100.0
-     2   10.000     250.0     550.0    1100.0     200.0    1200.0
-     3   20.000     180.0     380.0     850.0     120.0    1050.0
-     4   30.000     300.0     620.0    1200.0     250.0    1300.0
-     5   40.000     220.0     450.0     950.0     180.0    1150.0
-     6   50.000     270.0     900.0    1600.0     300.0    1320.0
+  turn  start_s       stt  turn_det  llm_ttft llm_total  tts_ttfb       e2e
+     1    0.000     200.0         -     400.0     900.0     150.0    1100.0
+     2   10.000     250.0         -     550.0    1100.0     200.0    1200.0
+     3   20.000     180.0         -     380.0     850.0     120.0    1050.0
+     4   30.000     300.0         -     620.0    1200.0     250.0    1300.0
+     5   40.000     220.0         -     450.0     950.0     180.0    1150.0
+     6   50.000     270.0         -     900.0    1600.0     300.0    1320.0
 ```
 
 `--format json` prints the same as a `trace-latency` object: a `stages` list
 (`stage`, `label`, `n`, `excluded`, `status`, `p50_ms`, `p95_ms`) and a `turns`
 list where each stage value carries a `basis` naming the span and attribute it
-was read from.
+was read from. Pipecat emits no turn-detection span, so that row reads
+`not captured` on this fixture; on the LiveKit-shaped fixture
+(`tests/data/otel/otlp-livekit-agents.json`) it reads from
+`lk.end_of_turn_delay`.
 
 ## Percentiles and INCONCLUSIVE
 
@@ -9655,27 +9662,37 @@ Attribute values are seconds; the output is milliseconds.
 | Stage | Read from |
 | --- | --- |
 | STT | `metrics.ttfb` on an `stt` span (Pipecat); `lk.transcription_delay` on any span (LiveKit, e.g. `user_turn`); else the `stt` span's duration |
+| Turn detection | `lk.end_of_turn_delay` on the latest span between the previous turn and this turn's LLM call (LiveKit `user_turn`); else the duration of the latest `eou_detection` / `turn_detection` span there |
 | LLM time to first token | `metrics.ttfb` (Pipecat `llm`); `lk.response.ttft`, `lk.llm_metrics.ttft` (LiveKit `llm_request`); `gen_ai.response.time_to_first_chunk`; else an `llm_first_token` marker minus the LLM span start |
-| LLM total | the LLM span's duration; else `lk.llm_metrics.duration` |
+| LLM total | the LLM span's duration (a GenAI `realtime_inference` span counts as the LLM call); else `lk.llm_metrics.duration` |
 | TTS time to first byte | `metrics.ttfb` (Pipecat `tts`); `lk.response.ttfb`, `lk.tts_metrics.ttfb` (LiveKit `tts_request`); else the first agent audio onset minus the TTS span start |
 | End-to-end response | `lk.e2e_latency` (LiveKit); else first agent audio minus the end of the caller's speech |
 
 For the end-to-end fallback, both points come from span timestamps:
 
 - **first agent audio**: the first `agent_audio_active` / `agent_speaking`
-  span start in the turn, else the TTS span start plus its time to first byte;
-- **caller speech end**: the latest `caller_audio_active` / `user_speaking`
-  span end before the LLM call, else the `stt` span end minus its
-  `metrics.ttfb`.
+  span start in the turn, else the TTS span start plus its time to first
+  byte; in a speech-to-speech turn with neither, the `realtime_inference`
+  span start (the generation's start, which the basis names);
+- **caller speech end**: the latest `caller_audio_active` / `user_speaking` /
+  `user_speech` span end before the LLM call, else the `stt` span end minus
+  its `metrics.ttfb`.
 
 When either point is missing, the turn's end-to-end value reads not captured
 and the `basis` says which point was missing.
 
 Recognized span names: turn spans `turn`, `agent_turn`; STT `stt`,
-`stt_request`, `stt_node`, or any span carrying `lk.transcription_delay`; LLM
-`llm`, `llm_request`, `llm_node`, `llm_response` (Pipecat realtime), a span
-named `chat <model>`, or a span with `gen_ai.operation.name` set to `chat`,
-`text_completion` or `generate_content`; TTS `tts`, `tts_request`, `tts_node`.
+`stt_request`, `stt_node`, or any span carrying `lk.transcription_delay`; turn
+detection `eou_detection`, `turn_detection`, or any span carrying
+`lk.end_of_turn_delay`; LLM `llm`, `llm_request`, `llm_node`, `llm_response`
+(Pipecat realtime), a span named `chat <model>` or `realtime_inference
+<model>`, or a span with `gen_ai.operation.name` set to `chat`,
+`text_completion`, `generate_content` or `realtime_inference`; caller speech
+`caller_audio_active`, `user_speaking`, `user_speech` (or
+`gen_ai.operation.name` = `user_speech`); TTS `tts`, `tts_request`, `tts_node`.
+
+The GenAI names follow the OpenTelemetry GenAI semantic conventions v0.1.0
+(semantic-conventions-genai), whose status is still Development.
 
 ## Other span shapes
 
@@ -11075,11 +11092,135 @@ path with every other one that reaches the network.
 FILE: docs/OTEL.md
 ================================================================================
 
-# OTel ingest: two source shapes
+# OTel ingest: the console receiver and two file shapes
 
-This page covers reading OTel traces INTO hotato. To send hotato's findings
-OUT to Langfuse, Arize Phoenix or LangSmith over OTLP, see
-[`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
+This page covers reading OTel traces INTO hotato: live, over OTLP/HTTP, into
+the console (next section), or offline from a file with `hotato trace ingest`
+(sections 1 and 2). To send hotato's findings OUT to Langfuse, Arize Phoenix
+or LangSmith over OTLP, see [`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
+
+## The console's OTLP/HTTP receiver (`POST /v1/traces`)
+
+The hosted and self-hosted console accepts OpenTelemetry traces at
+`/v1/traces`, the path every OTLP/HTTP exporter posts to. Point your voice
+agent's exporter at the console with a project API token (Settings > API
+tokens):
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://console.example.com/v1/traces
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer hto_..."
+```
+
+The token alone scopes the request: spans land in the token's project, and
+ids are matched only against that project's calls.
+
+**Encodings.** `application/x-protobuf` (the default of the Python, Go and
+Java OTLP/HTTP exporters, which LiveKit Agents and Pipecat use) and
+`application/json` (the OTLP/JSON mapping), each optionally sent with
+`Content-Encoding: gzip` (one or more members) or `deflate` (zlib-wrapped or
+raw). The protobuf body is decoded by
+hotato's own stdlib reader of the OTLP trace message, so the console needs no
+protobuf package. The response is an OTLP `ExportTraceServiceResponse` in the
+request's own encoding: empty on success, `partialSuccess` with
+`rejectedSpans` and an `errorMessage` when spans were dropped (a span with no
+trace id or span id, a call past its 5000-span limit, or spans past the first
+500 calls of one request). Two headers count the outcome:
+`X-Hotato-Calls-Created` and `X-Hotato-Calls-Attached`.
+
+Limits per request: 50000 spans and 500000 attribute values and events,
+nested values included (more of either is a 400); per span, resource or
+event, the first 128 attributes; per span, the first 128 events; per array
+or key-value list value, the first 128 entries. A time that is not a
+positive 64-bit nanosecond count skips its span; a NaN or infinite number,
+or a value nested more than 16 levels deep, is stored as null.
+
+| Status | When |
+| --- | --- |
+| 200 | accepted (check `partialSuccess`) |
+| 400 | the body is not valid JSON, protobuf, gzip or deflate, is truncated, or is over a per-request limit above |
+| 401 | no token, or an invalid or revoked one |
+| 402 | the plan's call allowance would be passed (the request is refused whole) |
+| 413 | the body, or its decompressed size, is over the console's body limit |
+| 415 | a content type or content encoding other than the ones above |
+| 503 | concurrent requests kept filing the same call first; retry (`Retry-After: 1`) |
+
+**Calls.** All spans of one trace belong to one call, and traces that name
+the same conversation are one call. A call's id candidates come from these
+attributes, in order (span attributes first, then the resource):
+
+1. `hotato.call_id` -- set it to your platform's call id (a Vapi, Retell or
+   Twilio call id) to join the trace to a call hotato already scored;
+2. `gen_ai.conversation.id` (OpenTelemetry GenAI semantic conventions);
+3. `conversation.id` (Pipecat's conversation and turn spans);
+4. `session.id`;
+5. `gen_ai.realtime_session.id` (GenAI realtime spans);
+6. `lk.room_name`, then `lk.job_id` (LiveKit Agents).
+
+When any candidate matches a call already in the project, the trace attaches
+to that call and leaves its scored fields (score, incidents, duration)
+alone. When an earlier batch of the same trace was filed under a call, the
+batch joins it: exporters send a long trace in several requests, and a batch
+that carries only service spans still lands on the right call. Otherwise a
+call is created, with the first candidate as its id (the trace id when the
+trace names none), the stack read from the spans (`livekit`, `pipecat`, else
+`otel`), the agent from `gen_ai.agent.name` / `lk.agent_name` / the
+resource's `service.name`, and its start and duration from the span times.
+A created call counts toward the plan's calls the way a pushed event does.
+
+**What is kept.** Each span's name, ids, times, status and attributes, with
+conversation content dropped. These keys are dropped wherever they appear,
+inside a key-value list value too:
+
+- GenAI: `gen_ai.input.messages`, `gen_ai.output.messages`,
+  `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.prompt`,
+  `gen_ai.completion` (and every `gen_ai.prompt.*` / `gen_ai.completion.*`
+  key), `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`;
+- OpenInference-style: `input.value`, `output.value`;
+- LiveKit Agents: `lk.chat_ctx`, `lk.instructions`, `lk.user_input`,
+  `lk.user_transcript`, `lk.response.text`, `lk.response.function_calls`,
+  `lk.function_tools`, `lk.function_tool.arguments`,
+  `lk.function_tool.output`, `lk.input_text`;
+- Pipecat and generic: `transcript`, `text`, `input`, `output`, `messages`,
+  `system`, `tools`.
+
+Any other string attribute is cut to 1000 characters; a list or key-value
+list attribute longer than 1000 characters as JSON is dropped. A re-sent
+span (same trace and span id) is kept once.
+
+**What it shows.** The per-stage latency of [`docs/LATENCY-STAGES.md`](LATENCY-STAGES.md),
+recomputed over every span the call has received: STT, turn detection, LLM
+time to first token and total, TTS time to first byte, and end-to-end
+response, each with P50, P95 and n. The call page shows a "Latency by stage"
+card; its Trace page (`/p/<project>/calls/<call>/trace`) adds every turn's
+stage values (hover a value for the span and attribute it was read from) and
+the span waterfall. On a call that also has a two-channel recording, the
+waveform timeline and its measured incidents stay the call's verdict; the
+trace adds where the time went.
+
+**Recognized spans.**
+
+- OpenTelemetry GenAI semantic conventions (semantic-conventions-genai
+  v0.1.0; status Development, so names can still change):
+  `realtime_inference {model}` (one speech-to-speech generation) counts as
+  the turn's LLM call, and `user_speech` is caller speech; the end-to-end
+  value of a realtime turn is the `realtime_inference` start minus the
+  `user_speech` end, and its basis says so. `chat {model}` spans count as
+  LLM calls.
+- LiveKit Agents: `user_turn`, `agent_turn`, `eou_detection`,
+  `llm_node` / `llm_request`, `tts_node` / `tts_request`, `user_speaking` /
+  `agent_speaking`, and the `lk.*` latency attributes.
+- Pipecat: `turn`, `stt`, `llm`, `tts` with `metrics.ttfb`.
+
+```bash
+# send a fixture trace to a console running on localhost
+curl -sS http://localhost:8080/v1/traces \
+  -H "Authorization: Bearer $HOTATO_TOKEN" -H "Content-Type: application/json" \
+  --data-binary @tests/data/otel/otlp-livekit-agents.json -D - -o /dev/null
+```
+
+The same three fixture traces (`tests/data/otel/otlp-genai-realtime.json`,
+`otlp-livekit-agents.json`, `otlp-pipecat.json`) also read offline:
+`hotato trace latency --otel tests/data/otel/otlp-livekit-agents.json`.
 
 `hotato trace ingest --otel FILE` turns an OTel trace into hotato's own
 `hotato.voice_trace.v1` spans -- reading a file you already have (an
@@ -18263,12 +18404,12 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 | Family | Metrics |
 | --- | ---: |
 | Timing and turn-taking | 9 |
-| Latency by stage | 6 |
+| Latency by stage | 7 |
 | Conversation and task | 26 |
 | Safety and compliance | 13 |
 | Speech and audio | 8 |
 | Custom | 4 |
-| **Total** | **66** |
+| **Total** | **67** |
 
 ## Timing and turn-taking
 
@@ -18294,6 +18435,7 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 | `latency.llm_ttft` | LLM time to first token | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM time to first token per turn, with the call's P50 and P95 |
 | `latency.stt` | STT (speech to text) | trace | ms | `hotato trace latency --otel trace.jsonl` | speech-to-text latency per turn, with the call's P50 and P95 |
 | `latency.tts_ttfb` | TTS time to first byte | trace | ms | `hotato trace latency --otel trace.jsonl` | text-to-speech time to first byte per turn, with the call's P50 and P95 |
+| `latency.turn_detection` | Turn detection | trace | ms | `hotato trace latency --otel trace.jsonl` | end-of-turn decision delay per turn (lk.end_of_turn_delay or an eou_detection span), with the call's P50 and P95 |
 
 ## Conversation and task
 
