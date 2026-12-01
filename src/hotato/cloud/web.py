@@ -43,6 +43,7 @@ from .deps import (
 from .security import (
     MIN_PASSWORD_LEN,
     TOKEN_PREFIX,
+    checkout_ref,
     hash_password,
     new_secret_token,
     sha256_hex,
@@ -718,12 +719,14 @@ def contact_href(settings, subject: str) -> Optional[str]:
 
 
 def upgrade_href(settings, plan_key: str, org: m.Org, email: str) -> Optional[str]:
-    """Where an Upgrade button goes: the plan's Stripe Payment Link carrying the org
-    id and the owner's email; else contact_href. None = the page shows no button
-    rather than a dead one."""
+    """Where an Upgrade button goes: the plan's Stripe Payment Link carrying the
+    signed org reference (security.checkout_ref: the buyer can edit it, so the
+    operator API checks the signature) and the owner's email; else contact_href.
+    None = the page shows no button rather than a dead one."""
     link = {"pro": settings.checkout_pro, "team": settings.checkout_team}.get(plan_key, "")
     if safe_href(link):
-        return with_query(link, client_reference_id=org.id, prefilled_email=email)
+        return with_query(link, client_reference_id=checkout_ref(settings.secret, org.id),
+                          prefilled_email=email)
     return contact_href(settings, f"Upgrade {org.name} to {plans.PLANS[plan_key].name}")
 
 

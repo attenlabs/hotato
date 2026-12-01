@@ -17,16 +17,22 @@ the Payment Link; Stripe copies it to each session), must be one of them. Unset 
 no sprint order is created. Any other one-time checkout creates nothing and is logged.
 
 Hosted Cloud plans (billing.plans): PLAN_PRICE_IDS maps Stripe price ids to plans. A paid
-subscription checkout with client_reference_id (the self-serve organisation id the app puts on
-its checkout link) upgrades that organisation in place; without one it provisions a new
-tenant with the plan. Subscription events set the plan and the status; a deleted subscription
-sets the plan to free (status as for any ended subscription) and deletes nothing. A checkout
+subscription checkout with client_reference_id (the signed reference "<org id>_<sig>" the app
+puts on its checkout link) upgrades that organisation in place: the whole reference is sent as
+"ref" and the hosted app checks its signature. Without one it provisions a new tenant with the
+plan; so does a reference the hosted app refuses (403/404/409), which is alerted
+client_reference_refused and recorded on the order as reference_refused. Subscription events
+set the plan and the status; a deleted subscription sets the plan to free with status active
+(the Free plan's limits apply) and deletes nothing. A subscription event for a subscription no
+tenant carries any more (404: its org was relinked to a newer subscription) is recorded on the
+snapshot as hosted_missing and not retried. A checkout
 that names no mapped price waits for its subscription event; once that event is in and no price
 maps to a plan, provisioning alerts plan_unknown and fails, so Stripe retries once
 PLAN_PRICE_IDS is fixed.
 
 Overage prices: a Payment Link carries only the flat monthly price, so once a Pro or Team
-subscription checkout is provisioned (live only) every price in OVERAGE_PRICE_IDS (comma list)
+subscription checkout is provisioned (live only; by the checkout event or, when the checkout
+named no mapped price, by the subscription event) every price in OVERAGE_PRICE_IDS (comma list)
 is added to the subscription as an item, unless the subscription already has it (it is read
 first, so a replay adds nothing twice). The key is the secret stripe-billing-key (Subscriptions
 write). A failure alerts overage_attach_failed with the subscription id and never blocks
@@ -36,6 +42,7 @@ import datetime as dt
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 
 import common
@@ -44,6 +51,8 @@ from billing import plans, stripe_sig
 KILL_KEY = "flags/billing-kill"
 SESSION_RE = re.compile(r"^cs_(test|live)_[A-Za-z0-9]{10,200}$")
 ORG_REF_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")  # Stripe's client_reference_id alphabet
+REF_SIG_LEN = 32  # "<org id>_<32 hex signature>", signed by the hosted app (security.checkout_ref)
+REF_REFUSED = (403, 404, 409)  # the hosted app will never accept this reference: no retry
 ACTIVE = {"active", "trialing", "past_due"}  # past_due keeps access while Stripe retries the card
 STALE_PROCESSING_S = 600
 STRIPE_API = "https://api.stripe.com/v1"
@@ -125,6 +134,23 @@ def org_ref_of(session, sid):
                      "is provisioned instead of upgrading an organisation")
         return None
     return ref
+
+
+def org_id_of_ref(ref):
+    """The org id part of a signed reference "<org id>_<sig>": everything before the final
+    "_" when the last part is a 32-character signature. Anything else is passed whole, and
+    the hosted app refuses it (403) because it does not carry a signature for that org."""
+    head, sep, sig = ref.rpartition("_")
+    return head if sep and head and len(sig) == REF_SIG_LEN else ref
+
+
+def _http_reason(exc):
+    """The hosted app's "detail" for a refused call, one short line; never raises."""
+    try:
+        detail = json.loads(exc.read() or b"{}").get("detail")
+    except Exception:  # noqa: BLE001 - only used in a note
+        detail = None
+    return " ".join(str(detail or exc.reason or "").split())[:200]
 
 
 def offer_of(session):
@@ -273,16 +299,33 @@ class Handler:
             raise PlanUnknown(sub)
         customer = order.get("customer") or snap.get("customer")
         org_ref = order.get("client_reference_id")
-        if org_ref:
-            res = self.hosted.set_org_plan(org_ref, {"plan": plan, "external_id": sub,
-                                                     "customer_id": customer})
-            if snap.get("period_start") is not None:  # else the next subscription event sets it
-                self.hosted.set_status(sub, {
-                    "status": snap.get("hosted_status", "active"), "plan": plan,
-                    "period_start": snap.get("period_start"), "period_end": snap.get("period_end")})
-            order.update(upgraded=True)
-            res = {**res, "org_id": res.get("org_id") or org_ref}
-        else:
+        res = None
+        if org_ref and not order.get("reference_refused"):
+            org_id = org_id_of_ref(org_ref)
+            try:
+                # the whole reference goes along: the hosted app checks its signature
+                res = self.hosted.set_org_plan(org_id, {"plan": plan, "external_id": sub,
+                                                        "customer_id": customer, "ref": org_ref})
+            except urllib.error.HTTPError as exc:
+                if exc.code not in REF_REFUSED:
+                    raise  # 5xx: Stripe retries
+                # refused for good (unsigned or foreign reference, unknown org, org linked to
+                # another customer): never fail the event, provision a new tenant instead
+                order.update(reference_refused=f"{exc.code}: {_http_reason(exc)}")
+                self.store.put_json(key, order)  # a retry goes straight to the new tenant
+                common.alert("client_reference_refused", "ERROR",
+                             f"checkout {order['session_id']} ({sub}): the hosted app refused "
+                             f"client_reference_id ({order['reference_refused']}); a new tenant "
+                             "with an owner invite is provisioned instead")
+            else:
+                if snap.get("period_start") is not None:  # else the next subscription event sets it
+                    self.hosted.set_status(sub, {
+                        "status": snap.get("hosted_status", "active"), "plan": plan,
+                        "period_start": snap.get("period_start"),
+                        "period_end": snap.get("period_end")})
+                order.update(upgraded=True)
+                res = {**res, "org_id": res.get("org_id") or org_id}
+        if res is None:
             res = self.hosted.provision({
                 "external_id": sub, "email": order.get("email"),
                 "org_name": order.get("name") or order.get("email"),
@@ -360,13 +403,25 @@ class Handler:
             body = {"status": status, "period_start": start, "period_end": end}
             if plan:
                 body["plan"] = plan
-            self.hosted.set_status(sid, body)
+            try:
+                self.hosted.set_status(sid, body)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise  # 5xx: Stripe retries
+                # no tenant carries this subscription any more (its org was relinked to a
+                # newer one): nothing to apply, so the event is handled, not retried
+                self.store.update_json(key, lambda o: {**o, "hosted_missing": now().isoformat()},
+                                       default={})
+                return {"subscription": sid, "hosted_status": status, "plan": plan,
+                        "applied": False, "no_tenant": True}
             return {"subscription": sid, "hosted_status": status, "plan": plan, "applied": True}
         if not order_id:  # checkout not seen or not provisioned yet: retry provisioning if pending
             for k in self.store.list_keys("billing/orders/"):
                 o = self.store.get_json(k) or {}
                 if o.get("subscription") == sid and o.get("status") == "pending_provision":
-                    self.provision(k, o)
+                    o = self.provision(k, o)
+                    if o.get("status") == "provisioned":  # as checkout() does; idempotent
+                        self.attach_overage(o.get("subscription"), o.get("plan"))
                     break
         return {"subscription": sid, "hosted_status": status, "applied": False}
 

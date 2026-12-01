@@ -19,7 +19,12 @@ from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud import plans, usage  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
-from hotato.cloud.security import new_secret_token, sha256_hex  # noqa: E402
+from hotato.cloud.security import (  # noqa: E402
+    checkout_ref,
+    checkout_ref_ok,
+    new_secret_token,
+    sha256_hex,
+)
 
 SECRET = "test-secret-test-secret-test-secret"
 ADMIN = "admin-token-admin-token-admin"
@@ -340,11 +345,13 @@ def test_billing_page_for_owner():
     links = {label: href for href, label in HREF_RE.findall(html)}
     pro = urlsplit(links["Upgrade to Pro"].replace("&amp;", "&"))
     assert pro.netloc == "buy.stripe.com" and pro.path == "/test_pro"
-    assert parse_qs(pro.query) == {"client_reference_id": [b.org_id],
+    ref = checkout_ref(SECRET, b.org_id)
+    assert ref.startswith(b.org_id + "_") and len(ref) == len(b.org_id) + 33
+    assert parse_qs(pro.query) == {"client_reference_id": [ref],
                                    "prefilled_email": ["owner+a@example.com"]}
     assert "prefilled_email=owner%2Ba%40example.com" in links["Upgrade to Pro"]
     team = parse_qs(urlsplit(links["Upgrade to Team"].replace("&amp;", "&")).query)
-    assert team == {"locale": ["en"], "client_reference_id": [b.org_id],
+    assert team == {"locale": ["en"], "client_reference_id": [ref],
                     "prefilled_email": ["owner+a@example.com"]}
     # the project nav carries the entry for an owner
     assert f'href="/billing?org={b.org_id}">Billing' in b.c.get(f"/p/{b.pid}/").text
@@ -520,6 +527,35 @@ def test_org_plan_endpoint_refuses_an_org_linked_to_another_customer():
                           "customer_id": "cus_z"}).status_code == 404
     with app.state.sessions() as db:
         assert len(db.scalars(select(m.OrgBilling)).all()) == n
+
+
+def test_org_plan_endpoint_checks_the_signed_checkout_reference():
+    app = make_app()
+    b = Browser(app).signup("a@example.com")
+    other = Browser(app).signup("b@example.com", "Other")
+    url = f"/api/admin/v1/orgs/{b.org_id}/plan"
+    good = checkout_ref(SECRET, b.org_id)
+    assert re.fullmatch(r"[A-Za-z0-9_-]{8,200}", good)  # Stripe's client_reference_id alphabet
+    assert checkout_ref_ok(SECRET, b.org_id, good)
+    bad_refs = [b.org_id,                                   # the raw org id, unsigned
+                checkout_ref(SECRET, other.org_id),         # signed for another org
+                checkout_ref("another-secret-another-secret-x", b.org_id),
+                good[:-1] + ("0" if good[-1] != "0" else "1"),
+                good + "0", "", None, 7, "é" * 40]
+    snap = lambda: (lambda r: r and (r.plan, r.external_id, r.customer_id))(  # noqa: E731
+        billing_row(app, b.org_id))
+    before = snap()
+    for ref in bad_refs:
+        r = b.c.post(url, headers=H, json={"plan": "pro", "external_id": "sub_r",
+                                           "customer_id": "cus_r", "ref": ref})
+        assert r.status_code == 403, ref
+        assert snap() == before  # nothing changed
+    r = b.c.post(url, headers=H, json={"plan": "pro", "external_id": "sub_r",
+                                       "customer_id": "cus_r", "ref": good})
+    assert r.status_code == 200 and r.json()["plan"] == "pro"
+    # the operator, with the admin token and no ref, is unchanged
+    assert b.c.post(f"/api/admin/v1/orgs/{other.org_id}/plan", headers=H,
+                    json={"plan": "team", "external_id": "sub_o"}).status_code == 200
 
 
 # ------------------------------------------------------------------ migration

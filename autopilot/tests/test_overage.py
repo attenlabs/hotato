@@ -95,3 +95,43 @@ def test_not_attempted_for_sprint_dry_run_or_unset(store, stripe, monkeypatch):
     monkeypatch.delenv("OVERAGE_PRICE_IDS")
     run_checkout(store, hosted_session(id="cs_test_unsetUNSET001"), eid="evt_o5")
     assert stripe.gets == [] and stripe.posts == []
+
+
+def test_late_provision_by_the_subscription_event_attaches_once(store, stripe):
+    from test_billing import sub
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    # the checkout names no mapped price: it waits, and attaches nothing yet
+    post(h, evt("evt_l1", "checkout.session.completed", hosted_session(metadata={})))
+    assert hosted.calls == [] and stripe.posts == []
+    # the subscription event supplies the plan and provisions the order: attach now
+    post(h, evt("evt_l2", "customer.subscription.created", sub(price="price_team_m")))
+    assert [c[0] for c in hosted.calls] == ["provision"]
+    assert [p[2] for p in stripe.posts] == [f"subscription=sub_123&price={p}" for p in OVERAGE]
+    # retries and later events add nothing twice
+    post(h, evt("evt_l2", "customer.subscription.created", sub(price="price_team_m")))
+    post(h, evt("evt_l3", "customer.subscription.updated", sub(price="price_team_m")))
+    post(h, evt("evt_l4", "checkout.session.completed", hosted_session(metadata={})))
+    assert len(stripe.posts) == 2
+
+
+def test_late_upgrade_of_an_org_attaches(store, stripe):
+    from test_billing import REF, sub
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    post(h, evt("evt_u1", "checkout.session.completed",
+                hosted_session(metadata={}, client_reference_id=REF)))
+    post(h, evt("evt_u2", "customer.subscription.created", sub(price="price_pro")))
+    assert [c[0] for c in hosted.calls] == ["org_plan", "status"]
+    assert len(stripe.posts) == 2
+
+
+def test_late_provision_of_an_unmetered_plan_attaches_nothing(store, stripe, monkeypatch):
+    from test_billing import sub
+    monkeypatch.setenv("PLAN_PRICE_IDS", "enterprise=price_ent;pro=price_pro")
+    hosted = FakeHosted()
+    h = webhook.Handler(store, hosted)
+    post(h, evt("evt_f1", "checkout.session.completed", hosted_session(metadata={})))
+    post(h, evt("evt_f2", "customer.subscription.created", sub(price="price_ent")))
+    assert hosted.calls[0][0] == "provision" and hosted.calls[0][1]["plan"] == "enterprise"
+    assert stripe.gets == [] and stripe.posts == []

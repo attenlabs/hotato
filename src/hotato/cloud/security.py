@@ -72,6 +72,36 @@ class Vault:
         return token.isascii() and hmac.compare_digest(self.demo_token(int(stamp)), token)
 
 
+CHECKOUT_REF_SIG_LEN = 32
+
+
+def checkout_ref_sig(secret: str, org_id: str) -> str:
+    """The signature half of a checkout reference: the first 32 hex characters of
+    HMAC-SHA256(app secret, "checkout-ref:" + org id)."""
+    return hmac.new(secret.encode(), f"checkout-ref:{org_id}".encode(),
+                    hashlib.sha256).hexdigest()[:CHECKOUT_REF_SIG_LEN]
+
+
+def checkout_ref(secret: str, org_id: str) -> str:
+    """``<org id>_<sig>``: the client_reference_id the Upgrade link carries. A buyer
+    can edit it in the Payment Link URL, so the billing webhook passes it back and
+    the operator API only acts on a reference this app signed for that org.
+    Stripe's alphabet ([A-Za-z0-9_-], up to 200 characters) holds it."""
+    return f"{org_id}_{checkout_ref_sig(secret, org_id)}"
+
+
+def checkout_ref_ok(secret: str, org_id: str, ref) -> bool:
+    """True when ``ref`` is the signed checkout reference of ``org_id``: the part
+    before the final "_" is the org id and the last 32 characters its signature."""
+    if not isinstance(ref, str) or not ref.isascii() or not org_id:
+        return False
+    head, sep, sig = ref.rpartition("_")
+    if not sep or len(sig) != CHECKOUT_REF_SIG_LEN:
+        return False
+    return (hmac.compare_digest(head.encode(), org_id.encode())
+            & hmac.compare_digest(sig, checkout_ref_sig(secret, org_id)))
+
+
 def sha256_hex(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 

@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session as DbSession
 from . import db as m
 from . import plans, usage
 from .deps import get_db
-from .security import new_secret_token, sha256_hex
+from .security import checkout_ref_ok, new_secret_token, sha256_hex
 
 router = APIRouter(prefix="/api/admin/v1")
 
@@ -149,8 +149,17 @@ async def set_status(external_id: str, request: Request, db: DbSession = Depends
 async def set_org_plan(org_id: str, request: Request, db: DbSession = Depends(get_db)):
     """Link a Stripe subscription (external_id) and customer to an existing
     organisation, self-serve or not, and set its plan: an org that pays is upgraded
-    in place. external_id is required unless the org already has a billing row."""
+    in place. external_id is required unless the org already has a billing row.
+
+    ``ref``, when present, is the client_reference_id a checkout carried (the billing
+    webhook always forwards it): it must be the reference the app signed for this
+    org (security.checkout_ref), else 403 and nothing changes. A buyer can edit the
+    Payment Link URL, so an unsigned org id never binds a subscription to an org.
+    Without ``ref`` (the operator calling with the admin token) nothing is checked."""
     b = await _body(request)
+    if "ref" in b and not checkout_ref_ok(request.app.state.settings.secret, org_id,
+                                          b.get("ref")):
+        raise HTTPException(403, "the checkout reference is not signed for this organisation")
     if db.get(m.Org, org_id) is None:
         raise HTTPException(404, "no organisation with that id")
     plan = _plan(b.get("plan"))

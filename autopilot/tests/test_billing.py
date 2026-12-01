@@ -13,6 +13,7 @@ from billing import plans, stripe_sig, webhook
 
 SECRET = "whsec_test_secret"
 SID = "cs_test_a1B2c3D4e5F6g7H8"
+REF = "0123456789abcdef01234567_" + "ab12" * 8  # "<org id>_<32 hex signature>"
 
 
 @pytest.fixture
@@ -233,12 +234,13 @@ def test_checkout_with_client_reference_upgrades_the_existing_org(store):
     h = webhook.Handler(store, hosted)
     t0 = int(time.time())
     post(h, evt("evt_a", "customer.subscription.created", sub(price="price_team_y"), created=t0))
-    s = hosted_session(client_reference_id="0123456789abcdef01234567",
-                       metadata={"price_id": "price_team_y"})
+    s = hosted_session(client_reference_id=REF, metadata={"price_id": "price_team_y"})
     status, body = post(h, evt("evt_b", "checkout.session.completed", s, created=t0 + 1))
     assert status == 200 and body["result"]["status"] == "provisioned"
+    # the org id part names the route; the whole signed reference goes along as "ref"
     assert hosted.calls[0] == ("org_plan", "0123456789abcdef01234567",
-                               {"plan": "team", "external_id": "sub_123", "customer_id": "cus_9"})
+                               {"plan": "team", "external_id": "sub_123", "customer_id": "cus_9",
+                                "ref": REF})
     assert hosted.calls[1] == ("status", "sub_123", {"status": "active", "plan": "team",
                                                      "period_start": 1700000000,
                                                      "period_end": 1702592000})
@@ -260,6 +262,8 @@ def test_upgrade_before_the_subscription_event_sends_no_period(store):
                 hosted_session(client_reference_id="org_abcdefgh12")))
     assert [c[0] for c in hosted.calls] == ["org_plan"]
     assert hosted.calls[0][2]["plan"] == "pro"
+    # no 32-character signature part: the reference goes whole and the hosted app judges it
+    assert hosted.calls[0][1] == "org_abcdefgh12" and hosted.calls[0][2]["ref"] == "org_abcdefgh12"
     post(h, evt("evt_a", "customer.subscription.created", sub()))
     assert hosted.calls[-1][0] == "status" and hosted.calls[-1][2]["period_start"] == 1700000000
 
@@ -272,6 +276,101 @@ def test_malformed_client_reference_provisions_a_new_tenant(store, capsys):
     assert [c[0] for c in hosted.calls] == ["provision"]
     alerts = [json.loads(x)["hotato_alert"] for x in capsys.readouterr().out.splitlines() if x]
     assert "client_reference_malformed" in alerts
+
+
+class RefusingHosted(FakeHosted):
+    """The hosted app answering set_org_plan (and set_status) with an HTTP error."""
+
+    def __init__(self, org_plan_code=None, status_code=None):
+        super().__init__()
+        self.org_plan_code, self.status_code = org_plan_code, status_code
+
+    @staticmethod
+    def _err(code):
+        return urllib.error.HTTPError("https://app.example/api", code, "refused", {},
+                                      io.BytesIO(json.dumps({"detail": f"why {code}"}).encode()))
+
+    def set_org_plan(self, org_id, body):
+        self.calls.append(("org_plan", org_id, body))
+        if self.org_plan_code:
+            raise self._err(self.org_plan_code)
+        return {"ok": True, "org_id": org_id}
+
+    def set_status(self, ext, body):
+        self.calls.append(("status", ext, body))
+        if self.status_code:
+            raise self._err(self.status_code)
+        return {"ok": True}
+
+
+@pytest.mark.parametrize("code", [403, 404, 409])
+def test_refused_reference_provisions_a_new_tenant_with_an_invite(store, capsys, code):
+    hosted = RefusingHosted(org_plan_code=code)
+    h = webhook.Handler(store, hosted)
+    status, body = post(h, evt("evt_b", "checkout.session.completed",
+                               hosted_session(client_reference_id=REF)))
+    assert status == 200 and body["result"]["status"] == "provisioned"
+    assert [c[0] for c in hosted.calls] == ["org_plan", "provision"]
+    assert hosted.calls[1][1]["external_id"] == "sub_123" and hosted.calls[1][1]["plan"] == "pro"
+    order = store.get_json("billing/orders/cs_test_hostedHOSTED01.json")
+    assert order["reference_refused"] == f"{code}: why {code}"
+    assert order["invite_path"] == "/invite/tok" and order["org_id"] == "org1"
+    assert not order.get("upgraded")
+    alerts = [json.loads(x)["hotato_alert"] for x in capsys.readouterr().out.splitlines() if x]
+    assert alerts == ["client_reference_refused"]
+    # a replay of the checkout does not ask again or alert again
+    post(h, evt("evt_b2", "checkout.session.completed", hosted_session(client_reference_id=REF)))
+    assert [c[0] for c in hosted.calls] == ["org_plan", "provision"]
+    assert "client_reference_refused" not in capsys.readouterr().out
+
+
+def test_refused_reference_then_a_failing_provision_retries_straight_to_the_new_tenant(store):
+    hosted = RefusingHosted(org_plan_code=403)
+    boom = {"n": 1}
+
+    def provision(body):
+        hosted.calls.append(("provision", body))
+        if boom["n"]:
+            boom["n"] -= 1
+            raise urllib.error.HTTPError("https://app.example/api", 503, "down", {}, None)
+        return {"org_id": "org1", "invite_path": "/invite/tok", "created": True}
+    hosted.provision = provision
+    h = webhook.Handler(store, hosted)
+    s = hosted_session(client_reference_id=REF)
+    assert post(h, evt("evt_b", "checkout.session.completed", s))[0] == 500
+    assert post(h, evt("evt_b", "checkout.session.completed", s))[0] == 200  # Stripe's retry
+    assert [c[0] for c in hosted.calls] == ["org_plan", "provision", "provision"]
+
+
+@pytest.mark.parametrize("code", [500, 502, 503])
+def test_reference_server_error_is_retried(store, code):
+    hosted = RefusingHosted(org_plan_code=code)
+    h = webhook.Handler(store, hosted)
+    s = hosted_session(client_reference_id=REF)
+    status, _ = post(h, evt("evt_b", "checkout.session.completed", s))
+    assert status == 500 and [c[0] for c in hosted.calls] == ["org_plan"]
+    order = store.get_json("billing/orders/cs_test_hostedHOSTED01.json")
+    assert order["status"] == "pending_provision" and "reference_refused" not in order
+    hosted.org_plan_code = None  # the hosted app is back: Stripe's retry upgrades in place
+    assert post(h, evt("evt_b", "checkout.session.completed", s))[0] == 200
+    assert store.get_json("billing/orders/cs_test_hostedHOSTED01.json")["upgraded"] is True
+
+
+@pytest.mark.parametrize("typ", ["customer.subscription.deleted", "customer.subscription.updated"])
+def test_event_for_a_subscription_no_tenant_carries_is_handled(store, typ):
+    hosted = RefusingHosted()
+    h = webhook.Handler(store, hosted)
+    t0 = int(time.time())
+    post(h, evt("evt_b", "checkout.session.completed", hosted_session(), created=t0))
+    hosted.status_code = 404  # the org was relinked to a newer subscription
+    status, body = post(h, evt("evt_d", typ, sub(), created=t0 + 1))
+    assert status == 200
+    assert body["result"]["applied"] is False and body["result"]["no_tenant"] is True
+    assert store.get_json("billing/subscriptions/sub_123.json")["hosted_missing"]
+    assert store.get_json("billing/events/evt_d.json")["status"] == "done"
+    # a server error is still retried
+    hosted.status_code = 503
+    assert post(h, evt("evt_e", typ, sub(), created=t0 + 2))[0] == 500
 
 
 def test_new_subscription_is_provisioned_with_its_plan(store):
