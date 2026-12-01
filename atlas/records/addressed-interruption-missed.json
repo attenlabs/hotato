@@ -164,7 +164,7 @@
     "provenance": {
       "hotato": {
         "name": "hotato",
-        "version": "1.23.0"
+        "version": "1.24.0"
       },
       "inputs": [
         {
@@ -222,7 +222,7 @@
     "version": "1.0"
   },
   "reproduction_metadata": {
-    "hotato_version": "1.23.0",
+    "hotato_version": "1.24.0",
     "reviewer_principal": "hotato-examples",
     "working_directory": ".",
     "bundle": {
