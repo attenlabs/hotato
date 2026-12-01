@@ -51,6 +51,7 @@ _ALL_SUBCOMMANDS = [
     "scenario", "scenario init", "scenario generate", "scenario validate",
     "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
     "ui", "ui import",
+    "optimize",
     "conversation", "conversation verify",
     "simulate",
     "autopsy", "pin",
