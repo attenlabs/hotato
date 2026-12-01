@@ -45,6 +45,10 @@ uses `generic`.
 | `deepgram` | `deepgram-sdk`, `@deepgram/sdk` | `recordings/**/*.wav`, the agent process's caller and playback streams as one two-channel WAV |
 | `generic` | (fallback) | `recordings/**/*.wav`, any two-channel WAV (caller channel 0, agent channel 1) |
 
+A one-channel recording in the glob is skipped. A recording hotato cannot
+score (identical channels, a format `wave` cannot read) fails the test with
+the reason; `hotato check` on that file says why.
+
 `hotato init --agents` on its own, with no `--stack`, `--ci` or `--dry-run`,
 keeps its earlier meaning: it registers hotato with every agent config surface
 present (AGENTS.md, a Claude Code skill or CLAUDE.md, a Cursor rule,

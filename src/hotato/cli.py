@@ -11540,9 +11540,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     it.add_argument(
         "--out", default=".", metavar="DIR",
-        help="repo root to wire (bare init) or directory to scaffold the "
-             "detected starter kit into (--auto); default . -- your existing "
-             "repo root",
+        help="repo root to wire (bare init, --stack, --ci, --dry-run) or "
+             "directory to scaffold the detected starter kit into (--auto); "
+             "--agents on its own always registers in the current directory; "
+             "default . -- your existing repo root",
     )
     it.add_argument(
         "--force", action="store_true",
