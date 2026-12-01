@@ -183,6 +183,7 @@ First touch to a CI gate: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 Feed it what you already have: [`docs/CONNECT.md`](docs/CONNECT.md) &#183;
 [`docs/TRACE.md`](docs/TRACE.md) &#183; [`docs/SIMULATE.md`](docs/SIMULATE.md) &#183; [`docs/TESTS.md`](docs/TESTS.md).
 Next to the hosted alternatives: [`docs/COMPARE.md`](docs/COMPARE.md).
+A report for every live session: [`docs/livekit-reporter.md`](docs/livekit-reporter.md) (LiveKit AgentSession) &#183; [`docs/pipecat-observer.md`](docs/pipecat-observer.md) (Pipecat observer).
 
 The deep toolkit -- capture, simulation, load, benchmarking, the fix ladder,
 the fleet control plane -- lives under `hotato lab` (`hotato lab --help`).
@@ -10987,6 +10988,8 @@ name that worked before 1.17 still runs unchanged.
 - [STARTER.md](STARTER.md) - `hotato lab init starter` scaffolds a CI gate and config
 - [PYTEST.md](PYTEST.md) - the pytest fixtures and opt-in session gate
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
+- [livekit-reporter.md](livekit-reporter.md) - attach to a LiveKit AgentSession: a turn-taking report and event log for every session
+- [pipecat-observer.md](pipecat-observer.md) - a Pipecat pipeline observer: a turn-taking report and event log for every bot session
 - [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
 - [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only

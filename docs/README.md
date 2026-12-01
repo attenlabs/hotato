@@ -124,6 +124,8 @@ name that worked before 1.17 still runs unchanged.
 - [STARTER.md](STARTER.md) - `hotato lab init starter` scaffolds a CI gate and config
 - [PYTEST.md](PYTEST.md) - the pytest fixtures and opt-in session gate
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
+- [livekit-reporter.md](livekit-reporter.md) - attach to a LiveKit AgentSession: a turn-taking report and event log for every session
+- [pipecat-observer.md](pipecat-observer.md) - a Pipecat pipeline observer: a turn-taking report and event log for every bot session
 - [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
 - [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
