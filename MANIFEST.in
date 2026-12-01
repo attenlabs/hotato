@@ -110,6 +110,9 @@ include context7.json
 recursive-include .claude-plugin *.json
 recursive-include plugins *
 recursive-include packages *
+# Agent Skills (tests/test_agent_native.py reads skills/ and checks the
+# plugin's mirror against it).
+recursive-include skills *
 
 global-exclude __pycache__ *.py[cod]
 

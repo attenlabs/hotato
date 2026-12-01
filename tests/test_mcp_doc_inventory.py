@@ -127,9 +127,12 @@ def test_no_human_doc_states_a_wrong_tool_count():
     import re
     names = _registered_tool_names()
     total = len(names)
+    from hotato.mcp_server import CORE_TOOL_NAMES
+
     fleet = len([
         name for name in names
         if name != "voice_eval_run" and not name.startswith("counterexample_")
+        and name not in CORE_TOOL_NAMES
     ])
     docs = [REPO_ROOT / "README.md", REPO_ROOT / "docs" / "MCP.md",
             REPO_ROOT / "llms.txt"]
