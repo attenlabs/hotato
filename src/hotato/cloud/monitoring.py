@@ -22,12 +22,18 @@ A Free organisation at its scored-call allowance is skipped: the run records
 "limit", and one notice per month goes to the project's destinations, never an
 alert per call or per run. Recordings and autopsy files live in a scratch
 directory removed after each run; nothing of the audio is kept.
+
+Email alerts go through the operator's SMTP relay, so each organisation has a
+daily cap on them (HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY, default 200, 0 = none):
+past it, email is skipped for that organisation until the UTC day ends, logged
+once; Slack, Teams, webhook and PagerDuty are unaffected.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import socket
 import tempfile
@@ -51,6 +57,34 @@ MAX_CALLS_PER_RUN = 100
 SEVERITY_FLOOR = {"info": "warning", "low": "warning", "medium": "warning",
                   "warning": "warning", "high": "critical", "critical": "critical"}
 STATUSES = ("ok", "error", "limit", "skipped")
+ENV_EMAIL_DAILY_CAP = "HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY"
+DEFAULT_EMAIL_DAILY_CAP = 200
+
+log = logging.getLogger(__name__)
+
+
+def email_daily_cap() -> int:
+    """Email alerts one organisation may send through the SMTP relay per UTC day
+    (HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY; unset or not a number = 200, 0 = none)."""
+    raw = (os.environ.get(ENV_EMAIL_DAILY_CAP) or "").strip()
+    try:
+        return max(0, int(raw)) if raw else DEFAULT_EMAIL_DAILY_CAP
+    except ValueError:
+        return DEFAULT_EMAIL_DAILY_CAP
+
+
+def email_sent_today(db: DbSession, org_id: str, day: str) -> Tuple[int, bool]:
+    """(email alerts sent, cap already logged) for ``org_id`` on UTC ``day``,
+    summed over its projects' monitor rows (each keeps its own day count)."""
+    sent, capped = 0, False
+    for st in db.scalars(select(m.ProjectMonitor.state)
+                         .join(m.Project, m.Project.id == m.ProjectMonitor.project_id)
+                         .where(m.Project.org_id == org_id)):
+        e = st.get("email") if isinstance(st, dict) else None
+        if isinstance(e, dict) and e.get("day") == day:
+            sent += int(e.get("sent") or 0)
+            capped = capped or bool(e.get("capped"))
+    return sent, capped
 
 
 @dataclass
@@ -271,10 +305,12 @@ class CloudMonitor(_mon.Monitor):
     stacks = PROVIDERS
 
     def __init__(self, *args, link_for: Callable[[str], str], room: Optional[int] = None,
-                 **kwargs):
+                 email_room: Optional[int] = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.link_for, self.room = link_for, room
         self.unconfigured: set = set()
+        # email alerts this run may still send (the org's daily cap); None = no cap
+        self.email_room, self.email_sent, self.email_capped = email_room, 0, False
         base = self.lister
 
         def capped(stack, creds, since=None, limit=50):
@@ -294,6 +330,11 @@ class CloudMonitor(_mon.Monitor):
             if not self.dest.configured(ch):
                 self.unconfigured.add(ch)
                 continue
+            if ch == "email" and self.email_room is not None:
+                if self.email_sent >= self.email_room:
+                    self.email_capped = True  # over the org's daily cap: skip, others still go
+                    continue
+                self.email_sent += 1  # an attempt reaches the relay, delivered or not
             if _mon._send_channel(self.dest, ch, rule, event, ref):
                 ok = True
         return ok
@@ -364,6 +405,28 @@ def _limit_text(project: m.Project, plan, used: int, lim: int) -> str:
             "renews next month or is upgraded.")
 
 
+def _count_email(row: m.ProjectMonitor, org_id: str, day: str, mon: "CloudMonitor",
+                 cap: int, logged: bool) -> Optional[str]:
+    """Add this run's email alerts to the row's count for ``day``; when the cap was
+    hit, mark it and log once per organisation and day. Returns a run note."""
+    if not (mon.email_sent or mon.email_capped):
+        return None
+    st = row.state if isinstance(row.state, dict) else {}
+    e = st.get("email")
+    e = dict(e) if isinstance(e, dict) and e.get("day") == day else {"day": day, "sent": 0}
+    e["sent"] = int(e.get("sent") or 0) + mon.email_sent
+    if mon.email_capped:
+        e["capped"] = True
+    row.state = json.loads(json.dumps(dict(st, email=e)))  # a fresh object: seen as changed
+    if not mon.email_capped:
+        return None
+    if not logged:
+        log.warning("email alerts for organisation %s reached the daily cap of %d; email "
+                    "delivery is skipped until 00:00 UTC, other channels continue", org_id, cap)
+    return (f"email alerts reached this organisation's daily cap of {cap}; email resumes "
+            "at 00:00 UTC, other channels are unaffected")
+
+
 def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *,
                 lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
                 resolver: Callable = socket.getaddrinfo) -> dict:
@@ -399,8 +462,12 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
                 sent = _mon.send_notice(dest, "Hotato monitor: plan limit reached",
                                         _limit_text(project, plan, used, lim),
                                         link=f"{base}{usage.UPGRADE_PATH}")
-                row.limit_notice = period
-                notes.append("limit notice sent to " + (", ".join(sent) or "no destination"))
+                if sent:  # marked only once delivered: a failed send is tried next run
+                    row.limit_notice = period
+                    notes.append("limit notice sent to " + ", ".join(sent))
+                else:
+                    notes.append("limit notice not delivered to any destination; the next "
+                                 "run tries again")
             return _record(row, now, "limit", notes=notes,
                            error=f"plan limit reached: {used} of {lim} scored calls this month")
     rules_row = db.get(m.ProjectRules, project.id)
@@ -408,18 +475,25 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     notes += [f"rule {rid} is not evaluated by the monitor (unknown metric, severity or "
               "no channel)" for rid in skipped]
     interval = schemas.SCHEDULE_SECONDS.get(row.schedule, 3600)
+    day, cap = f"{now:%Y-%m-%d}", email_daily_cap()
+    emailed, cap_logged = email_sent_today(db, project.org_id, day)
     with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
         store = DbStore(db, project, row, work, _epoch(now) - interval, now)
         mon = CloudMonitor(
             provider, store, rules, dest, creds=creds, limit=MAX_CALLS_PER_RUN,
             lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
+            email_room=max(0, cap - emailed),
             link_for=lambda cid: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
         try:
             summary = mon.run_cycle()
         except Exception as exc:  # noqa: BLE001 - a vendor outage is this run's error
             db.rollback()
+            note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
             return _record(row, now, "error", calls=store.written,
-                           error=_safe_error(exc, secret), notes=notes)
+                           error=_safe_error(exc, secret), notes=notes + ([note] if note else []))
+    note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
+    if note:
+        notes.append(note)
     notes += [f"a rule sends to {ch} but no {ch} destination is saved"
               for ch in sorted(mon.unconfigured)]
     if summary["retry"]:

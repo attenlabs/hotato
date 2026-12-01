@@ -282,6 +282,25 @@ def test_free_org_at_its_limit_is_skipped_with_one_notice(tmp_path, rx):
     assert calls(app, pid) == {} and usage_count(app, org_id) == 500
 
 
+def test_limit_notice_is_marked_only_once_delivered(tmp_path, rx, monkeypatch):
+    app = make_app(plans=True)
+    org_id, pid = seed(app, plan="free", dest={"webhook_url": rx.url + "/hook"})
+    now = now_utc()
+    fill_usage(app, org_id, pid, 500, now)
+    v = Recording(tmp_path)
+    tried = []
+    monkeypatch.setattr(mon, "send_notice", lambda *a, **kw: tried.append(1) or [])
+    (res,) = tick(app, v, now)
+    assert res["status"] == "limit" and len(tried) == 1
+    assert monitor_row(app, pid).limit_notice is None    # nothing accepted it
+    assert any("not delivered" in n for n in res["notes"])
+    monkeypatch.undo()
+    (res,) = tick(app, v, now + dt.timedelta(hours=1, minutes=1))
+    assert [b["kind"] for b in rx.bodies("/hook")] == ["monitor-notice"]
+    assert monitor_row(app, pid).limit_notice == f"{now:%Y-%m}"
+    assert "limit notice sent to webhook" in res["notes"]
+
+
 def test_free_org_near_its_limit_takes_only_the_room_left(tmp_path, rx):
     app = make_app(plans=True)
     org_id, pid = seed(app, plan="free", dest={"webhook_url": rx.url + "/hook"})
@@ -337,6 +356,77 @@ def test_email_alert_through_the_stub_relay(tmp_path, monkeypatch):
     assert msg["To"] == "ops@example.com" and msg["Subject"] == "Hotato alert: crit on call c1"
     pk = calls(app, pid)["c1"].id
     assert f"Open in the console: {CONSOLE}/p/{pid}/calls/{pk}" in msg.get_content()
+
+
+EMAIL_RULES = [{"id": "crit", "when": {"incident_type": "any", "severity_at_least": "critical"},
+                "window": None, "channels": ["email", "webhook"], "cooldown_min": 0}]
+
+
+def _smtp(monkeypatch):
+    monkeypatch.setenv("HOTATO_SMTP_HOST", "smtp.example")
+    monkeypatch.setenv("HOTATO_SMTP_FROM", "hotato@example.com")
+    FakeSMTP.instances, FakeSMTP.fail_on = [], None
+    monkeypatch.setattr(mon.smtplib, "SMTP", FakeSMTP)
+
+
+def _add_project(app, org_id, dest):
+    with app.state.sessions() as db:
+        proj = m.Project(org_id=org_id, name="Second")
+        db.add(proj)
+        db.flush()
+        db.add(m.Connection(project_id=proj.id, provider="vapi",
+                            secret_enc=app.state.vault.encrypt("vk-2")))
+        db.add(m.ProjectRules(project_id=proj.id, rules=schemas.validate_rules(EMAIL_RULES)))
+        row = m.ProjectMonitor(project_id=proj.id, schedule="hourly", provider="vapi", state={})
+        monitoring.save_destinations(app.state.vault, row, schemas.validate_destinations(dest))
+        db.add(row)
+        db.commit()
+        return proj.id
+
+
+def test_email_alerts_are_capped_per_org_per_utc_day(tmp_path, rx, monkeypatch, caplog):
+    _smtp(monkeypatch)
+    monkeypatch.setenv(monitoring.ENV_EMAIL_DAILY_CAP, "3")
+    app = make_app()
+    dest = {"email_to": "ops@example.com", "webhook_url": rx.url + "/hook"}
+    org_id, pid = seed(app, rules=EMAIL_RULES, dest=dest)
+    pid2 = _add_project(app, org_id, dest)
+    other_org, _ = seed(app, rules=EMAIL_RULES, dest=dest)   # another organisation
+    now = now_utc()
+    t0 = monitoring._epoch(now)
+    v = Recording(tmp_path)
+    for i in range(2):
+        v.add(f"c{i}", t0 - 600 + i, "a1", BARGE)
+    caplog.set_level("WARNING", logger="hotato.cloud.monitoring")
+    res = {r["project_id"]: r for r in tick(app, v, now)}
+    # three projects each alert twice; the org's two projects share a cap of 3 emails
+    assert len(rx.bodies("/hook")) == 6                       # webhook unaffected
+    assert len(FakeSMTP.instances) == 5                       # 3 for the org + 2 for the other
+    assert res[pid]["alerts"] == 2 and res[pid2]["alerts"] == 2   # webhook still delivered
+    capped = [r for r in (res[pid], res[pid2]) if any("daily cap of 3" in n for n in r["notes"])]
+    assert len(capped) == 1
+    logs = [r for r in caplog.records if "daily cap" in r.getMessage()]
+    assert len(logs) == 1 and org_id in logs[0].getMessage()
+    assert monitoring.email_sent_today(app.state.sessions(), org_id, f"{now:%Y-%m-%d}") == (3, True)
+    assert monitoring.email_sent_today(app.state.sessions(), other_org,
+                                       f"{now:%Y-%m-%d}")[0] == 2
+    # later the same UTC day: no email for the org, logged once only
+    v.add("c9", t0 + 60, "a1", BARGE)
+    tick(app, v, now + dt.timedelta(hours=1, minutes=1))
+    assert len(FakeSMTP.instances) == 6                       # only the other org's
+    assert len([r for r in caplog.records if "daily cap" in r.getMessage()]) == 1
+    # the next UTC day: email resumes
+    v.add("c10", t0 + 12 * 3600, "a1", BARGE)
+    tick(app, v, dt.datetime(2026, 11, 11, 0, 30))
+    assert len(FakeSMTP.instances) == 6 + 3
+
+
+def test_email_cap_env(monkeypatch):
+    monkeypatch.delenv(monitoring.ENV_EMAIL_DAILY_CAP, raising=False)
+    assert monitoring.email_daily_cap() == 200
+    for raw, want in (("50", 50), ("0", 0), ("-4", 0), ("lots", 200), (" ", 200)):
+        monkeypatch.setenv(monitoring.ENV_EMAIL_DAILY_CAP, raw)
+        assert monitoring.email_daily_cap() == want
 
 
 def test_a_rule_channel_without_a_destination_is_a_note(tmp_path):
