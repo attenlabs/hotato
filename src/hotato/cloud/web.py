@@ -5,17 +5,20 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import re
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from . import agents as agents_mod
 from . import connections, monitoring, plans, queries, schemas, simrun, turns, usage
 from . import db as m
+from .api import _json_body
 from .deps import (
     ANON_COOKIE,
     ROLES,
@@ -25,7 +28,9 @@ from .deps import (
     csrf_guard,
     current_user,
     end_demo,
+    ensure_not_suspended,
     get_db,
+    member_ctx,
     note_attempt,
     owner_ctx,
     pretty_json,
@@ -296,7 +301,7 @@ def create_project(org_id: str, name: str = Form(""), user=Depends(require_user)
     p = m.Project(org_id=org_id, name=name)
     db.add(p)
     db.commit()
-    return redirect(f"/p/{p.id}/settings")
+    return redirect(f"/p/{p.id}/onboarding")
 
 
 def _base(request, ctx: ProjectCtx, user, db, section, **extra):
@@ -310,6 +315,8 @@ def _base(request, ctx: ProjectCtx, user, db, section, **extra):
 def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
              user=Depends(require_user), db: DbSession = Depends(get_db)):
     ov = queries.overview(db, ctx.project.id)
+    if _needs_setup(request, db, ctx, ov):
+        return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
     return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov))
 
 
@@ -524,6 +531,7 @@ def _monitor_row(db, project_id) -> m.ProjectMonitor:
     return row
 
 
+@router.post("/p/{pid}/settings/monitor", dependencies=[Depends(csrf_guard)])
 @router.post("/p/{pid}/alerts/monitor", dependencies=[Depends(csrf_guard)])
 def monitor_save(request: Request, schedule: str = Form("off"), provider: str = Form(""),
                  ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
@@ -543,7 +551,7 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
     elif schedule != "off" and not provider and len(conns) > 1:
         err = "Several connections are saved: pick the one to monitor."
     if err:
-        return render(request, "alerts.html", 400, **_alerts_ctx(
+        return render(request, "settings.html", 400, **_settings_ctx(
             request, ctx, user, db, monitor_error=err))
     row = _monitor_row(db, ctx.project.id)
     provider = provider or (conns[0] if len(conns) == 1 else None)
@@ -554,7 +562,7 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
         row.schedule, row.next_run_at = schedule, None
     row.updated_at, row.updated_by = m.utcnow(), user.id
     db.commit()
-    return redirect(f"/p/{ctx.project.id}/alerts?monitor_saved=1")
+    return redirect(f"/p/{ctx.project.id}/settings?monitor_saved=1#monitor")
 
 
 @router.post("/p/{pid}/alerts/destinations", dependencies=[Depends(csrf_guard)])
@@ -608,7 +616,8 @@ def _settings_ctx(request, ctx, user, db, **extra):
         m.Connection.project_id == ctx.project.id))}
     return _base(request, ctx, user, db, "settings", members=members, tokens=tokens, conns=conns,
                  providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
-                 new_token=None, invite_link=None, error=None, **extra)
+                 new_token=None, invite_link=None, error=None,
+                 **{**_monitor_settings(request, db, ctx), **extra})
 
 
 @router.get("/p/{pid}/settings")
@@ -800,3 +809,255 @@ def billing(request: Request, org: str = "", user=Depends(require_user),
                   seats=seats, upgrades=upgrades, first_project=first, rates=plans.OVERAGE_USD,
                   portal=safe_href(st.billing_portal_url),
                   contact=contact_href(st, f"Enterprise plan for {o.name}"))
+
+
+# ------------------------------------------------------- first run: onboarding
+
+log = logging.getLogger(__name__)
+SAMPLE_CATEGORIES = ("should_yield", "should_hold")  # one persona each: a yield and a hold
+FIRST_CALLS = 10
+
+
+def _conns(db, project_id) -> dict:
+    return {c.provider: c for c in db.scalars(select(m.Connection).where(
+        m.Connection.project_id == project_id).order_by(m.Connection.provider))}
+
+
+def _needs_setup(request, db, ctx, ov) -> bool:
+    """A project with no connection, no calls and no test runs opens on the
+    setup steps instead of an empty Overview (``?setup=skip`` shows the Overview)."""
+    if ov["total_calls"] or ov["latest_run"] or request.query_params.get("setup") == "skip":
+        return False
+    return not _conns(db, ctx.project.id)
+
+
+def _agent_lister(request):
+    return getattr(request.app.state, "agent_lister", None) or connections.list_agents
+
+
+def _monitor_settings(request, db, ctx) -> dict:
+    """What the Settings > Connections monitor block and the pull buttons need."""
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
+    return dict(mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
+                mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
+                monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
+                pull_provider=None, pull_providers=monitoring.PROVIDERS,
+                ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+
+
+def sample_form(provider: str, agent_id: str) -> dict:
+    """The Run test form a "Run a sample test" button submits: the form's
+    defaults (one call per persona, the default max duration) against the
+    picked agent, with the first should-yield and should-hold personas."""
+    personas = simrun.personas()
+    picked = [p for p in (next((x["id"] for x in personas if x["category"] == cat), None)
+                          for cat in SAMPLE_CATEGORIES) if p]
+    if not picked and personas:
+        picked = [personas[0]["id"]]
+    return {"target_kind": provider, "agent_id": agent_id.strip(), "count": "1",
+            "max_duration_s": str(simrun.DEFAULT_DURATION_S), "personas": picked, "probes": []}
+
+
+def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict:
+    conns = _conns(db, ctx.project.id)
+    provider = provider or request.query_params.get("provider", "")
+    if provider not in connections.PROVIDERS:
+        provider = next(iter(conns), "")
+    first_calls = db.scalars(select(m.Call).where(m.Call.project_id == ctx.project.id)
+                             .order_by(m.Call.ts.desc()).limit(FIRST_CALLS)).all()
+    # the sample test calls an agent on a platform the simulator dials (Vapi, Retell)
+    sample_provider = provider if provider in conns and \
+        simrun.TARGET_CONNECTION.get(provider) == provider else ""
+    sample_agents, sample_note = [], None
+    if sample_provider and not first_calls and ctx.can_run:
+        try:
+            key = request.app.state.vault.decrypt(conns[sample_provider].secret_enc)
+            sample_agents = list(_agent_lister(request)(sample_provider, key) or [])
+        except ValueError as exc:
+            sample_note = str(exc)
+    c = _base(request, ctx, user, db, "overview", conns=conns, provider=provider,
+              providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS,
+              conn=conns.get(provider), first_calls=first_calls,
+              step=3 if provider in conns else (2 if provider else 1),
+              base_url=str(request.base_url).rstrip("/"),
+              pull_providers=monitoring.PROVIDERS, ingest_providers=monitoring.WEBHOOK_PROVIDERS,
+              sample_provider=sample_provider, sample_agents=sample_agents,
+              sample_note=sample_note,
+              demo_href="/demo" if request.app.state.settings.demo_org else None,
+              key_error=None, pull_result=None, sample_error=None)
+    c.update(extra)
+    return c
+
+
+@router.get("/p/{pid}/onboarding")
+def onboarding(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
+
+
+@router.post("/p/{pid}/onboarding/connection", dependencies=[Depends(csrf_guard)])
+def onboarding_connection(request: Request, provider: str = Form(""), api_key: str = Form(""),
+                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
+    """Step 2: save the platform key through the Settings save, then come back."""
+    if provider not in connections.PROVIDERS:
+        raise HTTPException(400, "pick a platform")
+    key, err = api_key.strip(), None
+    if not key or len(key) > 500:
+        err = f"Paste the {connections.KEY_HINTS[provider]}."
+    elif provider == "twilio":
+        try:
+            connections.twilio_pair(key)
+        except ValueError as exc:
+            err = f"{str(exc)[:1].upper()}{str(exc)[1:]}."
+    if err:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, key_error=err))
+    connection_save(request, provider=provider, api_key=key, ctx=ctx, db=db)
+    return redirect(f"/p/{ctx.project.id}/onboarding?provider={provider}#pull")
+
+
+@router.post("/p/{pid}/onboarding/{provider}/test", dependencies=[Depends(csrf_guard)])
+def onboarding_test(provider: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                    db: DbSession = Depends(get_db)):
+    connection_test(provider, request, ctx=ctx, db=db)
+    return redirect(f"/p/{ctx.project.id}/onboarding?provider={provider}#key")
+
+
+@router.post("/p/{pid}/settings/connections/{provider}/pull", dependencies=[Depends(csrf_guard)])
+def connection_pull(provider: str, request: Request, back: str = Form(""),
+                    ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    """Pull calls now: the scheduled monitor's run, once, right away, for one
+    saved connection; the page shows what it stored."""
+    if provider not in monitoring.PROVIDERS or provider not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "no saved connection for that platform")
+    st = request.app.state
+    res = monitoring.run_now(st, db, ctx.project.id, provider,
+                             lister=getattr(st, "monitor_lister", None),
+                             fetcher=getattr(st, "monitor_fetcher", None))
+    if back == "settings":
+        return render(request, "settings.html", **_settings_ctx(
+            request, ctx, user, db, pull_result=res, pull_provider=provider))
+    return render(request, "onboarding.html", **_onboarding_ctx(
+        request, ctx, user, db, provider, pull_result=res))
+
+
+@router.post("/p/{pid}/onboarding/sample-run", dependencies=[Depends(csrf_guard)])
+def onboarding_sample_run(request: Request, provider: str = Form(""), agent_id: str = Form(""),
+                          ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
+    """Run a sample test: the Run test form's defaults against one agent."""
+    st = request.app.state
+    form = sample_form(provider, agent_id)
+    try:
+        spec = simrun.parse_form(form, lambda k: list(form.get(k) or []),
+                                 saved=set(_conns(db, ctx.project.id)),
+                                 private_ok=st.settings.private_targets)
+    except simrun.FormError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, sample_error=str(exc)))
+    usage.enforce(request, db, ctx.org.id, "sim_minutes", 1 / 60)
+    tr = simrun.create_run(db, ctx.project, user, spec)
+    db.commit()
+    st.executor.submit(st, tr.id)
+    return redirect(f"/p/{ctx.project.id}/tests/{tr.id}")
+
+
+@router.get("/p/{pid}/alerts/monitor")
+def monitor_moved(ctx: ProjectCtx = Depends(project_ctx)):
+    return redirect(f"/p/{ctx.project.id}/settings#monitor")
+
+
+# ---------------------------------------------------------------------- agents
+
+@router.get("/p/{pid}/agents")
+def agents_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                user=Depends(require_user), db: DbSession = Depends(get_db)):
+    rows, notes = agents_mod.rows(db, request.app.state.vault, ctx.project.id,
+                                  lister=_agent_lister(request))
+    return render(request, "agents.html", **_base(
+        request, ctx, user, db, "agents", rows=rows, notes=notes,
+        has_conns=bool(_conns(db, ctx.project.id))))
+
+
+@router.get("/p/{pid}/agents/{stack}/{agent_ref:path}")
+def agent_page(stack: str, agent_ref: str, request: Request,
+               ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
+               db: DbSession = Depends(get_db)):
+    agent_id = None if agent_ref == agents_mod.NONE_REF else agent_ref
+    calls = agents_mod.recent_calls(db, ctx.project.id, stack, agent_id)
+    if not calls and stack not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "not found")
+    s = agents_mod.stats(db, ctx.project.id, stack=stack, agent_id=agent_id, one=True)
+    return render(request, "agent.html", **_base(
+        request, ctx, user, db, "agents", stack=stack, agent_id=agent_id, calls=calls,
+        platform=connections.PROVIDERS.get(stack, stack),
+        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0, "pass_rate": None}))
+
+
+# ------------------------------------------------------------ webhook receiver
+
+def _ingest_project(request: Request, pid: str, db: DbSession) -> m.Project:
+    """The project of an API token from ``?token=``, an ``X-Hotato-Token``
+    header or a bearer header; a token is valid for its own project only."""
+    raw = request.query_params.get("token") or request.headers.get("x-hotato-token") or ""
+    auth = request.headers.get("authorization", "")
+    if not raw and auth.lower().startswith("bearer "):
+        raw = auth[7:]
+    raw = raw.strip()
+    if not raw:
+        raise HTTPException(401, "missing token: add ?token= with a project API token")
+    tok = db.scalar(select(m.ApiToken).where(m.ApiToken.token_hash == sha256_hex(raw),
+                                             m.ApiToken.revoked_at.is_(None)))
+    if tok is None:
+        raise HTTPException(401, "invalid or revoked token")
+    project = db.get(m.Project, pid) if tok.project_id == pid else None
+    if project is None:
+        raise HTTPException(404, "not found")
+    ensure_not_suspended(request, db, project.org_id)
+    now = m.utcnow()
+    if tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1):
+        tok.last_used_at = now
+        db.commit()
+    return project
+
+
+def score_webhook_call(state, pid: str, provider: str, item: dict) -> None:
+    """The queued half of the webhook: the monitor's run for the one call."""
+    try:
+        with state.sessions() as db:
+            res = monitoring.run_now(state, db, pid, provider, items=[item],
+                                     fetcher=getattr(state, "monitor_fetcher", None))
+        if res.get("status") != "ok" or res.get("notes"):
+            log.warning("webhook call %s for project %s: %s %s %s", item.get("id"), pid,
+                        res.get("status"), res.get("error") or "", "; ".join(res.get("notes") or []))
+    except Exception:  # noqa: BLE001 - a background job logs, never raises into the server
+        log.exception("webhook call %s for project %s was not scored", item.get("id"), pid)
+
+
+@router.post("/p/{pid}/ingest/{provider}")
+async def ingest_webhook(pid: str, provider: str, request: Request, background: BackgroundTasks,
+                         db: DbSession = Depends(get_db)):
+    """A platform's end-of-call webhook (Vapi server messages, Retell call
+    events). The call it names is queued and scored by the same run as Pull
+    calls now, with the project's saved key; other events are acknowledged."""
+    try:
+        if provider not in monitoring.WEBHOOK_PROVIDERS:
+            raise HTTPException(404, "no webhook receiver for that platform")
+        project = _ingest_project(request, pid, db)
+        body = await _json_body(request)
+        try:
+            item = monitoring.webhook_item(provider, body)
+        except monitoring.WebhookError as exc:
+            raise HTTPException(422, str(exc)) from None
+        if item is None:
+            return JSONResponse({"ok": True, "queued": False})
+        if provider not in _conns(db, project.id):
+            raise HTTPException(409, f"save the {connections.PROVIDERS[provider]} key in "
+                                     "Settings > Connections; the recording is fetched with it")
+    except HTTPException as exc:
+        return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
+    background.add_task(score_webhook_call, request.app.state, project.id, provider, item)
+    return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202)

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ agent_id or 'No agent id' }} - Agents - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/agents">&larr; Agents</a></p>
+<h1 class="mono">{{ agent_id or 'No agent id' }}</h1>
+<p class="sub">{{ platform }}</p>
+<div class="grid">
+  <div class="stat"><div class="k">Last call</div><div class="v sm">{{ fmt_ts(stats.last_ts) if stats.last_ts else '-' }}</div></div>
+  <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ stats.calls_7d }}</div></div>
+  <div class="stat"><div class="k">Pass rate, 7 days</div><div class="v">{{ fmt_pct(stats.pass_rate) if stats.pass_rate is not none else '-' }}</div></div>
+</div>
+<section class="card" aria-labelledby="recent">
+<h2 id="recent">Recent calls</h2>
+{% if calls %}
+<div class="tablewrap"><table>
+<thead><tr><th>Time</th><th class="num">Duration</th><th class="num">Stability score</th><th>Incidents</th></tr></thead>
+<tbody>
+{% for c in calls %}
+{% set n_crit = (c.incidents or [])|selectattr('severity', 'equalto', 'critical')|list|length %}
+<tr><td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a></td>
+<td class="num">{{ fmt_dur(c.duration_s) }}</td><td class="num">{{ fmt_num(c.score) }}</td>
+<td>{% if c.n_incidents %}{% if n_crit %}<span class="chip fail">{{ n_crit }} critical</span> {% endif %}{{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% if agent_id %}<p><a href="/p/{{ project.id }}/calls?since=all&amp;agent={{ agent_id|urlencode }}">All calls from this agent</a></p>{% endif %}
+{% else %}
+<p class="muted"><a href="/p/{{ project.id }}/onboarding">Pull calls now</a> from this agent's platform, or run a test against it from <a href="/p/{{ project.id }}/tests">Runs</a>.</p>
+{% endif %}
+</section>
+{% endblock %}

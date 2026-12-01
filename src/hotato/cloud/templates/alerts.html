@@ -21,20 +21,7 @@
   {% if mon and mon.next_run_at and mon.schedule != 'off' %}<dt>Next run</dt><dd>{{ fmt_ts(mon.next_run_at) }} or later</dd>{% endif %}
 </dl>
 {% if mon_notes %}<ul class="muted">{% for n in mon_notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
-{% if ctx.is_owner %}
-<form method="post" action="/p/{{ project.id }}/alerts/monitor" class="inline">
-  <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <div><label for="schedule">Run</label><select id="schedule" name="schedule">
-  {% for key, label in schedules.items() %}<option value="{{ key }}" {% if (mon.schedule if mon else 'off') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select></div>
-  <div><label for="provider">Connection</label><select id="provider" name="provider">
-  {% if mon_conns|length != 1 %}<option value="">Pick a connection</option>{% endif %}
-  {% for key, label in mon_conns %}<option value="{{ key }}" {% if mon and mon.provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select></div>
-  <div class="fit"><button type="submit">Save monitor</button></div>
-</form>
-<p class="muted">Each run pulls the calls created since the last run from the connection (keys are saved in <a href="/p/{{ project.id }}/settings">Settings</a>), scores each one as a scored call on the plan, and sends the alerts the rules below fire.</p>
-{% endif %}
+<p class="muted">The schedule and the connection it pulls from are set under <a href="/p/{{ project.id }}/settings#monitor">Settings &gt; Connections</a>.</p>
 </section>
 
 {% if rules %}
