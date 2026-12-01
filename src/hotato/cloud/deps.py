@@ -263,7 +263,8 @@ def token_project(request: Request, pid: str, db: DbSession) -> m.Project:
 # ---------------------------------------------------------------- rendering
 
 def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> Markup:
-    """Inline SVG sparkline. ``values`` may contain None (gaps are skipped)."""
+    """Inline SVG sparkline. ``values`` may contain None: the line breaks there
+    (a gap, never a drop to zero)."""
     pts = [(i, v) for i, v in enumerate(values) if v is not None]
     if len(pts) < 2:
         return Markup('<span class="muted">not enough data for a trend yet</span>')
@@ -271,31 +272,57 @@ def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> M
     span = (hi - lo) or 1.0
     n = max(len(values) - 1, 1)
     pad = 3
-    coords = " ".join(
-        f"{pad + (width - 2 * pad) * i / n:.1f},{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}"
-        for i, v in pts)
-    last = coords.split(" ")[-1].split(",")
+
+    def xy(i, v):
+        return (f"{pad + (width - 2 * pad) * i / n:.1f}",
+                f"{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}")
+    runs, cur = [], []
+    for i, v in enumerate(values):
+        if v is None:
+            if cur:
+                runs.append(cur)
+            cur = []
+        else:
+            cur.append(xy(i, v))
+    if cur:
+        runs.append(cur)
+    marks = "".join(
+        f'<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" '
+        f'stroke-linecap="round" points="{" ".join(f"{x},{y}" for x, y in r)}"/>'
+        if len(r) > 1 else f'<circle cx="{r[0][0]}" cy="{r[0][1]}" r="2" fill="currentColor"/>'
+        for r in runs)
+    last = runs[-1][-1]
     desc = f"{label}: from {pts[0][1]:.2f} to {pts[-1][1]:.2f}, range {lo:.2f} to {hi:.2f}"
     return Markup(
         f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'role="img" aria-label="{Markup.escape(desc)}"><polyline fill="none" stroke="currentColor" '
-        f'stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="{coords}"/>'
+        f'role="img" aria-label="{Markup.escape(desc)}">{marks}'
         f'<circle cx="{last[0]}" cy="{last[1]}" r="3" fill="currentColor"/></svg>')
 
 
-def timeline_svg(tl) -> Markup:
-    """The two-track caller/agent timeline of a console call, drawn by the HTML
-    report's own renderer (presentation attributes only, so it passes the CSP)."""
-    if not isinstance(tl, dict) or not tl.get("duration"):
-        return Markup('<p class="muted">No timeline for this call.</p>')
-    from ..report import _svg_timeline
+def spark_bars(values, width: int = 160, height: int = 36, label: str = "per day") -> Markup:
+    """Inline SVG bar sparkline for counts: a day with none has no bar."""
+    vals = [v or 0 for v in values]
+    if not any(vals):
+        return Markup('<span class="muted">no calls in this period</span>')
+    hi = max(vals)
+    n = len(vals)
+    slot = width / n
+    bars = "".join(
+        f'<rect x="{i * slot + 1:.1f}" y="{height - (height - 2) * v / hi:.1f}" '
+        f'width="{max(1.0, slot - 2):.1f}" height="{(height - 2) * v / hi:.1f}" rx="1" '
+        f'fill="currentColor"/>' for i, v in enumerate(vals) if v)
+    desc = f"{label}: {sum(vals)} in {n} days, at most {hi} in a day"
+    return Markup(
+        f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        f'role="img" aria-label="{Markup.escape(desc)}">{bars}</svg>')
 
-    def spans(key):
-        return [(float(a), float(b)) for a, b in (tl.get(key) or [])]
-    return Markup(_svg_timeline({
-        "duration": float(tl["duration"]), "caller_spans": spans("caller_spans"),
-        "agent_spans": spans("agent_spans"), "talkover_spans": spans("talkover_spans"),
-        "onset": None, "yield_abs": None}))
+
+def timeline_svg(tl) -> Markup:
+    """The two-track caller/agent timeline of a call: labelled talk-over and
+    silence bands, onset and yield markers, a legend (``turns.timeline_svg``;
+    presentation attributes only, so it passes the CSP)."""
+    from .turns import timeline_svg as _draw
+    return _draw(tl)
 
 
 def fmt_ts(t) -> str:

@@ -13,14 +13,29 @@
 <div class="grid">
   <div class="stat"><div class="k">Calls, last 24 hours</div><div class="v">{{ ov.calls_24h }}</div></div>
   <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ ov.calls_7d }}</div>
-    {{ spark(ov.calls_per_day, label="Calls per day, 14 days") }}</div>
-  <div class="stat"><div class="k">Average score, 7 days</div><div class="v">{{ fmt_num(ov.avg_score_7d) }}</div>
-    {{ spark(ov.score_per_day, label="Average score per day, 14 days") }}</div>
-  <div class="stat"><div class="k">Latest test run pass rate</div>
-    <div class="v">{% if ov.latest_run %}{{ fmt_pct(ov.latest_run.pass_rate) }}{% else %}-{% endif %}</div>
-    {{ spark(ov.run_trend, label="Pass rate, recent test runs") }}
-    {% if ov.latest_run %}<a href="/p/{{ project.id }}/tests/{{ ov.latest_run.id }}">{{ ov.latest_run.run_id }}</a>{% endif %}</div>
+    {{ spark_bars(ov.calls_per_day, label="Calls per day, 14 days") }}</div>
+  <div class="stat"><div class="k">Calls with no critical incident, 7 days</div><div class="v">{{ fmt_pct(ov.critical_free_7d) }}</div>
+    {{ spark(ov.score_per_day, label="Stability score per day, 14 days, days without calls left blank") }}</div>
+  <div class="stat"><div class="k">Latest test run</div>
+    {% if ov.latest_run %}{% set rs = ov.latest_run_summary %}
+    <div class="v">{% if rs.judged %}{{ rs.passed }} of {{ rs.judged }} passed <span class="muted sm">{{ fmt_pct(ov.latest_run.pass_rate) }}</span>{% else %}-{% endif %}</div>
+    {% if rs.failed %}<span class="chip failed">{{ rs.failed }} failed</span>{% elif rs.judged %}<span class="chip passed">all passed</span>{% endif %}
+    <a href="/p/{{ project.id }}/tests/{{ ov.latest_run.id }}">{{ rs.name }}</a>
+    <span class="muted">{{ fmt_ts(ov.latest_run.started_at) }}</span>
+    {% else %}<div class="v">-</div>{% endif %}</div>
 </div>
+<section class="card" aria-labelledby="recent">
+  <h2 id="recent">Latest turn-taking incidents</h2>
+  {% if ov.recent_incidents %}
+  <ul class="feed">
+  {% for r in ov.recent_incidents %}
+  <li><span class="chip sev-{{ r.incident.severity }}">{{ r.incident.type }}</span>
+    <span class="d">{{ r.incident.detail }} <span class="muted">at {{ fmt_num(r.incident.at_s, 1) }} s</span></span>
+    <a href="/p/{{ project.id }}/calls/{{ r.call.id }}">{{ fmt_ts(r.call.ts) }}</a>
+    <span class="muted">{{ r.call.agent_id or '-' }}</span></li>
+  {% endfor %}</ul>
+  {% else %}<p class="muted">No turn-taking incidents in this project's calls.</p>{% endif %}
+</section>
 <section class="card" aria-labelledby="inc">
   <h2 id="inc">Incidents by type, last 7 days</h2>
   {% if ov.incidents_by_type %}

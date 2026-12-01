@@ -471,3 +471,29 @@ def test_numpy_and_stdlib_analyze_agree_on_fuzzed_random_wavs(tmp_path):
     finally:
         scan_mod._np = saved
     assert without_numpy == with_numpy
+
+
+def test_silence_after_both_parties_stop_together_is_a_response_gap():
+    """Regression (console dead-air case): fd-02's caller stops at 2.32 s, the
+    agent 0.02 s later, and nobody speaks for the 5.66 s to the end. The agent
+    was still talking at the caller's turn end, so block 3 skipped the moment,
+    and the caller was within the proximity window of the agent's stop, so
+    block 4 skipped it too: the silence produced no candidate at all. It is
+    now measured from the agent's stop."""
+    path = str(resources.files("hotato").joinpath(
+        "data", "demo", "failing", "audio", "fd-02-backchannel-yielded.example.wav"))
+    gaps = [c for c in scan_recording(path)["candidates"] if c["kind"] == "long_response_gap"]
+    assert len(gaps) == 1
+    assert gaps[0]["t_sec"] == pytest.approx(2.32, abs=0.02)
+    assert gaps[0]["durations"]["gap_sec"] == pytest.approx(5.66, abs=0.05)
+    assert gaps[0]["agent_reaction"]["next_agent_onset_sec"] is None
+
+
+def test_agent_that_keeps_the_floor_after_the_caller_is_not_a_response_gap():
+    """The fix measures only an agent stop inside the caller-proximity window:
+    on the other bundled clips (the agent replies, or keeps talking well past
+    the caller) no response gap appears."""
+    for sid in ("01-hard-interruption", "02-backchannel-mhm", "06-double-talk",
+                "08-rapid-turn-taking"):
+        kinds = {c["kind"] for c in scan_recording(_bundled(sid))["candidates"]}
+        assert "long_response_gap" not in kinds, sid

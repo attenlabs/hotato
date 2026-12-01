@@ -44,7 +44,10 @@ from .simcases import (  # noqa: F401 - re-exported for the routes and templates
 )
 
 RUN_ACTIVE = ("queued", "running")
-CASE_FINISHED = ("passed", "failed", "error", "blocked")
+CASE_FINISHED = ("passed", "failed", "completed", "error", "blocked")
+# Statuses a pass rate counts: a call that completed with no verdict judged
+# nothing, so it is neither a pass nor a failure.
+CASE_JUDGED = ("passed", "failed", "error")
 JUDGE = ("hotato-assert", "shipped assertion packs")
 NO_MINUTES = "the plan has no simulation minutes left this month"
 
@@ -110,10 +113,11 @@ def audio_file(settings, rel: Optional[str]) -> Optional[str]:
 
 
 def _summarise(db: DbSession, tr: m.TestRun) -> None:
-    """Pass rate over the calls that ran (passed, failed, error); blocked calls
-    never ran and are left out."""
+    """Pass rate over the calls that were judged (passed, failed, error); a
+    blocked call never ran and a completed one had no verdict, so both are left
+    out."""
     statuses = db.scalars(select(m.SimCase.status).where(m.SimCase.test_run_pk == tr.id)).all()
-    judged = [s for s in statuses if s in ("passed", "failed", "error")]
+    judged = [s for s in statuses if s in CASE_JUDGED]
     passed = sum(1 for s in judged if s == "passed")
     tr.n_pass_all = passed
     tr.pass_rate = (passed / len(judged)) if judged else 0.0

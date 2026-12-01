@@ -268,7 +268,8 @@ def test_every_page_of_the_demo_has_content(seeded, visitor):
         runs = db.scalars(select(m.TestRun)).all()
         calls = db.scalars(select(m.Call).where(m.Call.n_incidents > 0)).all()
         audio = db.scalars(select(m.SimCase).where(m.SimCase.audio_path.is_not(None))).first()
-        failed = db.scalars(select(m.SimCase).where(m.SimCase.status == "failed")).first()
+        failed = db.scalars(select(m.SimCase).where(m.SimCase.status == "failed",
+                                                    m.SimCase.kind == "probe")).first()
     for name, pid in seeded.state.pids.items():
         p = f"/p/{pid}"
         ov = visitor.get(f"{p}/")
@@ -408,3 +409,70 @@ def test_a_signed_in_user_is_not_read_only(seeded):
     r = c.post(f"/p/{pid}/alerts", data={"rules_json": "[]", "csrf_token": tok})
     assert r.status_code == 303
     assert "Demo workspace" not in c.get(f"/p/{pid}/").text
+
+
+# ------------------------------------------------------ turn-taking, as shown
+
+def _case(app, name):
+    with app.state.sessions() as db:
+        case = db.scalar(select(m.TestCaseRow).where(m.TestCaseRow.name == name,
+                                                     m.TestCaseRow.project_id
+                                                     == app.state.pids["Support line"]))
+        return case.test_run_pk, case.id
+
+
+def test_persona_calls_carry_verdicts_not_completion(seeded, visitor):
+    pid = seeded.state.pids["Support line"]
+    run_pk, case_pk = _case(seeded, "Missed barge-in (hard interruption) (call 1)")
+    run = visitor.get(f"/p/{pid}/tests/{run_pk}").text
+    assert 'class="chip failed"' in run and "did not yield, 2.66 s talk-over" in run
+    assert "Pass rate, judged calls" in run and ">100%<" not in run
+    with seeded.state.sessions() as db:
+        tr = db.get(m.TestRun, run_pk)
+        statuses = [s.status for s in db.scalars(select(m.SimCase)
+                                                 .where(m.SimCase.test_run_pk == run_pk))]
+    assert statuses.count("failed") >= 3 and 0 < tr.pass_rate < 1
+    page = visitor.get(f"/p/{pid}/tests/{run_pk}/cases/{case_pk}").text
+    assert "Recording: the bundled example fd-01-missed-interruption" in page
+    assert "1 talk-over (2.66 s)" in page and "Talk-over 2.66 s" in page
+    assert "Pin as a CI test" in page and 'data-copy="pin-cmd"' in page
+    assert re.search(r"hotato pin apx-[0-9a-f]{12}#1 --expect yield", page)
+    assert "hotato prove --contracts contracts" in page
+    for empty in ("The transcript is empty", "No criteria were judged", "No verdicts were recorded"):
+        assert empty not in page
+
+
+def test_dead_air_case_shows_the_silence_as_an_incident(seeded, visitor):
+    pid = seeded.state.pids["Support line"]
+    run_pk, case_pk = _case(seeded, "Long silence and dead air (call 1)")
+    page = visitor.get(f"/p/{pid}/tests/{run_pk}/cases/{case_pk}").text
+    assert "left 5.66 s of silence after the caller stopped" in page
+    assert "Silence 5.66 s" in page and "dead-air" in page and "longest silence seconds" in page
+    assert "Pin as a CI test" not in page        # hotato pin refuses dead air
+
+
+def test_production_call_shows_timeline_audio_and_an_honest_score(seeded, visitor):
+    pid = seeded.state.pids["Support line"]
+    with seeded.state.sessions() as db:
+        calls = db.scalars(select(m.Call).where(m.Call.project_id == pid)).all()
+    worst = next(c for c in calls if c.audio_path and "fd-01" in c.audio_path)
+    page = visitor.get(f"/p/{pid}/calls/{worst.id}").text
+    assert 'class="tl-svg"' in page and f"/calls/{worst.id}/audio" in page
+    assert "Stability score" in page and "critical incident" in page
+    assert "The monitor did not write a report" not in page
+    assert re.search(r"hotato pin apx-[0-9a-f]{12}#1 --expect yield", page)
+    r = visitor.get(f"/p/{pid}/calls/{worst.id}/audio")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    # a 100 with warnings is labelled as what it is
+    lst = visitor.get(f"/p/{pid}/calls?since=30d").text
+    assert "100 when a call has no critical incident" in lst and "warning" in lst
+
+
+def test_overview_names_the_latest_run_and_lists_recent_incidents(seeded, visitor):
+    pid = seeded.state.pids["Support line"]
+    page = visitor.get(f"/p/{pid}/").text
+    # the support line's latest run is the red-team run (12 days ago, after the personas)
+    assert re.search(r"Red-team test: \d+ red-team probes, \d+ calls", page)
+    assert "Latest turn-taking incidents" in page and "barge-in" in page
+    assert ">console-" not in page                       # no raw run id as the link text
+    assert "Calls with no critical incident, 7 days" in page

@@ -249,7 +249,8 @@ def test_phone_call_scores_the_recording(tmp_path):
     assert out.metrics["call_seconds"] == round(out.seconds, 3)
     assert out.metrics["talk_over_seconds"] >= 0 and "candidate_moments" in out.metrics
     # no transcript from a phone call: the probe's assertions read unknown, never pass
-    assert {v["verdict"] for v in out.verdicts} == {"unknown"} and out.status == "passed"
+    # and a call nothing judged is completed, never passed
+    assert {v["verdict"] for v in out.verdicts} == {"unknown"} and out.status == "completed"
 
 
 def test_default_agent_builds_engine_targets_with_the_saved_key():

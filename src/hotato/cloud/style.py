@@ -90,7 +90,15 @@ ul.plain{list-style:none;padding:0;margin:8px 0 12px}ul.plain li{padding:2px 0}
 fieldset.card{display:block;width:100%%}fieldset legend{padding:0 4px}
 .checks label{display:flex;gap:10px;align-items:flex-start;color:%(cream)s;font-size:14px;margin:8px 0}
 .checks input{width:auto;flex:none;margin-top:4px}
-.tl{overflow-x:auto}.tl svg{max-width:100%%;height:auto}
+.tl{overflow-x:auto}.tl svg{max-width:100%%;height:auto}.tl svg.tl-svg{width:100%%;min-width:520px}
+.why{font-size:13px;color:%(cream)s;margin-top:2px}.verdict .why{font-size:15px;font-weight:600}
+.chip.completed{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
+.chip.sev-critical{background:%(red)s;color:%(on_accent)s;border-color:%(red)s}
+.chip.sev-warning{background:%(attention)s;color:%(on_accent)s;border-color:%(attention)s}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pin{border-color:%(ember)s}
+.feed{list-style:none;padding:0;margin:0}.feed li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;
+ padding:8px 0;border-bottom:1px solid %(line)s}.feed li:last-child{border-bottom:0}.feed .d{flex:1 1 260px;min-width:0}
 audio{width:100%%}
 @media (max-width:560px){.turn{flex-wrap:wrap}.turn .who,.turn .t{flex:0 0 auto}}
 @media print{body{background:%(paper)s;color:%(paper_ink)s}.card,.stat{background:%(paper)s;border-color:%(paper_line)s}}
@@ -98,6 +106,17 @@ audio{width:100%%}
 
 APP_JS = """
 document.addEventListener('click', function (e) {
+  var c = e.target.closest('[data-copy]');
+  if (c) {
+    var src = document.getElementById(c.getAttribute('data-copy'));
+    if (src && navigator.clipboard) {
+      navigator.clipboard.writeText(src.textContent).then(function () {
+        var was = c.textContent; c.textContent = 'Copied';
+        setTimeout(function () { c.textContent = was; }, 1500);
+      });
+    }
+    return;
+  }
   var b = e.target.closest('[data-fill]');
   if (!b) return;
   var t = document.getElementById(b.getAttribute('data-fill'));
@@ -109,7 +128,7 @@ document.addEventListener('click', function (e) {
   var live = document.querySelector('[data-poll]');
   if (!live) return;
   var url = live.getAttribute('data-poll');
-  var ran = {passed: 1, failed: 1, error: 1};
+  var ran = {passed: 1, failed: 1, completed: 1, error: 1};
   function dur(x) {  // mirrors deps.fmt_dur
     var s = Math.round(x);
     return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + (s % 60)).slice(-2) + 's' : s + 's';

@@ -10,11 +10,11 @@ from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import connections, monitoring, plans, queries, schemas, simrun, usage
+from . import connections, monitoring, plans, queries, schemas, simrun, turns, usage
 from . import db as m
 from .deps import (
     ANON_COOKIE,
@@ -342,10 +342,40 @@ def calls(request: Request, agent: str = "", since: str = "7d", incident_type: s
 @router.get("/p/{pid}/calls/{call_pk}")
 def call_detail(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    has_audio = bool(simrun.audio_file(request.app.state.settings, c.audio_path))
+    tl = c.timeline if isinstance(c.timeline, dict) else None
+    # a call is offered as a CI test when it carries a critical barge-in or
+    # talk-over: the moment `hotato pin` turns into a yield contract
+    target = turns.pin_target((tl or {}).get("incidents") or [])
+    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
+                   for i in c.incidents or [])
+    pin_cmd = None
+    if critical and has_audio and target and target.get("ref") \
+            and target.get("severity") == "critical":
+        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
+    elif critical:
+        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
+    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
+    return render(request, "call.html", **_base(
+        request, ctx, user, db, "calls", call=c, has_audio=has_audio, timeline=tl,
+        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl)))
+
+
+def _call(db, ctx, call_pk) -> m.Call:
     c = db.scalar(select(m.Call).where(m.Call.id == call_pk, m.Call.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
-    return render(request, "call.html", **_base(request, ctx, user, db, "calls", call=c))
+    return c
+
+
+@router.get("/p/{pid}/calls/{call_pk}/audio")
+def call_audio(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+               db: DbSession = Depends(get_db)):
+    path = simrun.audio_file(request.app.state.settings, _call(db, ctx, call_pk).audio_path)
+    if path is None:
+        raise HTTPException(404, "no recording for this call")
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
 
 
 # ---------------------------------------------------------------------- tests
@@ -386,8 +416,17 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
             m.SimCase.test_run_pk == r.id))}
         order = {pk: s.seq for pk, s in sim_cases.items()}
         cases = sorted(cases, key=lambda c: order.get(c.id, 0))
-    return render(request, "testrun.html", **_base(request, ctx, user, db, "tests", run=r,
-                                                   cases=cases, sim=sim, sim_cases=sim_cases))
+    reasons = {c.id: turns.reason(_verdicts(c)) for c in cases}
+    statuses = [s.status for s in sim_cases.values()]
+    return render(request, "testrun.html", **_base(
+        request, ctx, user, db, "tests", run=r, cases=cases, sim=sim, sim_cases=sim_cases,
+        reasons=reasons, n_judged=sum(1 for s in statuses if s in simrun.CASE_JUDGED),
+        n_completed=statuses.count("completed")))
+
+
+def _verdicts(case: m.TestCaseRow) -> list:
+    runs = case.runs if isinstance(case.runs, list) else []
+    return [v for r in runs if isinstance(r, dict) for v in (r.get("verdicts") or [])]
 
 
 @router.get("/p/{pid}/tests/{run_pk}/cases/{case_pk}")
@@ -401,8 +440,13 @@ def test_case(run_pk: str, case_pk: str, request: Request, ctx: ProjectCtx = Dep
         raise HTTPException(404, "not found")
     sc = db.get(m.SimCase, c.id)
     has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
-    return render(request, "case.html", **_base(request, ctx, user, db, "tests", run=r, case=c,
-                                                sim_case=sc, has_audio=has_audio))
+    tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
+    pin = tl.get("pin") or {}
+    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if has_audio else None
+    return render(request, "case.html", **_base(
+        request, ctx, user, db, "tests", run=r, case=c, sim_case=sc, has_audio=has_audio,
+        reason=turns.reason(_verdicts(c)), pin_cmd=pin_cmd,
+        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl)))
 
 
 # --------------------------------------------------------------------- alerts

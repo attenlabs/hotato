@@ -14,14 +14,16 @@
   <div class="fit"><button type="submit">Filter</button></div>
 </form>
 {% if rows %}
+<p class="muted">Stability score: 100 when a call has no critical incident, 0 when it has one. Warnings do not lower it; they are counted under Incidents.</p>
 <div class="card tablewrap"><table>
-<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th class="num">Score</th><th>Incidents</th></tr></thead>
+<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th class="num">Stability score</th><th>Incidents</th></tr></thead>
 <tbody>
 {% for c in rows %}
 <tr><td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a></td>
 <td>{{ c.agent_id or '-' }} <span class="muted">{{ c.stack }}</span></td>
 <td class="num">{{ fmt_dur(c.duration_s) }}</td><td class="num">{{ fmt_num(c.score) }}</td>
-<td>{% if c.n_incidents %}<span class="chip fail">{{ c.n_incidents }}</span> {{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
+{% set n_crit = (c.incidents or [])|selectattr('severity', 'equalto', 'critical')|list|length %}
+<td>{% if c.n_incidents %}{% if n_crit %}<span class="chip fail">{{ n_crit }} critical</span> {% endif %}{% if c.n_incidents - n_crit %}<span class="chip unknown">{{ c.n_incidents - n_crit }} warning{{ 's' if c.n_incidents - n_crit != 1 }}</span> {% endif %}{{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
 <div class="pager">

@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional
 from urllib.parse import urlsplit
 
+from . import turns
+
 TARGET_KINDS = {
     "vapi": "Vapi agent",
     "retell": "Retell agent",
@@ -197,6 +199,7 @@ class CaseJob:
     artifact_dir: str
     assert_pack: Optional[str] = None
     private_ok: bool = True
+    category: Optional[str] = None   # the persona's expectation; looked up when None
 
 
 @dataclass
@@ -212,12 +215,16 @@ class CaseOutcome:
 
     @property
     def status(self) -> str:
-        """error (the call did not complete), failed (a verdict failed), else passed."""
+        """error (the call did not complete), failed (a verdict failed), passed
+        (at least one verdict passed and none failed), else completed: the call
+        finished but nothing judged it, which is not a pass."""
         if self.error:
             return "error"
         if any(v["verdict"] == "fail" for v in self.verdicts):
             return "failed"
-        return "passed"
+        if any(v["verdict"] == "pass" for v in self.verdicts):
+            return "passed"
+        return "completed"
 
 
 class CallerSessionAgent:
@@ -391,11 +398,24 @@ class EngineCaseRunner:
         kinds: Dict[str, int] = {}
         for c in found["candidates"]:
             kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1
+        timeline: Dict[str, Any] = {"duration": dur, **spans, "source": "recording, both channels"}
+        category = job.category
+        if category is None and job.kind == "persona":
+            category = (catalogue_entry("persona", job.ref) or {}).get("category")
+        verdicts, focus = turns.turn_verdicts(category or "", found["candidates"], timeline)
+        quiet = turns.silences(timeline)
         metrics = {"call_seconds": round(dur, 3),
                    "talk_over_seconds": round(sum(b - a for a, b in spans["talkover_spans"]), 3),
+                   "longest_silence_seconds": round(max((b - a for a, b in quiet), default=0.0), 3),
                    "candidate_moments": found["total_candidates"],
                    **{f"moments_{k}": v for k, v in sorted(kinds.items())}}
+        from .. import autopsy as _autopsy
+        incidents = turns.moments(found["candidates"], _autopsy.autopsy_id(path))
+        target = turns.pin_target(incidents, focus.get("onset")) if focus.get("expect") else None
+        timeline.update(onset=focus.get("onset"), yield_abs=focus.get("yield_abs"),
+                        incidents=incidents,
+                        pin={"ref": target["ref"], "expect": focus["expect"]} if target else None)
         return CaseOutcome(
             seconds=float(dur), metrics=metrics, audio_path=path,
-            verdicts=assertion_verdicts(job.assert_pack, None),
-            timeline={"duration": dur, **spans, "source": "recording, both channels"})
+            verdicts=verdicts + assertion_verdicts(job.assert_pack, None),
+            timeline=timeline)
