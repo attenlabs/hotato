@@ -59,7 +59,8 @@ def create_user(email: str, org_name: str, password: Optional[str]) -> int:
 
 
 def drain() -> int:
-    """Execute every queued console test run, then exit (a worker or job entry)."""
+    """Execute every queued console test run and background job (jobs.py),
+    then exit (a worker or job entry)."""
     from . import simrun
     from .app import create_app
     from .config import ConfigError
@@ -71,6 +72,8 @@ def drain() -> int:
         return 2
     n = simrun.drain(app.state)
     print(f"executed {n} queued test run(s)")
+    from . import jobs
+    print(f"ran {jobs.run_due(app.state)} queued background job(s)")
     return 0
 
 
@@ -86,6 +89,8 @@ def monitor_tick() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(tick_summary(run_due_monitors(state=state)))
+    from .jobs import run_due
+    run_due(state)  # webhook retries whose time has come
     return 0
 
 

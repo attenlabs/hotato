@@ -21,7 +21,7 @@ import re
 import shlex
 import wave
 import zipfile
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -38,6 +38,7 @@ RUN_STACK = "test set"
 JUDGE = ("hotato contract verify", "deterministic re-measure")
 DIR = "test-set"
 MAX_ITEMS = 500
+KEEP_RUNS = 200  # stored test-set runs per project; older ones are pruned
 REPO_DIR = "tests/hotato/contracts"
 # what a corrupt or unreadable stored recording or bundle raises
 UNREADABLE = (ValueError, OSError, EOFError, wave.Error)
@@ -231,21 +232,30 @@ def _case_for(db: DbSession, settings, item: m.TestSetItem, run_pk: str) -> m.Te
                "error": error}])
 
 
-def run(settings, db: DbSession, project: m.Project) -> Optional[m.TestRun]:
+def run(settings, db: DbSession, project: m.Project,
+        progress: Optional[Callable[[int, int], None]] = None) -> Optional[m.TestRun]:
     """Re-measure every contract of the set; one TestRun, one case per
-    contract. None when the set is empty. The caller commits."""
+    contract. None when the set is empty. ``progress(done, total)`` is called
+    after each contract, before anything of the run is added to the session
+    (so it may commit the session). The caller commits."""
     rows = items(db, project.id)
     if not rows:
         return None
     now = m.utcnow()
-    tr = m.TestRun(project_id=project.id, run_id=f"test-set-{now:%Y%m%dT%H%M%S}-{new_id()[:8]}",
+    run_pk = new_id()
+    cases = []
+    for it in rows:
+        cases.append(_case_for(db, settings, it, run_pk))
+        if progress is not None:
+            progress(len(cases), len(rows))
+    tr = m.TestRun(id=run_pk, project_id=project.id,
+                   run_id=f"test-set-{now:%Y%m%dT%H%M%S}-{new_id()[:8]}",
                    started_at=now, finished_at=now, agent_stack=RUN_STACK,
                    agent_id=f"{len(rows)} pinned contract{'s' * (len(rows) != 1)}",
                    judge_provider=JUDGE[0], judge_model=JUDGE[1], n_cases=len(rows),
                    pass_rate=0.0, n_pass_all=0)
     db.add(tr)
     db.flush()
-    cases = [_case_for(db, settings, it, tr.id) for it in rows]
     for c in cases:
         db.add(c)
     tr.n_pass_all = sum(1 for c in cases if c.pass_all)
@@ -253,6 +263,39 @@ def run(settings, db: DbSession, project: m.Project) -> Optional[m.TestRun]:
     tr.finished_at = m.utcnow()
     db.flush()
     return tr
+
+
+def prune_runs(settings, db: DbSession, project_id: str, keep: Optional[int] = None) -> int:
+    """Keep the newest ``keep`` (default :data:`KEEP_RUNS`) test-set runs of a
+    project; delete older ones with their cases, their review-queue items and
+    any files under the artifact root (``<project>/<run>``). Commits before
+    files are removed. Returns how many runs were deleted."""
+    import shutil
+
+    from sqlalchemy import delete
+
+    keep = KEEP_RUNS if keep is None else keep
+    # the console's own runs only: a pushed run could carry the same stack label
+    old = list(db.scalars(select(m.TestRun.id).where(m.TestRun.project_id == project_id,
+                                                     m.TestRun.agent_stack == RUN_STACK,
+                                                     m.TestRun.run_id.startswith("test-set-"))
+                          .order_by(m.TestRun.started_at.desc(), m.TestRun.id.desc())
+                          .offset(max(0, keep))))
+    if not old:
+        return 0
+    for i in range(0, len(old), 200):
+        chunk = old[i:i + 200]
+        db.execute(delete(m.ReviewItem).where(m.ReviewItem.project_id == project_id,
+                                              m.ReviewItem.run_pk.in_(chunk)))
+        db.execute(delete(m.TestCaseRow).where(m.TestCaseRow.test_run_pk.in_(chunk)))
+        db.execute(delete(m.TestRun).where(m.TestRun.id.in_(chunk)))
+    db.commit()
+    root = simrun.artifact_root(settings)
+    for pk in old:
+        path = os.path.realpath(os.path.join(root, project_id, pk))
+        if os.path.commonpath([root, path]) == root and path != root and os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+    return len(old)
 
 
 def latest_runs(db: DbSession, project_id: str, limit: int = 10) -> List[m.TestRun]:

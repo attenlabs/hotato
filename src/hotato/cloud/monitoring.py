@@ -562,7 +562,8 @@ _SHARED_STATE = ("rules", "email")  # what an off-row run writes back: alert win
 def run_now(state, db: DbSession, project_id: str, provider: str,
             now: Optional[dt.datetime] = None, *, items: Optional[List[dict]] = None,
             lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
-            resolver: Callable = socket.getaddrinfo, limit: int = PULL_NOW_LIMIT) -> dict:
+            resolver: Callable = socket.getaddrinfo, limit: int = PULL_NOW_LIMIT,
+            attempts: int = 0) -> dict:
     """The scheduled monitor's run, started now for one saved connection: the
     "Pull calls now" button (``items`` None: list the calls since the cursor, a
     first pull reaching back 7 days for the newest ``limit``), or the calls an
@@ -574,8 +575,11 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
     starts from the monitor's alert state and writes only that back (rule windows,
     cooldowns, the email count), so the monitor's cursor never moves past calls
     it has not listed; a webhook call whose recording is not ready joins the
-    monitor's retry queue when the monitor pulls the same connection. Commits.
-    Returns run_project's result."""
+    monitor's retry queue when the monitor pulls the same connection on a
+    schedule. Otherwise such a call is named in the result's ``waiting`` list,
+    for the caller to retry (jobs.py). ``attempts`` is how many fetches of the
+    ``items`` already failed: the monitor stores the call unscored once its
+    fetch attempts run out. Commits. Returns run_project's result."""
     now = _naive_utc(now) or m.utcnow()
     real = db.get(m.ProjectMonitor, project_id)
     if real is None:
@@ -598,16 +602,26 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
         if items is not None:
             fixed = [dict(it) for it in items]
             lister = lambda stack, creds, since=None, limit=50: [dict(i) for i in fixed]  # noqa: E731
+            if attempts > 0:
+                row.state = dict(row.state, pending={
+                    it["id"]: {"attempts": int(attempts), "created": it.get("created"),
+                               "agent_id": it.get("agent_id")} for it in fixed})
     db.commit()  # the monitor row outlives a vendor error's rollback inside the run
     res = run_project(state, db, row, now, lister=lister, fetcher=fetcher, resolver=resolver,
                       limit=limit, backfill_s=PULL_NOW_BACKFILL_S)
+    res["waiting"] = []
     if row is not real:
         real = db.get(m.ProjectMonitor, project_id) or real
         new = row.state if isinstance(row.state, dict) else {}
         merged = dict(real.state) if isinstance(real.state, dict) else {}
         merged.update({k: new[k] for k in _SHARED_STATE if k in new})
-        if real.provider == provider and new.get("pending"):
+        monitored = real.provider == provider and real.schedule in schemas.SCHEDULE_SECONDS
+        if monitored and new.get("pending"):
             merged["pending"] = dict(merged.get("pending") or {}, **new["pending"])
+        elif new.get("pending"):
+            stored = set(db.scalars(select(m.Call.call_id).where(
+                m.Call.project_id == project_id, m.Call.call_id.in_(list(new["pending"])))))
+            res["waiting"] = sorted(c for c in new["pending"] if c not in stored)
         real.state = json.loads(json.dumps(merged))  # a fresh object: seen as changed
         real.limit_notice = row.limit_notice
     db.commit()

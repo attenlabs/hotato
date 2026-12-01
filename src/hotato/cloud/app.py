@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, api, connections, demo, deps, plans, runs, simrun, usage, web
+from . import admin, agents, api, connections, demo, deps, jobs, plans, runs, simrun, usage, web
 from . import db as m
 from .config import Settings
 from .security import Vault
@@ -23,10 +23,13 @@ CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' 
 def create_app(settings: Optional[Settings] = None, *,
                probe: Optional[Callable] = None,
                executor: Optional[simrun.RunExecutor] = None,
-               case_runner: Optional[Callable] = None, **overrides) -> FastAPI:
+               case_runner: Optional[Callable] = None,
+               job_runner: Optional[jobs.JobRunner] = None, **overrides) -> FastAPI:
     """Refuses to build without HOTATO_CLOUD_SECRET (see config.Settings).
     ``executor`` schedules console test runs (default: an in-process thread);
-    ``case_runner`` runs one simulated call (default: the shipped engine)."""
+    ``case_runner`` runs one simulated call (default: the shipped engine);
+    ``job_runner`` runs background jobs (jobs.py; default: an in-process thread
+    pool, or inline when ``executor`` is the inline one)."""
     settings = settings or Settings.from_env(**overrides)
     # The demo's read-only gate sits on the app itself, ahead of every route.
     app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None,
@@ -44,6 +47,11 @@ def create_app(settings: Optional[Settings] = None, *,
     st.probe = probe or connections.probe
     st.executor = executor or simrun.ThreadExecutor()
     st.case_runner = case_runner or simrun.EngineCaseRunner()
+    st.job_runner = job_runner or (jobs.InlineJobRunner()
+                                   if isinstance(st.executor, simrun.InlineExecutor)
+                                   else jobs.ThreadJobRunner())
+    st.agent_cache = agents.AgentListCache()
+    web.install_log_redaction()
     st.css, st.js = APP_CSS, APP_JS
 
     @app.middleware("http")

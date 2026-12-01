@@ -49,6 +49,7 @@
 {% if not conn %}
 <p class="muted">Save a key in step 2 first.</p>
 {% else %}
+{% include "_pull_job.html" %}
 {% if pull_result %}
 {% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ providers[provider] }}{% if pull_result.alerts %}; {{ pull_result.alerts }} alert{{ '' if pull_result.alerts == 1 else 's' }} fired{% endif %}.</p>
 {% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
@@ -63,9 +64,10 @@
 {% endif %}
 {% if provider in ingest_providers %}
 <details><summary>Send each call as it ends (webhook)</summary>
-<p>Point the platform's end-of-call webhook at this URL, with a project API token from <a href="/p/{{ project.id }}/settings">Settings</a>:</p>
-<pre>{{ base_url }}/p/{{ project.id }}/ingest/{{ provider }}?token=YOUR_API_TOKEN</pre>
-<p class="muted">Each end-of-call event queues its recording for the same scoring as a pull, fetched with the saved key.</p>
+<p>Point the platform's end-of-call webhook at this URL and send a project API token from <a href="/p/{{ project.id }}/settings">Settings</a> in a request header:</p>
+<pre>{{ base_url }}/p/{{ project.id }}/ingest/{{ provider }}</pre>
+<pre>Authorization: Bearer YOUR_API_TOKEN</pre>
+<p class="muted">Use the header. For a platform that cannot set one, add <code>?token=YOUR_API_TOKEN</code> to the URL instead; the server's access log redacts it. Each end-of-call event queues its recording for the same scoring as a pull, fetched with the saved key; a recording that is not ready yet is tried again over the next 30 minutes.</p>
 </details>
 {% endif %}
 {% if first_calls %}

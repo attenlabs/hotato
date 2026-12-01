@@ -18,7 +18,7 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
 
 from sqlalchemy import func, select  # noqa: E402
 
-from hotato.cloud import agents, connections, monitoring, schemas, simrun  # noqa: E402
+from hotato.cloud import agents, connections, jobs, monitoring, schemas, simrun  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
@@ -43,7 +43,7 @@ def make_app(vendor=None, agents_by_provider=None, **kw):
     ex = QueueOnly()
     app = create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", **kw),
                      probe=lambda provider, key: (True, f"{provider} answered HTTP 200"),
-                     executor=ex)
+                     executor=ex, job_runner=jobs.InlineJobRunner())
     app.state.test_executor = ex
     if vendor is not None:
         app.state.monitor_lister, app.state.monitor_fetcher = vendor.lister, vendor.fetcher
@@ -156,7 +156,8 @@ def test_save_and_test_the_key_from_the_setup_steps():
         assert conn.provider == "vapi" and app.state.vault.decrypt(conn.secret_enc) == "vk-secret-1"
     page = b.c.get(f"{p}/onboarding?provider=vapi").text
     assert "vk-secret-1" not in page and "key saved" in page and "Pull calls now" in page
-    assert "/ingest/vapi?token=YOUR_API_TOKEN" in page
+    assert "/ingest/vapi</pre>" in page and "Authorization: Bearer YOUR_API_TOKEN" in page
+    assert "?token=YOUR_API_TOKEN</code> to the URL instead" in page
     r = b.post(f"{p}/onboarding/vapi/test", {}, form_page=f"{p}/onboarding")
     assert r.status_code == 303 and r.headers["location"] == f"{p}/onboarding?provider=vapi#key"
     assert "connected" in b.c.get(f"{p}/onboarding?provider=vapi").text
@@ -192,6 +193,8 @@ def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
     save_key(b)
     r = b.post(f"{p}/settings/connections/vapi/pull", {"back": "onboarding"},
                form_page=f"{p}/onboarding")
+    assert r.status_code == 303 and "/onboarding?provider=vapi&job=" in r.headers["location"]
+    r = b.c.get(r.headers["location"])
     assert r.status_code == 200, r.text
     assert "Pulled 2 calls from Vapi" in r.text and "Latest calls" in r.text
     assert "Open the latest call" in r.text
@@ -209,6 +212,8 @@ def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
     # a second pull starts from the cursor: nothing new
     r = b.post(f"{p}/settings/connections/vapi/pull", {"back": "settings"},
                form_page=f"{p}/settings")
+    assert r.status_code == 303 and "/settings?job=" in r.headers["location"]
+    r = b.c.get(r.headers["location"])
     assert r.status_code == 200 and "Pulled 0 calls from Vapi" in r.text
     assert 'id="monitor"' in r.text                          # rendered on Settings
     assert v.lists[1][2] == pytest.approx(now - 600)
@@ -233,6 +238,7 @@ def test_pull_from_another_connection_leaves_the_monitor_cursor(tmp_path):
         db.commit()
     r = b.post(f"{p}/settings/connections/retell/pull", {"back": "settings"},
                form_page=f"{p}/settings")
+    r = b.c.get(r.headers["location"])
     assert r.status_code == 200 and "Pulled 1 call from Retell" in r.text
     assert stored(app, b.pid)["r1"].stack == "retell"
     row = monitor_row(app, b.pid)
@@ -247,6 +253,7 @@ def test_pull_error_is_shown_and_the_monitor_row_survives(tmp_path):
     p = f"/p/{b.pid}"
     save_key(b)
     r = b.post(f"{p}/settings/connections/vapi/pull", {}, form_page=f"{p}/onboarding")
+    r = b.c.get(r.headers["location"])
     assert r.status_code == 200 and "The pull stopped (error)" in r.text and "vendor down" in r.text
     row = monitor_row(app, b.pid)
     assert row is not None and row.last_status == "error" and row.provider == "vapi"

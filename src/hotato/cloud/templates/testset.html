@@ -8,6 +8,14 @@
 {% if items and can_write %}<form method="post" action="/p/{{ project.id }}/testset/run" class="nm">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Run test set</button></form>{% endif %}
 </div>
+{% if already %}<p class="muted" role="status">A test-set run was already in progress, so no second one was started; this is that run.</p>{% endif %}
+{% if job and job.status in ('queued', 'running') %}
+<p class="ok" role="status" data-job="/p/{{ project.id }}/jobs/{{ job.id }}">Re-measuring the test set, started {{ fmt_ts(job.created_at) }}: <span data-job-progress>{{ (job.progress or {}).get('done', 0) }} of {{ (job.progress or {}).get('total') or items|length }}</span> contracts checked. This page shows the run when it finishes.</p>
+{% elif job and job.status == 'failed' %}
+<p class="err" role="alert">The test-set run stopped: {{ job.error }}</p>
+{% elif job and job.status == 'done' and just_ran and not added %}
+<p class="ok" role="status"><a href="/p/{{ project.id }}/tests/{{ just_ran.id }}">Run {{ just_ran.run_id }}</a>: {{ just_ran.n_pass_all }} of {{ just_ran.n_cases }} pass.</p>
+{% endif %}
 {% if added %}<p class="ok" role="status">Added {{ added }} contract{{ 's' if added != 1 }} to the test set.{% if just_ran %} <a href="/p/{{ project.id }}/tests/{{ just_ran.id }}">Run {{ just_ran.run_id }}</a>: {{ just_ran.n_pass_all }} of {{ just_ran.n_cases }} pass.{% endif %}</p>{% endif %}
 {% if notice %}<p class="{{ 'err' if not added else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
 {% if items %}
@@ -31,6 +39,7 @@
 </section>
 {% if runs %}
 <section class="card" aria-labelledby="runs"><h2 id="runs">Runs</h2>
+<p class="muted">The newest {{ keep_runs }} runs of the test set are kept; older runs are deleted with their results.</p>
 <div class="tablewrap"><table><thead><tr><th>Run</th><th>Started</th><th class="num">Contracts</th><th class="num">Passed</th></tr></thead><tbody>
 {% for r in runs %}<tr><td><a href="/p/{{ project.id }}/tests/{{ r.id }}">{{ r.run_id }}</a></td><td>{{ fmt_ts(r.started_at) }}</td><td class="num">{{ r.n_cases }}</td><td class="num">{{ r.n_pass_all }} of {{ r.n_cases }}</td></tr>{% endfor %}
 </tbody></table></div></section>

@@ -535,3 +535,36 @@ class TestSetItem(Base):
     bundle_path: Mapped[str] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ------------------------------------------------------------- background jobs
+# Work that leaves the web request (jobs.py): "Pull calls now", test-set runs,
+# webhook calls and their retries. A new table only, so create_all adds it.
+
+class Job(Base):
+    """One background job of a project. ``kind``: jobs.KINDS; ``status``:
+    queued | running | done | failed | skipped. ``slot`` is
+    ``<project id>:<kind>`` while a one-at-a-time job is queued or running and
+    NULL otherwise; its unique index keeps one such job in flight per project
+    on SQLite and Postgres alike (NULLs never collide). ``run_after`` holds a
+    retry back until that time."""
+    __tablename__ = "cloud_jobs"
+    __table_args__ = (Index("ix_cloud_jobs_project_kind", "project_id", "kind", "created_at"),
+                      Index("ix_cloud_jobs_status_run_after", "status", "run_after"),
+                      Index("ix_cloud_jobs_creator", "created_by", "created_at"))
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    slot: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    result: Mapped[Any] = mapped_column(JSON, default=dict)
+    progress: Mapped[Any] = mapped_column(JSON, default=dict)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    run_after: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    beat_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)

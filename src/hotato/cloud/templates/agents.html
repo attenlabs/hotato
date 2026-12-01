@@ -1,8 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Agents - {{ project.name }} - hotato{% endblock %}
 {% block body %}
-<h1>Agents</h1>
-<p class="sub">The agents on this project's connected platforms and the agents its calls come from.</p>
+<div class="pagehead"><div><h1>Agents</h1>
+<p class="sub">The agents on this project's connected platforms and the agents its calls come from.</p></div>
+<span class="grow"></span>
+{% if has_conns %}<form method="post" action="/p/{{ project.id }}/agents/refresh" class="nm">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Refresh</button></form>{% endif %}
+</div>
+{% if refreshed %}<p class="ok" role="status">Agent lists refreshed from each platform.</p>{% endif %}
+{% if has_conns %}<p class="muted small">Each platform's agent list is kept for {{ cache_min }} minutes; Refresh lists it again now.</p>{% endif %}
 {% for n in notes %}<p class="err" role="alert">{{ n }}</p>{% endfor %}
 {% if rows %}
 <div class="card tablewrap"><table>

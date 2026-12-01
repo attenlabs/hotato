@@ -23,7 +23,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import usage
+from . import jobs, usage
 from .security import new_id
 from .simcases import (  # noqa: F401 - re-exported for the routes and templates
     CATEGORY_LABELS,
@@ -353,7 +353,7 @@ def drain(state, limit: Optional[int] = None) -> int:
     many runs this call executed."""
     with state.sessions() as db:
         reap_stale(db)
-        queue_due_schedules(db)
+        queue_due_schedules(db, settings=getattr(state, "settings", None))
     done = 0
     while limit is None or done < limit:
         with state.sessions() as db:
@@ -472,12 +472,16 @@ def _due_schedules(now):
                 m.ScenarioSchedule.next_run_at <= now))
 
 
-def queue_due_schedules(db: DbSession, now=None) -> List[str]:
+def queue_due_schedules(db: DbSession, now=None, settings=None) -> List[str]:
     """Queue one run for every scenario schedule that is due at ``now`` (naive
     UTC). Each schedule is claimed first by moving its next run one interval
     past ``now``, so overlapping workers never queue it twice. A schedule that
-    cannot run (its scenarios were deleted, say) records why. Returns the
-    queued run ids; commits."""
+    cannot run (its scenarios were deleted, say) records why. With
+    ``settings``, a scheduled run counts against the plan exactly as Run now
+    does: an organisation with no simulation minutes left skips that interval,
+    recorded as a skipped scheduled run (the Tests page lists it) instead of a
+    queued run whose calls are all blocked. Returns the queued run ids;
+    commits."""
     now = now or m.utcnow()
     queued = []
     for pid in db.scalars(select(m.ScenarioSchedule.project_id).where(*_due_schedules(now))
@@ -497,6 +501,12 @@ def queue_due_schedules(db: DbSession, now=None) -> List[str]:
         rows = db.scalars(select(m.Scenario).where(m.Scenario.project_id == pid,
                                                    m.Scenario.id.in_(ids))).all() if ids else []
         rows = sorted(rows, key=lambda s: ids.index(s.id))
+        skip = _schedule_limit(settings, db, project) if settings is not None else None
+        if skip:
+            row.last_error, row.last_run_at = skip, now
+            jobs.record(db, pid, jobs.SCHEDULE, "skipped", error=skip, now=now)
+            db.commit()
+            continue
         try:
             if not rows:
                 raise FormError("the scheduled scenarios were deleted; pick scenarios again")
@@ -511,3 +521,16 @@ def queue_due_schedules(db: DbSession, now=None) -> List[str]:
         row.last_run_at = now
         db.commit()
     return queued
+
+
+def _schedule_limit(settings, db: DbSession, project: m.Project) -> Optional[str]:
+    """Why a scheduled run cannot start under the organisation's plan, or None.
+    The same test as Run now (usage.enforce of one simulated second): a
+    hard-limit plan with no simulation minutes left skips the interval."""
+    left = usage.sim_seconds_left(settings, db, project.org_id)
+    if left is None or left >= 1.0:
+        return None
+    plan = usage.plan_for(settings, db, project.org_id)
+    return (f"Skipped at the plan limit: the {plan.name} plan's {plan.limit('sim_minutes')} "
+            "simulation minutes this month are used, so this scheduled run did not start. "
+            "The schedule runs again at its next interval once the plan renews or is upgraded.")

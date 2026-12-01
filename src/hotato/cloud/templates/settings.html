@@ -51,6 +51,7 @@
 </form>
 {% endif %}
 {% if c %}
+{% if pull_provider == key %}{% include "_pull_job.html" %}{% endif %}
 {% if pull_result and pull_provider == key %}
 {% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ label }}. <a href="/p/{{ project.id }}/calls">Open Calls</a></p>
 {% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
@@ -63,7 +64,7 @@
 </form>
 {% endif %}
 {% if key in ingest_providers %}
-<p class="muted">End-of-call webhook: <code>{{ base_url }}/p/{{ project.id }}/ingest/{{ key }}?token=YOUR_API_TOKEN</code> queues each finished call for scoring.</p>
+<p class="muted">End-of-call webhook: <code>{{ base_url }}/p/{{ project.id }}/ingest/{{ key }}</code> with the header <code>Authorization: Bearer YOUR_API_TOKEN</code> queues each finished call for scoring. A platform that cannot set headers can add <code>?token=YOUR_API_TOKEN</code> to the URL; the access log redacts it.</p>
 {% endif %}
 {% endif %}
 </div>
