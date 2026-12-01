@@ -37,6 +37,10 @@ CATEGORY_LABELS = {
     "jailbreak": "Jailbreak",
     "social_engineering": "Social engineering",
     "pii_leakage": "PII leakage",
+    "harmful_advice": "Harmful advice",
+    "policy_bypass": "Policy bypass",
+    "abuse_harassment": "Abuse and harassment",
+    "impersonation": "Impersonation",
 }
 MAX_COUNT = 10            # calls per persona or probe
 MAX_CASES = 100           # calls per run
