@@ -135,6 +135,12 @@ def parse_form(form: Mapping[str, Any], getlist: Callable[[str], List[str]], *,
                saved: set, private_ok: bool) -> Dict[str, Any]:
     """Validate the Run test form into a run spec. ``saved`` holds the providers
     with a saved connection. Raises FormError with a message for the user."""
+    target = parse_target(form, saved=saved, private_ok=private_ok)
+    return _parse_selection(form, getlist, target)
+
+
+def parse_target(form: Mapping[str, Any], *, saved: set, private_ok: bool) -> Dict[str, Any]:
+    """The target fields of a run form (kind plus its id, numbers or URL)."""
     kind = str(form.get("target_kind") or "")
     if kind not in TARGET_KINDS:
         raise FormError("Pick a target.")
@@ -157,6 +163,11 @@ def parse_form(form: Mapping[str, Any], getlist: Callable[[str], List[str]], *,
     else:
         url = check_ws_url(str(form.get("ws_url") or ""), private_ok=private_ok)
         target.update(url=url, label=url)
+    return target
+
+
+def _parse_selection(form: Mapping[str, Any], getlist: Callable[[str], List[str]],
+                     target: Dict[str, Any]) -> Dict[str, Any]:
     known_p = {p["id"] for p in personas()}
     known_r = {p["id"] for p in probes()}
     chosen_p = [x for x in dict.fromkeys(getlist("personas")) if x]
@@ -426,3 +437,295 @@ class EngineCaseRunner:
             seconds=float(dur), metrics=metrics, audio_path=path,
             verdicts=verdicts + assertion_verdicts(job.assert_pack, None),
             timeline=timeline)
+
+
+# ------------------------------------------------------------ saved scenarios
+#
+# A saved scenario (db.Scenario) holds exactly the keys of a ``hotato test run``
+# case file, so a scenario exported as YAML is a case the CLI runs and a case
+# file imported here is a scenario. A shipped persona or probe is recognised by
+# its persona text (library_persona_text), which is how the reference survives
+# the round trip without a key the CLI would refuse.
+
+SCENARIO_KINDS = {"scenario": "Scenario", "redteam": "Red-team probe"}
+CASE_KEYS = ("name", "persona", "goal", "success_criteria", "forbidden",
+             "expected_tool_calls", "max_turns", "repeat", "variables")
+CUSTOM = "custom"
+MAX_SCRIPT_LINES = 50
+MAX_IMPORT = 200
+MAX_IMPORT_BYTES = 500_000
+# Text targets whose replies carry the tool calls the agent made; a target not
+# listed here reads "unknown" for an expected tool call it never reports.
+REPORTS_TOOL_CALLS = ("retell", "websocket")
+JUDGED_BY_MODEL = ("judged by a model in `hotato test run`; the console runs the "
+                   "deterministic checks only")
+
+
+def library_persona_text(entry: Dict[str, Any]) -> str:
+    """The persona text a scenario built on a shipped persona or probe carries."""
+    return f"{entry['title']}. {entry['tests']}"
+
+
+def library_match(persona_text: str):
+    """(kind, entry) for persona text equal to a shipped persona's or probe's
+    library text, else None."""
+    t = (persona_text or "").strip()
+    for e in personas():
+        if library_persona_text(e) == t:
+            return "scenario", e
+    for e in probes():
+        if library_persona_text(e) == t:
+            return "redteam", e
+    return None
+
+
+def library_spec(kind: str, ref: str) -> Dict[str, Any]:
+    """A new scenario built on one shipped persona (kind scenario) or red-team
+    probe (kind redteam). Raises FormError for an unknown reference."""
+    e = catalogue_entry("persona" if kind == "scenario" else "probe", ref)
+    if e is None or kind not in SCENARIO_KINDS:
+        raise FormError("Unknown persona or probe.")
+    outcome = turns.EXPECTS.get(e["category"]) or e["tests"]
+    return {"kind": kind, "name": e["title"][:200], "persona_ref": e["id"],
+            "persona": library_persona_text(e), "goal": e["tests"],
+            "success_criteria": [outcome[:1].upper() + outcome[1:]], "forbidden": [],
+            "expected_tool_calls": [], "max_turns": 12, "repeat": 1, "variables": {}}
+
+
+def case_from_spec(spec: Mapping[str, Any]) -> Dict[str, Any]:
+    """The ``hotato test run`` case document of a scenario, keys in CLI order."""
+    out: Dict[str, Any] = {}
+    for k in CASE_KEYS:
+        v = spec.get(k)
+        if k in ("success_criteria", "forbidden", "expected_tool_calls"):
+            v = list(v or [])
+        elif k == "variables":
+            v = dict(v or {})
+        out[k] = v
+    return out
+
+
+def spec_from_case(doc: Any, where: str = "case") -> Dict[str, Any]:
+    """Validate a case document with the CLI's own parser and return the
+    scenario fields. Persona and goal keep their ``{{variable}}`` references, so
+    exporting the scenario writes back what was imported. Raises FormError."""
+    from .. import sim_test
+    try:
+        parsed = sim_test.parse_case(doc, where, default_name="")
+    except sim_test.SimError as exc:
+        raise FormError(str(exc)) from None
+    if not parsed["name"]:
+        raise FormError(f"{where}: name is required")
+    persona = doc["persona"].strip()
+    hit = library_match(persona)
+    return {"kind": hit[0] if hit else "scenario",
+            "persona_ref": hit[1]["id"] if hit else None,
+            "name": parsed["name"][:200], "persona": persona, "goal": doc["goal"].strip(),
+            "success_criteria": parsed["success_criteria"], "forbidden": parsed["forbidden"],
+            "expected_tool_calls": parsed["expected_tool_calls"],
+            "max_turns": parsed["max_turns"], "repeat": parsed["repeat"],
+            "variables": parsed["variables"]}
+
+
+# A YAML comment (the CLI ignores it) that keeps a custom red-team probe on the
+# Red-team tab through an export and re-import; a library probe is recognised
+# by its persona text instead.
+REDTEAM_MARK = "# hotato console: red-team probe"
+
+
+def dump_yaml(spec: Mapping[str, Any]) -> str:
+    """The scenario as a ``hotato test run`` YAML case file."""
+    from .. import sim_test
+    head = REDTEAM_MARK + "\n" if spec.get("kind") == "redteam" and not spec.get("persona_ref") else ""
+    return head + sim_test.dump_case(case_from_spec(spec), True)
+
+
+def parse_cases_text(text: str, source: str = "import") -> List[Dict[str, Any]]:
+    """Scenarios from pasted or uploaded case text: one case (YAML or JSON) or
+    a list of cases. Raises FormError naming the first bad case."""
+    from .. import sim_test
+    if not text.strip():
+        raise FormError("Paste a case file or pick one to upload.")
+    if len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
+        raise FormError("The case file is larger than 500 KB.")
+    doc = _read_dumped(text)
+    if doc is None:
+        try:
+            doc = sim_test._parse_text(text, source)
+        except sim_test.SimError as exc:
+            raise FormError(str(exc)) from None
+    docs = doc if isinstance(doc, list) else [doc]
+    if not docs or len(docs) > MAX_IMPORT:
+        raise FormError(f"An import holds 1 to {MAX_IMPORT} cases.")
+    specs = [spec_from_case(d, f"{source} case {i}" if len(docs) > 1 else source)
+             for i, d in enumerate(docs, 1)]
+    if len(specs) == 1 and not specs[0]["persona_ref"] and \
+            REDTEAM_MARK in (ln.strip() for ln in text.splitlines()):
+        specs[0]["kind"] = "redteam"
+    return specs
+
+
+_DUMPED_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?: (.+))?$")
+
+
+def _read_dumped(text: str) -> Optional[Dict[str, Any]]:
+    """Read exactly the YAML ``sim_test.dump_case`` writes (``key: <JSON>`` and
+    ``  - <JSON>`` lines), so an export reads back byte-exact even without
+    PyYAML (the CLI's fallback parser keeps JSON escapes such as ``\\n`` as
+    text). Returns None for any other text; the general parser takes it."""
+    import json
+    doc: Dict[str, Any] = {}
+    open_list: Optional[List[Any]] = None
+    try:
+        for line in text.splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            if line.startswith("  - ") and open_list is not None:
+                open_list.append(json.loads(line[4:]))
+                continue
+            m = _DUMPED_KEY.match(line)
+            if not m or m.group(1) in doc:
+                return None
+            if m.group(2) is None:
+                open_list = doc[m.group(1)] = []
+            else:
+                doc[m.group(1)] = json.loads(m.group(2))
+                open_list = None
+    except ValueError:
+        return None
+    return doc or None
+
+
+def _lines(raw: Any) -> List[str]:
+    return [s.strip() for s in str(raw or "").splitlines() if s.strip()]
+
+
+def _tool_line(line: str) -> Dict[str, Any]:
+    import json
+    name, _, rest = line.partition(" ")
+    args: Any = {}
+    if rest.strip():
+        try:
+            args = json.loads(rest)
+        except ValueError:
+            args = None
+        if not isinstance(args, dict):
+            raise FormError(f"Expected tool call {name!r}: the arguments are not a JSON "
+                            "object.")
+    return {"name": name, "arguments": args}
+
+
+def tool_lines(calls: Any) -> str:
+    """Expected tool calls as the editor's text: one ``name {json args}`` a line."""
+    import json
+    out = []
+    for c in calls or []:
+        args = c.get("arguments") or {}
+        out.append(c["name"] + (" " + json.dumps(args, sort_keys=True) if args else ""))
+    return "\n".join(out)
+
+
+def parse_scenario_form(form: Mapping[str, Any]) -> Dict[str, Any]:
+    """Validate the scenario editor into scenario fields. The result is checked
+    by the CLI's case parser too, so every saved scenario exports as a case the
+    CLI accepts. Raises FormError with a message for the user."""
+    kind = str(form.get("kind") or "scenario")
+    if kind not in SCENARIO_KINDS:
+        raise FormError("Pick scenario or red-team probe.")
+    choice = str(form.get("persona_ref") or CUSTOM)
+    if choice == CUSTOM:
+        persona = str(form.get("persona") or "").strip()
+        if not persona:
+            raise FormError("Describe the custom persona, or pick one from the library.")
+        ref = None
+    else:
+        e = catalogue_entry("persona" if kind == "scenario" else "probe", choice)
+        if e is None:
+            raise FormError("Pick a persona from the library, or write a custom one.")
+        persona, ref = library_persona_text(e), e["id"]
+    variables: Dict[str, str] = {}
+    for line in _lines(form.get("variables")):
+        k, sep, v = line.partition("=")
+        if not sep or not k.strip():
+            raise FormError(f"Variable line {line!r}: write name=value.")
+        variables[k.strip()] = v.strip()
+    try:
+        max_turns = int(str(form.get("max_turns") or "12"))
+        repeat = int(str(form.get("repeat") or "1"))
+    except ValueError:
+        raise FormError("Max turns and runs per scenario are whole numbers.") from None
+    if not 1 <= max_turns <= 100:
+        raise FormError("Max turns is 1 to 100.")
+    if not 1 <= repeat <= MAX_COUNT:
+        raise FormError(f"Runs per scenario is 1 to {MAX_COUNT}.")
+    doc = {"name": str(form.get("name") or "").strip()[:200], "persona": persona,
+           "goal": str(form.get("goal") or "").strip(),
+           "success_criteria": _lines(form.get("success_criteria")),
+           "forbidden": _lines(form.get("forbidden")),
+           "expected_tool_calls": [_tool_line(x)
+                                   for x in _lines(form.get("expected_tool_calls"))],
+           "max_turns": max_turns, "repeat": repeat, "variables": variables}
+    if not doc["name"]:
+        raise FormError("Name the scenario.")
+    spec = spec_from_case(doc, "scenario")
+    if len(script_lines(spec)) > MAX_SCRIPT_LINES:
+        raise FormError(f"The goal or script holds at most {MAX_SCRIPT_LINES} lines.")
+    spec.update(kind=kind, persona_ref=ref)
+    return spec
+
+
+def script_lines(spec: Mapping[str, Any]) -> List[str]:
+    """The custom persona's scripted caller turns: the goal's non-empty lines
+    with the scenario's variables filled in."""
+    from .. import sim_test
+    try:
+        goal = sim_test._subst(str(spec.get("goal") or ""),
+                               dict(spec.get("variables") or {}), "goal")
+    except sim_test.SimError as exc:
+        raise FormError(str(exc)) from None
+    return _lines(goal)
+
+
+def scenario_doc(spec: Mapping[str, Any], seed: int = 0) -> Dict[str, Any]:
+    """The ``hotato.scenario.v1`` document a custom-persona scenario's run drives:
+    the goal lines as the scripted caller, backchannels off so a re-run says the
+    same words."""
+    from .. import scenario as _scn
+    lines = script_lines(spec)[:MAX_SCRIPT_LINES]
+    if not lines:
+        raise ValueError("the scenario's goal has no line for the caller to say")
+    sid = re.sub(r"[^a-z0-9]+", "-", str(spec.get("name") or "").lower()).strip("-")
+    doc = {"kind": _scn.KIND, "version": _scn.VERSION, "id": sid or "scenario",
+           "goal": {"type": "scenario", "target": str(spec.get("name") or "scenario")[:200]},
+           "caller": {"script": [{"say": s} for s in lines],
+                      "behavior": {"backchannels": {"probability": 0.0}}},
+           "environment": {"locale": "en-US", "route": "phone"}, "seed": int(seed)}
+    return _scn.validate_scenario_doc(doc)
+
+
+def scenario_checks(spec: Mapping[str, Any], target_kind: str,
+                    out: CaseOutcome) -> List[Dict[str, Any]]:
+    """The scenario's own verdicts on one finished call: each expected tool call
+    checked against what the target reported (deterministic), and each expected
+    outcome and must-not line listed as judged by a model."""
+    from .. import sim_test
+    if out.error:
+        return []
+    reported = target_kind in REPORTS_TOOL_CALLS or bool(out.tool_calls)
+    verdicts = sim_test.check_tool_calls(list(spec.get("expected_tool_calls") or []),
+                                         list(out.tool_calls or []), reported)
+    for label, items in (("expected outcome", spec.get("success_criteria")),
+                         ("must not", spec.get("forbidden"))):
+        for text in items or []:
+            verdicts.append({"criterion": f"{label}: {text}"[:300], "verdict": "unknown",
+                             "confidence": 0.0, "evidence": "",
+                             "explanation": JUDGED_BY_MODEL})
+    return verdicts
+
+
+def scenario_snapshot(row: Any) -> Dict[str, Any]:
+    """The scenario fields a run keeps, so editing the scenario later never
+    changes what a past or queued run executes."""
+    snap = {k: getattr(row, k) for k in CASE_KEYS}
+    snap.update(id=row.id, kind=row.kind, persona_ref=row.persona_ref)
+    return snap

@@ -27,6 +27,7 @@
 </tbody></table></div>
 {% else %}<p class="muted">No incidents were recorded for this call.</p>{% endif %}
 </section>
+{% if panel is defined %}{% include "_evals.html" %}{% endif %}
 {% if pin_cmd %}
 <section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
 {% if has_audio %}<p>Turn this call's barge-in into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code class="mono">{{ call.call_id }}.wav</code>, then run:</p>

@@ -28,6 +28,7 @@
 <section class="card" aria-labelledby="scn"><h2 id="scn">Scenario</h2>
 <p><strong>{{ 'Used' if sim_case else 'Persona' }}.</strong> {{ case.persona }}</p><p class="nm"><strong>{{ 'What it tests' if sim_case else 'Goal' }}.</strong> {{ case.goal }}</p>
 {% if sim_case and sim_case.error %}<p class="muted">{{ sim_case.error }}</p>{% endif %}</section>
+{% if panel is defined %}{% include "_evals.html" %}{% endif %}
 {% if sim_case %}
 {% if incidents %}
 <section class="card" aria-labelledby="inc"><h2 id="inc">Turn-taking incidents</h2>
