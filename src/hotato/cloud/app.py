@@ -84,6 +84,8 @@ def create_app(settings: Optional[Settings] = None, *,
                            label=plans.METRIC_LABELS[exc.metric])
 
     app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
+    from . import promptgen  # before web: /scenarios/generate ahead of /scenarios/{sid}
+    app.include_router(promptgen.router)
     app.include_router(web.router)
     app.include_router(demo.router)
     app.include_router(api.router)

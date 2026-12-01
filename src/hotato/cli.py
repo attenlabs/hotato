@@ -641,6 +641,14 @@ _EXIT_CODES: dict = {
             "file, --max below 1, or a prompt naming no capability the "
             "extraction rules recognise"),
     ),
+    "generate": (
+        (0, "a scenario set was written from the agent's prompt, or a replay "
+            "case from a failed call"),
+        (2, "usage error / unusable input: neither or both of --from-prompt "
+            "and --from-call, an unreadable or empty input, --max out of "
+            "range, a call with no caller turn, or an --out that already holds "
+            "files without --force"),
+    ),
     "scenario validate": (
         (0, "every conversation-test / scenario.v1 file validated"),
         (2, "at least one file is malformed, or a usage error (no file/dir, or "
@@ -4627,6 +4635,57 @@ def _cmd_scenario_generate(args) -> int:
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
         print(_gen.render_text_summary(suite, args.out), end="")
+    return 0
+
+
+def _read_text_arg(path: str) -> str:
+    """A file's text, or stdin's for ``-``."""
+    if path == "-":
+        return sys.stdin.read()
+    with _errors.open_regular(path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _cmd_generate(args) -> int:
+    """``hotato generate --from-prompt FILE|-`` / ``--from-call FILE``."""
+    from . import prompt2tests as P
+
+    if bool(args.from_prompt) == bool(args.from_call):
+        raise ValueError("give exactly one of --from-prompt FILE|- or "
+                         "--from-call FILE")
+    if args.from_call:
+        doc = P.parse_transcript_text(_read_text_arg(args.from_call))
+        replay = P.replay_call(doc, name=args.name, source_id=args.call_id)
+        paths = P.write_replay(replay, args.out, force=args.force)
+        if args.format == "json":
+            print(_errors.safe_json_dumps({
+                "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+                "kind": "generate-replay", "origin": "replay", "paths": paths,
+                "case": replay["case"], "scenario_id": replay["scenario"]["id"],
+                "masked": replay["masked"]}, indent=2))
+        else:
+            masked = ", ".join(f"{k} {v}" for k, v in replay["masked"].items()) or "nothing"
+            print(f"wrote {paths[0]} (case) and {paths[1]} (timed scenario.v1, "
+                  f"origin=replay)\nmasked: {masked}\nreview the masked turns and "
+                  f"criteria, then: hotato test run {paths[0]} --agent chat:URL")
+        return 0
+    llm = None
+    if args.judge_provider:
+        from . import sim_test as ST
+        llm = ST.make_llm(args.judge_provider, args.judge_model, args.judge_endpoint,
+                          egress_opt_in=args.judge_egress_opt_in)
+        llm.preflight()
+    tools = P.parse_tools(_read_text_arg(args.tools)) if args.tools else []
+    knowledge = P.parse_knowledge(_read_text_arg(p) for p in args.knowledge or [])
+    suite = P.generate(_read_text_arg(args.from_prompt), tools=tools,
+                       knowledge=knowledge, llm=llm, max_cases=args.max)
+    paths = P.write_suite(suite, args.out, force=args.force)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(dict(
+            suite, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION,
+            paths=paths), indent=2))
+    else:
+        print(P.render_text_summary(suite, args.out), end="")
     return 0
 
 
@@ -9497,6 +9556,69 @@ def build_parser() -> argparse.ArgumentParser:
                          "directory of them")
     _add_format_arg(sv, choices=("text", "json"))
     sv.set_defaults(func=_cmd_scenario_validate)
+
+    # --- generate: tests from an agent's prompt, or a replayed failed call --
+    gen = sub.add_parser(
+        "generate",
+        help="generate test scenarios and evaluators from an agent's system "
+             "prompt, or replay a failed call as a test",
+        description=(
+            "--from-prompt reads the agent's system prompt (a file, or - for "
+            "stdin) plus an optional --tools list and --knowledge snippets, and "
+            "writes a scenario set crossing personas, goals and edge cases "
+            "(interruption, silence, correction, off-topic, red-team) as "
+            "`hotato test run` case files, with the evaluators that judge them "
+            "in evaluators.json. With --judge-provider a model writes the "
+            "scenarios (each is re-validated by the case parser); without one, "
+            "a deterministic offline template expansion writes them. "
+            "--from-call reads a failed call's transcript and writes a case "
+            "whose caller says the caller's turns in order, PII masked, plus a "
+            "timed scenario.v1 doc marked origin=replay."
+        ),
+        epilog=(
+            _exit_codes_epilog("generate") + "\n\n"
+            "Examples:\n"
+            "  hotato generate --from-prompt agent-prompt.txt --out ./tests\n"
+            "  cat prompt.txt | hotato generate --from-prompt - --tools tools.json\n"
+            "  hotato generate --from-call failed-call.json --out ./tests\n"
+            "  hotato test run ./tests/scenarios --agent chat:URL"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    gen.add_argument("--from-prompt", default=None, metavar="FILE|-",
+                     help="the agent's system prompt (- reads stdin)")
+    gen.add_argument("--from-call", default=None, metavar="FILE|-",
+                     help="a failed call's transcript: JSON turns or "
+                          "{segments}, or 'Role: text' lines")
+    gen.add_argument("--tools", default=None, metavar="FILE",
+                     help="the agent's tools: JSON (names or function specs) "
+                          "or one 'name: description' a line")
+    gen.add_argument("--knowledge", action="append", default=None, metavar="FILE",
+                     help="a knowledge snippet file (repeatable); each "
+                          "paragraph can become a question goal")
+    gen.add_argument("--max", type=int, default=20, metavar="N",
+                     help="at most N scenarios, 1 to 200 (default 20)")
+    gen.add_argument("--name", default=None, metavar="NAME",
+                     help="the replay case's name (default: from the opener)")
+    gen.add_argument("--call-id", default=None, metavar="ID",
+                     help="the source call's id, kept on the replay case")
+    gen.add_argument("--out", default="hotato-tests", metavar="DIR",
+                     help="output directory (default: hotato-tests)")
+    gen.add_argument("--force", action="store_true",
+                     help="overwrite files already in --out")
+    gen.add_argument("--judge-provider", default=None,
+                     choices=["ollama", "openai", "hosted", "anthropic", "gemini"],
+                     help="write scenarios with this model provider (default: "
+                          "none, the offline template expansion)")
+    gen.add_argument("--judge-model", default=None, metavar="ID",
+                     help="the model id (default: the provider's default)")
+    gen.add_argument("--judge-endpoint", default=None, metavar="URL",
+                     help="the provider endpoint")
+    gen.add_argument("--judge-egress-opt-in", action="store_true",
+                     help="allow the prompt to be sent to an off-machine "
+                          "model provider")
+    _add_format_arg(gen, choices=("text", "json"))
+    gen.set_defaults(func=_cmd_generate)
 
     # --- conversation: verify a conversation artifact -----------------------
     cvp = sub.add_parser(
