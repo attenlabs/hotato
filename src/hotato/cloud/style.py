@@ -296,3 +296,33 @@ APP_JS += """
   });
 })();
 """
+
+# ------------------------------------------------------------ background jobs
+# (jobs.py): a page sent back with a running job polls its status document and
+# reloads once the job finishes.
+
+APP_CSS += """
+.chip.skipped{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
+""" % _C
+
+APP_JS += """
+(function () {
+  var live = document.querySelector('[data-job]');
+  if (!live) return;
+  var url = live.getAttribute('data-job');
+  function tick() {
+    fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        var p = live.querySelector('[data-job-progress]');
+        if (p && d.total) p.textContent = d.done + ' of ' + d.total;
+        var s = live.querySelector('[data-job-status]');
+        if (s) s.textContent = d.status;
+        if (d.status === 'queued' || d.status === 'running') setTimeout(tick, 2000);
+        else location.reload();
+      })
+      .catch(function () { setTimeout(tick, 5000); });
+  }
+  setTimeout(tick, 1500);
+})();
+"""

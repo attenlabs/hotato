@@ -22,7 +22,7 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from hotato.cloud import callview, comments, simcases, testset  # noqa: E402
+from hotato.cloud import callview, comments, jobs, simcases, testset  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
@@ -71,7 +71,8 @@ GAP = {"type": "latency-spike", "severity": "warning", "at_s": 4.0, "detail": "2
 @pytest.fixture()
 def app(tmp_path):
     return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://",
-                                        allow_signup=True, artifact_dir=str(tmp_path / "art")))
+                                        allow_signup=True, artifact_dir=str(tmp_path / "art")),
+                      job_runner=jobs.InlineJobRunner())
 
 
 @pytest.fixture()
@@ -382,7 +383,7 @@ def test_add_to_test_set_pins_a_contract_that_runs_under_tests(app, alice):
     assert "added=0" in r.headers["location"] and "already+in+the+test+set" in r.headers["location"]
     # a later run re-measures the set: a second TestRun, same verdict
     r = alice.post(f"/p/{alice.pid}/testset/run", form_page=f"/p/{alice.pid}/testset")
-    assert r.status_code == 303 and r.headers["location"].startswith(f"/p/{alice.pid}/tests/")
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/p/{alice.pid}/testset?job=")
     with app.state.sessions() as db:
         runs = db.scalars(select(m.TestRun).where(m.TestRun.agent_stack == testset.RUN_STACK)
                           ).all()

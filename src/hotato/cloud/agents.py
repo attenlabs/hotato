@@ -108,3 +108,80 @@ def recent_calls(db: DbSession, pid: str, stack: str, agent_id: Optional[str],
     who = m.Call.agent_id.is_(None) if agent_id is None else m.Call.agent_id == agent_id
     return list(db.scalars(select(m.Call).where(m.Call.project_id == pid, m.Call.stack == stack,
                                                 who).order_by(m.Call.ts.desc()).limit(limit)))
+
+
+# ------------------------------------------------------- the agent-list cache
+
+AGENT_CACHE_S = 300.0   # a listed platform's agents are reused this long
+ERROR_CACHE_S = 60.0    # a platform that could not be listed is asked again after this
+
+
+class AgentListCache:
+    """Each connection's platform agent list, kept for :data:`AGENT_CACHE_S`
+    seconds per server process, so the Agents and setup pages do not call the
+    platform on every load. Keyed by a hash of the platform and the saved key,
+    so a replaced key is listed afresh; a failed list is kept for
+    :data:`ERROR_CACHE_S` seconds. "Refresh" on the Agents page drops a
+    project's entries (:meth:`forget`)."""
+
+    def __init__(self, ttl_s: float = AGENT_CACHE_S, error_ttl_s: float = ERROR_CACHE_S,
+                 clock: Optional[Callable[[], float]] = None):
+        import threading
+        import time
+
+        self.ttl_s, self.error_ttl_s = ttl_s, error_ttl_s
+        self.clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._rows: Dict[str, Tuple[float, Optional[list], Optional[str]]] = {}
+
+    @staticmethod
+    def key(provider: str, secret: str) -> str:
+        import hashlib
+        return hashlib.sha256(f"{provider}\0{secret}".encode("utf-8")).hexdigest()
+
+    def listed_at(self, provider: str, secret: str) -> Optional[float]:
+        """When the entry was listed (the cache clock), or None."""
+        got = self._rows.get(self.key(provider, secret))
+        return got[0] if got else None
+
+    def lister(self, base: Callable) -> Callable:
+        """``base`` (provider, key) -> agents, answered from the cache while fresh."""
+        def cached(provider: str, secret: str):
+            k, now = self.key(provider, secret), self.clock()
+            with self._lock:
+                got = self._rows.get(k)
+            if got is not None:
+                at, agents, err = got
+                if now - at < (self.ttl_s if err is None else self.error_ttl_s):
+                    if err is not None:
+                        raise ValueError(err)
+                    return [dict(a) for a in agents or []]
+            try:
+                agents = list(base(provider, secret) or [])
+            except ValueError as exc:
+                with self._lock:
+                    self._rows[k] = (now, None, str(exc))
+                raise
+            with self._lock:
+                self._rows[k] = (now, [dict(a) for a in agents], None)
+            return agents
+        return cached
+
+    def forget(self, pairs) -> int:
+        """Drop the entries of ``pairs`` ((provider, key) tuples); returns how many."""
+        n = 0
+        with self._lock:
+            for provider, secret in pairs:
+                n += self._rows.pop(self.key(provider, secret), None) is not None
+        return n
+
+
+def connection_keys(db: DbSession, vault, pid: str) -> List[Tuple[str, str]]:
+    """(provider, key) of each saved connection of a project whose key decrypts."""
+    out = []
+    for c in db.scalars(select(m.Connection).where(m.Connection.project_id == pid)):
+        try:
+            out.append((c.provider, vault.decrypt(c.secret_enc)))
+        except ValueError:
+            continue
+    return out

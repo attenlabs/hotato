@@ -11,7 +11,7 @@ import re
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
@@ -21,6 +21,7 @@ from . import (
     callview,
     comments,
     connections,
+    jobs,
     monitoring,
     plans,
     queries,
@@ -404,7 +405,8 @@ def tests(request: Request, page: int = 1, ctx: ProjectCtx = Depends(project_ctx
         m.SimRun.test_run_pk.in_([r.id for r in rows])))} if rows else {}
     return render(request, "tests.html", **_base(
         request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50)),
-        sims=sims))
+        sims=sims, skipped=jobs.recent(db, ctx.project.id, jobs.SCHEDULE, "skipped")
+        if page == 1 else []))
 
 
 def _run(db, ctx, run_pk) -> m.TestRun:
@@ -857,18 +859,23 @@ def _needs_setup(request, db, ctx, ov) -> bool:
 
 
 def _agent_lister(request):
-    return getattr(request.app.state, "agent_lister", None) or connections.list_agents
+    """The platform agent lister, answered from the app's cache while fresh."""
+    base = getattr(request.app.state, "agent_lister", None) or connections.list_agents
+    cache = getattr(request.app.state, "agent_cache", None)
+    return cache.lister(base) if cache is not None else base
 
 
 def _monitor_settings(request, db, ctx) -> dict:
     """What the Settings > Connections monitor block and the pull buttons need."""
     mon = db.get(m.ProjectMonitor, ctx.project.id)
     st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
-    return dict(mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
-                mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
-                monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
-                pull_provider=None, pull_providers=monitoring.PROVIDERS,
-                ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+    out = dict(mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
+               mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
+               monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
+               pull_provider=None, pull_providers=monitoring.PROVIDERS,
+               ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+    out.update(_pull_view(request, db, ctx))
+    return out
 
 
 def sample_form(provider: str, agent_id: str) -> dict:
@@ -911,6 +918,7 @@ def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict
               sample_note=sample_note,
               demo_href="/demo" if request.app.state.settings.demo_org else None,
               key_error=None, pull_result=None, sample_error=None)
+    c.update(_pull_view(request, db, ctx))
     c.update(extra)
     return c
 
@@ -954,19 +962,30 @@ def onboarding_test(provider: str, request: Request, ctx: ProjectCtx = Depends(o
 def connection_pull(provider: str, request: Request, back: str = Form(""),
                     ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
                     db: DbSession = Depends(get_db)):
-    """Pull calls now: the scheduled monitor's run, once, right away, for one
-    saved connection; the page shows what it stored."""
+    """Pull calls now: the scheduled monitor's run, once, for one saved
+    connection, as a background job (jobs.py). Returns at once to the page,
+    which polls the job and shows what it stored. A pull already in flight
+    for the project is shown instead of starting a second one."""
     if provider not in monitoring.PROVIDERS or provider not in _conns(db, ctx.project.id):
         raise HTTPException(404, "no saved connection for that platform")
     st = request.app.state
-    res = monitoring.run_now(st, db, ctx.project.id, provider,
-                             lister=getattr(st, "monitor_lister", None),
-                             fetcher=getattr(st, "monitor_fetcher", None))
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, {"provider": provider})
+    except jobs.RateLimited as exc:
+        if back == "settings":
+            return render(request, "settings.html", 429, **_settings_ctx(
+                request, ctx, user, db, pull_error=exc.message, pull_provider=provider))
+        return render(request, "onboarding.html", 429, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=exc.message))
+    if created:
+        jobs.submit(st, job.id)
+    params = {"job": job.id}
+    if not created:
+        params["already"] = "1"
     if back == "settings":
-        return render(request, "settings.html", **_settings_ctx(
-            request, ctx, user, db, pull_result=res, pull_provider=provider))
-    return render(request, "onboarding.html", **_onboarding_ctx(
-        request, ctx, user, db, provider, pull_result=res))
+        return redirect(f"/p/{ctx.project.id}/settings?{urlencode(params)}#monitor")
+    params = {"provider": (job.payload or {}).get("provider") or provider, **params}
+    return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(params)}#pull")
 
 
 @router.post("/p/{pid}/onboarding/sample-run", dependencies=[Depends(csrf_guard)])
@@ -1004,7 +1023,9 @@ def agents_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
                                   lister=_agent_lister(request))
     return render(request, "agents.html", **_base(
         request, ctx, user, db, "agents", rows=rows, notes=notes,
-        has_conns=bool(_conns(db, ctx.project.id))))
+        has_conns=bool(_conns(db, ctx.project.id)),
+        cache_min=int(agents_mod.AGENT_CACHE_S // 60),
+        refreshed=request.query_params.get("refreshed") == "1"))
 
 
 @router.get("/p/{pid}/agents/{stack}/{agent_ref:path}")
@@ -1025,15 +1046,18 @@ def agent_page(stack: str, agent_ref: str, request: Request,
 # ------------------------------------------------------------ webhook receiver
 
 def _ingest_project(request: Request, pid: str, db: DbSession) -> m.Project:
-    """The project of an API token from ``?token=``, an ``X-Hotato-Token``
-    header or a bearer header; a token is valid for its own project only."""
+    """The project of an API token from an ``Authorization: Bearer`` header
+    (the documented form), an ``X-Hotato-Token`` header, or ``?token=`` for a
+    platform that cannot set headers (the access log redacts it, see
+    :func:`install_log_redaction`); a token is valid for its own project only."""
     raw = request.query_params.get("token") or request.headers.get("x-hotato-token") or ""
     auth = request.headers.get("authorization", "")
     if not raw and auth.lower().startswith("bearer "):
         raw = auth[7:]
     raw = raw.strip()
     if not raw:
-        raise HTTPException(401, "missing token: add ?token= with a project API token")
+        raise HTTPException(401, "missing token: send a project API token as "
+                                 "'Authorization: Bearer <token>' (or ?token=)")
     tok = db.scalar(select(m.ApiToken).where(m.ApiToken.token_hash == sha256_hex(raw),
                                              m.ApiToken.revoked_at.is_(None)))
     if tok is None:
@@ -1049,25 +1073,15 @@ def _ingest_project(request: Request, pid: str, db: DbSession) -> m.Project:
     return project
 
 
-def score_webhook_call(state, pid: str, provider: str, item: dict) -> None:
-    """The queued half of the webhook: the monitor's run for the one call."""
-    try:
-        with state.sessions() as db:
-            res = monitoring.run_now(state, db, pid, provider, items=[item],
-                                     fetcher=getattr(state, "monitor_fetcher", None))
-        if res.get("status") != "ok" or res.get("notes"):
-            log.warning("webhook call %s for project %s: %s %s %s", item.get("id"), pid,
-                        res.get("status"), res.get("error") or "", "; ".join(res.get("notes") or []))
-    except Exception:  # noqa: BLE001 - a background job logs, never raises into the server
-        log.exception("webhook call %s for project %s was not scored", item.get("id"), pid)
-
-
 @router.post("/p/{pid}/ingest/{provider}")
-async def ingest_webhook(pid: str, provider: str, request: Request, background: BackgroundTasks,
+async def ingest_webhook(pid: str, provider: str, request: Request,
                          db: DbSession = Depends(get_db)):
     """A platform's end-of-call webhook (Vapi server messages, Retell call
-    events). The call it names is queued and scored by the same run as Pull
-    calls now, with the project's saved key; other events are acknowledged."""
+    events). The call it names is queued as a background job (jobs.py) and
+    scored by the same run as Pull calls now, with the project's saved key;
+    a recording that is not ready yet is retried a bounded number of times.
+    The same call sent again while it is queued is queued once. Other events
+    are acknowledged."""
     try:
         if provider not in monitoring.WEBHOOK_PROVIDERS:
             raise HTTPException(404, "no webhook receiver for that platform")
@@ -1084,7 +1098,11 @@ async def ingest_webhook(pid: str, provider: str, request: Request, background: 
                                      "Settings > Connections; the recording is fetched with it")
     except HTTPException as exc:
         return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
-    background.add_task(score_webhook_call, request.app.state, project.id, provider, item)
+    st = request.app.state
+    job = jobs.enqueue_webhook(db, project.id, provider, item)
+    if job is not None:
+        jobs.submit(st, job.id)
+    jobs.sweep(st)  # retries whose timer a restart dropped
     return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202)
 
 
@@ -1226,13 +1244,20 @@ def tag_delete(call_pk: str, tag: str = Form(""), ctx: ProjectCtx = Depends(writ
     return _back(ctx, c)
 
 
-def _testset_done(ctx, request, db, added: int, notes: list):
-    """After pins: re-measure the set (a run under Tests) and open the test set."""
-    run = testset.run(request.app.state.settings, db, ctx.project) if added else None
+def _testset_done(ctx, request, db, added: int, notes: list, user=None):
+    """After pins: commit, start a re-measure of the set as a background job
+    (a run under Tests) and open the test set, which polls it. A run already
+    in flight, or the member's rate limit, adds a note instead; the pins are
+    kept either way."""
     db.commit()
     params = {"added": str(added)}
-    if run is not None:
-        params["run"] = run.id
+    if added:
+        job, created, err = _start_testset(request, db, ctx, user)
+        if job is not None:
+            params["job"] = job.id
+        if err or (job is not None and not created):
+            notes = [err or "A test-set run was already in progress; press Run test set when "
+                     "it finishes to include the new contract."] + notes
     if notes:
         params["notice"] = notes[0][:300]
         params["skipped"] = str(len(notes))
@@ -1257,7 +1282,7 @@ def call_to_testset(call_pk: str, request: Request, expect: str = Form("yield"),
         db.rollback()
         return _call_page(request, ctx, user, db, c, 400, testset_error=str(exc))
     notes = [] if created else ["This moment is already in the test set."]
-    return _testset_done(ctx, request, db, int(created), notes)
+    return _testset_done(ctx, request, db, int(created), notes, user)
 
 
 @router.post("/p/{pid}/calls/testset", dependencies=[Depends(csrf_guard)])
@@ -1284,7 +1309,7 @@ async def calls_to_testset(request: Request, ctx: ProjectCtx = Depends(writer_ct
         added += int(created)
         if not created:
             notes.append(f"{c.call_id}: already in the test set.")
-    return _testset_done(ctx, request, db, added, notes)
+    return _testset_done(ctx, request, db, added, notes, user)
 
 
 @router.post("/p/{pid}/tests/{run_pk}/cases/{case_pk}/testset",
@@ -1310,7 +1335,7 @@ def case_to_testset(run_pk: str, case_pk: str, request: Request,
         db.rollback()
         return _case_page(request, ctx, user, db, run_pk, case_pk, 400, testset_error=str(exc))
     notes = [] if created else ["This moment is already in the test set."]
-    return _testset_done(ctx, request, db, int(created), notes)
+    return _testset_done(ctx, request, db, int(created), notes, user)
 
 
 @router.get("/p/{pid}/testset")
@@ -1325,9 +1350,14 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
             m.TestCaseRow.test_run_pk == runs[0].id))}
     qp = request.query_params
     added = qp.get("added", "")
+    job = jobs.get(db, ctx.project.id, qp.get("job", "")) if qp.get("job") else None
+    job = job if job is not None and job.kind == jobs.TESTSET else None
+    ran = ((job.result or {}).get("run_pk") if job is not None and job.status == "done"
+           else qp.get("run"))
     return render(request, "testset.html", **_base(
         request, ctx, user, db, "tests", items=rows, runs=runs, last=last,
-        just_ran=next((r for r in runs if r.id == qp.get("run")), None),
+        job=job, already=qp.get("already") == "1", keep_runs=testset.KEEP_RUNS,
+        just_ran=next((r for r in runs if r.id == ran), None),
         added=int(added) if added.isdigit() else None,
         notice=qp.get("notice", "")[:300], href=testset.source_href,
         verify_cmd=testset.verify_command, repo_dir=testset.REPO_DIR,
@@ -1337,12 +1367,18 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 
 @router.post("/p/{pid}/testset/run", dependencies=[Depends(csrf_guard)])
 def testset_run(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
-                db: DbSession = Depends(get_db)):
-    run = testset.run(request.app.state.settings, db, ctx.project)
-    db.commit()
-    if run is None:
+                user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Run test set: re-measure every contract as a background job and open
+    the test set, which polls it; a run already in flight is shown instead."""
+    if not testset.items(db, ctx.project.id):
         return redirect(f"/p/{ctx.project.id}/testset")
-    return redirect(f"/p/{ctx.project.id}/tests/{run.id}")
+    job, created, err = _start_testset(request, db, ctx, user)
+    if err:
+        return redirect(f"/p/{ctx.project.id}/testset?" + urlencode({"notice": err}))
+    params = {"job": job.id}
+    if not created:
+        params["already"] = "1"
+    return redirect(f"/p/{ctx.project.id}/testset?" + urlencode(params))
 
 
 @router.post("/p/{pid}/testset/{item_id}/delete", dependencies=[Depends(csrf_guard)])
@@ -1950,3 +1986,104 @@ def alert_rule_delete(rule_id: str, ctx: ProjectCtx = Depends(member_ctx),
         row.updated_at, row.updated_by = m.utcnow(), user.id
         db.commit()
     return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
+
+
+# ------------------------------------------------------------ background jobs
+# Pull calls now, test-set runs and webhook calls run as jobs (jobs.py); the
+# pages poll a job's status document.
+
+def _pull_view(request, db, ctx) -> dict:
+    """The pull job a page was sent back with (``?job=``): while it runs, the
+    page polls it; once finished, its result shows like a pull's."""
+    out = {"pull_job": None, "pull_notice": None, "pull_error": None}
+    jid = request.query_params.get("job", "")
+    job = jobs.get(db, ctx.project.id, jid) if jid else None
+    if job is None or job.kind != jobs.PULL:
+        return out
+    if job.status in jobs.ACTIVE:
+        jobs.reap(db, job)
+    out["pull_job"], out["pull_provider"] = job, (job.payload or {}).get("provider")
+    if job.status == "done":
+        out["pull_result"] = job.result or {}
+    elif job.status in jobs.FINISHED:
+        out["pull_result"] = {"status": "error", "error": job.error or "the pull stopped",
+                              "notes": []}
+    if request.query_params.get("already") == "1":
+        out["pull_notice"] = ("A pull for this project was already running, so no second "
+                              "one was started; this is that pull.")
+    return out
+
+
+def _start_testset(request, db, ctx, user) -> tuple:
+    """Start a re-measure of the project's test set as a job: ``(job, created,
+    error)``. ``error`` is the rate-limit message (no job then)."""
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id if user else None, jobs.TESTSET)
+    except jobs.RateLimited as exc:
+        return None, False, exc.message
+    if created:
+        jobs.submit(request.app.state, job.id)
+    return job, created, None
+
+
+@router.get("/p/{pid}/jobs/{job_id}")
+def job_status(job_id: str, ctx: ProjectCtx = Depends(project_ctx),
+               db: DbSession = Depends(get_db)):
+    """A background job's status document (jobs.status_doc), for the pages
+    that poll it."""
+    job = jobs.get(db, ctx.project.id, job_id)
+    if job is None:
+        raise HTTPException(404, "not found")
+    if job.status in jobs.ACTIVE:
+        jobs.reap(db, job)
+    return JSONResponse(jobs.status_doc(job))
+
+
+@router.post("/p/{pid}/agents/refresh", dependencies=[Depends(csrf_guard)])
+def agents_refresh(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                   db: DbSession = Depends(get_db)):
+    """Refresh: drop the project's cached platform agent lists, so the Agents
+    page lists them again from each platform."""
+    cache = getattr(request.app.state, "agent_cache", None)
+    if cache is not None:
+        cache.forget(agents_mod.connection_keys(db, request.app.state.vault, ctx.project.id))
+    return redirect(f"/p/{ctx.project.id}/agents?refreshed=1")
+
+
+# ---------------------------------------------------- access-log redaction
+# A platform that cannot set headers sends the webhook token as ?token=. The
+# token must never reach a log line, so the server's access log (uvicorn's
+# "uvicorn.access" logger, which the app's serve command leaves off but a
+# deployment may turn on) is filtered to redact it.
+
+_TOKEN_QUERY = re.compile(r"((?:^|[?&])token=)[^&#\s\"']*", re.IGNORECASE)
+REDACTED = "[redacted]"
+ACCESS_LOGGERS = ("uvicorn.access", "gunicorn.access")
+
+
+def redact_token_query(text: str) -> str:
+    """``text`` with every ``token=`` query value replaced by ``[redacted]``."""
+    return _TOKEN_QUERY.sub(lambda mo: mo.group(1) + REDACTED, text)
+
+
+class TokenRedactFilter(logging.Filter):
+    """Redacts ``token=`` query values in a log record's message and args."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "token=" in record.msg.lower():
+            record.msg = redact_token_query(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_token_query(a) if isinstance(a, str) else a
+                                for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: redact_token_query(v) if isinstance(v, str) else v
+                           for k, v in record.args.items()}
+        return True
+
+
+def install_log_redaction() -> None:
+    """Add :class:`TokenRedactFilter` to the access loggers, once."""
+    for name in ACCESS_LOGGERS:
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, TokenRedactFilter) for f in lg.filters):
+            lg.addFilter(TokenRedactFilter())

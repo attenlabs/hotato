@@ -102,9 +102,38 @@ docker compose exec console hotato-console exec hotato cloud admin create-user s
 Put a TLS-terminating reverse proxy in front for anything beyond your own
 machine, and set `HOTATO_CLOUD_TRUST_PROXY=true` and `HOTATO_CLOUD_PUBLIC_URL`.
 
+### Background work
+
+Pulls, test-set runs and end-of-call webhook calls run as background jobs
+inside the console process (up to four at a time), stored in the database so a
+restart loses none of them. One pull and one test-set run can be in flight per
+project, each member can start 6 of them in 10 minutes, and the test set keeps
+its newest 200 runs. A webhook call whose recording is not ready is tried
+again over 30 minutes, then stored unscored. With plans on, a scheduled
+scenario run at the plan limit is skipped and listed on the Tests page. Details:
+[`CLOUD.md`](CLOUD.md#background-jobs-and-limits).
+
+Schedule `python -m hotato.cloud monitor-tick` every 5 minutes (cron, a
+Kubernetes CronJob, a Cloud Run job) for the scheduled monitor; the same tick
+also runs any job a restart left waiting.
+
+Point Vapi and Retell end-of-call webhooks at
+`https://<host>/p/<project-id>/ingest/<vapi|retell>` and send the project API
+token in an `Authorization: Bearer` header. A `?token=` query parameter also
+works and is removed from the console's access log, but a proxy in front may
+log it.
+
+### Advanced: pass every secret by hand
+
 `docker-compose.cloud.yml` remains for installs that pass every secret by hand
 (`HOTATO_CLOUD_SECRET` and `POSTGRES_PASSWORD` exported, no demo seed, the
-first visit to `/signup` creates the first account).
+first visit to `/signup` creates the first account):
+
+```bash
+export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
+export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
+docker compose -f docker-compose.cloud.yml up -d --build
+```
 
 ---
 
