@@ -179,6 +179,7 @@ First touch to a CI gate: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 Feed it what you already have: [`docs/CONNECT.md`](docs/CONNECT.md) &#183;
 [`docs/TRACE.md`](docs/TRACE.md) &#183; [`docs/SIMULATE.md`](docs/SIMULATE.md) &#183; [`docs/TESTS.md`](docs/TESTS.md).
 Next to the hosted alternatives: [`docs/COMPARE.md`](docs/COMPARE.md).
+A report for every live session: [`docs/livekit-reporter.md`](docs/livekit-reporter.md) (LiveKit AgentSession) &#183; [`docs/pipecat-observer.md`](docs/pipecat-observer.md) (Pipecat observer).
 
 The deep toolkit -- capture, simulation, load, benchmarking, the fix ladder,
 the fleet control plane -- lives under `hotato lab` (`hotato lab --help`).

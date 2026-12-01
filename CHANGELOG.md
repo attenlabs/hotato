@@ -9,6 +9,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato.integrations.livekit_reporter.HotatoReporter` (attach to a LiveKit
+  `AgentSession`; scores its recording at job shutdown) and
+  `hotato.integrations.pipecat_observer.HotatoObserver` (a Pipecat pipeline
+  observer): each writes the turn-taking report, the two-channel recording and a
+  metadata-only event log per session (docs/livekit-reporter.md,
+  docs/pipecat-observer.md).
 - `hotato init [--stack S] [--ci github] [--agents] [--dry-run]`: wires
   talk-over, cut-off and dead-air checks into an existing agent repo
   (`hotato.checks.json`, a pytest test on the hotato plugin, a GitHub workflow

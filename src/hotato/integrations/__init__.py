@@ -10,6 +10,13 @@ no framework installed:
   hotato.integrations.livekit   read a LiveKit AgentSession's two-channel
                                 recording and assert the same checks.
                                 ``hotato[livekit]``
+  hotato.integrations.livekit_reporter
+                                attach to an AgentSession in a LiveKit job;
+                                scores the session's recording at shutdown and
+                                writes the report plus an event log.
+  hotato.integrations.pipecat_observer
+                                a Pipecat pipeline observer that records both
+                                sides and scores the session when it ends.
   hotato.integrations.otel      export hotato findings as OpenTelemetry spans
                                 over OTLP (Langfuse, Arize Phoenix, LangSmith).
                                 ``hotato[otel]``

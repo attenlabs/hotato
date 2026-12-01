@@ -179,6 +179,7 @@ First touch to a CI gate: [`docs/GETTING-STARTED.md`](https://github.com/attenla
 Feed it what you already have: [`docs/CONNECT.md`](https://github.com/attenlabs/hotato/blob/main/docs/CONNECT.md) &#183;
 [`docs/TRACE.md`](https://github.com/attenlabs/hotato/blob/main/docs/TRACE.md) &#183; [`docs/SIMULATE.md`](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md) &#183; [`docs/TESTS.md`](https://github.com/attenlabs/hotato/blob/main/docs/TESTS.md).
 Next to the hosted alternatives: [`docs/COMPARE.md`](https://github.com/attenlabs/hotato/blob/main/docs/COMPARE.md).
+A report for every live session: [`docs/livekit-reporter.md`](https://github.com/attenlabs/hotato/blob/main/docs/livekit-reporter.md) (LiveKit AgentSession) &#183; [`docs/pipecat-observer.md`](https://github.com/attenlabs/hotato/blob/main/docs/pipecat-observer.md) (Pipecat observer).
 
 The deep toolkit -- capture, simulation, load, benchmarking, the fix ladder,
 the fleet control plane -- lives under `hotato lab` (`hotato lab --help`).
