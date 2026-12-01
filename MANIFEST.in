@@ -40,6 +40,7 @@ recursive-include src/hotato/data/simulate/redteam *.json
 # wheel (package-data) and the sdist (here): the manifest + each assert.v1 pack
 # file merged into a run with `hotato assert run --pack`.
 recursive-include src/hotato/data/assertions/packs *.json
+recursive-include src/hotato/data/rubrics/packs *.json
 
 # The bundled turn-taking gauntlet suite (hotato.gauntlet) ships in the wheel
 # (package-data) and the sdist (here): the manifest of standardized stress cases
@@ -72,7 +73,11 @@ recursive-include deploy *
 # regenerated deterministically by tests/conftest.py (seed = sha256(id)) when
 # absent; tests that need genuinely-absent heavy real audio skip cleanly.
 recursive-include corpus *.json *.py *.md *.html
-recursive-include examples *.json *.jsonl *.py *.md *.sh *.yaml
+recursive-include examples *.json *.jsonl *.py *.md *.sh *.yaml *.yml *.toml
+# the TypeScript SDK: tests/test_publish_metadata.py checks its package files
+recursive-include sdk *.json *.ts *.mjs *.md LICENSE
+prune sdk/typescript/node_modules
+prune sdk/typescript/dist
 
 # Generated-at-run-time output (gitignored, regenerates on demand) that the
 # include filters above would otherwise sweep up from a working tree where

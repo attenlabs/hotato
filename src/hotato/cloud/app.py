@@ -4,36 +4,46 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, api, connections, deps, web
+from . import admin, api, connections, demo, deps, plans, runs, simrun, usage, web
 from . import db as m
 from .config import Settings
 from .security import Vault
 from .style import APP_CSS, APP_JS
 
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
-       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; connect-src 'self'")
+       "media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
+       "connect-src 'self'")
 
 
 def create_app(settings: Optional[Settings] = None, *,
-               probe: Optional[Callable] = None, **overrides) -> FastAPI:
-    """Refuses to build without HOTATO_CLOUD_SECRET (see config.Settings)."""
+               probe: Optional[Callable] = None,
+               executor: Optional[simrun.RunExecutor] = None,
+               case_runner: Optional[Callable] = None, **overrides) -> FastAPI:
+    """Refuses to build without HOTATO_CLOUD_SECRET (see config.Settings).
+    ``executor`` schedules console test runs (default: an in-process thread);
+    ``case_runner`` runs one simulated call (default: the shipped engine)."""
     settings = settings or Settings.from_env(**overrides)
-    app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None)
+    # The demo's read-only gate sits on the app itself, ahead of every route.
+    app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(deps.refuse_demo_writes)])
     engine = m.make_engine(settings.database_url)
-    m.Base.metadata.create_all(engine)
+    m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
-    env.globals.update(spark=deps.spark, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
-                       fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href)
+    env.globals.update(spark=deps.spark, spark_bars=deps.spark_bars, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
+                       fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
+                       timeline_svg=deps.timeline_svg, is_demo=deps.is_demo)
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
+    st.executor = executor or simrun.ThreadExecutor()
+    st.case_runner = case_runner or simrun.EngineCaseRunner()
     st.css, st.js = APP_CSS, APP_JS
 
     @app.middleware("http")
@@ -66,7 +76,16 @@ def create_app(settings: Optional[Settings] = None, *,
         return deps.render(request, "error.html", exc.status_code, status=exc.status_code,
                            message=str(exc.detail))
 
+    @app.exception_handler(usage.PlanLimit)
+    async def _plan_limit(request: Request, exc: usage.PlanLimit):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(exc.body(), status_code=402)
+        return deps.render(request, "plan_limit.html", 402, limit=exc,
+                           label=plans.METRIC_LABELS[exc.metric])
+
+    app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
     app.include_router(web.router)
+    app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
     return app

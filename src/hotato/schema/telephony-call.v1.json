@@ -8,7 +8,7 @@
   "properties": {
     "schema": {"const": "hotato.telephony-call.v1"},
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"},
-    "provider": {"enum": ["twilio", "vapi", "retell", "local"]},
+    "provider": {"enum": ["twilio", "vapi", "retell", "telnyx", "local"]},
     "to": {"type": "string", "minLength": 1, "maxLength": 1000},
     "from": {"type": "string", "minLength": 1, "maxLength": 1000},
     "agent_id": {"type": "string", "minLength": 1, "maxLength": 1000},

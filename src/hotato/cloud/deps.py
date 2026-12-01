@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -19,6 +20,16 @@ from .security import new_secret_token, sha256_hex
 
 SESSION_COOKIE = "hotato_session"
 ANON_COOKIE = "hotato_anon"
+DEMO_COOKIE = "hotato_demo"
+# The one account a demo session acts as: a viewer of the demo org only, with a
+# password hash no password matches, so nobody signs in as it. ".invalid" is a
+# reserved name: no mail ever reaches it.
+DEMO_EMAIL = "demo@hotato.invalid"
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+DEMO_READ_ONLY = ("This is the read-only demo workspace, so nothing here can be changed. "
+                  "Start free at /signup for a workspace of your own.")
+ROLES = ("owner", "member", "viewer")
+RUN_ROLES = ("owner", "member")
 
 
 class LoginRedirect(Exception):
@@ -56,9 +67,42 @@ def set_cookie(request: Request, resp, name: str, value: str, *, max_age: Option
                     secure=is_https(request), path="/")
 
 
+# --------------------------------------------------------------------- demo
+
+def is_demo(request: Request) -> bool:
+    """A demo session: a valid signed demo cookie on a server with a demo org."""
+    st = request.app.state
+    if not st.settings.demo_org:
+        return False
+    return st.vault.demo_ok(request.cookies.get(DEMO_COOKIE, ""), time.time())
+
+
+def refuse_demo_writes(request: Request) -> None:
+    """THE read-only gate of the demo, installed once on the whole app (app.py),
+    so it runs ahead of every route, page and API alike, present and future: a
+    demo session may read (GET, HEAD, OPTIONS) and nothing else. Every write,
+    every usage count and every provider call sits behind a POST, so a demo
+    session reaches none of them."""
+    if request.method.upper() not in SAFE_METHODS and is_demo(request):
+        raise HTTPException(403, DEMO_READ_ONLY)
+
+
+def end_demo(request: Request, resp) -> None:
+    """Sign-in and signup pages end a demo session (the "Start free" path)."""
+    if DEMO_COOKIE in request.cookies:
+        resp.delete_cookie(DEMO_COOKIE, path="/")
+
+
 # ------------------------------------------------------------------ session
 
 def current_user(request: Request, db: DbSession = Depends(get_db)) -> Optional[m.User]:
+    if is_demo(request):
+        return db.scalar(select(m.User).where(m.User.email == DEMO_EMAIL))
+    return session_user(request, db)
+
+
+def session_user(request: Request, db: DbSession) -> Optional[m.User]:
+    """The signed-in account behind the session cookie, ignoring any demo session."""
     raw = request.cookies.get(SESSION_COOKIE)
     if not raw:
         return None
@@ -140,6 +184,11 @@ class ProjectCtx:
     def is_owner(self) -> bool:
         return self.role == "owner"
 
+    @property
+    def can_run(self) -> bool:
+        """Owners and members start work (a console test run); viewers only read."""
+        return self.role in RUN_ROLES
+
 
 def project_ctx(pid: str, request: Request, user: m.User = Depends(require_user),
                 db: DbSession = Depends(get_db)) -> ProjectCtx:
@@ -169,6 +218,12 @@ def ensure_not_suspended(request: Request, db: DbSession, org_id: str) -> None:
 def owner_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
     if not ctx.is_owner:
         raise HTTPException(403, "only an organisation owner can do this")
+    return ctx
+
+
+def member_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
+    if not ctx.can_run:
+        raise HTTPException(403, "a viewer can read this project but not start runs")
     return ctx
 
 
@@ -208,7 +263,8 @@ def token_project(request: Request, pid: str, db: DbSession) -> m.Project:
 # ---------------------------------------------------------------- rendering
 
 def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> Markup:
-    """Inline SVG sparkline. ``values`` may contain None (gaps are skipped)."""
+    """Inline SVG sparkline. ``values`` may contain None: the line breaks there
+    (a gap, never a drop to zero)."""
     pts = [(i, v) for i, v in enumerate(values) if v is not None]
     if len(pts) < 2:
         return Markup('<span class="muted">not enough data for a trend yet</span>')
@@ -216,16 +272,57 @@ def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> M
     span = (hi - lo) or 1.0
     n = max(len(values) - 1, 1)
     pad = 3
-    coords = " ".join(
-        f"{pad + (width - 2 * pad) * i / n:.1f},{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}"
-        for i, v in pts)
-    last = coords.split(" ")[-1].split(",")
+
+    def xy(i, v):
+        return (f"{pad + (width - 2 * pad) * i / n:.1f}",
+                f"{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}")
+    runs, cur = [], []
+    for i, v in enumerate(values):
+        if v is None:
+            if cur:
+                runs.append(cur)
+            cur = []
+        else:
+            cur.append(xy(i, v))
+    if cur:
+        runs.append(cur)
+    marks = "".join(
+        f'<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" '
+        f'stroke-linecap="round" points="{" ".join(f"{x},{y}" for x, y in r)}"/>'
+        if len(r) > 1 else f'<circle cx="{r[0][0]}" cy="{r[0][1]}" r="2" fill="currentColor"/>'
+        for r in runs)
+    last = runs[-1][-1]
     desc = f"{label}: from {pts[0][1]:.2f} to {pts[-1][1]:.2f}, range {lo:.2f} to {hi:.2f}"
     return Markup(
         f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'role="img" aria-label="{Markup.escape(desc)}"><polyline fill="none" stroke="currentColor" '
-        f'stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="{coords}"/>'
+        f'role="img" aria-label="{Markup.escape(desc)}">{marks}'
         f'<circle cx="{last[0]}" cy="{last[1]}" r="3" fill="currentColor"/></svg>')
+
+
+def spark_bars(values, width: int = 160, height: int = 36, label: str = "per day") -> Markup:
+    """Inline SVG bar sparkline for counts: a day with none has no bar."""
+    vals = [v or 0 for v in values]
+    if not any(vals):
+        return Markup('<span class="muted">no calls in this period</span>')
+    hi = max(vals)
+    n = len(vals)
+    slot = width / n
+    bars = "".join(
+        f'<rect x="{i * slot + 1:.1f}" y="{height - (height - 2) * v / hi:.1f}" '
+        f'width="{max(1.0, slot - 2):.1f}" height="{(height - 2) * v / hi:.1f}" rx="1" '
+        f'fill="currentColor"/>' for i, v in enumerate(vals) if v)
+    desc = f"{label}: {sum(vals)} in {n} days, at most {hi} in a day"
+    return Markup(
+        f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        f'role="img" aria-label="{Markup.escape(desc)}">{bars}</svg>')
+
+
+def timeline_svg(tl) -> Markup:
+    """The two-track caller/agent timeline of a call: labelled talk-over and
+    silence bands, onset and yield markers, a legend (``turns.timeline_svg``;
+    presentation attributes only, so it passes the CSP)."""
+    from .turns import timeline_svg as _draw
+    return _draw(tl)
 
 
 def fmt_ts(t) -> str:

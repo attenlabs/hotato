@@ -1,6 +1,6 @@
 # hotato
 
-> Hotato simulates, monitors and gates voice agents in CI. Open source, local-first, with a hosted option.
+> Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
 > Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 > Local call forensics and regression guards for AI agents, on your own machine.
 > Point it at a recording and it prints the incidents it measured -- barge-in,
@@ -23,7 +23,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 1.22.0
+> Version 1.23.0
 
 ## Start here
 

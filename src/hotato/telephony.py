@@ -28,7 +28,7 @@ from .call_runtime import Capability, CapabilityState, CapabilityUnavailable, ca
 from .errors import safe_json_dumps
 from .manifest import canonical_json
 
-PROVIDERS = ("twilio", "vapi", "retell", "local")
+PROVIDERS = ("twilio", "vapi", "retell", "telnyx", "local")
 TERMINAL_STATUSES = frozenset({"completed", "failed", "busy", "no-answer", "canceled"})
 SUCCESS_STATUSES = frozenset({"completed"})
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$")
@@ -218,6 +218,23 @@ PROVIDER_LIFECYCLE_CONTRACTS: Mapping[str, ProviderLifecycleContract] = {
         call_id_fields=("call_id", "id"),
         terminal_provider_statuses=("ended", "error", "not-connected"),
     ),
+    # Telnyx TeXML: create is the TeXML "initiate an outbound call" endpoint
+    # under the TeXML Application (connection) id; status is read from the
+    # Call Control call resource, whose body reports ``is_alive`` rather than a
+    # status string (see :func:`telnyx_status`). Paths are from Telnyx's public
+    # API reference; the id fields are read in order because the TeXML create
+    # response names the id ``call_sid`` on some API versions and
+    # ``call_control_id`` on others.
+    "telnyx": ProviderLifecycleContract(
+        provider="telnyx",
+        api_origin="https://api.telnyx.com",
+        create_path="/v2/texml/calls/{connection_id}",
+        get_path="/v2/calls/{call_id}",
+        call_id_fields=("call_control_id", "call_sid", "call_leg_id", "id"),
+        terminal_provider_statuses=(
+            "completed", "ended", "busy", "failed", "no-answer", "canceled",
+        ),
+    ),
 }
 
 
@@ -225,7 +242,8 @@ def provider_lifecycle_contract(provider: str) -> ProviderLifecycleContract:
     """Return the fixed signalling contract for a remote provider."""
 
     if not isinstance(provider, str) or provider not in PROVIDER_LIFECYCLE_CONTRACTS:
-        raise ValueError("provider lifecycle contract requires twilio, vapi, or retell")
+        raise ValueError(
+            "provider lifecycle contract requires twilio, vapi, retell, or telnyx")
     return PROVIDER_LIFECYCLE_CONTRACTS[provider]
 
 
@@ -236,6 +254,7 @@ def provider_lifecycle_url(
     base_url: Optional[str] = None,
     account_sid: Optional[str] = None,
     call_id: Optional[str] = None,
+    connection_id: Optional[str] = None,
 ) -> str:
     """Build a create/get URL from the canonical provider contract.
 
@@ -260,6 +279,12 @@ def provider_lifecycle_url(
         encoded_account = urllib.parse.quote(account_sid, safe="")
     else:
         encoded_account = ""
+    if "{connection_id}" in template:
+        if not isinstance(connection_id, str) or not connection_id:
+            raise ValueError("telnyx lifecycle URL requires connection_id")
+        encoded_connection = urllib.parse.quote(connection_id, safe="")
+    else:
+        encoded_connection = ""
     encoded_call = urllib.parse.quote(call_id or "", safe="")
     if base_url is None:
         origin = contract.api_origin
@@ -270,6 +295,7 @@ def provider_lifecycle_url(
     return origin + template.format(
         account_sid=encoded_account,
         call_id=encoded_call,
+        connection_id=encoded_connection,
     )
 
 
@@ -323,6 +349,8 @@ def validate_spec(value: Any) -> CallSpec:
         raise ValueError("vapi requires agent_id and phone_number_id")
     if provider == "retell" and (not result.agent_id or not result.from_):
         raise ValueError("retell requires agent_id and from")
+    if provider == "telnyx" and (not result.from_ or not result.twiml_url):
+        raise ValueError("telnyx requires from and twiml_url (a TeXML document URL)")
     return result
 
 
@@ -352,6 +380,7 @@ def normalize_provider_status(provider: str, value: Any) -> str:
     maps = {
         "vapi": {"ended": "completed", "queued": "queued", "ringing": "ringing", "in-progress": "in-progress", "failed": "failed"},
         "retell": {"ended": "completed", "registered": "queued", "ongoing": "in-progress", "error": "failed", "not-connected": "no-answer"},
+        "telnyx": {"ended": "completed", "initiated": "queued"},
     }
     return maps.get(provider, {}).get(status, status)
 
@@ -373,6 +402,33 @@ def provider_status(doc: Mapping[str, Any]) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 100:
         raise TelephonyError("provider returned an invalid or oversized call status")
     return value.strip()
+
+
+def telnyx_data(doc: Any) -> Dict[str, Any]:
+    """Unwrap Telnyx's ``data`` envelope; a bare object passes through."""
+    if isinstance(doc, Mapping) and isinstance(doc.get("data"), Mapping):
+        return dict(doc["data"])
+    if isinstance(doc, Mapping):
+        return dict(doc)
+    raise TelephonyError("telnyx returned a non-object response")
+
+
+def telnyx_status(doc: Mapping[str, Any]) -> str:
+    """The raw lifecycle status of a Telnyx call response.
+
+    A TeXML response may carry a Twilio-style ``status`` string; the Call
+    Control call resource reports ``is_alive`` instead. A status string wins;
+    otherwise ``is_alive`` false reads as ``"ended"`` and true as
+    ``"in-progress"``; with neither the status is ``"unknown"``."""
+    data = telnyx_data(doc)
+    if data.get("status") is not None or data.get("call_status") is not None:
+        return provider_status(data)
+    alive = data.get("is_alive")
+    if alive is False:
+        return "ended"
+    if alive is True:
+        return "in-progress"
+    return "unknown"
 
 
 def _provider_status(doc: Mapping[str, Any]) -> str:
@@ -639,16 +695,32 @@ class TelephonyClient:
             doc = self._request("POST", url, {"Authorization": "Bearer " + _env("VAPI_API_KEY"), "Content-Type": "application/json", "Accept": "application/json"}, body, 30)
             call_id = provider_call_id("vapi", doc)
             fields = sorted(payload)
-        else:
+        elif spec.provider == "retell":
             url = provider_lifecycle_url("retell", "create")
             payload = {"from_number": spec.from_, "to_number": spec.to, "override_agent_id": spec.agent_id, "metadata": {**spec.metadata, "hotato_run_id": spec.id}}
             body = safe_json_dumps(payload, separators=(",", ":")).encode()
             doc = self._request("POST", url, {"Authorization": "Bearer " + _env("RETELL_API_KEY"), "Content-Type": "application/json", "Accept": "application/json"}, body, 30)
             call_id = provider_call_id("retell", doc)
             fields = sorted(payload)
+        else:
+            # Telnyx TeXML outbound call: Twilio-style parameter names in a
+            # JSON body, the TeXML document fetched from Url, dual-channel
+            # recording requested at create time.
+            url = provider_lifecycle_url(
+                "telnyx", "create", connection_id=_env("TELNYX_CONNECTION_ID"),
+            )
+            payload = {"To": spec.to, "From": spec.from_, "Url": spec.twiml_url, "Timeout": spec.timeout_seconds, "Record": spec.record, "RecordingChannels": "dual"}
+            if spec.callback_url:
+                payload["StatusCallback"] = spec.callback_url
+            body = safe_json_dumps(payload, separators=(",", ":")).encode()
+            doc = telnyx_data(self._request("POST", url, {"Authorization": "Bearer " + _env("TELNYX_API_KEY"), "Content-Type": "application/json", "Accept": "application/json"}, body, 30))
+            call_id = provider_call_id("telnyx", doc)
+            fields = sorted(payload)
         if not isinstance(call_id, str) or not call_id or len(call_id) > 500:
             raise TelephonyError("provider create response did not contain a bounded call id")
-        provider_status = _provider_status(doc)
+        provider_status = (
+            telnyx_status(doc) if spec.provider == "telnyx" else _provider_status(doc)
+        )
         if provider_status == "unknown":
             provider_status = "queued"
         receipt = build_lifecycle_receipt(
@@ -666,7 +738,7 @@ class TelephonyClient:
 
     def get(self, provider: str, call_id: str) -> CallHandle:
         if provider not in PROVIDERS or provider == "local":
-            raise TelephonyError("get requires twilio, vapi, or retell")
+            raise TelephonyError("get requires twilio, vapi, retell, or telnyx")
         if not isinstance(call_id, str) or not call_id or len(call_id) > 500:
             raise ValueError("call_id must be a bounded non-empty string")
         if provider == "twilio":
@@ -677,10 +749,16 @@ class TelephonyClient:
             auth = base64.b64encode(f"{sid}:{token}".encode()).decode(); headers = {"Authorization": "Basic " + auth, "Accept": "application/json"}
         elif provider == "vapi":
             url = provider_lifecycle_url("vapi", "get", call_id=call_id); headers = {"Authorization": "Bearer " + _env("VAPI_API_KEY"), "Accept": "application/json"}
-        else:
+        elif provider == "retell":
             url = provider_lifecycle_url("retell", "get", call_id=call_id); headers = {"Authorization": "Bearer " + _env("RETELL_API_KEY"), "Accept": "application/json"}
+        else:
+            url = provider_lifecycle_url("telnyx", "get", call_id=call_id); headers = {"Authorization": "Bearer " + _env("TELNYX_API_KEY"), "Accept": "application/json"}
         doc = self._request("GET", url, headers, b"", 30)
-        provider_status = _provider_status(doc)
+        if provider == "telnyx":
+            doc = telnyx_data(doc)
+            provider_status = telnyx_status(doc)
+        else:
+            provider_status = _provider_status(doc)
         timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
         receipt = build_lifecycle_receipt(
             provider,

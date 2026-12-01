@@ -55,6 +55,12 @@ field could not be confirmed from the live docs it is parsed DEFENSIVELY:
   * Pipecat  has no vendor webhook (the pipeline is your own infra). Supply a
              minimal event, e.g. ``{"recording_path": "captured.wav"}`` or
              ``{"recording_url": "https://.../captured.wav"}``. Parsed defensively.
+  * Deepgram Voice Agent has no call history API and no webhook. ``--event``
+             is the agent process's own event log (the server messages, one
+             JSON object per line) and ``--stereo`` (or ``--caller`` with
+             ``--agent``) is the audio that process recorded; see
+             :mod:`hotato.integrations.deepgram`. No network is used. These
+             paths are the operator's own CLI arguments, not payload fields.
 """
 
 from __future__ import annotations
@@ -77,8 +83,9 @@ __all__ = [
     "render_candidates_html",
 ]
 
-# Same stacks capture/adapters support.
-STACKS = ("vapi", "retell", "twilio", "livekit", "pipecat")
+# The capture/adapter stacks, plus Deepgram Voice Agent (imported from the
+# agent's own recording and event log; no vendor fetch).
+STACKS = ("vapi", "retell", "twilio", "livekit", "pipecat", "deepgram")
 
 
 class IngestError(ValueError):
@@ -242,6 +249,11 @@ def parse_event(stack: str, payload: dict) -> dict:
     """Extract the normalized recording locator for ``stack`` from a webhook
     payload (untrusted DATA). Public for testing."""
     stack = (stack or "").strip().lower()
+    if stack == "deepgram":
+        raise IngestError(
+            "deepgram has no webhook payload: --event is the agent's event log, "
+            "read by hotato.integrations.deepgram, with the audio passed as "
+            "--stereo or --caller/--agent.")
     if stack not in _PARSERS:
         raise IngestError(f"unknown stack {stack!r}; choose one of {', '.join(STACKS)}")
     return _PARSERS[stack](payload if isinstance(payload, dict) else {})
@@ -500,13 +512,59 @@ def run_ingest(
     fmt: str = "text",
     top: int = 20,
     min_gap: float = _scan.DEFAULT_MIN_GAP_SEC,
+    stereo: Optional[str] = None,
+    caller: Optional[str] = None,
+    agent: Optional[str] = None,
+    keep: Optional[str] = None,
 ) -> int:
     """Parse -> fetch -> scan -> report. Returns 0 on a completed run (zero or
     more candidates) and raises ``IngestError`` (-> exit 2) on any parse / fetch
-    / IO / not-scorable problem. Discovery only: never a pass/fail."""
+    / IO / not-scorable problem. Discovery only: never a pass/fail.
+
+    ``stereo`` / ``caller`` / ``agent`` / ``keep`` apply to ``deepgram`` only:
+    the session audio the agent recorded, and the directory to keep the
+    two-channel WAV and its ``hotato.call-record.v1`` record in."""
     stack = (stack or "").strip().lower()
     if stack not in STACKS:
         raise IngestError(f"unknown stack {stack!r}; choose one of {', '.join(STACKS)}")
+    local_audio = [flag for flag, val in (
+        ("--stereo", stereo), ("--caller", caller), ("--agent", agent),
+        ("--keep", keep)) if val]
+    if stack != "deepgram" and local_audio:
+        raise IngestError(
+            f"{', '.join(local_audio)} apply to --stack deepgram only; {stack} "
+            "ingest fetches the recording the webhook or id points at.")
+
+    record = None
+    if stack == "deepgram":
+        if call_id or recording_sid:
+            raise IngestError(
+                "deepgram has no call ids to fetch (its API keeps no call "
+                "history); pass --event EVENTS.jsonl with --stereo FILE or "
+                "--caller FILE --agent FILE.")
+        if not event:
+            raise IngestError(
+                "deepgram ingest needs --event: the Voice Agent server messages "
+                "your agent received, one JSON object per line.")
+        from .integrations import deepgram as _deepgram
+
+        wav_out = out if out and not out.lower().endswith((".html", ".htm")) else None
+        try:
+            imported = _deepgram.import_session(
+                event, stereo=stereo, caller=caller, agent=agent, keep=keep,
+                wav_out=wav_out)
+        except ValueError as exc:
+            raise IngestError(str(exc)) from exc
+        record = imported["record"]
+        path = imported["wav"]
+        sys.stderr.write(f"[deepgram] session {record['call_id']} -> {path}\n")
+        if imported["record_path"]:
+            sys.stderr.write(
+                f"[deepgram] call record -> {imported['record_path']}\n")
+        return _scan_and_report(
+            stack, path, caller_channel=caller_channel,
+            agent_channel=agent_channel, out=out, fmt=fmt, top=top,
+            min_gap=min_gap, record=record)
 
     # 1. locator: an explicit id short-circuits the parser; otherwise parse the
     #    (untrusted) webhook payload.
@@ -534,7 +592,17 @@ def run_ingest(
     # 2. fetch (the ONLY network step; reuses capture's adapters).
     path = _resolve_recording(stack, locator, out=out, allow_mono=allow_mono)
     sys.stderr.write(f"[{stack}] recording -> {path}\n")
+    return _scan_and_report(
+        stack, path, caller_channel=caller_channel, agent_channel=agent_channel,
+        out=out, fmt=fmt, top=top, min_gap=min_gap)
 
+
+def _scan_and_report(stack: str, path: str, *, caller_channel: int,
+                     agent_channel: int, out: Optional[str], fmt: str, top: int,
+                     min_gap: float, record: Optional[dict] = None) -> int:
+    """Steps 3-4 of :func:`run_ingest`: check the channel count, scan for
+    candidate moments, write the report. ``record`` (a call record) rides along
+    in the JSON output when the stack produced one."""
     # Discovery needs one party per channel. A mono recording cannot attribute
     # overlap to caller vs agent, so it is NOT SCORABLE for discovery (exit 2),
     # even under --allow-mono (which only lets the fetch itself proceed).
@@ -577,6 +645,8 @@ def run_ingest(
         if top > 0:
             capped["candidates"] = result["candidates"][:top]
         capped["shown"] = len(capped["candidates"])
+        if record is not None:
+            capped["call_record"] = record
         print(_errors.safe_json_dumps(capped, indent=2))
     else:
         print(_scan.render_text(result, top=top))

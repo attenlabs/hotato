@@ -82,6 +82,21 @@ STATUSES = ("PASS", "FAIL", "INCONCLUSIVE", "ERROR")
 EVIDENCE_KINDS = ("transcript", "tool_trace")
 AGGREGATION = "unanimous_or_inconclusive"
 
+# A rubric may also read a KNOWLEDGE SOURCE: reference text supplied with the
+# run (``hotato rubric run --knowledge FILE``), for example the policy or
+# product facts an agent's statements are checked against. ``knowledge:
+# required`` makes a run without one INCONCLUSIVE (no model call), exactly like
+# a missing transcript; ``optional`` renders it when supplied. A rubric with no
+# ``knowledge`` key never sees it, so its prompt and cache key stay unchanged.
+KNOWLEDGE_MODES = ("required", "optional")
+KNOWLEDGE_MAX_BYTES = 1024 * 1024
+
+# The bundled judge rubric packs: a manifest + one rubric.v1 pack file each,
+# shipped in the wheel under ``hotato/data/rubrics/packs/`` (the same posture
+# :mod:`hotato.assert_packs` uses for the assertion packs).
+RUBRIC_PACK_SET = "hotato-rubric-packs"
+RUBRIC_PACK_DIR = ("data", "rubrics", "packs")
+
 DEFAULT_JUDGE_MODEL = "qwen2.5vl:3b"
 DEFAULT_OLLAMA_ENDPOINT = "http://localhost:11434"
 DEFAULT_REPETITIONS = 1
@@ -168,7 +183,8 @@ def _norm_spans(trace: Optional[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any
 
 
 def _render_user_prompt(rubric: Dict[str, Any], turns: List[Dict[str, Any]],
-                        spans: List[Dict[str, Any]]) -> str:
+                        spans: List[Dict[str, Any]],
+                        knowledge: Optional[str] = None) -> str:
     lines = [f"RUBRIC CRITERION: {rubric['criterion']}"]
     ex = rubric.get("examples") or {}
     if ex.get("pass"):
@@ -176,6 +192,10 @@ def _render_user_prompt(rubric: Dict[str, Any], turns: List[Dict[str, Any]],
     if ex.get("fail"):
         lines.append(f"Example that should FAIL: {ex['fail']}")
     lines.append("")
+    if rubric.get("knowledge"):
+        lines.append("KNOWLEDGE SOURCE (reference text supplied with this run):")
+        lines.append(knowledge if knowledge else "(no knowledge source supplied)")
+        lines.append("")
     lines.append("TRANSCRIPT (numbered turns):")
     if turns:
         for i, t in enumerate(turns):
@@ -298,6 +318,14 @@ def validate_rubric_object(obj: Any) -> Dict[str, Any]:
     norm["review"] = {"human_required_on": list(hro)}
     if dim is not None:
         norm["dimension"] = dim
+    knowledge = obj.get("knowledge")
+    if knowledge is None:
+        norm.pop("knowledge", None)
+    elif knowledge not in KNOWLEDGE_MODES:
+        raise ValueError(
+            f"rubric {rid!r}: 'knowledge' (optional) must be one of "
+            f"{KNOWLEDGE_MODES}, got {knowledge!r}"
+        )
     return norm
 
 
@@ -468,6 +496,128 @@ def load_rubrics_file(path: str) -> List[Dict[str, Any]]:
     ids = [r["id"] for r in out]
     if len(set(ids)) != len(ids):
         raise ValueError(f"{path!r}: duplicate rubric id(s) in {ids}")
+    return out
+
+
+def load_knowledge_file(path: str) -> str:
+    """Read a knowledge source (UTF-8 text: a policy, an FAQ, product facts)
+    for rubrics that declare ``knowledge``. FIFO-safe; an empty file or one
+    over :data:`KNOWLEDGE_MAX_BYTES` is a ``ValueError`` (exit 2), never a
+    silently truncated source."""
+    with _open_regular(path, "rb") as fh:
+        raw = fh.read(KNOWLEDGE_MAX_BYTES + 1)
+    if len(raw) > KNOWLEDGE_MAX_BYTES:
+        raise ValueError(
+            f"--knowledge {path!r}: larger than {KNOWLEDGE_MAX_BYTES} bytes; pass "
+            "the part of the source the call is about"
+        )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"--knowledge {path!r}: not UTF-8 text ({exc})") from exc
+    if not text.strip():
+        raise ValueError(f"--knowledge {path!r}: the file is empty")
+    return text
+
+
+# =========================================================================
+# Bundled judge rubric packs
+# =========================================================================
+
+def _rubric_pack_resource(filename: str):
+    from importlib import resources  # deferred: import cost at interpreter start
+
+    return resources.files("hotato").joinpath(*RUBRIC_PACK_DIR, filename)
+
+
+def load_rubric_pack_manifest() -> Dict[str, Any]:
+    """The rubric packs manifest ``{pack_set, version, description, packs}``;
+    each entry carries ``name``, ``file``, ``title``, ``description`` and
+    ``family``. A malformed bundled index is a ``ValueError``."""
+    # open-ok: bundled importlib resource (installed package data, not a user path)
+    text = _rubric_pack_resource("manifest.json").read_text(encoding="utf-8")
+    manifest = json.loads(text)
+    entries = manifest.get("packs") if isinstance(manifest, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("rubric packs manifest must carry a non-empty 'packs' list")
+    seen: set = set()
+    for i, entry in enumerate(entries):
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name or name in seen:
+            raise ValueError(f"rubric packs manifest packs[{i}]: missing or duplicate 'name'")
+        seen.add(name)
+        if not isinstance(entry.get("file"), str) or not entry["file"]:
+            raise ValueError(f"rubric pack {name!r} is missing a string 'file'")
+    return manifest
+
+
+def rubric_pack_names() -> List[str]:
+    """The bundled rubric pack names, sorted."""
+    return sorted(e["name"] for e in load_rubric_pack_manifest()["packs"])
+
+
+def load_rubric_pack(name: str) -> List[Dict[str, Any]]:
+    """The NORMALIZED rubrics of one bundled pack (validated exactly like a
+    hand-authored rubrics file). An unknown name is a ``ValueError`` naming
+    the available packs."""
+    entry = next((e for e in load_rubric_pack_manifest()["packs"]
+                  if e["name"] == name), None)
+    if entry is None:
+        raise ValueError(
+            f"unknown rubric pack {name!r}; available: "
+            f"{', '.join(rubric_pack_names())}. List them with `hotato rubric packs`."
+        )
+    # open-ok: bundled importlib resource (installed package data, not a user path)
+    doc = json.loads(_rubric_pack_resource(entry["file"]).read_text(encoding="utf-8"))
+    rubrics = doc.get("rubrics") if isinstance(doc, dict) else None
+    if not isinstance(rubrics, list) or not rubrics:
+        raise ValueError(f"rubric pack {name!r} must carry a non-empty 'rubrics' list")
+    return [validate_rubric_object(r) for r in rubrics]
+
+
+def rubric_pack_entries() -> List[Dict[str, Any]]:
+    """Every bundled pack as ``{name, title, description, family, file,
+    rubric_ids, dimensions, knowledge}``, sorted by name, read from the pack
+    files so a listing shows what each pack judges."""
+    out = []
+    for entry in load_rubric_pack_manifest()["packs"]:
+        rubrics = load_rubric_pack(entry["name"])
+        out.append({
+            "name": entry["name"],
+            "title": entry.get("title"),
+            "description": entry.get("description"),
+            "family": entry.get("family"),
+            "file": entry["file"],
+            "rubric_ids": [r["id"] for r in rubrics],
+            "dimensions": sorted({r["dimension"] for r in rubrics if r.get("dimension")}),
+            "knowledge": sorted({r["knowledge"] for r in rubrics if r.get("knowledge")}),
+        })
+    return sorted(out, key=lambda e: e["name"])
+
+
+def rubrics_for_run(rubrics_path: Optional[str],
+                    pack_names: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """The rubrics one run scores: an optional rubrics file's rubrics, then
+    each named pack's, in order. A duplicate rubric id (between packs, or a
+    pack and the file) or a run with neither is a ``ValueError`` (exit 2),
+    refused before any judge call."""
+    if not rubrics_path and not pack_names:
+        raise ValueError("give --rubrics FILE, --pack NAME, or both")
+    out: List[Dict[str, Any]] = []
+    source: Dict[str, str] = {}
+    if rubrics_path:
+        for r in load_rubrics_file(rubrics_path):
+            source[r["id"]] = "the --rubrics file"
+            out.append(r)
+    for name in pack_names:
+        for r in load_rubric_pack(name):
+            if r["id"] in source:
+                raise ValueError(
+                    f"duplicate rubric id {r['id']!r}: pack {name!r} collides with "
+                    f"{source[r['id']]}"
+                )
+            source[r["id"]] = f"pack {name!r}"
+            out.append(r)
     return out
 
 
@@ -817,7 +967,8 @@ def _aggregate(votes: List[str]) -> Dict[str, Any]:
 # =========================================================================
 
 def _evidence_present(rubric: Dict[str, Any], turns: List[Dict[str, Any]],
-                      spans: List[Dict[str, Any]]) -> Optional[str]:
+                      spans: List[Dict[str, Any]],
+                      knowledge: Optional[str] = None) -> Optional[str]:
     """Return a reason string if required evidence is absent, else None. This is
     the missing-evidence -> INCONCLUSIVE invariant, checked BEFORE any model
     call (a rubric that needs a transcript but has none is never guessed)."""
@@ -826,6 +977,9 @@ def _evidence_present(rubric: Dict[str, Any], turns: List[Dict[str, Any]],
         return "required evidence absent: transcript (no turns supplied)"
     if "tool_trace" in ev and not spans:
         return "required evidence absent: tool_trace (no trace events supplied)"
+    if rubric.get("knowledge") == "required" and not (knowledge or "").strip():
+        return ("required evidence absent: knowledge source (none supplied; "
+                "pass --knowledge FILE)")
     return None
 
 
@@ -859,6 +1013,7 @@ def evaluate_rubric(
     no_cache: bool = False,
     sign: bool = False,
     timing: Any = None,
+    knowledge: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Evaluate ONE (already-normalized) rubric against the supplied evidence and
     return a ``rubric.v1`` result dict (``deterministic: false`` + full
@@ -873,6 +1028,10 @@ def evaluate_rubric(
     * a cache hit -> the byte-identical stored verdict, ``cached: true``.
     * ``no_cache`` -> a fresh query that DIFFS against any cached verdict
       (``judge.drift``), surfacing drift.
+
+    ``knowledge`` is the knowledge-source text, read only by a rubric that
+    declares ``knowledge`` (rendered into its prompt, bound into its cache key
+    and recorded as ``input_refs.knowledge_sha256``).
     """
     rubric = validate_rubric_object(rubric)
     if rubric["kind"] == CUSTOM_KIND:
@@ -883,7 +1042,12 @@ def evaluate_rubric(
     transcript_sha = _sha256_json(turns) if transcript is not None else None
     trace_sha = _sha256_json(spans) if trace is not None else None
     result = _base_result(rubric)
-    result["input_refs"] = {"transcript_sha256": transcript_sha, "trace_sha256": trace_sha}
+    input_refs: Dict[str, Any] = {"transcript_sha256": transcript_sha,
+                                  "trace_sha256": trace_sha}
+    if rubric.get("knowledge"):
+        input_refs["knowledge_sha256"] = (_sha256_text(knowledge)
+                                          if knowledge else None)
+    result["input_refs"] = dict(input_refs)
 
     # 1. A human_rubric is never scored by a model.
     if rubric["kind"] == "human_rubric":
@@ -897,7 +1061,7 @@ def evaluate_rubric(
         return result
 
     # 2. Missing required evidence -> INCONCLUSIVE (no model call).
-    missing = _evidence_present(rubric, turns, spans)
+    missing = _evidence_present(rubric, turns, spans, knowledge)
     if missing is not None:
         result["status"] = "INCONCLUSIVE"
         result["rationale"] = missing
@@ -920,6 +1084,10 @@ def evaluate_rubric(
         "transcript": turns,
         "trace": spans if "tool_trace" in rubric["evidence"] else [],
     }
+    if rubric.get("knowledge"):
+        # Bound into the cache key only for a rubric that reads it, so every
+        # rubric without ``knowledge`` keeps its existing content address.
+        input_payload["knowledge"] = knowledge or None
     input_sha = _sha256_json(input_payload)
     p_sha = prompt_sha256()
     model_id = judge.model
@@ -933,7 +1101,7 @@ def evaluate_rubric(
 
     # 4. Fresh query: run the model `repetitions` times, aggregate.
     system = _SYSTEM_PROMPT
-    user = _render_user_prompt(rubric, turns, spans)
+    user = _render_user_prompt(rubric, turns, spans, knowledge)
     reps = rubric["evaluation"]["repetitions"]
     try:
         digest = judge.model_digest()
@@ -987,7 +1155,7 @@ def evaluate_rubric(
             "confidence_required": conf_req,
             "citations": chosen["citations"],
         },
-        "input_refs": {"transcript_sha256": transcript_sha, "trace_sha256": trace_sha},
+        "input_refs": dict(input_refs),
         "review": _review_block(rubric, status, agg["disagreement"], agg["confidence"], conf_req),
     }
     if rubric.get("dimension"):
@@ -1138,6 +1306,7 @@ def evaluate_rubric_lane(
     gate: bool = False,
     sign: bool = False,
     timing: Any = None,
+    knowledge: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Evaluate a whole rubric lane and return a ``rubric.v1`` envelope. ADVISORY
     by default (``exit_code`` 0 regardless of verdicts); ``gate=True`` makes any
@@ -1147,7 +1316,8 @@ def evaluate_rubric_lane(
     into a deterministic count and never emits an ``overall_score``."""
     results = [
         evaluate_rubric(r, transcript=transcript, trace=trace, judge=judge,
-                        cache=cache, no_cache=no_cache, sign=sign, timing=timing)
+                        cache=cache, no_cache=no_cache, sign=sign, timing=timing,
+                        knowledge=knowledge)
         for r in rubrics
     ]
     return rubric_envelope(results, gate=gate)

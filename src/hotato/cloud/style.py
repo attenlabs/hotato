@@ -59,6 +59,8 @@ button.secondary,.btn.secondary{background:%(card2)s;color:%(cream)s;border:1px 
 button.danger{background:%(red)s}
 .err{border:1px solid %(red)s;background:%(red_wash)s;border-radius:10px;padding:10px 12px;margin:0 0 14px}
 .ok{border:1px solid %(green)s;border-radius:10px;padding:10px 12px;margin:0 0 14px}
+.demo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border:1px solid %(ember)s;
+ border-radius:10px;padding:10px 12px;margin:0 0 14px}
 .secret{word-break:break-all;background:%(bg)s;border:1px dashed %(ember)s;border-radius:10px;padding:10px 12px}
 pre{background:%(bg)s;border:1px solid %(line)s;border-radius:10px;padding:10px 12px;overflow-x:auto;margin:6px 0}
 .turn{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid %(line)s}
@@ -68,20 +70,88 @@ pre{background:%(bg)s;border:1px solid %(line)s;border-radius:10px;padding:10px 
 .turn .txt{flex:1;min-width:0;overflow-wrap:anywhere}
 .auth{max-width:420px;margin:8vh auto 0;padding:0 16px}
 .conn{border-top:1px solid %(line)s;padding:10px 0}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}
+.kv dt{color:%(muted)s}.kv dd{margin:0;overflow-wrap:anywhere}
 .nm{margin:0}.fit{flex:0 0 auto!important}.di{display:inline}.stat .v.sm{font-size:17px}.h3{font-size:14px}
 input.auto{width:auto}
 .pager{display:flex;gap:10px;align-items:center;margin-top:12px}
 details>summary{cursor:pointer;padding:6px 0}
+.meter{padding:6px 0 10px}
+progress{width:100%%;height:12px;border:1px solid %(line)s;border-radius:999px;overflow:hidden;
+ background:%(bg)s;-webkit-appearance:none;appearance:none}
+progress::-webkit-progress-bar{background:%(bg)s}
+progress::-webkit-progress-value{background:%(ember)s}
+progress::-moz-progress-bar{background:%(ember)s}
+ul.plain{list-style:none;padding:0;margin:8px 0 12px}ul.plain li{padding:2px 0}
+.chip.passed,.chip.done{background:%(green)s;color:%(on_accent)s;border-color:%(green)s}
+.chip.failed,.chip.error{background:%(red)s;color:%(on_accent)s;border-color:%(red)s}
+.chip.blocked{background:%(attention)s;color:%(on_accent)s;border-color:%(attention)s}
+.chip.running{border-color:%(ember)s;color:%(ember)s}
+fieldset.card{display:block;width:100%%}fieldset legend{padding:0 4px}
+.checks label{display:flex;gap:10px;align-items:flex-start;color:%(cream)s;font-size:14px;margin:8px 0}
+.checks input{width:auto;flex:none;margin-top:4px}
+.tl{overflow-x:auto}.tl svg{max-width:100%%;height:auto}.tl svg.tl-svg{width:100%%;min-width:520px}
+.why{font-size:13px;color:%(cream)s;margin-top:2px}.verdict .why{font-size:15px;font-weight:600}
+.chip.completed{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
+.chip.sev-critical{background:%(red)s;color:%(on_accent)s;border-color:%(red)s}
+.chip.sev-warning{background:%(attention)s;color:%(on_accent)s;border-color:%(attention)s}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pin{border-color:%(ember)s}
+.feed{list-style:none;padding:0;margin:0}.feed li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;
+ padding:8px 0;border-bottom:1px solid %(line)s}.feed li:last-child{border-bottom:0}.feed .d{flex:1 1 260px;min-width:0}
+audio{width:100%%}
 @media (max-width:560px){.turn{flex-wrap:wrap}.turn .who,.turn .t{flex:0 0 auto}}
 @media print{body{background:%(paper)s;color:%(paper_ink)s}.card,.stat{background:%(paper)s;border-color:%(paper_line)s}}
 """ % _C
 
 APP_JS = """
 document.addEventListener('click', function (e) {
+  var c = e.target.closest('[data-copy]');
+  if (c) {
+    var src = document.getElementById(c.getAttribute('data-copy'));
+    if (src && navigator.clipboard) {
+      navigator.clipboard.writeText(src.textContent).then(function () {
+        var was = c.textContent; c.textContent = 'Copied';
+        setTimeout(function () { c.textContent = was; }, 1500);
+      });
+    }
+    return;
+  }
   var b = e.target.closest('[data-fill]');
   if (!b) return;
   var t = document.getElementById(b.getAttribute('data-fill'));
   var src = document.getElementById(b.getAttribute('data-from'));
   if (t && src) { t.value = src.textContent; t.focus(); }
 });
+(function () {
+  // Run detail: poll the status JSON while calls are queued or running.
+  var live = document.querySelector('[data-poll]');
+  if (!live) return;
+  var url = live.getAttribute('data-poll');
+  var ran = {passed: 1, failed: 1, completed: 1, error: 1};
+  function dur(x) {  // mirrors deps.fmt_dur
+    var s = Math.round(x);
+    return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + (s % 60)).slice(-2) + 's' : s + 's';
+  }
+  function tick() {
+    fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        d.cases.forEach(function (c) {
+          var el = document.getElementById('st-' + c.id);
+          if (el && el.textContent !== c.status) { el.textContent = c.status; el.className = 'chip ' + c.status; }
+          var len = document.getElementById('len-' + c.id);
+          if (len && ran[c.status] && c.seconds != null) len.textContent = dur(c.seconds);
+        });
+        var p = document.getElementById('run-progress');
+        if (p) p.textContent = d.finished + ' of ' + d.n_cases + ' calls finished';
+        var s = document.getElementById('run-status');
+        if (s) { s.textContent = d.status; s.className = 'chip ' + d.status; }
+        if (d.status === 'queued' || d.status === 'running') setTimeout(tick, 2000);
+        else location.reload();
+      })
+      .catch(function () { setTimeout(tick, 5000); });
+  }
+  setTimeout(tick, 2000);
+})();
 """

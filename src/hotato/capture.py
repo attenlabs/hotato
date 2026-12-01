@@ -74,6 +74,7 @@ __all__ = [
     "capture_synthflow",
     "capture_millis",
     "capture_cartesia",
+    "capture_telnyx",
     "fetch_one",
     "list_calls",
     "pull",
@@ -108,7 +109,8 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 CAPTURE_STACKS = STACKS + MONO_STACKS
 
 # Auto-pull, dual-channel: Hotato fetches a separated (2-channel) recording.
-DUAL_PULL_STACKS = ("vapi", "twilio", "retell")
+# Telnyx recordings made with dual channels are fetched and checked for 2.
+DUAL_PULL_STACKS = ("vapi", "twilio", "retell", "telnyx")
 
 # `connect` / `pull` / `sweep` operate on the vendor-hosted-recording stacks.
 # LiveKit and Pipecat are capture-in-your-infra (no vendor list/fetch), so they
@@ -118,15 +120,15 @@ CONNECT_STACKS = PULL_STACKS
 
 # Channel mode per stack (drives the --allow-mono gate on pull/capture).
 STACK_CHANNELS = {
-    "vapi": "dual", "twilio": "dual", "retell": "dual",
+    "vapi": "dual", "twilio": "dual", "retell": "dual", "telnyx": "dual",
     "bland": "mono", "elevenlabs": "mono", "synthflow": "mono",
     "millis": "mono", "cartesia": "mono",
 }
 
 # Stacks whose list-recent-calls endpoint is documented by the vendor.
 # Retell's is ``POST /v3/list-calls``; ``get-call`` stays on v2.
-LIST_STACKS = ("vapi", "twilio", "retell", "bland", "elevenlabs", "synthflow",
-               "millis", "cartesia")
+LIST_STACKS = ("vapi", "twilio", "retell", "telnyx", "bland", "elevenlabs",
+               "synthflow", "millis", "cartesia")
 
 # Per-stack credential contract for connect/pull/sweep. ``fields`` are required;
 # ``optional`` are only needed for the list endpoint (e.g. Synthflow's model_id,
@@ -142,8 +144,11 @@ CONNECT_SPECS = {
                        "auth_token": "TWILIO_AUTH_TOKEN"}},
     "bland": {"fields": ["api_key"], "optional": [],
               "env": {"api_key": "BLAND_API_KEY"}},
-    "elevenlabs": {"fields": ["api_key"], "optional": [],
-                   "env": {"api_key": "ELEVENLABS_API_KEY"}},
+    "telnyx": {"fields": ["api_key"], "optional": [],
+               "env": {"api_key": "TELNYX_API_KEY"}},
+    "elevenlabs": {"fields": ["api_key"], "optional": ["agent_id"],
+                   "env": {"api_key": "ELEVENLABS_API_KEY",
+                           "agent_id": "ELEVENLABS_AGENT_ID"}},
     "synthflow": {"fields": ["api_key"], "optional": ["model_id"],
                   "env": {"api_key": "SYNTHFLOW_API_KEY",
                           "model_id": "SYNTHFLOW_MODEL_ID"}},
@@ -1800,27 +1805,102 @@ def _list_bland(creds, since, limit):
 
 def _list_elevenlabs(creds, since, limit):
     # GET https://api.elevenlabs.io/v1/convai/conversations
-    # (page_size, call_start_after_unix) -> {"conversations": [{conversation_id,
-    # start_time_unix_secs}], has_more, next_cursor}. (spec: ElevenLabs list)
+    # (agent_id, page_size <= 100, cursor, call_start_after_unix) ->
+    # {"conversations": [{conversation_id, agent_id, start_time_unix_secs,
+    # status}], has_more, next_cursor}. (spec: ElevenLabs list) The optional
+    # agent_id narrows the list to one agent; without it every agent the key
+    # can see is listed. Pages follow next_cursor while has_more is true.
     from urllib.parse import urlencode
 
-    params = {"page_size": str(min(limit, 100))}
-    if since is not None:
-        params["call_start_after_unix"] = str(int(since))
-    data = _http_get_json(
-        f"https://api.elevenlabs.io/v1/convai/conversations?{urlencode(params)}",
-        headers={"xi-api-key": creds["api_key"]},
-    )
-    convs = data.get("conversations") if isinstance(data, dict) else None
-    if not isinstance(convs, list):
-        raise _bad_payload("elevenlabs", "conversations[] array")
+    headers = {"xi-api-key": creds["api_key"], "Accept": "application/json"}
     out = []
-    for c in convs:
-        if isinstance(c, dict) and c.get("conversation_id"):
-            out.append({
-                "id": str(c["conversation_id"]),
-                "created": _as_epoch(c.get("start_time_unix_secs")),
-            })
+    cursor = None
+    for _ in range(100):  # hard bound on pages
+        params = {"page_size": str(max(1, min(int(limit) - len(out), 100)))}
+        if creds.get("agent_id"):
+            params["agent_id"] = str(creds["agent_id"])
+        if since is not None:
+            params["call_start_after_unix"] = str(int(since))
+        if cursor:
+            params["cursor"] = cursor
+        data = _http_get_json(
+            "https://api.elevenlabs.io/v1/convai/conversations?"
+            + urlencode(params),
+            headers=headers,
+        )
+        convs = data.get("conversations") if isinstance(data, dict) else None
+        if not isinstance(convs, list):
+            raise _bad_payload("elevenlabs", "conversations[] array")
+        for c in convs:
+            if isinstance(c, dict) and c.get("conversation_id"):
+                item = {
+                    "id": str(c["conversation_id"]),
+                    "created": _as_epoch(c.get("start_time_unix_secs")),
+                }
+                if c.get("agent_id"):
+                    item["agent_id"] = str(c["agent_id"])
+                out.append(item)
+        nxt = data.get("next_cursor")
+        cursor = nxt if isinstance(nxt, str) and nxt else None
+        if len(out) >= limit or not data.get("has_more") or not cursor:
+            break
+    return out
+
+
+def _telnyx_data(doc, what: str):
+    """Telnyx v2 wraps every response body in ``{"data": ...}``. Unwrap it,
+    tolerating an already-bare object (a proxy or an older response)."""
+    if isinstance(doc, dict) and "data" in doc:
+        return doc["data"]
+    if isinstance(doc, dict):
+        return doc
+    raise _bad_payload("telnyx", what)
+
+
+def _list_telnyx(creds, since, limit):
+    # GET https://api.telnyx.com/v2/recordings (Bearer TELNYX_API_KEY).
+    # Params: page[number], page[size], filter[created_at][gte] (ISO 8601).
+    # Response: {"data": [{id, created_at, recording_started_at, channels,
+    # call_session_id, download_urls: {wav, mp3}}], "meta": {page_number,
+    # total_pages}}. Field names are from Telnyx's public API reference; the
+    # parser reads them defensively and the since cutoff is re-applied
+    # client-side by list_calls.
+    from urllib.parse import urlencode
+
+    headers = {"Authorization": f"Bearer {creds['api_key']}",
+               "Accept": "application/json"}
+    out = []
+    page = 1
+    for _ in range(100):  # hard bound on pages
+        size = max(1, min(int(limit) - len(out), 250))
+        params = {"page[number]": str(page), "page[size]": str(size)}
+        if since is not None:
+            params["filter[created_at][gte]"] = _iso(since)
+        data = _http_get_json(
+            f"https://api.telnyx.com/v2/recordings?{urlencode(params)}",
+            headers=headers,
+        )
+        rows = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise _bad_payload("telnyx", "data[] array of recordings")
+        for r in rows:
+            if isinstance(r, dict) and r.get("id"):
+                item = {
+                    "id": str(r["id"]),
+                    "created": _as_epoch(r.get("recording_started_at")
+                                         or r.get("created_at")),
+                }
+                out.append(item)
+        meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+        total = meta.get("total_pages")
+        if len(out) >= limit or not rows:
+            break
+        if isinstance(total, int) and not isinstance(total, bool):
+            if page >= total:
+                break
+        elif len(rows) < size:
+            break
+        page += 1
     return out
 
 
@@ -1920,6 +2000,7 @@ _LIST_FUNCS = {
     "vapi": _list_vapi,
     "twilio": _list_twilio,
     "retell": _list_retell,
+    "telnyx": _list_telnyx,
     "bland": _list_bland,
     "elevenlabs": _list_elevenlabs,
     "synthflow": _list_synthflow,
@@ -1990,12 +2071,50 @@ def capture_elevenlabs(*, conversation_id, api_key, out_path=None,
                        base_url="https://api.elevenlabs.io", timeout=60):
     """Download an ElevenLabs conversation's MONO audio. (spec: GET
     /v1/convai/conversations/{id}/audio returns the combined full-conversation
-    audio with no separate caller/agent channels -> --allow-mono only.)"""
+    audio with no separate caller/agent channels -> --allow-mono only.)
+
+    The documented body is an MP3. When the downloaded bytes are MP3 rather
+    than WAV, the file is renamed to ``.mp3`` (and that path returned), so
+    autopsy, scan and monitor read it through their ffmpeg path instead of
+    failing to parse MP3 bytes as a WAV."""
+    from urllib.parse import quote
+
     dest = _out_wav(out_path, "hotato-elevenlabs-")
-    return _download(
-        f"{base_url.rstrip('/')}/v1/convai/conversations/{conversation_id}/audio",
+    path = _download(
+        f"{base_url.rstrip('/')}/v1/convai/conversations/"
+        f"{quote(str(conversation_id), safe='')}/audio",
         dest, headers={"xi-api-key": api_key}, timeout=max(timeout, 120),
     )
+    return _name_by_content(path)
+
+
+def _looks_like_mp3(head: bytes) -> bool:
+    """An ID3 tag, or an MPEG audio frame sync (11 set bits)."""
+    if head.startswith(b"ID3"):
+        return True
+    return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+
+
+def _name_by_content(path: str) -> str:
+    """Give a downloaded recording the extension its bytes call for: a file
+    saved as ``.wav`` that holds MP3 bytes is renamed to ``.mp3``. Returns the
+    (possibly new) path. A WAV, or anything unrecognised, keeps its name."""
+    try:
+        # open-ok: tool-controlled path (the regular file _download just wrote)
+        with open(path, "rb") as fh:
+            head = fh.read(4)
+    except OSError:
+        return path
+    if head.startswith(b"RIFF") or not _looks_like_mp3(head):
+        return path
+    root, ext = os.path.splitext(path)
+    if ext.lower() == ".mp3":
+        return path
+    if root.endswith(".captured"):  # the temp-file suffix from _out_wav
+        root = root[: -len(".captured")]
+    new_path = root + ".mp3"
+    os.replace(path, new_path)
+    return new_path
 
 
 def capture_synthflow(*, call_id, api_key, out_path=None,
@@ -2062,6 +2181,63 @@ def capture_cartesia(*, call_id, api_key, out_path=None,
     )
 
 
+def capture_telnyx(*, recording_id, api_key, out_path=None,
+                   base_url="https://api.telnyx.com", timeout=60,
+                   allow_mono=False):
+    """Download a Telnyx call recording as WAV and return the local path.
+
+    API basis (Telnyx public API reference, read for this build):
+    ``GET {base}/v2/recordings/{id}`` with ``Authorization: Bearer
+    <TELNYX_API_KEY>`` returns ``{"data": {id, channels, download_urls:
+    {wav, mp3}, ...}}``. ``channels`` is ``"dual"`` when the call was recorded
+    with dual channels (``RecordingChannels=dual`` on a TeXML call,
+    ``record_channels=dual`` on Call Control). The WAV is fetched and must
+    have exactly 2 channels; a single-channel recording is refused unless
+    ``allow_mono`` is set. The download URL is pre-signed, so the API key is
+    attached only when it points at the Telnyx API origin itself.
+
+    Channel order: Telnyx does not document which party lands on which channel
+    for every call shape. For a TeXML call hotato places, the first channel
+    carries the leg hotato's scripted caller speaks on; if the parties look
+    swapped, pass ``--caller-channel 1 --agent-channel 0``."""
+    from urllib.parse import quote
+
+    auth = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    doc = _http_get_json(
+        f"{base_url.rstrip('/')}/v2/recordings/{quote(str(recording_id), safe='')}",
+        headers=auth, timeout=timeout,
+    )
+    rec = _require_json_object(_telnyx_data(doc, "recording object"),
+                               f"Telnyx recording {recording_id!r}")
+    urls = rec.get("download_urls")
+    url = urls.get("wav") if isinstance(urls, dict) else None
+    if not url:
+        raise ValueError(
+            f"Telnyx recording {recording_id!r} has no download_urls.wav; "
+            "hotato scores the WAV file (an MP3 cannot be checked for two "
+            "channels). Record the call with WAV format."
+        )
+    channels = str(rec.get("channels") or "").strip().lower()
+    if channels in ("single", "mono", "1") and not allow_mono:
+        raise ValueError(
+            f"Telnyx recording {recording_id!r} is single-channel; {_MONO_WHY}. "
+            "Record with RecordingChannels=dual (TeXML) or record_channels=dual "
+            "(Call Control), or pass --allow-mono to score the mix (degraded, "
+            "indicative only)."
+        )
+    url = _require_url_str(url, "Telnyx download_urls.wav")
+    dest = _out_wav(out_path, "hotato-telnyx-")
+    return _download(
+        url, dest,
+        headers=_auth_headers_for(url, base_url,
+                                  {"Authorization": f"Bearer {api_key}"}),
+        timeout=max(timeout, 120),
+        validate=None if allow_mono else (
+            lambda tmp: _require_two_channels(tmp, "Telnyx (download_urls.wav)")
+        ),
+    )
+
+
 def fetch_one(stack, ident, creds, out_path=None, *, allow_mono=False):
     """Fetch ONE recording for ``stack`` by id/sid into ``out_path`` (or a temp
     file) and return the local WAV path. Reuses the existing single-call
@@ -2077,6 +2253,9 @@ def fetch_one(stack, ident, creds, out_path=None, *, allow_mono=False):
         return capture_twilio(recording_sid=ident, account_sid=creds["account_sid"],
                              auth_token=creds["auth_token"], out_path=out_path,
                              allow_mono=allow_mono)
+    if stack == "telnyx":
+        return capture_telnyx(recording_id=ident, api_key=creds["api_key"],
+                              out_path=out_path, allow_mono=allow_mono)
     if stack == "bland":
         return capture_bland(call_id=ident, api_key=creds["api_key"], out_path=out_path)
     if stack == "elevenlabs":
@@ -2218,9 +2397,11 @@ def pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
         preexisting = os.path.exists(dest)
         try:
             path = fetch_one(stack, ident, creds, dest, allow_mono=allow_mono)
-            pulled.append({"id": ident, "path": path})
+            entry = {"id": ident, "path": path}
+            pulled.append(entry)
             if log:
                 log(f"[{stack}] pulled {ident} -> {path}")
+            _write_pulled_record(stack, ident, creds, path, entry, log)
         except Exception as exc:
             # Backstop for validate-before-publish (the adapters delete rejected
             # downloads before they reach dest): if a skipped call nonetheless
@@ -2250,6 +2431,43 @@ def pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
         "pulled": pulled,
         "skipped": skipped,
     }
+
+
+def _elevenlabs_record(ident, creds, audio_path):
+    from .integrations import elevenlabs as _el
+
+    doc = _el.fetch_conversation(ident, creds["api_key"])
+    return _el.conversation_to_call_record(doc, audio_path=audio_path)
+
+
+# Stacks whose provider API returns a transcript and metadata per call. pull
+# writes them as a ``hotato.call-record.v1`` file next to the audio.
+_RECORD_FUNCS = {
+    "elevenlabs": _elevenlabs_record,
+}
+
+
+def _write_pulled_record(stack, ident, creds, audio_path, entry, log) -> None:
+    """Write ``<audio>.call.json`` for a stack in :data:`_RECORD_FUNCS`. The
+    audio is already pulled, so a record that cannot be fetched is noted on the
+    entry (``record_error``) and the pull continues."""
+    fn = _RECORD_FUNCS.get(stack)
+    if fn is None:
+        return
+    from .integrations import call_record as _cr
+
+    try:
+        record = fn(ident, creds, audio_path)
+        rpath = _cr.record_path_for(audio_path)
+        _cr.write_call_record(rpath, record)
+        entry["record"] = rpath
+        if log:
+            log(f"[{stack}] call record {ident} -> {rpath}")
+    except Exception as exc:  # noqa: BLE001 - the audio is pulled; keep going
+        reason = _errors.sanitize_urls_in_text(str(exc)) or type(exc).__name__
+        entry["record_error"] = reason
+        if log:
+            log(f"[{stack}] call record for {ident} not written: {reason}")
 
 
 # --- CLI orchestration: connect / pull / sweep ------------------------------

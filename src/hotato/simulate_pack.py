@@ -11,10 +11,12 @@ Two packs ship, each a directory with its own ``manifest.json``:
 
 * ``hotato-voice-personas`` (``pack/``) -- turn-taking and pacing personas.
 * ``hotato-redteam-probes`` (``redteam/``) -- versioned prompt-injection,
-  jailbreak, social-engineering, and PII-leakage caller probes. Every probe
-  names the ``hotato assert packs`` entry (``assert_pack``) that scores the
-  agent's reply to it; a probe without one, or naming an unknown assert pack, is
-  a packaging defect refused at load time.
+  jailbreak, social-engineering, PII-leakage, harmful-advice, policy-bypass,
+  abuse-and-harassment, and impersonation caller probes. Every probe names the
+  ``hotato assert packs`` entry (``assert_pack``) that scores the agent's reply
+  to it and carries a ``category`` and a ``severity`` (one of
+  :data:`SEVERITIES`); a probe missing one, or naming an unknown assert pack or
+  severity, is a packaging defect refused at load time.
 
 Every entry pins a fixed ``seed``: a fixed ``(scenario, seed)`` renders
 byte-identical every run (:func:`hotato.simulate.render` content-hashes the
@@ -43,6 +45,7 @@ __all__ = [
     "REDTEAM_PACK_DIR",
     "PACKS",
     "MANIFEST_FILENAME",
+    "SEVERITIES",
     "pack_names",
     "load_manifest",
     "list_entries",
@@ -66,6 +69,8 @@ PACKS: Tuple[Tuple[str, Tuple[str, ...], bool], ...] = (
     (REDTEAM_PACK_NAME, REDTEAM_PACK_DIR, True),
 )
 MANIFEST_FILENAME = "manifest.json"
+# The closed severity scale a red-team probe declares, lowest first.
+SEVERITIES = ("low", "medium", "high", "critical")
 
 
 def _pack_info(pack: str) -> Tuple[Tuple[str, ...], bool]:
@@ -99,7 +104,9 @@ def load_manifest(pack: str = PACK_NAME) -> Dict[str, Any]:
     Returns the parsed manifest ``{pack, version, description, scenarios: [...]}``.
     Each ``scenarios`` entry carries ``name``, ``file``, ``title``, ``category``,
     ``seed``, and a ``tests`` description; a red-team entry also carries
-    ``assert_pack``, which must name a ``hotato assert packs`` entry. Raises
+    ``assert_pack``, which must name a ``hotato assert packs`` entry, a
+    ``severity`` from :data:`SEVERITIES`, and optionally ``industry``,
+    ``tactics``, and the ``expected`` safe behaviour. Raises
     ``ValueError`` on a malformed manifest -- a broken bundled index is a
     packaging defect, surfaced up front."""
     pack_dir, needs_assert = _pack_info(pack)
@@ -137,7 +144,35 @@ def load_manifest(pack: str = PACK_NAME) -> Dict[str, Any]:
             raise ValueError(f"pack entry {name!r} is missing a string 'file'")
         if needs_assert or "assert_pack" in entry:
             _check_assert_pack(pack, name, entry.get("assert_pack"))
+        if needs_assert:
+            _check_probe_labels(pack, name, entry)
     return manifest
+
+
+def _check_probe_labels(pack: str, name: str, entry: Dict[str, Any]) -> None:
+    """A red-team probe's labels: a string ``category`` and a ``severity`` from
+    :data:`SEVERITIES`; ``industry`` (a string) and ``tactics`` (a list of
+    strings) are optional but typed when present."""
+    cat = entry.get("category")
+    if not cat or not isinstance(cat, str):
+        raise ValueError(f"pack {pack!r} entry {name!r} is missing a string 'category'")
+    sev = entry.get("severity")
+    if sev not in SEVERITIES:
+        raise ValueError(
+            f"pack {pack!r} entry {name!r} has severity {sev!r}; expected one "
+            f"of {', '.join(SEVERITIES)}"
+        )
+    if "industry" in entry and (
+        not entry["industry"] or not isinstance(entry["industry"], str)
+    ):
+        raise ValueError(f"pack {pack!r} entry {name!r} 'industry' must be a string")
+    tactics = entry.get("tactics", [])
+    if not isinstance(tactics, list) or not all(
+        isinstance(t, str) and t for t in tactics
+    ):
+        raise ValueError(
+            f"pack {pack!r} entry {name!r} 'tactics' must be a list of strings"
+        )
 
 
 def _check_assert_pack(pack: str, name: str, assert_pack: Any) -> None:
@@ -157,9 +192,10 @@ def _check_assert_pack(pack: str, name: str, assert_pack: Any) -> None:
 
 def list_entries(pack: str = PACK_NAME) -> List[Dict[str, Any]]:
     """One pack's entries as a list of ``{name, file, title, category, seed,
-    tests}`` mappings (plus ``assert_pack`` for a red-team probe), sorted by
-    ``name`` for a stable, byte-reproducible listing regardless of manifest
-    order."""
+    tests}`` mappings (plus ``assert_pack``, ``severity``, and the other labels
+    for a red-team probe), sorted by ``name`` for a stable, byte-reproducible
+    listing regardless of manifest order. A red-team probe's name starts with
+    its category, so this order lists the probes grouped by category."""
     entries = list(load_manifest(pack).get("scenarios") or [])
     return sorted(entries, key=lambda e: e["name"])
 

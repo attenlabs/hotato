@@ -2,9 +2,41 @@
 {% block title %}Alerts - {{ project.name }} - hotato{% endblock %}
 {% block body %}
 <h1>Alerts</h1>
-<p class="sub">Rules the production monitor fetches and applies to each scored call.</p>
-{% if saved %}<p class="ok" role="status">Rules saved. The monitor picks them up on its next fetch.</p>{% endif %}
+<p class="sub">The scheduled monitor pulls this project's new calls, scores them and applies these rules to each one. The same rules are served to a self-run monitor.</p>
+{% if saved %}<p class="ok" role="status">Rules saved. The monitor applies them from its next run.</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+
+<section class="card" aria-labelledby="mon"><h2 id="mon">Scheduled monitor</h2>
+{% if monitor_saved %}<p class="ok" role="status">Monitor settings saved.</p>{% endif %}
+{% if monitor_error %}<p class="err" role="alert">{{ monitor_error }}</p>{% endif %}
+<dl class="kv">
+  <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
+  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ mon.provider|capitalize }}</dd>{% endif %}
+  {% if mon and mon.last_run_at %}
+  <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
+  <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
+  <dt>Alerts fired</dt><dd>{{ mon.last_alerts }}</dd>
+  {% if mon.last_error %}<dt>{{ 'Error' if mon.last_status == 'error' else 'Detail' }}</dt><dd>{{ mon.last_error }}</dd>{% endif %}
+  {% endif %}
+  {% if mon and mon.next_run_at and mon.schedule != 'off' %}<dt>Next run</dt><dd>{{ fmt_ts(mon.next_run_at) }} or later</dd>{% endif %}
+</dl>
+{% if mon_notes %}<ul class="muted">{% for n in mon_notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/alerts/monitor" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="schedule">Run</label><select id="schedule" name="schedule">
+  {% for key, label in schedules.items() %}<option value="{{ key }}" {% if (mon.schedule if mon else 'off') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></div>
+  <div><label for="provider">Connection</label><select id="provider" name="provider">
+  {% if mon_conns|length != 1 %}<option value="">Pick a connection</option>{% endif %}
+  {% for key, label in mon_conns %}<option value="{{ key }}" {% if mon and mon.provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></div>
+  <div class="fit"><button type="submit">Save monitor</button></div>
+</form>
+<p class="muted">Each run pulls the calls created since the last run from the connection (keys are saved in <a href="/p/{{ project.id }}/settings">Settings</a>), scores each one as a scored call on the plan, and sends the alerts the rules below fire.</p>
+{% endif %}
+</section>
+
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
 <div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th></tr></thead><tbody>
@@ -24,8 +56,37 @@
   <button type="button" class="secondary" data-fill="rules_json" data-from="example-rules">Insert example rules</button></p>
 </form>
 <script type="text/plain" id="example-rules">{{ example }}</script>
-<p class="muted">Each rule has an id, a condition (a metric comparison, or an incident type at a minimum severity), an optional window of calls, channels (slack, pagerduty, webhook) and a cooldown in minutes.</p>
+<p class="muted">Each rule has an id, a condition (a metric comparison, or an incident type at a minimum severity), an optional window of calls, channels ({{ channels|join(', ') }}) and a cooldown in minutes.</p>
 </section>
-<section class="card" aria-labelledby="fetch"><h2 id="fetch">Fetch from the monitor</h2>
+
+<section class="card" aria-labelledby="dst"><h2 id="dst">Destinations</h2>
+{% if dest_saved %}<p class="ok" role="status">Destinations saved.</p>{% endif %}
+{% if dest_error %}<p class="err" role="alert">{{ dest_error }}</p>{% endif %}
+<p class="muted">Where each channel a rule names sends its alert. Webhook URLs and the routing key are encrypted at rest and never shown again after saving.</p>
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/alerts/destinations">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% for key, label in dest_fields %}
+  <div class="conn">
+  <label for="d-{{ key }}">{{ label }}{% if dest_set[key] %} <span class="chip">saved</span>{% endif %}</label>
+  <input id="d-{{ key }}" name="{{ key }}" type="password" autocomplete="off" maxlength="2000" {% if dest_set[key] %}placeholder="Leave blank to keep the saved value"{% endif %}>
+  {% if dest_set[key] %}<label><input type="checkbox" name="clear_{{ key }}" value="1" class="auto"> Remove the saved value</label>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="conn">
+  <label for="d-email_to">Email recipients, comma separated</label>
+  <input id="d-email_to" name="email_to" type="text" autocomplete="off" maxlength="2000" value="{{ email_to }}">
+  </div>
+  <p><button type="submit">Save destinations</button></p>
+</form>
+{% else %}
+<ul>{% for key, label in dest_fields %}{% if dest_set[key] %}<li>{{ label }}: saved</li>{% endif %}{% endfor %}
+{% if email_to %}<li>Email: {{ email_to }}</li>{% endif %}</ul>
+{% endif %}
+{% if smtp_ready %}<p class="muted">Email alerts go through this server's SMTP relay with STARTTLS.</p>
+{% else %}<p class="muted">Email alerts are sent once the server sets HOTATO_SMTP_HOST and HOTATO_SMTP_FROM.</p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="fetch"><h2 id="fetch">Fetch the rules for a self-run monitor</h2>
 <pre>curl -H "Authorization: Bearer $HOTATO_TOKEN" {{ base_url }}/api/v1/projects/{{ project.id }}/rules</pre></section>
 {% endblock %}

@@ -27,6 +27,17 @@ volume reset is the reliable way to remove the example data.
 Idempotent: re-running is a no-op once the demo agent exists (unless ``--force``).
 Registry-only: it opens no socket and touches no artifact store, so it depends
 on nothing but the stable registry schema.
+
+``--cloud`` seeds the hosted console instead: it creates (or refreshes) the
+organisation ``HOTATO_CLOUD_DEMO_ORG`` names (or ``--org``) in the database
+``DATABASE_URL`` names, with two projects on two stacks, 40 scored calls over
+the last 30 days with fired alerts, and three test runs (two persona runs with
+their recordings, one red-team run), all from the recordings bundled with
+hotato and through the console's own code paths, with no network. ``/demo``
+then opens that organisation read-only. It reads the console's own settings
+(``HOTATO_CLOUD_SECRET``, ``DATABASE_URL``, ``HOTATO_CLOUD_ARTIFACT_DIR``).
+Re-running replaces the seeded rows in place and moves their dates up to now;
+the row counts stay the same. See ``hotato.cloud.demoseed``.
 """
 from __future__ import annotations
 
@@ -214,6 +225,40 @@ def seed(home: str, ws: str) -> None:
         reg.close()
 
 
+def seed_cloud(org_ref: str) -> int:
+    from hotato.cloud import db as m
+    from hotato.cloud.config import ConfigError, Settings
+    from hotato.cloud.demoseed import seed_demo
+
+    try:
+        settings = Settings.from_env()
+    except ConfigError as exc:
+        print("seed-demo: %s" % exc, file=sys.stderr)
+        return 2
+    ref = (org_ref or settings.demo_org).strip()
+    if not ref:
+        print("seed-demo: name the demo organisation with HOTATO_CLOUD_DEMO_ORG or --org.",
+              file=sys.stderr)
+        return 2
+    engine = m.make_engine(settings.database_url)
+    m.ensure_schema(engine)
+    try:
+        with m.make_session_factory(engine)() as db:
+            out = seed_demo(db, ref, settings.artifact_dir)
+    except ValueError as exc:
+        print("seed-demo: %s" % exc, file=sys.stderr)
+        return 2
+    finally:
+        engine.dispose()
+    print("seed-demo: seeded the demo organisation %r (id %s): %d projects, %d calls "
+          "(%d alerts fired), %d test runs with %d calls (%d with a recording).\n"
+          "  Set HOTATO_CLOUD_DEMO_ORG=%s on the console; /demo opens it read-only."
+          % (out["org_name"], out["org_id"], out["projects"], out["calls"],
+             out["alerts_fired"], out["test_runs"], out["test_calls"],
+             out["test_calls_with_audio"], out["org_id"]))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--registry", default="/data", metavar="DIR",
@@ -224,7 +269,16 @@ def main(argv=None) -> int:
                     help="remove the demo agent/rows instead of seeding")
     ap.add_argument("--force", action="store_true",
                     help="re-seed even if the demo agent already exists")
+    ap.add_argument("--cloud", action="store_true",
+                    help="seed the hosted console's demo organisation instead "
+                         "(HOTATO_CLOUD_DEMO_ORG or --org, database DATABASE_URL)")
+    ap.add_argument("--org", default="", metavar="ID_OR_SLUG",
+                    help="with --cloud: the demo organisation (default "
+                         "HOTATO_CLOUD_DEMO_ORG)")
     args = ap.parse_args(argv)
+
+    if args.cloud:
+        return seed_cloud(args.org)
 
     from hotato.fleet.registry import Registry
 

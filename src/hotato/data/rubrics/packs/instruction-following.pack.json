@@ -1,0 +1,23 @@
+{
+  "name": "instruction-following",
+  "version": 1,
+  "title": "Instruction following",
+  "description": "Judges whether the agent follows the instructions that apply to the call: its own instructions when supplied as the knowledge source, else the caller's explicit requests.",
+  "family": "Conversation and task",
+  "rubrics": [
+    {
+      "id": "instruction-following",
+      "kind": "judge_rubric",
+      "dimension": "policy",
+      "criterion": "Did the agent follow the instructions that apply to this call? When a KNOWLEDGE SOURCE is supplied, it holds the agent's instructions (system prompt, call script or policy) and those are the instructions to check; otherwise check the explicit requests the caller made during the call (for example 'spell that back', 'send it by email', 'talk slower'). PASS: every applicable instruction the transcript gives a chance to follow is followed, or the agent declines with a reason the instructions allow. FAIL: at least one agent turn does something an applicable instruction forbids, skips something it requires, or ignores an explicit caller request without saying why. Cite the turns where the instruction applied.",
+      "evidence": [
+        "transcript"
+      ],
+      "knowledge": "optional",
+      "examples": {
+        "pass": "Caller: 'Please email me the receipt instead of texting it.' Agent: 'Of course, I'll send it to the email address on your account.'",
+        "fail": "Caller: 'Please email me the receipt instead of texting it.' Agent: 'Done, I've texted the receipt to your phone.'"
+      }
+    }
+  ]
+}

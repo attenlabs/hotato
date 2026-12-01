@@ -7,21 +7,24 @@ import datetime as dt
 import json
 import re
 from typing import Optional
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import connections, queries, schemas
+from . import connections, monitoring, plans, queries, schemas, simrun, turns, usage
 from . import db as m
 from .deps import (
     ANON_COOKIE,
+    ROLES,
     SESSION_COOKIE,
     ProjectCtx,
     client_ip,
     csrf_guard,
     current_user,
+    end_demo,
     get_db,
     note_attempt,
     owner_ctx,
@@ -30,7 +33,9 @@ from .deps import (
     redirect,
     render,
     require_user,
+    safe_href,
     safe_next,
+    session_user,
     start_session,
     throttled,
     user_projects,
@@ -38,6 +43,7 @@ from .deps import (
 from .security import (
     MIN_PASSWORD_LEN,
     TOKEN_PREFIX,
+    checkout_ref,
     hash_password,
     new_secret_token,
     sha256_hex,
@@ -93,10 +99,13 @@ def _users_exist(db: DbSession) -> bool:
 
 
 @router.get("/login")
-def login_form(request: Request, next: str = "/", user=Depends(current_user)):
-    if user:
-        return redirect(safe_next(next))
-    return render(request, "login.html", next=safe_next(next), error=None)
+def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db)):
+    if session_user(request, db):
+        resp = redirect(safe_next(next))
+    else:
+        resp = render(request, "login.html", next=safe_next(next), error=None)
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/login", dependencies=[Depends(csrf_guard)])
@@ -157,8 +166,10 @@ def _signup_open(request: Request, db: DbSession) -> bool:
 
 @router.get("/signup")
 def signup_form(request: Request, db: DbSession = Depends(get_db)):
-    return render(request, "signup.html", open=_signup_open(request, db), error=None,
+    resp = render(request, "signup.html", open=_signup_open(request, db), error=None,
                   first=not _users_exist(db))
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/signup", dependencies=[Depends(csrf_guard)])
@@ -183,8 +194,12 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         note_attempt(db, key)
         return render(request, "signup.html", 400, open=True, error=err, first=not _users_exist(db))
     note_attempt(db, key)
+    self_serve = request.app.state.settings.allow_signup  # not the always-allowed first user
     u = _create_account(db, email, password)
-    _, proj = create_org_with_project(db, u, org_name)
+    org, proj = create_org_with_project(db, u, org_name)
+    if self_serve and request.app.state.settings.plans:
+        db.add(m.OrgBilling(org_id=org.id, external_id=m.SELF_SERVE_PREFIX + org.id,
+                            plan=plans.DEFAULT_PLAN))
     resp = redirect(f"/p/{proj.id}/")
     start_session(request, db, u, resp)
     return resp
@@ -198,12 +213,13 @@ def _invite(db: DbSession, token: str) -> Optional[m.Invite]:
 
 
 @router.get("/invite/{token}")
-def invite_page(token: str, request: Request, db: DbSession = Depends(get_db),
-                user=Depends(current_user)):
+def invite_page(token: str, request: Request, db: DbSession = Depends(get_db)):
     inv = _invite(db, token)
     org = db.get(m.Org, inv.org_id) if inv else None
-    return render(request, "invite.html", user=user, invite=inv, org=org, error=None,
-                  token=token)
+    resp = render(request, "invite.html", user=session_user(request, db), invite=inv, org=org,
+                  error=None, token=token)
+    end_demo(request, resp)
+    return resp
 
 
 @router.post("/invite/{token}", dependencies=[Depends(csrf_guard)])
@@ -213,6 +229,9 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
     if inv is None:
         raise HTTPException(404, "this invite link is invalid, used or expired")
     org = db.get(m.Org, inv.org_id)
+    if user is None or not db.scalar(select(m.Membership).where(
+            m.Membership.org_id == inv.org_id, m.Membership.user_id == user.id)):
+        usage.enforce_seat(request, db, inv.org_id)  # before any account is created
     resp = None
     if user is None:
         key = f"invite:{client_ip(request)}"
@@ -250,7 +269,7 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
 @router.get("/")
 def home(request: Request, user=Depends(require_user), db: DbSession = Depends(get_db)):
     rows = user_projects(db, user)
-    if len(rows) == 1 and rows[0][2] == "member":
+    if len(rows) == 1 and rows[0][2] != "owner":
         return redirect(f"/p/{rows[0][0].id}/")
     orgs = {}
     for p, o, role in rows:
@@ -323,10 +342,40 @@ def calls(request: Request, agent: str = "", since: str = "7d", incident_type: s
 @router.get("/p/{pid}/calls/{call_pk}")
 def call_detail(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    c = _call(db, ctx, call_pk)
+    has_audio = bool(simrun.audio_file(request.app.state.settings, c.audio_path))
+    tl = c.timeline if isinstance(c.timeline, dict) else None
+    # a call is offered as a CI test when it carries a critical barge-in or
+    # talk-over: the moment `hotato pin` turns into a yield contract
+    target = turns.pin_target((tl or {}).get("incidents") or [])
+    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
+                   for i in c.incidents or [])
+    pin_cmd = None
+    if critical and has_audio and target and target.get("ref") \
+            and target.get("severity") == "critical":
+        pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
+    elif critical:
+        pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
+    n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
+    return render(request, "call.html", **_base(
+        request, ctx, user, db, "calls", call=c, has_audio=has_audio, timeline=tl,
+        pin_cmd=pin_cmd, n_warn=n_warn, summary=turns.recording_summary(tl)))
+
+
+def _call(db, ctx, call_pk) -> m.Call:
     c = db.scalar(select(m.Call).where(m.Call.id == call_pk, m.Call.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
-    return render(request, "call.html", **_base(request, ctx, user, db, "calls", call=c))
+    return c
+
+
+@router.get("/p/{pid}/calls/{call_pk}/audio")
+def call_audio(call_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
+               db: DbSession = Depends(get_db)):
+    path = simrun.audio_file(request.app.state.settings, _call(db, ctx, call_pk).audio_path)
+    if path is None:
+        raise HTTPException(404, "no recording for this call")
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
 
 
 # ---------------------------------------------------------------------- tests
@@ -338,8 +387,11 @@ def tests(request: Request, page: int = 1, ctx: ProjectCtx = Depends(project_ctx
     q = select(m.TestRun).where(m.TestRun.project_id == ctx.project.id)
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = db.scalars(q.order_by(m.TestRun.started_at.desc()).offset((page - 1) * 50).limit(50)).all()
+    sims = {s.test_run_pk: s for s in db.scalars(select(m.SimRun).where(
+        m.SimRun.test_run_pk.in_([r.id for r in rows])))} if rows else {}
     return render(request, "tests.html", **_base(
-        request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50))))
+        request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50)),
+        sims=sims))
 
 
 def _run(db, ctx, run_pk) -> m.TestRun:
@@ -357,8 +409,24 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
     cases = db.scalars(select(m.TestCaseRow).where(
         m.TestCaseRow.test_run_pk == r.id, m.TestCaseRow.project_id == ctx.project.id)
         .order_by(m.TestCaseRow.name)).all()
-    return render(request, "testrun.html", **_base(request, ctx, user, db, "tests", run=r,
-                                                   cases=cases))
+    sim = db.get(m.SimRun, r.id)
+    sim_cases = {}
+    if sim is not None:
+        sim_cases = {s.test_case_pk: s for s in db.scalars(select(m.SimCase).where(
+            m.SimCase.test_run_pk == r.id))}
+        order = {pk: s.seq for pk, s in sim_cases.items()}
+        cases = sorted(cases, key=lambda c: order.get(c.id, 0))
+    reasons = {c.id: turns.reason(_verdicts(c)) for c in cases}
+    statuses = [s.status for s in sim_cases.values()]
+    return render(request, "testrun.html", **_base(
+        request, ctx, user, db, "tests", run=r, cases=cases, sim=sim, sim_cases=sim_cases,
+        reasons=reasons, n_judged=sum(1 for s in statuses if s in simrun.CASE_JUDGED),
+        n_completed=statuses.count("completed")))
+
+
+def _verdicts(case: m.TestCaseRow) -> list:
+    runs = case.runs if isinstance(case.runs, list) else []
+    return [v for r in runs if isinstance(r, dict) for v in (r.get("verdicts") or [])]
 
 
 @router.get("/p/{pid}/tests/{run_pk}/cases/{case_pk}")
@@ -370,7 +438,15 @@ def test_case(run_pk: str, case_pk: str, request: Request, ctx: ProjectCtx = Dep
         m.TestCaseRow.project_id == ctx.project.id))
     if c is None:
         raise HTTPException(404, "not found")
-    return render(request, "case.html", **_base(request, ctx, user, db, "tests", run=r, case=c))
+    sc = db.get(m.SimCase, c.id)
+    has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
+    tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
+    pin = tl.get("pin") or {}
+    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if has_audio else None
+    return render(request, "case.html", **_base(
+        request, ctx, user, db, "tests", run=r, case=c, sim_case=sc, has_audio=has_audio,
+        reason=turns.reason(_verdicts(c)), pin_cmd=pin_cmd,
+        incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl)))
 
 
 # --------------------------------------------------------------------- alerts
@@ -379,14 +455,39 @@ def _rules_row(db, ctx):
     return db.get(m.ProjectRules, ctx.project.id)
 
 
+def _monitor_conns(db, project_id):
+    """The saved connections a monitor can pull from: [(provider, label)]."""
+    have = set(db.scalars(select(m.Connection.provider).where(
+        m.Connection.project_id == project_id,
+        m.Connection.provider.in_(monitoring.PROVIDERS))))
+    return [(p, connections.PROVIDERS[p]) for p in monitoring.PROVIDERS if p in have]
+
+
+def _alerts_ctx(request, ctx, user, db, **extra):
+    row = _rules_row(db, ctx)
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    saved = monitoring.load_destinations(request.app.state.vault, mon) if mon else {}
+    st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
+    c = _base(
+        request, ctx, user, db, "alerts", text=pretty_json(row.rules if row else []),
+        rules=row.rules if row else [], error=None, saved=request.query_params.get("saved"),
+        example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/"),
+        mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
+        mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
+        monitor_saved=request.query_params.get("monitor_saved"),
+        dest_fields=schemas.DESTINATION_FIELDS, dest_set={k: bool(saved.get(k)) for k, _ in
+                                                         schemas.DESTINATION_FIELDS},
+        email_to=", ".join(saved.get("email_to") or []), smtp_ready=monitoring.smtp_ready(),
+        dest_error=None, dest_saved=request.query_params.get("dest_saved"),
+        channels=schemas.CHANNELS)
+    c.update(extra)
+    return c
+
+
 @router.get("/p/{pid}/alerts")
 def alerts(request: Request, ctx: ProjectCtx = Depends(project_ctx),
            user=Depends(require_user), db: DbSession = Depends(get_db)):
-    row = _rules_row(db, ctx)
-    return render(request, "alerts.html", **_base(
-        request, ctx, user, db, "alerts", text=pretty_json(row.rules if row else []),
-        rules=row.rules if row else [], error=None, saved=request.query_params.get("saved"),
-        example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/")))
+    return render(request, "alerts.html", **_alerts_ctx(request, ctx, user, db))
 
 
 @router.post("/p/{pid}/alerts", dependencies=[Depends(csrf_guard)])
@@ -404,9 +505,8 @@ def alerts_save(request: Request, rules_json: str = Form(""),
         except schemas.SchemaError as exc:
             err = str(exc)
     if err:
-        return render(request, "alerts.html", 400, **_base(
-            request, ctx, user, db, "alerts", text=rules_json, rules=[], error=err, saved=None,
-            example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/")))
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, text=rules_json, rules=[], error=err, saved=None))
     row = _rules_row(db, ctx)
     if row is None:
         row = m.ProjectRules(project_id=ctx.project.id, rules=rules)
@@ -414,6 +514,87 @@ def alerts_save(request: Request, rules_json: str = Form(""),
     row.rules, row.updated_at, row.updated_by = rules, m.utcnow(), user.id
     db.commit()
     return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
+
+
+def _monitor_row(db, project_id) -> m.ProjectMonitor:
+    row = db.get(m.ProjectMonitor, project_id)
+    if row is None:
+        row = m.ProjectMonitor(project_id=project_id, schedule="off", state={})
+        db.add(row)
+    return row
+
+
+@router.post("/p/{pid}/alerts/monitor", dependencies=[Depends(csrf_guard)])
+def monitor_save(request: Request, schedule: str = Form("off"), provider: str = Form(""),
+                 ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                 db: DbSession = Depends(get_db)):
+    """The project's scheduled monitor: how often it runs and which connection it
+    pulls from. A new schedule is due at the next tick; a new connection starts
+    from a fresh cursor."""
+    conns = [p for p, _ in _monitor_conns(db, ctx.project.id)]
+    provider = provider.strip()
+    err = None
+    if schedule not in schemas.MONITOR_SCHEDULES:
+        err = "Pick a schedule from the list."
+    elif provider and provider not in conns:
+        err = "Pick one of the saved connections."
+    elif schedule != "off" and not provider and not conns:
+        err = "Save a Vapi, Retell or Twilio key in Settings first; the monitor pulls calls from it."
+    elif schedule != "off" and not provider and len(conns) > 1:
+        err = "Several connections are saved: pick the one to monitor."
+    if err:
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, monitor_error=err))
+    row = _monitor_row(db, ctx.project.id)
+    provider = provider or (conns[0] if len(conns) == 1 else None)
+    if provider != row.provider:
+        row.provider, row.cursor, row.state = provider, None, {}
+        row.next_run_at = None
+    if schedule != row.schedule:
+        row.schedule, row.next_run_at = schedule, None
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?monitor_saved=1")
+
+
+@router.post("/p/{pid}/alerts/destinations", dependencies=[Depends(csrf_guard)])
+async def destinations_save(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                            user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Where the project's alerts go. A secret field left blank keeps the saved
+    value; its "remove" box clears it. Email recipients are replaced as typed."""
+    form = await request.form()
+    field = lambda k: str(form.get(k) or "").strip()  # noqa: E731
+    row = _monitor_row(db, ctx.project.id)
+    vault, settings = request.app.state.vault, request.app.state.settings
+    merged = dict(monitoring.load_destinations(vault, row))
+    for key, _ in schemas.DESTINATION_FIELDS:
+        if field(f"clear_{key}"):
+            merged.pop(key, None)
+        elif field(key):
+            merged[key] = field(key)
+    merged["email_to"] = field("email_to")
+    err = None
+    try:
+        dest = schemas.validate_destinations(merged)
+    except schemas.SchemaError as exc:
+        where, _, msg = str(exc).partition(": ")
+        labels = dict(schemas.DESTINATION_FIELDS, email_to="Email recipients")
+        err = f"{labels.get(where[2:], 'Destinations')}: {msg}."
+    else:
+        if not settings.private_targets:
+            for key in monitoring.URL_KEYS:
+                if dest.get(key) and not monitoring.public_url_ok(
+                        dest[key], resolver=lambda _h, _p: []):
+                    err = (f"{dict(schemas.DESTINATION_FIELDS)[key]}: this server does not "
+                           "send to loopback or private-network hosts.")
+    if err:
+        db.rollback()
+        return render(request, "alerts.html", 400, **_alerts_ctx(
+            request, ctx, user, db, dest_error=err))
+    monitoring.save_destinations(vault, row, dest)
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?dest_saved=1")
 
 
 # ------------------------------------------------------------------- settings
@@ -426,7 +607,7 @@ def _settings_ctx(request, ctx, user, db, **extra):
     conns = {c.provider: c for c in db.scalars(select(m.Connection).where(
         m.Connection.project_id == ctx.project.id))}
     return _base(request, ctx, user, db, "settings", members=members, tokens=tokens, conns=conns,
-                 providers=connections.PROVIDERS, base_url=str(request.base_url).rstrip("/"),
+                 providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
                  new_token=None, invite_link=None, error=None, **extra)
 
 
@@ -467,6 +648,11 @@ def connection_save(request: Request, provider: str = Form(""), api_key: str = F
     api_key = api_key.strip()
     if not api_key or len(api_key) > 500:
         raise HTTPException(400, "paste the API key")
+    if provider == "twilio":
+        try:
+            connections.twilio_pair(api_key)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
     enc = request.app.state.vault.encrypt(api_key)
     row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
                                                m.Connection.provider == provider))
@@ -509,8 +695,9 @@ def connection_delete(provider: str, ctx: ProjectCtx = Depends(owner_ctx),
 @router.post("/p/{pid}/settings/invites", dependencies=[Depends(csrf_guard)])
 def invite_create(request: Request, role: str = Form("member"), ctx: ProjectCtx = Depends(owner_ctx),
                   user=Depends(require_user), db: DbSession = Depends(get_db)):
-    if role not in ("owner", "member"):
-        raise HTTPException(400, "role must be owner or member")
+    if role not in ROLES:
+        raise HTTPException(400, "role must be owner, member or viewer")
+    usage.enforce_seat(request, db, ctx.org.id)
     raw = new_secret_token()
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,
                     expires_at=m.utcnow() + dt.timedelta(days=7)))
@@ -536,3 +723,80 @@ def member_remove(member_user_id: str, request: Request, ctx: ProjectCtx = Depen
     db.delete(mem)
     db.commit()
     return redirect(f"/p/{ctx.project.id}/settings" if member_user_id != user.id else "/")
+
+
+# -------------------------------------------------------------------- billing
+
+BILLING_ROLES = ("owner", "admin")
+
+
+def _billing_org(db: DbSession, user: m.User, org_id: str) -> m.Org:
+    """The org whose billing the caller may see: the named one, else the caller's
+    first org as owner. A member who is not an owner or admin gets 403."""
+    q = (select(m.Org, m.Membership.role).join(m.Membership, m.Membership.org_id == m.Org.id)
+         .where(m.Membership.user_id == user.id))
+    rows = db.execute(q.where(m.Org.id == org_id) if org_id else q.order_by(m.Org.name)).all()
+    if not rows:
+        raise HTTPException(404, "not found")
+    for org, role in rows:
+        if role in BILLING_ROLES:
+            return org
+    raise HTTPException(403, "only an organisation owner can see billing")
+
+
+def with_query(url: str, **params) -> str:
+    """``url`` with ``params`` set in its query string (replacing any same-named
+    keys already there), URL-encoded."""
+    p = urlsplit(url)
+    q = [kv for kv in parse_qsl(p.query, keep_blank_values=True) if kv[0] not in params]
+    q += list(params.items())
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(q), p.fragment))
+
+
+def contact_href(settings, subject: str) -> Optional[str]:
+    """The billing URL, else a mailto to the billing email, else None."""
+    if safe_href(settings.billing_url):
+        return settings.billing_url
+    if "@" in settings.billing_email:
+        return "mailto:" + quote(settings.billing_email, safe="@") + "?subject=" + quote(subject)
+    return None
+
+
+def upgrade_href(settings, plan_key: str, org: m.Org, email: str) -> Optional[str]:
+    """Where an Upgrade button goes: the plan's Stripe Payment Link carrying the
+    signed org reference (security.checkout_ref: the buyer can edit it, so the
+    operator API checks the signature) and the owner's email; else contact_href.
+    None = the page shows no button rather than a dead one."""
+    link = {"pro": settings.checkout_pro, "team": settings.checkout_team}.get(plan_key, "")
+    if safe_href(link):
+        return with_query(link, client_reference_id=checkout_ref(settings.secret, org.id),
+                          prefilled_email=email)
+    return contact_href(settings, f"Upgrade {org.name} to {plans.PLANS[plan_key].name}")
+
+
+@router.get("/billing")
+def billing(request: Request, org: str = "", user=Depends(require_user),
+            db: DbSession = Depends(get_db)):
+    st = request.app.state.settings
+    if not st.plans:
+        raise HTTPException(404, "not found")
+    o = _billing_org(db, user, org)
+    bill = db.get(m.OrgBilling, o.id)
+    plan = plans.get(bill.plan) if bill is not None else None
+    period = usage.current_period()
+    used = usage.usage_for(db, o.id, period)
+    over = usage.overage(plan, used) if plan else dict.fromkeys(plans.METRICS, 0)
+    meters = [{"metric": k, "label": plans.METRIC_LABELS[k], "used": used[k],
+               "limit": plan.limit(k) if plan else None, "over": over[k],
+               "rate": plans.OVERAGE_USD[k]} for k in plans.METRICS]
+    upgrades = [{"plan": plans.PLANS[k], "current": plan is not None and plan.key == k,
+                 "href": upgrade_href(st, k, o, user.email)} for k in plans.UPGRADES]
+    seats = db.scalar(select(func.count()).select_from(m.Membership).where(
+        m.Membership.org_id == o.id)) or 0
+    first = db.scalar(select(m.Project).where(m.Project.org_id == o.id)
+                      .order_by(m.Project.created_at))
+    return render(request, "billing.html", user=user, billing_org=o, bill=bill, plan=plan,
+                  period=period, period_last=period.end - dt.timedelta(days=1), meters=meters,
+                  seats=seats, upgrades=upgrades, first_project=first, rates=plans.OVERAGE_USD,
+                  portal=safe_href(st.billing_portal_url),
+                  contact=contact_href(st, f"Enterprise plan for {o.name}"))

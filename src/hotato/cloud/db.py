@@ -20,10 +20,14 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
+    text,
 )
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from .plans import LEGACY_PLAN
 from .security import new_id
 
 
@@ -60,7 +64,7 @@ class Membership(Base):
     id: Mapped[str] = _pk()
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    role: Mapped[str] = mapped_column(String(10))  # owner | member
+    role: Mapped[str] = mapped_column(String(10))  # owner | member | viewer (read-only)
 
 
 class Invite(Base):
@@ -161,6 +165,50 @@ class TestCaseRow(Base):
     runs: Mapped[Any] = mapped_column(JSON)
 
 
+class SimRun(Base):
+    """Execution state of a test run started from the console ("Run test"). The
+    TestRun row it hangs off holds the summary the Tests pages already show; a
+    pushed run has no SimRun row. ``status``: queued | running | done | failed."""
+    __tablename__ = "sim_runs"
+    test_run_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_runs.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)
+    target: Mapped[Any] = mapped_column(JSON)   # {"kind", "label", ...}; never a secret
+    config: Mapped[Any] = mapped_column(JSON)   # personas, probes, count, max_duration_s
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class SimCase(Base):
+    """One simulated call of a console run, 1:1 with its TestCaseRow. ``status``:
+    queued | running | passed | failed | error | blocked (the plan had no minutes
+    left when its turn came)."""
+    __tablename__ = "sim_cases"
+    __table_args__ = (Index("ix_sim_cases_run_seq", "test_run_pk", "seq"),)
+    test_case_pk: Mapped[str] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
+    test_run_pk: Mapped[str] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10))       # persona | probe
+    ref: Mapped[str] = mapped_column(String(200))       # persona id or probe id
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metrics: Mapped[Any] = mapped_column(JSON, default=dict)
+    timeline: Mapped[Any] = mapped_column(JSON, default=list)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    started_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class Call(Base):
     __tablename__ = "calls"
     __table_args__ = (UniqueConstraint("project_id", "call_id"),
@@ -178,6 +226,11 @@ class Call(Base):
     incidents: Mapped[Any] = mapped_column(JSON)
     alerts_fired: Mapped[Any] = mapped_column(JSON)
     report_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The call's recording under the artifact root and its two-track timeline,
+    # when they were kept (the demo seed keeps both; the hosted monitor removes
+    # its scratch recordings after scoring, so its calls have neither).
+    audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    timeline: Mapped[Any] = mapped_column(JSON, nullable=True)
     n_incidents: Mapped[int] = mapped_column(Integer, default=0)
     incident_types: Mapped[str] = mapped_column(Text, default=",")  # ",a,b," for filtering
 
@@ -191,16 +244,46 @@ class ProjectRules(Base):
     updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
+class ProjectMonitor(Base):
+    """The scheduled production monitor of one project (monitoring.py) and its
+    alert destinations. ``schedule``: schemas.MONITOR_SCHEDULES. ``cursor`` is the
+    newest call creation time (epoch seconds) already pulled; ``state`` holds the
+    fetch retry queue and per-rule alert state. ``destinations_enc`` is the
+    Vault-encrypted JSON of schemas.validate_destinations."""
+    __tablename__ = "project_monitors"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    schedule: Mapped[str] = mapped_column(String(10), default="off", index=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cursor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    state: Mapped[Any] = mapped_column(JSON, default=dict)
+    destinations_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    next_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    last_calls: Mapped[int] = mapped_column(Integer, default=0)
+    last_alerts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    limit_notice: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # "YYYY-MM"
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
 class OrgBilling(Base):
     """Hosted billing state of one organisation. Self-hosted installs never write
-    a row, so nothing below applies to them. A new table, not new columns, so an
-    existing database gains it through create_all with no migration."""
+    a row, so nothing below applies to them. A row comes from the operator API, or
+    from self-serve signup when plans are on (HOTATO_CLOUD_PLANS)."""
     __tablename__ = "org_billing"
     org_id: Mapped[str] = mapped_column(
         ForeignKey("orgs.id", ondelete="CASCADE"), primary_key=True)
-    external_id: Mapped[str] = mapped_column(String(200), unique=True)  # Stripe subscription id
+    # Stripe subscription id; a self-serve org with no subscription yet holds
+    # SELF_SERVE_PREFIX + org id until POST /api/admin/v1/orgs/{id}/plan links one.
+    external_id: Mapped[str] = mapped_column(String(200), unique=True)
     customer_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | suspended
+    # plans.PLANS key. Added after the table shipped: ensure_schema adds it to an
+    # existing database (rows already there get plans.LEGACY_PLAN).
+    plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
     period_start: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     period_end: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
@@ -217,6 +300,61 @@ class CallUsage(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     call_id: Mapped[str] = mapped_column(String(200))
     first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SimUsage(Base):
+    """Simulated-call seconds of one test run, recorded the first time the run
+    reaches an organisation (``first_seen_at`` places it in a usage period).
+    Re-sending the run updates ``seconds`` and never adds a second row."""
+    __tablename__ = "sim_usage"
+    __table_args__ = (UniqueConstraint("project_id", "run_id"),
+                      Index("ix_sim_usage_org_seen", "org_id", "first_seen_at"))
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    run_id: Mapped[str] = mapped_column(String(200))
+    seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+SELF_SERVE_PREFIX = "self:"
+
+# Columns added to tables that already shipped: (table, column, DDL type and default).
+# create_all never alters an existing table, so ensure_schema adds each one, once,
+# guarded by inspection. The DDL default fills the rows that predate the column in
+# the same single statement (no separate backfill to interrupt); the ORM always
+# writes the column itself, so that default never reaches a new row. org_billing
+# rows that predate plans came from the operator API, so they get LEGACY_PLAN
+# (unlimited) and no paying tenant becomes limited by the upgrade.
+ADDED_COLUMNS = (
+    ("org_billing", "plan", f"VARCHAR(20) NOT NULL DEFAULT '{LEGACY_PLAN}'"),
+    ("calls", "audio_path", "TEXT"),
+    ("calls", "timeline", "JSON"),
+)
+
+
+def _columns(engine, table: str) -> set:
+    return {c["name"] for c in inspect(engine).get_columns(table)}
+
+
+def ensure_schema(engine) -> list:
+    """create_all, then add any ADDED_COLUMNS an older database lacks. Idempotent:
+    a second run (or a second worker racing the first) changes nothing. Returns the
+    ``table.column`` names it added."""
+    Base.metadata.create_all(engine)
+    added = []
+    for table, column, ddl in ADDED_COLUMNS:
+        if column in _columns(engine, table):
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        except DBAPIError:
+            if column not in _columns(engine, table):
+                raise
+            continue  # another process added it between the inspection and the ALTER
+        added.append(f"{table}.{column}")
+    return added
 
 
 def make_engine(url: str):

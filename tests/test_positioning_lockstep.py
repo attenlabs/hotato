@@ -14,6 +14,7 @@ testing and observability" identity). The turn-taking wedge survives as a
 capability/example, not as the product's identity.
 """
 import pathlib
+import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -81,6 +82,46 @@ def test_no_surface_leads_with_a_retired_product_definition():
         "a surface still leads with a retired product definition; "
         "reposition it to the promise 'Find what broke in your agent calls. "
         f"Pin it so it never ships again.': {hits}")
+
+
+# The canonical tagline (2026-11-30 platform-first README). The site's lockstep
+# gate reads it from the README's bold line right under the `# hotato` heading.
+_TAGLINE = ("Open-source voice agent testing and monitoring: simulate, evaluate, "
+            "monitor, gate CI. Free to self-host, hosted when you want it.")
+
+_TAGLINE_SURFACES = [
+    "README.md",
+    "README.pypi.md",
+    "llms.txt",
+    "AGENTS.md",
+    "plugins/hotato/skills/hotato/SKILL.md",
+    "docs/README.md",
+]
+
+
+def test_readme_tagline_sits_in_the_canonical_slot():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    m = re.search(r"(?m)^# hotato\n\n\*\*(.+?)\*\*$", text)
+    assert m, "README lost the bold tagline line under '# hotato'"
+    assert m.group(1) == _TAGLINE
+
+
+def test_llms_txt_leads_with_the_tagline():
+    lines = (ROOT / "llms.txt").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == f"> {_TAGLINE}"
+
+
+def test_every_surface_carries_the_tagline():
+    missing = [rel for rel in _TAGLINE_SURFACES
+               if _TAGLINE not in (ROOT / rel).read_text(encoding="utf-8")]
+    assert not missing, f"these surfaces lost the canonical tagline: {missing}"
+
+
+def test_readme_leads_with_the_platform_grid():
+    head = _head("README.md", 4000)
+    for area in ("Simulate", "Evaluate", "Monitor", "Review", "Trends and latency",
+                 "CI gate", "Team console", "Atlas"):
+        assert f"| **{area}** |" in head, f"README grid lost the {area!r} row"
 
 
 def test_the_five_dimensions_are_named_consistently():

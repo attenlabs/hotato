@@ -148,9 +148,14 @@ def test_usage_counts_first_sight_inside_the_period_only():
     c.post(url, json=event("a"), headers=auth)  # re-sent: updates, never counts twice
     c.post(url, json=[event("c"), event("c")], headers=auth)  # duplicate inside one batch
     t = c.get("/api/admin/v1/tenants", headers=H).json()["tenants"]
-    assert t == [{"external_id": "sub_1", "org_id": org_id, "customer_id": "cus_1",
-                  "status": "active", "period_start": t[0]["period_start"],
-                  "period_end": t[0]["period_end"], "calls_in_period": 3}]
+    assert len(t) == 1
+    old = {k: t[0][k] for k in ("external_id", "org_id", "customer_id", "status",
+                                "period_start", "period_end", "calls_in_period")}
+    assert old == {"external_id": "sub_1", "org_id": org_id, "customer_id": "cus_1",
+                   "status": "active", "period_start": t[0]["period_start"],
+                   "period_end": t[0]["period_end"], "calls_in_period": 3}
+    assert t[0]["plan"] == "free" and t[0]["self_serve"] is False
+    assert t[0]["usage"] == {"scored_calls": 3, "sim_minutes": 0.0}
     # a period that has not started yet counts nothing
     now = dt.datetime.now(dt.timezone.utc)
     c.post("/api/admin/v1/tenants/sub_1/status", headers=H, json={

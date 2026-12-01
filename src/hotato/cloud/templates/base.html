@@ -17,7 +17,10 @@
   </form>
   {% endif %}
   <span class="grow"></span>
-  {% if user %}
+  {% if is_demo(request) %}
+  <a class="btn" href="/signup">Start free</a>
+  <a href="/login">Sign in</a>
+  {% elif user %}
   <span class="muted">{{ user.email }}</span>
   <form method="post" action="/logout" class="nm">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -33,8 +36,12 @@
   <a href="{{ base }}/tests" {% if section == 'tests' %}aria-current="page"{% endif %}>Tests</a>
   <a href="{{ base }}/alerts" {% if section == 'alerts' %}aria-current="page"{% endif %}>Alerts</a>
   <a href="{{ base }}/settings" {% if section == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+  {% if request.app.state.settings.plans and ctx is defined and ctx.is_owner %}<a href="/billing?org={{ org.id|urlencode }}">Billing</a>{% endif %}
   {% if projects|length > 1 %}<a href="/">Switch project</a>{% endif %}
 </nav>
+{% endif %}
+{% if is_demo(request) %}
+<div class="demo" role="note"><strong>Demo workspace</strong> <span>Example projects, calls, test runs and alerts from the bundled sample recordings. Read-only: nothing here can be changed.</span> <span class="grow"></span><a class="btn" href="/signup">Start free</a></div>
 {% endif %}
 <main id="main">
 {% block body %}{% endblock %}

@@ -118,7 +118,7 @@ _EXIT_CODES: dict = {
             "(the gate stays red; fix the agent)"),
         (2, "the fresh call produced no scorable moment (unusable fresh "
             "evidence; still red -- re-drive the call), a usage error, a stack "
-            "drive does not originate against (vapi/twilio only; see "
+            "drive does not originate against (vapi/twilio/telnyx only; see "
             "docs/RECAPTURE.md), missing credentials, the missing --yes egress "
             "opt-in, or a missing drive target"),
     ),
@@ -589,7 +589,7 @@ _EXIT_CODES: dict = {
             "missing a required evidence file under --evidence-root"),
     ),
     "rubric": (
-        (2, "no subcommand given (see hotato rubric run/calibrate --help)"),
+        (2, "no subcommand given (see hotato rubric run/calibrate/packs --help)"),
     ),
     "rubric run": (
         (0, "the rubric lane ran; ADVISORY by default, so verdicts never gate "
@@ -599,9 +599,24 @@ _EXIT_CODES: dict = {
             "not run -- backend down, or an empty/unparseable response after "
             "the repair retry -- which is never a pass); OR a usage error / "
             "unusable input: a malformed rubrics file (including an unknown "
-            "custom metric, or a plugin that failed to load), an unreadable "
-            "--transcript/--trace, or a refused off-box judge (hosted or "
-            "non-local endpoint without --judge-egress-opt-in)"),
+            "custom metric, or a plugin that failed to load), neither "
+            "--rubrics nor --pack, an unknown --pack, a duplicate rubric id, "
+            "an unreadable --transcript/--trace/--knowledge, or a refused "
+            "off-box judge (hosted or non-local endpoint without "
+            "--judge-egress-opt-in)"),
+    ),
+    "rubric packs": (
+        (0, "the bundled judge rubric packs were listed"),
+    ),
+    "metrics": (
+        (0, "the metric catalog was printed"),
+        (2, "usage error: an unknown --family, or a --metrics plugin path "
+            "that is missing or failed to load"),
+    ),
+    "metrics speech-quality": (
+        (0, "the speech-quality proxy was measured and printed"),
+        (2, "usage error / unusable input: a missing, corrupt or non-WAV "
+            "file"),
     ),
     "rubric calibrate": (
         (0, "a reproducible agreement + selective-accuracy artifact was "
@@ -827,12 +842,14 @@ _EXIT_CODES: dict = {
         (2, "usage error: no mode given, or --dir is not a directory"),
     ),
     "init": (
-        (0, "scaffolded the auto-detected starter kit (--auto), or registered "
-            "hotato with the project's coding agents (--agents)"),
-        (2, "no subcommand or mode given (see hotato init webhook --help / "
-            "hotato init starter --help / hotato init ci --help), --auto "
-            "detected neither a framework nor a recording, or a destination "
-            "file already exists without --force"),
+        (0, "wired the turn-taking checks into the repo (bare, --stack, --ci, "
+            "--dry-run; existing files are reported and skipped, never "
+            "overwritten), scaffolded the auto-detected starter kit (--auto), "
+            "or registered hotato with the project's coding agents (--agents)"),
+        (2, "an unknown --stack or --ci, an AGENTS.md hotato section with a "
+            "begin marker and no end marker, --auto detected neither a "
+            "framework nor a recording, or a destination file already exists "
+            "without --force (--auto and the subcommands)"),
     ),
     "init webhook": (
         (0, "scaffolded the webhook worker project to --out"),
@@ -1179,9 +1196,9 @@ def _add_cred_args(parser) -> None:
     ~/.hotato/connections.json then the stack's environment variable, so after
     `hotato connect` they are optional."""
     parser.add_argument("--api-key", default=None,
-                        help="vendor API key (vapi/retell/bland/elevenlabs/"
-                             "synthflow/millis/cartesia); else the connection or "
-                             "the stack's env var")
+                        help="vendor API key (vapi/retell/telnyx/bland/"
+                             "elevenlabs/synthflow/millis/cartesia); else the "
+                             "connection or the stack's env var")
     parser.add_argument("--account-sid", default=None,
                         help="[twilio] Account SID (else the connection or "
                              "TWILIO_ACCOUNT_SID)")
@@ -1193,7 +1210,9 @@ def _add_cred_args(parser) -> None:
                              "(else the connection or SYNTHFLOW_MODEL_ID)")
     parser.add_argument("--agent-id", default=None,
                         help="[cartesia] agent id required by its list endpoint "
-                             "(else the connection or CARTESIA_AGENT_ID)")
+                             "(else the connection or CARTESIA_AGENT_ID); "
+                             "[elevenlabs] list one agent's conversations only "
+                             "(else the connection or ELEVENLABS_AGENT_ID)")
     parser.add_argument("--base-url", default=None,
                         help="[millis] regional API base (else the connection or "
                              "the US default)")
@@ -1485,6 +1504,7 @@ def _cmd_drive(args) -> int:
         out_path=args.out,
         yes=args.yes,
         contracts_out_dir=args.contracts_out,
+        connection_id=args.connection_id,
     )
     if args.format == "json":
         print(_errors.safe_json_dumps(_drivecmd.drive_result_json(result), indent=2))
@@ -3958,14 +3978,19 @@ def _cmd_rubric_run(args) -> int:
     from . import rubric as R
 
     _configure_metrics(args)
-    rubrics = R.load_rubrics_file(args.rubrics)
+    rubrics = R.rubrics_for_run(args.rubrics, list(args.pack or []))
     transcript = A.load_transcript_file(args.transcript) if args.transcript else None
     trace = A.load_spans_file(args.trace) if args.trace else None
+    knowledge = R.load_knowledge_file(args.knowledge) if args.knowledge else None
+    if knowledge is not None and not any(r.get("knowledge") for r in rubrics):
+        print("warning: --knowledge was given but no selected rubric declares "
+              "'knowledge', so no rubric reads it", file=sys.stderr)
     judge = _build_judge(args)
     cache = None if getattr(args, "no_store", False) else _build_cache(args)
     env = R.evaluate_rubric_lane(
         rubrics, transcript=transcript, trace=trace, judge=judge, cache=cache,
         no_cache=bool(args.no_cache), gate=bool(args.gate), sign=bool(args.sign),
+        knowledge=knowledge,
     )
     if args.out:
         _atomic_write_text(args.out, _errors.safe_json_dumps(env, indent=2) + "\n")
@@ -3976,6 +4001,68 @@ def _cmd_rubric_run(args) -> int:
         if args.out:
             print(f"wrote rubric.v1 envelope to {args.out}", file=sys.stderr)
     return env["exit_code"]
+
+
+def _cmd_rubric_packs(args) -> int:
+    """``hotato rubric packs`` -- list the bundled judge rubric packs."""
+    from . import rubric as R
+
+    entries = R.rubric_pack_entries()
+    if args.format == "json":
+        print(_errors.safe_json_dumps({
+            "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+            "kind": "rubric-packs", "pack_set": R.RUBRIC_PACK_SET,
+            "packs": entries,
+        }, indent=2))
+        return 0
+    lines = [f"{len(entries)} judge rubric pack(s) [{R.RUBRIC_PACK_SET}]:"]
+    for e in entries:
+        extra = (f", knowledge source {'/'.join(e['knowledge'])}"
+                 if e["knowledge"] else "")
+        lines.append(f"  {e['name']}  ({e['family']}{extra})")
+        if e.get("description"):
+            lines.append(f"    {e['description']}")
+    lines.append("run: hotato rubric run --pack NAME [--pack NAME ...] "
+                 "--transcript call.json [--knowledge FILE]")
+    print("\n".join(lines))
+    return 0
+
+
+def _cmd_metrics(args) -> int:
+    """``hotato metrics`` -- the metric catalog (hotato.catalog), as a table or
+    JSON. Plugin code runs only when --metrics PATH is given."""
+    from . import catalog as C
+    from . import metrics as _metrics
+
+    if args.family is not None and args.family not in C.FAMILIES:
+        raise ValueError(
+            f"--family {args.family!r}: one of {', '.join(C.FAMILIES)}")
+    plugins = bool(args.metrics)
+    if plugins:
+        _metrics.load_plugins(args.metrics)
+    entries = C.catalog(include_plugins=plugins)
+    if args.family is not None:
+        entries = [e for e in entries if e["family"] == args.family]
+    if args.format == "json" or args.json:
+        print(_errors.safe_json_dumps(C.catalog_json(entries), indent=2))
+    else:
+        print(C.render_text(entries, family=args.family), end="")
+    return 0
+
+
+def _cmd_metrics_speech_quality(args) -> int:
+    """``hotato metrics speech-quality FILE`` -- the per-channel speech-quality
+    proxy (clipping, silence, active level, loudness range)."""
+    from . import metrics as _metrics
+
+    report = _metrics.speech_quality_report(
+        args.recording, caller_channel=args.caller_channel,
+        agent_channel=args.agent_channel)
+    if args.format == "json" or args.json:
+        print(_errors.safe_json_dumps(report, indent=2))
+    else:
+        print(_metrics.render_speech_quality_text(report), end="")
+    return 0
 
 
 def _cmd_rubric_calibrate(args) -> int:
@@ -5222,6 +5309,8 @@ def _monitor_dest(args):
         slack_url=args.slack_webhook_url,
         pagerduty_key=args.pagerduty_routing_key,
         webhook_url=args.webhook_url,
+        teams_url=args.teams_webhook_url,
+        email_to=args.email_to,
         report_url_base=getattr(args, "report_url_base", None))
 
 
@@ -5463,6 +5552,10 @@ def _cmd_ingest(args) -> int:
         fmt=args.format,
         top=args.top,
         min_gap=args.min_gap,
+        stereo=args.stereo,
+        caller=args.caller,
+        agent=args.agent,
+        keep=args.keep,
     )
 
 
@@ -5481,9 +5574,10 @@ def _cmd_init_webhook(args) -> int:
 
 def _cmd_init_group(args) -> int:
     """``hotato init`` with no subcommand: ``--auto`` auto-detects the stack
-    and scaffolds a tuned starter kit; ``--agents`` registers hotato with the
-    agent config surfaces in the current project; anything else is a usage
-    error (exit 2), matching the old required-subcommand behavior."""
+    and scaffolds a tuned starter kit; ``--agents`` on its own registers
+    hotato with the agent config surfaces in the current project; otherwise
+    (bare, or with --stack / --ci / --dry-run) it wires the turn-taking
+    checks into the repo (see :mod:`hotato.initwire`)."""
     from . import initcmd as _initcmd
 
     if getattr(args, "auto", False):
@@ -5495,6 +5589,20 @@ def _cmd_init_group(args) -> int:
         else:
             print(_initcmd.render_auto_text(result), end="")
         return 0
+    wire = (getattr(args, "wire_stack", None) or getattr(args, "wire_ci", None)
+            or getattr(args, "dry_run", False) or not getattr(args, "agents", False))
+    if wire:
+        from . import initwire as _initwire
+
+        result = _initwire.run_init(
+            args.out, stack=args.wire_stack, ci=args.wire_ci,
+            agents=args.agents, dry_run=args.dry_run,
+        )
+        if args.format == "json":
+            print(_errors.safe_json_dumps(_initwire.result_json(result), indent=2))
+        else:
+            print(_initwire.render_text(result), end="")
+        return 0
     if getattr(args, "agents", False):
         result = _initcmd.register_agents(os.getcwd())
         if args.format == "json":
@@ -5502,10 +5610,7 @@ def _cmd_init_group(args) -> int:
         else:
             print(_initcmd.render_agents_text(result), end="")
         return 0
-    raise ValueError(
-        "hotato init needs a subcommand (webhook | starter | ci) or "
-        "--auto / --agents; see hotato init --help"
-    )
+    raise AssertionError("unreachable: bare init wires the repo")
 
 
 def _cmd_init_starter(args) -> int:
@@ -6467,8 +6572,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bad call stays red), `hotato drive` produces the FRESH evidence a "
             "recapture needs to go green. It verifies the invariant on the new "
             "call; it does not assert the conversation is identical to the "
-            "frozen one. Origination is available for vapi and twilio; for any "
-            "other stack it points you at the manual recapture path "
+            "frozen one. Origination is available for vapi, twilio and telnyx; "
+            "for any other stack it points you at the manual recapture path "
             "(docs/RECAPTURE.md). Placing a call is real and billable, so it "
             "requires credentials, an explicit --yes egress opt-in, and a drive "
             "target; nothing dials without all three."
@@ -6481,10 +6586,14 @@ def build_parser() -> argparse.ArgumentParser:
             "+15551234567 --yes\n"
             "  hotato drive caller.scenario.json --stack twilio --to "
             "+15550000001 --from +15550000002 --yes\n"
+            "  hotato drive caller.scenario.json --stack telnyx --to "
+            "+15550000001 --from +15550000002 --yes\n"
             "\n"
             "vapi reads VAPI_API_KEY / VAPI_PHONE_NUMBER_ID / "
             "HOTATO_DRIVE_CUSTOMER_NUMBER; twilio reads TWILIO_ACCOUNT_SID / "
-            "TWILIO_AUTH_TOKEN / HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER. "
+            "TWILIO_AUTH_TOKEN / HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER; "
+            "telnyx reads TELNYX_API_KEY / TELNYX_CONNECTION_ID / "
+            "HOTATO_DRIVE_TO_NUMBER / HOTATO_DRIVE_FROM_NUMBER. "
             "HOTATO_DRIVE_OPT_IN=1 is the env form of --yes."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -6494,29 +6603,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="a .hotato contract bundle (the red gate), or a "
              "hotato.scenario.v1 caller-stimulus file")
     dr.add_argument("--stack", default=None,
-                    help="voice stack to originate against (vapi or twilio); "
-                         "read from a .hotato bundle when omitted")
+                    help="voice stack to originate against (vapi, twilio or "
+                         "telnyx); read from a .hotato bundle when omitted")
     dr.add_argument("--expect", default=None, choices=["yield", "hold"],
                     help="the invariant to verify on the fresh call (default: "
                          "the contract's label; else yield)")
     dr.add_argument("--scenario", default=None,
-                    help="[twilio] a hotato.scenario.v1 scripted caller stimulus "
+                    help="[twilio|telnyx] a hotato.scenario.v1 scripted caller stimulus "
                          "when the input is a bundle (a bundle stores timing "
                          "evidence, not a caller script)")
     dr.add_argument("--assistant", default=None,
                     help="[vapi] the assistant/clone id to originate the call FROM")
     dr.add_argument("--api-key", default=None,
-                    help="[vapi] API key (else env VAPI_API_KEY)")
+                    help="[vapi|telnyx] API key (else env VAPI_API_KEY / "
+                         "TELNYX_API_KEY)")
+    dr.add_argument("--connection-id", dest="connection_id", default=None,
+                    help="[telnyx] the TeXML Application (connection) id to "
+                         "place the call through (else env TELNYX_CONNECTION_ID)")
     dr.add_argument("--account-sid", default=None,
                     help="[twilio] Account SID (else env TWILIO_ACCOUNT_SID)")
     dr.add_argument("--auth-token", default=None,
                     help="[twilio] Auth Token (else env TWILIO_AUTH_TOKEN)")
     dr.add_argument("--to", dest="to_number", default=None,
-                    help="[twilio] the agent's phone number to call (else env "
-                         "HOTATO_DRIVE_TO_NUMBER)")
+                    help="[twilio|telnyx] the agent's phone number to call "
+                         "(else env HOTATO_DRIVE_TO_NUMBER)")
     dr.add_argument("--from", dest="from_number", default=None,
-                    help="[twilio] your Twilio number to call from (else env "
-                         "HOTATO_DRIVE_FROM_NUMBER)")
+                    help="[twilio|telnyx] your Twilio/Telnyx number to call "
+                         "from (else env HOTATO_DRIVE_FROM_NUMBER)")
     dr.add_argument("--phone-number-id", dest="phone_number_id", default=None,
                     help="[vapi] the phoneNumberId to originate from (else env "
                          "VAPI_PHONE_NUMBER_ID)")
@@ -6577,7 +6690,7 @@ def build_parser() -> argparse.ArgumentParser:
             "to Hotato. After connecting, `hotato pull` / `hotato sweep` need no "
             "--api-key, and --stack is optional when exactly one stack is "
             "connected. Connectable stacks are the vendor-hosted-recording ones "
-            "(vapi, retell, twilio, bland, elevenlabs, synthflow, millis, "
+            "(vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, "
             "cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato "
             "setup`)."
         ),
@@ -6588,6 +6701,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  VAPI_API_KEY=YOUR_API_KEY hotato connect vapi\n"
             "  hotato connect twilio --account-sid AC... --auth-token AUTH_TOKEN\n"
             "  hotato connect synthflow --api-key YOUR_API_KEY --model-id MODEL_ID\n"
+            "  hotato connect elevenlabs --api-key YOUR_API_KEY --agent-id AGENT_ID\n"
+            "  hotato connect telnyx --api-key YOUR_API_KEY\n"
             "\n"
             "the second form reads the key from the environment instead of a flag."
         ),
@@ -6610,9 +6725,10 @@ def build_parser() -> argparse.ArgumentParser:
             "List a stack's recent recordings via its verified list endpoint and "
             "download each one by looping the same single-call fetch `hotato "
             "capture` uses, into a local directory. Dual-channel stacks (vapi, "
-            "twilio, retell) fetch a separated 2-channel file; mono/mixed stacks "
-            "(bland, elevenlabs, synthflow, millis, cartesia) require --allow-mono "
-            "and are indicative only. A recording that cannot be fetched is "
+            "twilio, retell, telnyx) fetch a separated 2-channel file; mono/mixed "
+            "stacks (bland, elevenlabs, synthflow, millis, cartesia) require "
+            "--allow-mono and are indicative only. ElevenLabs also writes each "
+            "conversation's transcript and metadata as <file>.call.json. A recording that cannot be fetched is "
             "reported as a clean skip with its reason and the pull continues -- "
             "one bad call never crashes the run. Everything scores "
             "OFFLINE, later or in the same invocation with --score; the only "
@@ -6626,6 +6742,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato pull --stack vapi --since 7d --score\n"
             "  hotato pull --stack retell --call-id c1 --call-id c2\n"
             "  hotato pull --stack bland --allow-mono --limit 20\n"
+            "  hotato pull --stack elevenlabs --agent-id AGENT_ID --allow-mono\n"
+            "  hotato pull --stack telnyx --since 1d\n"
             "\n"
             "with no --stack, pull uses your only connected stack."
         ),
@@ -9127,7 +9245,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     rbsub = rb.add_subparsers(dest="rubric_command", required=True,
-                              metavar="run|calibrate")
+                              metavar="run|calibrate|packs")
     rr = rbsub.add_parser(
         "run",
         help="score a rubrics file against a transcript (+ optional trace)",
@@ -9143,13 +9261,25 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato rubric run --rubrics rubrics.yaml --transcript call.json\n"
             "  hotato rubric run --rubrics r.yaml --transcript t.json --gate\n"
-            "  hotato rubric run --rubrics r.yaml --transcript t.json --no-cache"
+            "  hotato rubric run --rubrics r.yaml --transcript t.json --no-cache\n"
+            "  hotato rubric run --pack empathy --pack call-resolution "
+            "--transcript t.json\n"
+            "  hotato rubric run --pack hallucination --transcript t.json "
+            "--knowledge policy.md"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    rr.add_argument("--rubrics", required=True, metavar="FILE",
+    rr.add_argument("--rubrics", default=None, metavar="FILE",
                     help="a rubrics file: {version:1, rubrics:[...]} or a bare "
-                         "list of rubric objects (id/criterion/evidence/...)")
+                         "list of rubric objects (id/criterion/evidence/...); "
+                         "give --rubrics, --pack, or both")
+    rr.add_argument("--pack", action="append", default=None, metavar="NAME",
+                    help="also score a bundled judge rubric pack (repeatable; "
+                         "list them with `hotato rubric packs`)")
+    rr.add_argument("--knowledge", default=None, metavar="FILE",
+                    help="a UTF-8 knowledge source (policy, FAQ, product facts) "
+                         "for rubrics that declare 'knowledge'; a rubric with "
+                         "knowledge: required is INCONCLUSIVE without it")
     rr.add_argument("--transcript", default=None, metavar="FILE",
                     help="a transcript JSON ({role,text,...} array or "
                          "{\"segments\":[...]}); absent -> transcript-requiring "
@@ -9170,6 +9300,30 @@ def build_parser() -> argparse.ArgumentParser:
     _add_judge_args(rr)
     _add_metrics_arg(rr)
     rr.set_defaults(func=_cmd_rubric_run)
+
+    rp = rbsub.add_parser(
+        "packs",
+        help="list the bundled judge rubric packs you can run with "
+             "`rubric run --pack`",
+        description=(
+            "List the judge rubric packs that ship in the wheel: instruction "
+            "following, hallucination against a knowledge source, task "
+            "completion, sentiment trajectory, CSAT proxy, empathy, call "
+            "resolution and compliance disclosure read. Each is a "
+            "judge_rubric with stated pass and fail criteria, scored by the "
+            "pinned local judge in the advisory rubric lane. See "
+            "docs/RUBRIC.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("rubric packs") + "\n\n"
+            "Examples:\n"
+            "  hotato rubric packs\n"
+            "  hotato rubric packs --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _add_format_arg(rp, choices=("text", "json"))
+    rp.set_defaults(func=_cmd_rubric_packs)
 
     rc = rbsub.add_parser(
         "calibrate",
@@ -9957,20 +10111,23 @@ def build_parser() -> argparse.ArgumentParser:
     mo = sub.add_parser(
         "monitor",
         help="score every new Vapi or Retell call as it arrives and alert "
-             "Slack, PagerDuty or a webhook on your rules",
+             "Slack, PagerDuty, Teams, email or a webhook on your rules",
         description=(
             "Production call monitoring. `monitor run` lists new calls on a "
             "Vapi or Retell account, fetches each recording, checks it with "
             "the autopsy engine, writes one hotato.monitorevent.v1 file per "
             "call under STORE/events, and fires the alert rules in your "
-            "rules file to Slack, PagerDuty or a JSON webhook. A call is "
+            "rules file to Slack, PagerDuty, Microsoft Teams, a JSON webhook "
+            "or email. A call is "
             "scored once; a restart resumes from the stored cursor. "
             "`monitor test-alert` sends a labelled test alert through every "
             "channel your rules name. `monitor pin` turns a monitored call "
             "into a failure contract through the existing pin path. "
             "Destinations come from the flags or environment variables "
-            "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY and "
-            "HOTATO_MONITOR_WEBHOOK_URL; nothing is sent anywhere you did not "
+            "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY, "
+            "HOTATO_MONITOR_WEBHOOK_URL, HOTATO_TEAMS_WEBHOOK_URL and "
+            "HOTATO_ALERT_EMAIL_TO (email uses the HOTATO_SMTP_* relay "
+            "settings); nothing is sent anywhere you did not "
             "name. Format and rules: docs/MONITOR.md."
         ),
         epilog=_exit_codes_epilog("monitor"),
@@ -9989,6 +10146,14 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--webhook-url", default=None, metavar="URL",
                        help="generic JSON webhook URL (else "
                             "HOTATO_MONITOR_WEBHOOK_URL)")
+        p.add_argument("--teams-webhook-url", default=None, metavar="URL",
+                       help="Microsoft Teams incoming-webhook URL (else "
+                            "HOTATO_TEAMS_WEBHOOK_URL)")
+        p.add_argument("--email-to", default=None, metavar="ADDRS",
+                       help="email recipients, comma separated (else "
+                            "HOTATO_ALERT_EMAIL_TO); sent through the SMTP relay "
+                            "in HOTATO_SMTP_HOST / _PORT / _USER / _PASSWORD / "
+                            "_FROM with STARTTLS")
 
     mr = mosub.add_parser(
         "run",
@@ -10008,8 +10173,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    mr.add_argument("--stack", required=True, choices=("vapi", "retell"),
-                    help="the voice platform to monitor")
+    from . import monitor as _monitor_mod
+
+    mr.add_argument("--stack", required=True, choices=list(_monitor_mod.STACKS),
+                    help="the voice platform to monitor (elevenlabs needs "
+                         "--allow-mono: its audio is one combined channel)")
     mr.add_argument("--every", default="5m", metavar="INTERVAL",
                     help="time between cycles, e.g. 30s, 5m, 1h (default 5m)")
     mr.add_argument("--once", action="store_true",
@@ -10301,8 +10469,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato ingest --stack twilio --event payload.json\n"
             "  hotato ingest --stack livekit --event payload.json\n"
             "  hotato ingest --stack pipecat --event payload.json\n"
+            "  hotato ingest --stack deepgram --event agent-events.jsonl "
+            "--stereo session.wav --keep calls\n"
             "  vapi/retell/twilio read their API creds from the env; livekit "
-            "uses the egress file locator and pipecat your own event.\n\n"
+            "uses the egress file locator and pipecat your own event; deepgram "
+            "reads the agent's own event log and recording (its API keeps no "
+            "call history).\n\n"
             "Or skip the payload with a direct id:\n"
             "  hotato ingest --stack vapi --call-id CALL_ID --out candidates.html\n"
             "  hotato ingest --stack twilio --recording-sid RE... --format json\n\n"
@@ -10312,8 +10484,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ig.add_argument("--stack", required=True, choices=list(_capture.STACKS),
-                    help="voice stack the webhook came from")
+    from . import ingest as _ingest_mod
+
+    ig.add_argument("--stack", required=True, choices=list(_ingest_mod.STACKS),
+                    help="voice stack the webhook came from (deepgram: the "
+                         "agent's own event log and recording)")
     ig.add_argument("--event", metavar="PAYLOAD.json",
                     help="the platform webhook payload (JSON, or a form-encoded "
                          "body for Twilio); untrusted DATA, never executed")
@@ -10337,6 +10512,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stdout format (default text); JSON is the candidate list")
     ig.add_argument("--out", default=None, metavar="report.html",
                     help="also write an HTML candidate report here (all candidates)")
+    ig.add_argument("--stereo", default=None, metavar="FILE",
+                    help="[deepgram] the session's two-channel WAV the agent "
+                         "recorded (caller channel 0, agent channel 1)")
+    ig.add_argument("--caller", default=None, metavar="FILE",
+                    help="[deepgram] the caller's mono WAV (with --agent)")
+    ig.add_argument("--agent", default=None, metavar="FILE",
+                    help="[deepgram] the agent's mono WAV (with --caller)")
+    ig.add_argument("--keep", default=None, metavar="DIR",
+                    help="[deepgram] write deepgram__<id>.wav and its "
+                         "deepgram__<id>.call.json call record into DIR")
     ig.set_defaults(func=_cmd_ingest)
 
     # --- analyze: zero-config drop-a-folder discovery + hear-the-bug ---------
@@ -11180,31 +11365,125 @@ def build_parser() -> argparse.ArgumentParser:
                          "json for the machine manifest)")
     ds.set_defaults(func=_cmd_describe)
 
+    # --- metrics: the metric catalog (hotato.catalog) ------------------------
+    mt = sub.add_parser(
+        "metrics",
+        help="print the catalog of every metric hotato computes or judges "
+             "(table or JSON), or measure the speech-quality proxy of a WAV",
+        description=(
+            "The metric catalog: every metric hotato computes or judges, with "
+            "its family (timing and turn-taking, latency by stage, "
+            "conversation and task, safety and compliance, speech and audio, "
+            "custom), how it is measured (audio, trace, transcript, "
+            "assertion, judge, human), its unit, and the command or config "
+            "that produces it. Read from hotato's own registries, so it "
+            "matches the installed version. --metrics PATH also lists your "
+            "custom metric plugins (loading runs their code). See "
+            "docs/metrics.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("metrics") + "\n\n"
+            "Examples:\n"
+            "  hotato metrics\n"
+            "  hotato metrics --format json\n"
+            "  hotato metrics --family \"Speech and audio\"\n"
+            "  hotato metrics speech-quality call.wav"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mt.add_argument("--family", default=None, metavar="FAMILY",
+                    help="only list one family (for example "
+                         "\"Latency by stage\")")
+    mt.add_argument("--metrics", action="append", default=None, metavar="PATH",
+                    help="also load and list the custom metric plugins in this "
+                         "file or folder (repeatable; ./hotato_metrics/ and "
+                         "installed 'hotato.metrics' entry points are searched "
+                         "too)")
+    _add_format_arg(mt, choices=("text", "json"))
+    mt.add_argument("--json", action="store_true",
+                    help="shorthand for --format json")
+    mt.set_defaults(func=_cmd_metrics)
+    mtsub = mt.add_subparsers(dest="metrics_command", required=False,
+                              metavar="speech-quality")
+    msq = mtsub.add_parser(
+        "speech-quality",
+        help="measure the per-channel speech-quality proxy of a WAV "
+             "(clipping, silence, active level, loudness range)",
+        description=(
+            "Measure each channel of a WAV with the scorer's own decoder, "
+            "framing and energy VAD: clipping_ratio (samples at full scale), "
+            "silence_ratio (frames below the energy gate), active_level_dbfs "
+            "(median level of the frames at or above it) and "
+            "loudness_range_db (their 95th minus 10th percentile level). "
+            "Deterministic signal measures of capture quality; none of them "
+            "measures intelligibility, word content, or a listener's opinion "
+            "score."
+        ),
+        epilog=(
+            _exit_codes_epilog("metrics speech-quality") + "\n\n"
+            "Examples:\n"
+            "  hotato metrics speech-quality call.wav\n"
+            "  hotato metrics speech-quality call.wav --format json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    msq.add_argument("recording", metavar="FILE",
+                     help="a WAV recording (two-channel: caller and agent)")
+    msq.add_argument("--caller-channel", type=int, default=0, metavar="N",
+                     help="the caller's channel index (default 0)")
+    msq.add_argument("--agent-channel", type=int, default=1, metavar="N",
+                     help="the agent's channel index (default 1)")
+    # SUPPRESS: the flag may sit before or after the subcommand; an unset
+    # subparser default must not overwrite the value given to `metrics`.
+    _add_format_arg(msq, choices=("text", "json"), default=argparse.SUPPRESS)
+    msq.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                     help="shorthand for --format json")
+    msq.set_defaults(func=_cmd_metrics_speech_quality)
+
     # --- init: scaffold a self-hostable integration (webhook worker) ---------
     from . import initcmd as _initcmd
+    from . import initwire as _initwire
     from . import issuecmd as _issuecmd
 
     it = sub.add_parser(
         "init",
-        help="scaffold a hotato integration, a whole-repo starter kit, a "
+        help="wire talk-over, cut-off and dead-air checks into this repo "
+             "(hotato init [--stack S] [--ci github] [--agents]), "
+             "scaffold a hotato integration, a whole-repo starter kit, a "
              "CI gate config (hotato init webhook | starter | ci), "
              "auto-detect the stack and scaffold in one command "
              "(hotato init --auto), or register hotato with the project's "
              "coding agents (hotato init --agents)",
         description=(
-            "Scaffolding for adding hotato to a voice-agent repository: a "
+            "Scaffolding for adding hotato to a voice-agent repository. "
+            "Bare, or with --stack / --ci / --dry-run, it wires the "
+            "turn-taking checks into the repo at --out (default .): "
+            "hotato.checks.json (the recordings to check and the talk-over, "
+            "cut-off and dead-air limits), tests/test_hotato_turn_taking.py "
+            "(a pytest test on the hotato pytest plugin that checks the "
+            "stack's captured recordings, or the sample call bundled with "
+            "hotato until one exists, offline), with --ci github a "
+            "workflow running that test and the hotato GitHub Action on "
+            "pinned contracts, and with --agents an AGENTS.md section, fenced "
+            "by begin/end markers so a re-run replaces only that section, "
+            "telling coding agents how to run the checks and pin a failing "
+            "call. The stack is detected read-only from pyproject.toml, "
+            "requirements.txt or package.json when --stack is omitted. A "
+            "file that exists is never overwritten: it is reported as "
+            "skipped. Idempotent; --dry-run prints the file plan and writes "
+            "nothing. Other modes: a "
             "passive webhook worker (see hotato init webhook --help), a "
             "whole-repo starter kit -- CI gate, hotato.yaml, fixtures/, "
             "contracts/, reports/ (see hotato init starter --help), one "
             "canonical turn-taking gate config for GitLab CI, Jenkins, "
             "Azure Pipelines, or CircleCI (see hotato init ci --help), or, "
-            "with no subcommand, two zero-argument modes. With --auto, hotato "
+            "two more no-subcommand modes. With --auto, hotato "
             "READ-ONLY inspects the project's declared dependencies "
             "(pyproject.toml, requirements.txt, package.json) for a known "
             "voice-agent framework and any committed call recordings, then "
             "scaffolds the starter kit pre-tuned to what it found (it never "
             "imports or runs project code, and refuses cleanly with the "
-            "manual path when it detects neither). With --agents, hotato "
+            "manual path when it detects neither). With --agents on its own, hotato "
             "writes a one-line registration into the agent config surfaces "
             "already present in the current directory: an AGENTS.md section, "
             "a Claude Code skill (or CLAUDE.md section), a Cursor rule, and "
@@ -11215,6 +11494,10 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             _exit_codes_epilog("init") + "\n\n"
             "Zero-config onboarding:\n"
+            "  # wire the checks into this repo (stack detected), CI, agents\n"
+            "  hotato init --ci github --agents\n"
+            "  # the same for a named stack; print the file plan only\n"
+            "  hotato init --stack livekit --ci github --agents --dry-run\n"
             "  # detect the stack and scaffold the tuned kit\n"
             "  hotato init --auto\n"
             "  # scaffold into the current repo (the default location)\n"
@@ -11232,18 +11515,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     it.add_argument(
         "--agents", action="store_true",
-        help="register hotato with the agent config surfaces in the current "
-             "directory (AGENTS.md, Claude Code skill, Cursor rule, "
-             ".mcp.json); runs on its own, without a subcommand",
+        help="with --stack / --ci / --dry-run: append (or replace) the "
+             "hotato section of AGENTS.md; on its own: register hotato with "
+             "the agent config surfaces in the current directory (AGENTS.md, "
+             "Claude Code skill, Cursor rule, .mcp.json)",
+    )
+    it.add_argument(
+        "--stack", dest="wire_stack", default=None,
+        choices=list(_initwire.STACKS), metavar="STACK",
+        help="voice stack whose recordings the checks read: "
+             + ", ".join(_initwire.STACKS)
+             + " (default: detected from the declared dependencies, else "
+             "generic, which checks the bundled sample)",
+    )
+    it.add_argument(
+        "--ci", dest="wire_ci", default=None, choices=list(_initwire.CI_CHOICES),
+        help="also write a CI workflow (github: .github/workflows/hotato.yml "
+             "using the hotato GitHub Action)",
+    )
+    it.add_argument(
+        "--dry-run", action="store_true",
+        help="print the file plan (create / skip / append / replace) and "
+             "write nothing",
     )
     it.add_argument(
         "--out", default=".", metavar="DIR",
-        help="[--auto] directory to scaffold the detected starter kit into "
-             "(default . -- your existing repo root)",
+        help="repo root to wire (bare init, --stack, --ci, --dry-run) or "
+             "directory to scaffold the detected starter kit into (--auto); "
+             "--agents on its own always registers in the current directory; "
+             "default . -- your existing repo root",
     )
     it.add_argument(
         "--force", action="store_true",
-        help="[--auto] overwrite existing files in --out",
+        help="[--auto] overwrite existing files in --out (bare init never "
+             "overwrites)",
     )
     _add_format_arg(it, choices=("text", "json"))
     it.set_defaults(func=_cmd_init_group)

@@ -1,5 +1,19 @@
 # hotato docs
 
+Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+
+## The platform at a glance
+
+- Simulate: [SIMULATE.md](SIMULATE.md) (scenarios, the persona pack, red-team callers) and [TESTS.md](TESTS.md) (persona-driven conversation tests)
+- Evaluate: [ASSERTIONS.md](ASSERTIONS.md), [RUBRIC.md](RUBRIC.md), [CONVERSATION-TEST.md](CONVERSATION-TEST.md) (per-dimension scorecards)
+- Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
+- Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
+- CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
+- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md)
+- Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
+
+## Where to begin
+
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 The loop: `autopsy` one recording (or `scan` a folder, or pull a platform's
 recent calls with `vapi health`), `pin` the incident as a portable failure
@@ -10,7 +24,9 @@ every doc to the step it belongs to.
 New here? Run `hotato autopsy ./call.wav` on one recording
 (**[AUTOPSY.md](AUTOPSY.md)**), or start with
 **[GETTING-STARTED.md](GETTING-STARTED.md)**. The whole loop on one page:
-**[LIFECYCLE.md](LIFECYCLE.md)**.
+**[LIFECYCLE.md](LIFECYCLE.md)**. Wiring hotato into your own agent repo
+(a config, a pytest test, a GitHub workflow and an AGENTS.md section in one
+command): **[INIT.md](INIT.md)**.
 
 ## The loop: find what broke, then pin it
 
@@ -19,6 +35,7 @@ New here? Run `hotato autopsy ./call.wav` on one recording
 - [CONTRACTS.md](CONTRACTS.md) - failure contracts: a portable CI bundle of one call moment
 - [CI.md](CI.md) - `prove` and the CI gate: fail the pull request on the pinned evidence, offline
 - [GETTING-STARTED.md](GETTING-STARTED.md) - one path from first touch to a CI gate
+- [INIT.md](INIT.md) - `hotato init --ci github --agents`: wire talk-over, cut-off and dead-air checks into your agent repo; the LiveKit and Pipecat starter repos; the measured time to first finding
 - [START.md](START.md) - guided first run on the bundled demo data
 - [WHY.md](WHY.md) - four timing failures a text-level eval cannot see
 
@@ -26,6 +43,7 @@ New here? Run `hotato autopsy ./call.wav` on one recording
 
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once; feed every hotato command from your platform
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
+- [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [PRODUCTION-MONITORING.md](PRODUCTION-MONITORING.md) - turn production call events into offline regression candidates
 - [WORKSPACE.md](WORKSPACE.md) - `hotato serve` and `hotato console`: the self-hosted team web workspace and the live call console
 - [SELF-HOST.md](SELF-HOST.md) - run the full workspace in your own VPC
@@ -68,6 +86,7 @@ name that worked before 1.17 still runs unchanged.
 - [ASSERTIONS.md](ASSERTIONS.md) - deterministic typed assertions over transcript, trace, and timing
 - [RUBRIC.md](RUBRIC.md) - the model-judged rubric lane, scored with a pinned local model
 - [CUSTOM-METRICS.md](CUSTOM-METRICS.md) - your own checks as Python functions, reported like the built-in ones
+- [metrics.md](metrics.md) - the metric catalog: every metric hotato computes or judges, by family, generated from the code
 - [EXPLAIN.md](EXPLAIN.md) - root-cause-by-layer attribution from existing results
 - [STATE-ADAPTERS.md](STATE-ADAPTERS.md) - ground state assertions in your system of record
 - [scenarios/dtmf-verification.md](scenarios/dtmf-verification.md) - verify DTMF reached the far end
@@ -85,6 +104,7 @@ name that worked before 1.17 still runs unchanged.
 ### Test and simulate
 
 - [SIMULATE.md](SIMULATE.md) - render a scenario into a deterministic labelled conversation
+- [REDTEAM.md](REDTEAM.md) - the red-team caller probes by category, with severity, tactics, and the assert pack that scores each
 - [TESTS.md](TESTS.md) - persona-driven simulated chat conversations with per-criterion verdicts and pass rates
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) - one file, one call, a per-dimension scorecard
 - [SUITES.md](SUITES.md) - four tiered deterministic corpus suites
@@ -104,6 +124,8 @@ name that worked before 1.17 still runs unchanged.
 - [STARTER.md](STARTER.md) - `hotato lab init starter` scaffolds a CI gate and config
 - [PYTEST.md](PYTEST.md) - the pytest fixtures and opt-in session gate
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
+- [livekit-reporter.md](livekit-reporter.md) - attach to a LiveKit AgentSession: a turn-taking report and event log for every session
+- [pipecat-observer.md](pipecat-observer.md) - a Pipecat pipeline observer: a turn-taking report and event log for every bot session
 - [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
 - [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only

@@ -1,10 +1,11 @@
 # AGENTS.md
 
-You are an agent evaluating or wiring up **hotato**, the local-first AI
-engineering platform, to trace, evaluate, test, and gate an AI agent (voice,
-chat, or LLM). This file is written to be executed top to bottom. Every command
-below is offline, reversible, and needs no account or key. Prefer the CLI's own
-contract
+> Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+
+You are an agent evaluating or wiring up **hotato** to simulate, evaluate,
+monitor, and gate an AI agent (voice, chat, or LLM) in CI. This file is written
+to be executed top to bottom. Every command below is offline, reversible, and
+needs no account or key. Prefer the CLI's own contract
 (`hotato describe --format json`) over this prose when they disagree.
 
 ## The core loop (run this first)
@@ -156,6 +157,20 @@ each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 - Mono-only capture: NOT SCORABLE (exit 2) until you export both channels.
 
 ## Integrate
+
+Wire the turn-taking checks into an agent repo in one offline command (the
+stack is read from pyproject.toml, requirements.txt or package.json; nothing
+that exists is overwritten; `--dry-run` prints the plan):
+
+```bash
+hotato init --ci github --agents
+pytest -q tests/test_hotato_turn_taking.py
+```
+
+It writes `hotato.checks.json` (recordings and limits), a pytest test on the
+hotato plugin, `.github/workflows/hotato.yml`, and an AGENTS.md section between
+`<!-- hotato:init:begin -->` and `<!-- hotato:init:end -->` that a re-run
+replaces in place. See docs/INIT.md.
 
 Register hotato with the project's coding agents in one offline command:
 

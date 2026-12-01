@@ -1,8 +1,9 @@
 """``hotato monitor``: production call monitoring with alerts.
 
-Connect a Vapi or Retell account and every new call is fetched, checked with
-the autopsy engine, written as one event file, and judged against your alert
-rules; a rule that fires posts to Slack, PagerDuty or a JSON webhook. A bad
+Connect a Vapi, Retell, ElevenLabs or Telnyx account and every new call is
+fetched, checked with the autopsy engine, written as one event file, and judged
+against your alert rules; a rule that fires posts to Slack, PagerDuty, Microsoft
+Teams, a JSON webhook or email (SMTP with STARTTLS). A bad
 call becomes a regression test with ``hotato monitor pin CALL_ID``.
 
 Everything here is a thin layer over machinery that already exists:
@@ -11,7 +12,9 @@ Everything here is a thin layer over machinery that already exists:
     :mod:`hotato.capture`'s (``list_calls`` / ``fetch_one`` / ``resolve_creds``);
   * the per-call check is :func:`hotato.autopsy.run_autopsy`, unchanged;
   * delivery reuses :func:`hotato.notify.post_notification` (http(s) only,
-    fail-open, URLs sanitised in every log line);
+    fail-open, URLs sanitised in every log line); email goes through
+    :func:`send_email` with the same fail-open contract (one stderr line naming
+    only the SMTP host, never a recipient, user or password);
   * pinning is :func:`hotato.pincmd.run_pin` against the envelopes this module
     keeps under ``<store>/autopsy``.
 
@@ -40,9 +43,13 @@ import datetime
 import json
 import os
 import re
+import smtplib
+import ssl
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
+from email.message import EmailMessage
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import capture as _capture
@@ -58,6 +65,9 @@ __all__ = [
     "parse_every",
     "call_score",
     "Destinations",
+    "SmtpSettings",
+    "send_email",
+    "send_notice",
     "Monitor",
     "run_monitor",
     "run_test_alert",
@@ -65,8 +75,10 @@ __all__ = [
 ]
 
 EVENT_SCHEMA = "hotato.monitorevent.v1"
-STACKS = ("vapi", "retell")
-CHANNELS = ("slack", "pagerduty", "webhook")
+# ElevenLabs audio is one combined channel (needs --allow-mono, scored
+# best-effort with a null score); Telnyx lists recordings, dual-channel.
+STACKS = ("vapi", "retell", "elevenlabs", "telnyx")
+CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
 METRICS = ("score", "incident_count", "critical_count", "warning_count",
            "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s")
 OPS = {"<": lambda a, b: a < b, ">": lambda a, b: a > b,
@@ -91,6 +103,16 @@ ENV_SLACK = "HOTATO_SLACK_WEBHOOK_URL"
 ENV_PAGERDUTY = "HOTATO_PAGERDUTY_ROUTING_KEY"
 ENV_PAGERDUTY_URL = "HOTATO_PAGERDUTY_EVENTS_URL"
 ENV_WEBHOOK = "HOTATO_MONITOR_WEBHOOK_URL"
+ENV_TEAMS = "HOTATO_TEAMS_WEBHOOK_URL"
+ENV_EMAIL_TO = "HOTATO_ALERT_EMAIL_TO"
+ENV_SMTP_HOST = "HOTATO_SMTP_HOST"
+ENV_SMTP_PORT = "HOTATO_SMTP_PORT"
+ENV_SMTP_USER = "HOTATO_SMTP_USER"
+ENV_SMTP_PASSWORD = "HOTATO_SMTP_PASSWORD"
+ENV_SMTP_FROM = "HOTATO_SMTP_FROM"
+DEFAULT_SMTP_PORT = 587
+MAX_EMAIL_RECIPIENTS = 20
+_EMAIL_RE = re.compile(r"^[^@\s,;<>]{1,64}@[^@\s,;<>]{1,255}\.[^@\s,;<>]{2,}$")
 
 
 def _log(msg: str) -> None:
@@ -275,28 +297,127 @@ def _hit(rule: dict, event: dict, metrics: Dict[str, Optional[float]]) -> Option
 
 # --- destinations and delivery ----------------------------------------------
 
+def parse_email_list(value: Any) -> List[str]:
+    """Recipients from a list or a comma/semicolon/whitespace separated string,
+    de-duplicated in order. A malformed address is a ``ValueError`` (a usage
+    error), so a typo is caught before the first cycle, not at the first alert."""
+    if value is None:
+        return []
+    parts = value if isinstance(value, (list, tuple)) else re.split(r"[,;\s]+", str(value))
+    out: List[str] = []
+    for raw in parts:
+        addr = str(raw).strip()
+        if not addr:
+            continue
+        if not _EMAIL_RE.match(addr):
+            raise ValueError(f"{addr[:80]!r} is not an email address")
+        if addr.lower() not in (a.lower() for a in out):
+            out.append(addr)
+    if len(out) > MAX_EMAIL_RECIPIENTS:
+        raise ValueError(f"at most {MAX_EMAIL_RECIPIENTS} email recipients")
+    return out
+
+
+@dataclass(frozen=True)
+class SmtpSettings:
+    """The SMTP relay email alerts go through. Every send upgrades the
+    connection with STARTTLS (certificate verified) before any login or
+    message; a server without STARTTLS is a failed delivery, never a plain-text
+    send. The password never appears in a log line or a payload."""
+
+    host: str = ""
+    port: int = DEFAULT_SMTP_PORT
+    user: str = ""
+    password: str = ""
+    sender: str = ""
+    timeout: float = 15.0
+
+    @classmethod
+    def from_env(cls) -> "SmtpSettings":
+        raw_port = (os.environ.get(ENV_SMTP_PORT) or "").strip()
+        try:
+            port = int(raw_port) if raw_port else DEFAULT_SMTP_PORT
+        except ValueError:
+            raise ValueError(f"{ENV_SMTP_PORT} must be a port number") from None
+        return cls(host=(os.environ.get(ENV_SMTP_HOST) or "").strip(), port=port,
+                   user=(os.environ.get(ENV_SMTP_USER) or "").strip(),
+                   password=os.environ.get(ENV_SMTP_PASSWORD) or "",
+                   sender=(os.environ.get(ENV_SMTP_FROM) or "").strip())
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.host and self.sender)
+
+
+def _one_line(text: str, limit: int = 200) -> str:
+    """A header-safe single line (no CR/LF, so nothing can inject a header)."""
+    return " ".join(str(text).split())[:limit]
+
+
+def send_email(smtp: SmtpSettings, to: List[str], subject: str, body: str) -> bool:
+    """Send one plain-text email. Fail-open like :func:`hotato.notify.
+    post_notification`: any SMTP, TLS or network problem is one stderr line
+    naming only the relay host and returns ``False``; it never raises."""
+    if not (smtp.configured and to):
+        return False
+    msg = EmailMessage()
+    msg["From"] = _one_line(smtp.sender, 320)
+    msg["To"] = ", ".join(to)
+    msg["Subject"] = _one_line(subject)
+    msg.set_content(body)
+    try:
+        with smtplib.SMTP(smtp.host, smtp.port, timeout=smtp.timeout) as srv:
+            srv.ehlo()
+            srv.starttls(context=ssl.create_default_context())
+            srv.ehlo()
+            if smtp.user:
+                srv.login(smtp.user, smtp.password)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:  # noqa: BLE001 - fail-open by design, like the webhooks
+        detail = type(exc).__name__
+        code = getattr(exc, "smtp_code", None)
+        if code:
+            detail += f" {code}"
+        sys.stderr.write(f"[notify] smtp {_one_line(smtp.host, 100)}:{smtp.port}: "
+                         f"delivery failed, continuing ({detail})\n")
+        return False
+
+
 class Destinations:
     """Where alerts go. Each is explicit: a flag, else its environment
-    variable. A destination never appears in a log line or a payload."""
+    variable (``use_env=False`` turns the environment off, so a hosted tenant
+    only ever reaches the destinations it saved). A destination never appears
+    in a log line or a payload."""
 
     def __init__(self, slack_url: Optional[str] = None,
                  pagerduty_key: Optional[str] = None,
                  webhook_url: Optional[str] = None,
                  pagerduty_url: Optional[str] = None,
-                 report_url_base: Optional[str] = None):
-        self.slack_url = slack_url or os.environ.get(ENV_SLACK) or None
-        self.pagerduty_key = pagerduty_key or os.environ.get(ENV_PAGERDUTY) or None
-        self.webhook_url = webhook_url or os.environ.get(ENV_WEBHOOK) or None
-        self.pagerduty_url = (pagerduty_url or os.environ.get(ENV_PAGERDUTY_URL)
+                 report_url_base: Optional[str] = None,
+                 teams_url: Optional[str] = None,
+                 email_to: Any = None,
+                 smtp: Optional[SmtpSettings] = None,
+                 use_env: bool = True):
+        env = os.environ.get if use_env else (lambda _k: None)
+        self.slack_url = slack_url or env(ENV_SLACK) or None
+        self.pagerduty_key = pagerduty_key or env(ENV_PAGERDUTY) or None
+        self.webhook_url = webhook_url or env(ENV_WEBHOOK) or None
+        self.teams_url = teams_url or env(ENV_TEAMS) or None
+        self.email_to = parse_email_list(email_to or env(ENV_EMAIL_TO))
+        self.smtp = smtp if smtp is not None else (
+            SmtpSettings.from_env() if use_env else SmtpSettings())
+        self.pagerduty_url = (pagerduty_url or env(ENV_PAGERDUTY_URL)
                               or PAGERDUTY_EVENTS_URL)
         self.report_url_base = report_url_base
-        for url in (self.slack_url, self.webhook_url, self.pagerduty_url):
+        for url in (self.slack_url, self.webhook_url, self.teams_url, self.pagerduty_url):
             if url:
                 _notify.validate_notify_url(url)
 
     def configured(self, channel: str) -> bool:
         return bool({"slack": self.slack_url, "pagerduty": self.pagerduty_key,
-                     "webhook": self.webhook_url}[channel])
+                     "webhook": self.webhook_url, "teams": self.teams_url,
+                     "email": self.email_to and self.smtp.configured}[channel])
 
     def require(self, rules: List[dict]) -> None:
         for r in rules:
@@ -304,7 +425,10 @@ class Destinations:
                 if not self.configured(ch):
                     flag = {"slack": f"--slack-webhook-url or {ENV_SLACK}",
                             "pagerduty": f"--pagerduty-routing-key or {ENV_PAGERDUTY}",
-                            "webhook": f"--webhook-url or {ENV_WEBHOOK}"}[ch]
+                            "webhook": f"--webhook-url or {ENV_WEBHOOK}",
+                            "teams": f"--teams-webhook-url or {ENV_TEAMS}",
+                            "email": (f"--email-to or {ENV_EMAIL_TO}, plus "
+                                      f"{ENV_SMTP_HOST} and {ENV_SMTP_FROM}")}[ch]
                     raise ValueError(
                         f"rule {r['id']!r} sends to {ch} but no destination is "
                         f"set; pass {flag}.")
@@ -367,6 +491,65 @@ def slack_message(rule: dict, event: dict, ref: Optional[str],
             "blocks": blocks}
 
 
+def _alert_fields(rule: dict, event: dict) -> List[Tuple[str, str]]:
+    score = "n/a" if event["score"] is None else f"{event['score']:g}"
+    agent = event.get("agent_id") or "unknown agent"
+    return [("Rule", _describe_hit(rule, event)),
+            ("Call", f"{event['call_id']} on {event['stack']} ({agent})"),
+            ("Score", f"{score} / 100"),
+            ("Incidents", str(len(event["incidents"])))]
+
+
+def _is_link(ref: Optional[str]) -> bool:
+    return bool(ref) and str(ref).lower().startswith(("https://", "http://"))
+
+
+def teams_message(rule: dict, event: dict, ref: Optional[str],
+                  prefix: str = "") -> dict:
+    """A Microsoft Teams incoming-webhook message card with the same fields as
+    the Slack message, and an Open button when the reference is a link."""
+    head = f"{prefix}Hotato alert: {rule['id']}"
+    critical = any(i["severity"] == "critical" for i in event["incidents"])
+    section: Dict[str, Any] = {
+        "activityTitle": head[:150],
+        "facts": [{"name": k, "value": v} for k, v in _alert_fields(rule, event)],
+        "markdown": False,
+    }
+    lines = _incident_lines(event)
+    if lines:
+        section["text"] = "\n\n".join(lines)[:2900]
+    card: Dict[str, Any] = {
+        "@type": "MessageCard",
+        "@context": "https://schema.org/extensions",
+        "summary": f"{head} on call {event['call_id']}"[:150],
+        "themeColor": "C0392B" if critical else "E67E22",
+        "title": head[:150],
+        "sections": [section],
+    }
+    if _is_link(ref):
+        card["potentialAction"] = [{"@type": "OpenUri", "name": "Open in hotato",
+                                    "targets": [{"os": "default", "uri": ref}]}]
+    elif ref:
+        section["facts"].append({"name": "Report", "value": str(ref)})
+    return card
+
+
+def email_message(rule: dict, event: dict, ref: Optional[str],
+                  prefix: str = "") -> Tuple[str, str]:
+    """(subject, plain-text body): the alert summary and the console link."""
+    head = f"{prefix}Hotato alert: {rule['id']}"
+    subject = f"{head} on call {event['call_id']}"
+    body = [head, ""]
+    body += [f"{k}: {v}" for k, v in _alert_fields(rule, event)]
+    lines = _incident_lines(event)
+    if lines:
+        body += ["", "Incidents:"] + [f"- {l}" for l in lines]
+    if ref:
+        body += ["", f"Open in the console: {ref}"]
+    body += ["", "Sent by the hotato monitor for the alert rule above."]
+    return _one_line(subject), "\n".join(body) + "\n"
+
+
 def pagerduty_event(action: str, rule: dict, agent_id: Optional[str], key: str,
                     event: Optional[dict] = None, ref: Optional[str] = None,
                     source: str = "hotato-monitor") -> dict:
@@ -399,10 +582,16 @@ def dedup_key(rule_id: str, agent_id: Optional[str]) -> str:
 
 
 def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
-                  ref: Optional[str]) -> bool:
+                  ref: Optional[str], prefix: str = "") -> bool:
     if channel == "slack":
         return _notify.post_notification(dest.slack_url,
-                                         slack_message(rule, event, ref))
+                                         slack_message(rule, event, ref, prefix))
+    if channel == "teams":
+        return _notify.post_notification(dest.teams_url,
+                                         teams_message(rule, event, ref, prefix))
+    if channel == "email":
+        subject, body = email_message(rule, event, ref, prefix)
+        return send_email(dest.smtp, dest.email_to, subject, body)
     if channel == "pagerduty":
         return _notify.post_notification(
             dest.pagerduty_url,
@@ -419,6 +608,46 @@ def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
         agent_id=event.get("agent_id"), score=event["score"],
         started_at=event.get("started_at"), incidents=event["incidents"])
     return _notify.post_notification(dest.webhook_url, payload)
+
+
+NOTICE_CHANNELS = ("slack", "teams", "webhook", "email")
+
+
+def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monitor-notice",
+                link: Optional[str] = None) -> List[str]:
+    """Post one operational notice (not an alert: no rule, no call) to every
+    configured channel except PagerDuty, which pages a person. Same fail-open
+    delivery as an alert. Returns the channels that accepted it."""
+    sent = []
+    for ch in NOTICE_CHANNELS:
+        if not dest.configured(ch):
+            continue
+        if ch == "slack":
+            ok = _notify.post_notification(dest.slack_url, {
+                "text": f"{title}: {text}" + (f" {link}" if link else ""),
+                "blocks": [{"type": "header", "text": {"type": "plain_text",
+                                                       "text": title[:150]}},
+                           {"type": "section", "text": {"type": "mrkdwn", "text": (
+                               text + (f"\n{link}" if link else ""))[:2900]}}]})
+        elif ch == "teams":
+            card: Dict[str, Any] = {"@type": "MessageCard",
+                                    "@context": "https://schema.org/extensions",
+                                    "summary": title[:150], "title": title[:150],
+                                    "text": text[:2900], "themeColor": "E67E22"}
+            if _is_link(link):
+                card["potentialAction"] = [{"@type": "OpenUri", "name": "Open in hotato",
+                                            "targets": [{"os": "default", "uri": link}]}]
+            ok = _notify.post_notification(dest.teams_url, card)
+        elif ch == "webhook":
+            ok = _notify.post_notification(dest.webhook_url, _notify.build_payload(
+                kind=kind, text=f"{title}: {text}", counts={},
+                artifacts={"console": link} if link else {}))
+        else:
+            ok = send_email(dest.smtp, dest.email_to, title,
+                            text + (f"\n\n{link}" if link else "") + "\n")
+        if ok:
+            sent.append(ch)
+    return sent
 
 
 # --- store -------------------------------------------------------------------
@@ -493,6 +722,8 @@ class Monitor:
     """One monitored account. ``lister`` and ``fetcher`` default to the capture
     adapters; tests inject fakes."""
 
+    stacks: Tuple[str, ...] = STACKS
+
     def __init__(self, stack: str, store: Store, rules: List[dict],
                  dest: Destinations, *, creds: Optional[dict] = None,
                  allow_mono: bool = False, backfill: str = DEFAULT_BACKFILL,
@@ -500,8 +731,8 @@ class Monitor:
                  lister: Optional[Callable] = None,
                  fetcher: Optional[Callable] = None,
                  clock: Callable[[], float] = time.time):
-        if stack not in STACKS:
-            raise ValueError(f"monitor supports {', '.join(STACKS)}; got {stack!r}")
+        if stack not in self.stacks:
+            raise ValueError(f"monitor supports {', '.join(self.stacks)}; got {stack!r}")
         self.stack, self.store, self.rules, self.dest = stack, store, rules, dest
         self.creds = creds or {}
         self.allow_mono = allow_mono
@@ -758,8 +989,10 @@ def run_test_alert(rules_path: str, *, dest: Optional[Destinations] = None,
                         dest.pagerduty_url,
                         pagerduty_event("resolve", trule, event["agent_id"],
                                         dest.pagerduty_key))
-            else:
+            elif ch == "webhook":
                 ok = _send_channel(dest, "webhook", rule, event, None)
+            else:
+                ok = _send_channel(dest, ch, rule, event, None, prefix="TEST: ")
             ok_all = ok_all and ok
             rows.append({"rule": rule["id"], "channel": ch, "delivered": ok})
     if fmt == "json":

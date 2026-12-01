@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}402 - plan limit - hotato{% endblock %}
+{% block body %}
+<div class="card"><h1>Plan limit reached</h1>
+{% if limit.metric == 'seats' %}
+<p>This organisation uses {{ limit.used }} of the {{ limit.limit }} seats its Free plan includes.
+Upgrade for more seats.</p>
+{% else %}
+<p>This organisation has used {{ limit.used }} of the {{ limit.limit }} {{ label }} its Free plan includes this month.
+New {{ label }} are refused until the next month or an upgrade.</p>
+{% endif %}
+<p><a class="btn" href="/billing?org={{ limit.org_id|urlencode }}">Upgrade</a> <a href="/">Back to your projects</a></p></div>
+{% endblock %}

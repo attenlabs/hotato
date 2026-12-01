@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Time to first finding: how long the README quickstart takes, from a fresh
+virtualenv, to report its first finding.
+
+What it does:
+
+  1. builds a wheel from this checkout (not timed: a user's
+     ``pip install hotato`` downloads the published wheel; this is the stand-in
+     for that download, built offline with ``--no-build-isolation`` when the
+     host has setuptools, else with pip's normal isolated build);
+  2. creates a fresh temporary virtualenv (timed separately, reported as
+     ``venv_seconds``);
+  3. runs the README's first quickstart block (the first ```bash fence)
+     command by command, exactly as written, inside that venv and in an empty
+     working directory. The one substitution: ``pip install hotato`` installs
+     the wheel from step 1 (``--no-index``, so nothing is fetched);
+  4. stamps the moment the first finding appears on stdout: the first
+     incident line (``[CRITICAL]`` / ``[WARNING]``) or, failing that, the
+     first ``apx-`` id.
+
+``seconds_to_first_finding`` runs from the start of the first README command
+(the install) to that line. Prints one JSON object; ``--out FILE`` also writes
+it. Exit 0 when a finding was reported, 1 when none was, 2 on a setup error.
+Stdlib only.
+
+    python3 scripts/time_to_first_finding.py [--out ttff.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FINDING = re.compile(r"\[(CRITICAL|WARNING)\]|\bapx-[0-9a-f]{6,}")
+
+
+def readme_commands(readme: str) -> list:
+    """The first ```bash block of the README, one command per line, with
+    trailing ``# comments`` dropped."""
+    with open(readme, encoding="utf-8") as fh:
+        text = fh.read()
+    m = re.search(r"```bash\n(.*?)```", text, re.S)
+    if not m:
+        raise SystemExit("README.md has no ```bash block")
+    cmds = []
+    for line in m.group(1).splitlines():
+        line = line.split(" #", 1)[0].strip()
+        if line and not line.startswith("#"):
+            cmds.append(line)
+    return cmds
+
+
+def build_wheel(dest: str) -> str:
+    # An in-tree setuptools build leaves build/ and src/*.egg-info behind;
+    # remove only what this build created.
+    leftovers = [os.path.join(ROOT, "build"),
+                 os.path.join(ROOT, "src", "hotato.egg-info")]
+    fresh = [p for p in leftovers if not os.path.exists(p)]
+    try:
+        return _build_wheel(dest)
+    finally:
+        for p in fresh:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def _build_wheel(dest: str) -> str:
+    base = [sys.executable, "-m", "pip", "wheel", "--no-deps", "-q", "-w", dest]
+    r = subprocess.run(base + ["--no-build-isolation", "--no-index", ROOT],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        r = subprocess.run(base + [ROOT], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit("could not build a wheel from the checkout:\n" + r.stderr)
+    wheels = [f for f in os.listdir(dest) if f.endswith(".whl")]
+    if len(wheels) != 1:
+        raise SystemExit(f"expected one wheel in {dest}, found {wheels}")
+    return os.path.join(dest, wheels[0])
+
+
+def _venv_bin(venv: str) -> str:
+    return os.path.join(venv, "Scripts" if os.name == "nt" else "bin")
+
+
+def _argv(cmd: str, bindir: str, wheel: str) -> list:
+    argv = shlex.split(cmd)
+    if argv[:2] == ["pip", "install"]:
+        rest = [wheel if a == "hotato" else a for a in argv[2:]]
+        return [os.path.join(bindir, "python"), "-m", "pip", "install", "-q",
+                "--no-index", "--disable-pip-version-check"] + rest
+    exe = os.path.join(bindir, argv[0])
+    return [exe if os.path.exists(exe) else argv[0]] + argv[1:]
+
+
+def run(out_path=None) -> int:
+    cmds = readme_commands(os.path.join(ROOT, "README.md"))
+    with tempfile.TemporaryDirectory(prefix="hotato-ttff-") as tmp:
+        wheel = build_wheel(os.path.join(tmp, "wheel"))
+        venv = os.path.join(tmp, "venv")
+        t = time.monotonic()
+        subprocess.run([sys.executable, "-m", "venv", venv], check=True)
+        venv_seconds = time.monotonic() - t
+        bindir = _venv_bin(venv)
+        work = os.path.join(tmp, "work")
+        os.makedirs(work)
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+        env["VIRTUAL_ENV"] = venv
+
+        steps = []
+        first = None
+        first_line = None
+        start = time.monotonic()
+        for cmd in cmds:
+            t0 = time.monotonic()
+            proc = subprocess.Popen(_argv(cmd, bindir, wheel), cwd=work, env=env,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+            for line in proc.stdout:
+                if first is None and FINDING.search(line):
+                    first = time.monotonic() - start
+                    first_line = line.strip()
+            code = proc.wait()
+            steps.append({"command": cmd, "exit_code": code,
+                          "seconds": round(time.monotonic() - t0, 3)})
+        total = time.monotonic() - start
+
+    result = {
+        "seconds_to_first_finding": None if first is None else round(first, 3),
+        "first_finding": first_line,
+        "readme_commands_seconds": round(total, 3),
+        "venv_seconds": round(venv_seconds, 3),
+        "steps": steps,
+        "install_source": "wheel built from this checkout, installed --no-index",
+        "machine": {
+            "system": platform.system(),
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "processor": platform.processor() or None,
+            "cpu_count": os.cpu_count(),
+            "python": platform.python_version(),
+        },
+    }
+    text = json.dumps(result, indent=2)
+    print(text)
+    if out_path:
+        with open(out_path, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    return 0 if first is not None else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", metavar="FILE", help="also write the JSON here")
+    args = ap.parse_args(argv)
+    return run(args.out)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

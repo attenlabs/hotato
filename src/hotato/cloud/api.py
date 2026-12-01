@@ -11,10 +11,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import schemas
+from . import monitoring, schemas, usage
 from .deps import get_db, token_project
 
 router = APIRouter(prefix="/api/v1/projects/{pid}")
+IN_CHUNK = 500
 
 
 async def _json_body(request: Request):
@@ -46,6 +47,12 @@ async def ingest_testrun(pid: str, request: Request, db: DbSession = Depends(get
         run = schemas.validate_testrun(body)
     except schemas.SchemaError as exc:
         return _bad(exc)
+    seconds = usage.sim_seconds(run)
+    seen = usage.sim_row(db, project, run["run_id"])
+    # only minutes this request adds count; a re-sent run adds its growth, if any
+    usage.enforce(request, db, project.org_id, "sim_minutes",
+                  (seconds - (seen.seconds if seen else 0.0)) / 60.0)
+    usage.record_sim_usage(db, project, run["run_id"], seconds)
     old = db.scalar(select(m.TestRun).where(
         m.TestRun.project_id == project.id, m.TestRun.run_id == run["run_id"]))
     if old is not None:
@@ -79,28 +86,20 @@ async def ingest_events(pid: str, request: Request, db: DbSession = Depends(get_
         events = schemas.validate_events(body)
     except schemas.SchemaError as exc:
         return _bad(exc)
+    ids = sorted({ev["call_id"] for ev in events})
+    known = set()
+    for i in range(0, len(ids), IN_CHUNK):  # bounded IN lists for older SQLite builds
+        known.update(db.scalars(select(m.CallUsage.call_id).where(
+            m.CallUsage.project_id == project.id,
+            m.CallUsage.call_id.in_(ids[i:i + IN_CHUNK]))))
+    # only new calls count; a batch that would pass the allowance is refused whole
+    usage.enforce(request, db, project.org_id, "scored_calls", len(ids) - len(known))
     created = updated = 0
     for ev in events:  # all validated above: a bad event never leaves a partial write
-        row = db.scalar(select(m.Call).where(
-            m.Call.project_id == project.id, m.Call.call_id == ev["call_id"]))
-        if row is None:
-            row = m.Call(project_id=project.id, call_id=ev["call_id"])
-            db.add(row)
-            db.add(m.CallUsage(org_id=project.org_id, project_id=project.id,
-                               call_id=ev["call_id"]))
+        if monitoring.upsert_call(db, project, ev):
             created += 1
         else:
             updated += 1
-        row.stack, row.agent_id = ev["stack"], ev["agent_id"]
-        row.started_at, row.scored_at = ev["started_at"], ev["scored_at"]
-        row.ts = ev["started_at"] or ev["scored_at"]
-        row.duration_s, row.score = ev["duration_s"], ev["score"]
-        row.incidents, row.alerts_fired = ev["incidents"], ev["alerts_fired"]
-        row.report_path = ev["report_path"]
-        row.n_incidents = len(ev["incidents"])
-        types = sorted({i["type"] for i in ev["incidents"]})
-        row.incident_types = "," + ",".join(types) + "," if types else ","
-        db.flush()
     db.commit()
     return {"ok": True, "created": created, "updated": updated}
 
