@@ -1,0 +1,11 @@
+[project]
+name = "pipecat-voice-bot"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "pipecat-ai",
+    "hotato",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]

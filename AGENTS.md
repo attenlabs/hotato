@@ -158,6 +158,20 @@ each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 
 ## Integrate
 
+Wire the turn-taking checks into an agent repo in one offline command (the
+stack is read from pyproject.toml, requirements.txt or package.json; nothing
+that exists is overwritten; `--dry-run` prints the plan):
+
+```bash
+hotato init --ci github --agents
+pytest -q tests/test_hotato_turn_taking.py
+```
+
+It writes `hotato.checks.json` (recordings and limits), a pytest test on the
+hotato plugin, `.github/workflows/hotato.yml`, and an AGENTS.md section between
+`<!-- hotato:init:begin -->` and `<!-- hotato:init:end -->` that a re-run
+replaces in place. See docs/INIT.md.
+
 Register hotato with the project's coding agents in one offline command:
 
 ```bash

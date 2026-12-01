@@ -9,6 +9,16 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato init [--stack S] [--ci github] [--agents] [--dry-run]`: wires
+  talk-over, cut-off and dead-air checks into an existing agent repo
+  (`hotato.checks.json`, a pytest test on the hotato plugin, a GitHub workflow
+  on the hotato Action, an AGENTS.md section between begin/end markers). The
+  stack is read from the declared dependencies; nothing that exists is
+  overwritten; a re-run changes nothing. Bare `hotato init` now runs this mode
+  instead of exiting 2; `hotato init --agents` on its own still registers the
+  agent surfaces. Starter repos: `examples/livekit-starter`,
+  `examples/pipecat-starter`. `scripts/time_to_first_finding.py` measures the
+  README quickstart from a fresh virtualenv (docs/INIT.md).
 - Scenario `persona` block: `scenario.v1` takes an optional `persona` (`name`,
   `version`, `accent`, `speaking_rate`, `interruption`). The persona rate is the
   caller's default pace; an explicit behavior or variation-matrix rate wins.

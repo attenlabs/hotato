@@ -842,12 +842,14 @@ _EXIT_CODES: dict = {
         (2, "usage error: no mode given, or --dir is not a directory"),
     ),
     "init": (
-        (0, "scaffolded the auto-detected starter kit (--auto), or registered "
-            "hotato with the project's coding agents (--agents)"),
-        (2, "no subcommand or mode given (see hotato init webhook --help / "
-            "hotato init starter --help / hotato init ci --help), --auto "
-            "detected neither a framework nor a recording, or a destination "
-            "file already exists without --force"),
+        (0, "wired the turn-taking checks into the repo (bare, --stack, --ci, "
+            "--dry-run; existing files are reported and skipped, never "
+            "overwritten), scaffolded the auto-detected starter kit (--auto), "
+            "or registered hotato with the project's coding agents (--agents)"),
+        (2, "an unknown --stack or --ci, an AGENTS.md hotato section with a "
+            "begin marker and no end marker, --auto detected neither a "
+            "framework nor a recording, or a destination file already exists "
+            "without --force (--auto and the subcommands)"),
     ),
     "init webhook": (
         (0, "scaffolded the webhook worker project to --out"),
@@ -5572,9 +5574,10 @@ def _cmd_init_webhook(args) -> int:
 
 def _cmd_init_group(args) -> int:
     """``hotato init`` with no subcommand: ``--auto`` auto-detects the stack
-    and scaffolds a tuned starter kit; ``--agents`` registers hotato with the
-    agent config surfaces in the current project; anything else is a usage
-    error (exit 2), matching the old required-subcommand behavior."""
+    and scaffolds a tuned starter kit; ``--agents`` on its own registers
+    hotato with the agent config surfaces in the current project; otherwise
+    (bare, or with --stack / --ci / --dry-run) it wires the turn-taking
+    checks into the repo (see :mod:`hotato.initwire`)."""
     from . import initcmd as _initcmd
 
     if getattr(args, "auto", False):
@@ -5586,6 +5589,20 @@ def _cmd_init_group(args) -> int:
         else:
             print(_initcmd.render_auto_text(result), end="")
         return 0
+    wire = (getattr(args, "wire_stack", None) or getattr(args, "wire_ci", None)
+            or getattr(args, "dry_run", False) or not getattr(args, "agents", False))
+    if wire:
+        from . import initwire as _initwire
+
+        result = _initwire.run_init(
+            args.out, stack=args.wire_stack, ci=args.wire_ci,
+            agents=args.agents, dry_run=args.dry_run,
+        )
+        if args.format == "json":
+            print(_errors.safe_json_dumps(_initwire.result_json(result), indent=2))
+        else:
+            print(_initwire.render_text(result), end="")
+        return 0
     if getattr(args, "agents", False):
         result = _initcmd.register_agents(os.getcwd())
         if args.format == "json":
@@ -5593,10 +5610,7 @@ def _cmd_init_group(args) -> int:
         else:
             print(_initcmd.render_agents_text(result), end="")
         return 0
-    raise ValueError(
-        "hotato init needs a subcommand (webhook | starter | ci) or "
-        "--auto / --agents; see hotato init --help"
-    )
+    raise AssertionError("unreachable: bare init wires the repo")
 
 
 def _cmd_init_starter(args) -> int:
@@ -11428,29 +11442,48 @@ def build_parser() -> argparse.ArgumentParser:
 
     # --- init: scaffold a self-hostable integration (webhook worker) ---------
     from . import initcmd as _initcmd
+    from . import initwire as _initwire
     from . import issuecmd as _issuecmd
 
     it = sub.add_parser(
         "init",
-        help="scaffold a hotato integration, a whole-repo starter kit, a "
+        help="wire talk-over, cut-off and dead-air checks into this repo "
+             "(hotato init [--stack S] [--ci github] [--agents]), "
+             "scaffold a hotato integration, a whole-repo starter kit, a "
              "CI gate config (hotato init webhook | starter | ci), "
              "auto-detect the stack and scaffold in one command "
              "(hotato init --auto), or register hotato with the project's "
              "coding agents (hotato init --agents)",
         description=(
-            "Scaffolding for adding hotato to a voice-agent repository: a "
+            "Scaffolding for adding hotato to a voice-agent repository. "
+            "Bare, or with --stack / --ci / --dry-run, it wires the "
+            "turn-taking checks into the repo at --out (default .): "
+            "hotato.checks.json (the recordings to check and the talk-over, "
+            "cut-off and dead-air limits), tests/test_hotato_turn_taking.py "
+            "(a pytest test on the hotato pytest plugin that checks the "
+            "stack's captured recordings, or the sample call bundled with "
+            "hotato until one exists, offline), with --ci github a "
+            "workflow running that test and the hotato GitHub Action on "
+            "pinned contracts, and with --agents an AGENTS.md section, fenced "
+            "by begin/end markers so a re-run replaces only that section, "
+            "telling coding agents how to run the checks and pin a failing "
+            "call. The stack is detected read-only from pyproject.toml, "
+            "requirements.txt or package.json when --stack is omitted. A "
+            "file that exists is never overwritten: it is reported as "
+            "skipped. Idempotent; --dry-run prints the file plan and writes "
+            "nothing. Other modes: a "
             "passive webhook worker (see hotato init webhook --help), a "
             "whole-repo starter kit -- CI gate, hotato.yaml, fixtures/, "
             "contracts/, reports/ (see hotato init starter --help), one "
             "canonical turn-taking gate config for GitLab CI, Jenkins, "
             "Azure Pipelines, or CircleCI (see hotato init ci --help), or, "
-            "with no subcommand, two zero-argument modes. With --auto, hotato "
+            "two more no-subcommand modes. With --auto, hotato "
             "READ-ONLY inspects the project's declared dependencies "
             "(pyproject.toml, requirements.txt, package.json) for a known "
             "voice-agent framework and any committed call recordings, then "
             "scaffolds the starter kit pre-tuned to what it found (it never "
             "imports or runs project code, and refuses cleanly with the "
-            "manual path when it detects neither). With --agents, hotato "
+            "manual path when it detects neither). With --agents on its own, hotato "
             "writes a one-line registration into the agent config surfaces "
             "already present in the current directory: an AGENTS.md section, "
             "a Claude Code skill (or CLAUDE.md section), a Cursor rule, and "
@@ -11461,6 +11494,10 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             _exit_codes_epilog("init") + "\n\n"
             "Zero-config onboarding:\n"
+            "  # wire the checks into this repo (stack detected), CI, agents\n"
+            "  hotato init --ci github --agents\n"
+            "  # the same for a named stack; print the file plan only\n"
+            "  hotato init --stack livekit --ci github --agents --dry-run\n"
             "  # detect the stack and scaffold the tuned kit\n"
             "  hotato init --auto\n"
             "  # scaffold into the current repo (the default location)\n"
@@ -11478,18 +11515,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     it.add_argument(
         "--agents", action="store_true",
-        help="register hotato with the agent config surfaces in the current "
-             "directory (AGENTS.md, Claude Code skill, Cursor rule, "
-             ".mcp.json); runs on its own, without a subcommand",
+        help="with --stack / --ci / --dry-run: append (or replace) the "
+             "hotato section of AGENTS.md; on its own: register hotato with "
+             "the agent config surfaces in the current directory (AGENTS.md, "
+             "Claude Code skill, Cursor rule, .mcp.json)",
+    )
+    it.add_argument(
+        "--stack", dest="wire_stack", default=None,
+        choices=list(_initwire.STACKS), metavar="STACK",
+        help="voice stack whose recordings the checks read: "
+             + ", ".join(_initwire.STACKS)
+             + " (default: detected from the declared dependencies, else "
+             "generic, which checks the bundled sample)",
+    )
+    it.add_argument(
+        "--ci", dest="wire_ci", default=None, choices=list(_initwire.CI_CHOICES),
+        help="also write a CI workflow (github: .github/workflows/hotato.yml "
+             "using the hotato GitHub Action)",
+    )
+    it.add_argument(
+        "--dry-run", action="store_true",
+        help="print the file plan (create / skip / append / replace) and "
+             "write nothing",
     )
     it.add_argument(
         "--out", default=".", metavar="DIR",
-        help="[--auto] directory to scaffold the detected starter kit into "
-             "(default . -- your existing repo root)",
+        help="repo root to wire (bare init, --stack, --ci, --dry-run) or "
+             "directory to scaffold the detected starter kit into (--auto); "
+             "--agents on its own always registers in the current directory; "
+             "default . -- your existing repo root",
     )
     it.add_argument(
         "--force", action="store_true",
-        help="[--auto] overwrite existing files in --out",
+        help="[--auto] overwrite existing files in --out (bare init never "
+             "overwrites)",
     )
     _add_format_arg(it, choices=("text", "json"))
     it.set_defaults(func=_cmd_init_group)

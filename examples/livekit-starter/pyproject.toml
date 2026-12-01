@@ -1,0 +1,10 @@
+[project]
+name = "livekit-voice-agent"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "livekit-agents>=1.0",
+]
+
+[project.optional-dependencies]
+test = ["hotato", "pytest"]
