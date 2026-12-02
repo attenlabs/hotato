@@ -1,6 +1,7 @@
 """``hotato monitor``: production call monitoring with alerts.
 
-Connect a Vapi, Retell, ElevenLabs or Telnyx account and every new call is
+Connect a Vapi, Retell, ElevenLabs or Telnyx account, or point it at the
+session folders a LiveKit or Pipecat agent writes, and every new call is
 fetched, checked with the autopsy engine, written as one event file, and judged
 against your alert rules; a rule that fires posts to Slack, PagerDuty, Microsoft
 Teams, a JSON webhook or email (SMTP with STARTTLS). A bad
@@ -10,6 +11,8 @@ Everything here is a thin layer over machinery that already exists:
 
   * listing and fetching recordings, credentials and the mono policy are
     :mod:`hotato.capture`'s (``list_calls`` / ``fetch_one`` / ``resolve_creds``);
+    LiveKit and Pipecat sessions come from :mod:`hotato.monitor_sessions`, a
+    lister/fetcher pair over the folders their integrations write;
   * the per-call check is :func:`hotato.autopsy.run_autopsy`, unchanged;
   * delivery reuses :func:`hotato.notify.post_notification` (http(s) only,
     fail-open, URLs sanitised in every log line); email goes through
@@ -55,10 +58,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import capture as _capture
 from . import errors as _errors
 from . import notify as _notify
+from .monitor_sessions import SESSION_STACKS
 
 __all__ = [
     "EVENT_SCHEMA",
     "STACKS",
+    "SESSION_STACKS",
     "METRICS",
     "CHANNELS",
     "load_rules",
@@ -77,7 +82,9 @@ __all__ = [
 EVENT_SCHEMA = "hotato.monitorevent.v1"
 # ElevenLabs audio is one combined channel (needs --allow-mono, scored
 # best-effort with a null score); Telnyx lists recordings, dual-channel.
-STACKS = ("vapi", "retell", "elevenlabs", "telnyx")
+# LiveKit and Pipecat have no vendor call API: their finished sessions are read
+# from the folders the in-process integrations write (--sessions DIR).
+STACKS = ("vapi", "retell", "elevenlabs", "telnyx") + SESSION_STACKS
 CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
 METRICS = ("score", "incident_count", "critical_count", "warning_count",
            "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s")
@@ -828,7 +835,8 @@ class Monitor:
         event = {
             "schema": EVENT_SCHEMA, "call_id": cid, "stack": self.stack,
             "agent_id": it.get("agent_id"),
-            "started_at": _now_iso(created) if created is not None else None,
+            "started_at": (_now_iso(it.get("started", created))
+                           if created is not None else None),
             "duration_s": duration, "score": score, "incidents": incidents,
             "alerts_fired": [], "report_path": report,
             "scored_at": _now_iso(self.clock()),
@@ -899,7 +907,8 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 dest: Optional[Destinations] = None, fmt: str = "text",
                 max_cycles: Optional[int] = None,
                 lister: Optional[Callable] = None,
-                fetcher: Optional[Callable] = None) -> int:
+                fetcher: Optional[Callable] = None,
+                sessions: Optional[str] = None) -> int:
     stack = (stack or "").strip().lower()
     interval = parse_every(every)
     _capture.since_epoch(since)  # validate the window up front
@@ -907,6 +916,22 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
     dest = dest or Destinations()
     dest.require(rules)
     creds = {}
+    if stack in SESSION_STACKS:
+        if lister is None or fetcher is None:
+            if not sessions:
+                raise ValueError(
+                    f"monitor --stack {stack} reads finished sessions from a folder: "
+                    "pass --sessions DIR, the out_dir your "
+                    + ("HotatoReporter" if stack == "livekit" else "HotatoObserver")
+                    + " writes (default hotato-output).")
+            from . import monitor_sessions as _sessions
+
+            src = _sessions.SessionSource(sessions)
+            lister, fetcher = lister or src.lister, fetcher or src.fetcher
+    elif sessions:
+        raise ValueError(
+            f"--sessions is for {' and '.join(SESSION_STACKS)}; {stack} calls are "
+            "listed through its API.")
     if lister is None or fetcher is None:
         try:
             creds = _capture.resolve_creds(
