@@ -35,7 +35,7 @@ Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio
 | :-- | :-- | :-- |
 | **Simulate** | Seeded scripted callers: a persona pack, your own scenarios, and red-team callers (prompt injection, jailbreak, social engineering, PII leakage). | `hotato simulate --list` &#183; [SIMULATE.md](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md) |
 | **Evaluate** | Turn-timing metrics from the audio, assertions over transcript and trace, judge rubrics on a local model, scorecards across outcome, policy, conversation, speech, reliability. | `hotato check ./call.wav` &#183; [ASSERTIONS.md](https://github.com/attenlabs/hotato/blob/main/docs/ASSERTIONS.md) &#183; [RUBRIC.md](https://github.com/attenlabs/hotato/blob/main/docs/RUBRIC.md) |
-| **Monitor** | Checks new Vapi and Retell production calls on a schedule; alert rules page Slack, PagerDuty or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md) |
+| **Monitor** | Checks every new production call on LiveKit, Pipecat, Vapi and Retell (plus Telnyx and ElevenLabs); alert rules page Slack, PagerDuty, Teams, email or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md) |
 | **Review** | A review queue of flagged calls; each pass/fail label is saved as a file and calibrates the judge. | `/review` in `hotato console` &#183; [WORKSPACE.md](https://github.com/attenlabs/hotato/blob/main/docs/WORKSPACE.md) |
 | **Trends and latency** | Per-turn STT, LLM and TTS latency with P50/P95 from OTel traces; daily trends and the latency distribution in the console. | `hotato trace latency --otel trace.json` &#183; [LATENCY-STAGES.md](https://github.com/attenlabs/hotato/blob/main/docs/LATENCY-STAGES.md) |
 | **CI gate** | Pins a failing call as a content-addressed contract; the GitHub Action fails the pull request while it still fails. | `hotato pin apx-<id>` &#183; [CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
@@ -182,7 +182,7 @@ barge-in and talk-over need two channels.
 and fails the build rather than pass on evidence it cannot re-read.
 Clearing a pinned check takes a fresh recording of the same moment: `hotato drive <bundle>` (Vapi or Twilio) or [`docs/RECAPTURE.md`](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
 
-For continuous use: `hotato monitor run` on Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
+For continuous use: `hotato monitor run` on LiveKit, Pipecat, Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
 
 ## Point your agent at it
 
