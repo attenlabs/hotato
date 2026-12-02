@@ -405,6 +405,7 @@ def _decode_audio(pb2: Any, data: bytes) -> Optional[Tuple[bytes, int, int]]:
     rate, channels = int(audio.sample_rate), int(audio.num_channels) or 1
     if pcm[:4] == b"RIFF":  # add_wav_header=True on older Pipecat transports
         try:
+            # open-ok: wave.open on an in-memory BytesIO of the bot's frame, never a path
             with wave.open(io.BytesIO(pcm), "rb") as w:
                 rate, channels = w.getframerate(), w.getnchannels()
                 pcm = w.readframes(w.getnframes())
