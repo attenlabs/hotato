@@ -15,6 +15,23 @@ PROVIDERS = {
     "retell": "Retell",
     "twilio": "Twilio",
 }
+# Display names for every stack a call can come from: the connectable providers
+# above plus the stacks whose calls arrive as monitor events (hotato monitor,
+# hotato cloud push, hotato ui) rather than through a saved connection.
+STACK_LABELS = {
+    **PROVIDERS,
+    "livekit": "LiveKit",
+    "pipecat": "Pipecat",
+    "elevenlabs": "ElevenLabs",
+    "telnyx": "Telnyx",
+}
+
+
+def stack_label(stack: str) -> str:
+    """The display name of a call's stack; an unknown stack shows as stored."""
+    return STACK_LABELS.get(stack, stack)
+
+
 # What the key field holds per provider. A Twilio key is the account SID and the
 # auth token joined by a colon: the pair its REST API authenticates with.
 KEY_HINTS = {

@@ -40,7 +40,7 @@
 {% set v = verdict_of(c) %}
 <tr>{% if ctx.can_run %}<td class="sel"><input type="checkbox" class="auto" name="call" value="{{ c.id }}" aria-label="Select call {{ c.call_id }}"></td>{% endif %}
 <td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a><div class="muted mono small">{{ c.call_id }}</div></td>
-<td>{{ c.agent_id or '-' }} <span class="muted">{{ c.stack }}</span></td>
+<td>{{ c.agent_id or '-' }} <span class="muted">{{ stack_label(c.stack) }}</span></td>
 <td class="num">{{ fmt_dur(c.duration_s) }}</td>
 <td><span class="chip {{ v }}">{{ 'not scored' if v == 'unscored' else v }}</span></td>
 <td class="num">{{ fmt_num(c.score) }}</td>

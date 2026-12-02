@@ -81,7 +81,7 @@ def rows(db: DbSession, vault, pid: str, *, lister: Callable = connections.list_
         r = by.get((stack, aid))
         if r is None:
             r = by[(stack, aid)] = {
-                "stack": stack, "platform": connections.PROVIDERS.get(stack, stack),
+                "stack": stack, "platform": connections.stack_label(stack),
                 "agent_id": aid, "name": name, "ref": ref(aid), "last_ts": None,
                 "calls_7d": 0, "pass_rate": None, "connected": stack in found}
         if name and not r["name"]:

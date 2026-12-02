@@ -1112,7 +1112,8 @@ _EXIT_CODES: dict = {
     "monitor run": (
         (0, "ran the requested cycle(s) (--once), or was stopped by the operator"),
         (2, "usage error: a bad rules file, interval or window, a rule naming a "
-            "channel with no destination, a missing API key, or an unusable store"),
+            "channel with no destination, a missing API key or --sessions folder, "
+            "or an unusable store"),
     ),
     "monitor test-alert": (
         (0, "every test alert was delivered to every channel the rules name"),
@@ -5390,7 +5391,7 @@ def _cmd_monitor_run(args) -> int:
         args.stack, every=args.every, once=args.once, rules_path=args.rules,
         store=args.store, api_key=args.api_key, allow_mono=args.allow_mono,
         since=args.since, limit=args.limit, dest=_monitor_dest(args),
-        fmt=args.format)
+        fmt=args.format, sessions=args.sessions)
 
 
 def _cmd_monitor_test_alert(args) -> int:
@@ -6417,7 +6418,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  console      browse and score your live calls in a local browser tab\n"
             "  production   the on-disk store your live calls report into\n"
             "  serve        the local workspace your team reviews calls in\n"
-            "  monitor      score every new Vapi or Retell call and alert on your rules\n"
+            "  monitor      alert on every new Vapi, Retell, LiveKit or Pipecat call\n"
             "  cloud        the team web app: serve it, push artifacts to it\n\n"
             "Checks:\n"
             "  contract     create, verify, and pack pinned failure checks\n"
@@ -10242,11 +10243,15 @@ def build_parser() -> argparse.ArgumentParser:
     # --- monitor: production call monitoring with alerts ---------------------
     mo = sub.add_parser(
         "monitor",
-        help="score every new Vapi or Retell call as it arrives and alert "
-             "Slack, PagerDuty, Teams, email or a webhook on your rules",
+        help="score every new Vapi, Retell, LiveKit or Pipecat call as it "
+             "arrives and alert Slack, PagerDuty, Teams, email or a webhook "
+             "on your rules",
         description=(
             "Production call monitoring. `monitor run` lists new calls on a "
-            "Vapi or Retell account, fetches each recording, checks it with "
+            "Vapi, Retell, ElevenLabs or Telnyx account, or new finished "
+            "sessions in the folder a LiveKit HotatoReporter or Pipecat "
+            "HotatoObserver writes (--sessions), fetches each recording, "
+            "checks it with "
             "the autopsy engine, writes one hotato.monitorevent.v1 file per "
             "call under STORE/events, and fires the alert rules in your "
             "rules file to Slack, PagerDuty, Microsoft Teams, a JSON webhook "
@@ -10301,7 +10306,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato monitor run --stack vapi --once --rules rules.json\n"
             "  hotato monitor run --stack retell --every 5m --rules rules.json "
-            "--store ./monitor"
+            "--store ./monitor\n"
+            "  hotato monitor run --stack livekit --sessions hotato-output "
+            "--every 30s --rules rules.json"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -10309,7 +10316,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     mr.add_argument("--stack", required=True, choices=list(_monitor_mod.STACKS),
                     help="the voice platform to monitor (elevenlabs needs "
-                         "--allow-mono: its audio is one combined channel)")
+                         "--allow-mono: its audio is one combined channel; "
+                         "livekit and pipecat need --sessions)")
+    mr.add_argument("--sessions", default=None, metavar="DIR",
+                    help="livekit/pipecat: the out_dir the HotatoReporter or "
+                         "HotatoObserver writes one folder per finished "
+                         "session into")
     mr.add_argument("--every", default="5m", metavar="INTERVAL",
                     help="time between cycles, e.g. 30s, 5m, 1h (default 5m)")
     mr.add_argument("--once", action="store_true",

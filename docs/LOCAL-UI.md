@@ -73,7 +73,12 @@ that call; it never adds a second one.
 
 The call page shows the recording and its two-track timeline when the
 recording can be found: at the envelope's `source_path`, or beside the
-envelope (in its folder or the folder above). A file is attached only when its
+envelope (in its folder or the folder above). A `hotato monitor` event gets the
+same through the envelope beside its `report_path` in the monitor store, so a
+monitored LiveKit, Pipecat, Vapi or Retell call shows its recording; the
+Calls and Agents pages name the platform (LiveKit, Pipecat, Vapi, Retell).
+Watch the store's `events` folder, not the whole store: the envelopes under
+`autopsy/` would otherwise import a second time as local calls. A file is attached only when its
 bytes hash to the report id, so a different recording under the same name is
 never shown against the wrong report.
 

@@ -39,7 +39,7 @@ Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio
 | :-- | :-- | :-- |
 | **Simulate** | Seeded scripted callers: a persona pack, your own scenarios, and red-team callers (prompt injection, jailbreak, social engineering, PII leakage). | `hotato simulate --list` &#183; [SIMULATE.md](docs/SIMULATE.md) |
 | **Evaluate** | Turn-timing metrics from the audio, assertions over transcript and trace, judge rubrics on a local model, scorecards across outcome, policy, conversation, speech, reliability. | `hotato check ./call.wav` &#183; [ASSERTIONS.md](docs/ASSERTIONS.md) &#183; [RUBRIC.md](docs/RUBRIC.md) |
-| **Monitor** | Checks new Vapi and Retell production calls on a schedule; alert rules page Slack, PagerDuty or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](docs/MONITOR.md) |
+| **Monitor** | Checks every new production call on LiveKit, Pipecat, Vapi and Retell (plus Telnyx and ElevenLabs); alert rules page Slack, PagerDuty, Teams, email or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](docs/MONITOR.md) |
 | **Review** | A review queue of flagged calls; each pass/fail label is saved as a file and calibrates the judge. | `/review` in `hotato console` &#183; [WORKSPACE.md](docs/WORKSPACE.md) |
 | **Trends and latency** | Per-turn STT, LLM and TTS latency with P50/P95 from OTel traces; daily trends and the latency distribution in the console. | `hotato trace latency --otel trace.json` &#183; [LATENCY-STAGES.md](docs/LATENCY-STAGES.md) |
 | **CI gate** | Pins a failing call as a content-addressed contract; the GitHub Action fails the pull request while it still fails. | `hotato pin apx-<id>` &#183; [CI.md](docs/CI.md) |
@@ -186,7 +186,7 @@ barge-in and talk-over need two channels.
 and fails the build rather than pass on evidence it cannot re-read.
 Clearing a pinned check takes a fresh recording of the same moment: `hotato drive <bundle>` (Vapi or Twilio) or [`docs/RECAPTURE.md`](docs/RECAPTURE.md).
 
-For continuous use: `hotato monitor run` on Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
+For continuous use: `hotato monitor run` on LiveKit, Pipecat, Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
 
 ## Point your agent at it
 
@@ -10510,7 +10510,12 @@ that call; it never adds a second one.
 
 The call page shows the recording and its two-track timeline when the
 recording can be found: at the envelope's `source_path`, or beside the
-envelope (in its folder or the folder above). A file is attached only when its
+envelope (in its folder or the folder above). A `hotato monitor` event gets the
+same through the envelope beside its `report_path` in the monitor store, so a
+monitored LiveKit, Pipecat, Vapi or Retell call shows its recording; the
+Calls and Agents pages name the platform (LiveKit, Pipecat, Vapi, Retell).
+Watch the store's `events` folder, not the whole store: the envelopes under
+`autopsy/` would otherwise import a second time as local calls. A file is attached only when its
 bytes hash to the report id, so a different recording under the same name is
 never shown against the wrong report.
 
@@ -10583,9 +10588,23 @@ FILE: docs/MONITOR.md
 
 # Production call monitoring: `hotato monitor`
 
-Connect a Vapi or Retell account and every new call is checked as it arrives.
-A rule that matches sends an alert to Slack, Microsoft Teams, PagerDuty, email
-or a webhook, and a bad call becomes a regression test with one command.
+Monitor every call on LiveKit, Pipecat, Vapi and Retell: each new call is
+checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
+Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
+with one command.
+
+| Stack | `--stack` | Where calls come from | Score |
+| --- | --- | --- | --- |
+| Vapi | `vapi` | the Vapi API (`VAPI_API_KEY` or `hotato connect vapi`) | per call |
+| Retell | `retell` | the Retell API (`RETELL_API_KEY` or `hotato connect retell`) | per call |
+| LiveKit Agents | `livekit` | `--sessions DIR`: the folders `HotatoReporter` writes | per session |
+| Pipecat | `pipecat` | `--sessions DIR`: the folders `HotatoObserver` writes | per session |
+| Telnyx | `telnyx` | the Telnyx recordings API | per call |
+| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score | incident rules only |
+
+Those six are the stacks `hotato monitor run` covers. Other platforms
+(Twilio, Bland, Synthflow, Millis and more) are reachable with `hotato pull`
+and `hotato check`, not with the monitor loop.
 
 ```
 export VAPI_API_KEY=...                       # or: hotato connect vapi
@@ -10602,7 +10621,8 @@ hotato prove --contracts contracts
    `--since`, default 1h).
 2. Fetch each recording with the same adapters as `hotato pull`, so credentials
    resolve identically (flag, then `hotato connect`, then `VAPI_API_KEY` /
-   `RETELL_API_KEY`).
+   `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
+   recording out of its folder (below).
 3. Check it with the autopsy engine, unchanged.
 4. Write `STORE/events/<call>.json`, evaluate every rule, send alerts.
 
@@ -10618,6 +10638,46 @@ Mono recordings follow the project's usual rule: they are refused unless you
 pass `--allow-mono`, and are then reported best-effort (silence timing only)
 with `score: null`. Rules on `score` skip such calls; incident rules still
 evaluate.
+
+## LiveKit and Pipecat sessions
+
+A self-hosted LiveKit or Pipecat agent has no call-listing API. Its sessions
+are the folders hotato's in-process integration already writes, one per
+finished session, under its `out_dir` (default `hotato-output`):
+
+- LiveKit Agents: `HotatoReporter(out_dir=...).attach(session, ctx)` with
+  `session.start(record=RECORD_AUDIO_ONLY)` writes `livekit-<sha>.wav`
+  ([livekit-reporter.md](livekit-reporter.md));
+- Pipecat: `PipelineWorker(..., observers=[HotatoObserver(out_dir=...)])`
+  writes `session.wav` ([pipecat-observer.md](pipecat-observer.md)).
+
+Point the monitor at that folder:
+
+```
+hotato monitor run --stack livekit --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor
+hotato monitor run --stack pipecat --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor-pipecat
+```
+
+From there a session is a call: the same autopsy scoring, event file, rules,
+windows, cooldowns, channels and `monitor pin`. What the adapter reads:
+
+- a session is ready once its `summary.txt` exists (written last);
+- its recording is the file named by `turn-taking.json` `source`, user on
+  channel 0, agent on channel 1;
+- `call_id` is `<folder>-<first 12 hex of the recording's sha256>`, so a
+  labelled folder reused by the next session is a new call;
+- `agent_id` is the integration's `label` when you set one, else null (rule
+  windows and PagerDuty keys then group all sessions together);
+- `started_at` is the `summary.txt` time minus the recording length.
+
+Sessions are taken oldest first after the cursor, so a backlog larger than
+`--limit` is caught up over the next cycles. The folder is read, never
+changed. Run one store per stack. Per-stage latency from OpenTelemetry spans
+(`hotato trace latency`, [LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
+report; the monitor's rules read the recording's timing (`latency_gap_s`,
+`dead_air_s`, `talk_over_s`).
 
 ## The store
 
@@ -18471,6 +18531,19 @@ max_response_latency_sec=1.5)`.
 `user_state_changed` to `listening` before it is the agent starting over the
 user.
 
+## Alert on every production session
+
+Each finished session folder is a call for `hotato monitor`: point it at the
+`out_dir` and the same rules and channels as for Vapi and Retell calls apply
+(Slack, PagerDuty, Microsoft Teams, email, a webhook):
+
+```bash
+hotato monitor run --stack livekit --sessions hotato-output --every 30s --rules rules.json
+```
+
+Set `label=` to your agent's name to give rule windows and PagerDuty keys a
+per-agent `agent_id`. Details: [MONITOR.md](MONITOR.md#livekit-and-pipecat-sessions).
+
 ## Content stays out by default
 
 The event log holds states, times, tool names, call ids, error types and the
@@ -18695,6 +18768,19 @@ Read the result in code as `observer.report` after the run, or with
   0.2 s of the end of the previous one is appended to it; a later chunk starts
   a new run after silence. Times are accurate to about one audio chunk.
 - Both sides are mixed to mono and resampled to 16 kHz (`sample_rate=`).
+
+## Alert on every production session
+
+Each finished session folder is a call for `hotato monitor`: point it at the
+`out_dir` and the same rules and channels as for Vapi and Retell calls apply
+(Slack, PagerDuty, Microsoft Teams, email, a webhook):
+
+```bash
+hotato monitor run --stack pipecat --sessions hotato-output --every 30s --rules rules.json
+```
+
+Set `label=` to your agent's name to give rule windows and PagerDuty keys a
+per-agent `agent_id`. Details: [MONITOR.md](MONITOR.md#livekit-and-pipecat-sessions).
 
 ## Content stays out by default
 
