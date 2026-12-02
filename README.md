@@ -6,21 +6,20 @@
  `-.______.-'   |__|__|_____||____|___._||____|_____|
 ```
 
-**The caller interrupted. Your agent kept talking.** pytest for voice agent calls: hotato measures it from the call audio and turns it into a failing test.
+# hotato
+
+**Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
-# hotato
+**The caller interrupted. Your agent kept talking.**
 
-**Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
-
-Find what broke in your agent calls. Pin it and CI stays red until you fix it.
-
-Voice agent regression testing. Transcripts put both voices in neat turns, so they hide the failures callers feel: the agent talking over the caller, ignoring a barge-in, or going quiet for seconds.
-hotato reads the call audio (one channel per party), finds those moments, and pins each one so CI stays red until the agent is fixed.
+Transcripts put both voices in neat turns, so they hide what callers feel: the agent talking over them, ignoring a barge-in, or going quiet for seconds.
+hotato reads the call audio (one channel per party), finds those moments, and pins each one as a test, so CI stays red until the agent is fixed.
+Voice agent regression testing: pytest for voice agent calls.
 
 ## Quickstart
 
