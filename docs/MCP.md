@@ -58,6 +58,11 @@ working).
   as a tool result with `isError: true` and the `ok: false` error object
   below, so the calling model can correct the call. An unknown tool or method
   is a JSON-RPC error.
+- **Errors from a tool.** Any result whose payload is `ok: false` is sent
+  with `isError: true`, including control errors such as a missing folder;
+  the payload itself is the same. Earlier servers sent those as plain
+  results and ignored an argument the schema did not name, so a client that
+  treats `isError` as an exception now sees both.
 - **Progress.** Send `_meta.progressToken` with a call and the server sends
   `notifications/progress` when the tool starts, every 5 seconds while it
   runs, and when it ends, so a long `replay`, `scan` or `prove` does not hit a
