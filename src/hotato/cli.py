@@ -4308,14 +4308,17 @@ def _cmd_test_run_sim(args) -> int:
         provider, model, endpoint = parts["provider"], parts["model"], parts["endpoint"]
     else:
         provider, model, endpoint = args.judge_provider, args.judge_model, args.judge_endpoint
+    timeout = 120.0 if args.judge_timeout is None else float(args.judge_timeout)
+    if timeout <= 0:
+        raise ValueError("--judge-timeout must be > 0 seconds")
     llm = ST.make_llm(provider, model, endpoint,
-                      egress_opt_in=args.judge_egress_opt_in)
+                      egress_opt_in=args.judge_egress_opt_in, timeout=timeout)
     llm.preflight()
     # The judge is its own instance at temperature 0 with the fixed seed; the
     # simulated caller keeps its own temperature for varied conversations.
     judge = ST.make_llm(provider, model, endpoint,
                         egress_opt_in=args.judge_egress_opt_in,
-                        temperature=0.0, seed=R.JUDGE_SEED)
+                        temperature=0.0, seed=R.JUDGE_SEED, timeout=timeout)
     result = ST.run_cases(cases, agent, llm, judge, repeat=args.repeat)
     if args.out:
         os.makedirs(args.out, exist_ok=True)

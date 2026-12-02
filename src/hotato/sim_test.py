@@ -291,12 +291,13 @@ class _Guarded:
             raise LLMError(str(exc)) from exc
 
 
-def _post_json(url: str, payload: dict, headers: Dict[str, str], subject: str) -> dict:
+def _post_json(url: str, payload: dict, headers: Dict[str, str], subject: str,
+               timeout: float = _HTTP_TIMEOUT) -> dict:
     h = {"Content-Type": "application/json", "User-Agent": _UA, **headers}
     try:
         body = _rubric._urllib_json_call(
             url, data=json.dumps(payload).encode("utf-8"), headers=h,
-            method="POST", timeout=_HTTP_TIMEOUT,
+            method="POST", timeout=timeout,
             unreachable_subject=subject, failed_subject=subject,
         )
         return json.loads(body)
@@ -311,11 +312,13 @@ class OpenAICompatLLM(LLM):
     many gateways)."""
 
     def __init__(self, provider: str, model: str, base_url: str, key: Optional[str],
-                 *, temperature: float = 0.2, seed: Optional[int] = None):
+                 *, temperature: float = 0.2, seed: Optional[int] = None,
+                 timeout: float = _HTTP_TIMEOUT):
         self.provider, self.model = provider, model
         self.base_url = base_url.rstrip("/")
         self.key = key
         self.temperature, self.seed = temperature, seed
+        self.timeout = timeout
 
     def preflight(self) -> None:
         if self.provider != "ollama" and not self.key and \
@@ -342,7 +345,7 @@ class OpenAICompatLLM(LLM):
         if self.seed is not None:
             payload["seed"] = self.seed
         data = _post_json(f"{self.base_url}/chat/completions", payload, headers,
-                          f"{self.provider} LLM")
+                          f"{self.provider} LLM", self.timeout)
         try:
             return str(data["choices"][0]["message"]["content"] or "")
         except (KeyError, IndexError, TypeError) as exc:
@@ -353,10 +356,12 @@ class AnthropicLLM(LLM):
     provider = "anthropic"
 
     def __init__(self, model: str, key: Optional[str], base_url: str,
-                 *, temperature: float = 0.2, seed: Optional[int] = None):
+                 *, temperature: float = 0.2, seed: Optional[int] = None,
+                 timeout: float = _HTTP_TIMEOUT):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
         # The Messages API takes no seed; it is not recorded for this provider.
         self.temperature, self.seed = temperature, None
+        self.timeout = timeout
 
     def preflight(self) -> None:
         if not self.key:
@@ -368,7 +373,8 @@ class AnthropicLLM(LLM):
                    "system": system, "messages": list(messages)}
         data = _post_json(f"{self.base_url}/v1/messages", payload,
                           {"x-api-key": self.key or "",
-                           "anthropic-version": "2023-06-01"}, "anthropic LLM")
+                           "anthropic-version": "2023-06-01"}, "anthropic LLM",
+                          self.timeout)
         try:
             return "".join(b.get("text", "") for b in data["content"]
                            if isinstance(b, dict) and b.get("type") == "text")
@@ -380,9 +386,11 @@ class GeminiLLM(LLM):
     provider = "gemini"
 
     def __init__(self, model: str, key: Optional[str], base_url: str,
-                 *, temperature: float = 0.2, seed: Optional[int] = None):
+                 *, temperature: float = 0.2, seed: Optional[int] = None,
+                 timeout: float = _HTTP_TIMEOUT):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
         self.temperature, self.seed = temperature, seed
+        self.timeout = timeout
 
     def preflight(self) -> None:
         if not self.key:
@@ -399,7 +407,8 @@ class GeminiLLM(LLM):
         if self.seed is not None:
             payload["generationConfig"]["seed"] = self.seed
         data = _post_json(f"{self.base_url}/v1beta/models/{self.model}:generateContent",
-                          payload, {"x-goog-api-key": self.key or ""}, "gemini LLM")
+                          payload, {"x-goog-api-key": self.key or ""}, "gemini LLM",
+                          self.timeout)
         try:
             parts = data["candidates"][0]["content"]["parts"]
             return "".join(p.get("text", "") for p in parts)
@@ -414,7 +423,8 @@ _DEFAULT_MODELS = {"openai": "gpt-4o-mini", "anthropic": "claude-sonnet-4-5",
 def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
              base_url: Optional[str] = None, *, egress_opt_in: bool = False,
              env: Optional[Dict[str, str]] = None,
-             temperature: float = 0.2, seed: Optional[int] = None) -> LLM:
+             temperature: float = 0.2, seed: Optional[int] = None,
+             timeout: float = _HTTP_TIMEOUT) -> LLM:
     """Build the caller or judge LLM. Provider: flag, else ``$HOTATO_JUDGE_PROVIDER``,
     else local ``ollama``. ``hosted`` and ``openai-compat`` are aliases of
     ``openai`` (any OpenAI-compatible base URL). A judge is built with
@@ -449,7 +459,7 @@ def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
             "caller and the judge would send the conversation there. Refused "
             "before any request; pass --judge-egress-opt-in, or use a local "
             "Ollama.")
-    sampling = {"temperature": temperature, "seed": seed}
+    sampling = {"temperature": temperature, "seed": seed, "timeout": timeout}
     if provider in ("ollama", "openai"):
         return OpenAICompatLLM(provider, model, url, key, **sampling)
     if provider == "anthropic":

@@ -462,3 +462,14 @@ def test_cli_non_positive_judge_timeout_is_refused(tmp_path, value):
     code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
                      "--judge", "ollama:m", "--judge-timeout", value])
     assert code == 2
+
+
+def test_simulated_test_judge_honours_the_timeout():
+    from hotato import sim_test as ST
+    with FakeJudgeServer(['{"verdicts": []}'], delay=2.0) as srv:
+        judge = ST.make_llm("openai-compat", "m", srv.openai_url, env={},
+                            temperature=0.0, seed=R.JUDGE_SEED, timeout=0.3)
+        t0 = time.monotonic()
+        with pytest.raises(ST.SimError, match="timed out"):
+            judge.chat("s", [{"role": "user", "content": "u"}])
+        assert time.monotonic() - t0 < 1.9

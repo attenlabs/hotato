@@ -13761,9 +13761,13 @@ hotato rubric run --rubrics rubrics.yaml --transcript call.json \
 - `--judge` works on `rubric run`, `rubric calibrate` and `test run` (the
   rubric lane of a conversation test, and the judge of a simulated
   conversation). It replaces `--judge-provider`, `--judge-model` and
-  `--judge-endpoint`: use one form or the other.
+  `--judge-endpoint`: use one form or the other. Any of those three flags
+  takes precedence over `HOTATO_JUDGE`.
 - `--judge-timeout SECONDS` (default 120) bounds each request to the judge
-  server. Past it the verdict is `ERROR`.
+  server. Past it a rubric verdict is `ERROR`.
+- The judge of a simulated conversation runs at temperature 0 with the same
+  seed. The strict schema and the provenance below apply to rubric
+  verdicts.
 - If the server wants an API key, set `HOTATO_JUDGE_API_KEY`.
 
 **Default model.** `qwen3:4b-instruct-2507-q4_K_M` in Ollama, the same
@@ -13788,7 +13792,9 @@ JSON schema for the reply (Ollama `format`; OpenAI-compatible
 schema gets one repair retry; a second miss is `ERROR`, never a guessed
 verdict. Each verdict records:
 
-- `model`, and `model_digest` when the server reports one (Ollama does);
+- `model`, and `model_digest` when the server reports one (the native
+  `ollama:` form does; an `openai-compat` server, Ollama's `/v1` included,
+  does not);
 - `system_fingerprint` and `served_model` when an OpenAI-compatible
   server sends them;
 - `prompt_sha256`, `response_schema_sha256` and `seed`.
