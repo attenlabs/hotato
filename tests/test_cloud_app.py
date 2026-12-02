@@ -275,7 +275,7 @@ def test_ingest_events_and_call_pages(alice):
     cid = re.search(rf"{p}/calls/([0-9a-f]+)", calls).group(1)
     assert alice.page(f"{p}/calls/{cid}").status_code == 200
     ov = alice.page(f"{p}/").text
-    assert "barge_in" in ov and "<svg" in ov or "not enough data" in ov
+    assert "barge_in" in ov and "not enough data" not in ov
     # filters
     only = alice.page(f"{p}/calls?only_incidents=1&incident_type=barge_in&score_below=0.5").text
     assert "agent-a" in only

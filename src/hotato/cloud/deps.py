@@ -262,48 +262,41 @@ def token_project(request: Request, pid: str, db: DbSession) -> m.Project:
 
 # ---------------------------------------------------------------- rendering
 
+MIN_SPARK_POINTS = 3
+
+
 def spark(values, width: int = 160, height: int = 36, label: str = "trend") -> Markup:
-    """Inline SVG sparkline. ``values`` may contain None: the line breaks there
-    (a gap, never a drop to zero)."""
-    pts = [(i, v) for i, v in enumerate(values) if v is not None]
-    if len(pts) < 2:
-        return Markup('<span class="muted">not enough data for a trend yet</span>')
+    """Inline SVG sparkline. Days without a value (None or NaN) are skipped and the
+    line runs on through the days that have one: always a single path. Fewer than
+    MIN_SPARK_POINTS points draw nothing."""
+    pts = [(i, v) for i, v in enumerate(values)
+           if v is not None and v == v and abs(v) != float("inf")]
+    if len(pts) < MIN_SPARK_POINTS:
+        return Markup("")
     lo, hi = min(v for _, v in pts), max(v for _, v in pts)
     span = (hi - lo) or 1.0
-    n = max(len(values) - 1, 1)
     pad = 3
-
-    def xy(i, v):
-        return (f"{pad + (width - 2 * pad) * i / n:.1f}",
-                f"{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}")
-    runs, cur = [], []
-    for i, v in enumerate(values):
-        if v is None:
-            if cur:
-                runs.append(cur)
-            cur = []
-        else:
-            cur.append(xy(i, v))
-    if cur:
-        runs.append(cur)
-    marks = "".join(
-        f'<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" '
-        f'stroke-linecap="round" points="{" ".join(f"{x},{y}" for x, y in r)}"/>'
-        if len(r) > 1 else f'<circle cx="{r[0][0]}" cy="{r[0][1]}" r="2" fill="currentColor"/>'
-        for r in runs)
-    last = runs[-1][-1]
+    k = len(pts) - 1   # evenly spaced over the days that have data
+    xy = [(f"{pad + (width - 2 * pad) * j / k:.1f}",
+           f"{height - pad - (height - 2 * pad) * (v - lo) / span:.1f}")
+          for j, (_, v) in enumerate(pts)]
+    d = "M" + " L".join(f"{x} {y}" for x, y in xy)
+    last = xy[-1]
     desc = f"{label}: from {pts[0][1]:.2f} to {pts[-1][1]:.2f}, range {lo:.2f} to {hi:.2f}"
     return Markup(
         f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'role="img" aria-label="{Markup.escape(desc)}">{marks}'
+        f'role="img" aria-label="{Markup.escape(desc)}">'
+        f'<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" '
+        f'stroke-linecap="round" d="{d}"/>'
         f'<circle cx="{last[0]}" cy="{last[1]}" r="3" fill="currentColor"/></svg>')
 
 
 def spark_bars(values, width: int = 160, height: int = 36, label: str = "per day") -> Markup:
-    """Inline SVG bar sparkline for counts: a day with none has no bar."""
-    vals = [v or 0 for v in values]
-    if not any(vals):
-        return Markup('<span class="muted">no calls in this period</span>')
+    """Inline SVG bar sparkline for counts: a day with none has no bar. Fewer than
+    MIN_SPARK_POINTS days with calls draw nothing."""
+    vals = [v if isinstance(v, (int, float)) and v == v else 0 for v in values]
+    if sum(1 for v in vals if v) < MIN_SPARK_POINTS:
+        return Markup("")
     hi = max(vals)
     n = len(vals)
     slot = width / n

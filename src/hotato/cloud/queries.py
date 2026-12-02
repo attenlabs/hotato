@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
 
-DAYS = 14
+DAYS = 7
 
 
 def overview(db: DbSession, pid: str, now: Optional[dt.datetime] = None) -> dict:

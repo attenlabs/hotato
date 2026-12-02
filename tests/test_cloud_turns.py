@@ -157,9 +157,17 @@ def test_moment_refs_match_the_autopsy_ranks():
     assert [i["type"] for i in ours] == [i["kind_key"] for i in result["incidents"]]
 
 
-def test_sparkline_breaks_at_gaps_and_bars_skip_empty_days():
-    svg = str(deps.spark([50.0, None, None, 100.0, 80.0, None, 90.0]))
-    assert svg.count("<polyline") == 1 and len(re.findall(r"<circle", svg)) == 3
-    bars = str(deps.spark_bars([0, 2, 0, 0, 1]))
-    assert bars.count("<rect") == 2
-    assert "no calls" in str(deps.spark_bars([0, 0]))
+def test_sparkline_is_one_path_through_days_with_data():
+    svg = str(deps.spark([50.0, None, None, 100.0, 80.0, None, 90.0, float("nan")]))
+    assert svg.count("<path") == 1 and svg.count("<polyline") == 0
+    assert svg.count(" L") == 3 and len(re.findall(r"<circle", svg)) == 1
+    assert "nan" not in svg.lower()
+
+
+def test_sparklines_hide_below_three_points():
+    assert str(deps.spark([50.0, None, 60.0, None])) == ""
+    assert str(deps.spark([None, None])) == ""
+    assert str(deps.spark([1.0, 2.0, 3.0])).startswith("<svg")
+    assert str(deps.spark_bars([0, 2, 0, 0, 1])) == ""
+    assert str(deps.spark_bars([0, 0])) == ""
+    assert str(deps.spark_bars([0, 2, 0, 3, 1])).count("<rect") == 3
