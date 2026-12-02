@@ -518,11 +518,11 @@ docker compose --profile workspace --profile judge up -d
 
 The Ollama service stays off any published port, reachable only on the
 private compose network via `HOTATO_JUDGE_ENDPOINT=http://ollama:11434`.
-Pull the pinned judge model once (`qwen2.5vl:3b`, `hotato rubric run`'s
-default, so no `--judge-model` flag needed later):
+Pull the pinned judge model once (`qwen3:4b-instruct-2507-q4_K_M`,
+`hotato rubric run`'s default, so no `--judge-model` flag needed later):
 
 ```bash
-docker compose exec ollama ollama pull qwen2.5vl:3b
+docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
 > **This pull downloads model weights from the internet** -- the one
@@ -543,8 +543,8 @@ docker compose exec hotato-workspace hotato rubric run \
 ```
 
 Advisory by default: a rubric FAIL is reported but the exit code stays `0`;
-add `--gate` to fail CI on a FAIL. The judge uses the pinned `qwen2.5vl:3b`
-model pulled above; pass `--judge-model <id>` for another. The result is
+add `--gate` to fail CI on a FAIL. The judge uses the pinned
+`qwen3:4b-instruct-2507-q4_K_M` model pulled above; pass `--judge-model <id>` for another. The result is
 model-judged (`deterministic: false`), on its own lane, apart from the
 deterministic assertion counts.
 
@@ -557,7 +557,7 @@ volume (or its backing directory) to the air-gapped host:
 # on a connected machine
 docker volume create ollama-models
 docker run --rm -v ollama-models:/root/.ollama ollama/ollama:latest \
-  sh -c "ollama serve & sleep 5 && ollama pull qwen2.5vl:3b"
+  sh -c "ollama serve & sleep 5 && ollama pull qwen3:4b-instruct-2507-q4_K_M"
 # back up the volume and restore it as `hotato_ollama-models` on the target
 docker run --rm -v ollama-models:/data -v "$PWD":/backup alpine \
   tar czf /backup/ollama-models.tgz -C /data .

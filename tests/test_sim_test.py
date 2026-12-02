@@ -173,7 +173,7 @@ def test_egress_refusals_before_any_request():
 def test_provider_request_shapes(monkeypatch):
     seen = []
 
-    def fake_post(url, payload, headers, subject):
+    def fake_post(url, payload, headers, subject, timeout=None):
         seen.append((url, payload, headers))
         if "anthropic" in subject:
             return {"content": [{"type": "text", "text": "A"}]}
@@ -194,7 +194,7 @@ def test_provider_request_shapes(monkeypatch):
 def test_vapi_and_retell_targets(monkeypatch):
     calls = []
 
-    def fake_post(url, payload, headers, subject):
+    def fake_post(url, payload, headers, subject, timeout=None):
         calls.append((url, payload, headers))
         if url.endswith("/chat"):
             return {"id": "c1", "output": [{"role": "assistant", "content": "vapi says hi"}]}

@@ -3484,7 +3484,9 @@ def _contract_replay_options(args):
     if not agent:
         raise ValueError(
             "--replay needs --agent TARGET: cmd:<command> for a local agent "
-            "process, or ws://host:port/path for a hotato.replay.v1 bridge")
+            "process, livekit:ws://host:port for a LiveKit Agents room, "
+            "pipecat:ws://host:port for a Pipecat bot, or ws://host:port/path "
+            "for a hotato.replay.v1 bridge")
     target = _replay.parse_target(
         agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
     frame_ms = args.replay_frame_ms if args.replay_frame_ms is not None else _replay.DEFAULT_FRAME_MS
@@ -3951,21 +3953,34 @@ def _add_judge_args(p, *, sim: bool = False) -> None:
     ``rubric calibrate``, and ``test run``). The default judge is a LOCAL Ollama
     model (zero egress); a hosted backend is refused without
     ``--judge-egress-opt-in``."""
+    p.add_argument("--judge", default=None, metavar="SPEC",
+                   help="the judge in one value: ollama:<model>, "
+                        "ollama:<base_url>#<model> or "
+                        "openai-compat:<base_url>#<model> (vLLM, llama.cpp "
+                        "server, LM Studio, Ollama /v1); or $HOTATO_JUDGE. A "
+                        "localhost judge never leaves the machine. Replaces "
+                        "--judge-provider/--judge-model/--judge-endpoint")
     p.add_argument("--judge-model", default=None, metavar="ID",
-                   help="the pinned judge model id (default: qwen2.5vl:3b for "
-                        "Ollama, or $HOTATO_JUDGE_MODEL); never 'latest'")
-    p.add_argument("--judge-provider", default=None if sim else "ollama",
-                   choices=["ollama", "hosted"]
+                   help="the pinned judge model id (default: "
+                        "qwen3:4b-instruct-2507-q4_K_M for Ollama, or "
+                        "$HOTATO_JUDGE_MODEL); never 'latest'")
+    p.add_argument("--judge-provider", default=None,
+                   choices=["ollama", "openai-compat", "hosted"]
                    + (["openai", "anthropic", "gemini"] if sim else []),
-                   help="ollama (default, LOCAL, zero egress) or hosted "
-                        "(off-box, requires --judge-endpoint + "
-                        "--judge-egress-opt-in)")
+                   help="ollama (default, LOCAL, zero egress), openai-compat "
+                        "(any OpenAI-compatible server; localhost needs no "
+                        "opt-in) or hosted (off-box, requires --judge-endpoint "
+                        "+ --judge-egress-opt-in)")
     p.add_argument("--judge-endpoint", default=None, metavar="URL",
                    help="the judge endpoint (default: http://localhost:11434 "
                         "for Ollama, or $HOTATO_JUDGE_ENDPOINT)")
+    p.add_argument("--judge-timeout", default=120.0, type=float, metavar="SECONDS",
+                   help="seconds to wait on the judge server per request "
+                        "(default 120); past it the verdict is ERROR")
     p.add_argument("--judge-egress-opt-in", action="store_true",
                    help="explicitly allow the judge to reach an OFF-BOX host "
-                        "(a hosted judge, or a non-local Ollama endpoint); the "
+                        "(a hosted judge, or a non-local Ollama or "
+                        "openai-compat endpoint); the "
                         "default local judge never leaves the box")
     p.add_argument("--cache-dir", default=None, metavar="DIR",
                    help="the content-addressed verdict cache (default: "
@@ -3984,6 +3999,14 @@ def _default_rubric_cache_dir() -> str:
 
 
 def _build_judge(args):
+    judge = _build_judge_inner(args)
+    parts = _resolve_judge_spec(args)
+    if parts is not None and parts.get("source"):
+        judge.source = parts["source"]
+    return judge
+
+
+def _build_judge_inner(args):
     """Construct a rubric judge from CLI flags. The DEFAULT is a LOCAL Ollama
     judge (zero egress); a hosted endpoint is off-box egress and is refused
     unless ``--judge-egress-opt-in`` is passed (mirrors ``--diarizer
@@ -3991,9 +4014,17 @@ def _build_judge(args):
     combination or a refused egress."""
     from . import rubric as R
     egress = bool(getattr(args, "judge_egress_opt_in", False))
-    endpoint = getattr(args, "judge_endpoint", None)
-    model = getattr(args, "judge_model", None)
-    provider = getattr(args, "judge_provider", None) or "ollama"
+    timeout = getattr(args, "judge_timeout", None)
+    timeout = 120.0 if timeout is None else float(timeout)
+    if timeout <= 0:
+        raise ValueError("--judge-timeout must be > 0 seconds")
+    parts = _resolve_judge_spec(args)
+    if parts is not None:
+        provider, model, endpoint = parts["provider"], parts["model"], parts["endpoint"]
+    else:
+        endpoint = getattr(args, "judge_endpoint", None)
+        model = getattr(args, "judge_model", None)
+        provider = getattr(args, "judge_provider", None) or "ollama"
     if provider == "hosted":
         if not endpoint:
             raise ValueError(
@@ -4001,8 +4032,41 @@ def _build_judge(args):
                 "OpenAI/Anthropic-compatible /chat/completions host)"
             )
         return R.HostedJudge(model=model or "gpt-4o-mini", endpoint=endpoint,
-                             egress_opt_in=egress)
-    return R.OllamaJudge(model=model, endpoint=endpoint, egress_opt_in=egress)
+                             egress_opt_in=egress, timeout=timeout)
+    if provider == "openai-compat":
+        if not endpoint or not model:
+            raise ValueError(
+                "--judge-provider openai-compat needs --judge-endpoint URL "
+                "(up to /v1) and --judge-model ID; or use --judge "
+                "openai-compat:<base_url>#<model>"
+            )
+        return R.OpenAICompatJudge(model, endpoint, timeout=timeout,
+                                   egress_opt_in=egress)
+    return R.OllamaJudge(model=model, endpoint=endpoint, egress_opt_in=egress,
+                         timeout=timeout)
+
+
+def _resolve_judge_spec(args):
+    """The parsed ``--judge`` value, else ``$HOTATO_JUDGE`` when no per-part
+    judge flag was given, else None. ``--judge`` together with a per-part flag
+    is refused: one way to name the judge per run."""
+    from . import rubric as R
+    parts_given = [f for f, a in (("--judge-provider", "judge_provider"),
+                                  ("--judge-model", "judge_model"),
+                                  ("--judge-endpoint", "judge_endpoint"))
+                   if getattr(args, a, None)]
+    spec = getattr(args, "judge", None)
+    if spec:
+        if parts_given:
+            raise ValueError(
+                f"--judge replaces {', '.join(parts_given)}; pass one or the other")
+        return R.parse_judge_spec(spec)
+    env_spec = (os.environ.get(R.JUDGE_ENV) or "").strip()
+    if env_spec and not parts_given:
+        parts = R.parse_judge_spec(env_spec)
+        parts["source"] = R.JUDGE_ENV
+        return parts
+    return None
 
 
 def _build_cache(args):
@@ -4248,12 +4312,26 @@ def _cmd_test_run_sim(args) -> int:
         raise ValueError("--min-pass-rate must be between 0 and 1")
     if args.repeat is not None and args.repeat < 1:
         raise ValueError("--repeat must be >= 1")
+    from . import rubric as R
     cases = ST.load_cases(args.test_file)
     agent = ST.make_agent(args.agent, egress_opt_in=args.egress_opt_in)
-    llm = ST.make_llm(args.judge_provider, args.judge_model, args.judge_endpoint,
-                      egress_opt_in=args.judge_egress_opt_in)
+    parts = _resolve_judge_spec(args)
+    if parts is not None:
+        provider, model, endpoint = parts["provider"], parts["model"], parts["endpoint"]
+    else:
+        provider, model, endpoint = args.judge_provider, args.judge_model, args.judge_endpoint
+    timeout = 120.0 if args.judge_timeout is None else float(args.judge_timeout)
+    if timeout <= 0:
+        raise ValueError("--judge-timeout must be > 0 seconds")
+    llm = ST.make_llm(provider, model, endpoint,
+                      egress_opt_in=args.judge_egress_opt_in, timeout=timeout)
     llm.preflight()
-    result = ST.run_cases(cases, agent, llm, llm, repeat=args.repeat)
+    # The judge is its own instance at temperature 0 with the fixed seed; the
+    # simulated caller keeps its own temperature for varied conversations.
+    judge = ST.make_llm(provider, model, endpoint,
+                        egress_opt_in=args.judge_egress_opt_in,
+                        temperature=0.0, seed=R.JUDGE_SEED, timeout=timeout)
+    result = ST.run_cases(cases, agent, llm, judge, repeat=args.repeat)
     if args.out:
         os.makedirs(args.out, exist_ok=True)
         with open(os.path.join(args.out, "testrun.json"), "w", encoding="utf-8") as fh:
@@ -8332,9 +8410,11 @@ def build_parser() -> argparse.ArgumentParser:
     cv.add_argument("--agent", default=None, metavar="TARGET",
                     help="the agent to replay against: cmd:<command line> (a "
                          "local process speaking hotato.replay.v1 on "
-                         "stdin/stdout) or ws://host:port/path (a bridge: "
-                         "LiveKit room, Pipecat pipeline, SIP leg, hosted "
-                         "agent). Requires --replay")
+                         "stdin/stdout), livekit:ws://host:port (a LiveKit "
+                         "Agents room; hotato[livekit]), pipecat:ws://host:port "
+                         "(a Pipecat bot on a WebSocket transport; "
+                         "hotato[pipecat]) or ws://host:port/path (a "
+                         "hotato.replay.v1 bridge). Requires --replay")
     cv.add_argument("--replay-out", default=None, metavar="DIR",
                     help="where the new recordings are written, one "
                          "<id>.wav per contract (default hotato-replay/)")
@@ -11198,7 +11278,8 @@ def build_parser() -> argparse.ArgumentParser:
     pv.add_argument("--replay-agent", default=None, metavar="TARGET",
                     help="contracts lane in replay mode: replay each "
                          "contract's pinned caller audio against TARGET "
-                         "(cmd:<command> or ws://host:port/path) and score the "
+                         "(cmd:<command>, livekit:ws://host:port, "
+                         "pipecat:ws://host:port or ws://host:port/path) and score the "
                          "new recording, exactly as hotato contract verify "
                          "--replay --agent TARGET does (docs/REPLAY.md)")
     pv.add_argument("--replay-out", default=None, metavar="DIR",

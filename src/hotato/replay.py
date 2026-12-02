@@ -31,6 +31,18 @@ agent:
   frame (silence if none). Loopback by default; a remote endpoint needs the
   explicit ``allow_remote`` opt-in and ``wss://``.
 
+* ``livekit:ws://host:port[?room=R&agent=ID&agent_name=N]`` -- a LiveKit
+  Agents room: hotato joins as the caller participant, publishes the caller
+  audio and records the agent's audio track
+  (:mod:`hotato.replay_stacks`, the ``hotato[livekit]`` extra).
+* ``pipecat:ws://host:port[/path][?rate=HZ]`` -- a Pipecat bot on a
+  WebSocket transport with ``ProtobufFrameSerializer``
+  (:mod:`hotato.replay_stacks`, the ``hotato[pipecat]`` extra).
+
+The two stack targets run in real time (a LiveKit or Pipecat agent runs on a
+wall clock), so ``pace`` does not apply to them, and an agent that sends no
+sound at all during the call is a :class:`ReplayError`, never a pass.
+
 ``pace="lockstep"`` (default) exchanges frames as fast as the agent answers;
 ``pace="realtime"`` sends frame N no earlier than N * frame_ms after the
 start, for an agent that runs on a wall clock.
@@ -110,13 +122,21 @@ def _is_loopback_ip(host):
 def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     """Validate an ``--agent`` TARGET and return its normalized form.
 
-    ``{"kind": "cmd", "argv": [...], "display": "cmd:<argv0>"}`` or
+    ``{"kind": "cmd", "argv": [...], "display": "cmd:<argv0>"}``,
     ``{"kind": "ws", "url": ..., "display": <credential-free URL>,
-    "endpoint_sha256": ...}``. Raises ``ValueError`` (CLI exit 2) for any
-    other shape, before anything is started or dialled."""
+    "endpoint_sha256": ...}``, or a ``livekit`` / ``pipecat`` target from
+    :mod:`hotato.replay_stacks`. Raises ``ValueError`` (CLI exit 2) for any
+    other shape, and ``BackendUnavailable`` (exit 2) when a stack target's
+    optional extra is not installed, before anything is started or dialled."""
     if not isinstance(spec, str) or not spec.strip():
-        raise ValueError("--agent needs a replay target: cmd:<command> or ws://host:port/path")
+        raise ValueError("--agent needs a replay target: cmd:<command>, ws://host:port/path, "
+                         "livekit:ws://host:port or pipecat:ws://host:port")
     spec = spec.strip()
+    if spec.startswith("livekit:") or spec.startswith("pipecat:"):
+        from . import replay_stacks as _stacks
+        prefix, rest = spec.split(":", 1)
+        parse = _stacks.parse_livekit if prefix == "livekit" else _stacks.parse_pipecat
+        return parse(rest, allow_remote=allow_remote)
     if spec.startswith("cmd:"):
         try:
             argv = _split_command(spec[4:])
@@ -156,9 +176,9 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
                 "endpoint_sha256": hashlib.sha256(display.encode("utf-8")).hexdigest()}
     raise ValueError(
         f"--agent {spec.split(':', 1)[0]!r} is not a replay target hotato can drive. "
-        "Use cmd:<command> for a local agent process, or ws://host:port/path for "
-        "a bridge (LiveKit room, Pipecat pipeline, SIP leg, hosted agent) speaking "
-        f"{SCHEMA}; see docs/REPLAY.md.")
+        "Use cmd:<command> for a local agent process, livekit:ws://host:port for a "
+        "LiveKit Agents room, pipecat:ws://host:port for a Pipecat bot, or "
+        f"ws://host:port/path for a bridge speaking {SCHEMA}; see docs/REPLAY.md.")
 
 
 def default_seed(contract_id: str) -> int:
@@ -428,6 +448,15 @@ def replay_call(
     params = dict(sample_rate=rate, frame_ms=frame_ms, frame_bytes=frame_bytes,
                   frames=n_frames, seed=seed, onset_sec=onset_sec,
                   contract_id=contract_id, expect=expect)
+    if target["kind"] in ("livekit", "pipecat"):
+        from . import replay_stacks as _stacks
+        started = time.monotonic()
+        agent_full, stack_info = _stacks.run_stack_call(
+            target, padded, rate=rate, frame_ms=frame_ms, timeout=timeout,
+            contract_id=contract_id)
+        return _finish(out_wav, caller, agent_full, src, target, rate=rate,
+                       frame_ms=frame_ms, n_frames=n_frames, seed=seed,
+                       pace="realtime", started=started, extra=stack_info)
     if target["kind"] == "cmd":
         agent = _PipeAgent(target["argv"], agent_env(**params), timeout)
     else:
@@ -447,9 +476,17 @@ def replay_call(
             agent_pcm += agent.exchange(frame)
     finally:
         agent.close()
+    return _finish(out_wav, caller, bytes(agent_pcm), src, target, rate=rate,
+                   frame_ms=frame_ms, n_frames=n_frames, seed=seed, pace=pace,
+                   started=started)
+
+
+def _finish(out_wav, caller, agent_pcm, src, target, *, rate, frame_ms, n_frames,
+            seed, pace, started, extra=None) -> dict:
+    """Write the new two-channel call and return the replay receipt."""
     agent_out = bytes(agent_pcm[:len(caller)])
     _write_stereo(out_wav, caller, agent_out, rate)
-    return {
+    receipt = {
         "schema": SCHEMA,
         "target_kind": target["kind"],
         "target": target["display"],
@@ -466,3 +503,6 @@ def replay_call(
         "agent_audio_changed": _sha(agent_out) != _sha(src["agent"]),
         "wall_sec": round(time.monotonic() - started, 3),
     }
+    if extra:
+        receipt.update(extra)
+    return receipt
