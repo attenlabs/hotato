@@ -21,11 +21,14 @@ The collector (the private hotato-atlas package) is used through its CLI and mod
 Vertex AI is swapped in as its classifier and as its proposer and reviewer: two separate engine
 instances with different names, and the store refuses a review by the proposer's own name.
 """
+import datetime as dt
+import gc
 import hashlib
 import json
 import os
 import random
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -36,6 +39,7 @@ import atlas_guard as guard
 import atlas_site as site
 import atlas_state as state
 import insights
+import runwatch
 import vertex_models as models
 
 RESOLVED = {"model": None}  # set by prepare() from gates/policy.json models.atlas
@@ -45,6 +49,12 @@ MANIFEST_KEY = "atlas/published/manifest.json"
 STATUS_KEY = "atlas/status.json"
 NEWEST_KEY = "atlas/newest.json"  # read by freshness.py
 RETRYABLE = {408, 429, 500, 502, 503, 504}
+# Each job's Cloud Run task timeout (infra/main.tf). The job stops itself before it: recheck stops
+# fetching at the soft deadline and saves what it checked; at the hard deadline the watchdog logs
+# the stage it was stuck in, releases the writer lock and exits non-zero.
+TASK_TIMEOUT_S = {"run": 5400, "recheck": 5400, "audit": 3600, "cli": 5400}
+SAVE_RESERVE_S = 1200  # soft deadline = timeout - this: the shrink-guard render and the save
+HARD_MARGIN_S = 300    # hard deadline = timeout - this
 
 
 def cfg(name, default):
@@ -77,8 +87,11 @@ class GeminiEngine:
     def _c(self):
         if self._client is None:
             from google import genai  # google-genai, Vertex mode (ADC of the job's service account)
+            # a bounded wait per call: a request that never answers is a timeout (retried above)
+            timeout_ms = int(env_float("ATLAS_GEMINI_TIMEOUT_S", 180) * 1000)
             self._client = genai.Client(vertexai=True, project=os.environ["GCP_PROJECT"],
-                                        location=models.vertex_region())
+                                        location=models.vertex_region(),
+                                        http_options={"timeout": timeout_ms})
         return self._client
 
     def _config(self):
@@ -191,8 +204,121 @@ class Workdir:
 
 
 def locked(store, job, wait_s):
+    """Take the writer lock, waiting at most wait_s. The lock is also released by the watchdog
+    if the job reaches its hard deadline, so a stopped run never leaves it to its TTL."""
     lock = state.Lock(state.Objects(store), job, int(env_float("ATLAS_LOCK_TTL_S", 6000)))
-    return lock, lock.acquire(wait_s=wait_s, poll_s=30)
+    runwatch.stage("lock", wait_s=int(wait_s))
+    held = lock.acquire(wait_s=wait_s, poll_s=30)
+    if not held:
+        runwatch.on_timeout(lock.release)
+    return lock, held
+
+
+# ---- the job's own time budget ----------------------------------------------------------
+
+def task_timeout_s(mode):
+    return env_float("ATLAS_TASK_TIMEOUT_S", TASK_TIMEOUT_S.get(mode, 3600))
+
+
+def soft_deadline_s(mode):
+    return env_float("ATLAS_SOFT_DEADLINE_S", task_timeout_s(mode) - SAVE_RESERVE_S)
+
+
+def hard_deadline_s(mode):
+    return env_float("ATLAS_HARD_DEADLINE_S", task_timeout_s(mode) - HARD_MARGIN_S)
+
+
+class BudgetSpent(BaseException):
+    """Raised from inside the collector's per-report loop when the recheck's time is up. A
+    BaseException, so the loop's own `except Exception` (one bad report must not stop the pass)
+    lets it through and the pass stops between two reports."""
+
+
+class RecheckIncomplete(RuntimeError):
+    """The recheck stopped at its time budget. What it checked is saved; the run fails so the
+    Cloud Run retry (or the next night) carries on from there."""
+
+
+def _parse_ts(value):
+    try:
+        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def reusable(fetcher, url, max_age_s, at=None):
+    """A cached answer for `url` fetched within max_age_s, else None. Only definitive answers
+    (2xx, 404, 410) are reused, never a rate-limit or server error. The check that cites it keeps
+    the time of the real fetch (fetched_at), so a reused answer is never presented as newer."""
+    if max_age_s <= 0 or getattr(fetcher, "offline", False):
+        return None
+    path_for, read = getattr(fetcher, "cache_path_for", None), getattr(fetcher, "_read_cache", None)
+    if not (path_for and read):
+        return None
+    try:
+        with open(path_for(url), encoding="utf-8") as fh:  # the small envelope first
+            env = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    status = env.get("status") or 0
+    fetched = _parse_ts(env.get("fetched_at"))
+    if not fetched or not (200 <= status < 300 or status in (404, 410)):
+        return None
+    if fetched.tzinfo is None:
+        fetched = fetched.replace(tzinfo=dt.timezone.utc)
+    age = ((at or now()) - fetched).total_seconds()
+    if not 0 <= age <= max_age_s:
+        return None
+    try:
+        return read(url)
+    except Exception:  # noqa: BLE001 - an unreadable cache entry is fetched again
+        return None
+
+
+def budgeted_fetches(budget_s, resume_s, mono=time.monotonic):
+    """Wrap the collector's PoliteFetcher.get for one pass: count fetches for the progress
+    line, reuse an answer fetched within resume_s (so a retry resumes instead of starting
+    over), and raise BudgetSpent once budget_s has passed. -> a function that restores it."""
+    try:
+        from atlas import http as H
+    except ImportError:  # no collector installed (this repository's own tests)
+        return lambda: None
+    orig = H.PoliteFetcher.get
+    stop_at = mono() + budget_s
+
+    def get(self, url, *args, **kwargs):
+        if mono() >= stop_at:
+            raise BudgetSpent(f"time budget of {int(budget_s)}s spent")
+        hit = reusable(self, url, resume_s)
+        if hit is not None:
+            runwatch.count("reused")
+            return hit
+        runwatch.count("fetched")
+        return orig(self, url, *args, **kwargs)
+    H.PoliteFetcher.get = get
+
+    def restore():
+        H.PoliteFetcher.get = orig
+    return restore
+
+
+def run_collector(w, rec, argv, budget_s=None):
+    """One collector command. With budget_s (recheck), the pass stops between two reports
+    when the time is up. -> (exit code, stopped early)."""
+    runwatch.stage(argv[0], budget_s=None if budget_s is None else int(budget_s))
+    if budget_s is None:
+        return cli(w.base() + list(argv)), False
+    restore = budgeted_fetches(budget_s, env_float("ATLAS_RECHECK_RESUME_S", 20 * 3600))
+    try:
+        return cli(w.base() + list(argv)), False
+    except BudgetSpent as exc:
+        rec["stopped"] = str(exc)
+        return 0, True
+    finally:
+        restore()
+        gc.collect()  # finalize the collector's abandoned sqlite connection before the file is read
+        rec["fetches"] = {"fetched": runwatch.counter("fetched"), "reused": runwatch.counter("reused")}
+        runwatch.say("collector done", stopped=bool(rec.get("stopped")))
 
 
 def prepare(store, rec, job, models_needed=True, candidate=False, github=False):
@@ -471,22 +597,29 @@ def run(store, rec, job="atlas"):
         rec["skipped"] = f"store busy: {held.get('holder')} since {held.get('acquired')}"
         return rec["skipped"]
     try:
+        runwatch.stage("prepare")
         prepare(store, rec, job, candidate=True, github=True)
         w = Workdir()
+        runwatch.stage("fetch store")
         gen = state.fetch_db(store, w.db, job)
         w.keep_before()
+        runwatch.stage("collect")
         rec["stages"] = {"collect": cli(w.base() + ["collect", "--limit", cfg("ATLAS_COLLECT_LIMIT", "25")])}
+        runwatch.stage("distill")
         distill_on_budget(w, rec, env_float("ATLAS_DISTILL_BUDGET_S", 2400),
                           int(env_float("ATLAS_DISTILL_CHUNK", 40)))
         rec["stages"]["coverage"] = cli(w.base() + ["coverage"])
         if not over_run_cap():
+            runwatch.stage("propose and review")
             limit = cfg("ATLAS_IMPROVE_LIMIT", "40")
             rec["stages"]["propose"] = cli(w.base() + ["propose", "--agents", "claude", "--limit", limit])
             rec["stages"]["review"] = cli(w.base() + ["review", "--agents", "claude", "--limit", limit])
             cli(w.base() + ["coverage"])
+        runwatch.stage("guard")
         refused, allow = guard_store(store, rec, w, job)
         if refused:
             return refused
+        runwatch.stage("save")
         try:
             gen = state.save_db(store, w.db, gen)
         except state.Conflict:
@@ -496,11 +629,13 @@ def run(store, rec, job="atlas"):
             state.clear_flag(store, "allow-shrink")
         state.snapshot_daily(store, w.db)
         set_status(store, last_run=now().isoformat(), collector=rec["collector"]["version"])
+        runwatch.stage("site checkout")
         tree, live = site_tree(rec, w)
         if not tree:
             rec["site"] = live
             alert("atlas_site_unavailable", "WARNING", f"store updated, pages not published: {live}", job)
             return "store only"
+        runwatch.stage("pages")
         rec["stages"]["pages"] = render_pages(w, tree)
         if rec["stages"]["pages"]:
             # A site release the generator cannot dress (donor page, stylesheet): the store is fine.
@@ -514,38 +649,63 @@ def run(store, rec, job="atlas"):
         except Exception as e:
             rec["notes"] = f"skipped: {type(e).__name__}"
             alert("insights_overlay_failed", "WARNING", f"notes not rendered: {type(e).__name__}: {e}"[:300], job)
+        runwatch.stage("publish")
         rec["publish"] = publish(store, rec, w, tree, live, job, db_gen=gen, lock=lock)
         return rec["publish"]
     finally:
         lock.release()
+        runwatch.forget(lock.release)
         charge(store, rec)
 
 
-def db_only(store, rec, job, argv, wait_s, models_needed=False, github=False):
+def db_only(store, rec, job, argv, wait_s, models_needed=False, github=False, deadline_s=None):
     """recheck, audit and owner commands: the store only, under the same lock and the same
-    shrink guard as the hourly run (a deliberate shrink needs atlas/flags/allow-shrink)."""
+    shrink guard as the hourly run (a deliberate shrink needs atlas/flags/allow-shrink).
+
+    deadline_s (recheck): seconds since the job started by which the collector pass must stop.
+    The pass stops between two reports, what it checked is guarded and saved like a full pass,
+    and the run then fails with the reason (RecheckIncomplete), so it never runs into the Cloud
+    Run timeout with nothing saved and nothing said."""
+    if deadline_s is not None:
+        wait_s = max(0, min(wait_s, deadline_s - runwatch.elapsed() - 600))
     lock, held = locked(store, job, wait_s=wait_s)
     if held:
         rec["skipped"] = f"store busy: {held.get('holder')} since {held.get('acquired')}"
         return rec["skipped"]
+    stopped = False
     try:
+        runwatch.stage("prepare")
         prepare(store, rec, job, models_needed=models_needed, github=github)
         w = Workdir()
+        runwatch.stage("fetch store")
         gen = state.fetch_db(store, w.db, job)
         w.keep_before()
-        rc = cli(w.base() + list(argv))
+        budget = None if deadline_s is None else deadline_s - runwatch.elapsed()
+        if budget is not None and budget < 60:
+            raise RecheckIncomplete(f"no time left for atlas {argv[0]} after {int(runwatch.elapsed())}s "
+                                    f"(waiting for the writer lock); nothing was changed")
+        rc, stopped = run_collector(w, rec, argv, budget)
         rec["exit"] = rc
         if rc:
             raise CollectorFailed(f"atlas {argv[0]} exited {rc}")
+        runwatch.stage("guard")
         refused, allow = guard_store(store, rec, w, job)
         if refused:
             return refused
+        runwatch.stage("save")
         state.save_db(store, w.db, gen)
         if allow:
             state.clear_flag(store, "allow-shrink")
     finally:
         lock.release()
+        runwatch.forget(lock.release)
         charge(store, rec)
+    if stopped:
+        raise RecheckIncomplete(
+            f"atlas {argv[0]} stopped at its time budget ({rec['stopped']}) after "
+            f"{rec['fetches']['fetched']} fetches and {rec['fetches']['reused']} reused answers; what it "
+            f"checked is saved, and the retry or the next run reuses today's answers and carries on")
+    runwatch.stage("done")
     return "ok"
 
 
@@ -585,7 +745,8 @@ def work_for(mode, extra=()):
         # recheck makes one GitHub API call per stored issue (~2,700): without the token GitHub allows
         # 60 an hour, so the nightly pass hit its timeout every night and saved nothing (29 Nov 2026)
         return lambda store, rec: db_only(store, rec, JOBS[mode], [mode], wait_s=2700,
-                                          github=(mode == "recheck"))
+                                          github=(mode == "recheck"),
+                                          deadline_s=soft_deadline_s(mode) if mode == "recheck" else None)
     if mode == "cli":
         if not extra:
             raise SystemExit("usage: atlas_job.py cli <atlas subcommand> [args]")
@@ -593,10 +754,24 @@ def work_for(mode, extra=()):
     raise SystemExit(f"unknown mode {mode!r}; choose from {sorted(JOBS)}")
 
 
+def _terminated(signum, frame):
+    """SIGTERM (Cloud Run stopping the task): unwind, so `finally` releases the writer lock."""
+    raise SystemExit(f"atlas job: stopped by signal {signum} in stage '{runwatch.STATE['stage']}'")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     mode = argv[0] if argv else cfg("ATLAS_MODE", "run")
-    main_guard(JOBS.get(mode, "atlas"), work_for(mode, argv[1:]))
+    name = JOBS.get(mode, "atlas")
+    halt = runwatch.start(name, hard_deadline_s(mode),
+                          every_s=env_float("ATLAS_PROGRESS_EVERY_S", 60))
+    signal.signal(signal.SIGTERM, _terminated)
+    runwatch.say("start", mode=mode, soft_deadline_s=int(soft_deadline_s(mode)),
+                 hard_deadline_s=int(hard_deadline_s(mode)))
+    try:
+        main_guard(name, work_for(mode, argv[1:]))
+    finally:
+        halt()
 
 
 if __name__ == "__main__":
