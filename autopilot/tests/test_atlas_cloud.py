@@ -1035,7 +1035,7 @@ def test_every_job_is_scheduled_deployed_and_watched():
 
 def test_new_schedules_start_paused_and_stay_owner_controlled():
     sched = read("infra", "schedule.tf")
-    assert 'paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly"])' in sched
+    assert 'paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly", "bench"])' in sched
     assert "ignore_changes = [paused]" in sched
 
 
