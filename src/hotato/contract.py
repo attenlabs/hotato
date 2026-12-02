@@ -1675,8 +1675,10 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         "kind": "contract-verify",
         "schema_version": "1",
         "offline": not (replay and replay["target"].get("allow_remote")),
-        "lane": "replay" if replay is not None else "stored-evidence",
-        **({"replay": {
+        # Replay-lane keys only: the default frozen-lane JSON stays
+        # byte-identical to earlier releases (records are content-addressed
+        # over it).
+        **({"lane": "replay", "replay": {
             "target": replay["target"]["display"],
             "target_kind": replay["target"]["kind"],
             "pace": replay.get("pace", "lockstep"),

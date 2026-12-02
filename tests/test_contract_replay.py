@@ -131,7 +131,7 @@ def test_usage_errors_exit_2(pinned, capsys, argv, match):
 def test_frozen_default_stays_red_whatever_the_agent(pinned, capsys):
     rc, doc = _verify_json(capsys, str(pinned))
     assert rc == 1
-    assert doc["lane"] == "stored-evidence"
+    assert "lane" not in doc  # the frozen-lane JSON is unchanged
     assert "replay" not in doc["results"][0]
 
 
