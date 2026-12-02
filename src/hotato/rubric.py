@@ -12,9 +12,15 @@ What is REAL here (no stub, no mock in the shipped path):
 * :class:`OllamaJudge` -- the DEFAULT judge. A stdlib-only (``urllib``) HTTP
   client to a LOCAL Ollama daemon (``http://localhost:11434`` by default). It
   pins a model id, records that model's content DIGEST from ``/api/tags`` for
-  provenance, calls ``/api/chat`` at ``temperature 0`` with ``format:"json"``,
-  parses a strict categorical verdict, and retries ONCE with a repair prompt on
-  a parse miss. Local => ZERO egress (invariant 4); needs no opt-in.
+  provenance, calls ``/api/chat`` at ``temperature 0`` with a fixed seed and
+  the strict :data:`VERDICT_JSON_SCHEMA` as ``format``, checks the reply
+  against that schema, and retries ONCE with a repair prompt on a miss.
+  Local => ZERO egress (invariant 4); needs no opt-in.
+* :class:`OpenAICompatJudge` -- the same open judge on any OpenAI-compatible
+  server (vLLM, llama.cpp server, LM Studio, Ollama's ``/v1``): temperature 0,
+  seed, ``response_format`` json_schema. A loopback URL needs no opt-in.
+  ``--judge`` / ``$HOTATO_JUDGE`` name either one in a single value
+  (:func:`parse_judge_spec`).
 * :class:`HostedJudge` -- an OPT-IN egress judge to an OpenAI/Anthropic-style
   ``/chat/completions`` endpoint, refused unless ``egress_opt_in=True`` (mirrors
   ``--diarizer pyannoteai --egress-opt-in``). Not the default; never called
@@ -97,8 +103,19 @@ KNOWLEDGE_MAX_BYTES = 1024 * 1024
 RUBRIC_PACK_SET = "hotato-rubric-packs"
 RUBRIC_PACK_DIR = ("data", "rubrics", "packs")
 
-DEFAULT_JUDGE_MODEL = "qwen2.5vl:3b"
+# The recommended default open judge: Qwen3-4B-Instruct-2507 (Apache-2.0
+# licence; non-thinking, so its reply is the JSON verdict and nothing else).
+# About 2.5 GB at 4-bit, so it runs on one consumer GPU or a laptop. The Ollama
+# tag pins the quantization; the Hugging Face id is the same weights for an
+# OpenAI-compatible server (vLLM, llama.cpp server, LM Studio).
+DEFAULT_JUDGE_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
+DEFAULT_JUDGE_HF_MODEL = "Qwen/Qwen3-4B-Instruct-2507"
+DEFAULT_JUDGE_MODEL_LICENSE = "Apache-2.0"
 DEFAULT_OLLAMA_ENDPOINT = "http://localhost:11434"
+# The sampling seed every open judge sends (Ollama ``options.seed``, the
+# OpenAI-compatible ``seed`` field). With temperature 0 a server that honours
+# both returns the same text for the same request; it is recorded per verdict.
+JUDGE_SEED = 42
 DEFAULT_REPETITIONS = 1
 DEFAULT_CONFIDENCE_REQUIRED = 0.85
 DEFAULT_HUMAN_REQUIRED_ON = ("fail", "disagreement", "confidence_below_threshold")
@@ -107,6 +124,36 @@ DEFAULT_HUMAN_REQUIRED_ON = ("fail", "disagreement", "confidence_below_threshold
 # different endpoint/model without a code change. CLI flags win over these.
 ENDPOINT_ENV = "HOTATO_JUDGE_ENDPOINT"
 MODEL_ENV = "HOTATO_JUDGE_MODEL"
+# The whole judge in one value (the env form of ``--judge``):
+# ``ollama:<model>``, ``ollama:<base_url>#<model>`` or
+# ``openai-compat:<base_url>#<model>``. See :func:`parse_judge_spec`.
+JUDGE_ENV = "HOTATO_JUDGE"
+JUDGE_EGRESS_ENV = "HOTATO_JUDGE_EGRESS_OPT_IN"
+OPEN_JUDGE_PROVIDERS = ("ollama", "openai-compat")
+
+# The strict output schema every open judge is asked for (Ollama ``format``,
+# OpenAI-compatible ``response_format: json_schema``) and that its reply is
+# checked against before it counts as a vote. A reply that does not match gets
+# ONE repair retry; a second miss is a JudgeError (status ERROR).
+VERDICT_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["pass", "fail", "inconclusive"]},
+        "rationale": {"type": "string"},
+        "citations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"turn": {"type": "integer"},
+                               "quote": {"type": "string"}},
+                "required": ["turn", "quote"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["verdict", "rationale", "citations"],
+    "additionalProperties": False,
+}
 
 _SYSTEM_PROMPT = (
     "You are a strict conversation-QA rubric evaluator for a voice agent. "
@@ -155,6 +202,12 @@ def prompt_sha256() -> str:
     """Content address of the versioned judge prompt template. Bound into
     every verdict's provenance so a reader can prove which prompt produced it."""
     return _sha256_text(_SYSTEM_PROMPT)
+
+
+def response_schema_sha256() -> str:
+    """Content address of :data:`VERDICT_JSON_SCHEMA`, recorded on every verdict
+    an open judge returns so a schema change shows up on a re-score."""
+    return _sha256_json(VERDICT_JSON_SCHEMA)
 
 
 def _norm_turns(transcript: Optional[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:
@@ -648,8 +701,13 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
     _capture._ensure_safe_opener()
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     safe_url = _errors.sanitize_url(url)
+    # A judge on this machine is reached directly. An ambient HTTP_PROXY that
+    # does not exempt localhost would otherwise carry the transcript to the
+    # proxy host, so a loopback judge skips the proxy whenever one would apply.
+    opener_open = (_direct_opener().open if _proxy_would_carry(url)
+                   else urllib.request.urlopen)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec - opener hardened above
+        with opener_open(req, timeout=timeout) as resp:  # nosec - opener hardened above
             return _errors.read_bounded_http_body(
                 resp,
                 max_bytes=_HTTP_MODEL_RESPONSE_MAX_BYTES,
@@ -671,6 +729,32 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
         ) from exc
 
 
+def _proxy_would_carry(url: str) -> bool:
+    """True when ``url`` is a loopback judge endpoint AND the environment names a
+    proxy for its scheme that does not exempt the host (``NO_PROXY``)."""
+    import urllib.request
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if not _is_local_endpoint(url):
+        return False
+    proxies = urllib.request.getproxies()
+    if not proxies.get(parsed.scheme):
+        return False
+    return not urllib.request.proxy_bypass(host)
+
+
+def _direct_opener():
+    """An opener with no proxy for loopback judge requests. It keeps the
+    credential-safe redirect handler of the process-wide opener."""
+    import urllib.request
+
+    from . import capture as _capture
+    return urllib.request.build_opener(
+        _capture._CredentialSafeRedirectHandler(), urllib.request.ProxyHandler({}))
+
+
 class Judge:
     """Judge interface. ``complete(system, user)`` returns the model's RAW text
     for one call (temperature 0). ``model_digest()`` returns the backend's
@@ -680,6 +764,9 @@ class Judge:
 
     provider = "base"
     model = ""
+    # True for a judge that asks the server for VERDICT_JSON_SCHEMA: its reply
+    # must match that schema exactly (one repair retry, then ERROR).
+    strict_schema = False
 
     def complete(self, system: str, user: str) -> str:  # pragma: no cover - interface
         raise NotImplementedError
@@ -687,22 +774,32 @@ class Judge:
     def model_digest(self) -> Optional[str]:  # pragma: no cover - interface
         return None
 
+    def provenance(self) -> Dict[str, Any]:
+        """Extra judge-identity fields recorded on each fresh verdict (seed,
+        response schema hash, server fingerprint). Empty for a judge that adds
+        none, so its records keep their existing shape."""
+        return {}
+
 
 class OllamaJudge(Judge):
     """The DEFAULT judge: a real, stdlib-only client to a local Ollama daemon.
 
     Zero egress -- talks only to ``endpoint`` (``localhost`` by default). Pins
     ``model`` and records its digest from ``/api/tags``. Calls ``/api/chat`` at
-    temperature 0 with ``format:"json"`` for a structured verdict."""
+    temperature 0 with a fixed seed and ``format`` set to the strict
+    :data:`VERDICT_JSON_SCHEMA` (Ollama structured outputs)."""
 
     provider = "ollama"
+    strict_schema = True
 
     def __init__(self, model: Optional[str] = None, endpoint: Optional[str] = None,
-                 *, timeout: float = 120.0, egress_opt_in: bool = False):
+                 *, timeout: float = 120.0, egress_opt_in: bool = False,
+                 seed: int = JUDGE_SEED):
         self.model = model or os.environ.get(MODEL_ENV) or DEFAULT_JUDGE_MODEL
         self.endpoint = (endpoint or os.environ.get(ENDPOINT_ENV)
                          or DEFAULT_OLLAMA_ENDPOINT).rstrip("/")
         self.timeout = timeout
+        self.seed = seed
         self._digest: Optional[str] = None
         self._digest_fetched = False
         # A non-local endpoint is off-box egress and must be opted into,
@@ -754,8 +851,8 @@ class OllamaJudge(Judge):
                 {"role": "user", "content": user},
             ],
             "stream": False,
-            "format": "json",
-            "options": {"temperature": 0},
+            "format": VERDICT_JSON_SCHEMA,
+            "options": {"temperature": 0, "seed": self.seed},
         }
         resp = self._http_json("/api/chat", payload)
         content = (resp.get("message") or {}).get("content")
@@ -763,11 +860,168 @@ class OllamaJudge(Judge):
             raise JudgeError("ollama /api/chat response missing message.content")
         return content
 
+    def provenance(self) -> Dict[str, Any]:
+        return {"seed": self.seed, "response_schema_sha256": response_schema_sha256()}
+
 
 def _is_local_endpoint(endpoint: str) -> bool:
     from urllib.parse import urlparse
     host = (urlparse(endpoint).hostname or "").lower()
     return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
+class OpenAICompatJudge(Judge):
+    """An open judge on any OpenAI-compatible ``/chat/completions`` server: vLLM,
+    llama.cpp server, LM Studio, Ollama's ``/v1``. Stdlib HTTP only.
+
+    A loopback ``base_url`` needs no opt-in and never leaves the machine; any
+    other host is egress and is refused without ``egress_opt_in``. Each call
+    sends temperature 0, a fixed ``seed`` and ``response_format`` set to the
+    strict :data:`VERDICT_JSON_SCHEMA`; the reply must match it. The server's
+    ``system_fingerprint`` and the model id it reports serving are recorded
+    when it sends them. An API key, if the server wants one, is read from
+    ``$HOTATO_JUDGE_API_KEY``."""
+
+    provider = "openai-compat"
+    strict_schema = True
+
+    def __init__(self, model: str, base_url: str, *, timeout: float = 120.0,
+                 egress_opt_in: bool = False,
+                 api_key_env: str = "HOTATO_JUDGE_API_KEY",
+                 seed: int = JUDGE_SEED):
+        if not model:
+            raise ValueError("an openai-compat judge needs a model id "
+                             "(openai-compat:<base_url>#<model>)")
+        if not base_url or not base_url.startswith(("http://", "https://")):
+            raise ValueError(f"an openai-compat judge needs an http(s) base URL, "
+                             f"got {base_url!r}")
+        self.model = model
+        self.endpoint = base_url.rstrip("/")
+        self.timeout = timeout
+        self.api_key_env = api_key_env
+        self.seed = seed
+        self._fingerprint: Optional[str] = None
+        self._served_model: Optional[str] = None
+        if not egress_opt_in and not _is_local_endpoint(self.endpoint):
+            raise EgressRefused(
+                f"the judge endpoint {_errors.sanitize_url(self.endpoint)!r} is "
+                "not on this machine; the transcript would leave it. Pass "
+                "--judge-egress-opt-in, or run the judge on localhost."
+            )
+
+    def model_digest(self) -> Optional[str]:
+        # The OpenAI-compatible API has no weights digest; the model id, the
+        # server fingerprint and the served model id are recorded instead.
+        return None
+
+    def complete(self, system: str, user: str) -> str:
+        headers = {"Content-Type": "application/json"}
+        key = os.environ.get(self.api_key_env)
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0,
+            "seed": self.seed,
+            "stream": False,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "hotato_verdict", "strict": True,
+                                "schema": VERDICT_JSON_SCHEMA},
+            },
+        }
+        body = _urllib_json_call(
+            f"{self.endpoint}/chat/completions",
+            data=_canonical(payload).encode("utf-8"), headers=headers,
+            method="POST", timeout=self.timeout,
+            unreachable_subject="openai-compat judge endpoint",
+            failed_subject="openai-compat judge",
+        )
+        try:
+            data = json.loads(body)
+            content = data["choices"][0]["message"]["content"]
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+            raise JudgeError(
+                f"openai-compat judge returned an unexpected envelope: {exc}") from exc
+        if not isinstance(content, str):
+            raise JudgeError("openai-compat judge response has no message content")
+        if self._fingerprint is None and isinstance(data.get("system_fingerprint"), str):
+            self._fingerprint = data["system_fingerprint"]
+        if self._served_model is None and isinstance(data.get("model"), str):
+            self._served_model = data["model"]
+        return content
+
+    def provenance(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"seed": self.seed,
+                               "response_schema_sha256": response_schema_sha256()}
+        if self._fingerprint:
+            out["system_fingerprint"] = self._fingerprint
+        if self._served_model:
+            out["served_model"] = self._served_model
+        return out
+
+
+def parse_judge_spec(spec: str) -> Dict[str, Optional[str]]:
+    """Parse the one-value judge form used by ``--judge`` and ``$HOTATO_JUDGE``.
+
+    * ``ollama`` or ``ollama:<model>`` -- native Ollama at the default (or
+      ``--judge-endpoint`` / ``$HOTATO_JUDGE_ENDPOINT``) endpoint;
+    * ``ollama:<base_url>#<model>`` -- native Ollama at ``base_url``;
+    * ``openai-compat:<base_url>#<model>`` -- any OpenAI-compatible server,
+      ``base_url`` up to and including ``/v1``.
+
+    Returns ``{"provider", "model", "endpoint"}`` (model/endpoint may be None for
+    ``ollama``). Raises ``ValueError`` on anything else (a usage error, exit 2).
+    """
+    text = (spec or "").strip()
+    kind, _, rest = text.partition(":")
+    kind = kind.strip().lower()
+    rest = rest.strip()
+    usage = ("expected ollama:<model>, ollama:<base_url>#<model> or "
+             "openai-compat:<base_url>#<model> (for example "
+             f"openai-compat:http://localhost:8000/v1#{DEFAULT_JUDGE_HF_MODEL})")
+    if kind == "ollama":
+        if rest.startswith(("http://", "https://")):
+            url, _, model = rest.partition("#")
+            if not model.strip():
+                raise ValueError(f"--judge {spec!r}: no model after '#'; {usage}")
+            return {"provider": "ollama", "model": model.strip(),
+                    "endpoint": url.strip()}
+        return {"provider": "ollama", "model": rest or None, "endpoint": None}
+    if kind == "openai-compat":
+        url, _, model = rest.partition("#")
+        if not url.strip().startswith(("http://", "https://")):
+            raise ValueError(f"--judge {spec!r}: no http(s) base URL; {usage}")
+        if not model.strip():
+            raise ValueError(f"--judge {spec!r}: no model after '#'; {usage}")
+        return {"provider": "openai-compat", "model": model.strip(),
+                "endpoint": url.strip()}
+    raise ValueError(f"--judge {spec!r}: unknown judge; {usage}")
+
+
+def make_judge(spec: str, *, egress_opt_in: bool = False,
+               timeout: float = 120.0) -> Judge:
+    """Build an open judge from a :func:`parse_judge_spec` value."""
+    parts = parse_judge_spec(spec)
+    if parts["provider"] == "openai-compat":
+        return OpenAICompatJudge(parts["model"] or "", parts["endpoint"] or "",
+                                 timeout=timeout, egress_opt_in=egress_opt_in)
+    return OllamaJudge(model=parts["model"], endpoint=parts["endpoint"],
+                       timeout=timeout, egress_opt_in=egress_opt_in)
+
+
+def judge_from_env(env: Optional[Dict[str, str]] = None) -> Optional[Judge]:
+    """The judge ``$HOTATO_JUDGE`` names, or None when it is unset. Off-machine
+    endpoints need ``$HOTATO_JUDGE_EGRESS_OPT_IN=1``."""
+    env = os.environ if env is None else env
+    spec = (env.get(JUDGE_ENV) or "").strip()
+    if not spec:
+        return None
+    return make_judge(spec, egress_opt_in=env.get(JUDGE_EGRESS_ENV) == "1")
 
 
 class HostedJudge(Judge):
@@ -836,15 +1090,55 @@ class ParseMiss(Exception):
     """The model output was not a usable categorical verdict object."""
 
 
-def parse_verdict(text: str) -> Dict[str, Any]:
+def schema_violation(obj: Any) -> Optional[str]:
+    """Why ``obj`` does not match :data:`VERDICT_JSON_SCHEMA`, or None when it
+    does. A small exact check of that one schema (stdlib only)."""
+    if not isinstance(obj, dict):
+        return "the reply is not a JSON object"
+    extra = sorted(set(obj) - {"verdict", "rationale", "citations"})
+    if extra:
+        return f"unexpected key(s) {extra}"
+    for key in ("verdict", "rationale", "citations"):
+        if key not in obj:
+            return f"missing key {key!r}"
+    if obj["verdict"] not in CATEGORICAL_VALUES:
+        return f"verdict {obj['verdict']!r} is not one of {list(CATEGORICAL_VALUES)}"
+    if not isinstance(obj["rationale"], str):
+        return "rationale is not a string"
+    if not isinstance(obj["citations"], list):
+        return "citations is not a list"
+    for i, c in enumerate(obj["citations"]):
+        if not isinstance(c, dict) or set(c) != {"turn", "quote"}:
+            return f"citation {i} is not exactly {{turn, quote}}"
+        if not isinstance(c["turn"], int) or isinstance(c["turn"], bool):
+            return f"citation {i} turn is not an integer"
+        if not isinstance(c["quote"], str):
+            return f"citation {i} quote is not a string"
+    return None
+
+
+def parse_verdict(text: str, *, strict: bool = False) -> Dict[str, Any]:
     """Parse one model response into ``{"verdict", "rationale", "citations"}``.
     Raises :class:`ParseMiss` if it is not JSON with a recognizable categorical
     verdict -- the caller retries once with a repair prompt, then treats a
     second miss as a :class:`JudgeError` (a judge that could not judge; never
-    a coin-flip and never a quiet abstention)."""
+    a coin-flip and never a quiet abstention).
+
+    ``strict`` (the open judges, which ask the server for the schema): the
+    whole reply must be one JSON object matching :data:`VERDICT_JSON_SCHEMA`;
+    no prose around it, no synonyms, no extra keys."""
     if not isinstance(text, str):
         raise ParseMiss("response is not text")
-    obj = _extract_json(text)
+    if strict:
+        try:
+            obj = json.loads(text.strip())
+        except json.JSONDecodeError as exc:
+            raise ParseMiss(f"the reply is not valid JSON ({exc.msg})") from exc
+        reason = schema_violation(obj)
+        if reason is not None:
+            raise ParseMiss(f"the reply does not match the verdict schema: {reason}")
+    else:
+        obj = _extract_json(text)
     if not isinstance(obj, dict):
         raise ParseMiss("response is not a JSON object")
     raw = obj.get("verdict")
@@ -926,13 +1220,14 @@ def _one_vote(judge: Judge, system: str, user: str) -> Dict[str, Any]:
     model that abstained. Routing it to ERROR keeps the abstention channel
     honest (INCONCLUSIVE is reserved for a well-formed ``inconclusive``
     verdict) and lets ``--gate`` block on it like every other could-not-run."""
+    strict = bool(getattr(judge, "strict_schema", False))
     raw = judge.complete(system, user)
     try:
-        return parse_verdict(raw)
+        return parse_verdict(raw, strict=strict)
     except ParseMiss:
         repaired = judge.complete(system, user + _REPAIR_SUFFIX)
         try:
-            return parse_verdict(repaired)
+            return parse_verdict(repaired, strict=strict)
         except ParseMiss as exc:
             raise JudgeError(
                 "the model did not return a parseable categorical verdict "
@@ -1070,7 +1365,7 @@ def evaluate_rubric(
         return result
 
     if judge is None:
-        judge = OllamaJudge(model=rubric["evaluation"].get("model"))
+        judge = judge_from_env() or OllamaJudge(model=rubric["evaluation"].get("model"))
 
     # Content addressing: cache_key = sha256(provider:model + prompt_sha256 + input_sha256).
     input_payload = {
@@ -1158,6 +1453,11 @@ def evaluate_rubric(
         "input_refs": dict(input_refs),
         "review": _review_block(rubric, status, agg["disagreement"], agg["confidence"], conf_req),
     }
+    # Seed, response-schema hash and server fingerprint, for the judges that
+    # report them: part of the signed record, so a changed judge changes it.
+    provenance = getattr(judge, "provenance", None)
+    if callable(provenance):
+        record["judge"].update(provenance() or {})
     if rubric.get("dimension"):
         record["dimension"] = rubric["dimension"]
 
@@ -1277,18 +1577,35 @@ def _diff_verdicts(cached: Dict[str, Any], fresh: Dict[str, Any]) -> Optional[Di
     f_sha = (fresh.get("judge") or {}).get("verdict_sha256") or _sha256_json(_signable(fresh))
     if c_sha == f_sha:
         return None
+    cj, fj = cached.get("judge") or {}, fresh.get("judge") or {}
+    judge_changed = {
+        k: {"cached": cj.get(k), "fresh": fj.get(k)}
+        for k in JUDGE_IDENTITY_FIELDS if cj.get(k) != fj.get(k)
+    }
     return {
         "changed": True,
         "cached_status": cached.get("status"),
         "fresh_status": fresh.get("status"),
-        "cached_votes": (cached.get("judge") or {}).get("votes"),
-        "fresh_votes": (fresh.get("judge") or {}).get("votes"),
+        "cached_votes": cj.get("votes"),
+        "fresh_votes": fj.get("votes"),
         "cached_verdict_sha256": c_sha,
         "fresh_verdict_sha256": f_sha,
+        # Which parts of the judge itself differ from the one that produced the
+        # cached verdict (model, weights digest, prompt, seed, schema, server).
+        # Empty when the same judge simply answered differently.
+        "judge_changed": judge_changed,
         "note": ("the fresh model verdict differs from the cached one -- the "
                  "model call is not claimed deterministic; only cached replay is "
                  "byte-identical"),
     }
+
+
+# The judge fields a re-score compares to say whether the judge itself changed.
+JUDGE_IDENTITY_FIELDS = (
+    "provider", "model", "model_digest", "prompt_id", "prompt_version",
+    "prompt_sha256", "seed", "response_schema_sha256", "system_fingerprint",
+    "served_model",
+)
 
 
 # =========================================================================
@@ -1547,6 +1864,7 @@ def calibrate(
             "abstain": "INCONCLUSIVE or ERROR counts as an abstention, not a disagreement",
         },
         "judge": {"model": model_id, "model_digest": model_digest,
+                  "provider": judge.provider if judge is not None else "ollama",
                   "prompt_id": PROMPT_ID, "prompt_version": PROMPT_VERSION,
                   "prompt_sha256": prompt_sha256(), "temperature": 0},
         "counts": {
@@ -1712,6 +2030,9 @@ def render_run_text(envelope: Dict[str, Any]) -> str:
 __all__ = [
     "SCHEMA", "KIND", "PROMPT_ID", "PROMPT_VERSION", "CATEGORICAL_VALUES",
     "STATUSES", "EVIDENCE_KINDS", "AGGREGATION", "DEFAULT_JUDGE_MODEL",
+    "DEFAULT_JUDGE_HF_MODEL", "DEFAULT_JUDGE_MODEL_LICENSE", "JUDGE_SEED",
+    "VERDICT_JSON_SCHEMA", "OpenAICompatJudge", "parse_judge_spec", "make_judge",
+    "judge_from_env", "schema_violation", "response_schema_sha256",
     "DEFAULT_OLLAMA_ENDPOINT", "ENDPOINT_ENV", "MODEL_ENV",
     "JudgeError", "EgressRefused", "ParseMiss",
     "Judge", "OllamaJudge", "HostedJudge", "VerdictCache",

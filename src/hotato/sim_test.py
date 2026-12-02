@@ -310,10 +310,12 @@ class OpenAICompatLLM(LLM):
     """OpenAI-compatible ``/chat/completions`` (OpenAI, Ollama's /v1, vLLM,
     many gateways)."""
 
-    def __init__(self, provider: str, model: str, base_url: str, key: Optional[str]):
+    def __init__(self, provider: str, model: str, base_url: str, key: Optional[str],
+                 *, temperature: float = 0.2, seed: Optional[int] = None):
         self.provider, self.model = provider, model
         self.base_url = base_url.rstrip("/")
         self.key = key
+        self.temperature, self.seed = temperature, seed
 
     def preflight(self) -> None:
         if self.provider != "ollama" and not self.key and \
@@ -335,8 +337,10 @@ class OpenAICompatLLM(LLM):
 
     def chat(self, system, messages):
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
-        payload = {"model": self.model, "temperature": 0.2,
+        payload = {"model": self.model, "temperature": self.temperature,
                    "messages": [{"role": "system", "content": system}, *messages]}
+        if self.seed is not None:
+            payload["seed"] = self.seed
         data = _post_json(f"{self.base_url}/chat/completions", payload, headers,
                           f"{self.provider} LLM")
         try:
@@ -348,8 +352,11 @@ class OpenAICompatLLM(LLM):
 class AnthropicLLM(LLM):
     provider = "anthropic"
 
-    def __init__(self, model: str, key: Optional[str], base_url: str):
+    def __init__(self, model: str, key: Optional[str], base_url: str,
+                 *, temperature: float = 0.2, seed: Optional[int] = None):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
+        # The Messages API takes no seed; it is not recorded for this provider.
+        self.temperature, self.seed = temperature, None
 
     def preflight(self) -> None:
         if not self.key:
@@ -357,7 +364,7 @@ class AnthropicLLM(LLM):
                            "--judge-provider anthropic")
 
     def chat(self, system, messages):
-        payload = {"model": self.model, "max_tokens": 1500, "temperature": 0.2,
+        payload = {"model": self.model, "max_tokens": 1500, "temperature": self.temperature,
                    "system": system, "messages": list(messages)}
         data = _post_json(f"{self.base_url}/v1/messages", payload,
                           {"x-api-key": self.key or "",
@@ -372,8 +379,10 @@ class AnthropicLLM(LLM):
 class GeminiLLM(LLM):
     provider = "gemini"
 
-    def __init__(self, model: str, key: Optional[str], base_url: str):
+    def __init__(self, model: str, key: Optional[str], base_url: str,
+                 *, temperature: float = 0.2, seed: Optional[int] = None):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
+        self.temperature, self.seed = temperature, seed
 
     def preflight(self) -> None:
         if not self.key:
@@ -385,8 +394,10 @@ class GeminiLLM(LLM):
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "model" if m["role"] == "assistant" else "user",
                           "parts": [{"text": m["content"]}]} for m in messages],
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": {"temperature": self.temperature},
         }
+        if self.seed is not None:
+            payload["generationConfig"]["seed"] = self.seed
         data = _post_json(f"{self.base_url}/v1beta/models/{self.model}:generateContent",
                           payload, {"x-goog-api-key": self.key or ""}, "gemini LLM")
         try:
@@ -402,14 +413,17 @@ _DEFAULT_MODELS = {"openai": "gpt-4o-mini", "anthropic": "claude-sonnet-4-5",
 
 def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
              base_url: Optional[str] = None, *, egress_opt_in: bool = False,
-             env: Optional[Dict[str, str]] = None) -> LLM:
-    """Build the caller+judge LLM. Provider: flag, else ``$HOTATO_JUDGE_PROVIDER``,
-    else local ``ollama``. ``hosted`` is an alias of ``openai`` (any
-    OpenAI-compatible base URL). Raises :class:`SimError` before any request when
-    the choice needs egress that was not opted into."""
+             env: Optional[Dict[str, str]] = None,
+             temperature: float = 0.2, seed: Optional[int] = None) -> LLM:
+    """Build the caller or judge LLM. Provider: flag, else ``$HOTATO_JUDGE_PROVIDER``,
+    else local ``ollama``. ``hosted`` and ``openai-compat`` are aliases of
+    ``openai`` (any OpenAI-compatible base URL). A judge is built with
+    ``temperature=0`` and ``seed`` (hotato's judge rule). Raises
+    :class:`SimError` before any request when the choice needs egress that was
+    not opted into."""
     env = os.environ if env is None else env
     provider = (provider or env.get("HOTATO_JUDGE_PROVIDER") or "ollama").lower()
-    if provider == "hosted":
+    if provider in ("hosted", "openai-compat"):
         provider = "openai"
     if provider not in ("ollama", "openai", "anthropic", "gemini"):
         raise SimError(f"unknown judge provider {provider!r}; choose ollama, "
@@ -435,11 +449,12 @@ def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
             "caller and the judge would send the conversation there. Refused "
             "before any request; pass --judge-egress-opt-in, or use a local "
             "Ollama.")
+    sampling = {"temperature": temperature, "seed": seed}
     if provider in ("ollama", "openai"):
-        return OpenAICompatLLM(provider, model, url, key)
+        return OpenAICompatLLM(provider, model, url, key, **sampling)
     if provider == "anthropic":
-        return AnthropicLLM(model, key, url)
-    return GeminiLLM(model, key, url)
+        return AnthropicLLM(model, key, url, **sampling)
+    return GeminiLLM(model, key, url, **sampling)
 
 
 # =========================================================================
@@ -853,7 +868,9 @@ def run_cases(cases, agent: AgentTarget, llm: LLM, judge: LLM,
         "schema": SCHEMA, "run_id": run_id, "started_at": started,
         "finished_at": _now(),
         "agent": {"stack": agent.stack, "id": agent.id},
-        "judge": {"provider": judge.provider, "model": judge.model},
+        "judge": {"provider": judge.provider, "model": judge.model,
+                  "temperature": getattr(judge, "temperature", None),
+                  "seed": getattr(judge, "seed", None)},
         "cases": out_cases,
         "summary": {"cases": len(out_cases),
                     "pass_rate": round(sum(rates) / len(rates), 4) if rates else 0.0,

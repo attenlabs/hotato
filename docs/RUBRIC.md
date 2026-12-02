@@ -37,7 +37,7 @@ rubrics:
     evidence: [transcript]        # transcript and/or tool_trace; absent -> INCONCLUSIVE
     examples: {pass: "...", fail: "..."}      # optional
     evaluation:
-      model: qwen2.5vl:3b         # optional; else --judge-model / the default
+      model: qwen3:4b-instruct-2507-q4_K_M   # optional; else --judge-model / the default
       repetitions: 1              # N model calls, aggregated
       aggregation: unanimous_or_inconclusive
       confidence_required: 0.85
@@ -62,6 +62,78 @@ Inside a conversation-test, author the rubric in the `assertions.rubric`
 lane; `hotato test run` scores it inline (advisory; `--gate-judge` to gate),
 and the unified report shows a populated **Model-assisted (advisory)**
 shelf beside the deterministic one.
+
+## Open judge
+
+Every judged score can run on an open-weights model on your own machine.
+No third-party API is called and the transcript stays on your network.
+
+Quickstart with Ollama:
+
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+export HOTATO_JUDGE=ollama:qwen3:4b-instruct-2507-q4_K_M
+hotato rubric run --rubrics rubrics.yaml --transcript call.json
+```
+
+Name the judge in one value, with `--judge` or the `HOTATO_JUDGE` variable:
+
+| Value | Server |
+| --- | --- |
+| `ollama:<model>` | Ollama at `http://localhost:11434` (or `--judge-endpoint`) |
+| `ollama:<base_url>#<model>` | Ollama at `base_url` |
+| `openai-compat:<base_url>#<model>` | any OpenAI-compatible server; `base_url` ends in `/v1` |
+
+Usual local `base_url` values: vLLM `http://localhost:8000/v1`, llama.cpp
+server `http://localhost:8080/v1`, LM Studio `http://localhost:1234/v1`,
+Ollama `http://localhost:11434/v1`. With vLLM:
+
+```bash
+vllm serve Qwen/Qwen3-4B-Instruct-2507 --port 8000
+hotato rubric run --rubrics rubrics.yaml --transcript call.json \
+  --judge openai-compat:http://localhost:8000/v1#Qwen/Qwen3-4B-Instruct-2507
+```
+
+- `--judge` works on `rubric run`, `rubric calibrate` and `test run` (the
+  rubric lane of a conversation test, and the judge of a simulated
+  conversation). It replaces `--judge-provider`, `--judge-model` and
+  `--judge-endpoint`: use one form or the other.
+- `--judge-timeout SECONDS` (default 120) bounds each request to the judge
+  server. Past it the verdict is `ERROR`.
+- If the server wants an API key, set `HOTATO_JUDGE_API_KEY`.
+
+**Default model.** `qwen3:4b-instruct-2507-q4_K_M` in Ollama, the same
+weights as `Qwen/Qwen3-4B-Instruct-2507` on Hugging Face. Licence:
+Apache-2.0. About 2.5 GB at 4-bit, so it runs on one consumer GPU or a
+laptop. It answers without a thinking block, so its reply is the JSON
+verdict alone. It is used when no model is named. Measure how often it
+agrees with your own labelled calls with `hotato rubric calibrate` (see
+[Calibration](#calibration-measured-credibility)); the report holds only
+the counts it computes.
+
+**Stays on your machine.** A judge at `localhost`, `127.0.0.1` or `::1`
+needs no flag, and scoring with it makes no other network call. An
+`HTTP_PROXY` setting is skipped for it. A judge on any other host, your own
+GPU server included, needs `--judge-egress-opt-in`, because the transcript
+leaves this machine. A test in the suite fails the run on any non-local
+connection or name lookup during a judged run.
+
+**Reproducible.** Each request sends temperature 0, seed 42 and a strict
+JSON schema for the reply (Ollama `format`; OpenAI-compatible
+`response_format` of type `json_schema`). A reply that does not match the
+schema gets one repair retry; a second miss is `ERROR`, never a guessed
+verdict. Each verdict records:
+
+- `model`, and `model_digest` when the server reports one (Ollama does);
+- `system_fingerprint` and `served_model` when an OpenAI-compatible
+  server sends them;
+- `prompt_sha256`, `response_schema_sha256` and `seed`.
+
+Re-score with `--no-cache`. When the fresh verdict differs from the cached
+one, `judge.drift.judge_changed` lists each of these fields that changed,
+so a new model, new weights or a new prompt shows up by name. A server may
+still vary its text with batching; cached replay is the exact guarantee
+(see [Reproducibility](#reproducibility-stated-precisely)).
 
 ## Rubric packs
 
@@ -118,7 +190,8 @@ pass the file with `--knowledge FILE` (UTF-8, at most 1 MiB):
 
 Every result records: the pinned `model` + its content `model_digest`,
 `provider`, `prompt_id` / `prompt_version` / `prompt_sha256`,
-`temperature: 0`, `input_sha256`, `cache_key`, `cached`, raw
+`temperature: 0` (plus `seed` and `response_schema_sha256` from an open
+judge), `input_sha256`, `cache_key`, `cached`, raw
 `votes`, `disagreement`, `confidence`, and `citations` to the exact
 transcript turns / trace events; the `rubric.v1` schema rejects an
 `overall_score` key.
@@ -130,14 +203,16 @@ transcript turns / trace events; the `rubric.v1` schema rejects an
 cache hit reproduces the same `verdict_sha256` every time. A fresh model
 call is a separate question,
 checked explicitly with `--no-cache`, which re-queries the model and
-**diffs** the result against the cached verdict, surfacing any drift.
+**diffs** the result against the cached verdict, surfacing any drift and
+naming any judge field that changed (`judge_changed`).
 `--sign` optionally signs a cached verdict as a "judge-record" (Ed25519
 `human` tier via the `[sign]` extra, else HMAC `human-shared`), keeping a
 stored verdict provably unmutated.
 
 ## Egress
 
-The default local judge stays on the box. A **hosted** judge
+The default local judge stays on the box, and so does an
+`openai-compat` judge at a localhost URL. A **hosted** judge
 (`--judge-provider hosted --judge-endpoint URL`) or a **non-local**
 `--judge-endpoint` sends the transcript off-box and requires
 `--judge-egress-opt-in` to proceed (exit 2 without it). See
