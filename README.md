@@ -12,7 +12,6 @@
 
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
-
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -67,7 +66,7 @@ The `hotato_score` fixture comes from the pytest plugin that `pip install hotato
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
 - **Atlas:** public reports of voice-agent failure modes across stacks, at [hotato.dev/atlas](https://hotato.dev/atlas/).
 
-Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)). 
+Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
 
 ## The core loop
 
