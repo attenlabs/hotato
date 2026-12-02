@@ -423,3 +423,13 @@ def test_action_replay_agent_input(tmp_path, monkeypatch):
     monkeypatch.setenv("HOTATO_ACTION_REPLAY_AGENT", "cmd:x")
     with pytest.raises(gate.InputError, match="only to a contracts run"):
         gate.validate_inputs()
+
+
+def test_loopback_lookalike_hostname_is_not_local():
+    import pytest as _pytest
+
+    from hotato.replay import parse_target
+    assert parse_target("ws://127.0.0.1:9/x")["allow_remote"] is False
+    assert parse_target("ws://[::1]:9/x")["allow_remote"] is False
+    with _pytest.raises(ValueError):
+        parse_target("ws://127.0.0.1.example.com/x")

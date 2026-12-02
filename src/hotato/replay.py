@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import array
 import hashlib
+import ipaddress
 import json
 import os
 import queue
@@ -87,6 +88,15 @@ class ReplayError(RuntimeError):
 
 # --- target ------------------------------------------------------------------
 
+def _is_loopback_ip(host):
+    """True only for a literal loopback IP (127.0.0.0/8, ::1); a name such as
+    127.0.0.1.example.com is not loopback."""
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     """Validate an ``--agent`` TARGET and return its normalized form.
 
@@ -121,7 +131,7 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         if parts.username or parts.password:
             raise ValueError("--agent websocket target must not carry credentials in the URL")
         host = parts.hostname.lower()
-        loopback = host in ("localhost", "::1") or host.startswith("127.")
+        loopback = host == "localhost" or _is_loopback_ip(host)
         if not loopback:
             if not allow_remote:
                 raise ValueError(
