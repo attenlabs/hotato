@@ -114,7 +114,7 @@ def silent_runs(tmp_path_factory):
     """The harness's own run rows for a silent agent (caller audio only) in every scenario."""
     import wave
 
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     from hotato.leaderboard import battery as B
     from hotato.leaderboard import harness as H
