@@ -46,7 +46,7 @@ import re
 import struct
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from . import latency_stages
+from . import latency_stages, otel_dialects
 
 __all__ = [
     "CALL_ID_KEYS",
@@ -414,7 +414,8 @@ def _attrs(items: Any, depth: int = 0, budget: Optional[_Budget] = None) -> dict
 
 
 def _is_content(key: str) -> bool:
-    return key in CONTENT_KEYS or key.startswith(_CONTENT_PREFIXES)
+    return (key in CONTENT_KEYS or key.startswith(_CONTENT_PREFIXES)
+            or otel_dialects.is_content_key(key))
 
 
 def _strip(v: Any) -> Any:

@@ -82,10 +82,12 @@ _TOKEN_ALIASES = {
     ),
     "cached": (
         "gen_ai.usage.cached_tokens", "gen_ai.usage.cache_read_input_tokens",
+        "gen_ai.usage.cache_read.input_tokens",
         "cached_tokens", "cache_read_input_tokens",
     ),
     "reasoning": (
-        "gen_ai.usage.reasoning_tokens", "reasoning_tokens",
+        "gen_ai.usage.reasoning_tokens", "hotato.usage.reasoning_tokens",
+        "reasoning_tokens",
     ),
 }
 

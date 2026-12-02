@@ -1,0 +1,93 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "mystery"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "acme.tracer"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "acme.weight",
+         "value": {
+          "intValue": "3"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000000500000000",
+       "name": "acme.thing",
+       "spanId": "00000000000000a1",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "endTimeUnixNano": "1764000001000000000",
+       "name": "no_start_here",
+       "spanId": "00000000000000a2",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "name": "never_timed",
+       "spanId": "00000000000000a3",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "endTimeUnixNano": "1764000001500000000",
+       "name": "garbled_time",
+       "spanId": "00000000000000a4",
+       "startTimeUnixNano": "soon",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "endTimeUnixNano": "1764000001000000000",
+       "name": "backwards",
+       "spanId": "00000000000000a5",
+       "startTimeUnixNano": "1764000002000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "name": "open_span",
+       "spanId": "00000000000000a6",
+       "startTimeUnixNano": "1764000002500000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": "not-a-list",
+       "endTimeUnixNano": "1764000003400000000",
+       "name": "chat gpt-4o",
+       "spanId": "00000000000000a7",
+       "startTimeUnixNano": "1764000003000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      17,
+      {
+       "endTimeUnixNano": "1764000003600000000",
+       "events": [
+        {
+         "name": "untimed_event"
+        },
+        "junk"
+       ],
+       "spanId": "00000000000000a8",
+       "startTimeUnixNano": "1764000003500000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  },
+  "not-an-object"
+ ]
+}

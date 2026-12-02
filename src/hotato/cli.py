@@ -8613,27 +8613,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     te = trsub.add_parser(
         "export",
-        help="write a bundle's attached trace back out as OTel-flavored "
-             "bridge JSONL",
+        help="write a voice trace back out as OTel-flavored bridge JSONL "
+             "or as OTLP/JSON with the hotato voice conventions",
         description=(
-            "Write <bundle>/traces/voice_trace.jsonl back out as hotato's "
+            "Write <bundle>/traces/voice_trace.jsonl (or a voice_trace.jsonl "
+            "file given directly) back out. --format otel writes hotato's "
             "OTel-flavored bridge JSONL -- the same shape `trace ingest` "
             "reads, so ingest -> attach -> export -> ingest round-trips "
-            "the same spans."
+            "the same spans. --format otlp-json writes a standard OTLP/JSON "
+            "export carrying the hotato voice semantic conventions "
+            "(voice.conversation and voice.turn spans, hotato.voice.* "
+            "attributes: turn boundaries, barge-in, talk-over, STT / "
+            "end-of-turn / LLM / TTS latency, time to first audio); see "
+            "docs/OTEL-VOICE-CONVENTIONS.md."
         ),
         epilog=(
             _exit_codes_epilog("trace export") + "\n\n"
             "Examples:\n"
             "  hotato trace export contracts/refund-cutoff-001.hotato "
-            "--format otel --out otel.jsonl"
+            "--format otel --out otel.jsonl\n"
+            "  hotato trace export voice_trace.jsonl --format otlp-json "
+            "--out otlp.json"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     te.add_argument("bundle", metavar="BUNDLE_DIR",
-                    help="a <id>.hotato contract bundle directory")
-    te.add_argument("--format", default="otel", choices=["otel"],
-                    help="export format (only 'otel' -- hotato's OTel "
-                         "bridge JSONL -- is supported today)")
+                    help="a <id>.hotato contract bundle directory, or a "
+                         "voice_trace.jsonl file")
+    te.add_argument("--format", default="otel", choices=["otel", "otlp-json"],
+                    help="export format: 'otel' (hotato's OTel bridge JSONL, "
+                         "the default) or 'otlp-json' (standard OTLP/JSON "
+                         "with the hotato voice conventions)")
     te.add_argument("--out", required=True, metavar="PATH",
                     help="path to write the exported JSONL")
     te.add_argument("--force", action="store_true",
