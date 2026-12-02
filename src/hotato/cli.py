@@ -3484,7 +3484,9 @@ def _contract_replay_options(args):
     if not agent:
         raise ValueError(
             "--replay needs --agent TARGET: cmd:<command> for a local agent "
-            "process, or ws://host:port/path for a hotato.replay.v1 bridge")
+            "process, livekit:ws://host:port for a LiveKit Agents room, "
+            "pipecat:ws://host:port for a Pipecat bot, or ws://host:port/path "
+            "for a hotato.replay.v1 bridge")
     target = _replay.parse_target(
         agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
     frame_ms = args.replay_frame_ms if args.replay_frame_ms is not None else _replay.DEFAULT_FRAME_MS
@@ -8408,9 +8410,11 @@ def build_parser() -> argparse.ArgumentParser:
     cv.add_argument("--agent", default=None, metavar="TARGET",
                     help="the agent to replay against: cmd:<command line> (a "
                          "local process speaking hotato.replay.v1 on "
-                         "stdin/stdout) or ws://host:port/path (a bridge: "
-                         "LiveKit room, Pipecat pipeline, SIP leg, hosted "
-                         "agent). Requires --replay")
+                         "stdin/stdout), livekit:ws://host:port (a LiveKit "
+                         "Agents room; hotato[livekit]), pipecat:ws://host:port "
+                         "(a Pipecat bot on a WebSocket transport; "
+                         "hotato[pipecat]) or ws://host:port/path (a "
+                         "hotato.replay.v1 bridge). Requires --replay")
     cv.add_argument("--replay-out", default=None, metavar="DIR",
                     help="where the new recordings are written, one "
                          "<id>.wav per contract (default hotato-replay/)")
@@ -11264,7 +11268,8 @@ def build_parser() -> argparse.ArgumentParser:
     pv.add_argument("--replay-agent", default=None, metavar="TARGET",
                     help="contracts lane in replay mode: replay each "
                          "contract's pinned caller audio against TARGET "
-                         "(cmd:<command> or ws://host:port/path) and score the "
+                         "(cmd:<command>, livekit:ws://host:port, "
+                         "pipecat:ws://host:port or ws://host:port/path) and score the "
                          "new recording, exactly as hotato contract verify "
                          "--replay --agent TARGET does (docs/REPLAY.md)")
     pv.add_argument("--replay-out", default=None, metavar="DIR",

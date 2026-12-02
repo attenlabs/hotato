@@ -154,8 +154,10 @@ inputs:
       Contracts runs only. Replay each contract's pinned caller audio against
       the agent under test and score the NEW recording instead of the frozen
       one, so fixing the agent turns the gate green: cmd:<command> starts a
-      local agent process, ws://host:port/path reaches a hotato.replay.v1
-      bridge (docs/REPLAY.md). Empty (default) keeps the frozen re-score.
+      local agent process, livekit:ws://host:port joins a LiveKit Agents room,
+      pipecat:ws://host:port reaches a Pipecat bot, ws://host:port/path
+      reaches a hotato.replay.v1 bridge (docs/REPLAY.md). Empty (default)
+      keeps the frozen re-score.
     required: false
     default: ""
   baseline:

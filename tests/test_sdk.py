@@ -168,8 +168,10 @@ def test_contract_result_fields_match_json_keys(tmp_path):
     _create_contract(d, "ct-rt-001")
     raw = _contract.verify_contracts(str(d))
     result = sdk.ContractVerifyResult.from_json(raw)
-    _assert_no_invented_fields(result, raw)
-    _assert_no_invented_fields(result.results[0], raw["results"][0])
+    # lane / replay are replay-lane keys, absent from the frozen-lane JSON.
+    _assert_no_invented_fields(result, raw, optional={"lane", "replay"})
+    _assert_no_invented_fields(result.results[0], raw["results"][0], optional={"replay"})
+    assert result.lane is None and result.results[0].replay is None
     assert result == sdk.verify_contracts(d)
     assert result.results[0].authenticity == raw["results"][0]["authenticity"]
 
