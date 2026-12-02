@@ -1,15 +1,18 @@
 # MCP: the hotato server
 
-hotato ships an MCP server, `hotato-mcp`, over stdio, with 27 tools:
+hotato ships an MCP server, `hotato-mcp`, over stdio, with 30 tools:
 twelve core-loop tools that each run one CLI command (`check`, `scan`,
 `pull`, `health`, `pin`, `prove`, ...) and return the JSON it prints with
 `--format json`; one scoring tool, `voice_eval_run` (returns the identical
 JSON envelope, `schema_version` "1", the CLI emits); three counterexample
 tools that reduce a failing scenario to a smaller case that still fails, then
-re-check it offline; and eleven fleet tools -- eight that read and propose
+re-check it offline; eleven fleet tools -- eight that read and propose
 over a local workspace, three that recompute inside a throwaway clone and hand
-the deploy decision back to you. Everything, audio included, stays on your
-machine; `pull` and `health` download recordings from your stack's own API.
+the deploy decision back to you; and three for the step after a fix:
+`replay` re-runs each pinned caller against the current agent build, and
+`monitor_sessions` / `monitor_once` read the sessions a LiveKit or Pipecat
+app recorded. Everything, audio included, stays on your machine; `pull` and
+`health` download recordings from your stack's own API.
 
 Every tool response carries a uniform control envelope: four keys, pure
 reads included, so an autonomous caller parses one shape: `evidence_status`
@@ -30,6 +33,77 @@ console script lives inside the `hotato` distribution's `mcp` extra. Hit
 that "package not found" error? Retry with `--from "hotato[mcp]"` exactly
 as above. Already have hotato installed? `python -m hotato.mcp_server`
 works too, no extra syntax needed.
+
+## Protocol
+
+The server is written against the standard library only; it does not need the
+`mcp` package (the `hotato[mcp]` extra stays so the install line above keeps
+working).
+
+- **Versions.** It speaks MCP 2026-07-28, where every request carries its
+  protocol version in `_meta` and there is no handshake (`server/discover`
+  lists the versions, capabilities and instructions). A client that opens
+  with `initialize` gets 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05,
+  whichever it asked for; an unknown version gets 2025-11-25. A request for a
+  version the server does not know is refused with error -32022 and the list
+  of versions it does know.
+- **Tools.** Each tool has a `title`, `annotations` (read-only, may replace
+  or delete, idempotent, reaches outside the machine) and an `outputSchema`.
+  A result carries the JSON as `structuredContent` and as text, plus a
+  `resource_link` for each file the tool wrote (a report, a replayed
+  recording). A client on 2025-03-26 or older gets only the fields its version
+  defines.
+- **Bad input.** Arguments are checked against the tool's `inputSchema` first.
+  A wrong type, a missing or unknown argument, or a refused path comes back
+  as a tool result with `isError: true` and the `ok: false` error object
+  below, so the calling model can correct the call. An unknown tool or method
+  is a JSON-RPC error.
+- **Progress.** Send `_meta.progressToken` with a call and the server sends
+  `notifications/progress` when the tool starts, every 5 seconds while it
+  runs, and when it ends, so a long `replay`, `scan` or `prove` does not hit a
+  client timeout.
+- **Resources.** Every JSON Schema in the package is a resource at
+  `hotato://schema/<file>`. `resources/read` also serves the `file://` links
+  tools return, inside the same read and write sandboxes as the tools.
+- **Prompts.** `triage_recording` (check a recording, pin its worst incident,
+  run the gate), `verify_fix_with_replay` (replay the pinned callers against
+  the current agent) and `watch_live_sessions` (list and score LiveKit or
+  Pipecat sessions).
+
+## Every tool
+
+| Tool | Title | Read-only | May replace or delete | Reaches outside the machine |
+| --- | --- | --- | --- | --- |
+| `voice_eval_run` | Score a call recording (turn-taking) | no | no | no |
+| `counterexample_compile` | Compile a counterexample capsule | no | no | no |
+| `counterexample_verify` | Verify a counterexample capsule | yes | no | no |
+| `counterexample_reproduce` | Reproduce a counterexample capsule | yes | no | no |
+| `fleet_status` | Fleet workspace status | yes | no | no |
+| `candidate_list` | List candidate moments | yes | no | no |
+| `candidate_inspect` | Inspect a candidate moment | yes | no | no |
+| `contract_list` | List workspace contracts | yes | no | no |
+| `trial_explain` | Explain a trial verdict | yes | no | no |
+| `experiment_status` | Experiment status | yes | no | no |
+| `artifact_verify` | Verify a contract bundle | yes | no | no |
+| `experiment_propose` | Propose experiment variants | yes | no | no |
+| `experiment_create` | Precommit an experiment manifest | no | no | no |
+| `experiment_run` | Run a clone-scoped experiment | no | no | no |
+| `clone_cleanup` | Delete a staging clone | no | yes | yes |
+| `check` | Check one call recording | no | no | no |
+| `scan` | Scan a folder of call recordings | no | no | no |
+| `pull` | Pull recent call recordings | no | no | yes |
+| `health` | Platform health report | no | no | yes |
+| `pin` | Pin an incident as a contract | no | yes | no |
+| `prove` | Prove (the CI gate) | no | no | no |
+| `run_scenarios` | Run a simulated scenario | no | no | no |
+| `list_scenarios` | List bundled scenarios | yes | no | no |
+| `generate_scenarios` | Generate scenarios from a system prompt | no | no | no |
+| `describe_metrics` | Describe the metric catalog | yes | no | no |
+| `describe` | Describe the CLI | yes | no | no |
+| `list_incidents` | List stored incidents | yes | no | no |
+| `replay` | Replay pinned calls against the current agent | no | no | yes |
+| `monitor_sessions` | List LiveKit or Pipecat sessions | yes | no | no |
+| `monitor_once` | Score new LiveKit or Pipecat sessions | no | no | no |
 
 ## Add it to a client
 
@@ -208,6 +282,37 @@ the OS temp directory, or `HOTATO_MCP_REPORT_DIR` when it is set, and an
 existing file hotato did not produce is never overwritten. A positional
 argument that starts with `-` is refused, so no argument becomes a CLI flag. The skills that walk an agent through
 these tools are in [`AGENT-NATIVE.md`](AGENT-NATIVE.md).
+
+## After a fix: `replay`, and LiveKit and Pipecat sessions
+
+| Tool | CLI command | Does |
+| --- | --- | --- |
+| `replay` | `hotato contract verify --replay --agent TARGET` | streams each pinned contract's caller audio into the agent under test, records the new two-channel call under `out_dir` (default `hotato-replay`), and scores it with the contract's own onset, label and policy |
+| `monitor_sessions` | reads the session folders | lists the finished sessions a LiveKit `HotatoReporter` or Pipecat `HotatoObserver` wrote: id, agent label, start and finish time, recording |
+| `monitor_once` | `hotato monitor run --stack livekit\|pipecat --sessions DIR --once` | scores every session the store (default `hotato-monitor`) has not seen and returns each one's score, incidents and HTML report; sends no alerts |
+
+`replay` takes `contracts` (a bundle folder, or a folder of bundles) and
+`target`, any target `hotato contract verify --replay` accepts: a loopback
+`ws://` bridge that speaks `hotato.replay.v1` (a LiveKit room, a Pipecat
+pipeline, a SIP leg or a hosted agent) works as is. Two kinds need the person
+running the server to allow them in its environment, because a tool caller
+could be steered by text it read:
+
+- `cmd:<command line>` starts a local process: set
+  `HOTATO_MCP_ALLOW_CMD_TARGET=1`.
+- a remote `wss://` target with `allow_remote: true` sends the pinned caller
+  audio off the machine: set `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`.
+
+Optional `seed`, `frame_ms` (10, 20, 40 or 60), `pace` (`lockstep` or
+`realtime`) and `timeout` (seconds per frame) match the CLI flags. A contract
+passes only when the replayed call passes; a call that could not be completed
+is a failure with its reason, never a pass.
+
+`monitor_sessions` and `monitor_once` take `sessions` (the reporter or
+observer `out_dir`, default `hotato-output`) and `stack` (`livekit` or
+`pipecat`). `monitor_once` also takes `store`, `since` (how far back the
+store's first pass looks, default `1h`), `limit` and `allow_mono`. Its
+`autopsy_dir` works as `from_dir` for `list_incidents` and `pin`.
 
 ## The scoring tool: `voice_eval_run`
 

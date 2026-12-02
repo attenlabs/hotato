@@ -288,6 +288,16 @@ _MINIMAL_CALL.update({
     "generate_scenarios": lambda t: t("prompt.txt", "out"),
 })
 
+# The replay and LiveKit / Pipecat monitoring tools.
+_TOOL_DELEGATE.update({
+    name: f"mcp_{name}" for name in m.LOOP_TOOL_NAMES
+})
+_MINIMAL_CALL.update({
+    "replay": lambda t: t("contracts", "ws://127.0.0.1:9/replay"),
+    "monitor_sessions": lambda t: t("hotato-output", "livekit"),
+    "monitor_once": lambda t: t("hotato-output", "pipecat"),
+})
+
 
 @pytest.mark.parametrize("exc,expect_code", [
     # a HANDLED class routes through errors.classify to its SPECIFIC schema code

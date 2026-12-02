@@ -77,6 +77,12 @@ counterexample tools (`counterexample_compile`, `counterexample_verify`,
 `experiment_status`, `artifact_verify`, `experiment_propose`,
 `experiment_create`, `experiment_run`, `clone_cleanup`).
 
+After a fix: `replay` re-runs each pinned caller against the current agent
+build (a `ws://` bridge, or a local `cmd:` process when the operator sets
+`HOTATO_MCP_ALLOW_CMD_TARGET=1`) and scores the new call; `monitor_sessions`
+lists the sessions a LiveKit `HotatoReporter` or Pipecat `HotatoObserver`
+wrote, and `monitor_once` scores the new ones.
+
 `pull` and `health` are the only tools that use the network: they download
 recordings from the stack's own API with the credentials `hotato connect`
 stored. Paths a tool reads are confined to the server's working directory,
