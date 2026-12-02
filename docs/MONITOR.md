@@ -1,8 +1,22 @@
 # Production call monitoring: `hotato monitor`
 
-Connect a Vapi or Retell account and every new call is checked as it arrives.
-A rule that matches sends an alert to Slack, Microsoft Teams, PagerDuty, email
-or a webhook, and a bad call becomes a regression test with one command.
+Monitor every call on LiveKit, Pipecat, Vapi and Retell: each new call is
+checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
+Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
+with one command.
+
+| Stack | `--stack` | Where calls come from | Score |
+| --- | --- | --- | --- |
+| Vapi | `vapi` | the Vapi API (`VAPI_API_KEY` or `hotato connect vapi`) | per call |
+| Retell | `retell` | the Retell API (`RETELL_API_KEY` or `hotato connect retell`) | per call |
+| LiveKit Agents | `livekit` | `--sessions DIR`: the folders `HotatoReporter` writes | per session |
+| Pipecat | `pipecat` | `--sessions DIR`: the folders `HotatoObserver` writes | per session |
+| Telnyx | `telnyx` | the Telnyx recordings API | per call |
+| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score | incident rules only |
+
+Those six are the stacks `hotato monitor run` covers. Other platforms
+(Twilio, Bland, Synthflow, Millis and more) are reachable with `hotato pull`
+and `hotato check`, not with the monitor loop.
 
 ```
 export VAPI_API_KEY=...                       # or: hotato connect vapi
@@ -19,7 +33,8 @@ hotato prove --contracts contracts
    `--since`, default 1h).
 2. Fetch each recording with the same adapters as `hotato pull`, so credentials
    resolve identically (flag, then `hotato connect`, then `VAPI_API_KEY` /
-   `RETELL_API_KEY`).
+   `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
+   recording out of its folder (below).
 3. Check it with the autopsy engine, unchanged.
 4. Write `STORE/events/<call>.json`, evaluate every rule, send alerts.
 
@@ -35,6 +50,46 @@ Mono recordings follow the project's usual rule: they are refused unless you
 pass `--allow-mono`, and are then reported best-effort (silence timing only)
 with `score: null`. Rules on `score` skip such calls; incident rules still
 evaluate.
+
+## LiveKit and Pipecat sessions
+
+A self-hosted LiveKit or Pipecat agent has no call-listing API. Its sessions
+are the folders hotato's in-process integration already writes, one per
+finished session, under its `out_dir` (default `hotato-output`):
+
+- LiveKit Agents: `HotatoReporter(out_dir=...).attach(session, ctx)` with
+  `session.start(record=RECORD_AUDIO_ONLY)` writes `livekit-<sha>.wav`
+  ([livekit-reporter.md](livekit-reporter.md));
+- Pipecat: `PipelineWorker(..., observers=[HotatoObserver(out_dir=...)])`
+  writes `session.wav` ([pipecat-observer.md](pipecat-observer.md)).
+
+Point the monitor at that folder:
+
+```
+hotato monitor run --stack livekit --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor
+hotato monitor run --stack pipecat --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor-pipecat
+```
+
+From there a session is a call: the same autopsy scoring, event file, rules,
+windows, cooldowns, channels and `monitor pin`. What the adapter reads:
+
+- a session is ready once its `summary.txt` exists (written last);
+- its recording is the file named by `turn-taking.json` `source`, user on
+  channel 0, agent on channel 1;
+- `call_id` is `<folder>-<first 12 hex of the recording's sha256>`, so a
+  labelled folder reused by the next session is a new call;
+- `agent_id` is the integration's `label` when you set one, else null (rule
+  windows and PagerDuty keys then group all sessions together);
+- `started_at` is the `summary.txt` time minus the recording length.
+
+Sessions are taken oldest first after the cursor, so a backlog larger than
+`--limit` is caught up over the next cycles. The folder is read, never
+changed. Run one store per stack. Per-stage latency from OpenTelemetry spans
+(`hotato trace latency`, [LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
+report; the monitor's rules read the recording's timing (`latency_gap_s`,
+`dead_air_s`, `talk_over_s`).
 
 ## The store
 

@@ -379,3 +379,35 @@ def test_serve_warns_for_a_wide_host_and_refuses_a_taken_port(tmp_path, monkeypa
     assert localui.serve(tmp_path / "ws", port=0, open_browser=False) == 0
     err = capsys.readouterr().err
     assert "warning:" not in err and calls["host"] == "127.0.0.1"
+
+
+def test_monitored_livekit_session_shows_like_a_vendor_call(tmp_path):
+    """A LiveKit session scored by `hotato monitor` imports from the store's
+    events folder with its platform name, recording and timeline, as a Vapi or
+    Retell call does."""
+    from hotato import monitor as mon
+
+    from .test_monitor_sessions import _session
+
+    _session(tmp_path / "out", "livekit", "lk", SAMPLE, label="desk-agent")
+    store = tmp_path / "store"
+    assert mon.run_monitor("livekit", once=True, store=str(store),
+                           sessions=str(tmp_path / "out")) == 0
+    app, owner = make(tmp_path)
+    res = localui.import_reports(app.state.sessions, owner.project_id, [store / "events"],
+                                 Path(app.state.settings.artifact_dir))
+    (cid,) = res.created
+    assert cid.startswith("lk-") and not res.failed
+    pk = res.calls[cid]
+    with app.state.sessions() as db:
+        call = db.get(m.Call, pk)
+        assert call.stack == "livekit" and call.agent_id == "desk-agent"
+        assert simrun.audio_file(app.state.settings, call.audio_path)
+        assert call.timeline and call.timeline.get("caller_spans")
+    c, _ = signed_in(app)
+    page = c.get(f"/p/{owner.project_id}/calls")
+    assert "LiveKit" in page.text and "desk-agent" in page.text
+    detail = c.get(f"/p/{owner.project_id}/calls/{pk}")
+    assert detail.status_code == 200 and "Turn timeline" in detail.text
+    agent = c.get(f"/p/{owner.project_id}/agents/livekit/desk-agent")
+    assert agent.status_code == 200 and "LiveKit" in agent.text

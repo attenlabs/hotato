@@ -1041,7 +1041,7 @@ def agent_page(stack: str, agent_ref: str, request: Request,
     s = agents_mod.stats(db, ctx.project.id, stack=stack, agent_id=agent_id, one=True)
     return render(request, "agent.html", **_base(
         request, ctx, user, db, "agents", stack=stack, agent_id=agent_id, calls=calls,
-        platform=connections.PROVIDERS.get(stack, stack),
+        platform=connections.stack_label(stack),
         stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0, "pass_rate": None}))
 
 

@@ -6,7 +6,7 @@
 <div class="pagehead">
 <div><h1>Call <span class="mono">{{ call.call_id }}</span></h1>
 <p class="sub callmeta"><span class="chip {{ verdict }}">{{ 'not scored' if verdict == 'unscored' else verdict }}</span>
-<span>{{ call.agent_id or 'no agent id' }} <span class="muted">{{ call.stack }}</span></span>
+<span>{{ call.agent_id or 'no agent id' }} <span class="muted">{{ stack_label(call.stack) }}</span></span>
 <span>{{ fmt_ts(call.ts) }}</span><span>{{ fmt_dur(call.duration_s) }}</span></p></div>
 <span class="grow"></span>
 <div class="actions">

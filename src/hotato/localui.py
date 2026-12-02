@@ -380,6 +380,21 @@ def _attach_audio(row, env: dict, json_path: Path, artifact_root: Path) -> None:
         row.timeline = _timeline(dest)
 
 
+def _event_envelope(event: dict) -> Tuple[Optional[dict], Optional[Path]]:
+    """The autopsy envelope a ``hotato monitor`` event was scored from (the
+    ``.json`` beside its ``report_path``), so a monitored call, on any stack,
+    gets the same recording and timeline as a ``hotato check`` report."""
+    rp = event.get("report_path")
+    if not isinstance(rp, str) or not rp.endswith(".html"):
+        return None, None
+    path = Path(rp).with_suffix(".json")
+    try:
+        doc = _read_json(path)
+    except Exception:  # noqa: BLE001 - no envelope: the call imports without audio
+        return None, None
+    return (doc, path) if _is_autopsy(doc) else (None, None)
+
+
 def import_reports(sessions, project_id: str, paths: Iterable[Path], artifact_root: Path,
                    *, out: Optional[Callable[[str], None]] = None) -> ImportResult:
     """Import every autopsy envelope and monitor event under ``paths`` into the
@@ -414,9 +429,11 @@ def import_reports(sessions, project_id: str, paths: Iterable[Path], artifact_ro
                 row = db.scalar(select(m.Call).where(m.Call.project_id == project.id,
                                                      m.Call.call_id == ev["call_id"]))
                 db.commit()  # the call is stored; the write lock is free during the audio work
-                if _is_autopsy(doc):
+                env_doc, env_path = ((doc, f) if _is_autopsy(doc)
+                                     else _event_envelope(doc))
+                if env_doc is not None:
                     try:
-                        _attach_audio(row, doc, f, artifact_root)
+                        _attach_audio(row, env_doc, env_path, artifact_root)
                         db.commit()
                     except Exception as exc:  # noqa: BLE001 - the call stays, without a recording
                         db.rollback()
