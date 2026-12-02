@@ -67,15 +67,52 @@ variable "hosted_billing_portal_url" {
   description = "HOTATO_CLOUD_BILLING_PORTAL_URL: the Stripe customer portal login link (public). Also shown on a suspended workspace."
 }
 
+variable "hosted_smtp_host" {
+  type        = string
+  default     = ""
+  description = "HOTATO_SMTP_HOST: the relay that sends sign-up and sign-in links (STARTTLS on hosted_smtp_port). Empty: no email links; accounts then open from invite links."
+}
+
+variable "hosted_smtp_port" {
+  type        = number
+  default     = 587
+  description = "HOTATO_SMTP_PORT."
+}
+
+variable "hosted_smtp_user" {
+  type        = string
+  default     = ""
+  description = "HOTATO_SMTP_USER. Set: the secret hosted-smtp-password is created; hosted_smtp_ready wires it in as HOTATO_SMTP_PASSWORD."
+}
+
+variable "hosted_smtp_ready" {
+  type        = bool
+  default     = false
+  description = "Wire hosted-smtp-password into hotato-cloud as HOTATO_SMTP_PASSWORD. Set true only after infra/hosted-golive.sh smtp has added a version (Cloud Run refuses a revision whose secret has none)."
+}
+
+variable "hosted_smtp_from" {
+  type        = string
+  default     = ""
+  description = "HOTATO_SMTP_FROM, for example \"hotato <no-reply@hotato.dev>\"."
+}
+
 locals {
-  hosted         = var.hosted_enabled ? 1 : 0
-  hosted_secrets = var.hosted_enabled ? toset(["hosted-database-url", "hosted-session-secret"]) : toset([])
+  hosted      = var.hosted_enabled ? 1 : 0
+  hosted_smtp = var.hosted_smtp_user != ""
+  hosted_secrets = var.hosted_enabled ? toset(concat(
+    ["hosted-database-url", "hosted-session-secret"],
+    local.hosted_smtp ? ["hosted-smtp-password"] : [],
+  )) : toset([])
   # Environment variable -> secret id. hosted-admin-token is the billing service's secret too.
   hosted_secret_env = {
     DATABASE_URL             = "hosted-database-url"
     HOTATO_CLOUD_SECRET      = "hosted-session-secret"
     HOTATO_CLOUD_ADMIN_TOKEN = "hosted-admin-token"
   }
+  # What the service reads from Secret Manager: the above, plus the relay password once set.
+  hosted_service_secret_env = merge(local.hosted_secret_env,
+  local.hosted_smtp && var.hosted_smtp_ready ? { HOTATO_SMTP_PASSWORD = "hosted-smtp-password" } : {})
   hosted_env = {
     HOTATO_CLOUD_ALLOW_SIGNUP       = tostring(var.hosted_allow_signup)
     HOTATO_CLOUD_TRUST_PROXY        = "true" # Cloud Run's front end sets X-Forwarded-For and -Proto
@@ -84,6 +121,17 @@ locals {
     HOTATO_CLOUD_CHECKOUT_TEAM      = var.hosted_checkout_team
     HOTATO_CLOUD_BILLING_PORTAL_URL = var.hosted_billing_portal_url
     HOTATO_CLOUD_BILLING_URL        = var.hosted_billing_portal_url
+    # Plans on: self-serve organisations start on Free and its hard limits apply (402);
+    # without this every hosted organisation would be unlimited.
+    HOTATO_CLOUD_PLANS = "true"
+    # Self-serve sign-up proves the mailbox through an emailed link (emailauth.py).
+    HOTATO_CLOUD_VERIFY_EMAIL = "true"
+    # Email links and alert links point here, never at a request's Host header.
+    HOTATO_CLOUD_PUBLIC_URL = var.hosted_domain != "" ? "https://${var.hosted_domain}" : var.hosted_app_url
+    HOTATO_SMTP_HOST        = var.hosted_smtp_host
+    HOTATO_SMTP_PORT        = tostring(var.hosted_smtp_port)
+    HOTATO_SMTP_USER        = var.hosted_smtp_user
+    HOTATO_SMTP_FROM        = var.hosted_smtp_from
   }
 }
 
@@ -185,7 +233,7 @@ locals {
 }
 
 resource "google_secret_manager_secret_iam_member" "hosted_secrets" {
-  for_each  = var.hosted_enabled ? toset(values(local.hosted_secret_env)) : toset([])
+  for_each  = var.hosted_enabled ? toset(values(local.hosted_service_secret_env)) : toset([])
   secret_id = local.hosted_secret_ids[each.value]
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.hosted[0].email}"
@@ -255,7 +303,7 @@ resource "google_cloud_run_v2_service" "hosted" {
         }
       }
       dynamic "env" {
-        for_each = var.hosted_secrets_ready ? local.hosted_secret_env : {}
+        for_each = var.hosted_secrets_ready ? local.hosted_service_secret_env : {}
         content {
           name = env.key
           value_source {
