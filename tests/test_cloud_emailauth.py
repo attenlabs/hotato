@@ -15,7 +15,7 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
     pytest.importorskip(_mod)
 
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from sqlalchemy import func, select  # noqa: E402
 
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud import emailauth  # noqa: E402
@@ -251,3 +251,40 @@ def test_signup_closed_refuses_link_requests(outbox):
     assert 'action="/signup/email"' not in b.c.get("/signup").text
     r = b.post("/signup/email", {"email": "a@example.com", "org_name": "A"}, "/login")
     assert r.status_code == 403 and mails(outbox) == []
+
+
+def test_server_wide_cap_sends_nothing_answers_the_same_and_alerts_once(outbox, capsys):
+    app = make_app(outbox, link_max_per_hour=2)
+    first_owner(app)
+    b = Browser(app)
+    pages = []
+    for i in range(4):  # different addresses: only the server-wide cap applies
+        r = b.post("/signup/email", {"email": f"u{i}@example.com", "org_name": "A"}, "/signup")
+        pages.append((r.status_code, "Check your email" in r.text))
+    assert pages == [(200, True)] * 4
+    assert len(mails(outbox)) == 2
+    alerts = [ln for ln in capsys.readouterr().out.splitlines() if '"hotato_alert"' in ln]
+    assert len(alerts) == 1 and '"link_email_cap"' in alerts[0]
+    with app.state.sessions() as db:  # refused requests record nothing
+        assert db.scalar(select(func.count()).select_from(m.LoginAttempt).where(
+            m.LoginAttempt.key == emailauth.GLOBAL_KEY)) == 2
+
+
+def test_cap_reads_its_setting(monkeypatch):
+    monkeypatch.setenv("HOTATO_CLOUD_LINK_MAX_PER_HOUR", "7")
+    assert Settings.from_env(secret=SECRET, database_url="sqlite://").link_max_per_hour == 7
+    monkeypatch.delenv("HOTATO_CLOUD_LINK_MAX_PER_HOUR")
+    assert Settings.from_env(secret=SECRET, database_url="sqlite://").link_max_per_hour == 200
+
+
+def test_relay_failure_answers_the_same_page_and_logs(outbox, monkeypatch, caplog):
+    app = make_app(outbox)
+    first_owner(app)
+    monkeypatch.setattr(emailauth, "send", lambda *a, **k: False)
+    b = Browser(app)
+    with caplog.at_level("ERROR", logger="hotato.cloud.emailauth"):
+        known = b.post("/login/email", {"email": "op@example.com"}, "/login")
+        unknown = b.post("/login/email", {"email": "nobody@example.com"}, "/login")
+    assert known.status_code == unknown.status_code == 200
+    assert "Check your email" in known.text and "Check your email" in unknown.text
+    assert any("could not be handed to the relay" in r.getMessage() for r in caplog.records)

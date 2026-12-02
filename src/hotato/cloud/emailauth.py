@@ -19,13 +19,15 @@ forms are hidden and the request routes answer 404.
 from __future__ import annotations
 
 import datetime as dt
+import json
+import logging
 import os
 from email.message import EmailMessage
 from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from sqlalchemy import select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session as DbSession
 
 from .. import monitor as _mon
@@ -34,12 +36,10 @@ from .deps import (
     client_ip,
     csrf_guard,
     get_db,
-    note_attempt,
     redirect,
     render,
     safe_next,
     start_session,
-    throttled,
 )
 from .security import new_secret_token, sha256_hex
 
@@ -51,6 +51,64 @@ LINK_MINUTES = 30
 NO_PASSWORD = "!email-link"
 PER_IP = (10, 60)      # link requests per client address per window (minutes)
 PER_EMAIL = (3, 60)    # links per email address per window
+# Every link request counts here too; the whole server sends at most
+# settings.link_max_per_hour (HOTATO_CLOUD_LINK_MAX_PER_HOUR) an hour.
+GLOBAL_KEY = "link-all"
+CAP_ALERT_KEY = "link-cap-alerted"   # one alert per hour while the cap holds
+_LOCK_ID = 0x686F7461746F            # pg advisory lock id of the link limiter
+
+log = logging.getLogger(__name__)
+
+
+def _alert(kind: str, detail: str) -> None:
+    """The hosted alert contract (autopilot RUNBOOK): one JSON line on stdout with
+    hotato_alert at WARNING or above, which Cloud Logging reads as jsonPayload."""
+    print(json.dumps({"hotato_alert": kind, "severity": "ERROR", "detail": detail}), flush=True)
+    log.error("%s: %s", kind, detail)
+
+
+def _since(db: DbSession, key: str, minutes: int) -> int:
+    since = m.utcnow() - dt.timedelta(minutes=minutes)
+    return db.scalar(select(func.count()).select_from(m.LoginAttempt).where(
+        m.LoginAttempt.key == key, m.LoginAttempt.at > since)) or 0
+
+
+def admit(db: DbSession, settings, ip_key: str, em_key: str) -> str:
+    """Check and record one link request against the per-address, per-email and
+    server-wide limits in a single transaction: "ok", "throttled" or "cap".
+
+    The rows go in first and are counted after, under a lock (a Postgres advisory
+    lock; on SQLite the first INSERT takes the database write lock), so two racing
+    requests can never both take the last slot. A refused request records nothing."""
+    db.commit()  # end any read transaction the route opened, so the lock starts clean
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_ID})
+    for key in (ip_key, em_key, GLOBAL_KEY):
+        db.add(m.LoginAttempt(key=key))
+    db.flush()
+    verdict = "ok"
+    if _since(db, ip_key, PER_IP[1]) > PER_IP[0] or _since(db, em_key, PER_EMAIL[1]) > PER_EMAIL[0]:
+        verdict = "throttled"
+    elif _since(db, GLOBAL_KEY, 60) > settings.link_max_per_hour:
+        verdict = "cap"
+    if verdict == "ok":
+        db.query(m.LoginAttempt).filter(
+            m.LoginAttempt.at < m.utcnow() - dt.timedelta(days=2)).delete()
+        db.commit()
+        return verdict
+    db.rollback()
+    if verdict == "cap":
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_ID})
+        first = _since(db, CAP_ALERT_KEY, 60) == 0
+        if first:
+            db.add(m.LoginAttempt(key=CAP_ALERT_KEY))
+        db.commit()
+        if first:
+            _alert("link_email_cap", f"sign-in link emails reached the cap of "
+                   f"{settings.link_max_per_hour} an hour; further requests send nothing "
+                   "until the hour rolls over (HOTATO_CLOUD_LINK_MAX_PER_HOUR)")
+    return verdict
 
 
 def links_ready(settings) -> bool:
@@ -133,10 +191,11 @@ def _request_link(request: Request, db: DbSession, email: str, purpose: str,
     st = request.app.state.settings
     ip_key = f"link-ip:{client_ip(request)}"
     em_key = "link-em:" + sha256_hex(email)[:40]
-    if throttled(db, ip_key, *PER_IP) or throttled(db, em_key, *PER_EMAIL):
+    verdict = admit(db, st, ip_key, em_key)
+    if verdict == "throttled":
         raise HTTPException(429, "Too many email links requested. Wait an hour and try again.")
-    note_attempt(db, ip_key)
-    note_attempt(db, em_key)
+    if verdict == "cap":
+        return _sent_page(request, email)  # same answer; the alert went to the operator
     user = db.scalar(select(m.User).where(m.User.email == email))
     if user is not None:
         purpose, subject = "login", "Your hotato sign-in link"
@@ -152,7 +211,8 @@ def _request_link(request: Request, db: DbSession, email: str, purpose: str,
             f"It works once, for {LINK_MINUTES} minutes. If you did not ask for it, "
             "ignore this email: nothing happens without the link.\n")
     if not send(st, email, subject, body):
-        raise HTTPException(503, "The email could not be sent. Try again in a few minutes.")
+        # same answer as a sent link: a 503 here would tell an asker this email has an account
+        log.error("sign-in link email could not be handed to the relay (%s link)", purpose)
     return _sent_page(request, email)
 
 

@@ -22,6 +22,9 @@ Hosted operation only (a self-hosted install needs none of these):
 - ``HOTATO_CLOUD_MAIL_OUTBOX``: a directory the sign-in emails are written to
   instead of being sent (local runs and tests). Unset = they go through the SMTP
   relay below. Never set it on a hosted install.
+- ``HOTATO_CLOUD_LINK_MAX_PER_HOUR``: the most sign-up and sign-in link emails
+  the whole server sends in an hour (default 200). Past it a request gets the
+  same "check your email" page, nothing is sent, and one alert is logged.
 - ``HOTATO_CLOUD_DEMO_ORG``: the id (or, for an org the seeder made the demo,
   the slug of its name: lowercased, other characters as dashes) of the
   organisation ``/demo`` opens, read-only and without an account. ``deploy/seed-demo.py --cloud`` creates and fills it.
@@ -113,6 +116,8 @@ class Settings:
     # Directory sign-in emails are written to instead of sent
     # (HOTATO_CLOUD_MAIL_OUTBOX; local runs and tests). Empty = SMTP.
     mail_outbox: str = ""
+    # Server-wide link emails an hour (HOTATO_CLOUD_LINK_MAX_PER_HOUR).
+    link_max_per_hour: int = 200
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -152,6 +157,8 @@ class Settings:
             demo_org=_text(overrides, "demo_org", "HOTATO_CLOUD_DEMO_ORG"),
             verify_email=overrides.get("verify_email", _flag("HOTATO_CLOUD_VERIFY_EMAIL", False)),
             mail_outbox=_text(overrides, "mail_outbox", "HOTATO_CLOUD_MAIL_OUTBOX"),
+            link_max_per_hour=int(overrides.get(
+                "link_max_per_hour", os.environ.get("HOTATO_CLOUD_LINK_MAX_PER_HOUR") or 200)),
         )
 
 
