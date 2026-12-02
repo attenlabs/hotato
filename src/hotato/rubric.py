@@ -680,7 +680,8 @@ def rubrics_for_run(rubrics_path: Optional[str],
 
 def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str],
                       method: str, timeout: float,
-                      unreachable_subject: str, failed_subject: str) -> str:
+                      unreachable_subject: str, failed_subject: str,
+                      redirect_egress_opt_in: Optional[bool] = None) -> str:
     """Shared stdlib-urllib transport for the judge HTTP clients (audit finding
     #8): install the hardened process-wide opener FIRST, fire the request, and
     return the decoded body TEXT. Both :class:`OllamaJudge` and
@@ -701,6 +702,11 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
     _capture._ensure_safe_opener()
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     safe_url = _errors.sanitize_url(url)
+    if redirect_egress_opt_in is not None:
+        # A judge request may be redirected only on the configured host; any
+        # other host needs the egress opt-in (the transcript would go there).
+        req.hotato_redirect_guard = _judge_redirect_guard(  # type: ignore[attr-defined]
+            url, allow_other_host=redirect_egress_opt_in)
     # A judge on this machine is reached directly. An ambient HTTP_PROXY that
     # does not exempt localhost would otherwise carry the transcript to the
     # proxy host, so a loopback judge skips the proxy whenever one would apply.
@@ -717,6 +723,13 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
         raise JudgeError(
             f"{failed_subject} response from {safe_url!r} refused: {exc}"
         ) from exc
+    except urllib.error.HTTPError as exc:
+        err = JudgeError(
+            f"{failed_subject} at {safe_url!r} answered HTTP {exc.code}: "
+            f"{_errors.sanitize_urls_in_text(exc.reason)}"
+        )
+        err.http_status = exc.code  # type: ignore[attr-defined]
+        raise err from exc
     except urllib.error.URLError as exc:
         raise JudgeError(
             f"{unreachable_subject} {safe_url!r} unreachable: "
@@ -727,6 +740,27 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
             f"{failed_subject} request to {safe_url!r} failed: "
             f"{_errors.sanitize_urls_in_text(exc)}"
         ) from exc
+
+
+def _judge_redirect_guard(url: str, *, allow_other_host: bool):
+    """A redirect check for one judge request: a redirect to the configured
+    host is followed; one to any other host raises :class:`JudgeError` naming
+    it, unless ``allow_other_host`` (the egress opt-in)."""
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+
+    def guard(newurl: str) -> None:
+        target = (urlparse(newurl).hostname or "").lower()
+        if target == host or allow_other_host:
+            return
+        raise JudgeError(
+            f"the judge server at {_errors.sanitize_url(url)!r} redirected to "
+            f"{_errors.sanitize_url(newurl)!r}, a different host; refused so the "
+            "transcript stays on the configured judge host. Pass "
+            "--judge-egress-opt-in to follow it."
+        )
+    return guard
 
 
 def _proxy_would_carry(url: str) -> bool:
@@ -800,6 +834,7 @@ class OllamaJudge(Judge):
                          or DEFAULT_OLLAMA_ENDPOINT).rstrip("/")
         self.timeout = timeout
         self.seed = seed
+        self.egress_opt_in = egress_opt_in
         self._digest: Optional[str] = None
         self._digest_fetched = False
         # A non-local endpoint is off-box egress and must be opted into,
@@ -821,6 +856,7 @@ class OllamaJudge(Judge):
             url, data=data, headers={"Content-Type": "application/json"},
             method=method, timeout=self.timeout,
             unreachable_subject="ollama endpoint", failed_subject="ollama",
+            redirect_egress_opt_in=self.egress_opt_in,
         )
         try:
             return json.loads(body)
@@ -854,7 +890,12 @@ class OllamaJudge(Judge):
             "format": VERDICT_JSON_SCHEMA,
             "options": {"temperature": 0, "seed": self.seed},
         }
-        resp = self._http_json("/api/chat", payload)
+        try:
+            resp = self._http_json("/api/chat", payload)
+        except JudgeError as exc:
+            if getattr(exc, "http_status", None) == 404:
+                raise JudgeError(self._missing_model_message()) from exc
+            raise
         content = (resp.get("message") or {}).get("content")
         if not isinstance(content, str):
             raise JudgeError("ollama /api/chat response missing message.content")
@@ -862,6 +903,16 @@ class OllamaJudge(Judge):
 
     def provenance(self) -> Dict[str, Any]:
         return {"seed": self.seed, "response_schema_sha256": response_schema_sha256()}
+
+    def _missing_model_message(self) -> str:
+        msg = (f"the judge model {self.model!r} is not in Ollama at "
+               f"{_errors.sanitize_url(self.endpoint)!r}; pull it once: "
+               f"ollama pull {self.model}")
+        if self.model == DEFAULT_JUDGE_MODEL:
+            msg += (f" (the default judge model is {DEFAULT_JUDGE_MODEL}, "
+                    f"{DEFAULT_JUDGE_MODEL_LICENSE}; it replaced qwen2.5vl:3b, "
+                    "whose Qwen Research License does not allow commercial use)")
+        return msg
 
 
 def _is_local_endpoint(endpoint: str) -> bool:
@@ -900,6 +951,7 @@ class OpenAICompatJudge(Judge):
         self.timeout = timeout
         self.api_key_env = api_key_env
         self.seed = seed
+        self.egress_opt_in = egress_opt_in
         self._fingerprint: Optional[str] = None
         self._served_model: Optional[str] = None
         if not egress_opt_in and not _is_local_endpoint(self.endpoint):
@@ -940,6 +992,7 @@ class OpenAICompatJudge(Judge):
             method="POST", timeout=self.timeout,
             unreachable_subject="openai-compat judge endpoint",
             failed_subject="openai-compat judge",
+            redirect_egress_opt_in=self.egress_opt_in,
         )
         try:
             data = json.loads(body)
@@ -1021,7 +1074,9 @@ def judge_from_env(env: Optional[Dict[str, str]] = None) -> Optional[Judge]:
     spec = (env.get(JUDGE_ENV) or "").strip()
     if not spec:
         return None
-    return make_judge(spec, egress_opt_in=env.get(JUDGE_EGRESS_ENV) == "1")
+    judge = make_judge(spec, egress_opt_in=env.get(JUDGE_EGRESS_ENV) == "1")
+    judge.source = JUDGE_ENV  # type: ignore[attr-defined]
+    return judge
 
 
 class HostedJudge(Judge):
@@ -1074,6 +1129,7 @@ class HostedJudge(Judge):
             url, data=_canonical(payload).encode("utf-8"), headers=headers,
             method="POST", timeout=self.timeout,
             unreachable_subject="hosted judge", failed_subject="hosted judge",
+            redirect_egress_opt_in=True,
         )
         try:
             data = json.loads(body)
@@ -1366,6 +1422,13 @@ def evaluate_rubric(
 
     if judge is None:
         judge = judge_from_env() or OllamaJudge(model=rubric["evaluation"].get("model"))
+    pinned = rubric["evaluation"].get("model")
+    if (pinned and getattr(judge, "source", None) == JUDGE_ENV
+            and judge.model != pinned):
+        import sys
+        print(f"notice: {JUDGE_ENV} judge model {judge.model!r} overrides the "
+              f"model {pinned!r} pinned in rubric {rubric['id']!r}",
+              file=sys.stderr)
 
     # Content addressing: cache_key = sha256(provider:model + prompt_sha256 + input_sha256).
     input_payload = {

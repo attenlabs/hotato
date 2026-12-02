@@ -3997,6 +3997,14 @@ def _default_rubric_cache_dir() -> str:
 
 
 def _build_judge(args):
+    judge = _build_judge_inner(args)
+    parts = _resolve_judge_spec(args)
+    if parts is not None and parts.get("source"):
+        judge.source = parts["source"]
+    return judge
+
+
+def _build_judge_inner(args):
     """Construct a rubric judge from CLI flags. The DEFAULT is a LOCAL Ollama
     judge (zero egress); a hosted endpoint is off-box egress and is refused
     unless ``--judge-egress-opt-in`` is passed (mirrors ``--diarizer
@@ -4053,7 +4061,9 @@ def _resolve_judge_spec(args):
         return R.parse_judge_spec(spec)
     env_spec = (os.environ.get(R.JUDGE_ENV) or "").strip()
     if env_spec and not parts_given:
-        return R.parse_judge_spec(env_spec)
+        parts = R.parse_judge_spec(env_spec)
+        parts["source"] = R.JUDGE_ENV
+        return parts
     return None
 
 

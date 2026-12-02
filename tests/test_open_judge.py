@@ -34,7 +34,10 @@ class FakeJudgeServer:
     content strings (the last one repeats); every request body is recorded."""
 
     def __init__(self, replies, *, digest="sha256:aaaa", delay=0.0,
-                 fingerprint="fp_local_1", served_model=None):
+                 fingerprint="fp_local_1", served_model=None, redirect_to=None,
+                 missing_model=False):
+        self.redirect_to = redirect_to
+        self.missing_model = missing_model
         self.replies = list(replies)
         self.digest = digest
         self.delay = delay
@@ -55,7 +58,15 @@ class FakeJudgeServer:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _redirect(self):
+                self.send_response(302)
+                self.send_header("Location", outer.redirect_to + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def do_GET(self):
+                if outer.redirect_to:
+                    return self._redirect()
                 if self.path == "/api/tags":
                     self._send({"models": [{"name": "judge-model:4b",
                                             "model": "judge-model:4b",
@@ -67,6 +78,16 @@ class FakeJudgeServer:
                 n = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(n) or b"{}")
                 outer.requests.append({"path": self.path, "body": payload})
+                if outer.redirect_to:
+                    return self._redirect()
+                if outer.missing_model and self.path == "/api/chat":
+                    body = json.dumps({"error": "model not found"}).encode()
+                    self.send_response(404)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if outer.delay:
                     time.sleep(outer.delay)
                 idx = min(len(outer.requests) - 1, len(outer.replies) - 1)
@@ -473,3 +494,49 @@ def test_simulated_test_judge_honours_the_timeout():
         with pytest.raises(ST.SimError, match="timed out"):
             judge.chat("s", [{"role": "user", "content": "u"}])
         assert time.monotonic() - t0 < 1.9
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_redirect_to_another_host_is_refused_with_no_outbound_connection(monkeypatch, shape):
+    attempts = []
+    with FakeJudgeServer([_verdict()],
+                         redirect_to="http://judge-elsewhere.example.net:8000") as srv:
+        _guard_sockets(monkeypatch, attempts)
+        res = R.evaluate_rubric(_rubric(), transcript=_TX, judge=_judge(shape, srv))
+    assert attempts == []                       # no lookup, no connect off-box
+    assert res["status"] == "ERROR"
+    assert "redirected to" in res["rationale"]
+    assert "judge-elsewhere.example.net" in res["rationale"]
+    assert "--judge-egress-opt-in" in res["rationale"]
+
+
+def test_redirect_guard_allows_the_configured_host_or_the_opt_in():
+    guard = R._judge_redirect_guard("http://127.0.0.1:8000/v1/chat/completions",
+                                    allow_other_host=False)
+    guard("http://127.0.0.1:8000/v1/chat/completions/")     # same host: followed
+    with pytest.raises(R.JudgeError, match="redirected to"):
+        guard("http://203.0.113.9/v1/chat/completions")
+    R._judge_redirect_guard("http://127.0.0.1:8000/v1", allow_other_host=True)(
+        "http://203.0.113.9/v1")                            # opted in: followed
+
+
+def test_missing_default_model_names_the_pull_command():
+    with FakeJudgeServer([_verdict()], missing_model=True) as srv:
+        res = R.evaluate_rubric(_rubric(), transcript=_TX,
+                                judge=R.OllamaJudge(endpoint=srv.ollama_url))
+    assert res["status"] == "ERROR"
+    assert "ollama pull qwen3:4b-instruct-2507-q4_K_M" in res["rationale"]
+    assert "'qwen3:4b-instruct-2507-q4_K_M' is not in Ollama" in res["rationale"]
+
+
+def test_env_judge_overriding_a_pinned_model_prints_one_notice(monkeypatch, capsys):
+    rub = _rubric()
+    rub["evaluation"]["model"] = "pinned-model:1b"
+    with FakeJudgeServer([_verdict()]) as srv:
+        monkeypatch.setenv(R.JUDGE_ENV, f"ollama:{srv.ollama_url}#judge-model:4b")
+        res = R.evaluate_rubric(rub, transcript=_TX)
+    err = capsys.readouterr().err
+    assert res["judge"]["model"] == "judge-model:4b"     # the override holds
+    notices = [ln for ln in err.splitlines() if ln.startswith("notice:")]
+    assert len(notices) == 1
+    assert "judge-model:4b" in notices[0] and "pinned-model:1b" in notices[0]

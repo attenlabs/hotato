@@ -110,7 +110,12 @@ hotato rubric run --rubrics rubrics.yaml --transcript call.json \
 weights as `Qwen/Qwen3-4B-Instruct-2507` on Hugging Face. Licence:
 Apache-2.0. About 2.5 GB at 4-bit, so it runs on one consumer GPU or a
 laptop. It answers without a thinking block, so its reply is the JSON
-verdict alone. It is used when no model is named. Measure how often it
+verdict alone. It is used when no model is named. It replaced the earlier
+default `qwen2.5vl:3b`, whose Qwen Research License does not allow
+commercial use; run `ollama pull qwen3:4b-instruct-2507-q4_K_M` once. When
+`HOTATO_JUDGE` overrides a model pinned in a rubric, a notice on stderr
+names both models. A redirect from the judge server to another host is
+refused unless `--judge-egress-opt-in` is set. Measure how often it
 agrees with your own labelled calls with `hotato rubric calibrate` (see
 [Calibration](#calibration-measured-credibility)); the report holds only
 the counts it computes.
