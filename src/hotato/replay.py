@@ -1,0 +1,448 @@
+"""``hotato contract verify --replay --agent TARGET``: re-run a pinned call's
+caller side against the CURRENT agent build, record the new two-channel call,
+and score THAT.
+
+A plain ``contract verify`` re-scores the frozen ``audio/event.wav`` a contract
+was created from, so fixing the agent can never turn it green. Replay is the
+lane that can: every two-channel contract already carries the caller side of
+the incident (channel 0 of ``audio/event.wav``, with the onset and the policy
+in ``contract.json``). Replay streams that caller audio, frame by frame, into
+the agent under test, collects the audio the agent produces for each frame,
+writes a NEW two-channel recording (caller channel byte-identical to the
+pinned one, agent channel freshly produced), and scores it with the SAME
+scorer, onset, label and policy ``contract verify`` uses. A fixed agent goes
+green; an agent that still talks over the caller stays red.
+
+The wire protocol is ``hotato.replay.v1``, one fixed-size PCM16LE mono frame
+in, exactly one frame of the same size out, so the agent only ever hears audio
+up to "now" (it is causal) and the run is deterministic for a deterministic
+agent:
+
+* ``cmd:<command line>`` -- a local agent process (no shell; split with
+  :func:`shlex.split`). Hotato writes caller frames to its stdin and reads the
+  same number of bytes back from its stdout per frame. Parameters arrive in
+  the environment (``HOTATO_REPLAY_*``, see :func:`agent_env`).
+* ``ws://`` / ``wss://`` -- a WebSocket bridge (subprotocol
+  ``hotato.replay.v1``). Hotato sends a JSON ``hello``, waits for a JSON
+  ``ready``, then exchanges one binary frame each way per caller frame and
+  ends with a JSON ``end``. This is the seam for a LiveKit room, a Pipecat
+  pipeline, a SIP leg, or a hosted agent: the bridge joins the call and, for
+  each caller frame it plays in, returns the agent audio heard during that
+  frame (silence if none). Loopback by default; a remote endpoint needs the
+  explicit ``allow_remote`` opt-in and ``wss://``.
+
+``pace="lockstep"`` (default) exchanges frames as fast as the agent answers;
+``pace="realtime"`` sends frame N no earlier than N * frame_ms after the
+start, for an agent that runs on a wall clock.
+
+Errors: an unusable TARGET spec is a ``ValueError`` (CLI exit 2, nothing
+run). Anything that goes wrong once the call is under way (the agent exits,
+times out, sends a wrong-size frame, the bridge refuses) raises
+:class:`ReplayError`, which ``contract verify`` reports as a non-passing,
+not-scorable contract (exit 1): a call that could not be completed is never a
+pass.
+"""
+
+from __future__ import annotations
+
+import array
+import hashlib
+import json
+import os
+import queue
+import shlex
+import shutil
+import subprocess
+import threading
+import time
+import wave
+from typing import Callable, Optional
+from urllib.parse import urlsplit
+
+from .errors import sanitize_url as _sanitize_url
+from .errors import wav_read as _wav_read
+
+__all__ = [
+    "SCHEMA",
+    "PACES",
+    "ReplayError",
+    "parse_target",
+    "default_seed",
+    "agent_env",
+    "read_caller_channel",
+    "replay_call",
+]
+
+SCHEMA = "hotato.replay.v1"
+PACES = ("lockstep", "realtime")
+DEFAULT_FRAME_MS = 20
+DEFAULT_TIMEOUT_SEC = 10.0
+_ALLOWED_FRAME_MS = (10, 20, 40, 60)
+_STDERR_TAIL_BYTES = 2000
+
+
+class ReplayError(RuntimeError):
+    """The replayed call could not be completed (a per-contract failure)."""
+
+
+# --- target ------------------------------------------------------------------
+
+def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
+    """Validate an ``--agent`` TARGET and return its normalized form.
+
+    ``{"kind": "cmd", "argv": [...], "display": "cmd:<argv0>"}`` or
+    ``{"kind": "ws", "url": ..., "display": <credential-free URL>,
+    "endpoint_sha256": ...}``. Raises ``ValueError`` (CLI exit 2) for any
+    other shape, before anything is started or dialled."""
+    if not isinstance(spec, str) or not spec.strip():
+        raise ValueError("--agent needs a replay target: cmd:<command> or ws://host:port/path")
+    spec = spec.strip()
+    if spec.startswith("cmd:"):
+        try:
+            argv = shlex.split(spec[4:])
+        except ValueError as exc:
+            raise ValueError(f"--agent cmd: could not parse the command line ({exc})") from exc
+        if not argv:
+            raise ValueError("--agent cmd: needs a command, e.g. cmd:'python agent.py --replay'")
+        exe = argv[0]
+        if os.sep not in exe and (os.altsep is None or os.altsep not in exe):
+            resolved = shutil.which(exe)
+            if resolved is None:
+                raise ValueError(f"--agent cmd: executable {exe!r} was not found on PATH")
+        elif not os.path.isfile(exe):
+            raise ValueError(f"--agent cmd: executable {exe!r} does not exist")
+        return {"kind": "cmd", "argv": argv,
+                "display": "cmd:" + os.path.basename(exe)}
+    low = spec.lower()
+    if low.startswith("ws://") or low.startswith("wss://"):
+        parts = urlsplit(spec)
+        if not parts.hostname:
+            raise ValueError("--agent websocket target needs a host")
+        if parts.username or parts.password:
+            raise ValueError("--agent websocket target must not carry credentials in the URL")
+        host = parts.hostname.lower()
+        loopback = host in ("localhost", "::1") or host.startswith("127.")
+        if not loopback:
+            if not allow_remote:
+                raise ValueError(
+                    f"--agent {_sanitize_url(spec)} is not a loopback address; replaying "
+                    "against a remote agent sends the pinned caller audio off this "
+                    "machine. Pass --replay-allow-remote to authorize it.")
+            if parts.scheme.lower() != "wss":
+                raise ValueError("--agent: a remote replay target must use wss://")
+        display = _sanitize_url(spec)
+        return {"kind": "ws", "url": spec, "display": display,
+                "allow_remote": not loopback,
+                "endpoint_sha256": hashlib.sha256(display.encode("utf-8")).hexdigest()}
+    raise ValueError(
+        f"--agent {spec.split(':', 1)[0]!r} is not a replay target hotato can drive. "
+        "Use cmd:<command> for a local agent process, or ws://host:port/path for "
+        "a bridge (LiveKit room, Pipecat pipeline, SIP leg, hosted agent) speaking "
+        f"{SCHEMA}; see docs/REPLAY.md.")
+
+
+def default_seed(contract_id: str) -> int:
+    """A stable per-contract seed: never time- or randomness-derived."""
+    digest = hashlib.sha256(("hotato-replay:" + str(contract_id)).encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF
+
+
+# --- audio -------------------------------------------------------------------
+
+def read_caller_channel(path: str) -> dict:
+    """Read a two-channel PCM16 WAV; return channel 0 (caller) and channel 1
+    (the pinned agent take) as mono PCM16LE bytes plus the sample rate."""
+    with _wav_read(path) as w:
+        channels, width, rate, n = (w.getnchannels(), w.getsampwidth(),
+                                    w.getframerate(), w.getnframes())
+        raw = w.readframes(n)
+    if channels != 2:
+        raise ReplayError(f"replay needs a two-channel contract recording, found {channels} channel(s)")
+    if width != 2:
+        raise ReplayError(f"replay needs 16-bit PCM audio, found {8 * width}-bit")
+    raw = raw[:len(raw) - len(raw) % 4]
+    samples = memoryview(raw).cast("h")
+    return {"sample_rate": rate, "caller": samples[0::2].tobytes(),
+            "agent": samples[1::2].tobytes(), "frames": n}
+
+
+def _interleave(caller: bytes, agent: bytes) -> bytes:
+    out = array.array("h", bytes(len(caller) * 2))
+    out[0::2] = array.array("h", caller)
+    out[1::2] = array.array("h", agent)
+    return out.tobytes()
+
+
+def _write_stereo(path: str, caller: bytes, agent: bytes, rate: int) -> None:
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = path + ".tmp"
+    with wave.open(tmp, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(_interleave(caller, agent))
+    os.replace(tmp, path)
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+# --- transports --------------------------------------------------------------
+
+def agent_env(*, sample_rate: int, frame_ms: int, frame_bytes: int, frames: int,
+              seed: int, onset_sec, contract_id: str, expect: str) -> dict:
+    """The ``HOTATO_REPLAY_*`` parameters a ``cmd:`` agent reads."""
+    return {
+        "HOTATO_REPLAY_SCHEMA": SCHEMA,
+        "HOTATO_REPLAY_SAMPLE_RATE": str(sample_rate),
+        "HOTATO_REPLAY_FRAME_MS": str(frame_ms),
+        "HOTATO_REPLAY_FRAME_BYTES": str(frame_bytes),
+        "HOTATO_REPLAY_FRAMES": str(frames),
+        "HOTATO_REPLAY_SEED": str(seed),
+        "HOTATO_REPLAY_ONSET_SEC": "" if onset_sec is None else f"{float(onset_sec):.6f}",
+        "HOTATO_REPLAY_CONTRACT_ID": str(contract_id),
+        "HOTATO_REPLAY_EXPECT": str(expect),
+    }
+
+
+class _PipeAgent:
+    """A local agent process: caller frames on stdin, agent frames on stdout."""
+
+    def __init__(self, argv, env, timeout):
+        self._timeout = timeout
+        self._buf = bytearray()
+        self._q: "queue.Queue[Optional[bytes]]" = queue.Queue()
+        self._stderr = bytearray()
+        try:
+            self._proc = subprocess.Popen(
+                argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, env={**os.environ, **env}, bufsize=0,
+            )
+        except OSError as exc:
+            raise ReplayError(f"could not start the agent command ({exc})") from exc
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
+        self._err_reader = threading.Thread(target=self._pump_err, daemon=True)
+        self._err_reader.start()
+
+    def _pump(self):
+        out = self._proc.stdout
+        try:
+            while True:
+                chunk = out.read(65536)
+                if not chunk:
+                    break
+                self._q.put(chunk)
+        except (OSError, ValueError):
+            pass
+        self._q.put(None)
+
+    def _pump_err(self):
+        err = self._proc.stderr
+        try:
+            while True:
+                chunk = err.read(4096)
+                if not chunk:
+                    break
+                self._stderr += chunk
+                if len(self._stderr) > 4 * _STDERR_TAIL_BYTES:
+                    del self._stderr[:-_STDERR_TAIL_BYTES]
+        except (OSError, ValueError):
+            pass
+
+    def _why(self, what: str) -> str:
+        tail = bytes(self._stderr[-_STDERR_TAIL_BYTES:]).decode("utf-8", "replace").strip()
+        return what + (f"; agent stderr: {tail}" if tail else "")
+
+    def exchange(self, frame: bytes) -> bytes:
+        try:
+            self._proc.stdin.write(frame)
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError, ValueError) as exc:
+            raise ReplayError(self._why(f"the agent process stopped reading audio ({exc})")) from exc
+        need = len(frame)
+        deadline = time.monotonic() + self._timeout
+        while len(self._buf) < need:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ReplayError(self._why(
+                    f"the agent did not answer a {need}-byte frame within {self._timeout:g} s"))
+            try:
+                chunk = self._q.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if chunk is None:
+                self._q.put(None)
+                raise ReplayError(self._why(
+                    "the agent process closed its output before the call ended "
+                    f"(exit code {self._proc.poll()})"))
+            self._buf += chunk
+        out = bytes(self._buf[:need])
+        del self._buf[:need]
+        return out
+
+    def close(self) -> None:
+        try:
+            if self._proc.stdin and not self._proc.stdin.closed:
+                self._proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self._proc.wait(timeout=self._timeout)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait()
+        for stream in (self._proc.stdout, self._proc.stderr):
+            try:
+                if stream:
+                    stream.close()
+            except OSError:
+                pass
+
+
+class _WsAgent:
+    """A ``hotato.replay.v1`` WebSocket bridge."""
+
+    def __init__(self, url, hello, timeout, allow_remote, connector=None):
+        from . import websocket_transport as _ws
+        self._ws_mod = _ws
+        self._timeout = timeout
+        connect = connector or _ws.connect
+        try:
+            self._client = connect(url, subprotocol=SCHEMA, timeout=timeout,
+                                   allow_remote=allow_remote)
+        except (OSError, _ws.WebSocketError, ValueError) as exc:
+            raise ReplayError(f"could not connect to the replay bridge ({exc})") from exc
+        try:
+            self._arm()
+            self._client.send_text(json.dumps(hello, sort_keys=True))
+            msg = self._client.receive()
+        except _ws.WebSocketError as exc:
+            self._client.abort()
+            raise ReplayError(f"the replay bridge failed the hello ({exc})") from exc
+        doc = self._json(msg)
+        if doc.get("type") != "ready" or doc.get("schema") != SCHEMA:
+            self._client.abort()
+            raise ReplayError(f"the replay bridge did not answer hello with a {SCHEMA} ready")
+
+    def _arm(self):
+        self._client.set_deadline(time.monotonic() + self._timeout)
+
+    def _json(self, msg) -> dict:
+        if msg.kind != "text":
+            raise ReplayError(f"the replay bridge sent an unexpected {msg.kind} message")
+        try:
+            doc = json.loads(msg.data)
+        except ValueError as exc:
+            raise ReplayError("the replay bridge sent malformed JSON") from exc
+        if not isinstance(doc, dict):
+            raise ReplayError("the replay bridge sent a non-object JSON message")
+        if doc.get("type") == "error":
+            raise ReplayError(f"the replay bridge reported an error: {str(doc.get('message'))[:300]}")
+        return doc
+
+    def exchange(self, frame: bytes) -> bytes:
+        try:
+            self._arm()
+            self._client.send_binary(frame)
+            msg = self._client.receive()
+        except self._ws_mod.WebSocketError as exc:
+            raise ReplayError(f"the replay bridge connection failed mid-call ({exc})") from exc
+        if msg.kind != "binary":
+            self._json(msg)
+            raise ReplayError("the replay bridge answered a caller frame with a non-audio message")
+        if len(msg.data) != len(frame):
+            raise ReplayError(
+                f"the replay bridge returned {len(msg.data)} bytes for a {len(frame)}-byte frame")
+        return bytes(msg.data)
+
+    def close(self) -> None:
+        try:
+            self._arm()
+            self._client.send_text(json.dumps({"schema": SCHEMA, "type": "end"}))
+            self._client.close()
+        except Exception:
+            try:
+                self._client.abort()
+            except Exception:
+                pass
+
+
+# --- the replay ----------------------------------------------------------------
+
+def replay_call(
+    bundle_audio: str,
+    target: dict,
+    *,
+    out_wav: str,
+    contract_id: str,
+    expect: str,
+    onset_sec=None,
+    seed: Optional[int] = None,
+    frame_ms: int = DEFAULT_FRAME_MS,
+    pace: str = "lockstep",
+    timeout: float = DEFAULT_TIMEOUT_SEC,
+    ws_connector: Optional[Callable] = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
+    """Replay the caller channel of ``bundle_audio`` against ``target``, write
+    the new two-channel call to ``out_wav``, and return the replay receipt.
+    Raises :class:`ReplayError` when the call cannot be completed."""
+    if frame_ms not in _ALLOWED_FRAME_MS:
+        raise ValueError(f"--replay-frame-ms must be one of {_ALLOWED_FRAME_MS}")
+    if pace not in PACES:
+        raise ValueError(f"--replay-pace must be one of {PACES}")
+    src = read_caller_channel(bundle_audio)
+    rate = src["sample_rate"]
+    if (rate * frame_ms) % 1000:
+        raise ReplayError(f"a {frame_ms} ms frame is not a whole number of samples at {rate} Hz")
+    frame_bytes = rate * frame_ms // 1000 * 2
+    caller = src["caller"]
+    n_frames = -(-len(caller) // frame_bytes)
+    padded = caller + b"\x00" * (n_frames * frame_bytes - len(caller))
+    if seed is None:
+        seed = default_seed(contract_id)
+    params = dict(sample_rate=rate, frame_ms=frame_ms, frame_bytes=frame_bytes,
+                  frames=n_frames, seed=seed, onset_sec=onset_sec,
+                  contract_id=contract_id, expect=expect)
+    if target["kind"] == "cmd":
+        agent = _PipeAgent(target["argv"], agent_env(**params), timeout)
+    else:
+        hello = {"schema": SCHEMA, "type": "hello", "encoding": "pcm16le",
+                 "channels": 1, **params}
+        agent = _WsAgent(target["url"], hello, timeout,
+                         target.get("allow_remote", False), connector=ws_connector)
+    started = time.monotonic()
+    agent_pcm = bytearray()
+    try:
+        for i in range(n_frames):
+            if pace == "realtime":
+                wait = started + i * frame_ms / 1000.0 - time.monotonic()
+                if wait > 0:
+                    sleep(wait)
+            frame = padded[i * frame_bytes:(i + 1) * frame_bytes]
+            agent_pcm += agent.exchange(frame)
+    finally:
+        agent.close()
+    agent_out = bytes(agent_pcm[:len(caller)])
+    _write_stereo(out_wav, caller, agent_out, rate)
+    return {
+        "schema": SCHEMA,
+        "target_kind": target["kind"],
+        "target": target["display"],
+        "endpoint_sha256": target.get("endpoint_sha256"),
+        "pace": pace,
+        "frame_ms": frame_ms,
+        "frames": n_frames,
+        "sample_rate": rate,
+        "seed": seed,
+        "recording": out_wav,
+        "caller_pcm_sha256": _sha(caller),
+        "agent_pcm_sha256": _sha(agent_out),
+        "pinned_agent_pcm_sha256": _sha(src["agent"]),
+        "agent_audio_changed": _sha(agent_out) != _sha(src["agent"]),
+        "wall_sec": round(time.monotonic() - started, 3),
+    }

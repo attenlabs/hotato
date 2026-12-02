@@ -149,6 +149,15 @@ inputs:
       gate exit code.
     required: false
     default: "false"
+  replay-agent:
+    description: >-
+      Contracts runs only. Replay each contract's pinned caller audio against
+      the agent under test and score the NEW recording instead of the frozen
+      one, so fixing the agent turns the gate green: cmd:<command> starts a
+      local agent process, ws://host:port/path reaches a hotato.replay.v1
+      bridge (docs/REPLAY.md). Empty (default) keeps the frozen re-score.
+    required: false
+    default: ""
   baseline:
     description: >-
       Workspace-relative path to the base branch's machine result of the same
@@ -242,6 +251,7 @@ runs:
         HOTATO_ACTION_RENDER_RECORDS: ${{ inputs.render-records }}
         HOTATO_ACTION_RECORD_LIMIT: ${{ inputs.record-limit }}
         HOTATO_ACTION_BASELINE: ${{ inputs.baseline }}
+        HOTATO_ACTION_REPLAY_AGENT: ${{ inputs.replay-agent }}
         HOTATO_ACTION_PATH: ${{ github.action_path }}
       run: python "${GITHUB_ACTION_PATH}/ci/action/gate.py"
     # Opt-in, fail-open PR comment. Skipped entirely by default

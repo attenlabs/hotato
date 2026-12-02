@@ -203,6 +203,20 @@ def validate_inputs() -> Dict[str, Any]:
                              f" {mode} run")
         cfg[name] = _contained_path(value, workspace, name=name, expect="file")
 
+    replay_agent = _env("HOTATO_ACTION_REPLAY_AGENT")
+    if replay_agent:
+        # Replay lane: the pinned caller audio is replayed against the agent
+        # under test and the NEW recording is scored (docs/REPLAY.md). The
+        # target is passed as one argv element (never through a shell).
+        if mode != "contracts":
+            raise InputError("input 'replay-agent' applies only to a"
+                             " contracts run")
+        if (not replay_agent.startswith(("cmd:", "ws://", "wss://"))
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in replay_agent)):
+            raise InputError("input 'replay-agent' must be cmd:<command> or"
+                             " ws://host:port/path (one line)")
+        cfg["replay_agent"] = replay_agent
+
     baseline = _env("HOTATO_ACTION_BASELINE")
     if baseline:
         # The base branch's machine result for the PR report's red-to-green
@@ -299,6 +313,9 @@ def build_argv(cfg: Dict[str, Any]) -> List[str]:
         return argv
     argv = ["contract", "verify", target, "--format", "json",
             "--junit", os.path.join(output, "contracts-junit.xml")]
+    if cfg.get("replay_agent"):
+        argv += ["--replay", "--agent", cfg["replay_agent"],
+                 "--replay-out", os.path.join(output, "replay")]
     if cfg.get("step_summary"):
         argv += ["--step-summary", cfg["step_summary"]]
     if cfg.get("pr_comment"):
@@ -846,6 +863,12 @@ def main() -> int:
         version = hotato_version()
         meta["hotato_version"] = version
         outputs["hotato-version"] = version
+        if cfg.get("replay_agent") and not _verify_flag_supported("--replay"):
+            # Fail closed: silently falling back to the frozen re-score would
+            # make a replay gate claim something it never ran.
+            raise InputError(
+                "input 'replay-agent' needs a hotato with `contract verify"
+                " --replay`; the installed version does not support it")
         if cfg["mode"] == "contracts":
             # hotato renders its own tight verify Markdown (and the share-safe
             # PR-comment block) into leaves of the private output directory; the
