@@ -5,6 +5,18 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
+Two ways to gate on a pinned contract:
+
+- **Frozen** (default): `hotato contract verify contracts/` re-scores the
+  recording each contract was created from. It catches evidence, policy and
+  scorer drift, and a pinned bad call stays red whatever you change.
+- **Replay**: `hotato contract verify contracts/ --replay --agent TARGET`
+  replays each contract's caller audio against the agent built from the pull
+  request, records the new call and scores it with the same policy. The pull
+  request stays red until the call passes, and turns green when the agent is
+  fixed. See [Replay the pinned caller](#replay-the-pinned-caller-against-the-pr-build)
+  below and [REPLAY.md](REPLAY.md).
+
 ## One command writes the record CI renders
 
 `hotato start --demo` runs the whole loop offline and writes a Failure Record
@@ -106,6 +118,7 @@ Everything else is optional:
 | `gate-advisory` | Test runs only; passes `--gate-judge` so the model-judged rubric lane gates |
 | `render-records` / `record-limit` | Failure Records for non-passing cases (default on, at most 100) |
 | `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](PR-COMMENT.md)); default `false` reads no token |
+| `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
 | `baseline` | The base branch's result of the same kind, for the report's comparison |
 | `github-token` | The token the comment step uses; defaults to the workflow token |
 | `hotato-version` | Which install to use -- see below |
@@ -158,6 +171,37 @@ The conformance fixture:
 [`tests/fixtures/action-consumer/`](../tests/fixtures/action-consumer/);
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
+
+## Replay the pinned caller against the PR build
+
+A frozen contract never changes, so it cannot tell you the agent is fixed.
+Point the contracts run at the agent built from the pull request instead:
+
+```yaml
+      - id: hotato
+        uses: attenlabs/hotato@<full-commit-sha>  # v1.24.0
+        with:
+          contracts: contracts
+          replay-agent: "cmd:python agent.py --replay"
+```
+
+Or from a shell step:
+
+```bash
+hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay' \
+    --junit contracts-junit.xml
+```
+
+For each contract, hotato streams the pinned caller channel into the agent in
+20 ms frames, takes one frame of agent audio back per caller frame, writes the
+new two-channel call under the output's `replay/` directory, and scores it with
+the contract's own onset, label and policy. Exit codes are the same as the
+frozen run: 0 every replayed call passed, 1 a replayed call failed or could not
+be completed, 2 a usage error. `cmd:` runs a local agent process over
+stdin/stdout; `ws://127.0.0.1:PORT/PATH` reaches a `hotato.replay.v1` bridge
+into a LiveKit room, a Pipecat pipeline or a SIP leg. An installed hotato
+without `--replay` refuses the `replay-agent` input instead of falling back to
+the frozen re-score. Protocol, determinism and limits: [REPLAY.md](REPLAY.md).
 
 ## Drop it in
 

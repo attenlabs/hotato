@@ -131,6 +131,7 @@ name that worked before 1.17 still runs unchanged.
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
 - [APPLY.md](APPLY.md) - guarded, clone-only staged apply of a fix patch
 - [RECAPTURE.md](RECAPTURE.md) - prove the current agent, not the frozen recording
+- [REPLAY.md](REPLAY.md) - replay a pinned caller against the agent under test in CI, so the PR stays red until the call passes
 - [RELEASE-COMPARE.md](RELEASE-COMPARE.md) - diff two releases per dimension
 - [CARDS.md](CARDS.md) - render one measured moment as a PR-native SVG card
 - [scenarios/false-interruption-replay.md](scenarios/false-interruption-replay.md) - a false-stop becomes a contract replayed in CI

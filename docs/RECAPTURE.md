@@ -9,9 +9,17 @@ page is the manual walkthrough. See the two-lane table in
 [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs)
 for the guarantee each lane gives.
 
-Reproducing a caller's stimulus against a live agent is a human task:
-placing the call, running a scripted test caller, knowing what the caller
-said. Hotato's job starts once you hand it the new recording.
+If you can run the agent in CI (a local process, or a bridge into a
+LiveKit room, a Pipecat pipeline or a SIP leg), you do not need this page:
+`hotato contract verify --replay --agent TARGET` replays the pinned caller
+channel against the agent, records the new call and scores it on every
+push, so the pull request stays red until the call passes. See
+[`docs/REPLAY.md`](REPLAY.md).
+
+This page is for the deployed agent over its real path: reproducing a
+caller's stimulus against a live agent by placing the call, running a
+scripted test caller, or with `hotato drive` (vapi, twilio, telnyx).
+Hotato's job starts once you hand it the new recording.
 
 ## When you need this
 
@@ -201,10 +209,11 @@ just guidance here -- a reader never has to take the caution on faith:
   check (`hotato verify --before --after`,
   [`docs/FIX-LOOP.md`](FIX-LOOP.md)) for a distribution instead of a
   single yes/no.
-- **This doesn't run in CI by itself.** Unlike `contract verify` on the
-  frozen recording, rerunning against production has no automatic trigger
-  -- wiring one (a scheduled synthetic-caller job, a pre-release checklist
-  item) is your call.
+- **A production recapture doesn't run in CI by itself.** Rerunning
+  against the deployed agent has no automatic trigger -- wiring one (a
+  scheduled synthetic-caller job, a pre-release checklist item) is your
+  call. The per-push gate against the agent built from the pull request is
+  replay ([`docs/REPLAY.md`](REPLAY.md)).
 
 ## What this does not stop
 
@@ -234,6 +243,8 @@ note at length, in the context of the automated guard it applies to.
 
 ## Read more
 
+- The per-push lane that replays the pinned caller against the agent under
+  test: [`docs/REPLAY.md`](REPLAY.md)
 - The two-lane distinction this page exists to close:
   [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs)
 - The automated before/after path for clone-appliable stacks:

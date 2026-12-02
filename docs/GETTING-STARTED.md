@@ -106,7 +106,7 @@ hotato contract verify: contracts (1 contract)
   [FAIL] call-8s-yield (expect yield): did_yield=False seconds_to_yield=n/a talk_over=0.00s | integrity: intact
   0/1 contracts pass; exit_code=1
   These contracts pin known failures. Each stays red until you fix the agent and recapture the call, the same way a snapshot test stays red until you update the snapshot.
-  Path to green: fix the agent, then recapture with `hotato drive <bundle>` (vapi/twilio), or the manual path in docs/RECAPTURE.md.
+  Path to green: fix the agent, then replay the pinned caller against it with `hotato contract verify --replay --agent TARGET` (docs/REPLAY.md), recapture with `hotato drive <bundle>` (vapi/twilio/telnyx), or the manual path in docs/RECAPTURE.md.
 ```
 
 This re-measures the stored evidence deterministically. It is the CI gate: exit 0
@@ -119,7 +119,17 @@ reading, the way a snapshot test stays red until you update the snapshot. The
 audio is frozen, so the gate turns green once you fix the agent and recapture the
 call. Until then the red names one moment on one call, waiting for review.
 
-To get to green, fix the agent, then recapture:
+To get to green, fix the agent, then replay the pinned caller against it, in CI
+on every push:
+
+```bash
+hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay'
+```
+
+Replay streams the contract's caller channel into the agent under test, records
+the new call and scores it with the same policy: red while the agent still fails
+the moment, green once it does not ([`REPLAY.md`](REPLAY.md)). To check the
+deployed agent over its real phone path, recapture:
 
 ```bash
 hotato drive <bundle>        # re-run a fresh call against the live agent (vapi/twilio)
