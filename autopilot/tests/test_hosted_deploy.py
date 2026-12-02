@@ -146,6 +146,10 @@ def test_hosted_image_is_built_from_the_cloud_dockerfile():
 def fake_gcloud(tmp_path):
     if shutil.which("bash") is None or shutil.which("git") is None:
         pytest.skip("needs bash and git")
+    # The script tags its image from the checkout; Cloud Build uploads the tree without .git.
+    if subprocess.run(["git", "-C", REPO, "rev-parse", "--is-inside-work-tree"],
+                      capture_output=True).returncode != 0:
+        pytest.skip("needs a git checkout (the build's upload has no .git)")
     bindir, log = tmp_path / "bin", tmp_path / "calls.log"
     bindir.mkdir()
     for tool in ("gcloud", "curl", "docker"):
