@@ -16,6 +16,12 @@ Hosted operation only (a self-hosted install needs none of these):
   portal). Unset = no such link.
 - ``HOTATO_CLOUD_BILLING_EMAIL``: upgrade fallback as a mailto when neither a
   checkout link nor the billing URL is set.
+- ``HOTATO_CLOUD_VERIFY_EMAIL``: ``true`` makes self-serve sign-up go through an
+  emailed link (emailauth.py), so every new account owns its mailbox; the
+  password form then serves only the first account and invites. Default off.
+- ``HOTATO_CLOUD_MAIL_OUTBOX``: a directory the sign-in emails are written to
+  instead of being sent (local runs and tests). Unset = they go through the SMTP
+  relay below. Never set it on a hosted install.
 - ``HOTATO_CLOUD_DEMO_ORG``: the id (or, for an org the seeder made the demo,
   the slug of its name: lowercased, other characters as dashes) of the
   organisation ``/demo`` opens, read-only and without an account. ``deploy/seed-demo.py --cloud`` creates and fills it.
@@ -28,7 +34,8 @@ Scheduled production monitor and alerts (any install):
   alerts carry the console path only.
 - ``HOTATO_SMTP_HOST`` / ``HOTATO_SMTP_PORT`` (default 587) / ``HOTATO_SMTP_USER`` /
   ``HOTATO_SMTP_PASSWORD`` / ``HOTATO_SMTP_FROM``: the relay email alerts go
-  through, always with STARTTLS. Host and from are both needed for email alerts.
+  through, always with STARTTLS. Host and from are both needed for email alerts,
+  and for sign-up and sign-in by email link.
 
 Console test runs (any install):
 
@@ -100,6 +107,12 @@ class Settings:
     # The organisation /demo opens read-only (HOTATO_CLOUD_DEMO_ORG: id or slug);
     # empty = no demo.
     demo_org: str = ""
+    # Sign-up by email link (HOTATO_CLOUD_VERIFY_EMAIL): self-serve accounts prove
+    # their mailbox first. Default off, as before.
+    verify_email: bool = False
+    # Directory sign-in emails are written to instead of sent
+    # (HOTATO_CLOUD_MAIL_OUTBOX; local runs and tests). Empty = SMTP.
+    mail_outbox: str = ""
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -137,6 +150,8 @@ class Settings:
                 "private_targets", _flag("HOTATO_CLOUD_PRIVATE_TARGETS", not plans)),
             public_url=_text(overrides, "public_url", "HOTATO_CLOUD_PUBLIC_URL").rstrip("/"),
             demo_org=_text(overrides, "demo_org", "HOTATO_CLOUD_DEMO_ORG"),
+            verify_email=overrides.get("verify_email", _flag("HOTATO_CLOUD_VERIFY_EMAIL", False)),
+            mail_outbox=_text(overrides, "mail_outbox", "HOTATO_CLOUD_MAIL_OUTBOX"),
         )
 
 
