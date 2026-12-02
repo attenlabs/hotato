@@ -1,0 +1,38 @@
+{
+  "rows": [
+    {
+      "battery_version": "1",
+      "calls_scored": 16,
+      "calls_total": 18,
+      "date": "2026-12-02",
+      "false_barge_in_rate": 0.667,
+      "pass_rate": 0.241,
+      "profile": "local",
+      "repeats": 3,
+      "response_gap_p50_sec": 4.27,
+      "response_gap_p95_sec": 4.82,
+      "stack": "livekit-agents",
+      "talk_over_p50_sec": 0.92,
+      "time_to_yield_p50_sec": 0.92,
+      "version": "1.9.0"
+    },
+    {
+      "battery_version": "1",
+      "calls_scored": 18,
+      "calls_total": 18,
+      "date": "2026-12-02",
+      "false_barge_in_rate": 0.5,
+      "pass_rate": 0.273,
+      "profile": "local",
+      "repeats": 3,
+      "response_gap_p50_sec": 3.61,
+      "response_gap_p95_sec": 4.01,
+      "stack": "pipecat",
+      "talk_over_p50_sec": 0.42,
+      "time_to_yield_p50_sec": 0.42,
+      "version": "1.17.0"
+    }
+  ],
+  "schema": "hotato.bench.history.v1",
+  "updated": "2026-12-02T19:51:27+00:00"
+}

@@ -127,3 +127,4 @@ autopilot/build/private-wheels/
 
 # docker compose settings for the self-hosted console (may hold secrets)
 .env
+bench/.work/

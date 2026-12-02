@@ -20,11 +20,12 @@ locals {
     builder         = { cron = "0 4 * * *", jobs = ["builder", "reviewer"] }
     simulate        = { cron = "0 5 * * *", jobs = ["simulate"] }
     scorecard       = { cron = "0 6 * * 1", jobs = ["scorecard"] }
+    bench           = { cron = "20 7 * * *", jobs = ["bench"] }
   }
 
   # Schedules that did not exist before this release are created paused, so they start only
   # when the owner resumes them (RUNBOOK: Atlas). Terraform never flips paused afterwards.
-  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly"])
+  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly", "bench"])
 
   # Interval of each schedule in hours, read from its cron: "M * * * *" hourly, "M H1,H2,.. * * *"
   # every 24/n hours, "M H * * *" daily, anything with a day field set counts as weekly. Used by

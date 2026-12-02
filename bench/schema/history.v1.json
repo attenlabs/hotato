@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/attenlabs/hotato/main/bench/schema/history.v1.json",
+  "title": "hotato daily turn-taking benchmark: history, one row per stack per run",
+  "type": "object",
+  "required": [
+    "schema",
+    "updated",
+    "rows"
+  ],
+  "properties": {
+    "schema": {
+      "const": "hotato.bench.history.v1"
+    },
+    "updated": {
+      "type": "string"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "date",
+          "stack",
+          "version",
+          "profile",
+          "repeats",
+          "battery_version",
+          "talk_over_p50_sec",
+          "time_to_yield_p50_sec",
+          "false_barge_in_rate",
+          "response_gap_p50_sec",
+          "response_gap_p95_sec",
+          "pass_rate",
+          "calls_scored",
+          "calls_total",
+          "capture_failed",
+          "complete"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "stack": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "enum": [
+              "google",
+              "local"
+            ]
+          },
+          "talk_over_p50_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "time_to_yield_p50_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "response_gap_p50_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "response_gap_p95_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "false_barge_in_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "pass_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "capture_failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

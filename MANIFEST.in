@@ -132,3 +132,11 @@ recursive-exclude tests test_*_card.py
 # shipped sdist so a plain `pip install hotato` is ~0.6 MB instead of ~12 MB.
 exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
+
+# The daily turn-taking benchmark (bench/): runner, call rig, schemas, the caller
+# set's manifest and the committed results, so tests/test_bench_daily.py runs from
+# an extracted sdist. The caller WAVs (rendered, sha256-pinned in the manifest) and
+# the local work dir stay out.
+recursive-include bench *.py *.json *.md
+prune bench/.work
+recursive-exclude bench *.wav

@@ -55,6 +55,10 @@ locals {
     freshness       = { script = "freshness.py", timeout = 1800, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
     scorecard       = { script = "scorecard.py", timeout = 900, vertex = false, secrets = local.gh_secrets, optional_secrets = local.gh_app_secrets }
     simulate        = { script = "simulate.py", timeout = 3600, vertex = true, secrets = local.sim_secrets, optional_secrets = [] }
+    # Daily turn-taking benchmark (bench/run_bench.py): Cloud STT/TTS and Gemini on Vertex, cost capped
+    # per day by the job's own ledger (BENCH_DAILY_CAP_USD). Shadow until promoted (auto_promote_jobs);
+    # live it writes only the bench-data branch of the repository.
+    bench = { script = "bench.py", timeout = 3600, vertex = true, secrets = [], optional_secrets = concat(["github-bot-token"], local.gh_app_secrets), cpu = "4", memory = "8Gi" }
   }
   job_defaults = { args = [], cpu = "1", memory = "2Gi", live = false, cache = false }
   jobs         = { for k, v in local.job_specs : k => merge(local.job_defaults, v) }
