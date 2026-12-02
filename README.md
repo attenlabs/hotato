@@ -12,7 +12,6 @@
 
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
-Find what broke in your agent calls. Pin it so it never ships again.
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
