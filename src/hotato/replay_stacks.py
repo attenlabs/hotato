@@ -278,7 +278,7 @@ def _livekit_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     rec = _Recorder(rate, clock)
     present, subscribed = threading.Event(), threading.Event()
     state: Dict[str, Any] = {"identity": None, "left": False, "lost": False,
-                             "rejected": None, "publishing": False}
+                             "rejected": None, "done": False}
 
     def sink(event: Mapping[str, Any]) -> None:
         kind = event.get("transport_event")
@@ -294,7 +294,7 @@ def _livekit_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
                 present.set()
             elif status == "caller_track_subscribed":
                 subscribed.set()
-            elif status == "target_disconnected" and state["publishing"]:
+            elif status == "target_disconnected" and present.is_set() and not state["done"]:
                 state["left"] = True
             elif status == "disconnected":
                 state["lost"] = True
@@ -308,7 +308,7 @@ def _livekit_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
                        sample_rate_hz=rate, receive_sample_rate_hz=rate,
                        audio_queue_ms=max(100, 5 * frame_ms), max_remote_tracks=1,
                        event_sink=sink, timeout_seconds=timeout)
-    except (_lk.LiveKitSessionError, OSError, ValueError) as exc:
+    except Exception as exc:  # any SDK failure is a call that could not happen
         raise ReplayError(f"could not join LiveKit room {room!r} at "
                           f"{_sanitize_url(target['url'])} ({exc})") from exc
     try:
@@ -323,14 +323,13 @@ def _livekit_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
                 f"the caller's audio within {timeout:g} s")
         rec.start()
         seconds = len(padded) / 2.0 / rate
-        state["publishing"] = True
         try:
             driver.publish_audio(padded, sample_rate_hz=rate, frame_duration_ms=frame_ms,
                                  timeout_seconds=seconds + timeout)
-        except (_lk.LiveKitSessionError, OSError) as exc:
+        except Exception as exc:
             raise ReplayError(f"publishing the caller audio into room {room!r} failed ({exc})") from exc
         finally:
-            state["publishing"] = False
+            state["done"] = True
         sleep(max(0.1, 2 * frame_ms / 1000.0))
         if state["lost"]:
             raise ReplayError(f"the connection to LiveKit room {room!r} dropped during the call")
@@ -434,13 +433,14 @@ def _pipecat_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     rec = _Recorder(rate, clock)
     errors: list = []
     closing = threading.Event()
+    sent_all = threading.Event()
 
     def reader() -> None:
         try:
             while True:
                 msg = client.receive()
                 if msg.kind == "close":
-                    if not closing.is_set():
+                    if not closing.is_set() and not sent_all.is_set():
                         errors.append("the Pipecat bot closed the connection before the call ended")
                     return
                 if msg.kind != "binary":
@@ -451,7 +451,7 @@ def _pipecat_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
         except ReplayError as exc:
             errors.append(str(exc))
         except Exception as exc:  # a socket error once the call is under way
-            if not closing.is_set():
+            if not closing.is_set() and not sent_all.is_set():
                 errors.append(f"the Pipecat bot connection failed mid-call ({type(exc).__name__}: {exc})")
 
     # The reader blocks without a deadline; the watchdog bounds the whole call.
@@ -479,6 +479,7 @@ def _pipecat_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
                 client.send_binary(_encode_audio(pb2, chunk, send_rate))
             except (OSError, _ws.WebSocketError) as exc:
                 raise ReplayError(f"the Pipecat bot connection failed mid-call ({exc})") from exc
+        sent_all.set()  # from here the bot may hang up: the caller audio is all out
         wait = t0 + n_frames * frame_ms / 1000.0 - clock()
         sleep(max(0.0, wait) + max(0.1, 2 * frame_ms / 1000.0))
     finally:

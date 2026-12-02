@@ -244,6 +244,9 @@ class LiveKitCallerSession:
         self._url = _validate_url(url, allow_remote)
         token = _bounded_text(token, "LiveKit token", 16_384)
         self._target_identity = _identity(target_identity, "target_identity")
+        if self._target_identity.endswith("*"):
+            raise ValueError("target_identity must be the exact identity; a '*' prefix "
+                             "is only for the driver (hotato.replay_stacks)")
         self._sample_rate_hz = _positive_int(sample_rate_hz, "sample_rate_hz", 8_000, 192_000)
         self._receive_sample_rate_hz = _positive_int(
             receive_sample_rate_hz, "receive_sample_rate_hz", 8_000, 192_000
@@ -1002,11 +1005,12 @@ class LiveKitRTCDriver:
                 pass
             raise
 
-    def _is_target(self, identity: Any) -> bool:
+    def _is_target(self, identity: Any, *, bind: bool = False) -> bool:
         """True for the target participant. A target identity ending in ``*``
         is a prefix: the first remote participant whose identity starts with
-        it becomes the target for the rest of the session (a LiveKit Agents
-        worker joins as ``agent-<job id>``, unknown in advance), and the
+        it and that is present (``bind``: it joined, or was in the room at
+        connect) becomes the target for the rest of the session (a LiveKit
+        Agents worker joins as ``agent-<job id>``, unknown in advance), and the
         caller track's subscription permission moves to that identity."""
         if not isinstance(identity, str) or not identity:
             return False
@@ -1015,7 +1019,7 @@ class LiveKitRTCDriver:
             return identity == target
         if self._resolved_identity is not None:
             return identity == self._resolved_identity
-        if not identity.startswith(target[:-1]):
+        if not bind or not identity.startswith(target[:-1]):
             return False
         self._resolved_identity = identity
         if self._permissions_applied and self._room is not None:
@@ -1041,7 +1045,7 @@ class LiveKitRTCDriver:
 
         def participant_connected(participant: Any) -> None:
             identity = getattr(participant, "identity", None)
-            if self._is_target(identity):
+            if self._is_target(identity, bind=True):
                 self._sink({
                     "transport_event": "lifecycle",
                     "status": "target_connected",
@@ -1147,7 +1151,7 @@ class LiveKitRTCDriver:
             return
         for participant in participants.values():
             identity = getattr(participant, "identity", None)
-            if not self._is_target(identity):
+            if not self._is_target(identity, bind=True):
                 continue
             self._sink({
                 "transport_event": "lifecycle",

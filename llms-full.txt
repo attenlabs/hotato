@@ -1897,7 +1897,9 @@ the agent), not `captured_evidence`.
   after). An agent that needs earlier conversation to reach that state
   (mid-answer when the caller barges in) has to be set up for it, for
   example by starting its reply on the first frame. The hello and the
-  environment carry the onset to help.
+  environment carry the onset to help. On a `livekit:` or `pipecat:` target
+  the recording starts with the first caller frame: anything the agent says
+  before it (a greeting as it joins) is not in the recording.
 - **Replay feeds audio, not a network.** A bridge decides how faithfully it
   reproduces the carrier, codec and latency of the real call. A
   `cmd:` agent runs without them. A `livekit:` or `pipecat:` target goes

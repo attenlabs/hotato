@@ -34,7 +34,7 @@ from hotato import cli, sdk
 from hotato import replay as _replay
 from hotato import replay_stacks as _stacks
 from hotato._engine.vad import BackendUnavailable
-from hotato.livekit_session import LiveKitRTCDriver, LiveKitSessionError
+from hotato.livekit_session import LiveKitCallerSession, LiveKitRTCDriver, LiveKitSessionError
 from hotato.websocket_transport import WebSocketMessage
 
 SR = 16000
@@ -218,9 +218,10 @@ class _FakeLiveKitDriver:
     published caller frame on the fake clock."""
 
     def __init__(self, agent, clock, *, join=True, subscribe=True, refuse=False,
-                 leave_after=None, identity="agent-AJ_x1"):
+                 leave_after=None, leave_on_join=False, identity="agent-AJ_x1"):
         self.agent, self.clock = agent, clock
         self.join, self.subscribe, self.refuse = join, subscribe, refuse
+        self.leave_on_join = leave_on_join
         self.leave_after, self.identity = leave_after, identity
         self.connected = None
         self.closed = False
@@ -238,6 +239,9 @@ class _FakeLiveKitDriver:
         if self.subscribe:
             event_sink({"transport_event": "lifecycle", "status": "caller_track_subscribed",
                         "participant_identity": None})
+        if self.leave_on_join:
+            event_sink({"transport_event": "lifecycle", "status": "target_disconnected",
+                        "participant_identity": self.identity})
 
     def publish_audio(self, pcm, *, sample_rate_hz, frame_duration_ms, timeout_seconds):
         step = sample_rate_hz * frame_duration_ms // 1000 * 2
@@ -302,6 +306,7 @@ def test_livekit_replay_red_while_buggy_green_once_fixed(pinned, tmp_path, have_
     ({}, "silent", "the agent sent only silence"),
     ({}, "mute", "the agent sent no audio"),
     ({"leave_after": 50}, "buggy", "left room"),
+    ({"leave_on_join": True}, "buggy", "left room"),
 ])
 def test_livekit_call_that_cannot_complete_is_red_not_scorable(
         pinned, tmp_path, have_extras, fake_clock, monkeypatch, kw, mode, reason):
@@ -398,6 +403,10 @@ def test_real_driver_resolves_an_agent_identity_prefix():
         done = threading.Event()
 
         def fire():
+            # A track event from a prefix match that never joined binds nothing.
+            room.handlers["track_published"](
+                SimpleNamespace(kind="audio", track=None, set_subscribed=lambda value: None),
+                SimpleNamespace(identity="agent-early"))
             room.handlers["participant_connected"](SimpleNamespace(identity="hotato-other"))
             room.handlers["participant_connected"](SimpleNamespace(identity="agent-AJ_7"))
             room.handlers["participant_connected"](SimpleNamespace(identity="agent-AJ_8"))
@@ -415,6 +424,12 @@ def test_real_driver_resolves_an_agent_identity_prefix():
     assert perms[0]["participant_permissions"][0].values["participant_identity"] == "agent-*"
     assert perms[-1]["participant_permissions"][0].values["participant_identity"] == "agent-AJ_7"
     assert perms[-1]["allow_all_participants"] is False
+
+
+def test_caller_session_refuses_an_identity_prefix():
+    with pytest.raises(ValueError, match="exact identity"):
+        LiveKitCallerSession("ws://127.0.0.1:7880", "t", target_identity="agent-*",
+                             driver=object())
 
 
 def test_real_livekit_sdk_has_the_surface_replay_uses():
@@ -585,6 +600,13 @@ def test_pipecat_call_that_cannot_complete_is_red_not_scorable(
     c = result.results[0]
     assert result.passed is False and c.passed is False and c.scorable is False
     assert reason in c.not_scorable_reason
+
+
+def test_pipecat_bot_may_hang_up_once_the_caller_audio_is_out(
+        pinned, tmp_path, have_extras, fake_clock, monkeypatch):
+    _use_pipecat(monkeypatch, fake_clock, "fixed", close_after=300)
+    result = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765", out_dir=tmp_path)
+    assert result.passed is True, result.results[0]
 
 
 def test_pipecat_connection_refused_is_red(pinned, tmp_path, have_extras, monkeypatch):
