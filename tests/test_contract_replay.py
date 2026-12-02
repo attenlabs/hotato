@@ -433,3 +433,10 @@ def test_loopback_lookalike_hostname_is_not_local():
     assert parse_target("ws://[::1]:9/x")["allow_remote"] is False
     with _pytest.raises(ValueError):
         parse_target("ws://127.0.0.1.example.com/x")
+
+
+def test_split_command_keeps_windows_backslashes(monkeypatch):
+    from hotato import replay
+    monkeypatch.setattr(replay.os, "name", "nt")
+    assert replay._split_command(r'"C:\Py 3\python.exe" -u C:\a\agent.py') == [
+        r"C:\Py 3\python.exe", "-u", r"C:\a\agent.py"]

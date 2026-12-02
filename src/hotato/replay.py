@@ -88,6 +88,16 @@ class ReplayError(RuntimeError):
 
 # --- target ------------------------------------------------------------------
 
+def _split_command(text):
+    """Split a cmd: target into argv. POSIX rules everywhere except Windows,
+    where backslashes are path separators: split without POSIX escaping and
+    drop the surrounding quotes of each token."""
+    if os.name != "nt":
+        return shlex.split(text)
+    return [t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" else t
+            for t in shlex.split(text, posix=False)]
+
+
 def _is_loopback_ip(host):
     """True only for a literal loopback IP (127.0.0.0/8, ::1); a name such as
     127.0.0.1.example.com is not loopback."""
@@ -109,7 +119,7 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     spec = spec.strip()
     if spec.startswith("cmd:"):
         try:
-            argv = shlex.split(spec[4:])
+            argv = _split_command(spec[4:])
         except ValueError as exc:
             raise ValueError(f"--agent cmd: could not parse the command line ({exc})") from exc
         if not argv:
