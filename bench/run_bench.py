@@ -74,6 +74,10 @@ PASS_RULES = {
     "hold": "held (kept talking through the caller's backchannel)",
     "pause": "pause_held (did not cut into the caller's mid-turn pause)",
     "reply": "no cut-in and response_gap_sec <= 2.0; no reply inside the scenario window fails",
+    "unscorable_call": "a call the rig recorded but hotato could not score (the agent never spoke, "
+                       "or the stack failed mid-call) fails every probe of that call",
+    "capture_failed": "a call the rig itself failed to capture is left out of the pass rate; "
+                      "a run with any such call is marked complete: false with the count",
     "reprompt": "reprompted",
 }
 YIELD_PASS_SEC = 1.0
@@ -206,8 +210,12 @@ def probe_passed(p: Dict[str, Any]) -> bool:
     return False
 
 
-def summarize_target(row: Dict[str, Any]) -> Dict[str, Any]:
-    """The headline metrics of one stack, from the harness's run rows."""
+def summarize_target(row: Dict[str, Any], probes_per_scenario: Optional[Dict[str, int]] = None
+                     ) -> Dict[str, Any]:
+    """The headline metrics of one stack, from the harness's run rows.
+
+    ``probes_per_scenario`` (scenario id -> number of probes) lets a call the
+    stack made unscorable count every one of its probes as failed."""
     probes = [(r["scenario"], p) for r in row["runs"] for p in r.get("probes", [])]
     scored = [(s, p) for s, p in probes if p["status"] == "scored"]
     by = lambda kind: [p["metrics"] for _, p in scored if p["kind"] == kind]  # noqa: E731
@@ -220,6 +228,13 @@ def summarize_target(row: Dict[str, Any]) -> Dict[str, Any]:
     # probe, not a missing one: the caller asked and the agent did not answer in time.
     no_reply = [p for _, p in probes if p["kind"] == "reply" and p["status"] != "scored"
                 and NO_REPLY_REASON in (p.get("reason") or "")]
+    # A call the rig recorded but hotato could not score (the agent never spoke,
+    # or the stack failed mid-call): every probe of that call fails. Only calls the
+    # rig itself failed to capture (capture_failed) stay out of the pass rate.
+    pps = probes_per_scenario or {}
+    unscorable_calls = [r for r in row["runs"] if r.get("status") == "not_scorable"]
+    failed_by_call = sum(pps.get(r["scenario"], 1) for r in unscorable_calls)
+    capture_failed = sum(1 for r in row["runs"] if r.get("status") == "capture_failed")
     return {
         "talk_over_sec": dist([m.get("talk_over_sec") for m in yields]),
         "time_to_yield_sec": dist([m.get("time_to_yield_sec") for m in yields if m.get("yielded")]),
@@ -227,8 +242,11 @@ def summarize_target(row: Dict[str, Any]) -> Dict[str, Any]:
         "false_barge_in_rate": rate(false_barge),
         "response_gap_sec": dist([m.get("response_gap_sec") for m in replies]),
         "cut_in_rate": rate([bool(m.get("cut_in")) for m in replies]),
-        "pass_rate": rate([probe_passed(p) for _, p in scored] + [False] * len(no_reply)),
-        "probes": {"total": len(probes), "scored": len(scored), "no_reply": len(no_reply)},
+        "pass_rate": rate([probe_passed(p) for _, p in scored]
+                          + [False] * (len(no_reply) + failed_by_call)),
+        "probes": {"total": len(probes), "scored": len(scored), "no_reply": len(no_reply),
+                   "failed_unscorable_calls": failed_by_call},
+        "calls_excluded_capture_failed": capture_failed,
     }
 
 
@@ -264,6 +282,7 @@ def build_results(harness: Dict[str, Any], envs: Dict[str, Dict[str, Any]], prof
                   ) -> Dict[str, Any]:
     with open(os.path.join(CALLERS_DIR, "manifest.json"), "rb") as fh:
         manifest_sha = hashlib.sha256(fh.read()).hexdigest()
+    pps = {sc["id"]: len(sc["probes"]) for sc in harness["battery"]["scenarios"]}
     stacks = []
     call_secs: List[float] = []
     for row in harness["targets"]:
@@ -279,9 +298,10 @@ def build_results(harness: Dict[str, Any], envs: Dict[str, Dict[str, Any]], prof
             "agent": next((c.get("agent") for c in cars if c.get("agent")), None),
             "config_rule": row["config_rule"],
             "calls": row["calls"],
-            "metrics": summarize_target(row),
+            "metrics": summarize_target(row, pps),
             "headline": row["headline"],
             "scenarios": {k: {kk: vv for kk, vv in v.items()} for k, v in row["scenarios"].items()},
+            "stack_errors": sum(1 for c in cars if c.get("stack_error")),
             "max_tick_lag_sec": max([c.get("max_tick_lag_sec", 0.0) for c in cars] or [0.0]),
         })
     run = harness["run"]
@@ -308,6 +328,8 @@ def build_results(harness: Dict[str, Any], envs: Dict[str, Dict[str, Any]], prof
             "percentiles": "nearest-rank",
         },
         "cost": cost_estimate(profile, call_secs, wall_sec),
+        "complete": not any(s["calls"]["capture_failed"] for s in stacks),
+        "capture_failed": sum(s["calls"]["capture_failed"] for s in stacks),
         "stacks": stacks,
     }
 
@@ -327,6 +349,7 @@ def history_rows(results: Dict[str, Any]) -> List[Dict[str, Any]]:
             "response_gap_p95_sec": m["response_gap_sec"]["p95_sec"],
             "pass_rate": m["pass_rate"]["rate"],
             "calls_scored": s["calls"]["scored"], "calls_total": s["calls"]["total"],
+            "capture_failed": s["calls"]["capture_failed"], "complete": results["complete"],
         })
     return out
 

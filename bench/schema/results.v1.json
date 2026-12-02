@@ -15,7 +15,9 @@
     "profile",
     "method",
     "cost",
-    "stacks"
+    "stacks",
+    "complete",
+    "capture_failed"
   ],
   "properties": {
     "schema": {
@@ -86,7 +88,21 @@
       "type": "object",
       "required": [
         "pass_rules"
-      ]
+      ],
+      "properties": {
+        "pass_rules": {
+          "type": "object",
+          "required": [
+            "yield",
+            "hold",
+            "pause",
+            "reply",
+            "reprompt",
+            "unscorable_call",
+            "capture_failed"
+          ]
+        }
+      }
     },
     "cost": {
       "type": "object",
@@ -156,7 +172,8 @@
               "response_gap_sec",
               "cut_in_rate",
               "pass_rate",
-              "probes"
+              "probes",
+              "calls_excluded_capture_failed"
             ],
             "properties": {
               "talk_over_sec": {
@@ -361,11 +378,32 @@
                     "maximum": 1
                   }
                 }
+              },
+              "calls_excluded_capture_failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "probes": {
+                "type": "object",
+                "required": [
+                  "total",
+                  "scored",
+                  "no_reply",
+                  "failed_unscorable_calls"
+                ]
               }
             }
           }
         }
       }
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "false when any call failed in the rig itself (capture_failed); those calls are left out of the pass rate"
+    },
+    "capture_failed": {
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

@@ -41,6 +41,9 @@ move over time. It reads two JSON files and nothing else.
 
 ## Rules
 
+- The page renders only results with `profile.profile == "google"` (the daily cloud run). The page build refuses any other profile (a local or dry run) and fails; at run time the page treats such a file like a failed fetch.
+- When `complete` is false, show "N calls failed in the test rig and are left out" (`capture_failed`) under the headline table.
+
 - Show only what the files hold. No editorial ranking beyond the table order.
 - Numbers to 2 decimals (seconds) or whole percent. Every value carries its unit.
 - A stack whose `calls.scored` is 0 shows its row with "no scored calls" and no numbers.

@@ -69,14 +69,36 @@ def test_summary_metrics(rb):
     assert m["cut_in_rate"]["k"] == 1
     # passes: yield 0.4, reply 1.2, hold True, pause True = 4 of 7 scored + 1 missing reply
     assert m["pass_rate"] == {"n": 8, "k": 4, "rate": 0.5}
-    assert m["probes"] == {"total": 8, "scored": 7, "no_reply": 1}
+    assert m["probes"] == {"total": 8, "scored": 7, "no_reply": 1, "failed_unscorable_calls": 0}
+    assert m["calls_excluded_capture_failed"] == 0
+
+
+def test_unscorable_call_fails_every_probe_capture_failed_is_left_out(rb):
+    row = {"runs": [
+        {"scenario": "barge-in", "status": "scored", "probes": [
+            _probe("yield", yielded=True, time_to_yield_sec=0.4, talk_over_sec=0.4),
+            _probe("reply", cut_in=False, response_gap_sec=1.0)]},
+        # the agent never spoke: hotato could not score the call -> both probes fail
+        {"scenario": "barge-in", "status": "not_scorable", "probes": []},
+        # the rig failed to capture: left out of the pass rate
+        {"scenario": "barge-in", "status": "capture_failed", "probes": []},
+    ]}
+    m = rb.summarize_target(row, {"barge-in": 2})
+    assert m["pass_rate"] == {"n": 4, "k": 2, "rate": 0.5}
+    assert m["probes"]["failed_unscorable_calls"] == 2
+    assert m["calls_excluded_capture_failed"] == 1
+
+
+def test_pass_rules_state_the_denominator(rb):
+    assert {"unscorable_call", "capture_failed"} <= set(rb.PASS_RULES)
+    assert "complete: false" in rb.PASS_RULES["capture_failed"]
 
 
 def test_history_merge_replaces_same_day(rb):
     def res(date, gap):
         return {"date": date, "finished": date + "T08:00:00+00:00", "repeats": 5,
-                "profile": {"profile": "google"}, "battery": {"version": "1"},
-                "stacks": [{"id": "pipecat", "version": "1.0", "calls": {"scored": 1, "total": 1},
+                "profile": {"profile": "google"}, "battery": {"version": "1"}, "complete": True,
+                "stacks": [{"id": "pipecat", "version": "1.0", "calls": {"scored": 1, "total": 1, "capture_failed": 0},
                             "metrics": {"talk_over_sec": {"p50_sec": 0.5},
                                         "time_to_yield_sec": {"p50_sec": 0.5},
                                         "false_barge_in_rate": {"rate": 0.0},
@@ -134,13 +156,36 @@ def test_full_run_with_fake_stack(rb, tmp_path, monkeypatch):
         assert (out / name).is_file()
     _validate(json.loads((out / "latest.json").read_text()), "results.v1.json")
     _validate(json.loads((out / "history.json").read_text()), "history.v1.json")
+    assert res["complete"] is True and res["capture_failed"] == 0
 
 
-def test_committed_results_match_schema():
+def test_rig_capture_failure_marks_the_run_incomplete(rb, tmp_path, monkeypatch):
+    script = tmp_path / "broken_rig.py"
+    script.write_text("import sys; sys.exit(3)\n")
+    monkeypatch.setitem(rb.STACKS, "broken", {"label": "Broken", "script": str(script), "pip": [],
+                                              "version_package": "broken"})
+    monkeypatch.setattr(rb, "ensure_venv", lambda s, root, install, log: {
+        "python": sys.executable, "version": "0.0.1", "packages": {}})
+    monkeypatch.setattr(rb, "start_shim", lambda *a, **k: None)
+    args = rb.argparse.Namespace(
+        profile="local", stacks="broken", repeats=1, scenarios="barge-in", date="2026-12-02",
+        venv_root=str(tmp_path / "v"), install=False, shim_python=None, work_dir=str(tmp_path / "work"),
+        fresh=True, results_dir=str(tmp_path / "results"), call_timeout=60)
+    res = rb.run(args)
+    assert res["complete"] is False and res["capture_failed"] == 1
+    assert res["stacks"][0]["metrics"]["pass_rate"]["n"] == 0
+    _validate(res, "results.v1.json")
+    hist = json.loads((tmp_path / "results" / "history.json").read_text())
+    assert hist["rows"][0]["complete"] is False
+
+
+def test_results_dir_holds_no_committed_run():
+    """bench/results/ is written by runs, never committed; the local dry run lives in
+    bench/dry-runs/ with a README saying what it is."""
     d = os.path.join(BENCH, "results")
-    if not os.path.isfile(os.path.join(d, "latest.json")):
-        pytest.skip("no committed results")
-    with open(os.path.join(d, "latest.json"), encoding="utf-8") as fh:
-        _validate(json.load(fh), "results.v1.json")
-    with open(os.path.join(d, "history.json"), encoding="utf-8") as fh:
-        _validate(json.load(fh), "history.v1.json")
+    if os.path.isdir(d):
+        assert not [f for f in os.listdir(d) if f.endswith(".json")]
+    dry = os.path.join(BENCH, "dry-runs", "2026-12-02-local")
+    if os.path.isdir(dry):
+        with open(os.path.join(dry, "README.md"), encoding="utf-8") as fh:
+            assert "NOT the benchmark result" in fh.read()

@@ -33,7 +33,9 @@
           "response_gap_p95_sec",
           "pass_rate",
           "calls_scored",
-          "calls_total"
+          "calls_total",
+          "capture_failed",
+          "complete"
         ],
         "properties": {
           "date": {
@@ -94,6 +96,13 @@
             ],
             "minimum": 0,
             "maximum": 1
+          },
+          "capture_failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean"
           }
         }
       }

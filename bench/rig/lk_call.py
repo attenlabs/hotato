@@ -153,31 +153,45 @@ async def run(args) -> dict:
         scenario = json.load(fh)
     setup = scenario["agent_setup"]
     rig = callrig.CallRig(scenario, args.callers)
-    session = build_session(args.profile)
-    session.input.audio = RigAudioInput(rig)
-    session.output.audio = RigAudioOutput(rig)
+    # From here on a failure is the stack's: the call still runs (a silent agent)
+    # and is recorded, so it scores as the stack's failure, not a capture failure.
+    stack_error = None
+    session = None
+    try:
+        session = build_session(args.profile)
+        session.input.audio = RigAudioInput(rig)
+        session.output.audio = RigAudioOutput(rig)
 
-    @session.on("agent_state_changed")
-    def _agent_state(ev):
-        rig.note("agent_state", state=str(ev.new_state))
+        @session.on("agent_state_changed")
+        def _agent_state(ev):
+            rig.note("agent_state", state=str(ev.new_state))
 
-    @session.on("user_state_changed")
-    def _user_state(ev):
-        rig.note("user_state", state=str(ev.new_state))
+        @session.on("user_state_changed")
+        def _user_state(ev):
+            rig.note("user_state", state=str(ev.new_state))
 
-    @session.on("user_input_transcribed")
-    def _transcribed(ev):
-        if ev.is_final:
-            rig.note("user_transcript", text=ev.transcript[:200])
+        @session.on("user_input_transcribed")
+        def _transcribed(ev):
+            if ev.is_final:
+                rig.note("user_transcript", text=ev.transcript[:200])
 
-    await session.start(Agent(instructions=setup["system_prompt"]))
+        await session.start(Agent(instructions=setup["system_prompt"]))
+    except Exception as exc:  # noqa: BLE001 - recorded as the stack's failure
+        stack_error = f"{type(exc).__name__}: {exc}"[:300]
     call = asyncio.create_task(rig.run())
-    await asyncio.sleep(0.5)
-    session.say(setup["first_message"])
+    if stack_error is None:
+        await asyncio.sleep(0.5)
+        try:
+            session.say(setup["first_message"])
+        except Exception as exc:  # noqa: BLE001
+            stack_error = f"{type(exc).__name__}: {exc}"[:300]
     await call
     meta = rig.write(args.out_wav)
+    if stack_error:
+        meta["stack_error"] = stack_error
     try:
-        await asyncio.wait_for(session.aclose(), timeout=10)
+        if session is not None:
+            await asyncio.wait_for(session.aclose(), timeout=10)
     except Exception as exc:  # noqa: BLE001 - the call is recorded; a slow close is noted only
         meta["close_error"] = type(exc).__name__
     meta.update(stack_info())

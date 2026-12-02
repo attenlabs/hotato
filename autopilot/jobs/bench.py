@@ -156,6 +156,7 @@ def job(store, rec, runner=None, token_fn=None):
         with open(os.path.join(results_dir, "latest.json"), encoding="utf-8") as fh:
             latest = json.load(fh)
         out = {"date": date, "mode": "live" if live else "shadow", "cost_usd": latest["cost"]["usd"],
+               "complete": latest.get("complete"), "capture_failed": latest.get("capture_failed"),
                "stacks": {s["id"]: s["version"] for s in latest["stacks"]}}
         if live:
             out["published"] = publish_live(store, results_dir, date, token)

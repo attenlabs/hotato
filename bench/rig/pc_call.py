@@ -187,30 +187,45 @@ async def run(args) -> dict:
         scenario = json.load(fh)
     setup = scenario["agent_setup"]
     rig = callrig.CallRig(scenario, args.callers)
-    params = TransportParams(audio_in_enabled=True, audio_out_enabled=True,
-                             audio_in_sample_rate=callrig.SAMPLE_RATE,
-                             audio_out_sample_rate=callrig.SAMPLE_RATE)
-    transport = RigTransport(rig, params)
-    stt, llm, tts = build_services(args.profile, setup["system_prompt"])
-    context = LLMContext()
-    user_agg, assistant_agg = LLMContextAggregatorPair(
-        context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()))
-    pipeline = Pipeline([transport.input(), stt, user_agg, llm, tts, transport.output(),
-                         assistant_agg])
-    worker = PipelineWorker(pipeline, params=PipelineParams(
-        audio_in_sample_rate=callrig.SAMPLE_RATE, audio_out_sample_rate=callrig.SAMPLE_RATE),
-        observers=[Notes(rig)])
-    runner = PipelineRunner(handle_sigint=False)
-    run_task = asyncio.create_task(runner.run(worker))
-    await asyncio.wait_for(transport.ready.wait(), timeout=60)
+    # From here on a failure is the stack's: the call still runs (a silent agent)
+    # and is recorded, so it scores as the stack's failure, not a capture failure.
+    stack_error = None
+    worker = run_task = None
+    try:
+        params = TransportParams(audio_in_enabled=True, audio_out_enabled=True,
+                                 audio_in_sample_rate=callrig.SAMPLE_RATE,
+                                 audio_out_sample_rate=callrig.SAMPLE_RATE)
+        transport = RigTransport(rig, params)
+        stt, llm, tts = build_services(args.profile, setup["system_prompt"])
+        context = LLMContext()
+        user_agg, assistant_agg = LLMContextAggregatorPair(
+            context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()))
+        pipeline = Pipeline([transport.input(), stt, user_agg, llm, tts, transport.output(),
+                             assistant_agg])
+        worker = PipelineWorker(pipeline, params=PipelineParams(
+            audio_in_sample_rate=callrig.SAMPLE_RATE, audio_out_sample_rate=callrig.SAMPLE_RATE),
+            observers=[Notes(rig)])
+        runner = PipelineRunner(handle_sigint=False)
+        run_task = asyncio.create_task(runner.run(worker))
+        await asyncio.wait_for(transport.ready.wait(), timeout=60)
+    except Exception as exc:  # noqa: BLE001 - recorded as the stack's failure
+        stack_error = f"{type(exc).__name__}: {exc}"[:300]
     call = asyncio.create_task(rig.run())
-    await asyncio.sleep(0.5)
-    await worker.queue_frame(TTSSpeakFrame(setup["first_message"]))
+    if stack_error is None:
+        await asyncio.sleep(0.5)
+        try:
+            await worker.queue_frame(TTSSpeakFrame(setup["first_message"]))
+        except Exception as exc:  # noqa: BLE001
+            stack_error = f"{type(exc).__name__}: {exc}"[:300]
     await call
     meta = rig.write(args.out_wav)
+    if stack_error:
+        meta["stack_error"] = stack_error
     try:
-        await asyncio.wait_for(worker.cancel(), timeout=10)
-        await asyncio.wait_for(run_task, timeout=10)
+        if worker is not None:
+            await asyncio.wait_for(worker.cancel(), timeout=10)
+        if run_task is not None:
+            await asyncio.wait_for(run_task, timeout=10)
     except Exception as exc:  # noqa: BLE001 - the call is recorded; a slow close is noted only
         meta["close_error"] = type(exc).__name__
     meta.update(stack_info())
