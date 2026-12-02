@@ -99,7 +99,8 @@
             "reply",
             "reprompt",
             "unscorable_call",
-            "capture_failed"
+            "capture_failed",
+            "agent_not_speaking"
           ]
         }
       }
@@ -173,7 +174,8 @@
               "cut_in_rate",
               "pass_rate",
               "probes",
-              "calls_excluded_capture_failed"
+              "calls_excluded_capture_failed",
+              "failed_calls"
             ],
             "properties": {
               "talk_over_sec": {
@@ -389,8 +391,22 @@
                   "total",
                   "scored",
                   "no_reply",
-                  "failed_unscorable_calls"
+                  "failed_unscorable_calls",
+                  "agent_not_speaking"
                 ]
+              },
+              "failed_calls": {
+                "type": "object",
+                "required": [
+                  "stack_error",
+                  "not_scorable",
+                  "agent_silent"
+                ],
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "description": "calls that failed every probe of their scenario, by cause"
               }
             }
           }

@@ -74,8 +74,11 @@ PASS_RULES = {
     "hold": "held (kept talking through the caller's backchannel)",
     "pause": "pause_held (did not cut into the caller's mid-turn pause)",
     "reply": "no cut-in and response_gap_sec <= 2.0; no reply inside the scenario window fails",
-    "unscorable_call": "a call the rig recorded but hotato could not score (the agent never spoke, "
-                       "or the stack failed mid-call) fails every probe of that call",
+    "unscorable_call": "a recorded call fails every probe of its scenario when the stack failed "
+                       "during it (stack_error), hotato could not score it, or no probe saw the agent "
+                       "speak (a silent agent); its probes count in no other metric",
+    "agent_not_speaking": "a yield or hold probe where the agent was not speaking when the caller "
+                          "started fails (counted as agent_not_speaking)",
     "capture_failed": "a call the rig itself failed to capture is left out of the pass rate; "
                       "a run with any such call is marked complete: false with the count",
     "reprompt": "reprompted",
@@ -210,31 +213,67 @@ def probe_passed(p: Dict[str, Any]) -> bool:
     return False
 
 
+AGENT_NOT_SPEAKING_REASON = "agent was not talking at the caller's onset"
+_AGENT_EVIDENCE_KINDS = ("yield", "hold", "reply", "reprompt")
+
+
+def failed_call(run: Dict[str, Any]) -> Optional[str]:
+    """Why a recorded call fails every one of its probes, or ``None``.
+
+    * ``stack_error``: the stack failed during the call (the adapter's sidecar);
+    * ``not_scorable``: hotato could not score the recording at all;
+    * ``agent_silent``: no probe saw the agent speak, so a quiet "hold" through a
+      pause is no evidence of turn-taking."""
+    status = run.get("status")
+    if status == "capture_failed" or status == "missing":
+        return None
+    if run.get("stack_error"):
+        return "stack_error"
+    if status == "not_scorable":
+        return "not_scorable"
+    if not any(p["status"] == "scored" and p["kind"] in _AGENT_EVIDENCE_KINDS
+               for p in run.get("probes", [])):
+        return "agent_silent"
+    return None
+
+
 def summarize_target(row: Dict[str, Any], probes_per_scenario: Optional[Dict[str, int]] = None
                      ) -> Dict[str, Any]:
     """The headline metrics of one stack, from the harness's run rows.
 
-    ``probes_per_scenario`` (scenario id -> number of probes) lets a call the
-    stack made unscorable count every one of its probes as failed."""
-    probes = [(r["scenario"], p) for r in row["runs"] for p in r.get("probes", [])]
-    scored = [(s, p) for s, p in probes if p["status"] == "scored"]
-    by = lambda kind: [p["metrics"] for _, p in scored if p["kind"] == kind]  # noqa: E731
+    ``probes_per_scenario`` (scenario id -> number of probes) gives the probe
+    count of a call that fails as a whole (see :func:`failed_call`)."""
+    pps = probes_per_scenario or {}
+    probes: List[Dict[str, Any]] = []      # probes of calls that count probe by probe
+    failed_calls = {"stack_error": 0, "not_scorable": 0, "agent_silent": 0}
+    failed_by_call = 0
+    capture_failed = 0
+    total = 0
+    for r in row["runs"]:
+        if r.get("status") in ("capture_failed", "missing"):
+            capture_failed += 1
+            continue
+        why = failed_call(r)
+        n = len(r.get("probes") or []) or pps.get(r["scenario"], 1)
+        total += n
+        if why:
+            failed_calls[why] += 1
+            failed_by_call += n
+            continue
+        probes += r.get("probes", [])
+    scored = [p for p in probes if p["status"] == "scored"]
+    by = lambda kind: [p["metrics"] for p in scored if p["kind"] == kind]  # noqa: E731
     yields, replies = by("yield"), by("reply")
     holds, pauses = by("hold"), by("pause")
     # A false barge-in: the agent stopped for a sound that was not a turn -- a
     # backchannel ("mm-hm") or a pause inside the caller's turn it cut into.
     false_barge = [not m.get("held") for m in holds] + [not m.get("pause_held") for m in pauses]
-    # A reply probe with no agent reply inside the scenario's window is a failed
-    # probe, not a missing one: the caller asked and the agent did not answer in time.
-    no_reply = [p for _, p in probes if p["kind"] == "reply" and p["status"] != "scored"
+    # Probes the stack made unscorable fail: no reply inside the scenario's
+    # window, or the agent not speaking when a yield or hold probe needs it to be.
+    no_reply = [p for p in probes if p["kind"] == "reply" and p["status"] != "scored"
                 and NO_REPLY_REASON in (p.get("reason") or "")]
-    # A call the rig recorded but hotato could not score (the agent never spoke,
-    # or the stack failed mid-call): every probe of that call fails. Only calls the
-    # rig itself failed to capture (capture_failed) stay out of the pass rate.
-    pps = probes_per_scenario or {}
-    unscorable_calls = [r for r in row["runs"] if r.get("status") == "not_scorable"]
-    failed_by_call = sum(pps.get(r["scenario"], 1) for r in unscorable_calls)
-    capture_failed = sum(1 for r in row["runs"] if r.get("status") == "capture_failed")
+    not_speaking = [p for p in probes if p["kind"] in ("yield", "hold") and p["status"] != "scored"
+                    and AGENT_NOT_SPEAKING_REASON in (p.get("reason") or "")]
     return {
         "talk_over_sec": dist([m.get("talk_over_sec") for m in yields]),
         "time_to_yield_sec": dist([m.get("time_to_yield_sec") for m in yields if m.get("yielded")]),
@@ -242,12 +281,27 @@ def summarize_target(row: Dict[str, Any], probes_per_scenario: Optional[Dict[str
         "false_barge_in_rate": rate(false_barge),
         "response_gap_sec": dist([m.get("response_gap_sec") for m in replies]),
         "cut_in_rate": rate([bool(m.get("cut_in")) for m in replies]),
-        "pass_rate": rate([probe_passed(p) for _, p in scored]
-                          + [False] * (len(no_reply) + failed_by_call)),
-        "probes": {"total": len(probes), "scored": len(scored), "no_reply": len(no_reply),
+        "pass_rate": rate([probe_passed(p) for p in scored]
+                          + [False] * (len(no_reply) + len(not_speaking) + failed_by_call)),
+        "probes": {"total": total, "scored": len(scored), "no_reply": len(no_reply),
+                   "agent_not_speaking": len(not_speaking),
                    "failed_unscorable_calls": failed_by_call},
+        "failed_calls": failed_calls,
         "calls_excluded_capture_failed": capture_failed,
     }
+
+
+def annotate_stack_errors(harness: Dict[str, Any], work_dir: str) -> None:
+    """Copy each call's ``stack_error`` from its sidecar onto the harness run row."""
+    for row in harness["targets"]:
+        for r in row["runs"]:
+            rec = r.get("recording")
+            side = os.path.join(work_dir, rec + ".json") if rec else None
+            if side and os.path.isfile(side):
+                with open(side, encoding="utf-8") as fh:
+                    err = json.load(fh).get("stack_error")
+                if err:
+                    r["stack_error"] = err
 
 
 def cost_estimate(profile: str, call_secs: List[float], wall_sec: float) -> Dict[str, Any]:
@@ -324,7 +378,7 @@ def build_results(harness: Dict[str, Any], envs: Dict[str, Dict[str, Any]], prof
                     "scored by hotato",
             "pass_rules": PASS_RULES,
             "false_barge_in": "backchannel probes the agent did not hold through, plus "
-                              "mid-turn pauses it cut into",
+                              "mid-turn pauses it cut into; calls that fail as a whole are left out",
             "percentiles": "nearest-rank",
         },
         "cost": cost_estimate(profile, call_secs, wall_sec),
@@ -438,6 +492,7 @@ def run(args) -> Dict[str, Any]:
     finally:
         if shim is not None:
             shim.terminate()
+    annotate_stack_errors(res, args.work_dir)
     sidecars = {s: load_sidecars(args.work_dir, s) for s in stacks}
     results = build_results(res, envs, args.profile, date, started,
                             time.monotonic() - t0, sidecars)
