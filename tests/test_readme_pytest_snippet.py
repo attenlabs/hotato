@@ -36,6 +36,8 @@ def test_readme_snippet_runs_and_passes(tmp_path):
 
 def _first_bash_block():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    # skip a leading ```text art block: it is a banner, not an example
+    text = re.sub(r"\A```text\n.*?```\n", "", text, count=1, flags=re.S)
     first_fence = re.search(r"```(\w*)\n", text)
     assert first_fence.group(1) == "bash", "the first code block in README.md is the check/pin/prove loop"
     return re.search(r"```bash\n(.*?)```", text, re.S).group(1)
@@ -66,5 +68,5 @@ def test_readme_first_example_is_check_pin_prove_on_the_bundled_sample(tmp_path)
 
 def test_readme_leads_with_the_measured_edge():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert text.index("What hotato measures that others don't") < text.index("## The platform")
+    assert text.index("What hotato measures that others don't") < text.index("## What it does")
     assert "median error between measured caller-onset and the human word-alignment label is **20 ms**" in text

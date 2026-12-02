@@ -10,6 +10,10 @@
 
 **Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
 
+Find what broke in your agent calls. Pin it and CI stays red until you fix it.
+
+Find what broke in your agent calls. Pin it so it never ships again.
+
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -30,20 +34,41 @@ hotato pin apx-d492a51b53ff          # pin that incident as a contract in contra
 hotato prove --contracts contracts   # the CI check: exit 1 while the failure reproduces
 ```
 
-You get a report naming what broke and when, then a contract file you commit. For your own call, `hotato check ./call.wav` prints the id to pin.
+For your own call, `hotato check ./call.wav` prints the id to pin.
 No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
+
+## In pytest
+
+`pip install hotato pytest`, then assert on a recorded call in five lines (`pytest test_call.py`, from a clone):
+
+```python
+def test_agent_yields_to_interruption(hotato_score):
+    call = "src/hotato/data/audio/01-hard-interruption.example.wav"
+    verdict = hotato_score(stereo=call, expect="yield")["events"][0]["verdict"]
+    assert verdict["did_yield"]
+    assert verdict["seconds_to_yield"] < 1.0
+```
+
+The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([docs/PYTEST.md](https://github.com/attenlabs/hotato/blob/main/docs/PYTEST.md)).
+
+## What hotato measures that others don't
+
+- Talk-over: where the agent spoke over the caller.
+- Barge-in: the agent kept talking after the caller cut in, and the time to yield.
+- Dead air and latency spikes, from the call audio on any stack.
+- On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([METHODOLOGY.md](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md)).
 
 ## What it does
 
 - **Scores calls** on outcome, policy, conversation, speech and reliability, with talk-over, barge-in, time to yield and dead air measured from the audio.
 - **Gates CI:** `hotato pin` turns an incident into a contract; `hotato prove` fails the build while it reproduces, and `hotato contract verify --replay` replays the pinned caller against your agent ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
-- **Monitors production** on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run`, and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md)).
+- **Monitors production** on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run` with alerts ([docs/MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md)).
 - **Simulates callers:** seeded personas and red-team scenarios with `hotato simulate` ([docs/SIMULATE.md](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md)).
-- **Console:** `hotato console` for scored calls, the review queue and trends ([docs/WORKSPACE.md](https://github.com/attenlabs/hotato/blob/main/docs/WORKSPACE.md)).
+- **Console:** `hotato console` for scored calls and trends ([docs/WORKSPACE.md](https://github.com/attenlabs/hotato/blob/main/docs/WORKSPACE.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](https://github.com/attenlabs/hotato/blob/main/docs/MCP.md)).
 - **Atlas:** public reports of voice-agent failure modes across stacks, at [hotato.dev/atlas](https://hotato.dev/atlas/).
 
-Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md)). On 13 recorded AMI Meeting Corpus clips the median caller-onset error against human labels is 20 ms ([METHODOLOGY.md](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md)).
+Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md)). 
 
 ## The core loop
 
