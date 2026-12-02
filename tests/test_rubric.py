@@ -471,7 +471,7 @@ def _ollama_can_judge():
                            "the judge model (daemon absent, model missing, or "
                            "inference unavailable e.g. the GPU is busy)")
 def test_ollama_judge_live(tmp_path):
-    """REAL end-to-end: a rubric scored by a live local qwen2.5vl:3b, proving
+    """REAL end-to-end: a rubric scored by the live local default judge, proving
     the shipped path works -- a valid categorical verdict + full provenance
     (model digest present, deterministic:false), plus a byte-identical cache
     replay."""

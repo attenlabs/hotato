@@ -1,7 +1,8 @@
 """hotato.sdk: a typed Python facade over the same code paths the CLI runs.
 
 Every function here calls the internal function that backs the corresponding
-``hotato`` command (``core.run_suite``/``run_single``, ``contract.verify_contracts``,
+``hotato`` command (``core.run_suite``/``run_single``, ``contract.verify_contracts``
+(also with ``--replay``),
 ``investigate.run_investigate``, ``counterexample.compile_counterexample`` /
 ``verify_counterexample``, ``transcribe.transcribe_cached``). No subprocess is
 spawned. The frozen dataclasses returned here mirror the JSON those commands
@@ -64,6 +65,8 @@ __all__ = [
     "Verdict",
     # contracts (hotato contract verify)
     "verify_contracts",
+    # replay (hotato contract verify --replay --agent TARGET)
+    "replay",
     "ContractVerifyResult",
     "ContractResult",
     # investigate (hotato investigate)
@@ -393,6 +396,10 @@ class ContractResult:
     measurement: Mapping[str, Any] = field(default_factory=dict)
     authenticity_reason: Optional[str] = None
     assertions: Optional[Mapping[str, Any]] = None
+    replay: Optional[Mapping[str, Any]] = None
+    """Replay lane only: the replay receipt (target, the new recording's path,
+    the sha256 of each channel, ...) or ``{"target", "error"}`` when the call
+    could not be completed. ``None`` on the frozen lane."""
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> "ContractResult":
@@ -412,6 +419,7 @@ class ContractResult:
             assertions=(
                 dict(d["assertions"]) if d.get("assertions") is not None else None
             ),
+            replay=dict(d["replay"]) if d.get("replay") is not None else None,
         )
 
 
@@ -435,6 +443,10 @@ class ContractVerifyResult:
     refused: int
     assertions_failed: int
     exit_code: int
+    lane: Optional[str] = None
+    """``"replay"`` on the replay lane; ``None`` on the frozen lane."""
+    replay: Optional[Mapping[str, Any]] = None
+    """Replay lane only: target, target kind, pace, frame length and seed."""
 
     @property
     def passed(self) -> bool:
@@ -455,6 +467,8 @@ class ContractVerifyResult:
             refused=int(d["refused"]),
             assertions_failed=int(d["assertions_failed"]),
             exit_code=int(d["exit_code"]),
+            lane=d.get("lane"),
+            replay=dict(d["replay"]) if d.get("replay") is not None else None,
         )
 
 
@@ -482,6 +496,81 @@ def verify_contracts(
     """
     v = _contract.verify_contracts(
         _as_path(path), transcript_path=_opt_path(transcript_path)
+    )
+    return ContractVerifyResult.from_json(v)
+
+
+def replay(
+    path: PathArg,
+    agent: str,
+    *,
+    out_dir: PathArg = "hotato-replay",
+    seed: Optional[int] = None,
+    pace: str = "lockstep",
+    frame_ms: int = 20,
+    timeout: float = 10.0,
+    allow_remote: bool = False,
+    transcript_path: Optional[PathArg] = None,
+) -> ContractVerifyResult:
+    """Replay each pinned contract's caller audio against the agent under test
+    and score the new call: ``hotato contract verify PATH --replay --agent
+    AGENT``, in-process.
+
+    ``path`` is one ``<id>.hotato`` bundle or a directory of them. ``agent`` is
+    the replay target, exactly as ``--agent`` takes it:
+
+    * ``"cmd:python agent.py --replay"``: a local agent process;
+    * ``"ws://127.0.0.1:8765/replay"``: a ``hotato.replay.v1`` bridge;
+    * ``"livekit:ws://127.0.0.1:7880"``: a LiveKit Agents worker (needs the
+      ``hotato[livekit]`` extra and ``LIVEKIT_API_KEY`` /
+      ``LIVEKIT_API_SECRET``; options ``room=``, ``agent=``, ``agent_name=``);
+    * ``"pipecat:ws://127.0.0.1:8765"``: a Pipecat bot on a WebSocket
+      transport with ``ProtobufFrameSerializer`` (needs ``hotato[pipecat]``;
+      option ``rate=``).
+
+    The keyword arguments are the CLI's replay flags: ``out_dir``
+    (``--replay-out``, where each new two-channel recording is written),
+    ``seed`` (``--replay-seed``, default derived from the contract id),
+    ``pace`` (``--replay-pace``: ``"lockstep"`` or ``"realtime"``; the LiveKit
+    and Pipecat targets always run in real time), ``frame_ms``
+    (``--replay-frame-ms``: 10, 20, 40 or 60), ``timeout``
+    (``--replay-timeout``, seconds per step: connect, agent join, one frame),
+    ``allow_remote`` (``--replay-allow-remote``: required for a non-loopback
+    target, which must then use ``wss://``) and ``transcript_path``
+    (``--transcript``, for embedded assertions).
+
+    Returns the same :class:`ContractVerifyResult` as :func:`verify_contracts`,
+    with ``lane == "replay"`` and each :attr:`ContractResult.replay` holding the
+    replay receipt (the new recording's path, channel hashes, whether the agent
+    audio changed). A call that could not be completed (agent unreachable,
+    agent silent, agent left) is a non-passing, not-scorable contract; it
+    does not raise. A bad target or flag raises ``ValueError``; a stack target
+    whose optional extra is missing raises :class:`BackendUnavailable`. Both
+    are raised before any agent is started or dialled.
+
+    Example:
+        from hotato.sdk import replay
+
+        result = replay("contracts/", "pipecat:ws://127.0.0.1:8765")
+        print(result.passed)
+        for c in result.results:
+            print(c.id, c.passed, c.not_scorable_reason, (c.replay or {}).get("recording"))
+    """
+    from . import replay as _replay
+
+    target = _replay.parse_target(agent, allow_remote=bool(allow_remote))
+    if pace not in _replay.PACES:
+        raise ValueError(f"pace must be one of {_replay.PACES}")
+    if isinstance(frame_ms, bool) or frame_ms not in (10, 20, 40, 60):
+        raise ValueError("frame_ms must be one of (10, 20, 40, 60)")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+        raise ValueError("timeout must be a positive number of seconds")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
+        raise ValueError("seed must be a non-negative integer")
+    v = _contract.verify_contracts(
+        _as_path(path), transcript_path=_opt_path(transcript_path),
+        replay={"target": target, "out_dir": _as_path(out_dir), "seed": seed,
+                "frame_ms": frame_ms, "pace": pace, "timeout": float(timeout)},
     )
     return ContractVerifyResult.from_json(v)
 

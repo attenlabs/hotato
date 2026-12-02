@@ -2,67 +2,46 @@
 FILE: README.md
 ================================================================================
 
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hotato-banner-dark.svg">
-  <img src=".github/assets/hotato-banner.svg" alt="hotato: simulate, monitor and gate voice agents in CI" width="560" style="max-width:100%;height:auto;">
-</picture>
-
-<p>
-<a href="https://pypi.org/project/hotato/"><img src="https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi" alt="PyPI version"></a>
-<a href="https://pypistats.org/packages/hotato"><img src="https://img.shields.io/pypi/dm/hotato?style=flat-square&color=ff5a1f&label=downloads" alt="Downloads per month"></a>
-<a href="https://pypi.org/project/hotato/"><img src="https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python" alt="Python versions"></a>
-<a href="https://github.com/attenlabs/hotato/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests" alt="CI status"></a>
-<a href="https://inspect.software/software/attenlabs/hotato"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Finspect.software%2Fbadge%2Fv1%2Fattenlabs%2Fhotato.json&style=flat-square&color=ff5a1f" alt="inspect.software software health: grade A"></a>
-<a href="https://github.com/attenlabs/hotato/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license" alt="MIT license"></a></p>
-<!-- Stars badge (shields.io github/stars/attenlabs/hotato): add once the repo passes ~25 stars. -->
+```text
+   ) )  ( (
+  .-~~~~~~-.     __           __          __
+ /  o    o  \   |  |--.-----.|  |_.---.-.|  |_.-----.
+(    '--'    )  |     |  _  ||   _|  _  ||   _|  _  |
+ `-.______.-'   |__|__|_____||____|___._||____|_____|
+```
 
 # hotato
 
 **Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
 
-**What hotato measures that others don't:** where the agent talked over the caller (talk-over), kept talking after a barge-in, or left the caller in dead air or a latency spike, measured from the call audio on any stack.
-On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms**.
-
 Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
-Vapi, Retell, Twilio, Bland, Synthflow, Millis, LiveKit, Pipecat, or local audio. MIT.
+[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
+[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
+[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
-**[hotato.dev](https://hotato.dev)** &#183; [Docs](docs/README.md) &#183; [Atlas](https://hotato.dev/atlas/)
+**The caller interrupted. Your agent kept talking.**
 
-</div>
-
-## The platform
-
-| Area | What it does | Start here |
-| :-- | :-- | :-- |
-| **Simulate** | Seeded scripted callers: a persona pack, your own scenarios, and red-team callers (prompt injection, jailbreak, social engineering, PII leakage). | `hotato simulate --list` &#183; [SIMULATE.md](docs/SIMULATE.md) |
-| **Evaluate** | Turn-timing metrics from the audio, assertions over transcript and trace, judge rubrics on a local model, scorecards across outcome, policy, conversation, speech, reliability. | `hotato check ./call.wav` &#183; [ASSERTIONS.md](docs/ASSERTIONS.md) &#183; [RUBRIC.md](docs/RUBRIC.md) |
-| **Monitor** | Checks every new production call on LiveKit, Pipecat, Vapi and Retell (plus Telnyx and ElevenLabs); alert rules page Slack, PagerDuty, Teams, email or a webhook. `hotato pull` fetches calls from Twilio, Bland, Synthflow, Millis and more. | `hotato monitor run --stack vapi --rules rules.json` &#183; [MONITOR.md](docs/MONITOR.md) |
-| **Review** | A review queue of flagged calls; each pass/fail label is saved as a file and calibrates the judge. | `/review` in `hotato console` &#183; [WORKSPACE.md](docs/WORKSPACE.md) |
-| **Trends and latency** | Per-turn STT, LLM and TTS latency with P50/P95 from OTel traces; daily trends and the latency distribution in the console. | `hotato trace latency --otel trace.json` &#183; [LATENCY-STAGES.md](docs/LATENCY-STAGES.md) |
-| **CI gate** | Pins a failing call as a content-addressed contract; the GitHub Action fails the pull request while it still fails. | `hotato pin apx-<id>` &#183; [CI.md](docs/CI.md) |
-| **Team console** | Self-hosted team web app: scored calls, persona test runs, alert rules and connections. | `docker compose up` &#183; [CLOUD.md](docs/CLOUD.md) |
-| **Atlas** | Public reports of voice-agent failure modes across stacks, grouped by mode, regenerated hourly. | https://hotato.dev/atlas/ |
+Transcripts put both voices in neat turns, so they hide what callers feel: the agent talking over them, ignoring a barge-in, or going quiet for seconds.
+hotato reads the call audio (one channel per party), finds those moments, and pins each one as a test, so CI stays red until the agent is fixed.
+Voice agent regression testing: pytest for voice agent calls.
 
 ## Quickstart
 
-### CLI
-
-Score one recording for talk-over and silence, then turn the failure it finds into a CI test. This runs on the bundled sample, with no account and no key:
-
 ```bash
 pip install hotato
-hotato check --demo                  # barge-in, talk-over and dead air from the audio; prints an apx- id
+hotato check --demo                  # a bundled failing call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
 hotato pin apx-d492a51b53ff          # pin that incident as a contract in contracts/
 hotato prove --contracts contracts   # the CI check: exit 1 while the failure reproduces
 ```
 
 For your own call, `hotato check ./call.wav` prints the id to pin.
+No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
 
-`pip install hotato pytest`, then assert on a recorded call in five lines
-(`pytest test_call.py`, from a clone):
+## In pytest
+
+`pip install hotato pytest`, then assert on a recorded call in five lines (`pytest test_call.py`, from a clone):
 
 ```python
 def test_agent_yields_to_interruption(hotato_score):
@@ -72,63 +51,38 @@ def test_agent_yields_to_interruption(hotato_score):
     assert verdict["seconds_to_yield"] < 1.0
 ```
 
-The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([`docs/PYTEST.md`](docs/PYTEST.md)).
-Or straight from the shell:
+The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([docs/PYTEST.md](docs/PYTEST.md)).
 
-```bash
-pip install hotato
-hotato check --demo             # a bundled failing call: what broke, and when
-hotato check ./call.wav         # then your own recording
-hotato vapi health              # or your recent Vapi calls
-```
+## What hotato measures that others don't
 
-### Wire it into your agent repo
+- Talk-over: where the agent spoke over the caller.
+- Barge-in: the agent kept talking after the caller cut in, and the time to yield.
+- Dead air and latency spikes, from the call audio on any stack.
+- On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([METHODOLOGY.md](METHODOLOGY.md)).
 
-From the root of a LiveKit, Pipecat, Vapi, Retell, Twilio, ElevenLabs, Deepgram or Telnyx agent repo:
+## What it does
 
-```bash
-pip install hotato pytest
-hotato init --ci github --agents             # stack read from your dependencies; --dry-run prints the plan
-pytest -q tests/test_hotato_turn_taking.py   # talk-over, cut-off and dead air, offline
-```
+- **Scores calls** on outcome, policy, conversation, speech and reliability, with talk-over, barge-in, time to yield and dead air measured from the audio.
+- **Gates CI:** `hotato pin` turns an incident into a contract; `hotato prove` fails the build while it reproduces, and `hotato contract verify --replay` replays the pinned caller against your agent ([docs/REPLAY.md](docs/REPLAY.md)).
+- **Monitors production** on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run` with alerts ([docs/MONITOR.md](docs/MONITOR.md)).
+- **Simulates callers:** seeded personas and red-team scenarios with `hotato simulate` ([docs/SIMULATE.md](docs/SIMULATE.md)).
+- **Console:** `hotato console` for scored calls and trends ([docs/WORKSPACE.md](docs/WORKSPACE.md)).
+- **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
+- **Atlas:** public reports of voice-agent failure modes across stacks, at [hotato.dev/atlas](https://hotato.dev/atlas/).
 
-It writes `hotato.checks.json`, a pytest test on the hotato plugin, a GitHub workflow and an `AGENTS.md` section, and never overwrites a file that exists.
-Committed starters: [`examples/livekit-starter`](examples/livekit-starter/), [`examples/pipecat-starter`](examples/pipecat-starter/). Details: [`docs/INIT.md`](docs/INIT.md).
+Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
 
-### Docker
+## The core loop
 
-The team console, self-hosted, from a clone, in one command:
+<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
+1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
+2. `hotato scan ./calls` -- the folder health report over a directory
+3. `hotato vapi health` -- pull recent Vapi calls and write the health report
+4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
+5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
+<!-- core-loop:end -->
 
-```bash
-docker compose up
-```
-
-Port 8080 taken? `HOTATO_PORT=8081 docker compose up`.
-
-It starts the console with Postgres, generated secrets and a seeded demo workspace, and prints the URL (`http://localhost:8080`) and the first sign-in's password ([`docs/SELF-HOST.md`](docs/SELF-HOST.md)). That owner's own project starts with the demo's failing calls as sample data: open one, press **Add to test set**, then **Run test set**. Pulls, test-set runs and webhook calls run as background jobs with a per-project and per-member limit; send the webhook token in an `Authorization: Bearer` header ([`docs/CLOUD.md`](docs/CLOUD.md)).
-
-The same console on your laptop, with no Docker and no account, filled with the demo workspace:
-
-```bash
-pip install 'hotato[cloud]'
-hotato ui --demo
-```
-
-Details: [`docs/LOCAL-UI.md`](docs/LOCAL-UI.md).
-
-Advanced, for production installs that pass every secret by hand (no demo; the first `/signup` creates the first account):
-
-```bash
-export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
-export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
-docker compose -f docker-compose.cloud.yml up -d --build
-```
-
-The read-only evidence workspace is `docker compose --profile workspace up -d` on `127.0.0.1:8321`.
-
-### CI
-
-The exit code **is** the verdict: `0` pass, `1` fail, `2` refuse (could not tell).
+## GitHub Actions
 
 ```yaml
 # .github/workflows/voice-qa.yml
@@ -144,102 +98,11 @@ jobs:
           hotato-version: 1.24.0
 ```
 
-`contracts/` holds what `pin` wrote. Full workflow: [`docs/CI.md`](docs/CI.md).
-Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place:
-the verdict, what failed with its evidence, and what changed against the base branch ([`docs/PR-COMMENT.md`](docs/PR-COMMENT.md)).
+Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place. Full workflow: [docs/CI.md](docs/CI.md).
 
-## Why hotato
+## Links
 
-- **Offline and deterministic.** The core is stdlib-only Python with no network call of its own; the same recording gives the same report, byte for byte.
-- **Audio-level timing.** It measures the gap between the two voices, where barge-in, talk-over and dead air live and a transcript cannot see.
-- **MIT, no seat cap.** Self-host the CLI, the console and the team app; no per-seat, per-run or per-event meter.
-- **Evidence you can re-run.** Every verdict carries its own evidence and links to the policy it stands on ([`docs/EVIDENCE-CONTRACT.md`](docs/EVIDENCE-CONTRACT.md)).
-
-## What it finds
-
-| Failure | What hotato measures |
-| :-- | :-- |
-| **Say-do gap** | The caller interrupts to cancel (a barge-in), the agent says "canceled", the booking tool fires anyway: turn timing from the audio, the tool call from your OTel trace. |
-| **Latency spike** | The pause before a reply going from 800 ms to over 2 s. |
-| **Dead air** | That pause reaching 5 s, or the line going quiet. |
-| **Talk-over** | The agent starts a fresh utterance over the caller. |
-
-<img src="docs/assets/hotato-demo-report.png" alt="The hotato report for the bundled demo call: the agent talks over a 2.0 s interruption, marked FAIL with the fix" width="720" style="max-width:100%;height:auto;">
-
-The voice failure atlas: public reports of voice-agent failure modes, grouped by mode and regenerated hourly: https://hotato.dev/atlas/
-
-Bland, Synthflow and Millis mix both voices onto one channel, so `hotato <stack> health` measures
-silence timing, dead air and latency gaps there, each finding with its measured confidence;
-barge-in and talk-over need two channels.
-
-## The core loop
-
-<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
-2. `hotato scan ./calls` -- the folder health report over a directory
-3. `hotato vapi health` -- pull recent Vapi calls and write the health report
-4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
-5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
-<!-- core-loop:end -->
-
-`hotato pin` turns one incident into a portable failure check; `hotato prove` re-measures every stored check
-and fails the build rather than pass on evidence it cannot re-read.
-Clearing a pinned check takes a fresh call of the same moment. In CI, `hotato contract verify contracts --replay --agent TARGET` replays each pinned caller against the agent built from the pull request and scores the new call, so the PR stays red until the call passes ([`docs/REPLAY.md`](docs/REPLAY.md)). Against the deployed agent: `hotato drive <bundle>` (Vapi, Twilio or Telnyx) or [`docs/RECAPTURE.md`](docs/RECAPTURE.md).
-
-For continuous use: `hotato monitor run` on LiveKit, Pipecat, Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
-
-## Point your agent at it
-
-Point Claude Code, Cursor, or any coding agent at this repo: it reads [`AGENTS.md`](AGENTS.md) and runs the loop end to end offline, no key.
-Over local stdio the MCP server adds the scorer plus read/verify/propose tools:
-`uvx --from "hotato[mcp]" hotato-mcp` ([`docs/MCP.md`](docs/MCP.md)). Deploying is yours.
-
-## Go deeper
-
-The whole loop, command by command: [`docs/LIFECYCLE.md`](docs/LIFECYCLE.md).
-First touch to a CI gate: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
-Feed it what you already have: [`docs/CONNECT.md`](docs/CONNECT.md) &#183;
-[`docs/TRACE.md`](docs/TRACE.md) &#183; [`docs/SIMULATE.md`](docs/SIMULATE.md) &#183; [`docs/TESTS.md`](docs/TESTS.md).
-Next to the hosted alternatives: [`docs/COMPARE.md`](docs/COMPARE.md).
-A report for every live session: [`docs/livekit-reporter.md`](docs/livekit-reporter.md) (LiveKit AgentSession) &#183; [`docs/pipecat-observer.md`](docs/pipecat-observer.md) (Pipecat observer).
-
-The deep toolkit -- capture, simulation, load, benchmarking, the fix ladder,
-the fleet control plane -- lives under `hotato lab` (`hotato lab --help`).
-The public commands are durable; every command name that worked before 1.17 still runs unchanged.
-
-## Specifications
-
-| Property | Value |
-| :-- | :-- |
-| Footprint | ~10 MiB installed, 0 runtime dependencies (stdlib-only) |
-| Reproducibility | byte-for-byte: the same recording, the same report |
-| Exit codes | `0` pass &#183; `1` fail &#183; `2` refuse |
-| Release integrity | OIDC Trusted Publishing + build-provenance attested |
-| Runtime | offline, off the production data path |
-
-<details>
-<summary><b>Verify the measurement yourself</b></summary>
-
-```bash
-PYTHONPATH=src python3 -m hotato.benchmark \
-  --scenarios corpus/real/scenarios --audio corpus/real/audio
-```
-
-On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms**. Provenance: [`corpus/real/README.md`](corpus/real/README.md) &#183; method: [`METHODOLOGY.md`](METHODOLOGY.md).
-
-Timing is measurable only when the two voices arrive on separate channels; a mono or mixed export is marked **NOT SCORABLE** and refused (`hotato trust --stereo call.wav`). The full four-tier evidence policy (what each verdict stands on, per input) is [`docs/EVIDENCE-CONTRACT.md`](docs/EVIDENCE-CONTRACT.md).
-
-</details>
-
-## Contribute
-
-Issues and PRs welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md) &#183; [`SECURITY.md`](SECURITY.md) &#183; [`CHANGELOG`](CHANGELOG.md) &#183; [`docs/`](docs/)
-
-## License
-
-MIT ([`LICENSE`](LICENSE))
-
-<div align="center"><sub>Know when to pass it on.</sub></div>
+[Docs](https://hotato.dev/docs/) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [MCP](docs/MCP.md) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md) &#183; [MIT licence](LICENSE)
 
 mcp-name: io.github.attenlabs/hotato
 
@@ -1628,11 +1491,14 @@ exactly as before.
 | `--agent` | What it is |
 |---|---|
 | `cmd:<command line>` | A local agent process. Hotato writes caller frames to its stdin and reads one frame of agent audio back from its stdout per caller frame. No shell: the command line is split with `shlex`. |
-| `ws://127.0.0.1:PORT/PATH` | A bridge speaking `hotato.replay.v1` over WebSocket: the seam for a LiveKit room, a Pipecat pipeline, a SIP leg or a hosted agent. Loopback only by default. |
-| `wss://host/PATH` + `--replay-allow-remote` | A remote bridge. The pinned caller audio leaves the machine, so it needs the explicit flag, and plaintext `ws://` is refused off loopback. |
+| `livekit:ws://127.0.0.1:7880` | A LiveKit Agents worker. Hotato joins a room as the caller, plays the caller audio into it and records the agent's audio track. Needs `pip install 'hotato[livekit]'`. See [LiveKit Agents](#livekit-agents). |
+| `pipecat:ws://127.0.0.1:8765` | A Pipecat bot on a WebSocket transport with `ProtobufFrameSerializer`. Needs `pip install 'hotato[pipecat]'`. See [Pipecat](#pipecat). |
+| `ws://127.0.0.1:PORT/PATH` | A bridge speaking `hotato.replay.v1` over WebSocket: the seam for a SIP leg, a hosted agent or any other stack. Loopback only by default. |
+| `wss://host/PATH` + `--replay-allow-remote` | A remote bridge, LiveKit server or Pipecat bot. The pinned caller audio leaves the machine, so it needs the explicit flag, and plaintext `ws://` is refused off loopback. |
 
 Anything else (`sip:`, `https:`, a phone number) is refused with exit 2:
-reach those agents through a bridge.
+reach those agents through a bridge. A `livekit:` or `pipecat:` target whose
+extra is not installed is also exit 2, before any contract is read.
 
 ## The protocol: `hotato.replay.v1`
 
@@ -1684,6 +1550,163 @@ message of the same size. Hotato ends with `{"schema": "hotato.replay.v1",
 "type": "end"}` and closes. The bridge can send `{"type": "error",
 "message": "..."}` at any point to stop the call.
 
+## LiveKit Agents
+
+```bash
+pip install 'hotato[livekit]'
+export LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret   # the keys your agent uses
+hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880
+```
+
+For each contract, hotato:
+
+1. creates a fresh room, `hotato-replay-<contract id>-<random>`, and joins it
+   as the participant `hotato-caller`, with a 15-minute token it signs from
+   `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (the same variables a LiveKit
+   agent reads; the secret never appears in the result);
+2. waits for the agent to join and to subscribe to the caller's audio. A
+   worker with automatic dispatch gets a job for every new room and joins as
+   `agent-<job id>`, which the default `agent=agent-*` matches, so the agent
+   code needs no change;
+3. publishes the pinned caller channel as a microphone track, in real time,
+   in `--replay-frame-ms` frames;
+4. records the agent's audio track at the contract's sample rate, placed on
+   the caller's timeline by when it arrived, and scores that.
+
+Options go in the query:
+
+| Option | Meaning |
+|---|---|
+| `room=NAME` | Use this room instead of a fresh one per contract. |
+| `agent=IDENTITY` | The agent's participant identity. A trailing `*` matches a prefix. Default `agent-*`. |
+| `agent_name=NAME` | For a worker registered with an `agent_name` (explicit dispatch): the token asks LiveKit to dispatch that agent into the room. |
+
+`livekit:` with no URL uses `LIVEKIT_URL`. LiveKit Cloud is a remote target:
+`--agent livekit:wss://<project>.livekit.cloud --replay-allow-remote`.
+
+`--replay-timeout` (default 10 s) bounds the connection, the agent joining
+and its subscription. A worker that starts cold can need 30 s. If any of those
+does not happen, the agent leaves before the caller audio ends, or the agent
+sends no sound at all, the contract is reported not scorable (exit 1), with
+the reason.
+
+In CI, run LiveKit's dev server and your worker next to the check:
+
+```yaml
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    env:
+      LIVEKIT_URL: ws://127.0.0.1:7880
+      LIVEKIT_API_KEY: devkey
+      LIVEKIT_API_SECRET: secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install 'hotato[livekit]' -r requirements.txt
+      - run: docker run -d --network host livekit/livekit-server --dev
+      - run: python agent.py start &
+      - run: hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880 --replay-timeout 30
+```
+
+`livekit-server --dev` accepts the key `devkey` with the secret `secret`.
+Your agent's own keys (for the speech and model services it calls) go in the
+job's secrets as usual.
+
+## Pipecat
+
+```bash
+pip install 'hotato[pipecat]'
+hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765
+```
+
+Hotato connects to the bot's WebSocket transport as the client, sends the
+pinned caller channel in real time as Pipecat audio frames, and records the
+audio frames the bot sends back, placed on the caller's timeline by when they
+arrived.
+
+The bot needs a WebSocket transport with Pipecat's protobuf serializer. If it
+already uses `WebsocketServerTransport` or `FastAPIWebsocketTransport` with
+`ProtobufFrameSerializer` (the serializer Pipecat's own web client uses),
+point hotato at it as it is. Otherwise, swap the transport for the test run
+and keep the rest of the pipeline:
+
+```python
+from pipecat.serializers.protobuf import ProtobufFrameSerializer
+from pipecat.transports.websocket.server import (
+    WebsocketServerParams,
+    WebsocketServerTransport,
+)
+
+transport = WebsocketServerTransport(
+    host="127.0.0.1",
+    port=8765,
+    params=WebsocketServerParams(
+        serializer=ProtobufFrameSerializer(),
+        audio_in_enabled=True,
+        audio_out_enabled=True,
+    ),
+)
+```
+
+Why this path: it is Pipecat's own transport and wire format, so the bot runs
+the same pipeline it runs in production (speech-to-text, model,
+text-to-speech, voice activity detection, interruptions, output pacing), and
+the change is at most one transport. Two other paths were considered. A shim
+that runs the pipeline inside hotato's process would need hotato to import
+the bot's code and Pipecat, and would still replace the transport. A
+telephony serializer (Twilio and the like) carries 8 kHz mu-law audio and
+expects a provider's call session. The protobuf serializer carries plain
+16-bit audio at the pipeline's rate.
+
+Options go in the query:
+
+| Option | Meaning |
+|---|---|
+| `rate=HZ` | The sample rate the bot's pipeline expects. Caller audio is resampled to it, and the bot's audio back to the contract's rate. Default: the contract's rate. |
+
+Other query parameters stay on the URL the bot receives.
+
+If the bot cannot be reached, closes the connection before the caller audio
+ends, sends something that is not a Pipecat frame, or sends no sound at all,
+the contract is reported not scorable (exit 1), with the reason.
+
+In CI, start the bot next to the check:
+
+```yaml
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install 'hotato[pipecat]' -r requirements.txt
+      - run: python bot.py &
+      - run: for i in $(seq 30); do nc -z 127.0.0.1 8765 && break; sleep 1; done
+      - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765
+```
+
+## From Python
+
+`hotato.sdk.replay` runs the same replay in-process and returns the scored
+result:
+
+```python
+from hotato.sdk import replay
+
+result = replay("contracts/", "livekit:ws://127.0.0.1:7880", timeout=30)
+print(result.passed)
+for c in result.results:
+    print(c.id, c.passed, c.not_scorable_reason, (c.replay or {}).get("recording"))
+```
+
+Its arguments are the CLI's: `agent` is `--agent`, and `out_dir`, `seed`,
+`pace`, `frame_ms`, `timeout` and `allow_remote` are the `--replay-*` flags.
+
 ## Determinism
 
 - The caller side is fixed: the pinned caller channel, in fixed frames, on a
@@ -1695,6 +1718,9 @@ message of the same size. Hotato ends with `{"schema": "hotato.replay.v1",
 - The seed defaults to a value derived from the contract id, the same on
   every run; `--replay-seed N` overrides it. It is recorded in the result.
 - A deterministic agent produces a byte-identical recording on every run.
+- LiveKit and Pipecat targets run in real time: the agent runs on a wall
+  clock, so `--replay-pace` does not apply to them. Their recordings carry
+  the transport's real timing and are not byte-identical from run to run.
 
 Each replayed result carries a `replay` block: target, pace, frame length,
 seed, the new recording's path, the sha256 of the caller and agent channels,
@@ -1716,6 +1742,10 @@ pinned caller against it, and gates on the result. An installed hotato
 without `--replay` refuses the input (exit 2) rather than silently falling
 back to the frozen re-score.
 
+The Action's default install carries no optional extras. For a `livekit:` or
+`pipecat:` target, use the job steps under [LiveKit Agents](#livekit-agents)
+or [Pipecat](#pipecat), which install the extra.
+
 `hotato prove --contracts DIR --replay-agent TARGET` runs the contracts lane
 the same way; its claim scope is then `test_suite` (a test executed against
 the agent), not `captured_evidence`.
@@ -1730,10 +1760,14 @@ the agent), not `captured_evidence`.
   after). An agent that needs earlier conversation to reach that state
   (mid-answer when the caller barges in) has to be set up for it, for
   example by starting its reply on the first frame. The hello and the
-  environment carry the onset to help.
+  environment carry the onset to help. On a `livekit:` or `pipecat:` target
+  the recording starts with the first caller frame: anything the agent says
+  before it (a greeting as it joins) is not in the recording.
 - **Replay feeds audio, not a network.** A bridge decides how faithfully it
   reproduces the carrier, codec and latency of the real call. A
-  `cmd:` agent runs without them.
+  `cmd:` agent runs without them. A `livekit:` or `pipecat:` target goes
+  through the stack's own transport, so that transport's latency is in the
+  recording; the telephone carrier is not.
 - **One replay is one data point** for a non-deterministic agent. Run it more
   than once, or fold it into `hotato verify --before --after` for a rate.
 - **Diarized-mono contracts cannot be replayed**: there is no separate caller
@@ -7573,6 +7607,7 @@ exit code.
 | `--diarizer pyannoteai` (`contract create --mono --diarize`, `run --mono --diarize`) | uploads the mono audio to `pyannote.ai` for diarization | requires `--egress-opt-in` (exit 2 without it); the default diarizer (`pyannote`, local) stays offline. See `diarize.py`: `build_pyannoteai_backend` |
 | `hotato[judge]` (`rubric run`, `rubric calibrate`, `test run` rubric lane) | nothing on the default path -- the judge is a LOCAL Ollama model (`http://localhost:11434`), reached with only the stdlib (`urllib`). The transcript stays on your machine | N/A on the default (local) path. `rubric.py`: `OllamaJudge` |
 | `--judge-provider hosted --judge-endpoint URL` (any rubric command) | sends the transcript + rubric criterion to a hosted OpenAI/Anthropic-compatible `/chat/completions` endpoint you name | requires `--judge-egress-opt-in` (exit 2 without it); the default local judge stays on your machine. `rubric.py`: `HostedJudge` (raises `EgressRefused` without the flag) |
+| `--judge openai-compat:<base_url>#<model>` (vLLM, llama.cpp server, LM Studio, Ollama `/v1`) | nothing when `base_url` is `localhost`/`127.0.0.1`/`::1`: the transcript goes only to that server on your machine, and an ambient `HTTP_PROXY` is skipped for it | a non-local `base_url` requires `--judge-egress-opt-in` (exit 2 without it). `rubric.py`: `OpenAICompatJudge` |
 | A non-local `--judge-endpoint` (e.g. a remote Ollama host) | reaches that host | same gate -- requires `--judge-egress-opt-in`. `localhost`/`127.0.0.1`/`::1` skip it. `rubric.py`: `OllamaJudge._is_local_endpoint` |
 | `--notify URL` (`sweep`, `fleet run`) | POSTs one JSON summary -- counts, top candidate moments (id, kind, timing numbers only), local artifact paths, plus a `text` line for Slack incoming webhooks. Audio, credentials, and transcript text stay out of it | off by default; fires only with an explicit, repeatable `--notify URL`. A non-http(s) scheme is refused (exit 2) before any network attempt. Once sent, delivery is fail-open -- a down or slow webhook logs one stderr warning and the run keeps going. See `notify.py`: `post_notification` |
 | `--notify URL` (`contract verify`) | POSTs one JSON run-summary when the gate finishes -- kind `contract-verify`, the pass/fail counts (`passed`/`failed`/`tampered`/`refused`/`assertions_failed`, reported as separate fields, never blended), the top FAILING contracts' ids + measured timing (`did_yield`/`seconds_to_yield`/`talk_over_sec`), plus a `text` line for Slack. Audio, credentials, transcript text, and file/bundle paths all stay out of it (this payload carries no artifact paths, unlike sweep's) | off by default; fires on every verify (pass or fail) only with an explicit, repeatable `--notify URL`. A non-http(s) scheme is refused (exit 2) before the re-score. Delivery is fail-open -- a down webhook never raises and never changes the verify exit code. See `notify.py`: `contract_verify_payload` / `post_notification` |
@@ -11549,6 +11584,235 @@ path with every other one that reaches the network.
 
 
 ================================================================================
+FILE: docs/OTEL-VOICE-CONVENTIONS.md
+================================================================================
+
+# OpenTelemetry voice semantic conventions (`hotato.voice`, version 0.1.0)
+
+**What this is.** A set of OpenTelemetry span names and attributes for voice
+agents: turn boundaries, barge-in and interruption, talk-over, and the latency
+of each stage between the caller finishing a sentence and hearing the agent
+answer (speech to text, end-of-turn detection, LLM, text to speech, time to
+first audio). hotato emits them on export and reads them on ingest. Any other
+tool can adopt them: this page is the whole spec.
+
+**Why.** The OpenTelemetry GenAI semantic conventions describe LLM calls
+(model, tokens, chat and tool spans). They say nothing about what makes a
+voice agent different: who was speaking when, whether the agent talked over
+the caller, and how long the caller waited in silence. Each voice framework
+records some of this under its own names (`lk.*` in LiveKit Agents,
+`metrics.ttfb` in Pipecat). These conventions give the voice layer one set of
+names. Everything GenAI already names keeps its `gen_ai.*` name.
+
+**Background you need.** An OpenTelemetry *span* is one timed operation with
+a name, a start, an end, a parent and key/value *attributes*. A *turn* here is
+one agent response. A *barge-in* is the caller starting to speak while the
+agent's audio is still playing.
+
+**Status.** Proposed, version 0.1.0. Changes are additive: a new attribute or
+enum value may appear, an existing name keeps its meaning. The version is the
+instrumentation scope version (`scope.name` = `hotato.voice`).
+
+Section 5 covers the other half: how hotato reads the traces agents already
+emit (OpenTelemetry GenAI, OpenInference, Traceloop/OpenLLMetry, Vercel AI
+SDK, pydantic-ai/Logfire, LiveKit Agents, Pipecat) into the same view, with no
+new instrumentation.
+
+## 1. Spans
+
+| Span name | Parent | Starts | Ends |
+| --- | --- | --- | --- |
+| `voice.conversation` | none (root) | first span of the call | last span of the call |
+| `voice.turn` | `voice.conversation` | the agent's turn: the source's turn span (`turn`, `agent_turn`), else its LLM call, else its TTS call | the source turn span's end, else the next turn's start, else the end of the call |
+
+Point events of a call (a TTS cancel request, an ASR partial, a first token)
+are span events on `voice.conversation`. A stage span (STT, LLM, TTS, tool)
+keeps its own name and is parented to the `voice.turn` it starts in.
+
+## 2. Attributes
+
+All durations are seconds, as doubles, per the OpenTelemetry unit guidance.
+An attribute whose value the trace does not carry is left out. It is never
+written as 0.
+
+| Attribute | Type | Unit | Example | Set on | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `hotato.voice.turn.index` | int | - | `3` | voice.turn | 1-based position of the turn in the call. |
+| `hotato.voice.turn.count` | int | - | `12` | voice.conversation | Number of voice.turn spans in the call. |
+| `hotato.voice.turn.end_reason` | string | - | `interrupted` | voice.turn | How the agent's response ended: `completed` or `interrupted`. Absent when the trace does not say. |
+| `hotato.voice.speaker` | string | - | `caller` | speech spans | Whose audio the span covers: `caller` or `agent`. |
+| `hotato.voice.interrupted` | boolean | - | `true` | voice.turn; turn and TTS spans | The caller cut the agent's response off before it finished (a source flag such as `lk.interrupted` or `turn.was_interrupted`, or a TTS cancel in the turn). |
+| `hotato.voice.barge_in.count` | int | - | `1` | voice.turn; voice.conversation | Caller speech onsets that began while agent audio was playing. |
+| `hotato.voice.barge_in.stop_latency` | double | `s` | `0.84` | voice.turn | From the first barge-in's caller onset to the end of the agent audio it overlapped: how long the agent kept talking after the caller started. |
+| `hotato.voice.interruption.cancel_latency` | double | `s` | `1.2` | voice.turn | From the TTS cancel request to the moment agent audio stopped. |
+| `hotato.voice.talk_over.duration` | double | `s` | `0.6` | voice.turn; voice.conversation | Total time caller audio and agent audio were both active. |
+| `hotato.voice.agent_audio.max_gap` | double | `s` | `0.35` | voice.turn | Longest silence between two consecutive agent audio segments in one turn: a stall in the middle of a response. Needs at least two segments. |
+| `hotato.voice.latency.stt` | double | `s` | `0.18` | voice.turn; STT spans | Speech to text: the STT service's own latency (time to the final transcript), else the STT span's duration. |
+| `hotato.voice.latency.end_of_turn` | double | `s` | `0.42` | voice.turn; turn-detection spans | End-of-turn decision delay: from the end of the caller's speech to the decision that the caller finished. |
+| `hotato.voice.latency.llm_ttft` | double | `s` | `0.31` | voice.turn; LLM spans | LLM time to first token: from the LLM request to the first streamed token. |
+| `hotato.voice.latency.llm` | double | `s` | `0.95` | voice.turn; LLM spans | LLM total: the LLM call's duration. |
+| `hotato.voice.latency.tts_ttfb` | double | `s` | `0.12` | voice.turn; TTS spans | TTS time to first byte: from the TTS request to its first audio byte. |
+| `hotato.voice.latency.time_to_first_audio` | double | `s` | `0.88` | voice.turn | Voice to voice: from the end of the caller's speech to the agent's first audio. The latency the caller hears. |
+| `hotato.step.type` | string | - | `llm` | any span | The kind of step: `session`, `turn`, `speech`, `stt`, `end_of_turn`, `llm`, `tts`, `tool`, `agent`, `chain`, `embedding`, `retriever`, `reranker`, `guardrail` or `evaluator`. |
+| `hotato.source.dialect` | string | - | `livekit` | any span | The tracing convention the source span followed: `livekit`, `pipecat`, `pydantic_ai`, `vercel_ai`, `openinference`, `traceloop`, `otel_genai_legacy`, `otel_genai` or `hotato`. Absent when none matched. |
+| `hotato.content.redacted` | boolean | - | `true` | any span | Conversation content (prompts, completions, transcripts, tool arguments) was removed from the span on ingest. |
+| `hotato.usage.reasoning_tokens` | int | `{token}` | `512` | LLM spans | Reasoning tokens the model used, where the source reports them (OpenInference, Vercel AI SDK). Input, output and cache-read tokens use the OpenTelemetry GenAI `gen_ai.usage.*` names. |
+
+## 3. How each value is measured
+
+| Attribute | Rule |
+| --- | --- |
+| `hotato.voice.latency.*` on a stage span | The source's own latency attribute for that stage (section 5, timing rows), converted to seconds. |
+| `hotato.voice.latency.*` on `voice.turn` | Per turn, by the stage rules in [`LATENCY-STAGES.md`](LATENCY-STAGES.md): the stage span's own attribute first, else a difference of span timestamps. |
+| `hotato.voice.latency.time_to_first_audio` | `lk.e2e_latency` when the trace has it, else first agent audio onset minus the end of the caller's speech. A negative difference is not reported. |
+| `hotato.voice.barge_in.count` | Caller speech onsets inside the turn that fall strictly inside an agent audio segment. Present only when the trace has both caller and agent audio. |
+| `hotato.voice.barge_in.stop_latency` | For the turn's first barge-in: the end of the overlapped agent audio segment minus the caller onset. |
+| `hotato.voice.talk_over.duration` | Sum of the overlap between caller audio and agent audio, clipped to the turn (or the whole call on `voice.conversation`). |
+| `hotato.voice.interruption.cancel_latency` | First `tts_audio_stopped` at or after the turn's first `tts_cancel_requested`, minus that request. |
+| `hotato.voice.agent_audio.max_gap` | Longest gap between consecutive agent audio segments inside the turn. |
+| `hotato.voice.interrupted` | A source flag on a span in the turn (`lk.interrupted`, `turn.was_interrupted`, or this attribute); else `true` when the turn has a TTS cancel; else absent. |
+| `hotato.voice.turn.end_reason` | `interrupted` when `hotato.voice.interrupted` is true, `completed` when it is false, absent when it is absent. |
+
+Caller audio is a span named `caller_audio_active`, `user_speaking` or
+`user_speech` (or with `gen_ai.operation.name` = `user_speech`); agent audio
+is `agent_audio_active` or `agent_speaking`. A span may instead carry
+`hotato.voice.speaker`.
+
+## 4. Example
+
+One interrupted turn, as OTLP/JSON (abridged):
+
+```json
+{"name": "voice.turn", "parentSpanId": "<voice.conversation>",
+ "startTimeUnixNano": "1764000006200000000", "endTimeUnixNano": "1764000009000000000",
+ "attributes": [
+  {"key": "hotato.step.type", "value": {"stringValue": "turn"}},
+  {"key": "hotato.voice.turn.index", "value": {"intValue": "2"}},
+  {"key": "hotato.voice.interrupted", "value": {"boolValue": true}},
+  {"key": "hotato.voice.turn.end_reason", "value": {"stringValue": "interrupted"}},
+  {"key": "hotato.voice.barge_in.count", "value": {"intValue": "1"}},
+  {"key": "hotato.voice.barge_in.stop_latency", "value": {"doubleValue": 0.7}},
+  {"key": "hotato.voice.talk_over.duration", "value": {"doubleValue": 0.7}},
+  {"key": "hotato.voice.latency.stt", "value": {"doubleValue": 0.19}},
+  {"key": "hotato.voice.latency.end_of_turn", "value": {"doubleValue": 0.4}},
+  {"key": "hotato.voice.latency.llm_ttft", "value": {"doubleValue": 0.29}},
+  {"key": "hotato.voice.latency.tts_ttfb", "value": {"doubleValue": 0.12}},
+  {"key": "hotato.voice.latency.time_to_first_audio", "value": {"doubleValue": 0.9}}]}
+```
+
+## 5. Reading existing traces: the dialect mapping
+
+`hotato trace ingest` reads a standard OTLP/JSON export from any of the
+conventions below. Each span goes through three tables, kept as data in
+[`src/hotato/otel_dialects.py`](../src/hotato/otel_dialects.py), read top to
+bottom, first match wins:
+
+1. **Dialect**: which convention the span follows. Recorded as
+   `hotato.source.dialect`. A span no row matches is kept unchanged and
+   counted in an ingest warning.
+2. **Step type**: explicit kind attributes first (`openinference.span.kind`,
+   `traceloop.span.kind`, `gen_ai.operation.name`, `llm.request.type`,
+   `ai.operationId`), then span names (`llm_node`, `stt`, `chat {model}`,
+   `execute_tool {name}`, `agent run`, `{entity}.tool`, ...). Recorded as
+   `hotato.step.type`. A tool step of a known dialect becomes a hotato
+   `tool_call` span with its tool name and duration; its source name is kept
+   as `hotato.source.span_name`.
+3. **Fields**: for each field, the attribute keys that carry it, in
+   precedence order. The value is written under its normalized name only when
+   the span does not already carry that name: a source attribute is never
+   overwritten. `{n}` matches any message index.
+
+Dialects, in detection order:
+
+| Order | Dialect | Recognized by |
+| --- | --- | --- |
+| 1 | `livekit` | scope name contains `livekit`, `lk.*` |
+| 2 | `pipecat` | scope name contains `pipecat`, `metrics.ttfb`, `conversation.id`, `turn.number`, `turn.was_interrupted` |
+| 3 | `pydantic_ai` | scope name contains `pydantic`, scope name contains `logfire`, `logfire.*`, `pydantic_ai.all_messages`, `all_messages_events`, span `agent run` |
+| 4 | `vercel_ai` | `ai.*`, span `ai.*` |
+| 5 | `openinference` | `openinference.span.kind`, `input.value`, `output.value`, `llm.model_name`, `llm.token_count.*`, `llm.input_messages.*`, `llm.output_messages.*` |
+| 6 | `traceloop` | scope name contains `traceloop`, `traceloop.*`, `llm.request.type`, `llm.usage.total_tokens` |
+| 7 | `otel_genai_legacy` | `gen_ai.prompt.*`, `gen_ai.completion.*`, `gen_ai.prompt`, `gen_ai.completion`, `gen_ai.usage.prompt_tokens`, `gen_ai.usage.completion_tokens` |
+| 8 | `otel_genai` | `gen_ai.*`, span `chat *`, span `execute_tool *`, span `invoke_agent *`, span `embeddings *`, span `realtime_inference*` |
+| 9 | `hotato` | `hotato.*`, hotato span types |
+
+Fields:
+
+| Field | Written as | Read from, first match wins |
+| --- | --- | --- |
+| Input (content) | removed unless `--include-text` | `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.prompt.{n}.content`, `gen_ai.prompt`, `llm.input_messages.{n}.message.content`, `input.value`, `traceloop.entity.input`, `ai.prompt.messages`, `ai.prompt`, `ai.toolCall.args`, `pydantic_ai.all_messages`, `all_messages_events`, `tool_arguments`, `lk.user_input`, `lk.chat_ctx`, `lk.input_text`, `messages`, `text` (tts spans only) |
+| Output (content) | removed unless `--include-text` | `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.completion.{n}.content`, `gen_ai.completion`, `llm.output_messages.{n}.message.content`, `output.value`, `traceloop.entity.output`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.toolCall.result`, `final_result`, `tool_response`, `lk.response.text`, `lk.user_transcript`, `transcript`, `output` |
+| Response model | `gen_ai.response.model` | `gen_ai.response.model`, `ai.response.model` |
+| Request model | `gen_ai.request.model` | `gen_ai.request.model`, `ai.model.id`, `llm.model_name`, `model_name` |
+| Provider | `gen_ai.provider.name` | `gen_ai.provider.name`, `gen_ai.system`, `ai.model.provider`, `llm.provider`, `llm.system` |
+| Input tokens | `gen_ai.usage.input_tokens` | `gen_ai.usage.input_tokens`, `gen_ai.usage.prompt_tokens`, `llm.token_count.prompt`, `ai.usage.inputTokens`, `ai.usage.promptTokens` |
+| Output tokens | `gen_ai.usage.output_tokens` | `gen_ai.usage.output_tokens`, `gen_ai.usage.completion_tokens`, `llm.token_count.completion`, `ai.usage.outputTokens`, `ai.usage.completionTokens` |
+| Cache-read input tokens | `gen_ai.usage.cache_read.input_tokens` | `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_read_input_tokens`, `llm.token_count.prompt_details.cache_read`, `ai.usage.cachedInputTokens` |
+| Reasoning tokens | `hotato.usage.reasoning_tokens` | `hotato.usage.reasoning_tokens`, `gen_ai.usage.reasoning_tokens`, `llm.token_count.completion_details.reasoning`, `ai.usage.reasoningTokens` |
+| Tool name | `gen_ai.tool.name` | `gen_ai.tool.name`, `tool.name`, `ai.toolCall.name`, `lk.function_tool.name`, `traceloop.entity.name` (tool spans only) |
+| Agent name | `gen_ai.agent.name` | `gen_ai.agent.name`, `agent_name`, `lk.agent_name` |
+| STT latency | `hotato.voice.latency.stt` | `hotato.voice.latency.stt`, `lk.transcription_delay`, `metrics.ttfb` (stt spans only) |
+| End-of-turn delay | `hotato.voice.latency.end_of_turn` | `hotato.voice.latency.end_of_turn`, `lk.end_of_turn_delay` |
+| LLM time to first token | `hotato.voice.latency.llm_ttft` | `hotato.voice.latency.llm_ttft`, `gen_ai.response.time_to_first_chunk`, `lk.response.ttft`, `lk.llm_metrics` (JSON field `ttft`), `ai.response.msToFirstChunk` (ms), `ai.stream.msToFirstChunk` (ms), `metrics.ttfb` (llm spans only) |
+| LLM total | `hotato.voice.latency.llm` | `hotato.voice.latency.llm`, `lk.llm_metrics` (JSON field `duration`), `ai.response.msToFinish` (ms) |
+| TTS time to first byte | `hotato.voice.latency.tts_ttfb` | `hotato.voice.latency.tts_ttfb`, `lk.response.ttfb`, `lk.tts_metrics` (JSON field `ttfb`), `metrics.ttfb` (tts spans only) |
+| Time to first audio | `hotato.voice.latency.time_to_first_audio` | `hotato.voice.latency.time_to_first_audio`, `lk.e2e_latency` |
+| Interrupted | `hotato.voice.interrupted` | `hotato.voice.interrupted`, `lk.interrupted`, `turn.was_interrupted` |
+
+**Rules the table encodes.**
+
+* Model and token fields are never written on a wrapper step (`chain`,
+  `agent`, `session`, `turn`) such as a Vercel AI SDK `ai.streamText` or a
+  pydantic-ai `agent run`. A wrapper totals the model calls under it, so
+  writing it too would count the same tokens twice.
+* `gen_ai.operation.name` is written (`chat`, `execute_tool`, `invoke_agent`,
+  `embeddings`) on a span of a known dialect that has none.
+* Values are never summed across aliases: the first key present wins.
+
+**Content.** Input and output fields are conversation content. By default
+every content attribute of every dialect is removed on ingest, and the span
+gets `hotato.content.redacted` = `true`. `--include-text` keeps them. The
+console's OTLP receiver removes the same keys, always.
+
+**Warnings, never a crash.** A span of no known dialect, a span with no
+start time (placed at its end time), a span with no usable time (kept
+untimed), a timestamp that is not unix nanoseconds, an end before the start
+(end dropped), attributes that are not key/value objects, and entries that
+are not JSON objects are each counted and listed as an ingest warning
+(`source.warnings` in the voice trace; `warning:` lines in the text output).
+Only a file with no timestamped span at all is refused.
+
+## 6. Use it with hotato
+
+```bash
+hotato trace ingest --otel agent-export.json --out voice_trace.jsonl   # any dialect above
+hotato trace latency --otel agent-export.json                          # per-turn stage latency
+hotato trace export voice_trace.jsonl --format otlp-json --out otlp.json
+```
+
+`otlp.json` is a standard OTLP/JSON `ExportTraceServiceRequest`: post it to
+any collector's `/v1/traces`, or read it back with `hotato trace ingest`.
+Times are the source's own wall clock when `--include-identifiers` kept it at
+ingest; otherwise the call starts at 1970-01-01T00:00:01Z and every time is
+relative to it. Span and trace ids are hashes of the trace, so the same input
+gives the same file.
+
+## 7. Adopting the conventions in another tool
+
+* Emit `voice.turn` spans with the section 2 attributes, or put the
+  `hotato.voice.latency.*` attributes on your own STT, LLM and TTS spans.
+  `hotato trace latency` reads them after every framework-specific name.
+* Keep durations in seconds and leave out what you did not measure.
+* Name the scope `hotato.voice` with the convention version you follow.
+* These conventions are written to be proposed upstream as an OpenTelemetry
+  GenAI voice extension. Until then they live in the `hotato.*` namespace, so
+  they never collide with a name OpenTelemetry may define.
+
+The mapping is clean-room: built from each project's public convention
+documents. No code from another tracing tool is used.
+
+
+================================================================================
 FILE: docs/OTEL.md
 ================================================================================
 
@@ -13810,7 +14074,7 @@ rubrics:
     evidence: [transcript]        # transcript and/or tool_trace; absent -> INCONCLUSIVE
     examples: {pass: "...", fail: "..."}      # optional
     evaluation:
-      model: qwen2.5vl:3b         # optional; else --judge-model / the default
+      model: qwen3:4b-instruct-2507-q4_K_M   # optional; else --judge-model / the default
       repetitions: 1              # N model calls, aggregated
       aggregation: unanimous_or_inconclusive
       confidence_required: 0.85
@@ -13835,6 +14099,89 @@ Inside a conversation-test, author the rubric in the `assertions.rubric`
 lane; `hotato test run` scores it inline (advisory; `--gate-judge` to gate),
 and the unified report shows a populated **Model-assisted (advisory)**
 shelf beside the deterministic one.
+
+## Open judge
+
+Every judged score can run on an open-weights model on your own machine.
+No third-party API is called and the transcript stays on your network.
+
+Quickstart with Ollama:
+
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+export HOTATO_JUDGE=ollama:qwen3:4b-instruct-2507-q4_K_M
+hotato rubric run --rubrics rubrics.yaml --transcript call.json
+```
+
+Name the judge in one value, with `--judge` or the `HOTATO_JUDGE` variable:
+
+| Value | Server |
+| --- | --- |
+| `ollama:<model>` | Ollama at `http://localhost:11434` (or `--judge-endpoint`) |
+| `ollama:<base_url>#<model>` | Ollama at `base_url` |
+| `openai-compat:<base_url>#<model>` | any OpenAI-compatible server; `base_url` ends in `/v1` |
+
+Usual local `base_url` values: vLLM `http://localhost:8000/v1`, llama.cpp
+server `http://localhost:8080/v1`, LM Studio `http://localhost:1234/v1`,
+Ollama `http://localhost:11434/v1`. With vLLM:
+
+```bash
+vllm serve Qwen/Qwen3-4B-Instruct-2507 --port 8000
+hotato rubric run --rubrics rubrics.yaml --transcript call.json \
+  --judge openai-compat:http://localhost:8000/v1#Qwen/Qwen3-4B-Instruct-2507
+```
+
+- `--judge` works on `rubric run`, `rubric calibrate` and `test run` (the
+  rubric lane of a conversation test, and the judge of a simulated
+  conversation). It replaces `--judge-provider`, `--judge-model` and
+  `--judge-endpoint`: use one form or the other. Any of those three flags
+  takes precedence over `HOTATO_JUDGE`.
+- `--judge-timeout SECONDS` (default 120) bounds each request to the judge
+  server. Past it a rubric verdict is `ERROR`.
+- The judge of a simulated conversation runs at temperature 0 with the same
+  seed. The strict schema and the provenance below apply to rubric
+  verdicts.
+- If the server wants an API key, set `HOTATO_JUDGE_API_KEY`.
+
+**Default model.** `qwen3:4b-instruct-2507-q4_K_M` in Ollama, the same
+weights as `Qwen/Qwen3-4B-Instruct-2507` on Hugging Face. Licence:
+Apache-2.0. About 2.5 GB at 4-bit, so it runs on one consumer GPU or a
+laptop. It answers without a thinking block, so its reply is the JSON
+verdict alone. It is used when no model is named. It replaced the earlier
+default `qwen2.5vl:3b`, whose Qwen Research License does not allow
+commercial use; run `ollama pull qwen3:4b-instruct-2507-q4_K_M` once. When
+`HOTATO_JUDGE` overrides a model pinned in a rubric, a notice on stderr
+names both models. A redirect from the judge server to another host is
+refused unless `--judge-egress-opt-in` is set. Measure how often it
+agrees with your own labelled calls with `hotato rubric calibrate` (see
+[Calibration](#calibration-measured-credibility)); the report holds only
+the counts it computes.
+
+**Stays on your machine.** A judge at `localhost`, `127.0.0.1` or `::1`
+needs no flag, and scoring with it makes no other network call. An
+`HTTP_PROXY` setting is skipped for it. A judge on any other host, your own
+GPU server included, needs `--judge-egress-opt-in`, because the transcript
+leaves this machine. A test in the suite fails the run on any non-local
+connection or name lookup during a judged run.
+
+**Reproducible.** Each request sends temperature 0, seed 42 and a strict
+JSON schema for the reply (Ollama `format`; OpenAI-compatible
+`response_format` of type `json_schema`). A reply that does not match the
+schema gets one repair retry; a second miss is `ERROR`, never a guessed
+verdict. Each verdict records:
+
+- `model`, and `model_digest` when the server reports one (the native
+  `ollama:` form does; an `openai-compat` server, Ollama's `/v1` included,
+  does not);
+- `system_fingerprint` and `served_model` when an OpenAI-compatible
+  server sends them;
+- `prompt_sha256`, `response_schema_sha256` and `seed`.
+
+Re-score with `--no-cache`. When the fresh verdict differs from the cached
+one, `judge.drift.judge_changed` lists each of these fields that changed,
+so a new model, new weights or a new prompt shows up by name. A server may
+still vary its text with batching; cached replay is the exact guarantee
+(see [Reproducibility](#reproducibility-stated-precisely)).
 
 ## Rubric packs
 
@@ -13891,7 +14238,8 @@ pass the file with `--knowledge FILE` (UTF-8, at most 1 MiB):
 
 Every result records: the pinned `model` + its content `model_digest`,
 `provider`, `prompt_id` / `prompt_version` / `prompt_sha256`,
-`temperature: 0`, `input_sha256`, `cache_key`, `cached`, raw
+`temperature: 0` (plus `seed` and `response_schema_sha256` from an open
+judge), `input_sha256`, `cache_key`, `cached`, raw
 `votes`, `disagreement`, `confidence`, and `citations` to the exact
 transcript turns / trace events; the `rubric.v1` schema rejects an
 `overall_score` key.
@@ -13903,14 +14251,16 @@ transcript turns / trace events; the `rubric.v1` schema rejects an
 cache hit reproduces the same `verdict_sha256` every time. A fresh model
 call is a separate question,
 checked explicitly with `--no-cache`, which re-queries the model and
-**diffs** the result against the cached verdict, surfacing any drift.
+**diffs** the result against the cached verdict, surfacing any drift and
+naming any judge field that changed (`judge_changed`).
 `--sign` optionally signs a cached verdict as a "judge-record" (Ed25519
 `human` tier via the `[sign]` extra, else HMAC `human-shared`), keeping a
 stored verdict provably unmutated.
 
 ## Egress
 
-The default local judge stays on the box. A **hosted** judge
+The default local judge stays on the box, and so does an
+`openai-compat` judge at a localhost URL. A **hosted** judge
 (`--judge-provider hosted --judge-endpoint URL`) or a **non-local**
 `--judge-endpoint` sends the transcript off-box and requires
 `--judge-egress-opt-in` to proceed (exit 2 without it). See
@@ -14640,11 +14990,11 @@ docker compose --profile workspace --profile judge up -d
 
 The Ollama service stays off any published port, reachable only on the
 private compose network via `HOTATO_JUDGE_ENDPOINT=http://ollama:11434`.
-Pull the pinned judge model once (`qwen2.5vl:3b`, `hotato rubric run`'s
-default, so no `--judge-model` flag needed later):
+Pull the pinned judge model once (`qwen3:4b-instruct-2507-q4_K_M`,
+`hotato rubric run`'s default, so no `--judge-model` flag needed later):
 
 ```bash
-docker compose exec ollama ollama pull qwen2.5vl:3b
+docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
 > **This pull downloads model weights from the internet** -- the one
@@ -14665,8 +15015,8 @@ docker compose exec hotato-workspace hotato rubric run \
 ```
 
 Advisory by default: a rubric FAIL is reported but the exit code stays `0`;
-add `--gate` to fail CI on a FAIL. The judge uses the pinned `qwen2.5vl:3b`
-model pulled above; pass `--judge-model <id>` for another. The result is
+add `--gate` to fail CI on a FAIL. The judge uses the pinned
+`qwen3:4b-instruct-2507-q4_K_M` model pulled above; pass `--judge-model <id>` for another. The result is
 model-judged (`deterministic: false`), on its own lane, apart from the
 deterministic assertion counts.
 
@@ -14679,7 +15029,7 @@ volume (or its backing directory) to the air-gapped host:
 # on a connected machine
 docker volume create ollama-models
 docker run --rm -v ollama-models:/root/.ollama ollama/ollama:latest \
-  sh -c "ollama serve & sleep 5 && ollama pull qwen2.5vl:3b"
+  sh -c "ollama serve & sleep 5 && ollama pull qwen3:4b-instruct-2507-q4_K_M"
 # back up the volume and restore it as `hotato_ollama-models` on the target
 docker run --rm -v ollama-models:/data -v "$PWD":/backup alpine \
   tar czf /backup/ollama-models.tgz -C /data .

@@ -428,6 +428,12 @@ class _CredentialSafeRedirectHandler:
 
         class _Handler(base):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
+                # A caller can pin where a request may be redirected (the
+                # rubric judge does). It runs first, before any lookup of the
+                # new host, and raises to refuse the redirect.
+                guard = getattr(req, "hotato_redirect_guard", None)
+                if guard is not None:
+                    guard(newurl)
                 new = super().redirect_request(req, fp, code, msg, headers, newurl)
                 if new is not None and not _same_origin(req.full_url, new.full_url):
                     for collection in (new.headers, new.unredirected_hdrs):

@@ -1,0 +1,186 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "support-agent"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.openai_v2",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "invoke_agent"
+         }
+        },
+        {
+         "key": "gen_ai.agent.name",
+         "value": {
+          "stringValue": "support"
+         }
+        },
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000002400000000",
+       "kind": 1,
+       "name": "invoke_agent support",
+       "spanId": "b7ad6b7169203301",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.response.model",
+         "value": {
+          "stringValue": "gpt-4o-mini-2024-07-18"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "812"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "64"
+         }
+        },
+        {
+         "key": "gen_ai.usage.cache_read.input_tokens",
+         "value": {
+          "intValue": "512"
+         }
+        },
+        {
+         "key": "gen_ai.input.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}]}]"
+         }
+        },
+        {
+         "key": "gen_ai.output.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"Thanks.\"}]}]"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001200000000",
+       "kind": 1,
+       "name": "chat gpt-4o-mini",
+       "spanId": "b7ad6b7169203302",
+       "startTimeUnixNano": "1764000000100000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "execute_tool"
+         }
+        },
+        {
+         "key": "gen_ai.tool.name",
+         "value": {
+          "stringValue": "lookup_order"
+         }
+        },
+        {
+         "key": "gen_ai.tool.call.id",
+         "value": {
+          "stringValue": "call_1"
+         }
+        },
+        {
+         "key": "gen_ai.tool.call.arguments",
+         "value": {
+          "stringValue": "{\"card\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001650000000",
+       "kind": 1,
+       "name": "execute_tool lookup_order",
+       "spanId": "b7ad6b7169203303",
+       "startTimeUnixNano": "1764000001250000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "900"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "40"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000002300000000",
+       "kind": 1,
+       "name": "chat gpt-4o-mini",
+       "spanId": "b7ad6b7169203304",
+       "startTimeUnixNano": "1764000001700000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
