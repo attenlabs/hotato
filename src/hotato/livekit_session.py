@@ -893,6 +893,8 @@ class LiveKitRTCDriver:
         self._source: Optional[Any] = None
         self._event_sink: Optional[Callable[[Mapping[str, Any]], None]] = None
         self._target_identity = ""
+        self._resolved_identity: Optional[str] = None
+        self._permissions_applied = False
         self._receive_sample_rate_hz = 48_000
         self._max_remote_tracks = 1
         self._remote_tasks: "set[asyncio.Task[Any]]" = set()
@@ -972,17 +974,9 @@ class LiveKitRTCDriver:
                 options=self._rtc.RoomOptions(auto_subscribe=False),
             )
             self._scan_existing_target_tracks(room)
-            permission = self._rtc.ParticipantTrackPermission(
-                participant_identity=self._target_identity,
-                allow_all=True,
-                allowed_track_sids=[],
-            )
             # Apply before publishing so another room participant cannot create
             # a subscription in the gap between track publication and policy.
-            room.local_participant.set_track_subscription_permissions(
-                allow_all_participants=False,
-                participant_permissions=[permission],
-            )
+            self._apply_permissions(room)
             source = self._rtc.AudioSource(
                 sample_rate_hz,
                 1,
@@ -1008,13 +1002,46 @@ class LiveKitRTCDriver:
                 pass
             raise
 
+    def _is_target(self, identity: Any) -> bool:
+        """True for the target participant. A target identity ending in ``*``
+        is a prefix: the first remote participant whose identity starts with
+        it becomes the target for the rest of the session (a LiveKit Agents
+        worker joins as ``agent-<job id>``, unknown in advance), and the
+        caller track's subscription permission moves to that identity."""
+        if not isinstance(identity, str) or not identity:
+            return False
+        target = self._target_identity
+        if not target.endswith("*"):
+            return identity == target
+        if self._resolved_identity is not None:
+            return identity == self._resolved_identity
+        if not identity.startswith(target[:-1]):
+            return False
+        self._resolved_identity = identity
+        if self._permissions_applied and self._room is not None:
+            self._apply_permissions(self._room)
+        return True
+
+    def _apply_permissions(self, room: Any) -> None:
+        identity = self._resolved_identity or self._target_identity
+        permission = self._rtc.ParticipantTrackPermission(
+            participant_identity=identity,
+            allow_all=True,
+            allowed_track_sids=[],
+        )
+        room.local_participant.set_track_subscription_permissions(
+            allow_all_participants=False,
+            participant_permissions=[permission],
+        )
+        self._permissions_applied = True
+
     def _register_room_events(self, room: Any) -> None:
         def register(name: str, callback: Callable[..., None]) -> None:
             room.on(name)(callback)
 
         def participant_connected(participant: Any) -> None:
             identity = getattr(participant, "identity", None)
-            if identity == self._target_identity:
+            if self._is_target(identity):
                 self._sink({
                     "transport_event": "lifecycle",
                     "status": "target_connected",
@@ -1023,7 +1050,7 @@ class LiveKitRTCDriver:
 
         def participant_disconnected(participant: Any) -> None:
             identity = getattr(participant, "identity", None)
-            if identity == self._target_identity:
+            if self._is_target(identity):
                 self._sink({
                     "transport_event": "lifecycle",
                     "status": "target_disconnected",
@@ -1032,7 +1059,7 @@ class LiveKitRTCDriver:
 
         def track_subscribed(track: Any, _publication: Any, participant: Any) -> None:
             identity = getattr(participant, "identity", None)
-            if identity != self._target_identity:
+            if not self._is_target(identity):
                 return
             if getattr(track, "kind", None) != self._rtc.TrackKind.KIND_AUDIO:
                 return
@@ -1040,7 +1067,7 @@ class LiveKitRTCDriver:
 
         def track_published(publication: Any, participant: Any) -> None:
             identity = getattr(participant, "identity", None)
-            if identity != self._target_identity:
+            if not self._is_target(identity):
                 return
             self._subscribe_target_publication(publication, identity)
 
@@ -1048,7 +1075,7 @@ class LiveKitRTCDriver:
             segments: Any, participant: Any, _publication: Any
         ) -> None:
             identity = getattr(participant, "identity", None)
-            if identity != self._target_identity:
+            if not self._is_target(identity):
                 return
             for segment in list(segments)[:256]:
                 self._sink({
@@ -1083,6 +1110,15 @@ class LiveKitRTCDriver:
         register("transcription_received", transcription_received)
         register("data_received", data_received)
         register("sip_dtmf_received", dtmf_received)
+        # A remote participant subscribed to the caller track: the earliest
+        # moment published caller audio can be heard.
+        register(
+            "local_track_subscribed",
+            lambda _track: self._sink({
+                "transport_event": "lifecycle", "status": "caller_track_subscribed",
+                "participant_identity": None,
+            }),
+        )
         register(
             "reconnecting",
             lambda: self._sink({
@@ -1111,7 +1147,7 @@ class LiveKitRTCDriver:
             return
         for participant in participants.values():
             identity = getattr(participant, "identity", None)
-            if identity != self._target_identity:
+            if not self._is_target(identity):
                 continue
             self._sink({
                 "transport_event": "lifecycle",
@@ -1127,7 +1163,7 @@ class LiveKitRTCDriver:
     def _subscribe_target_publication(self, publication: Any, identity: str) -> None:
         """Subscribe only to target audio after connecting with auto-subscribe off."""
 
-        if identity != self._target_identity:
+        if not self._is_target(identity):
             return
         track = getattr(publication, "track", None)
         kind = getattr(publication, "kind", None)

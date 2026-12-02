@@ -1681,7 +1681,9 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         **({"lane": "replay", "replay": {
             "target": replay["target"]["display"],
             "target_kind": replay["target"]["kind"],
-            "pace": replay.get("pace", "lockstep"),
+            # LiveKit and Pipecat agents run on a wall clock: always real time.
+            "pace": ("realtime" if replay["target"]["kind"] in ("livekit", "pipecat")
+                     else replay.get("pace", "lockstep")),
             "frame_ms": replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
             "seed": replay.get("seed"),
         }} if replay is not None else {}),
