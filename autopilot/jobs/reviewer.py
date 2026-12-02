@@ -1,13 +1,12 @@
 """reviewer job: independent review of builder PRs in a fresh context. It sees only
-the PR title and diff, never the builder's reasoning or transcript."""
+the PR title and diff, never the builder's reasoning or transcript. The model is Gemini on
+Vertex AI (paid by the project's credits), called directly: the review needs no tools."""
 import json
 import os
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common import bot_token, debit, dry_run, env_float, gh, http, main_guard, repo  # noqa: E402
-from builder import agent_env  # noqa: E402
 import vertex_models as models  # noqa: E402
 
 MAX_DIFF = 60_000
@@ -40,7 +39,20 @@ def needs_review(pr, reviewed_shas):
 
 
 # ---- runner -----------------------------------------------------------------
-def work(store, rec):
+def ask_model(model, prompt, client=None):
+    """One Gemini call on Vertex AI. -> response text ('' when the model returns none)."""
+    if client is None:
+        from google import genai  # google-genai, Vertex mode (ADC of the job's service account)
+        client = genai.Client(vertexai=True, project=os.environ["GCP_PROJECT"],
+                              location=models.vertex_region(),
+                              http_options={"timeout": 900_000})
+    resp = client.models.generate_content(
+        model=model, contents=prompt,
+        config={"response_mime_type": "application/json", "temperature": 0})
+    return resp.text or ""
+
+
+def work(store, rec, client=None):
     r = repo()
     model = rec["model"] = models.resolve("reviewer")
     tok = bot_token() if not dry_run() else None
@@ -53,11 +65,12 @@ def work(store, rec):
             out["stopped"] = "agents spend cap reached"
             break
         _, diff = http(pr["diff_url"])
-        argv = ["claude", "-p", review_prompt(pr["title"], diff.decode("utf-8", "replace")),
-                "--allowedTools", "", "--max-budget-usd", str(env_float("REVIEWER_MAX_USD", 2)),
-                "--model", model]
-        res = subprocess.run(argv, capture_output=True, text=True, env=agent_env(), timeout=900)
-        verdict, reasons = parse_verdict(res.stdout)
+        try:
+            raw = ask_model(model, review_prompt(pr["title"], diff.decode("utf-8", "replace")), client)
+        except Exception as exc:  # noqa: BLE001 - a failed call is a 'changes' verdict, never an approve
+            raw = ""
+            out.setdefault("errors", []).append(f"#{pr['number']}: {type(exc).__name__}")
+        verdict, reasons = parse_verdict(raw)
         out[pr["number"]] = verdict
         label = "reviewer-approved" if verdict == "approve" else "reviewer-changes"
         gh(f"/repos/{r}/issues/{pr['number']}/labels", tok, "POST", {"labels": [label]})

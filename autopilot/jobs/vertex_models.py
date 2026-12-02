@@ -1,6 +1,6 @@
 """Vertex AI model names live in one place: the "models" section of gates/policy.json.
 
-  "models": {"<job>": {"publisher": "google"|"anthropic", "env": "<override var>",
+  "models": {"<job>": {"publisher": "google", "env": "<override var>",
                        "use": ["<primary>", "<successor>", ...]}}
 
 At job start resolve(job) probes each candidate in order and returns the first one that
@@ -9,6 +9,9 @@ candidate available logs model_unavailable (ERROR) and raises common.ModelUnavai
 which makes the run exit non-zero. An env override (e.g. BUILDER_MODEL) is tried first.
 A probe that cannot tell (network or server error) counts as available, with a
 model_probe_failed WARNING: the real call then fails loudly instead of a false fallback.
+Only Gemini (publisher "google") is allowed: partner models on Vertex AI, Claude included,
+are billed through Marketplace outside the promotional credits, so resolve() refuses
+them with model_not_credit_covered before any call is made.
 """
 import json
 import os
@@ -43,27 +46,32 @@ def candidates(job, models):
     return out
 
 
+#: Publishers whose Vertex AI models the project's promotional credits pay for. Partner models
+#: on Vertex (Claude included) are sold through Google Cloud Marketplace, outside the credits.
+#: They are refused here, before any call, probe included.
+CREDIT_COVERED_PUBLISHERS = frozenset({"google"})
+
+
+def credit_covered(publisher):
+    return publisher in CREDIT_COVERED_PUBLISHERS
+
+
 def vertex_probe(publisher, model):
-    """True = available, False = not found (404, the model is retired or unknown),
-    None = unknown (400, 403 permission or API off, 429, 5xx, network)."""
+    """True = available, False = not found (404, the model is retired or unknown) or not paid
+    by the credits (never called), None = unknown (400, 403 permission or API off, 429, 5xx,
+    network)."""
+    if not credit_covered(publisher):
+        return False
     project = os.environ.get("GCP_PROJECT", "")
     region = vertex_region()
     host = "aiplatform.googleapis.com" if region == "global" else f"{region}-aiplatform.googleapis.com"
     try:
         headers = {"Authorization": f"Bearer {gcp_token()}", "Content-Type": "application/json"}
-        if publisher == "google":
-            # countTokens is free and fails for retired or unknown models.
-            url = (f"https://{host}/v1/projects/{project}/locations/{region}/publishers/google/"
-                   f"models/{model}:countTokens")
-            body = json.dumps({"contents": [{"role": "user", "parts": [{"text": "ping"}]}]}).encode()
-            http_resp(url, "POST", headers, body, timeout=20)
-        else:
-            # Claude on Vertex: the documented call with max_tokens=1 (a fraction of a cent).
-            url = (f"https://{host}/v1/projects/{project}/locations/{region}/publishers/{publisher}/"
-                   f"models/{model}:rawPredict")
-            body = json.dumps({"anthropic_version": "vertex-2023-10-16", "max_tokens": 1,
-                               "messages": [{"role": "user", "content": "ping"}]}).encode()
-            http_resp(url, "POST", headers, body, timeout=30)
+        # countTokens is free and fails for retired or unknown models.
+        url = (f"https://{host}/v1/projects/{project}/locations/{region}/publishers/google/"
+               f"models/{model}:countTokens")
+        body = json.dumps({"contents": [{"role": "user", "parts": [{"text": "ping"}]}]}).encode()
+        http_resp(url, "POST", headers, body, timeout=20)
         return True
     except urllib.error.HTTPError as e:
         return False if e.code == 404 else None
@@ -75,12 +83,18 @@ def resolve(job, probe=None, cfg=None):
     """-> model name to use for `job`. Raises ModelUnavailable (already alerted)."""
     models = model_config(cfg)
     spec = models[job]
+    publisher = spec.get("publisher", "google")
+    if not credit_covered(publisher):
+        alert("model_not_credit_covered", "ERROR",
+              f"{job}: publisher {publisher!r} on Vertex AI is not paid by the credits; "
+              f"set models.{job} in gates/policy.json to a Gemini model", job)
+        raise ModelUnavailable(f"{job}: publisher {publisher!r} is not credit-covered")
     probe = probe or vertex_probe
     cands = candidates(job, models)
     primary = cands[0] if cands else None
     tried = []
     for m in cands:
-        ok = probe(spec.get("publisher", "google"), m)
+        ok = probe(publisher, m)
         if ok is None:
             alert("model_probe_failed", "WARNING", f"{job}: could not check {m}; using it", job)
             ok = True

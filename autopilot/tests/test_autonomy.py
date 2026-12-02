@@ -397,7 +397,7 @@ def test_agent_never_sees_github_credentials(monkeypatch):
 
 # ---- model drift ---------------------------------------------------------------------------
 
-MCFG = {"models": {"builder": {"publisher": "anthropic", "env": "BUILDER_MODEL", "use": ["m1", "m2", "m3"]}}}
+MCFG = {"models": {"builder": {"publisher": "google", "env": "BUILDER_MODEL", "use": ["m1", "m2", "m3"]}}}
 
 
 def probe_of(available, unknown=()):
@@ -458,9 +458,97 @@ def test_vertex_probe_classifies_http_errors(monkeypatch):
     monkeypatch.setattr(models, "http_resp", raiser(404))
     assert models.vertex_probe("google", "gone") is False
     monkeypatch.setattr(models, "http_resp", raiser(503))
-    assert models.vertex_probe("anthropic", "x") is None
+    assert models.vertex_probe("google", "x") is None
     monkeypatch.setattr(models, "http_resp", lambda *a, **k: (200, {}, b"{}"))
     assert models.vertex_probe("google", "ok") is True
+
+
+# ---- credit-covered models only (partner models on Vertex are billed outside the credits) -------
+
+def test_policy_uses_only_credit_covered_models():
+    for job, spec in models.model_config().items():
+        assert spec["publisher"] == "google", f"models.{job} is not Gemini"
+        assert all(m.startswith("gemini-") for m in spec["use"]), f"models.{job}: {spec['use']}"
+
+
+def test_partner_model_is_refused_before_any_call(monkeypatch, capsys):
+    called = []
+    monkeypatch.setattr(models, "http_resp", lambda *a, **k: called.append(a) or (200, {}, b"{}"))
+    monkeypatch.setattr(models, "gcp_token", lambda: "t")
+    assert models.vertex_probe("anthropic", "claude-x") is False
+    cfg = {"models": {"builder": {"publisher": "anthropic", "env": "", "use": ["claude-x"]}}}
+    with pytest.raises(common.ModelUnavailable):
+        models.resolve("builder", None, cfg)
+    assert not called, "a partner model must never be called, not even probed"
+    assert alerts(lines(capsys), "model_not_credit_covered")[0]["severity"] == "ERROR"
+
+
+def test_builder_runs_gemini_cli_on_vertex(monkeypatch, tmp_path):
+    import builder
+    monkeypatch.setenv("GCP_PROJECT", "p")
+    monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "1")
+    monkeypatch.setenv("ANTHROPIC_VERTEX_PROJECT_ID", "p")
+    argv = builder.agent_argv("do it", "gemini-3-pro-preview")
+    assert argv[0] == "gemini" and "claude" not in " ".join(argv)
+    assert argv[argv.index("--model") + 1] == "gemini-3-pro-preview"
+    assert argv[argv.index("--approval-mode") + 1] == "auto_edit"
+    assert "--yolo" not in argv
+    tools = argv[argv.index("--allowed-tools") + 1].split(",")
+    assert tools and all(t.startswith("run_shell_command(") for t in tools)
+    home = builder.agent_home(str(tmp_path))
+    env = builder.agent_env(home)
+    assert env["GOOGLE_GENAI_USE_VERTEXAI"] == "true" and env["GOOGLE_CLOUD_PROJECT"] == "p"
+    assert env["HOME"] == home
+    assert not [k for k in env if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_"))]
+    settings = json.loads((tmp_path / "agent-home" / ".gemini" / "settings.json").read_text())
+    assert settings["privacy"]["usageStatisticsEnabled"] is False
+
+
+def test_reviewer_asks_gemini_and_fails_closed_on_error(tmp_path, monkeypatch):
+    import reviewer
+
+    class Resp:
+        text = '{"verdict":"approve","reasons":["tests prove it"]}'
+
+    class Models:
+        def __init__(self):
+            self.calls = []
+
+        def generate_content(self, model, contents, config):
+            self.calls.append(model)
+            return Resp()
+
+    class Client:
+        models = Models()
+
+    assert reviewer.ask_model("gemini-3-pro-preview", "p", Client()) == Resp.text
+    assert Client.models.calls == ["gemini-3-pro-preview"]
+
+    class Broken:
+        class models:
+            @staticmethod
+            def generate_content(**k):
+                raise RuntimeError("down")
+
+    posted = []
+    pr = {"number": 7, "title": "t", "labels": [{"name": "autopilot"}], "head": {"sha": "s"},
+          "diff_url": "u"}
+    monkeypatch.setattr(reviewer.models, "resolve", lambda job: "gemini-3-pro-preview")
+    monkeypatch.setattr(reviewer, "dry_run", lambda: True)
+    monkeypatch.setattr(reviewer, "debit", lambda *a, **k: True)
+    monkeypatch.setattr(reviewer, "http", lambda url: (200, b"diff"))
+    monkeypatch.setattr(reviewer, "gh", lambda path, tok, *a: [pr] if path.endswith("per_page=50")
+                        else posted.append((path, a)))
+    out = reviewer.work(store(tmp_path), {}, client=Broken())
+    assert out[7] == "changes" and out["errors"] == ["#7: RuntimeError"]
+    assert any("reviewer-changes" in json.dumps(a) for _, a in posted)
+
+
+def test_jobs_image_carries_no_claude_cli():
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    df = open(os.path.join(here, "..", "build", "Dockerfile.jobs")).read()
+    assert "claude-code" not in df and "@google/gemini-cli@" in df
 
 
 # ---- store concurrency helpers ----------------------------------------------------------------
