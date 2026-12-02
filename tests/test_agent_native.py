@@ -22,6 +22,7 @@ registrations, as in tests/test_mcp_new_tools.py.
 from __future__ import annotations
 
 import contextlib
+import importlib.resources
 import importlib.util
 import inspect
 import io
@@ -43,7 +44,12 @@ SKILLS = ROOT / "skills"
 PLUGIN = ROOT / "plugins" / "hotato"
 MCP_PKG = ROOT / "packages" / "hotato-mcp"
 REGISTRY = MCP_PKG / "registry"
-DEMO_AUDIO = ROOT / "src" / "hotato" / "data" / "demo" / "failing" / "audio"
+# The demo fixtures are resolved from the IMPORTED hotato package, not from
+# ROOT/src: the MCP input sandbox trusts the installed package's own data dir,
+# and when the suite runs from an extracted sdist against a non-editable
+# install (the sdist-guard job) ROOT/src is a different, untrusted tree.
+DEMO_AUDIO = (Path(str(importlib.resources.files("hotato").joinpath("data")))
+              / "demo" / "failing" / "audio")
 DEMO_CALL = DEMO_AUDIO / "fd-01-missed-interruption.example.wav"
 
 EXPECTED_SKILLS = {
