@@ -397,7 +397,7 @@ def _guard_sockets(monkeypatch, attempts):
     real_getaddrinfo = socket.getaddrinfo
 
     def _check(sock, address):
-        if sock.family == socket.AF_UNIX:
+        if sock.family == getattr(socket, "AF_UNIX", None):  # absent on Windows
             return
         host = address[0] if isinstance(address, tuple) else address
         if host not in _LOCAL_HOSTS:
