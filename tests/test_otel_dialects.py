@@ -288,7 +288,10 @@ def test_ingest_export_ingest_round_trips(tmp_path, fixture):
     keep = () if fixture == "demo" else _KEEP
     assert _comparable(vt2, keep) == _comparable(vt1, keep)
     assert not vt2["source"].get("warnings")
-    assert _stage_ms(vt2) == pytest.approx(_stage_ms(vt1))
+    s1, s2 = _stage_ms(vt1), _stage_ms(vt2)
+    assert len(s2) == len(s1)
+    for got, want in zip(s2, s1):  # approx takes one flat mapping at a time
+        assert got == pytest.approx(want)
     # exporting the re-ingested trace regenerates the same voice spans
     doc2, _ = voice_semconv.to_otlp_json(vt2)
     turns1 = [_decoded(sp) for sp in _otlp_spans(doc) if sp["name"] == "voice.turn"]
