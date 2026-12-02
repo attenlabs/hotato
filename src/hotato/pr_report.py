@@ -706,7 +706,9 @@ def _contract_moment(doc: Dict[str, Any]) -> List[str]:
              f"{_code(hero.get('id'))} (expect"
              f" {_cell(hero.get('expect', 'yield'))}): **{_cell(said)}**", ""]
     lines += _contract._ascii_barge_timeline(hero)
-    lines += ["", _contract._STORED_EVIDENCE_CAVEAT, ""]
+    caveat = (_contract._REPLAY_CAVEAT if hero.get("replay")
+              else _contract._STORED_EVIDENCE_CAVEAT)
+    lines += ["", caveat, ""]
     return lines
 
 

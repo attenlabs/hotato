@@ -2384,6 +2384,7 @@ def _cmd_prove(args) -> int:
         gauntlet=args.gauntlet, name=args.name,
         candidate_config_hash=args.candidate_config_hash,
         provider=args.provider, deployment_id=args.deployment_id,
+        replay=_prove_replay_options(args),
     )
     out_dir = args.out or os.path.join(".hotato", "proofs", proof["name"])
     os.makedirs(out_dir, exist_ok=True)
@@ -3439,6 +3440,69 @@ def _cmd_contract_create(args) -> int:
     return 0
 
 
+def _prove_replay_options(args):
+    """``hotato prove --replay-agent TARGET``: the contracts lane in replay
+    mode (``--agent`` already names the suite lane's agent on prove)."""
+    from . import replay as _replay
+
+    target = getattr(args, "replay_agent", None)
+    if not target:
+        return None
+    return {
+        "target": _replay.parse_target(
+            target, allow_remote=bool(getattr(args, "replay_allow_remote", False))),
+        "out_dir": getattr(args, "replay_out", None) or "hotato-replay",
+        "seed": None,
+        "frame_ms": _replay.DEFAULT_FRAME_MS,
+        "pace": getattr(args, "replay_pace", None) or "lockstep",
+        "timeout": _replay.DEFAULT_TIMEOUT_SEC,
+    }
+
+
+def _contract_replay_options(args):
+    """Validate the replay-lane flags up front (exit 2 on any misuse, before
+    any contract is read or any agent is started); ``None`` = frozen lane."""
+    from . import replay as _replay
+
+    agent = getattr(args, "agent", None)
+    if not getattr(args, "replay", False):
+        stray = [flag for flag, val in (
+            ("--agent", agent),
+            ("--replay-out", getattr(args, "replay_out", None)),
+            ("--replay-seed", getattr(args, "replay_seed", None)),
+            ("--replay-pace", getattr(args, "replay_pace", None)),
+            ("--replay-frame-ms", getattr(args, "replay_frame_ms", None)),
+            ("--replay-timeout", getattr(args, "replay_timeout", None)),
+        ) if val is not None]
+        if getattr(args, "replay_allow_remote", False):
+            stray.append("--replay-allow-remote")
+        if stray:
+            raise ValueError(
+                f"{', '.join(stray)} only applies with --replay (replay the "
+                "pinned caller against the agent under test)")
+        return None
+    if not agent:
+        raise ValueError(
+            "--replay needs --agent TARGET: cmd:<command> for a local agent "
+            "process, or ws://host:port/path for a hotato.replay.v1 bridge")
+    target = _replay.parse_target(
+        agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
+    frame_ms = args.replay_frame_ms if args.replay_frame_ms is not None else _replay.DEFAULT_FRAME_MS
+    timeout = args.replay_timeout if args.replay_timeout is not None else _replay.DEFAULT_TIMEOUT_SEC
+    if not (timeout > 0):
+        raise ValueError("--replay-timeout must be a positive number of seconds")
+    if args.replay_seed is not None and args.replay_seed < 0:
+        raise ValueError("--replay-seed must be a non-negative integer")
+    return {
+        "target": target,
+        "out_dir": args.replay_out or "hotato-replay",
+        "seed": args.replay_seed,
+        "frame_ms": frame_ms,
+        "pace": args.replay_pace or "lockstep",
+        "timeout": float(timeout),
+    }
+
+
 def _cmd_contract_verify(args) -> int:
     from . import contract as _contract
     from . import notify as _notify
@@ -3447,8 +3511,10 @@ def _cmd_contract_verify(args) -> int:
     # fleet run): a bad scheme is an immediate exit-2 usage error, never a
     # surprise emitted after verify already ran.
     notify_urls = _notify.validate_notify_urls(getattr(args, "notify", None))
+    replay = _contract_replay_options(args)
     v = _contract.verify_contracts(
         args.dir, transcript_path=getattr(args, "transcript", None),
+        replay=replay,
     )
     if args.html:
         _atomic_write_text(args.html, _contract.render_verify_html(v))
@@ -8200,7 +8266,12 @@ def build_parser() -> argparse.ArgumentParser:
             "recorded in its own contract.json (this is what changes after "
             "an engine upgrade, a threshold change, or a re-captured audio "
             "file) and report pass/fail per contract and overall. DIR is a "
-            "single <id>.hotato bundle, or a parent directory of them."
+            "single <id>.hotato bundle, or a parent directory of them.\n\n"
+            "With --replay --agent TARGET, each contract's pinned caller "
+            "audio is instead replayed against the agent under test, the new "
+            "two-channel call is recorded, and THAT is scored with the same "
+            "onset, label and policy: fixing the agent turns the gate green "
+            "(docs/REPLAY.md)."
         ),
         epilog=(
             _exit_codes_epilog("contract verify") + "\n\n"
@@ -8208,7 +8279,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato contract verify contracts/\n"
             "  hotato contract verify contracts/ --format json --junit contracts-junit.xml\n"
             "  hotato contract verify contracts/refund-cutoff-001.hotato --html verify.html\n"
-            "  hotato contract verify contracts/ --step-summary \"$GITHUB_STEP_SUMMARY\""
+            "  hotato contract verify contracts/ --step-summary \"$GITHUB_STEP_SUMMARY\"\n"
+            "  hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay'\n"
+            "  hotato contract verify contracts/ --replay --agent ws://127.0.0.1:8765/replay"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -8251,6 +8324,36 @@ def build_parser() -> argparse.ArgumentParser:
                          "(posting is a separate, opt-in step); fails open (a "
                          "render or write problem reports on stderr and never "
                          "changes the verify exit code)")
+    cv.add_argument("--replay", action="store_true",
+                    help="replay each contract's pinned caller channel against "
+                         "the agent under test (--agent), record the new "
+                         "two-channel call, and score THAT instead of the "
+                         "frozen recording (docs/REPLAY.md)")
+    cv.add_argument("--agent", default=None, metavar="TARGET",
+                    help="the agent to replay against: cmd:<command line> (a "
+                         "local process speaking hotato.replay.v1 on "
+                         "stdin/stdout) or ws://host:port/path (a bridge: "
+                         "LiveKit room, Pipecat pipeline, SIP leg, hosted "
+                         "agent). Requires --replay")
+    cv.add_argument("--replay-out", default=None, metavar="DIR",
+                    help="where the new recordings are written, one "
+                         "<id>.wav per contract (default hotato-replay/)")
+    cv.add_argument("--replay-seed", default=None, type=int, metavar="N",
+                    help="seed handed to the agent (default: derived from "
+                         "the contract id, so every run uses the same one)")
+    cv.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"],
+                    help="lockstep (default): exchange frames as fast as the "
+                         "agent answers; realtime: send each caller frame on "
+                         "the wall clock")
+    cv.add_argument("--replay-frame-ms", default=None, type=int,
+                    choices=[10, 20, 40, 60],
+                    help="caller/agent frame length in ms (default 20)")
+    cv.add_argument("--replay-timeout", default=None, type=float, metavar="SEC",
+                    help="seconds to wait for the agent's answer to one frame "
+                         "(default 10)")
+    cv.add_argument("--replay-allow-remote", action="store_true",
+                    help="allow a non-loopback wss:// replay target (sends the "
+                         "pinned caller audio off this machine)")
     cv.set_defaults(func=_cmd_contract_verify)
 
     ci_ = ctsub.add_parser(
@@ -11082,6 +11185,19 @@ def build_parser() -> argparse.ArgumentParser:
                          "contracts (or one bundle) against each contract's "
                          "recorded policy, exactly as hotato contract verify "
                          "does")
+    pv.add_argument("--replay-agent", default=None, metavar="TARGET",
+                    help="contracts lane in replay mode: replay each "
+                         "contract's pinned caller audio against TARGET "
+                         "(cmd:<command> or ws://host:port/path) and score the "
+                         "new recording, exactly as hotato contract verify "
+                         "--replay --agent TARGET does (docs/REPLAY.md)")
+    pv.add_argument("--replay-out", default=None, metavar="DIR",
+                    help="where replayed recordings are written (default "
+                         "hotato-replay/)")
+    pv.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"],
+                    help="replay pacing (default lockstep)")
+    pv.add_argument("--replay-allow-remote", action="store_true",
+                    help="allow a non-loopback wss:// replay target")
     pv.add_argument("--suite", default=None, metavar="SUITE.json",
                     help="suite lane: run a suite.v1 of conversation-tests "
                          "offline through the deterministic suite runner "

@@ -23,21 +23,21 @@ reports pass/fail.
 
 ## Two lanes: same command, two different proofs
 
-| | Lane A -- frozen recording | Lane B -- fresh recapture |
-| --- | --- | --- |
-| **Re-scores** | the SAME `audio/event.wav` the contract was created from | a new recording of the SAME stimulus against your CURRENT agent |
-| **A pass proves** | the evidence, policy, and scorer are still intact and still agree with the human label | the CURRENT agent's behavior on that stimulus still matches the label |
-| **Leaves open** | whether the deployed agent's behavior has changed since | nothing extra -- this lane speaks to the live agent |
-| **Runs** | every push, in the shipped `ci/github_action.yml` (`contract verify contracts/`) | only when you recapture by hand or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
+| | Lane A -- frozen recording | Lane B -- replay | Lane C -- fresh recapture |
+| --- | --- | --- | --- |
+| **Re-scores** | the SAME `audio/event.wav` the contract was created from | a new call: the pinned caller channel replayed against the agent under test, recorded in this run | a new recording of the SAME stimulus against your live agent |
+| **A pass proves** | the evidence, policy, and scorer are still intact and still agree with the human label | the agent under test, given this incident's caller audio, now meets the label | the live agent's behavior on that stimulus still matches the label |
+| **Leaves open** | whether the agent's behavior has changed since | how faithfully the bridge reproduces the real carrier and earlier conversation ([`docs/REPLAY.md`](REPLAY.md)) | nothing extra -- this lane speaks to the live agent |
+| **Runs** | every push: `contract verify contracts/` | every push: `contract verify contracts/ --replay --agent TARGET` | when you recapture by hand, with `hotato drive`, or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
 
 A frozen-recording pass is necessary but not sufficient: the recording
 never changes, so it can only fail if someone edits the bundle's audio
-or policy. Confirming the CURRENT agent still yields correctly takes
-re-running the same stimulus and re-verifying the fresh capture, by
-hand ([`docs/RECAPTURE.md`](RECAPTURE.md)). Run the frozen gate on
-every push to catch evidence/policy drift for free, and recapture
-periodically (or after an agent change) to catch what the frozen
-recording cannot.
+or policy, and a pinned bad call stays red whatever you fix. Replay
+([`docs/REPLAY.md`](REPLAY.md)) is the lane that turns green when the
+agent is fixed: it runs the pinned caller against the agent built from
+the pull request and scores the new call. A recapture
+([`docs/RECAPTURE.md`](RECAPTURE.md)) checks the deployed agent over its
+real phone or WebRTC path.
 
 ## The bundle
 

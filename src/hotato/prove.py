@@ -137,7 +137,7 @@ _SCOPE_PASS_SUBLINE = {
 
 
 def _lane_claim_scope(lane_name: str, *, candidate_bound: bool,
-                      deployment_bound: bool) -> str:
+                      deployment_bound: bool, replayed: bool = False) -> str:
     """The scope a single activated lane supports, given whether the caller
     grounded a candidate revision (config hash + provider) and, on top of
     that, a deployment id. Only the before/after lane can be elevated; every
@@ -145,6 +145,10 @@ def _lane_claim_scope(lane_name: str, *, candidate_bound: bool,
     if lane_name == "verify" and candidate_bound:
         return SCOPE_DEPLOYED_REVISION if deployment_bound \
             else SCOPE_CANDIDATE_REVISION
+    if lane_name == "contracts" and replayed:
+        # The replay lane ran the pinned caller against the agent under test:
+        # an executed test, not a re-measure of stored evidence.
+        return SCOPE_TEST_SUITE
     return _LANE_BASE_SCOPE[lane_name]
 
 
@@ -158,7 +162,8 @@ def _derive_claim_scope(lanes: List[Dict[str, Any]], *,
     reaches a candidate or deployed revision only with the identity bound."""
     scopes = [
         _lane_claim_scope(entry["lane"], candidate_bound=candidate_bound,
-                          deployment_bound=deployment_bound)
+                          deployment_bound=deployment_bound,
+                          replayed=entry.get("mode") == "replay")
         for entry in lanes
     ]
     return max(scopes, key=CLAIM_SCOPES.index)
@@ -273,12 +278,12 @@ def _lane(lane: str, verdict: str, counts: Dict[str, Any],
     return entry
 
 
-def _lane_contracts(path: str) -> Dict[str, Any]:
+def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from . import contract as _contract
 
     evidence = [_input_evidence(path)]
     try:
-        res = _contract.verify_contracts(path)
+        res = _contract.verify_contracts(path, replay=replay)
     except ValueError:
         # verify_contracts raises for a missing/corrupt contract or a
         # directory with no contracts. The message can carry the caller's
@@ -296,7 +301,10 @@ def _lane_contracts(path: str) -> Dict[str, Any]:
         "assertions_failed": res["assertions_failed"],
     }
     verdict = VERDICT_PASS if res["exit_code"] == 0 else VERDICT_FAIL
-    return _lane("contracts", verdict, counts, evidence)
+    entry = _lane("contracts", verdict, counts, evidence)
+    if replay is not None:
+        entry["mode"] = "replay"
+    return entry
 
 
 def _lane_suite(suite_path: str, agent: str) -> Dict[str, Any]:
@@ -412,6 +420,7 @@ def run_prove(
     candidate_config_hash: Optional[str] = None,
     provider: Optional[str] = None,
     deployment_id: Optional[str] = None,
+    replay: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run every activated evidence lane through its existing module function
     and compose the results into one ``hotato.proof.v1`` dict (including
@@ -427,6 +436,8 @@ def run_prove(
         raise ValueError("the before/after lane needs BOTH --before and "
                          "--after (each a run envelope JSON or a directory "
                          "of them)")
+    if replay is not None and contracts is None:
+        raise ValueError("--replay-agent only accompanies --contracts DIR")
     if contracts is None and suite is None and before is None and not gauntlet:
         raise ValueError(
             "no evidence lane activated. hotato prove composes lanes you "
@@ -444,7 +455,7 @@ def run_prove(
 
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
-        lanes.append(_lane_contracts(contracts))
+        lanes.append(_lane_contracts(contracts, replay))
     if suite is not None:
         lanes.append(_lane_suite(suite, agent))
     if before is not None:
@@ -542,10 +553,17 @@ STORED_EVIDENCE_NOTE = (
 )
 
 
+REPLAY_NOTE = (
+    "The contracts lane replayed each contract's pinned caller audio against "
+    "the agent under test and scored the new recording (docs/REPLAY.md)."
+)
+
+
 def _contracts_note(proof: Dict[str, Any]) -> Optional[str]:
-    """The stored-evidence boundary, whenever the contracts lane ran."""
-    if any(entry["lane"] == "contracts" for entry in proof["lanes"]):
-        return STORED_EVIDENCE_NOTE
+    """The lane boundary, whenever the contracts lane ran."""
+    for entry in proof["lanes"]:
+        if entry["lane"] == "contracts":
+            return REPLAY_NOTE if entry.get("mode") == "replay" else STORED_EVIDENCE_NOTE
     return None
 
 

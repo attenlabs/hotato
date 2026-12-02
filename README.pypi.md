@@ -180,7 +180,7 @@ barge-in and talk-over need two channels.
 
 `hotato pin` turns one incident into a portable failure check; `hotato prove` re-measures every stored check
 and fails the build rather than pass on evidence it cannot re-read.
-Clearing a pinned check takes a fresh recording of the same moment: `hotato drive <bundle>` (Vapi or Twilio) or [`docs/RECAPTURE.md`](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
+Clearing a pinned check takes a fresh call of the same moment. In CI, `hotato contract verify contracts --replay --agent TARGET` replays each pinned caller against the agent built from the pull request and scores the new call, so the PR stays red until the call passes ([`docs/REPLAY.md`](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)). Against the deployed agent: `hotato drive <bundle>` (Vapi, Twilio or Telnyx) or [`docs/RECAPTURE.md`](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
 
 For continuous use: `hotato monitor run` on LiveKit, Pipecat, Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
 

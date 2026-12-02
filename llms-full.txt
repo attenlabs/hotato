@@ -184,7 +184,7 @@ barge-in and talk-over need two channels.
 
 `hotato pin` turns one incident into a portable failure check; `hotato prove` re-measures every stored check
 and fails the build rather than pass on evidence it cannot re-read.
-Clearing a pinned check takes a fresh recording of the same moment: `hotato drive <bundle>` (Vapi or Twilio) or [`docs/RECAPTURE.md`](docs/RECAPTURE.md).
+Clearing a pinned check takes a fresh call of the same moment. In CI, `hotato contract verify contracts --replay --agent TARGET` replays each pinned caller against the agent built from the pull request and scores the new call, so the PR stays red until the call passes ([`docs/REPLAY.md`](docs/REPLAY.md)). Against the deployed agent: `hotato drive <bundle>` (Vapi, Twilio or Telnyx) or [`docs/RECAPTURE.md`](docs/RECAPTURE.md).
 
 For continuous use: `hotato monitor run` on LiveKit, Pipecat, Vapi or Retell calls, and `hotato console --production-db evidence.db` to watch calls land live.
 
@@ -356,7 +356,7 @@ hotato contract verify: contracts (1 contract)
   [FAIL] call-8s-yield (expect yield): did_yield=False seconds_to_yield=n/a talk_over=0.00s | integrity: intact
   0/1 contracts pass; exit_code=1
   These contracts pin known failures. Each stays red until you fix the agent and recapture the call, the same way a snapshot test stays red until you update the snapshot.
-  Path to green: fix the agent, then recapture with `hotato drive <bundle>` (vapi/twilio), or the manual path in docs/RECAPTURE.md.
+  Path to green: fix the agent, then replay the pinned caller against it with `hotato contract verify --replay --agent TARGET` (docs/REPLAY.md), recapture with `hotato drive <bundle>` (vapi/twilio/telnyx), or the manual path in docs/RECAPTURE.md.
 ```
 
 This re-measures the stored evidence deterministically. It is the CI gate: exit 0
@@ -369,7 +369,17 @@ reading, the way a snapshot test stays red until you update the snapshot. The
 audio is frozen, so the gate turns green once you fix the agent and recapture the
 call. Until then the red names one moment on one call, waiting for review.
 
-To get to green, fix the agent, then recapture:
+To get to green, fix the agent, then replay the pinned caller against it, in CI
+on every push:
+
+```bash
+hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay'
+```
+
+Replay streams the contract's caller channel into the agent under test, records
+the new call and scores it with the same policy: red while the agent still fails
+the moment, green once it does not ([`REPLAY.md`](REPLAY.md)). To check the
+deployed agent over its real phone path, recapture:
 
 ```bash
 hotato drive <bundle>        # re-run a fresh call against the live agent (vapi/twilio)
@@ -952,21 +962,21 @@ reports pass/fail.
 
 ## Two lanes: same command, two different proofs
 
-| | Lane A -- frozen recording | Lane B -- fresh recapture |
-| --- | --- | --- |
-| **Re-scores** | the SAME `audio/event.wav` the contract was created from | a new recording of the SAME stimulus against your CURRENT agent |
-| **A pass proves** | the evidence, policy, and scorer are still intact and still agree with the human label | the CURRENT agent's behavior on that stimulus still matches the label |
-| **Leaves open** | whether the deployed agent's behavior has changed since | nothing extra -- this lane speaks to the live agent |
-| **Runs** | every push, in the shipped `ci/github_action.yml` (`contract verify contracts/`) | only when you recapture by hand or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
+| | Lane A -- frozen recording | Lane B -- replay | Lane C -- fresh recapture |
+| --- | --- | --- | --- |
+| **Re-scores** | the SAME `audio/event.wav` the contract was created from | a new call: the pinned caller channel replayed against the agent under test, recorded in this run | a new recording of the SAME stimulus against your live agent |
+| **A pass proves** | the evidence, policy, and scorer are still intact and still agree with the human label | the agent under test, given this incident's caller audio, now meets the label | the live agent's behavior on that stimulus still matches the label |
+| **Leaves open** | whether the agent's behavior has changed since | how faithfully the bridge reproduces the real carrier and earlier conversation ([`docs/REPLAY.md`](REPLAY.md)) | nothing extra -- this lane speaks to the live agent |
+| **Runs** | every push: `contract verify contracts/` | every push: `contract verify contracts/ --replay --agent TARGET` | when you recapture by hand, with `hotato drive`, or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
 
 A frozen-recording pass is necessary but not sufficient: the recording
 never changes, so it can only fail if someone edits the bundle's audio
-or policy. Confirming the CURRENT agent still yields correctly takes
-re-running the same stimulus and re-verifying the fresh capture, by
-hand ([`docs/RECAPTURE.md`](RECAPTURE.md)). Run the frozen gate on
-every push to catch evidence/policy drift for free, and recapture
-periodically (or after an agent change) to catch what the frozen
-recording cannot.
+or policy, and a pinned bad call stays red whatever you fix. Replay
+([`docs/REPLAY.md`](REPLAY.md)) is the lane that turns green when the
+agent is fixed: it runs the pinned caller against the agent built from
+the pull request and scores the new call. A recapture
+([`docs/RECAPTURE.md`](RECAPTURE.md)) checks the deployed agent over its
+real phone or WebRTC path.
 
 ## The bundle
 
@@ -1213,6 +1223,18 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
+Two ways to gate on a pinned contract:
+
+- **Frozen** (default): `hotato contract verify contracts/` re-scores the
+  recording each contract was created from. It catches evidence, policy and
+  scorer drift, and a pinned bad call stays red whatever you change.
+- **Replay**: `hotato contract verify contracts/ --replay --agent TARGET`
+  replays each contract's caller audio against the agent built from the pull
+  request, records the new call and scores it with the same policy. The pull
+  request stays red until the call passes, and turns green when the agent is
+  fixed. See [Replay the pinned caller](#replay-the-pinned-caller-against-the-pr-build)
+  below and [REPLAY.md](REPLAY.md).
+
 ## One command writes the record CI renders
 
 `hotato start --demo` runs the whole loop offline and writes a Failure Record
@@ -1314,6 +1336,7 @@ Everything else is optional:
 | `gate-advisory` | Test runs only; passes `--gate-judge` so the model-judged rubric lane gates |
 | `render-records` / `record-limit` | Failure Records for non-passing cases (default on, at most 100) |
 | `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](PR-COMMENT.md)); default `false` reads no token |
+| `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
 | `baseline` | The base branch's result of the same kind, for the report's comparison |
 | `github-token` | The token the comment step uses; defaults to the workflow token |
 | `hotato-version` | Which install to use -- see below |
@@ -1366,6 +1389,37 @@ The conformance fixture:
 [`tests/fixtures/action-consumer/`](../tests/fixtures/action-consumer/);
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
+
+## Replay the pinned caller against the PR build
+
+A frozen contract never changes, so it cannot tell you the agent is fixed.
+Point the contracts run at the agent built from the pull request instead:
+
+```yaml
+      - id: hotato
+        uses: attenlabs/hotato@<full-commit-sha>  # v1.24.0
+        with:
+          contracts: contracts
+          replay-agent: "cmd:python agent.py --replay"
+```
+
+Or from a shell step:
+
+```bash
+hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay' \
+    --junit contracts-junit.xml
+```
+
+For each contract, hotato streams the pinned caller channel into the agent in
+20 ms frames, takes one frame of agent audio back per caller frame, writes the
+new two-channel call under the output's `replay/` directory, and scores it with
+the contract's own onset, label and policy. Exit codes are the same as the
+frozen run: 0 every replayed call passed, 1 a replayed call failed or could not
+be completed, 2 a usage error. `cmd:` runs a local agent process over
+stdin/stdout; `ws://127.0.0.1:PORT/PATH` reaches a `hotato.replay.v1` bridge
+into a LiveKit room, a Pipecat pipeline or a SIP leg. An installed hotato
+without `--replay` refuses the `replay-agent` input instead of falling back to
+the frozen re-score. Protocol, determinism and limits: [REPLAY.md](REPLAY.md).
 
 ## Drop it in
 
@@ -1532,6 +1586,167 @@ lands.
 where each system looks for its config); `--force` overwrites an existing
 file. The pinned version is the hotato that generated the file; bump it in
 one place when you upgrade.
+
+
+================================================================================
+FILE: docs/REPLAY.md
+================================================================================
+
+# Replay: the pull request stays red until the call passes
+
+A pinned contract is a bad call frozen as a test. `hotato contract verify`
+on its own re-scores that frozen recording, so it stays red forever: the
+recording can never change, whatever you fix. Replay is the lane that turns
+green when the agent is fixed.
+
+```bash
+hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay'
+```
+
+For every two-channel contract, replay:
+
+1. reads the caller side of the incident: channel 0 of the bundle's
+   `audio/event.wav`, with the onset, label and policy from `contract.json`;
+2. streams that caller audio, one fixed-size frame at a time, into the
+   agent under test (`--agent`);
+3. collects the audio the agent produces for each frame and writes a new
+   two-channel recording: the pinned caller channel, byte for byte, and the
+   agent's new channel (`hotato-replay/<id>.wav`, or `--replay-out DIR`);
+4. scores that new recording with the same scorer, onset, label and
+   policy `contract verify` uses.
+
+An agent that still talks over the caller stays red. Fix the agent, and the
+same command goes green. Exit codes are unchanged: `0` every replayed call
+passed, `1` a replayed call failed, was not scorable, or could not be
+completed, `2` a usage error (a bad `--agent`, a flag without `--replay`).
+
+Without `--replay`, nothing changes: the frozen recording is re-scored,
+exactly as before.
+
+## Agent targets
+
+| `--agent` | What it is |
+|---|---|
+| `cmd:<command line>` | A local agent process. Hotato writes caller frames to its stdin and reads one frame of agent audio back from its stdout per caller frame. No shell: the command line is split with `shlex`. |
+| `ws://127.0.0.1:PORT/PATH` | A bridge speaking `hotato.replay.v1` over WebSocket: the seam for a LiveKit room, a Pipecat pipeline, a SIP leg or a hosted agent. Loopback only by default. |
+| `wss://host/PATH` + `--replay-allow-remote` | A remote bridge. The pinned caller audio leaves the machine, so it needs the explicit flag, and plaintext `ws://` is refused off loopback. |
+
+Anything else (`sip:`, `https:`, a phone number) is refused with exit 2:
+reach those agents through a bridge.
+
+## The protocol: `hotato.replay.v1`
+
+Audio is 16-bit little-endian mono PCM at the contract's sample rate, in
+frames of `--replay-frame-ms` (default 20 ms). For every caller frame the
+agent receives, it returns exactly one frame of the same size: the agent
+audio heard during that frame, silence if none. The agent only ever hears
+caller audio up to the current frame, so it cannot react to what comes
+later.
+
+**Local process (`cmd:`).** Parameters arrive in the environment:
+
+| Variable | Meaning |
+|---|---|
+| `HOTATO_REPLAY_SCHEMA` | `hotato.replay.v1` |
+| `HOTATO_REPLAY_SAMPLE_RATE` | samples per second |
+| `HOTATO_REPLAY_FRAME_MS` / `HOTATO_REPLAY_FRAME_BYTES` | frame length |
+| `HOTATO_REPLAY_FRAMES` | frames in the call |
+| `HOTATO_REPLAY_SEED` | seed for anything random in the agent |
+| `HOTATO_REPLAY_ONSET_SEC` | when the caller took the floor in the pinned call |
+| `HOTATO_REPLAY_CONTRACT_ID` / `HOTATO_REPLAY_EXPECT` | which contract, and its label |
+
+Read `FRAME_BYTES` from stdin, write `FRAME_BYTES` to stdout and flush,
+until stdin closes. Anything on stderr is kept and shown if the call fails.
+
+A minimal agent loop:
+
+```python
+import os, sys
+n = int(os.environ["HOTATO_REPLAY_FRAME_BYTES"])
+while frame := sys.stdin.buffer.read(n):
+    sys.stdout.buffer.write(my_agent.step(frame))  # exactly n bytes back
+    sys.stdout.buffer.flush()
+```
+
+**WebSocket bridge (`ws://`, subprotocol `hotato.replay.v1`).** Hotato sends a
+JSON hello carrying the same parameters:
+
+```json
+{"schema": "hotato.replay.v1", "type": "hello", "encoding": "pcm16le",
+ "channels": 1, "sample_rate": 16000, "frame_ms": 20, "frame_bytes": 640,
+ "frames": 400, "seed": 1234, "onset_sec": 2.0,
+ "contract_id": "refund-cutoff-001", "expect": "yield"}
+```
+
+The bridge answers `{"schema": "hotato.replay.v1", "type": "ready"}`. Then
+each caller frame is one binary message, answered by exactly one binary
+message of the same size. Hotato ends with `{"schema": "hotato.replay.v1",
+"type": "end"}` and closes. The bridge can send `{"type": "error",
+"message": "..."}` at any point to stop the call.
+
+## Determinism
+
+- The caller side is fixed: the pinned caller channel, in fixed frames, on a
+  fixed timeline.
+- `--replay-pace lockstep` (default) exchanges frames as fast as the agent
+  answers, so wall-clock jitter never reaches the recording.
+  `--replay-pace realtime` sends frame N no earlier than N x frame length
+  after the start, for an agent that runs on a wall clock.
+- The seed defaults to a value derived from the contract id, the same on
+  every run; `--replay-seed N` overrides it. It is recorded in the result.
+- A deterministic agent produces a byte-identical recording on every run.
+
+Each replayed result carries a `replay` block: target, pace, frame length,
+seed, the new recording's path, the sha256 of the caller and agent channels,
+and whether the agent channel differs from the pinned one.
+
+## In CI
+
+The root Action takes a `replay-agent` input on a contracts run:
+
+```yaml
+      - uses: attenlabs/hotato@<full-commit-sha>
+        with:
+          contracts: contracts
+          replay-agent: "cmd:python agent.py --replay"
+```
+
+The step starts your agent as built from the pull request, replays every
+pinned caller against it, and gates on the result. An installed hotato
+without `--replay` refuses the input (exit 2) rather than silently falling
+back to the frozen re-score.
+
+`hotato prove --contracts DIR --replay-agent TARGET` runs the contracts lane
+the same way; its claim scope is then `test_suite` (a test executed against
+the agent), not `captured_evidence`.
+
+## What replay proves, and what it does not
+
+- **It proves** that the agent you pointed `--agent` at, given this
+  incident's caller audio on this timeline, now meets the contract's label
+  and policy, measured on a recording made in this run.
+- **The agent must start in the incident's state.** The bundle holds the
+  clipped window around the moment (a few seconds before the onset, and
+  after). An agent that needs earlier conversation to reach that state
+  (mid-answer when the caller barges in) has to be set up for it, for
+  example by starting its reply on the first frame. The hello and the
+  environment carry the onset to help.
+- **Replay feeds audio, not a network.** A bridge decides how faithfully it
+  reproduces the carrier, codec and latency of the real call. A
+  `cmd:` agent runs without them.
+- **One replay is one data point** for a non-deterministic agent. Run it more
+  than once, or fold it into `hotato verify --before --after` for a rate.
+- **Diarized-mono contracts cannot be replayed**: there is no separate caller
+  channel. They report not scorable under `--replay`.
+- **The stimulus is still media-bound.** If the bundle's audio was replaced
+  after the contract was created, the contract is reported tampered and
+  fails, whatever the agent does.
+
+## Read more
+
+- [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs): the frozen lane and the fresh lanes
+- [`docs/RECAPTURE.md`](RECAPTURE.md): a fresh recording by hand, or with `hotato drive`, for stacks replay does not reach
+- [`docs/CI.md`](CI.md): the root Action
 
 
 ================================================================================
@@ -12252,6 +12467,7 @@ name that worked before 1.17 still runs unchanged.
 - [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
 - [APPLY.md](APPLY.md) - guarded, clone-only staged apply of a fix patch
 - [RECAPTURE.md](RECAPTURE.md) - prove the current agent, not the frozen recording
+- [REPLAY.md](REPLAY.md) - replay a pinned caller against the agent under test in CI, so the PR stays red until the call passes
 - [RELEASE-COMPARE.md](RELEASE-COMPARE.md) - diff two releases per dimension
 - [CARDS.md](CARDS.md) - render one measured moment as a PR-native SVG card
 - [scenarios/false-interruption-replay.md](scenarios/false-interruption-replay.md) - a false-stop becomes a contract replayed in CI
@@ -12297,9 +12513,17 @@ page is the manual walkthrough. See the two-lane table in
 [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs)
 for the guarantee each lane gives.
 
-Reproducing a caller's stimulus against a live agent is a human task:
-placing the call, running a scripted test caller, knowing what the caller
-said. Hotato's job starts once you hand it the new recording.
+If you can run the agent in CI (a local process, or a bridge into a
+LiveKit room, a Pipecat pipeline or a SIP leg), you do not need this page:
+`hotato contract verify --replay --agent TARGET` replays the pinned caller
+channel against the agent, records the new call and scores it on every
+push, so the pull request stays red until the call passes. See
+[`docs/REPLAY.md`](REPLAY.md).
+
+This page is for the deployed agent over its real path: reproducing a
+caller's stimulus against a live agent by placing the call, running a
+scripted test caller, or with `hotato drive` (vapi, twilio, telnyx).
+Hotato's job starts once you hand it the new recording.
 
 ## When you need this
 
@@ -12489,10 +12713,11 @@ just guidance here -- a reader never has to take the caution on faith:
   check (`hotato verify --before --after`,
   [`docs/FIX-LOOP.md`](FIX-LOOP.md)) for a distribution instead of a
   single yes/no.
-- **This doesn't run in CI by itself.** Unlike `contract verify` on the
-  frozen recording, rerunning against production has no automatic trigger
-  -- wiring one (a scheduled synthetic-caller job, a pre-release checklist
-  item) is your call.
+- **A production recapture doesn't run in CI by itself.** Rerunning
+  against the deployed agent has no automatic trigger -- wiring one (a
+  scheduled synthetic-caller job, a pre-release checklist item) is your
+  call. The per-push gate against the agent built from the pull request is
+  replay ([`docs/REPLAY.md`](REPLAY.md)).
 
 ## What this does not stop
 
@@ -12522,6 +12747,8 @@ note at length, in the context of the automated guard it applies to.
 
 ## Read more
 
+- The per-push lane that replays the pinned caller against the agent under
+  test: [`docs/REPLAY.md`](REPLAY.md)
 - The two-lane distinction this page exists to close:
   [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs)
 - The automated before/after path for clone-appliable stacks:
