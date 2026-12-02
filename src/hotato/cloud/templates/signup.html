@@ -9,6 +9,18 @@
 <p><a href="/login">Sign in</a></p>
 {% else %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if email_links and not first %}
+<form method="post" action="/signup/email">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="link_org_name">Organisation name</label>
+  <input id="link_org_name" name="org_name" required maxlength="200">
+  <label for="link_email">Work email</label>
+  <input id="link_email" name="email" type="email" autocomplete="email" required>
+  <p><button type="submit">Email me a sign-up link</button></p>
+</form>
+{% endif %}
+{% if password_form %}
+{% if email_links and not first %}<h2>Or sign up with a password</h2>{% endif %}
 <form method="post" action="/signup">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label for="org_name">Organisation name</label>
@@ -19,6 +31,10 @@
   <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
   <p><button type="submit">Create account</button></p>
 </form>
+{% endif %}
+{% if not password_form and not (email_links and not first) %}
+<p>Accounts on this server open from an invite link: ask an organisation owner for one.</p>
+{% endif %}
 <p class="muted">Already have an account? <a href="/login">Sign in</a></p>
 {% endif %}
 </div>

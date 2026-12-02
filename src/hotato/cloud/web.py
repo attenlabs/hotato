@@ -179,14 +179,39 @@ def create_org_with_project(db: DbSession, user: m.User, org_name: str, project_
     return org, proj
 
 
-def _signup_open(request: Request, db: DbSession) -> bool:
+def signup_open(request: Request, db: DbSession) -> bool:
     return request.app.state.settings.allow_signup or not _users_exist(db)
+
+
+def password_signup_open(request: Request, db: DbSession) -> bool:
+    """The password form opens an account unless self-serve sign-up must prove the
+    mailbox first (HOTATO_CLOUD_VERIFY_EMAIL): then only the first account uses it."""
+    return not (request.app.state.settings.verify_email and _users_exist(db))
+
+
+def open_self_serve_org(request: Request, db: DbSession, user: m.User, org_name: str):
+    """The new account's organisation and Default project; on a self-serve install
+    with plans on, the organisation starts on Free (plans.DEFAULT_PLAN)."""
+    org, proj = create_org_with_project(db, user, org_name)
+    st = request.app.state.settings
+    if st.allow_signup and st.plans:  # not the always-allowed first user of a closed install
+        db.add(m.OrgBilling(org_id=org.id, external_id=m.SELF_SERVE_PREFIX + org.id,
+                            plan=plans.DEFAULT_PLAN))
+    return org, proj
+
+
+def signup_page(request: Request, db: DbSession, status: int = 200, **extra):
+    from . import emailauth
+    ctx = dict(open=signup_open(request, db), error=None, first=not _users_exist(db),
+               email_links=emailauth.links_ready(request.app.state.settings),
+               password_form=password_signup_open(request, db))
+    ctx.update(extra)
+    return render(request, "signup.html", status, **ctx)
 
 
 @router.get("/signup")
 def signup_form(request: Request, db: DbSession = Depends(get_db)):
-    resp = render(request, "signup.html", open=_signup_open(request, db), error=None,
-                  first=not _users_exist(db))
+    resp = signup_page(request, db)
     end_demo(request, resp)
     return resp
 
@@ -194,8 +219,10 @@ def signup_form(request: Request, db: DbSession = Depends(get_db)):
 @router.post("/signup", dependencies=[Depends(csrf_guard)])
 def signup(request: Request, email: str = Form(""), password: str = Form(""),
            org_name: str = Form(""), db: DbSession = Depends(get_db)):
-    if not _signup_open(request, db):
+    if not signup_open(request, db):
         raise HTTPException(403, "signup is closed")
+    if not password_signup_open(request, db):
+        raise HTTPException(403, "sign up with the emailed link: enter your email on /signup")
     key = f"signup:{client_ip(request)}"
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
     err = None
@@ -211,14 +238,10 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         err = "That email already has an account. Sign in instead."
     if err:
         note_attempt(db, key)
-        return render(request, "signup.html", 400, open=True, error=err, first=not _users_exist(db))
+        return signup_page(request, db, 400, error=err)
     note_attempt(db, key)
-    self_serve = request.app.state.settings.allow_signup  # not the always-allowed first user
     u = _create_account(db, email, password)
-    org, proj = create_org_with_project(db, u, org_name)
-    if self_serve and request.app.state.settings.plans:
-        db.add(m.OrgBilling(org_id=org.id, external_id=m.SELF_SERVE_PREFIX + org.id,
-                            plan=plans.DEFAULT_PLAN))
+    org, proj = open_self_serve_org(request, db, u, org_name)
     resp = redirect(f"/p/{proj.id}/")
     start_session(request, db, u, resp)
     return resp

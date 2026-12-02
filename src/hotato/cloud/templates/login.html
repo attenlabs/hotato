@@ -13,6 +13,16 @@
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <p><button type="submit">Sign in</button></p>
 </form>
+{% if email_links %}
+<h2>Or sign in without a password</h2>
+<form method="post" action="/login/email">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label for="link_email">Email</label>
+  <input id="link_email" name="email" type="email" autocomplete="username" required>
+  <p><button type="submit">Email me a sign-in link</button></p>
+</form>
+{% endif %}
 <p class="muted">New here? <a href="/signup">Create an account</a>, or open the invite link an owner sent you.</p>
 </div>
 {% endblock %}

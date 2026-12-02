@@ -603,3 +603,21 @@ class CallTraceId(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     trace_id: Mapped[str] = mapped_column(String(64))
     call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)
+
+
+# ------------------------------------------------------- sign-in by email link
+# One row per link emailed by emailauth.py (sign-up or sign-in without a
+# password). Only the SHA-256 of the token is stored; a link works once and
+# for emailauth.LINK_MINUTES. A new table only, so create_all adds it.
+
+class EmailLink(Base):
+    __tablename__ = "email_links"
+    id: Mapped[str] = _pk()
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    purpose: Mapped[str] = mapped_column(String(10))  # signup | login
+    org_name: Mapped[str] = mapped_column(String(200), default="")
+    next_path: Mapped[str] = mapped_column(String(500), default="/")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    used_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
