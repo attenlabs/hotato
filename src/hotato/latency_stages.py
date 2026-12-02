@@ -91,14 +91,17 @@ _USER_SPEECH_OPERATION = "user_speech"
 # Latency attributes, each in seconds. A plain key is read directly; a
 # (key, field) pair reads ``field`` from a JSON object stored under ``key``
 # (LiveKit's ``lk.llm_metrics`` / ``lk.tts_metrics``). First present wins.
-_STT_ATTRS = ("metrics.ttfb", "lk.transcription_delay")
+# The hotato.voice.latency.* names (docs/OTEL-VOICE-CONVENTIONS.md; filled on
+# ingest from every dialect hotato.otel_dialects maps) are read last.
+_STT_ATTRS = ("metrics.ttfb", "lk.transcription_delay", "hotato.voice.latency.stt")
 _LLM_TTFT_ATTRS = ("metrics.ttfb", "lk.response.ttft",
                    "gen_ai.response.time_to_first_chunk",
-                   ("lk.llm_metrics", "ttft"))
-_LLM_TOTAL_ATTRS = (("lk.llm_metrics", "duration"),)
-_TTS_TTFB_ATTRS = ("metrics.ttfb", "lk.response.ttfb", ("lk.tts_metrics", "ttfb"))
-_E2E_ATTRS = ("lk.e2e_latency",)
-_TURN_DETECT_ATTRS = ("lk.end_of_turn_delay",)
+                   ("lk.llm_metrics", "ttft"), "hotato.voice.latency.llm_ttft")
+_LLM_TOTAL_ATTRS = (("lk.llm_metrics", "duration"), "hotato.voice.latency.llm")
+_TTS_TTFB_ATTRS = ("metrics.ttfb", "lk.response.ttfb", ("lk.tts_metrics", "ttfb"),
+                   "hotato.voice.latency.tts_ttfb")
+_E2E_ATTRS = ("lk.e2e_latency", "hotato.voice.latency.time_to_first_audio")
+_TURN_DETECT_ATTRS = ("lk.end_of_turn_delay", "hotato.voice.latency.end_of_turn")
 
 _RECOGNIZED_TEXT = (
     "turn spans (turn, agent_turn); STT (stt, stt_request, or any span with "

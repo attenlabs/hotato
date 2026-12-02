@@ -1,0 +1,296 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "pipecat-bot"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "pipecat",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "conv-9"
+         }
+        },
+        {
+         "key": "conversation.type",
+         "value": {
+          "stringValue": "voice"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000008000000000",
+       "kind": 1,
+       "name": "conversation",
+       "spanId": "b7ad6b7169203301",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "1"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "conv-9"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000003500000000",
+       "kind": 1,
+       "name": "turn",
+       "spanId": "b7ad6b7169203302",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.25
+         }
+        },
+        {
+         "key": "transcript",
+         "value": {
+          "stringValue": "CONTENT-SENTINEL-7f3a the caller said private words"
+         }
+        },
+        {
+         "key": "is_final",
+         "value": {
+          "boolValue": true
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001200000000",
+       "kind": 1,
+       "name": "stt",
+       "spanId": "b7ad6b7169203303",
+       "startTimeUnixNano": "1764000000300000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.36
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "220"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "19"
+         }
+        },
+        {
+         "key": "messages",
+         "value": {
+          "stringValue": "CONTENT-SENTINEL-7f3a the caller said private words"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000002100000000",
+       "kind": 1,
+       "name": "llm",
+       "spanId": "b7ad6b7169203304",
+       "startTimeUnixNano": "1764000001250000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "cartesia"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.15
+         }
+        },
+        {
+         "key": "text",
+         "value": {
+          "stringValue": "Booked."
+         }
+        },
+        {
+         "key": "metrics.character_count",
+         "value": {
+          "intValue": "7"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000003200000000",
+       "kind": 1,
+       "name": "tts",
+       "spanId": "b7ad6b7169203305",
+       "startTimeUnixNano": "1764000001800000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "turn.number",
+         "value": {
+          "intValue": "2"
+         }
+        },
+        {
+         "key": "turn.type",
+         "value": {
+          "stringValue": "conversation"
+         }
+        },
+        {
+         "key": "turn.was_interrupted",
+         "value": {
+          "boolValue": true
+         }
+        },
+        {
+         "key": "conversation.id",
+         "value": {
+          "stringValue": "conv-9"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000008000000000",
+       "kind": 1,
+       "name": "turn",
+       "spanId": "b7ad6b7169203306",
+       "startTimeUnixNano": "1764000003500000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "deepgram"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.22
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000004400000000",
+       "kind": 1,
+       "name": "stt",
+       "spanId": "b7ad6b7169203307",
+       "startTimeUnixNano": "1764000003700000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.41
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000005300000000",
+       "kind": 1,
+       "name": "llm",
+       "spanId": "b7ad6b7169203308",
+       "startTimeUnixNano": "1764000004450000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "metrics.ttfb",
+         "value": {
+          "doubleValue": 0.17
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000007500000000",
+       "kind": 1,
+       "name": "tts",
+       "spanId": "b7ad6b7169203309",
+       "startTimeUnixNano": "1764000005200000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

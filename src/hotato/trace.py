@@ -51,6 +51,8 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from . import contract as _contract
+from . import otel_dialects as _dialects
+from . import otel_voice as _otel_voice
 from . import report as _report
 from . import theme as _theme
 from ._engine.score import ScoreConfig
@@ -181,24 +183,114 @@ def load_voice_trace_jsonl(path: str) -> dict:
 
 # --- ingest: OTel-flavored source -> hotato.voice_trace.v1 ----------------
 
-def _flatten_otel_attributes(attrs) -> dict:
+def _flatten_otel_attributes(attrs, diag: Optional[dict] = None) -> dict:
     """OTel's list-of-{key,value} attribute shape -> a plain dict. Accepts a
     plain dict too (already flattened), so a hand-written bridge fixture
-    does not need to use the verbose OTel shape."""
+    does not need to use the verbose OTel shape. Values decode the way the
+    console receiver decodes them (``intValue`` to an int, arrays and
+    key-value lists to lists and dicts). Attributes of any other shape are
+    ignored and counted in ``diag``."""
     if isinstance(attrs, dict):
         return dict(attrs)
+    if attrs is None:
+        return {}
+    if not isinstance(attrs, list):
+        _warn(diag, "bad_attributes")
+        return {}
     out = {}
-    for a in attrs or []:
-        key = a.get("key")
-        if key is None:
+    for a in attrs:
+        if not isinstance(a, dict):
+            _warn(diag, "bad_attributes")
             continue
-        val = a.get("value") or {}
-        for vk in ("stringValue", "intValue", "doubleValue", "boolValue"):
-            if vk in val:
-                out[key] = val[vk]
-                break
-        else:
+        key = a.get("key")
+        if not isinstance(key, str):
+            continue
+        val = a.get("value")
+        if isinstance(val, dict):
+            out[key] = _otel_voice._any(val)
+        elif isinstance(val, (str, int, float, bool)):
             out[key] = val
+        else:
+            out[key] = None
+    return out
+
+
+def _warn(diag: Optional[dict], kind: str, name: Optional[str] = None) -> None:
+    """Count one ingest problem of ``kind`` (and the span name it hit)."""
+    if diag is None:
+        return
+    entry = diag["problems"].setdefault(kind, {"count": 0, "names": []})
+    entry["count"] += 1
+    if name and name not in entry["names"] and len(entry["names"]) < 5:
+        entry["names"].append(name)
+
+
+def _nano(v, diag: Optional[dict], name: str) -> Optional[int]:
+    """A unix-nanosecond time, or None (counted in ``diag`` when the value is
+    present but not a non-negative integer)."""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        n = None
+    elif isinstance(v, int):
+        n = v
+    elif isinstance(v, float):
+        n = int(v) if v == v and v not in (float("inf"), float("-inf")) else None
+    elif isinstance(v, str) and v.strip().isdigit():
+        n = int(v.strip())
+    else:
+        n = None
+    if n is None or n < 0 or n > (1 << 63) - 1:
+        _warn(diag, "bad_time", name)
+        return None
+    return n
+
+
+_WARNING_TEXT = {
+    "unknown_dialect": "{n} span(s) match no known OpenTelemetry dialect and were kept "
+                       "unchanged (names: {names}); see docs/OTEL-VOICE-CONVENTIONS.md",
+    "no_start": "{n} span(s) have no start time and were placed at their end time "
+                "(names: {names})",
+    "untimed": "{n} span(s) have no usable start or end time and were kept untimed "
+               "(names: {names})",
+    "bad_time": "{n} timestamp value(s) are not unix nanoseconds and were ignored "
+                "(names: {names})",
+    "end_before_start": "{n} span(s) end before they start; their end time was dropped "
+                        "(names: {names})",
+    "bad_attributes": "{n} attribute list(s) or entries are not OTel key/value objects "
+                      "and were ignored",
+    "bad_entry": "{n} entr(ies) in resourceSpans / scopeSpans / spans / events are not "
+                 "JSON objects and were skipped",
+}
+
+
+def _new_diag() -> dict:
+    return {"problems": {}, "dialects": {}, "t0_unix_nano": None}
+
+
+def _diag_warnings(diag: dict) -> list:
+    out = []
+    for kind in _WARNING_TEXT:
+        entry = diag["problems"].get(kind)
+        if entry:
+            out.append(_WARNING_TEXT[kind].format(
+                n=entry["count"], names=", ".join(entry["names"]) or "-"))
+    return out
+
+
+def _objects(v, diag: Optional[dict]) -> list:
+    """The JSON objects of a list value; anything else is counted and skipped."""
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        _warn(diag, "bad_entry")
+        return []
+    out = []
+    for x in v:
+        if isinstance(x, dict):
+            out.append(x)
+        else:
+            _warn(diag, "bad_entry")
     return out
 
 
@@ -222,7 +314,8 @@ _OTEL_NAME_MAP = {
 }
 
 
-def _parse_otel_standard_json(doc: dict) -> tuple:
+def _parse_otel_standard_json(doc: dict, *, include_text: bool = False,
+                              diag: Optional[dict] = None) -> tuple:
     """Best-effort flatten of a standard OTel JSON export (a single document
     with top-level ``resourceSpans``). Returns ``(raw_spans, resource)``
     where each raw span is ``{"type", "start_sec"|None, "end_sec"|None,
@@ -236,54 +329,92 @@ def _parse_otel_standard_json(doc: dict) -> tuple:
     ``endTimeUnixNano``, ``attributes``, and span ``events`` are read. Times
     are converted to seconds relative to the EARLIEST timestamp anywhere in
     the export, matching the audio-relative-seconds convention every other
-    hotato timestamp uses."""
-    resource_spans = doc.get("resourceSpans") or []
+    hotato timestamp uses.
+
+    Every span's attributes go through :mod:`hotato.otel_dialects`: the
+    dialect (OpenTelemetry GenAI current or deprecated, OpenInference,
+    Traceloop, Vercel AI SDK, pydantic-ai, LiveKit Agents, Pipecat) is
+    detected, the normalized model / token / timing keys are filled where
+    absent, and conversation content is removed unless ``include_text``. A
+    tool step of a known dialect becomes a ``tool_call`` span. Problems
+    (unknown dialect, missing or bad timestamps, malformed entries) are
+    counted in ``diag`` and never raise."""
+    if diag is None:
+        diag = _new_diag()
+    resource_spans = _objects(doc.get("resourceSpans"), diag)
     if not resource_spans:
         raise ValueError(
             "OTel JSON export has no resourceSpans; nothing to ingest"
         )
     all_nanos = []
-    raw_entries = []  # (name, start_nano, end_nano, attrs)
+    raw_entries = []  # (name, start_nano, end_nano, attrs, scope name)
     resource = {}
     for i, rs in enumerate(resource_spans):
-        res_attrs = _flatten_otel_attributes(
-            (rs.get("resource") or {}).get("attributes")
-        )
+        res = rs.get("resource") if isinstance(rs.get("resource"), dict) else {}
+        res_attrs = _flatten_otel_attributes(res.get("attributes"), diag)
         if i == 0:
             resource = res_attrs
-        for scope_spans in rs.get("scopeSpans") or []:
-            for span in scope_spans.get("spans") or []:
-                name = span.get("name") or "span"
-                start_nano = span.get("startTimeUnixNano")
-                end_nano = span.get("endTimeUnixNano")
-                attrs = _flatten_otel_attributes(span.get("attributes"))
+        for scope_spans in _objects(rs.get("scopeSpans"), diag):
+            scope = scope_spans.get("scope")
+            scope_name = scope.get("name") if isinstance(scope, dict) else None
+            scope_name = scope_name if isinstance(scope_name, str) else ""
+            for span in _objects(scope_spans.get("spans"), diag):
+                name = span.get("name")
+                name = name if isinstance(name, str) and name.strip() else "span"
+                start_nano = _nano(span.get("startTimeUnixNano"), diag, name)
+                end_nano = _nano(span.get("endTimeUnixNano"), diag, name)
+                attrs = _flatten_otel_attributes(span.get("attributes"), diag)
                 for n in (start_nano, end_nano):
                     if n is not None:
-                        all_nanos.append(int(n))
-                raw_entries.append((name, start_nano, end_nano, attrs))
-                for ev in span.get("events") or []:
-                    ev_name = ev.get("name") or name
-                    ev_nano = ev.get("timeUnixNano")
-                    ev_attrs = _flatten_otel_attributes(ev.get("attributes"))
+                        all_nanos.append(n)
+                raw_entries.append((name, start_nano, end_nano, attrs, scope_name))
+                for ev in _objects(span.get("events"), diag):
+                    ev_name = ev.get("name")
+                    ev_name = ev_name if isinstance(ev_name, str) and ev_name.strip() else name
+                    ev_nano = _nano(ev.get("timeUnixNano"), diag, ev_name)
+                    ev_attrs = _flatten_otel_attributes(ev.get("attributes"), diag)
                     if ev_nano is not None:
-                        all_nanos.append(int(ev_nano))
-                    raw_entries.append((ev_name, ev_nano, None, ev_attrs))
+                        all_nanos.append(ev_nano)
+                    raw_entries.append((ev_name, ev_nano, None, ev_attrs, scope_name))
     if not all_nanos:
         raise ValueError(
             "OTel JSON export has no timestamped spans or span events; "
             "nothing to ingest"
         )
     t0 = min(all_nanos)
+    diag["t0_unix_nano"] = t0
 
     def _sec(nano):
         return None if nano is None else (int(nano) - t0) / 1e9
 
     out = []
-    for name, start_nano, end_nano, attrs in raw_entries:
+    for name, start_nano, end_nano, attrs, scope_name in raw_entries:
         mapped = _OTEL_NAME_MAP.get(name, name)
         start_sec = _sec(start_nano)
         end_sec = _sec(end_nano) if end_nano is not None else None
+        if start_sec is not None and end_sec is not None and end_sec < start_sec:
+            _warn(diag, "end_before_start", name)
+            end_sec = None
+        if start_sec is None and end_sec is not None:
+            _warn(diag, "no_start", name)
+            start_sec, end_sec = end_sec, None
+        elif start_sec is None:
+            _warn(diag, "untimed", name)
         time_sec = start_sec if (end_sec is None) else None
+        raw_text = None
+        if mapped == "asr_partial":
+            raw_text = attrs.get("text") or attrs.get("asr.transcript.partial")
+        norm = _dialects.normalize_span(name, attrs, scope=scope_name,
+                                        include_content=include_text)
+        dialect = norm["dialect"]
+        diag["dialects"][dialect] = diag["dialects"].get(dialect, 0) + 1
+        if dialect == "unknown":
+            _warn(diag, "unknown_dialect", name)
+        attrs = norm["attributes"]
+        if (norm["step"] == "tool" and dialect not in ("hotato", "unknown")
+                and mapped not in TOOL_LIFECYCLE_SPAN_TYPES):
+            attrs.setdefault("hotato.source.span_name", name)
+            mapped = "tool_call"
         span = {"type": mapped}
         if end_sec is not None:
             span["start_sec"] = start_sec
@@ -304,10 +435,8 @@ def _parse_otel_standard_json(doc: dict) -> tuple:
                     attempt = attrs.get("retry.attempt")
                 if attempt is not None:
                     span["attempt"] = attempt
-        if mapped == "asr_partial":
-            text = attrs.get("text") or attrs.get("asr.transcript.partial")
-            if text is not None:
-                span["_raw_text"] = text  # consumed + dropped by _redact_spans
+        if raw_text is not None:
+            span["_raw_text"] = raw_text  # consumed + dropped by _redact_spans
         if attrs:
             span["attributes"] = attrs
         out.append(span)
@@ -417,13 +546,15 @@ def _merge_resource_spans_lines(text: str) -> Optional[dict]:
     return {"resourceSpans": merged}
 
 
-def parse_otel_source(otel_path: str) -> dict:
+def parse_otel_source(otel_path: str, *, include_text: bool = False) -> dict:
     """Read ``otel_path`` and parse it with the matching parser, writing
     nothing. Three shapes: a standard OTel JSON export (one document with a
     top-level ``resourceSpans`` array), a newline-delimited file of such
     documents (an OTel Collector file exporter's output; merged), or hotato's
-    OTel bridge JSONL. Returns ``{"spans", "resource", "call_id", "format"}``
-    with the raw (not yet redacted) spans. Raises ``ValueError`` for an
+    OTel bridge JSONL. Returns ``{"spans", "resource", "call_id", "format",
+    "dialects", "warnings", "t0_unix_nano"}`` with the raw (not yet
+    redacted) spans; a standard export's conversation content is already
+    removed unless ``include_text``. Raises ``ValueError`` for an
     unreadable file or a source with no spans."""
     try:
         with _open_regular(otel_path, "r", encoding="utf-8") as fh:
@@ -443,9 +574,14 @@ def parse_otel_source(otel_path: str) -> dict:
 
     try:
         if doc is not None:
-            raw_spans, resource = _parse_otel_standard_json(doc)
+            diag = _new_diag()
+            raw_spans, resource = _parse_otel_standard_json(
+                doc, include_text=include_text, diag=diag)
             return {"spans": raw_spans, "resource": resource, "call_id": None,
-                    "format": "otel-json"}
+                    "format": "otel-json",
+                    "dialects": dict(sorted(diag["dialects"].items())),
+                    "warnings": _diag_warnings(diag),
+                    "t0_unix_nano": diag["t0_unix_nano"]}
         raw_spans, resource, src_call_id = _parse_bridge_jsonl(text)
     except (AttributeError, TypeError) as exc:
         # A JSON value of the wrong kind where an object or list was expected
@@ -457,7 +593,22 @@ def parse_otel_source(otel_path: str) -> dict:
             f"docs/OTEL.md): {exc}"
         ) from exc
     return {"spans": raw_spans, "resource": resource, "call_id": src_call_id,
-            "format": "otel-jsonl-bridge"}
+            "format": "otel-jsonl-bridge", "dialects": {}, "warnings": [],
+            "t0_unix_nano": None}
+
+
+def _source_meta(src: dict, count: int, *, keep_clock: bool = False) -> dict:
+    """The voice trace's ``source`` object: format and span count, plus the
+    dialect counts and warnings of a standard export, and (only when
+    identifiers are kept) the source's wall-clock start for export."""
+    meta = {"format": src["format"], "input_span_count": count}
+    if src["format"] == "otel-json":
+        meta["dialects"] = src.get("dialects") or {}
+    if src.get("warnings"):
+        meta["warnings"] = list(src["warnings"])
+    if keep_clock and src.get("t0_unix_nano"):
+        meta["t0_unix_nano"] = src["t0_unix_nano"]
+    return meta
 
 
 def load_otel_trace(otel_path: str, *, include_text: bool = False) -> dict:
@@ -465,7 +616,7 @@ def load_otel_trace(otel_path: str, *, include_text: bool = False) -> dict:
     (the same redaction defaults as ``trace ingest``: no call id, no agent
     id, ASR text dropped unless ``include_text``), writing nothing. The
     object has the shape :func:`load_voice_trace_jsonl` returns."""
-    src = parse_otel_source(otel_path)
+    src = parse_otel_source(otel_path, include_text=include_text)
     spans = _redact_spans(src["spans"], include_text=include_text)
     spans.sort(key=_sort_key)
     resource = src["resource"]
@@ -480,7 +631,7 @@ def load_otel_trace(otel_path: str, *, include_text: bool = False) -> dict:
             "config_hash": resource.get("config_hash"),
         },
         "spans": spans,
-        "source": {"format": src["format"], "input_span_count": len(spans)},
+        "source": _source_meta(src, len(spans)),
     }
 
 
@@ -507,9 +658,9 @@ def ingest_otel(
             f"{out_path!r} already exists; pass --force to overwrite it, or "
             "choose a new --out"
         )
-    src = parse_otel_source(otel_path)
+    src = parse_otel_source(otel_path, include_text=include_text)
     raw_spans, resource = src["spans"], src["resource"]
-    src_call_id, fmt = src["call_id"], src["format"]
+    src_call_id = src["call_id"]
 
     spans = _redact_spans(raw_spans, include_text=include_text)
     spans.sort(key=_sort_key)
@@ -529,7 +680,7 @@ def ingest_otel(
             "config_hash": config_hash or resource.get("config_hash"),
         },
         "spans": spans,
-        "source": {"format": fmt, "input_span_count": len(spans)},
+        "source": _source_meta(src, len(spans), keep_clock=include_identifiers),
     }
     _atomic_write(out_path, _dump_voice_trace_jsonl(vt))
     return {"path": out_path, "voice_trace": vt, "count": len(spans)}
@@ -545,6 +696,11 @@ def render_ingest_text(result: dict) -> str:
     ]
     types = sorted({s.get("type") for s in vt["spans"]})
     lines.append(f"  types:   {', '.join(types) if types else '(none)'}")
+    dialects = vt["source"].get("dialects")
+    if dialects:
+        lines.append("  dialects: " + ", ".join(f"{k} ({v})" for k, v in dialects.items()))
+    for w in vt["source"].get("warnings") or []:
+        lines.append(f"  warning: {w}")
     lines.append("next:")
     lines.append(f"  hotato trace attach BUNDLE.hotato --trace {result['path']}")
     return "\n".join(lines)
@@ -829,19 +985,38 @@ def attach_result_json(result: dict) -> dict:
 
 # --- export: attached trace -> OTel-flavored bridge JSONL -----------------
 
+EXPORT_FORMATS = ("otel", "otlp-json")
+
+
 def export_trace(bundle_dir: str, *, out_path: str, fmt: str = "otel",
                  force: bool = False) -> dict:
-    """Write the bundle's attached voice trace back out as hotato's
-    OTel-flavored bridge JSONL (the shape :func:`ingest_otel` reads). Raises
-    ``ValueError`` (CLI exit 2) when no trace is attached, ``fmt`` is not
-    ``"otel"``, or ``out_path`` exists without ``--force``."""
-    if fmt != "otel":
-        raise ValueError(f"unsupported --format {fmt!r}; only 'otel' is supported")
-    trace_path = os.path.join(bundle_dir, TRACE_REL_PATH)
+    """Write a voice trace back out. ``bundle_dir`` is a contract bundle
+    (its attached ``traces/voice_trace.jsonl``) or a ``voice_trace.jsonl``
+    file itself. Two formats:
+
+    * ``otel``: hotato's OTel-flavored bridge JSONL (the shape
+      :func:`ingest_otel` reads), span for span;
+    * ``otlp-json``: a standard OTLP/JSON ``ExportTraceServiceRequest`` that
+      carries the hotato voice conventions (``voice.conversation`` and
+      ``voice.turn`` spans, ``hotato.voice.*`` attributes; see
+      ``docs/OTEL-VOICE-CONVENTIONS.md`` and :mod:`hotato.voice_semconv`),
+      which any OTLP backend or ``hotato trace ingest`` reads.
+
+    Raises ``ValueError`` (CLI exit 2) when no trace is attached, ``fmt`` is
+    not one of :data:`EXPORT_FORMATS`, or ``out_path`` exists without
+    ``--force``."""
+    if fmt not in EXPORT_FORMATS:
+        raise ValueError(f"unsupported --format {fmt!r}; use one of: "
+                         + ", ".join(EXPORT_FORMATS))
+    if os.path.isfile(bundle_dir):
+        trace_path = bundle_dir
+    else:
+        trace_path = os.path.join(bundle_dir, TRACE_REL_PATH)
     if not os.path.isfile(trace_path) or os.path.getsize(trace_path) == 0:
         raise ValueError(
             f"{bundle_dir!r} has no attached trace ({TRACE_REL_PATH!r} is "
-            "missing or empty); run `hotato trace attach` first"
+            "missing or empty); run `hotato trace attach` first, or pass a "
+            "voice_trace.jsonl file"
         )
     if os.path.exists(out_path) and not force:
         raise ValueError(
@@ -849,6 +1024,13 @@ def export_trace(bundle_dir: str, *, out_path: str, fmt: str = "otel",
             "choose a new --out"
         )
     vt = load_voice_trace_jsonl(trace_path)
+    if fmt == "otlp-json":
+        from . import voice_semconv as _semconv
+
+        doc, summary = _semconv.to_otlp_json(vt)
+        _atomic_write(out_path, json.dumps(doc, sort_keys=True) + "\n")
+        return {"path": out_path, "bundle_dir": bundle_dir, "format": fmt,
+                "count": len(vt.get("spans") or []), "otlp": summary}
     lines = [json.dumps(
         {"call_id": vt.get("call_id"), "deployment": vt.get("deployment")},
         sort_keys=True,
@@ -862,19 +1044,28 @@ def export_trace(bundle_dir: str, *, out_path: str, fmt: str = "otel",
         lines.append(json.dumps(span_out, sort_keys=True))
     text = "\n".join(lines) + "\n"
     _atomic_write(out_path, text)
-    return {"path": out_path, "bundle_dir": bundle_dir, "count": len(vt.get("spans") or [])}
+    return {"path": out_path, "bundle_dir": bundle_dir, "format": fmt,
+            "count": len(vt.get("spans") or [])}
 
 
 def render_export_text(result: dict) -> str:
-    return (
+    text = (
         f"exported {result['count']} spans: {result['bundle_dir']} -> "
         f"{result['path']}"
     )
+    otlp = result.get("otlp")
+    if otlp:
+        text += (f"\n  otlp-json: {otlp['spans']} spans ({otlp['turns']} voice.turn), "
+                 f"{otlp['events']} span events")
+        if otlp.get("skipped_untimed"):
+            text += f"\n  warning: {otlp['skipped_untimed']} untimed span(s) not exported"
+    return text
 
 
 def export_result_json(result: dict) -> dict:
     return {
         "tool": "hotato", "kind": "trace-export", "schema_version": "1",
         "path": result["path"], "bundle_dir": result["bundle_dir"],
-        "count": result["count"],
+        "count": result["count"], "format": result.get("format", "otel"),
+        **({"otlp": result["otlp"]} if result.get("otlp") else {}),
     }

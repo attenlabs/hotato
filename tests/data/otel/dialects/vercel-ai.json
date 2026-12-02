@@ -1,0 +1,244 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "next-voice"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "ai",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "operation.name",
+         "value": {
+          "stringValue": "ai.streamText support"
+         }
+        },
+        {
+         "key": "ai.operationId",
+         "value": {
+          "stringValue": "ai.streamText"
+         }
+        },
+        {
+         "key": "ai.model.id",
+         "value": {
+          "stringValue": "claude-3-5-haiku"
+         }
+        },
+        {
+         "key": "ai.model.provider",
+         "value": {
+          "stringValue": "anthropic.messages"
+         }
+        },
+        {
+         "key": "ai.telemetry.functionId",
+         "value": {
+          "stringValue": "support"
+         }
+        },
+        {
+         "key": "ai.prompt",
+         "value": {
+          "stringValue": "{\"prompt\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}"
+         }
+        },
+        {
+         "key": "ai.response.text",
+         "value": {
+          "stringValue": "Sure."
+         }
+        },
+        {
+         "key": "ai.usage.promptTokens",
+         "value": {
+          "intValue": "300"
+         }
+        },
+        {
+         "key": "ai.usage.completionTokens",
+         "value": {
+          "intValue": "25"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000002200000000",
+       "kind": 1,
+       "name": "ai.streamText",
+       "spanId": "b7ad6b7169203301",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "operation.name",
+         "value": {
+          "stringValue": "ai.streamText.doStream support"
+         }
+        },
+        {
+         "key": "ai.operationId",
+         "value": {
+          "stringValue": "ai.streamText.doStream"
+         }
+        },
+        {
+         "key": "ai.model.id",
+         "value": {
+          "stringValue": "claude-3-5-haiku"
+         }
+        },
+        {
+         "key": "ai.model.provider",
+         "value": {
+          "stringValue": "anthropic.messages"
+         }
+        },
+        {
+         "key": "ai.response.model",
+         "value": {
+          "stringValue": "claude-3-5-haiku-20241022"
+         }
+        },
+        {
+         "key": "ai.prompt.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"user\", \"content\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}]"
+         }
+        },
+        {
+         "key": "ai.response.text",
+         "value": {
+          "stringValue": "Sure."
+         }
+        },
+        {
+         "key": "ai.response.msToFirstChunk",
+         "value": {
+          "doubleValue": 412.5
+         }
+        },
+        {
+         "key": "ai.response.msToFinish",
+         "value": {
+          "doubleValue": 1050.0
+         }
+        },
+        {
+         "key": "ai.usage.inputTokens",
+         "value": {
+          "intValue": "300"
+         }
+        },
+        {
+         "key": "ai.usage.outputTokens",
+         "value": {
+          "intValue": "25"
+         }
+        },
+        {
+         "key": "ai.usage.reasoningTokens",
+         "value": {
+          "intValue": "0"
+         }
+        },
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "anthropic.messages"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "claude-3-5-haiku"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001100000000",
+       "events": [
+        {
+         "attributes": [
+          {
+           "key": "ai.response.msToFirstChunk",
+           "value": {
+            "doubleValue": 412.5
+           }
+          }
+         ],
+         "name": "ai.stream.firstChunk",
+         "timeUnixNano": "1764000000462500000"
+        }
+       ],
+       "kind": 1,
+       "name": "ai.streamText.doStream",
+       "spanId": "b7ad6b7169203302",
+       "startTimeUnixNano": "1764000000050000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "operation.name",
+         "value": {
+          "stringValue": "ai.toolCall support"
+         }
+        },
+        {
+         "key": "ai.operationId",
+         "value": {
+          "stringValue": "ai.toolCall"
+         }
+        },
+        {
+         "key": "ai.toolCall.name",
+         "value": {
+          "stringValue": "check_order"
+         }
+        },
+        {
+         "key": "ai.toolCall.id",
+         "value": {
+          "stringValue": "tc_1"
+         }
+        },
+        {
+         "key": "ai.toolCall.args",
+         "value": {
+          "stringValue": "{\"card\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}"
+         }
+        },
+        {
+         "key": "ai.toolCall.result",
+         "value": {
+          "stringValue": "{\"status\": \"shipped\"}"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001500000000",
+       "kind": 1,
+       "name": "ai.toolCall",
+       "spanId": "b7ad6b7169203303",
+       "startTimeUnixNano": "1764000001150000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

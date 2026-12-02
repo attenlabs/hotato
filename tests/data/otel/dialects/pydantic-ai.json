@@ -1,0 +1,170 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "pydantic-agent"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "pydantic-ai",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "agent_name",
+         "value": {
+          "stringValue": "triage"
+         }
+        },
+        {
+         "key": "model_name",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "logfire.msg",
+         "value": {
+          "stringValue": "triage run"
+         }
+        },
+        {
+         "key": "logfire.span_type",
+         "value": {
+          "stringValue": "span"
+         }
+        },
+        {
+         "key": "all_messages_events",
+         "value": {
+          "stringValue": "[{\"content\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}]"
+         }
+        },
+        {
+         "key": "final_result",
+         "value": {
+          "stringValue": "escalate"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001900000000",
+       "kind": 1,
+       "name": "agent run",
+       "spanId": "b7ad6b7169203301",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.system",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "gen_ai.response.model",
+         "value": {
+          "stringValue": "gpt-4o-2024-08-06"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "150"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "12"
+         }
+        },
+        {
+         "key": "logfire.msg",
+         "value": {
+          "stringValue": "chat gpt-4o"
+         }
+        },
+        {
+         "key": "events",
+         "value": {
+          "stringValue": "[{\"content\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}]"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000000900000000",
+       "kind": 1,
+       "name": "chat gpt-4o",
+       "spanId": "b7ad6b7169203302",
+       "startTimeUnixNano": "1764000000100000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.tool.name",
+         "value": {
+          "stringValue": "escalate"
+         }
+        },
+        {
+         "key": "gen_ai.tool.call.id",
+         "value": {
+          "stringValue": "t1"
+         }
+        },
+        {
+         "key": "tool_arguments",
+         "value": {
+          "stringValue": "{\"why\": \"CONTENT-SENTINEL-7f3a the caller said private words\"}"
+         }
+        },
+        {
+         "key": "tool_response",
+         "value": {
+          "stringValue": "ok"
+         }
+        },
+        {
+         "key": "logfire.msg",
+         "value": {
+          "stringValue": "running tool: escalate"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001300000000",
+       "kind": 1,
+       "name": "running tool",
+       "spanId": "b7ad6b7169203303",
+       "startTimeUnixNano": "1764000001000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,333 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "livekit-agent"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "livekit-agents",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "attributes": [
+        {
+         "key": "lk.room_name",
+         "value": {
+          "stringValue": "room-1"
+         }
+        },
+        {
+         "key": "lk.agent_name",
+         "value": {
+          "stringValue": "front-desk"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000009000000000",
+       "kind": 1,
+       "name": "agent_session",
+       "spanId": "b7ad6b7169203301",
+       "startTimeUnixNano": "1764000000000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000001400000000",
+       "kind": 1,
+       "name": "user_speaking",
+       "spanId": "b7ad6b7169203302",
+       "startTimeUnixNano": "1764000000200000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.user_transcript",
+         "value": {
+          "stringValue": "CONTENT-SENTINEL-7f3a the caller said private words"
+         }
+        },
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.21
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.45
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000001900000000",
+       "kind": 1,
+       "name": "user_turn",
+       "spanId": "b7ad6b7169203303",
+       "startTimeUnixNano": "1764000000200000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.speech_id",
+         "value": {
+          "stringValue": "sp_1"
+         }
+        },
+        {
+         "key": "lk.interrupted",
+         "value": {
+          "boolValue": false
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000004600000000",
+       "kind": 1,
+       "name": "agent_turn",
+       "spanId": "b7ad6b7169203304",
+       "startTimeUnixNano": "1764000001900000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000002800000000",
+       "kind": 1,
+       "name": "llm_node",
+       "spanId": "b7ad6b7169203305",
+       "startTimeUnixNano": "1764000001950000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "400"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "30"
+         }
+        },
+        {
+         "key": "lk.response.ttft",
+         "value": {
+          "doubleValue": 0.33
+         }
+        },
+        {
+         "key": "lk.chat_ctx",
+         "value": {
+          "stringValue": "CONTENT-SENTINEL-7f3a the caller said private words"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000002750000000",
+       "kind": 1,
+       "name": "llm_request",
+       "spanId": "b7ad6b7169203306",
+       "startTimeUnixNano": "1764000001960000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.response.ttfb",
+         "value": {
+          "doubleValue": 0.14
+         }
+        },
+        {
+         "key": "lk.input_text",
+         "value": {
+          "stringValue": "Hi there."
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000004500000000",
+       "kind": 1,
+       "name": "tts_node",
+       "spanId": "b7ad6b7169203307",
+       "startTimeUnixNano": "1764000002400000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000004500000000",
+       "kind": 1,
+       "name": "agent_speaking",
+       "spanId": "b7ad6b7169203308",
+       "startTimeUnixNano": "1764000002600000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000005800000000",
+       "kind": 1,
+       "name": "user_speaking",
+       "spanId": "b7ad6b7169203309",
+       "startTimeUnixNano": "1764000005000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.transcription_delay",
+         "value": {
+          "doubleValue": 0.19
+         }
+        },
+        {
+         "key": "lk.end_of_turn_delay",
+         "value": {
+          "doubleValue": 0.4
+         }
+        },
+        {
+         "key": "lk.e2e_latency",
+         "value": {
+          "doubleValue": 0.9
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000006200000000",
+       "kind": 1,
+       "name": "user_turn",
+       "spanId": "b7ad6b716920330a",
+       "startTimeUnixNano": "1764000005000000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.speech_id",
+         "value": {
+          "stringValue": "sp_2"
+         }
+        },
+        {
+         "key": "lk.interrupted",
+         "value": {
+          "boolValue": true
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000009000000000",
+       "kind": 1,
+       "name": "agent_turn",
+       "spanId": "b7ad6b716920330b",
+       "startTimeUnixNano": "1764000006200000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000007000000000",
+       "kind": 1,
+       "name": "llm_node",
+       "spanId": "b7ad6b716920330c",
+       "startTimeUnixNano": "1764000006250000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o-mini"
+         }
+        },
+        {
+         "key": "lk.response.ttft",
+         "value": {
+          "doubleValue": 0.29
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000006950000000",
+       "kind": 1,
+       "name": "llm_request",
+       "spanId": "b7ad6b716920330d",
+       "startTimeUnixNano": "1764000006260000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.response.ttfb",
+         "value": {
+          "doubleValue": 0.12
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000008600000000",
+       "kind": 1,
+       "name": "tts_node",
+       "spanId": "b7ad6b716920330e",
+       "startTimeUnixNano": "1764000006900000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000008600000000",
+       "kind": 1,
+       "name": "agent_speaking",
+       "spanId": "b7ad6b716920330f",
+       "startTimeUnixNano": "1764000007100000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [
+        {
+         "key": "lk.function_tool.name",
+         "value": {
+          "stringValue": "book_slot"
+         }
+        },
+        {
+         "key": "lk.function_tool.arguments",
+         "value": {
+          "stringValue": "CONTENT-SENTINEL-7f3a the caller said private words"
+         }
+        }
+       ],
+       "endTimeUnixNano": "1764000006600000000",
+       "kind": 1,
+       "name": "function_tool",
+       "spanId": "b7ad6b7169203310",
+       "startTimeUnixNano": "1764000006400000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      },
+      {
+       "attributes": [],
+       "endTimeUnixNano": "1764000008800000000",
+       "kind": 1,
+       "name": "user_speaking",
+       "spanId": "b7ad6b7169203311",
+       "startTimeUnixNano": "1764000007900000000",
+       "traceId": "0af7651916cd43dd8448eb211c80319c"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
