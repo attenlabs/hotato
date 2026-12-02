@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
 from hotato.cloud import db as m  # noqa: E402
-from hotato.cloud import demo, demoseed, deps, usage  # noqa: E402
+from hotato.cloud import demo, demoseed, deps, queries, usage  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import sha256_hex  # noqa: E402
@@ -93,7 +93,7 @@ def visitor(seeded):
 
 def test_seed_fills_every_part_of_the_console(seeded):
     s = seeded.state.summary
-    assert s["projects"] == 2 and s["calls"] == 40 and s["test_runs"] == 3
+    assert s["projects"] == 2 and s["calls"] == sum(x.calls for x in demoseed.PROJECTS) and s["test_runs"] == 3
     assert s["test_calls_with_audio"] >= 40 and s["alerts_fired"] > 0
     with seeded.state.sessions() as db:
         org = s["org_id"]
@@ -228,7 +228,7 @@ def test_deploy_script_seeds_the_cloud(tmp_path, monkeypatch, capsys):
     assert mod.main(["--cloud"]) == 2
     monkeypatch.setenv("HOTATO_CLOUD_DEMO_ORG", "demo")
     assert mod.main(["--cloud"]) == 0
-    assert "40 calls" in capsys.readouterr().out
+    assert f"{sum(x.calls for x in demoseed.PROJECTS)} calls" in capsys.readouterr().out
     app = create_app(Settings.from_env(database_url=f"sqlite:///{db}", demo_org="demo"))
     r = TestClient(app, follow_redirects=False).get("/demo")
     assert r.status_code == 303 and r.headers["location"].startswith("/p/")
@@ -275,10 +275,11 @@ def test_every_page_of_the_demo_has_content(seeded, visitor):
         ov = visitor.get(f"{p}/")
         assert ov.status_code == 200 and name in ov.text
         assert ov.text.count('class="spark"') >= 2   # calls and score per day
+        assert ov.text.count("<path") >= 1
         spec = next(x for x in demoseed.PROJECTS if x.name == name)
         cl = visitor.get(f"{p}/calls?since=30d")
         assert cl.status_code == 200 and spec.agents[0] in cl.text and spec.stack in cl.text
-        assert "Page 1 of 1" in cl.text and cl.text.count(f"/p/{pid}/calls/") >= spec.calls
+        assert cl.text.count(f"/p/{pid}/calls/") >= min(spec.calls, queries.PAGE)
         assert spec.agents[0] in visitor.get(f"{p}/calls?since=30d&only_incidents=1").text
         assert visitor.get(f"{p}/tests").status_code == 200
         al = visitor.get(f"{p}/alerts")
@@ -476,3 +477,17 @@ def test_overview_names_the_latest_run_and_lists_recent_incidents(seeded, visito
     assert "Latest turn-taking incidents" in page and "barge-in" in page
     assert ">console-" not in page                       # no raw run id as the link text
     assert "Calls with no critical incident, 7 days" in page
+
+
+def test_demo_seed_has_calls_on_every_one_of_the_last_7_days(seeded):
+    from hotato.cloud import queries
+    for name, pid in seeded.state.pids.items():
+        with seeded.state.sessions() as db:
+            ov = queries.overview(db, pid, seeded.state.now)
+        per_day, score = ov["calls_per_day"], ov["score_per_day"]
+        assert len(per_day) == len(score) == 7          # the tiles say 7 days
+        # a run just after midnight UTC can leave today's bucket empty
+        assert sum(1 for c in per_day if c >= 4) >= 6, (name, per_day)
+        got = [v for v in score if v is not None]
+        assert len(got) >= 6 and all(50 <= v < 100 for v in got), (name, score)
+        assert len({round(v) for v in got}) >= 4        # a trend, not a zigzag

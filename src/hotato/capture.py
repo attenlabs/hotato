@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -1740,6 +1741,20 @@ def since_epoch(spec: Optional[str]) -> Optional[float]:
     return time.time() - n * mult
 
 
+_ISO_FRACTION = re.compile(r"(T\d{2}:\d{2}:\d{2})\.(\d+)")
+
+
+def _iso_for_fromisoformat(s: str) -> str:
+    """Normalise an ISO8601 string to the subset ``datetime.fromisoformat``
+    reads on every supported Python. Before 3.11 it rejects a trailing ``Z``
+    and any fraction that is not exactly 3 or 6 digits (``10:00:03.5``), so
+    map ``Z`` to ``+00:00`` and pad/truncate the fraction to microseconds."""
+    if s[-1:] in ("Z", "z"):
+        s = s[:-1] + "+00:00"
+    return _ISO_FRACTION.sub(
+        lambda m: f"{m.group(1)}.{m.group(2)[:6].ljust(6, '0')}", s, count=1)
+
+
 def _as_epoch(value) -> Optional[float]:
     """Best-effort parse of a vendor timestamp (unix seconds, unix millis, or an
     ISO8601 string) into epoch seconds; ``None`` when it cannot be read. Used
@@ -1763,9 +1778,7 @@ def _as_epoch(value) -> Optional[float]:
         try:
             import datetime
 
-            return datetime.datetime.fromisoformat(
-                s.replace("Z", "+00:00")
-            ).timestamp()
+            return datetime.datetime.fromisoformat(_iso_for_fromisoformat(s)).timestamp()
         except ValueError:
             return None
     return None

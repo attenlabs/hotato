@@ -5,7 +5,7 @@ Everything comes from the recordings bundled with hotato and goes through the
 console's own code paths, with no network:
 
 - two projects on two stacks (Vapi and Retell);
-- 40 production calls over the last 30 days, each one a bundled recording
+- 128 production calls over the last 30 days, each one a bundled recording
   scored by the scheduled monitor's own path (autopsy, event, alert rules), so
   their incidents, scores and fired alerts are what the monitor measures;
 - three test runs: two persona runs whose calls are the bundled recordings
@@ -75,8 +75,8 @@ class DemoRun:
 
 
 PROJECTS = (
-    DemoProject("support", "Support line", "vapi", ("support-main", "support-after-hours"), 24),
-    DemoProject("booking", "Booking desk", "retell", ("booking-agent",), 16),
+    DemoProject("support", "Support line", "vapi", ("support-main", "support-after-hours"), 72),
+    DemoProject("booking", "Booking desk", "retell", ("booking-agent",), 56),
 )
 RUNS = (
     DemoRun("personas-support", "support", "persona", 3,
@@ -301,6 +301,46 @@ class _SeedMonitor(monitoring.CloudMonitor):
         return True
 
 
+RECENT_DAYS = 14   # days with calls every day, newest first
+TREND_DAYS = 7     # the days the Overview trend tiles show: several calls each, mostly clean
+CRITICAL_RECORDINGS = ("02-backchannel-mhm", "07-echo-bleed", "fd-01-missed-interruption",
+                       "fd-02-backchannel-yielded")   # the bundled recordings with a critical incident
+
+
+def _day_counts(n: int, seed: int) -> List[int]:
+    """Calls per day for the newest RECENT_DAYS days: 4-6 on each trend day, one
+    before that; the remainder of ``n`` is older than that."""
+    counts = [4 + (d * 5 + seed) % 3 for d in range(TREND_DAYS)]
+    counts += [1 for d in range(TREND_DAYS, RECENT_DAYS)]
+    if sum(counts) > n:
+        raise ValueError("demo project has too few calls for its recent days")
+    return counts
+
+
+def _plan_calls(now: dt.datetime, n: int, seed: int) -> List[Tuple[dt.datetime, bool]]:
+    """(time, has_critical_incident) of each of the ``n`` calls, oldest first.
+    The trend days get a mild improvement toward today (about 1 critical call in
+    8 today, 1 in 3 six days ago), so the daily clean share varies gently."""
+    counts = _day_counts(n, seed)
+    out: List[Tuple[dt.datetime, bool]] = []   # newest first
+    for d, c in enumerate(counts):
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=d)
+        latest = midnight + dt.timedelta(hours=18, minutes=(d * 37) % 50)
+        if d == 0:
+            latest = min(latest, now - dt.timedelta(minutes=90))
+        nc = max(1, round(c * (0.08 + 0.04 * d))) if d < TREND_DAYS else 0
+        for j in range(c):
+            crit = ((j + 1) * nc) // c > (j * nc) // c
+            out.append((latest - dt.timedelta(minutes=j * 41 + (j * 13) % 17), crit))
+    older = n - len(out)
+    room = (29 * 24 + 18) * 60 - 120 - RECENT_DAYS * 1440
+    for k in range(older):
+        back = RECENT_DAYS * 1440 + 60 + (room * k) // max(older - 1, 1)
+        out.append((now - dt.timedelta(minutes=back), k % 4 == 0))
+    out.reverse()
+    return out
+
+
 def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject,
                 now: dt.datetime, samples: Dict[str, str], root: str) -> Tuple[int, int]:
     """The project's production calls, oldest first, through the monitor's
@@ -312,9 +352,8 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
     db.add(row)
     db.flush()
     core, _skipped = monitoring.core_rules(rules)
-    # minutes back: the newest call 1.5 h before the hour of the run, the oldest
-    # inside 29 days 18 hours, so the console's 30-day window always holds them all
-    span = (29 * 24 + 18) * 60 - 90 - 120
+    # calls on every one of the last RECENT_DAYS days (see _plan_calls); the oldest
+    # inside 29 days 18 hours, so the console's 30-day window holds them all
     fired = 0
     last = now
     with tempfile.TemporaryDirectory(prefix="hotato-demo-") as work:
@@ -323,10 +362,14 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
                            link_for=lambda cid: "")
         st = {"cursor": 0.0, "index": {}, "pending": {}, "rules": {}}
         n = spec.calls
-        for i in range(n):
-            back = 90 + (span * (n - 1 - i)) // max(n - 1, 1) + (i * 37) % 120
-            started = now - dt.timedelta(minutes=back)
-            src = list(samples)[i % len(samples)]
+        crit_pool = [x for x in samples if sample_name(x) in CRITICAL_RECORDINGS]
+        clean_pool = [x for x in samples if sample_name(x) not in CRITICAL_RECORDINGS]
+        plan = _plan_calls(now, n, len(spec.key))
+        used = {True: 0, False: 0}
+        for i, (started, crit) in enumerate(plan):
+            pool = crit_pool if crit else clean_pool
+            src = pool[used[crit] % len(pool)]
+            used[crit] += 1
             result = _autopsy(src)
             cid = f"{spec.stack}-demo-{i + 1:03d}"
             store.pks[cid] = did(org.id, "call", spec.key, cid)
