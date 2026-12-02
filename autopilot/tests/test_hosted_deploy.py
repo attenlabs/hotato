@@ -80,6 +80,21 @@ def test_hosted_service_shape():
     assert "SECRET" not in plain and "DATABASE_URL" not in plain
 
 
+def test_hosted_env_turns_plans_and_email_links_on():
+    """Self-serve Free needs plans on (else every hosted org is unlimited), sign-up by
+    emailed link, and links built from the public URL, never from a Host header."""
+    tf = read("infra", "hosted.tf")
+    plain = block(tf, "  hosted_env =")
+    assert 'HOTATO_CLOUD_PLANS = "true"' in plain
+    assert 'HOTATO_CLOUD_VERIFY_EMAIL = "true"' in plain
+    assert "HOTATO_CLOUD_PUBLIC_URL" in plain and "HOTATO_SMTP_HOST" in plain
+    assert "PASSWORD" not in plain and "MAIL_OUTBOX" not in plain
+    # the relay password is a secret, wired only once it has a version
+    assert 'HOTATO_SMTP_PASSWORD = "hosted-smtp-password"' in tf
+    assert "local.hosted_smtp && var.hosted_smtp_ready" in tf
+    assert variable_default(tf, "hosted_smtp_ready") == "false"
+
+
 def test_hosted_database_is_protected_and_backed_up():
     db = block(read("infra", "hosted.tf"), 'resource "google_sql_database_instance" "hosted"')
     assert 'database_version    = "POSTGRES_16"' in db

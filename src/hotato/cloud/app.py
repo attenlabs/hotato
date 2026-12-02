@@ -9,7 +9,21 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.exceptions import HTTPException
 
-from . import admin, agents, api, connections, demo, deps, jobs, plans, runs, simrun, usage, web
+from . import (
+    admin,
+    agents,
+    api,
+    connections,
+    demo,
+    deps,
+    emailauth,
+    jobs,
+    plans,
+    runs,
+    simrun,
+    usage,
+    web,
+)
 from . import db as m
 from .config import Settings
 from .security import Vault
@@ -41,7 +55,8 @@ def create_app(settings: Optional[Settings] = None, *,
     env.globals.update(spark=deps.spark, spark_bars=deps.spark_bars, fmt_ts=deps.fmt_ts, fmt_pct=deps.fmt_pct,
                        fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
                        timeline_svg=deps.timeline_svg, is_demo=deps.is_demo,
-                       stack_label=connections.stack_label)
+                       stack_label=connections.stack_label,
+                       email_links=emailauth.links_ready(settings))
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
@@ -96,6 +111,7 @@ def create_app(settings: Optional[Settings] = None, *,
     from . import promptgen  # before web: /scenarios/generate ahead of /scenarios/{sid}
     app.include_router(promptgen.router)
     app.include_router(web.router)
+    app.include_router(emailauth.router)
     app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
