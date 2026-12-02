@@ -119,9 +119,9 @@ def test_every_surface_carries_the_tagline():
 
 def test_readme_leads_with_the_platform_grid():
     head = _head("README.md", 4000)
-    for area in ("Simulate", "Evaluate", "Monitor", "Review", "Trends and latency",
-                 "CI gate", "Team console", "Atlas"):
-        assert f"| **{area}** |" in head, f"README grid lost the {area!r} row"
+    for area in ("Scores calls", "Gates CI", "Monitors production", "Simulates callers",
+                 "Console", "MCP for coding agents", "Atlas"):
+        assert f"- **{area}" in head, f"README feature list lost the {area!r} row"
 
 
 def test_the_five_dimensions_are_named_consistently():

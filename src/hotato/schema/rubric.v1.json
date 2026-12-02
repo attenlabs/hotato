@@ -72,7 +72,7 @@
           "properties": {
             "model": { "type": "string", "description": "The pinned model id (never 'latest')." },
             "model_digest": { "type": ["string", "null"], "description": "The model's content digest from the backend (Ollama /api/tags), pinning exactly which weights judged. Null only when the backend could not report one (then status is ERROR/INCONCLUSIVE)." },
-            "provider": { "type": "string", "description": "The judge backend: 'ollama' (local, default, zero egress), 'hosted' (opt-in egress), 'custom' (a judged custom metric plugin is the judge; its model and temperature are listed in declared_by_plugin because they are the plugin's declaration, not observed by hotato), or 'fake' (test double)." },
+            "provider": { "type": "string", "description": "The judge backend: 'ollama' (local, default, zero egress), 'openai-compat' (any OpenAI-compatible server; a localhost one needs no opt-in), 'hosted' (opt-in egress), 'custom' (a judged custom metric plugin is the judge; its model and temperature are listed in declared_by_plugin because they are the plugin's declaration, not observed by hotato), or 'fake' (test double)." },
             "prompt_id": { "type": "string" },
             "prompt_version": { "type": "integer", "minimum": 1 },
             "prompt_sha256": { "type": "string" },
