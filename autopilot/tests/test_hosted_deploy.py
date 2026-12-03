@@ -236,7 +236,9 @@ def test_hosted_image_is_built_from_the_cloud_dockerfile():
     cb = read("build", "cloudbuild-hosted.yaml")
     assert '"-f", "Dockerfile.cloud"' in cb and "/cloud:${_TAG}" in cb
     dockerfile = open(os.path.join(REPO, "Dockerfile.cloud"), encoding="utf-8").read()
-    assert ".[cloud,sso]" in dockerfile and "8080" in dockerfile and "/healthz" in dockerfile
+    # the cloud and sso dependencies come from the hashed lock; hotato itself installs with --no-deps
+    assert "--require-hashes -r /tmp/requirements-cloud.txt" in dockerfile and "--no-deps" in dockerfile
+    assert "8080" in dockerfile and "/healthz" in dockerfile
 
 
 # --- deploy script

@@ -66,6 +66,9 @@ jobs:
       # fail loudly if the extras did not install (the tests would skip, not fail)
       - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc"
       - run: python -m pytest -q -n auto
+      # The deploy's Cloud Build runs autopilot/tests before it ships; run them here so a PR
+      # that breaks them fails before merge, not on main's deploy.
+      - run: python -m pytest -q -n auto autopilot/tests
 
   # The hosted app's image builds from Dockerfile.cloud (no push), starts, and
   # answers /healthz with the request id it was given; the worker entry runs in it.
