@@ -14,6 +14,7 @@ Refused as STRUCTURE (the store is fine, the pages are not: the store is kept, n
   - the collector's own preflight problems (h1, closing tags, template holes, machine files).
 A one-shot owner flag (atlas/flags/allow-shrink) lets a deliberate shrink through once.
 """
+import datetime as dt
 import hashlib
 import json
 import os
@@ -27,12 +28,28 @@ def _sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def digest_dir(path):
-    """sha256 over (relative path, file sha256) pairs in path order."""
+AS_OF_TOKEN = b"<data-as-of>"
+
+
+def digest_dir(path, mask=b""):
+    """sha256 over (relative path, file sha256) pairs in path order. With `mask`, every
+    occurrence of those bytes in a file is replaced by AS_OF_TOKEN before the file is hashed."""
     h = hashlib.sha256()
     for rel in sorted(_files(path)):
-        h.update(rel.encode() + b"\0" + _sha(open(os.path.join(path, rel), "rb").read()).encode() + b"\n")
+        with open(os.path.join(path, rel), "rb") as fh:
+            body = fh.read()
+        if mask:
+            body = body.replace(mask, AS_OF_TOKEN)
+        h.update(rel.encode() + b"\0" + _sha(body).encode() + b"\n")
     return "sha256:" + h.hexdigest()
+
+
+def content_digest(path, as_of):
+    """digest_dir with the render's own data timestamp (feed.json data_as_of, the collect time of
+    the run) masked out. Every hourly collect moves that timestamp, so digest_dir changes every
+    hour even when no entry, count, date or page changed; this one changes only when something
+    a reader can see changed (dates on the pages are days, so it moves at least once a day)."""
+    return digest_dir(path, mask=(as_of or "").encode())
 
 
 def _files(path):
@@ -63,7 +80,9 @@ def manifest(pages_dir):
     feed = open(feed_path, "rb").read() if os.path.exists(feed_path) else b""
     summary = feed_summary(feed) or {"as_of": "", "generator": "", "entries": [], "counts": {}}
     pages = [r for r in _files(pages_dir) if r.endswith("index.html")]
-    return dict(summary, digest=digest_dir(pages_dir), feed_sha256=_sha(feed) if feed else "",
+    return dict(summary, digest=digest_dir(pages_dir),
+                content_digest=content_digest(pages_dir, summary["as_of"]),
+                feed_sha256=_sha(feed) if feed else "",
                 pages=len(pages), feed_ok=bool(feed) and feed_summary(feed) is not None)
 
 
@@ -116,11 +135,41 @@ def check(new, old, *, preflight_problems=(), css_problems=(), allow_shrink=Fals
     return True, None, []
 
 
-def needs_deploy(new, last_manifest, live_feed_sha):
-    """Deploy when the render changed since our last deploy, or the live feed is not ours
-    (another deploy replaced the site, or our last one did not land)."""
-    if not last_manifest or last_manifest.get("digest") != new["digest"]:
-        return True, "render changed"
-    if live_feed_sha != new["feed_sha256"]:
-        return True, "live feed differs from this render"
-    return False, "live site already serves this render"
+UNCHANGED = "unchanged since the last publish (only the data timestamp moved)"
+FORCE_PUBLISH_H = 24
+
+
+def _deployed_age_h(last_manifest, at):
+    """Hours since the manifest's deploy, or None when it names no readable (or a future) time."""
+    try:
+        t = dt.datetime.fromisoformat(str(last_manifest.get("deployed") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=dt.timezone.utc)
+    age = (at - t).total_seconds() / 3600
+    return None if age < 0 else age  # a deploy "in the future" (a clock fault) names no usable time
+
+
+def needs_deploy(new, last_manifest, live_feed_sha, at=None, force_h=FORCE_PUBLISH_H):
+    """-> (deploy?, reason). Deploy when the render changed since our last deploy, when the live
+    feed is not ours (another deploy replaced the site, or our last one did not land), and, with
+    `at` given, at least once every `force_h` hours whatever changed, so the dates on the page
+    and the "re-checked daily" claim stay true. A render that differs from the last verified
+    deploy only in its data timestamp (content_digest equal) is not deployed (UNCHANGED)."""
+    if not last_manifest:
+        return True, "nothing published by this pipeline yet"
+    if at is not None:
+        age = _deployed_age_h(last_manifest, at)
+        if age is None or age >= force_h:
+            return True, ("daily publish: the last deploy names no time" if age is None else
+                          f"daily publish: the last deploy was {age:.1f} h ago (limit {force_h:g} h)")
+    if last_manifest.get("digest") == new["digest"]:
+        if live_feed_sha != new["feed_sha256"]:
+            return True, "live feed differs from this render"
+        return False, "live site already serves this render"
+    if (new.get("content_digest") and last_manifest.get("content_digest") == new["content_digest"]
+            and last_manifest.get("verified") and live_feed_sha
+            and live_feed_sha == last_manifest.get("feed_sha256")):
+        return False, UNCHANGED
+    return True, "render changed"

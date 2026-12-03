@@ -597,6 +597,72 @@ def test_publish_deploys_confirms_and_records(tmp_path, monkeypatch, store, fake
     assert calls["deploy"] == 1 and calls["heartbeats"] == ["atlas-publish", "atlas-publish"]
 
 
+def test_content_digest_masks_only_the_data_timestamp(tmp_path):
+    a = guard.manifest(pages(tmp_path, IDS, "a", as_of="2026-12-03T14:04:04Z"))
+    b = guard.manifest(pages(tmp_path, IDS, "b", as_of="2026-12-03T15:04:11Z"))
+    assert a["digest"] != b["digest"]  # the plain digest moves every hourly collect
+    assert a["content_digest"] == b["content_digest"]
+    c = guard.manifest(pages(tmp_path, IDS, "c", reports=101, as_of="2026-12-03T15:04:11Z"))
+    assert c["content_digest"] != a["content_digest"]  # a count a reader sees changed
+    assert a["digest"] == guard.digest_dir(str(tmp_path / "a"))  # same method as the manifest
+
+
+def test_needs_deploy_skips_a_timestamp_only_change_and_forces_a_daily_publish(tmp_path):
+    at = dt.datetime(2026, 12, 3, 15, 5, tzinfo=dt.timezone.utc)
+    last = dict(guard.manifest(pages(tmp_path, IDS, "a", as_of="2026-12-03T14:04:04Z")),
+                deployed="2026-12-03T14:08:50+00:00", verified=True)
+    new = guard.manifest(pages(tmp_path, IDS, "b", as_of="2026-12-03T15:04:11Z"))
+    assert guard.needs_deploy(new, last, last["feed_sha256"], at=at) == (False, guard.UNCHANGED)
+    # the live feed is not our last deploy (a site release replaced it): deploy
+    assert guard.needs_deploy(new, last, "other", at=at) == (True, "render changed")
+    # an unverified last deploy is never trusted to be live
+    assert guard.needs_deploy(new, dict(last, verified=False), last["feed_sha256"], at=at)[0]
+    # 24 h after the last deploy: deploy whatever changed, also an identical render
+    late = dt.datetime(2026, 12, 4, 14, 8, 50, tzinfo=dt.timezone.utc)
+    go, why = guard.needs_deploy(new, last, last["feed_sha256"], at=late)
+    assert go and why.startswith("daily publish: the last deploy was 24.0 h ago")
+    assert guard.needs_deploy(last, last, last["feed_sha256"], at=late)[0]
+    assert not guard.needs_deploy(new, last, last["feed_sha256"], at=late, force_h=30)[0]
+    # a manifest written before content_digest existed: deploy once, then skips work
+    legacy = {k: v for k, v in last.items() if k != "content_digest"}
+    assert guard.needs_deploy(new, legacy, last["feed_sha256"], at=at) == (True, "render changed")
+    future = dict(last, deployed="2026-12-05T00:00:00+00:00")  # a clock fault never stops publishing
+    assert guard.needs_deploy(new, future, last["feed_sha256"], at=at)[0]
+    assert guard.needs_deploy(new, dict(last, deployed=""), last["feed_sha256"], at=at)[1] == \
+        "daily publish: the last deploy names no time"
+
+
+def test_an_hourly_run_with_only_a_new_timestamp_skips_the_deploy(tmp_path, monkeypatch, store, fake_atlas):
+    monkeypatch.setenv("DRY_RUN", "0")
+    job, tree, live, calls = publish_setup(tmp_path, monkeypatch, store, feed(IDS[:18]))
+    clock = {"t": dt.datetime(2026, 12, 3, 14, 8, tzinfo=dt.timezone.utc)}
+    monkeypatch.setattr(job, "now", lambda: clock["t"])
+    assert job.publish(store, {}, None, tree, live, "atlas", sleep=lambda s: None) == "deployed"
+    deployed = store.get_json(job.MANIFEST_KEY)["deployed"]
+    # the next hour: a new collect moved data_as_of and nothing else
+    feed_path = os.path.join(tree, "atlas", "feed.json")
+    open(feed_path, "wb").write(feed(IDS, as_of="2026-12-03T15:04:11Z"))
+    clock["t"] += dt.timedelta(hours=1)
+    rec = {}
+    assert job.publish(store, rec, None, tree, live, "atlas", sleep=lambda s: None) == "skipped: unchanged"
+    assert calls["deploy"] == 1 and rec["deploy_reason"] == guard.UNCHANGED
+    assert calls["heartbeats"] == ["atlas-publish", "atlas-publish"]  # a quiet hour is not a dead job
+    status = store.get_json(job.STATUS_KEY)
+    assert status["publish"] == "unchanged" and status["last_deploy"] == deployed
+    assert store.get_json(job.MANIFEST_KEY)["deployed"] == deployed  # the manifest is untouched
+    assert job.verdict("skipped: unchanged") == "clean"
+    # a day after the deploy the same render is published anyway
+    clock["t"] += dt.timedelta(hours=23)
+    rec = {}
+    assert job.publish(store, rec, None, tree, live, "atlas", sleep=lambda s: None) == "deployed"
+    assert calls["deploy"] == 2 and rec["deploy_reason"].startswith("daily publish")
+    # a reader-visible change deploys at once
+    open(feed_path, "wb").write(feed(IDS, reports=120, as_of="2026-12-04T15:04:11Z"))
+    clock["t"] += dt.timedelta(hours=1)
+    assert job.publish(store, {}, None, tree, live, "atlas", sleep=lambda s: None) == "deployed"
+    assert calls["deploy"] == 3
+
+
 def test_publish_in_shadow_deploys_nothing(tmp_path, monkeypatch, store, fake_atlas):
     monkeypatch.setenv("DRY_RUN", "1")
     job, tree, live, calls = publish_setup(tmp_path, monkeypatch, store, feed(IDS))
