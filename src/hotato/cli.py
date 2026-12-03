@@ -10094,7 +10094,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato import bluejay bluejay/ --out tests/hotato\n"
             "  hotato import coval test-set.csv\n"
-            "  VAPI_API_KEY=... hotato import vapi --api --id TEST_SUITE_ID\n"
+            "  VAPI_API_KEY=... hotato import vapi --api --id SUITE_ID\n"
             "  hotato test run hotato-tests/bluejay/scenarios --agent chat:URL"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
