@@ -310,7 +310,9 @@ def copy_samples(db, email: str, demo_org_id: str, artifact_dir: str) -> Tuple[i
         .order_by(m.Project.created_at, m.Project.id))
     if proj is None:
         return 0, ""
-    return samples.copy_once(db, demo_org_id, proj.id, artifact_dir), proj.name
+    from hotato.cloud.config import Settings
+    return samples.copy_once(db, demo_org_id, proj.id, artifact_dir,
+                             settings=Settings.from_env()), proj.name
 
 
 def prepare(env: Mapping[str, str]) -> Optional[Dict[str, str]]:

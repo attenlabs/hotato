@@ -104,7 +104,9 @@ def monitor_state(settings=None) -> MonitorState:
     from .security import Vault
 
     settings = settings or Settings.from_env()
-    engine = m.make_engine(settings.database_url)
+    from .observability import configure_logging
+    configure_logging(settings)
+    engine = m.engine_for(settings)
     m.ensure_schema(engine)
     return MonitorState(settings, m.make_session_factory(engine), Vault(settings.secret))
 

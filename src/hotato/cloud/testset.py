@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import simrun, turns
+from . import simrun, storage, turns
 from .security import new_id
 
 EXPECTS = ("yield", "hold")
@@ -84,7 +84,12 @@ def bundle_dir(settings, item: m.TestSetItem) -> Optional[str]:
     """The item's bundle directory, only inside the artifact root."""
     root = simrun.artifact_root(settings)
     path = os.path.realpath(os.path.join(root, item.bundle_path))
-    if os.path.commonpath([root, path]) != root or not os.path.isdir(path):
+    if os.path.commonpath([root, path]) != root or path == root:
+        return None
+    # with an artifact bucket, fetch whatever this instance lacks (a cache eviction can
+    # take single files, so a directory that exists may still be incomplete)
+    storage.fetch_dir(settings, item.bundle_path)
+    if not os.path.isdir(path):
         return None
     return path
 
@@ -157,6 +162,7 @@ def add(settings, db: DbSession, project: m.Project, user: m.User, *, source_kin
     except UNREADABLE as exc:
         raise TestSetError(f"The contract was refused: {exc}") from exc
     rel = os.path.relpath(os.path.realpath(result["dir"]), simrun.artifact_root(settings))
+    storage.publish(settings, rel)
     item = m.TestSetItem(
         project_id=project.id, contract_id=cid,
         name=f"{kind.capitalize()} at {onset:.2f} s, {label}"[:300],
@@ -180,11 +186,14 @@ def remove(settings, db: DbSession, item: m.TestSetItem) -> None:
     from the artifact root, so a failed commit never leaves an item without
     its bundle. Runs already recorded keep their cases."""
     import shutil
-    path = bundle_dir(settings, item)
+    root = simrun.artifact_root(settings)
+    path = os.path.realpath(os.path.join(root, item.bundle_path))
+    rel = item.bundle_path
     db.delete(item)
     db.commit()
-    if path:
+    if os.path.commonpath([root, path]) == root and path != root and os.path.isdir(path):
         shutil.rmtree(path, ignore_errors=True)
+    storage.remove_dir(settings, rel)
 
 
 def _explain(res: Dict[str, Any], expect: str) -> str:
@@ -295,6 +304,7 @@ def prune_runs(settings, db: DbSession, project_id: str, keep: Optional[int] = N
         path = os.path.realpath(os.path.join(root, project_id, pk))
         if os.path.commonpath([root, path]) == root and path != root and os.path.isdir(path):
             shutil.rmtree(path, ignore_errors=True)
+        storage.remove_dir(settings, os.path.join(project_id, pk))
     return len(old)
 
 

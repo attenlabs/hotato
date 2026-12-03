@@ -21,7 +21,7 @@ from typing import List, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import callview, simrun, testset
+from . import callview, simrun, storage, testset
 from . import db as m
 
 TAG = "sample"
@@ -45,7 +45,7 @@ def _pinnable(c: m.Call, root: str) -> bool:
 
 
 def failing_demo_calls(db: DbSession, demo_org_id: str, artifact_dir: str,
-                       limit: int = MAX_CALLS) -> List[m.Call]:
+                       limit: int = MAX_CALLS, settings=None) -> List[m.Call]:
     """The demo org's newest failing calls with a kept recording and a
     barge-in or talk-over to pin, one per distinct recording."""
     root = _root(artifact_dir)
@@ -54,6 +54,8 @@ def failing_demo_calls(db: DbSession, demo_org_id: str, artifact_dir: str,
                       .where(m.Project.org_id == demo_org_id)
                       .order_by(m.Call.ts.desc(), m.Call.id))
     for c in rows:
+        if settings is not None and c.audio_path:
+            storage.fetch(settings, c.audio_path)   # from the artifact bucket, when one is set
         if c.audio_path in seen or not _pinnable(c, root):
             continue
         seen.add(c.audio_path)
@@ -86,13 +88,14 @@ def marker(artifact_dir: str, project_id: str) -> str:
     return os.path.join(_root(artifact_dir), DIR, project_id + ".copied")
 
 
-def copy_once(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: str) -> int:
+def copy_once(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: str,
+              settings=None) -> int:
     """:func:`copy_failing_calls` unless the project's marker exists; writes the
     marker after a copy that added calls. Returns how many calls were added."""
     path = marker(artifact_dir, project_id)
     if os.path.exists(path):
         return 0
-    n = copy_failing_calls(db, demo_org_id, project_id, artifact_dir)
+    n = copy_failing_calls(db, demo_org_id, project_id, artifact_dir, settings=settings)
     if n:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
@@ -101,7 +104,7 @@ def copy_once(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: st
 
 
 def copy_failing_calls(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: str,
-                       now: Optional[dt.datetime] = None) -> int:
+                       now: Optional[dt.datetime] = None, settings=None) -> int:
     """Copy the demo's failing calls into ``project_id`` (recordings copied,
     rows new, tagged :data:`TAG`). A call already copied is skipped, so a
     second run adds nothing. Commits; returns how many calls were added."""
@@ -111,7 +114,8 @@ def copy_failing_calls(db: DbSession, demo_org_id: str, project_id: str, artifac
     root = _root(artifact_dir)
     dest = os.path.join(root, DIR, project_id)
     added = 0
-    for i, src in enumerate(failing_demo_calls(db, demo_org_id, artifact_dir)):
+    for i, src in enumerate(failing_demo_calls(db, demo_org_id, artifact_dir,
+                                               settings=settings)):
         call_id = PREFIX + src.call_id
         if db.scalar(select(m.Call.id).where(m.Call.project_id == project_id,
                                              m.Call.call_id == call_id)):
@@ -119,6 +123,8 @@ def copy_failing_calls(db: DbSession, demo_org_id: str, project_id: str, artifac
         os.makedirs(dest, exist_ok=True)
         wav = os.path.join(dest, call_id + ".wav")
         shutil.copyfile(os.path.join(root, src.audio_path), wav)
+        if settings is not None:
+            storage.publish(settings, wav)   # with an artifact bucket, the copy lives there
         # newest first in the call list, inside its default 7-day window
         ts = now - dt.timedelta(minutes=10 + 7 * i)
         row = m.Call(project_id=project_id, call_id=call_id, stack=src.stack,
@@ -154,7 +160,10 @@ def remove(settings, db: DbSession, project_id: str) -> int:
     db.commit()
     for _pk, rel in rows:   # only the copies these rows name, inside the folder
         path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([folder, path]) == folder and os.path.isfile(path):
+        if os.path.commonpath([folder, path]) != folder:
+            continue
+        storage.remove(settings, rel)
+        if os.path.isfile(path):
             os.remove(path)
     try:
         os.rmdir(folder)    # only when nothing else is left in it
