@@ -118,9 +118,8 @@ def _pypi_fixture(**over):
     doc = {
         "info": {
             "version": VERSION,
-            "summary": "Find what broke in your agent calls. Pin it so it "
-                       "never ships again. Local call forensics and "
-                       "regression guards for AI agents.",
+            "summary": "Regression tests for voice agents. Find the calls "
+                       "where your voice agent broke. Keep them fixed.",
         },
         "urls": [{"filename": "hotato-1.15.1.tar.gz"}],
     }
@@ -149,7 +148,7 @@ def test_check_pypi_doc_flags_empty_urls():
 def test_check_pypi_doc_flags_retired_overclaim():
     doc = _pypi_fixture(info={
         "summary": "everything you use a hosted platform for, on your machine. "
-                   "find what broke in your agent calls",
+                   "find the calls where your voice agent broke",
     })
     problems = cps.check_pypi_doc(doc, VERSION)
     assert any("retired overclaim" in p for p in problems)

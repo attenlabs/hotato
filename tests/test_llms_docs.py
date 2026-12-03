@@ -351,7 +351,7 @@ def test_citation_cff_is_valid_and_version_matches_pyproject():
 def test_server_json_description_carries_the_readme_promise_line():
     """The registry description is the README's promise line (plus a short tail)."""
     server = json.loads(_read("server.json"))
-    promise = "Find what broke in your agent calls. Pin it and CI stays red until you fix it."
+    promise = "Find the calls where your voice agent broke. Keep them fixed."
     assert promise in _read("README.md")
     assert server["description"].startswith(promise)
     assert len(server["description"]) <= 100

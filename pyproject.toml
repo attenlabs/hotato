@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hotato"
 version = "1.24.0"
-description = "Voice agent regression testing (pytest for voice agent calls). Find what broke in your agent calls. Pin it and CI stays red until you fix it."
+description = "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
 # on purpose -- an upper pin (e.g. <3.14) locks installs out of new interpreters
@@ -272,10 +272,10 @@ line-length = 100
 # exclude them from linting rather than annotate each line.
 #
 # src/hotato/_engine is a VENDORED upstream mirror (barge_scoring) that
-# sync_engine.py keeps BYTE-IDENTICAL to its source; tests/test_engine_parity.py
+# scripts/sync_engine.py keeps BYTE-IDENTICAL to its source; tests/test_engine_parity.py
 # hard-fails on any drift. It is not ours to restyle in place -- lint/format
 # changes there would break parity -- so it is excluded entirely. Upstream owns
-# its style; re-sync via `python sync_engine.py`, don't lint it here.
+# its style; re-sync via `python scripts/sync_engine.py`, don't lint it here.
 extend-exclude = [
     "src/hotato/templates/webhook/fragments",
     "src/hotato/_engine",

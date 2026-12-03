@@ -9,8 +9,8 @@ numbers silently disagree and the whole open-vs-closed trust argument dies.
 
 This script has two modes:
 
-    python sync_engine.py           # copy upstream -> vendored (_engine)
-    python sync_engine.py --check   # fail (exit 1) if they differ  [CI drift gate]
+    python scripts/sync_engine.py           # copy upstream -> vendored (_engine)
+    python scripts/sync_engine.py --check   # fail (exit 1) if they differ  [CI drift gate]
 
 The upstream source is resolved from, in order:
   1. $HOTATO_ENGINE_SRC  (a path to the upstream ``barge_scoring`` dir)
@@ -29,7 +29,7 @@ import sys
 # The full engine surface. Every one of these is kept byte-identical to upstream.
 ENGINE_FILES = ["__init__.py", "audio.py", "vad.py", "score.py", "batch.py", "__main__.py"]
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root
 VENDORED_DIR = os.path.join(_HERE, "src", "hotato", "_engine")
 
 _FLEET_DEFAULT = os.path.expanduser(
@@ -103,7 +103,7 @@ def main(argv=None) -> int:
             print("sync_engine: DRIFT DETECTED between upstream and vendored _engine:")
             for name in drift:
                 print(f"  - {name}")
-            print("Run `python sync_engine.py` to re-sync.")
+            print("Run `python scripts/sync_engine.py` to re-sync.")
             return 1
         print(f"sync_engine: vendored _engine is byte-identical to {source}")
         return 0

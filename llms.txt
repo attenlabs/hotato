@@ -1,7 +1,6 @@
 # hotato
 
-> Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
-> Find what broke in your agent calls. Pin it and CI stays red until you fix it.
+> Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
 > Local call forensics and regression guards for AI agents, on your own machine.
 > Point it at a recording and it prints the incidents it measured -- barge-in,
 > talk-over, dead air, latency -- each with a timestamp, an id, and a

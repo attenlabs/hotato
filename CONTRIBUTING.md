@@ -154,7 +154,7 @@ A change that violates one gets sent back, however good the rest is.
 - **The open core stays MIT, forever.** Contributions are accepted under MIT (see
   [`LICENSE`](LICENSE)). The core is not relicensed.
 - **The vendored `_engine` stays byte-identical to upstream.** New behavior goes in
-  the hotato layer around it; `python sync_engine.py --check` stays green.
+  the hotato layer around it; `python scripts/sync_engine.py --check` stays green.
 - **The engagement-control pointer stays vendor-neutral.** The fix map names the
   kind of fix a failing call needs, never a product or vendor, and invents no
   numbers for it. Audio-only is its weaker modality; keep the pointer to the kind

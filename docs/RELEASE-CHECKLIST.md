@@ -5,7 +5,7 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 ## Code and tests
 
 - [ ] `python3 -m pytest -q` fully green on a clean checkout.
-- [ ] `python3 sync_engine.py --check` passes: the vendored `_engine` is byte-identical to upstream.
+- [ ] `python3 scripts/sync_engine.py --check` passes: the vendored `_engine` is byte-identical to upstream.
 - [ ] CI is green on the release commit (`.github/workflows/tests.yml`).
 - [ ] GitHub Actions stay SHA-pinned: every `uses:` in `.github/workflows/*.yml` references an action by full 40-char commit SHA plus a trailing `# vX.Y.Z` comment, never a mutable `@v4` tag or `@release/v1` branch. Bump the SHA and comment together; never revert to a floating tag. Same rule for the root `action.yml` and `tests/fixtures/action-consumer/workflows/consumer.yml` (`tests/test_action_consumer.py` gates both).
 - [ ] Root Action docs match the release: `docs/CI.md` ("The root Action" section) names v1.4.0 as the availability floor (first release to ship `action.yml`, a fixed historical fact) and shows the CURRENT release as the copy-paste example -- the `git ls-remote refs/tags/vX.Y.Z` command, the `# vX.Y.Z` comment on the `attenlabs/hotato@<sha>` pin, and the `hotato==X.Y.Z` pip example must all name the release being cut. `tests/test_version_lockstep.py::test_ci_md_adoption_example_pins_match_pyproject` gates those three; confirm `git ls-remote` prints the SHA the doc documents.
