@@ -7,9 +7,9 @@
   "duration_sec": 14.0,
   "note": "A deterministic rendered example call (seeded renderer, seed = sha256(id)) demonstrating the dead-air failure pattern for hotato autopsy: the caller finishes a question and more than five seconds of silence pass before the agent's answer begins.",
   "transcript": {
-    "agent": "Thanks for calling, how can I help?",
-    "caller": "what time does the pharmacy close on Sunday?",
-    "agent_response": "the pharmacy closes at six on Sunday"
+    "agent": "Thanks for calling the pharmacy, how can I help?",
+    "caller": "When does the pharmacy close on Sunday?",
+    "agent_response": "The pharmacy closes at six on Sunday, and it opens again at nine on Monday morning, if..."
   },
   "reference_render": {
     "continuous": true,

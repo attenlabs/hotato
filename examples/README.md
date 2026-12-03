@@ -8,8 +8,10 @@ Everything here is additive: extra labelled reference scenarios you run with
 `--audio`) to exercise dimensions beyond the 8-scenario smoke test, and to see
 what specific failures look like.
 
-The audio here is synthetic: deterministic, band-limited, energy-shaped noise. It
-is a runnable floor and a regression guard. Real validity comes from your own
+The audio here is synthetic speech: a caller voice and an agent voice
+(text-to-speech) saying each scenario's lines on its exact segment timings; see
+`speech/README.md` for the lines, engine and voices. It is a runnable floor and a
+regression guard. Real validity comes from your own
 labelled calls (see the repo `CONTRIBUTING.md`).
 
 ## Starter repos
@@ -34,6 +36,7 @@ offline against the sample call bundled with hotato (`pytest -q tests`).
 ```
 examples/
   render_examples.py            # deterministic renderer (stdlib + the vendored engine)
+  speech/                       # spoken lines, TTS stems and voice_clips.py (one command re-voices every clip)
   scenarios/                    # good-reference labels (all PASS)
   audio/                        # rendered <id>.example.wav (stereo) + <id>.caller.wav (mono)
   funnel-demo/
@@ -149,8 +152,9 @@ python examples/render_examples.py            # rewrite the committed WAVs in pl
 python examples/render_examples.py /tmp/out   # render elsewhere (used by the CI determinism diff)
 ```
 
-`render_examples.py` is the project-local mirror of the canonical upstream
-generator (`openrepo/scenarios/generate_fixtures.py`): the render algorithm is
-identical and stdlib-only, the WAV bytes come from the vendored engine, and the
-per-channel seed is `sha256(id)`, so two runs are byte-identical on any machine.
-CI renders twice and diffs to prove it.
+`render_examples.py` is stdlib-only, the WAV bytes come from the vendored engine,
+and the per-channel noise-floor seed is `sha256(id)`, so two runs are
+byte-identical on any machine. CI renders twice and diffs to prove it. It places
+the committed speech stems in `speech/stems/`; to re-speak the lines themselves
+(Kokoro TTS) and rewrite every voiced clip, including the bundled battery, run
+`python examples/speech/voice_clips.py --synth` (see `speech/README.md`).

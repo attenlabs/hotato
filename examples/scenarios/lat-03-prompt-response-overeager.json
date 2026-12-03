@@ -17,9 +17,9 @@
     "note": "A non-null premature_start_sec means the agent's response onset LED the caller's turn end: the agent stepped on the human. Because the agent's onset precedes the caller's offset there is no clean response gap, so response_gap_sec is null by construction, and premature_start_sec carries the lead."
   },
   "transcript": {
-    "agent": "Sure, I can look that up for you...",
-    "caller": "what time does the pharmacy close on Sunday and are you...",
-    "agent_response": "it closes at six"
+    "agent": "Thanks for calling, how can I help?",
+    "caller": "When do you close on Sunday, and do you",
+    "agent_response": "We close at six on Sunday."
   },
   "reference_render": {
     "continuous": true,

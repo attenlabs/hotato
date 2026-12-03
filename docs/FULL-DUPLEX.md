@@ -31,7 +31,8 @@ python examples/render_examples.py
 
 The per-channel seed is `sha256(scenario_id)`, so two renders are
 byte-identical on any machine; `tests/test_examples_full_duplex.py` renders
-twice and diffs to pin it. The audio is synthetic, energy-shaped noise --
+twice and diffs to pin it. The audio is synthetic text-to-speech (two voices
+placed on the scenario's segment timings, see `examples/speech/README.md`) --
 a scripted fixture, never a recorded person.
 
 ## Run both: one PASS verdict, one FAIL verdict

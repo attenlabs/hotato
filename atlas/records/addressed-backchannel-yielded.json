@@ -228,7 +228,7 @@
     "bundle": {
       "committed_path": "examples/funnel-demo/audio/fd-02-backchannel-yielded.example.wav",
       "filename": "fd-02-backchannel-yielded.example.wav",
-      "digest": "sha256:3a817c6637295ef9f6be74153766516860f8ceafbc727c46cde1f80d87ddfac9"
+      "digest": "sha256:f7a5d40e0a9c56c3c80d9ab9f1e435f2670223fa0de458d60114ffe056a1f133"
     },
     "contract": {
       "id": "fd-02-backchannel-yielded",
@@ -271,5 +271,5 @@
       "output": "wrote failure record (FAIL, fd-02-backchannel-yielded) to record/: failure-record.html, failure-record.json, failure-record.md, failure-record.svg\nrecord_id: sha256:d57768c1b84b7f7c9f9ad47eb1a8549776506ba414b7f2abef03242b477ad4c2\n"
     }
   ],
-  "content_digest": "sha256:0c78f8f0848cf2dd4fa7fdfe9a8e87e21d11eb4976fc0b72231d31ba27ac8b14"
+  "content_digest": "sha256:e5d9f3a96803593af4c2e2c43be9e4bb957bcb15ce2ccab0a99f3ae8f549d6c4"
 }

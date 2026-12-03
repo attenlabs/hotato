@@ -9,7 +9,7 @@ bundled in the hotato install, so it needs no running bot and no key.
 ```bash
 hotato setup --stack pipecat
 hotato autopsy --demo
-hotato pin apx-d492a51b53ff
+hotato pin apx-6b6440627a76
 ```
 
 1. `setup` prints the Pipecat recording scaffold: how to record caller and bot on

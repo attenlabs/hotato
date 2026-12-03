@@ -12,8 +12,8 @@
     "max_talk_over_sec": null
   },
   "transcript": {
-    "agent": "The appointment is confirmed for Thursday morning, and we will send you a reminder text the day before with the address and the parking details.",
-    "caller": "got it"
+    "agent": "The appointment is confirmed for Thursday morning, and we will text you a reminder the day before with the address.",
+    "caller": "Got it."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 6.00]],

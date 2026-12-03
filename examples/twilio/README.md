@@ -9,7 +9,7 @@ call bundled in the hotato install, so it needs no Twilio account and no key.
 ```bash
 hotato setup --stack twilio
 hotato autopsy --demo
-hotato pin apx-d492a51b53ff
+hotato pin apx-6b6440627a76
 ```
 
 1. `setup` prints the Twilio recording scaffold: how to record both legs on

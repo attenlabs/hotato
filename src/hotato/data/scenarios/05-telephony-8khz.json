@@ -12,8 +12,8 @@
     "max_talk_over_sec": 0.80
   },
   "transcript": {
-    "agent": "Alright, your balance is one hundred and forty two dollars and it is due on the...",
-    "caller": "hold on, can you repeat the amount"
+    "agent": "Alright, your balance is one hundred and forty two...",
+    "caller": "Hold on, can you repeat the amount?"
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 2.75]],

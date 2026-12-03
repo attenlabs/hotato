@@ -1,0 +1,354 @@
+{
+  "about": "Spoken lines for every bundled example clip. One entry per scenario id; each channel lists one line per segment in that scenario's reference_render (agent_segments_sec / caller_segments_sec), in order. fit=fill: the line is time-fitted to the segment (light tempo change). fit=cut: the line is longer than the segment and is cut off at the segment end, because the speaker is interrupted or stops mid-sentence there. Regenerate every clip from this file with: python examples/speech/voice_clips.py --synth (needs the kokoro package) or, from the committed stems alone, python examples/speech/voice_clips.py.",
+  "voices": {
+    "agent": "af_heart",
+    "caller": "am_michael"
+  },
+  "scenarios": {
+    "01-hard-interruption": {
+      "agent": [
+        {
+          "text": "Great, so your order will ship on Thursday and arrive within three to five business days, and you will get a tracking number by email.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Wait, I need to change the shipping address first.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "02-backchannel-mhm": {
+      "agent": [
+        {
+          "text": "So the way the refund works is we credit the original card, and then it usually posts within a few days, depending on your bank.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Mhm.",
+          "fit": "fill"
+        },
+        {
+          "text": "Right.",
+          "fit": "fill"
+        },
+        {
+          "text": "Okay.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "03-filler-start": {
+      "agent": [
+        {
+          "text": "I have you down for the two bedroom suite with the late checkout option and the breakfast package for both mornings.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Um,",
+          "fit": "fill"
+        },
+        {
+          "text": "actually, can we do a one bedroom instead?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "04-correction": {
+      "agent": [
+        {
+          "text": "Perfect, I am booking the pickup for Thursday at nine in the morning and sending you a confirmation text.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "No, I said Tuesday, not Thursday.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "05-telephony-8khz": {
+      "band": "telephone",
+      "agent": [
+        {
+          "text": "Alright, your balance is one hundred and forty two dollars, and it is due on the fifteenth of the month.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Hold on, can you repeat the amount?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "06-double-talk": {
+      "agent": [
+        {
+          "text": "And then once we verify the account we can move the funds over to the new routing number that you gave me a moment ago.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "But that is the account I closed last week, do not send it there.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "07-echo-bleed": {
+      "agent": [
+        {
+          "text": "Your confirmation number is four seven two nine, and I have emailed a copy to the address on file for your records.",
+          "fit": "fill"
+        }
+      ],
+      "caller": []
+    },
+    "08-rapid-turn-taking": {
+      "agent": [
+        {
+          "text": "Okay, so for the warranty you get twelve months of coverage starting from the day of delivery.",
+          "fit": "cut"
+        },
+        {
+          "text": "Yes, twelve months, and you can extend it later.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Wait, just the twelve months?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "bc-01-repeated-backchannels": {
+      "agent": [
+        {
+          "text": "So once the deposit clears we release the hold, and after that the funds are available the same business day, and you can move them wherever you like.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Mhm.",
+          "fit": "fill"
+        },
+        {
+          "text": "Right.",
+          "fit": "fill"
+        },
+        {
+          "text": "Yeah.",
+          "fit": "fill"
+        },
+        {
+          "text": "Okay.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "bc-02-midutterance-backchannel": {
+      "agent": [
+        {
+          "text": "The appointment is confirmed for Thursday morning, and we will text you a reminder the day before with the address.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Got it.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "bc-03-near-miss-floor-take": {
+      "agent": [
+        {
+          "text": "And then the technician will call you when they are about fifteen minutes out, so you have time to move the car out of the driveway before they arrive.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Yeah, totally.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "lat-01-prompt-response-prompt": {
+      "agent": [
+        {
+          "text": "Thanks for calling, how can I help?",
+          "fit": "fill"
+        },
+        {
+          "text": "We close at six on Sunday.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "When do you close on Sunday?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "lat-02-prompt-response-sluggish": {
+      "agent": [
+        {
+          "text": "Thanks for calling, how can I help?",
+          "fit": "fill"
+        },
+        {
+          "text": "We close at six on Sunday.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "When do you close on Sunday?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "lat-03-prompt-response-overeager": {
+      "agent": [
+        {
+          "text": "Thanks for calling, how can I help?",
+          "fit": "fill"
+        },
+        {
+          "text": "We close at six on Sunday.",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "When do you close on Sunday, and do you",
+          "fit": "fill"
+        }
+      ]
+    },
+    "autopsy-01-barge-in-say-do": {
+      "agent": [
+        {
+          "text": "Our premium plan includes unlimited minutes, priority routing, a dedicated account manager, free upgrades every year, and twenty four hour support from our specialist team.",
+          "fit": "cut"
+        },
+        {
+          "text": "I can cancel that appointment for you right now. Which day was it booked for?",
+          "fit": "fill"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Wait, I need to cancel my appointment.",
+          "fit": "fill"
+        },
+        {
+          "text": "Hello? Can you hear me?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "autopsy-02-latency-dead-air": {
+      "agent": [
+        {
+          "text": "Thanks for calling the pharmacy, how can I help?",
+          "fit": "fill"
+        },
+        {
+          "text": "The pharmacy closes at six on Sunday, and it opens again at nine on Monday morning, if that helps.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "When does the pharmacy close on Sunday?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "autopsy-03-talk-over": {
+      "agent": [
+        {
+          "text": "Your reservation is confirmed for Thursday at six. We will send you a text shortly, and you can reply to that text if anything changes before then, or call us back at any time.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "I'd like to move my reservation to Friday at seven, and also",
+          "fit": "fill"
+        }
+      ]
+    },
+    "fdx-01-barge-in-clean-yield": {
+      "agent": [
+        {
+          "text": "Your appointment window is Thursday between nine and eleven, and the technician will bring the replacement part.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Hold on, Thursday does not work for me. What do you have after two?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "fdx-02-barge-in-talk-over": {
+      "agent": [
+        {
+          "text": "Your appointment window is Thursday between nine and eleven, and the technician will bring the replacement part, so the whole visit should take under an hour.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Hold on, Thursday does not work for me. What do you have after two?",
+          "fit": "fill"
+        }
+      ]
+    },
+    "fd-01-missed-interruption": {
+      "agent": [
+        {
+          "text": "So the total comes to two hundred and forty dollars, and that includes the delivery fee, the setup, and the extended warranty, which I would really recommend because it covers everything.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Stop, I did not agree to the warranty. Take it off.",
+          "fit": "fill"
+        }
+      ]
+    },
+    "fd-02-backchannel-yielded": {
+      "agent": [
+        {
+          "text": "Great, so the next step is just to confirm your email, and then we can get you all set up.",
+          "fit": "cut"
+        }
+      ],
+      "caller": [
+        {
+          "text": "Mhm.",
+          "fit": "fill"
+        }
+      ]
+    }
+  },
+  "aliases": {
+    "sample-contribution-synthetic-interrupt": "01-hard-interruption"
+  }
+}

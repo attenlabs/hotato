@@ -7,9 +7,9 @@
   "duration_sec": 12.0,
   "note": "A deterministic rendered example call (seeded renderer, seed = sha256(id)) demonstrating the barge-in failure pattern for hotato autopsy: the caller takes the floor mid-utterance and the agent keeps talking over them past the search window, then stops on its own with no caller energy nearby.",
   "transcript": {
-    "agent": "Our premium plan includes unlimited minutes, priority routing, and...",
-    "caller": "wait, I just need to cancel my appointment",
-    "agent_response": "I can cancel that appointment for you right now."
+    "agent": "Our premium plan includes unlimited minutes, priority routing, a dedicated account manager, free upgrades every year, and...",
+    "caller": "Wait, I need to cancel my appointment. ... Hello? Can you hear me?",
+    "agent_response": "I can cancel that appointment for you right now. Which day was it booked for?"
   },
   "reference_render": {
     "continuous": true,

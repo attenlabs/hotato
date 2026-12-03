@@ -7,8 +7,8 @@
   "duration_sec": 10.0,
   "note": "A deterministic rendered example call (seeded renderer, seed = sha256(id)) demonstrating the talk-over failure pattern for hotato autopsy: the agent starts a fresh utterance while the caller still holds the floor and overlaps them well past a prompt-yield ceiling.",
   "transcript": {
-    "caller": "I'd like to move my reservation to Friday at seven, and also...",
-    "agent": "Your reservation is confirmed for Thursday at six."
+    "caller": "I'd like to move my reservation to Friday at seven, and also",
+    "agent": "Your reservation is confirmed for Thursday at six. We will send you a text shortly, and you can reply to that text if anything changes before then, or..."
   },
   "reference_render": {
     "continuous": true,

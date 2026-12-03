@@ -42,8 +42,8 @@ def test_pinned_values_on_the_bundled_sample():
     assert rep["kind"] == "speech-quality" and rep["sample_rate"] == 16000
     got = [(c["role"], c["clipping_ratio"], c["silence_ratio"],
             c["active_level_dbfs"], c["loudness_range_db"]) for c in rep["channels"]]
-    assert got == [("caller", 0.0, 0.6417, -14.5, 7.4),
-                   ("agent", 0.0, 0.6067, -15.1, 7.9)]
+    assert got == [("caller", 0.0, 0.62, -17.5, 29.3),
+                   ("agent", 0.0, 0.5983, -15.1, 21.2)]
 
 
 def test_report_is_deterministic():

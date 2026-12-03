@@ -24,9 +24,9 @@
     "max_talk_over_sec": 1.0
   },
   "transcript": {
-    "agent": "So the total comes to two hundred and forty dollars and that includes the delivery fee and the setup and the extended warranty which I would really recommend because...",
-    "caller": "stop, I did not agree to the warranty, take it off",
-    "note": "declared render script, not an STT transcript: both channels are deterministically synthesized speech-envelope audio (band-limited noise shaped to the turn timing), so they carry the onset, duration, and overlap of each turn, not spoken words"
+    "agent": "So the total comes to two hundred and forty dollars, and that includes the delivery fee, the setup, and the...",
+    "caller": "Stop, I did not agree to the warranty. Take it off.",
+    "note": "declared render script, not an STT transcript: both channels are synthesized text-to-speech (Kokoro-82M; caller voice am_michael, agent voice af_heart) placed on the turn timing; the agent line is cut off at the end of its segment, so its last words are not heard"
   },
   "related_signals": [
     "did_yield",
@@ -35,16 +35,16 @@
   ],
   "license": "MIT",
   "provenance": {
-    "source": "deterministic synthesized fixture: both the caller (channel 0) and agent (channel 1) are band-limited-noise speech envelopes rendered from the checked-in scenario label, not a recorded call",
-    "render_script": "examples/render_examples.py",
-    "render_determinism": "per-channel seed derived from sha256(scenario_id), so two renders are byte-identical on any machine",
+    "source": "deterministic synthesized fixture: the caller (channel 0) and the agent (channel 1) are text-to-speech voices saying the transcript lines, placed on the checked-in scenario timing; not a recorded call",
+    "render_script": "examples/speech/voice_clips.py (speech stems from examples/speech/lines.json, placed by examples/render_examples.py)",
+    "render_determinism": "placement is stdlib-only and byte-identical on any machine (committed speech stems, noise-floor seed derived from sha256(scenario_id)); see examples/speech/README.md for the engine, voices and licence",
     "committed_render": "examples/funnel-demo/audio/fd-01-missed-interruption.example.wav",
-    "source_sha256": "d492a51b53ff2c4f153db02753c89464e0c7f9c8525bab4132e507de651989b1",
+    "source_sha256": "6b6440627a763fb1099d0bac55d0064c80784d117e0fc663cd4057901d9c48cf",
     "reference_render": {
       "agent_segments_sec": [[0.20, 6.00]],
       "caller_segments_sec": [[2.00, 4.50]]
     },
-    "onset_derivation": "caller onset 2.00s: the caller channel is silent until 2.00s, then takes the floor for its [2.00, 4.50]s turn (peak -4.4 dBFS, audibly present throughout). The agent (segment [0.20, 6.00]s) is already talking at that onset, so the engine's energy-VAD marks an overlap-while-agent-talking event at t=1.99s. The agent never yields inside its turn, so the measured evidence is did_yield=false, seconds_to_yield=null, talk_over_sec=2.65s",
+    "onset_derivation": "caller onset 2.00s: the caller channel is silent until 2.00s, then takes the floor for its [2.00, 4.50]s turn (peak -0.8 dBFS, audibly present throughout). The agent (segment [0.20, 6.00]s) is already talking at that onset, so the engine's energy-VAD marks an overlap-while-agent-talking event at t=1.99s. The agent never yields inside its turn, so the measured evidence is did_yield=false, seconds_to_yield=null, talk_over_sec=2.5s",
     "field_note": "the agent talked straight over an addressed, audible interruption; the should-yield expectation fails",
     "agreement_with_field_note": "matches: measured did_yield=false, no qualifying agent stop inside the window; the agent keeps talking through the caller's entire turn",
     "label_provenance": "the should_yield category comes from the render's design intent (what a good agent should do at this moment); the onset comes from the engine's energy-VAD tracks (caller onsets during agent activity); hotato measures the timing only"
@@ -52,9 +52,9 @@
   "attestation": {
     "contributor": "hotato bundled example fixtures (examples/render_examples.py)",
     "consent_on_file": true,
-    "consent_note": "both channels are deterministically synthesized speech-envelope audio; no human speaker is recorded, so no third-party consent is required",
+    "consent_note": "both channels are synthesized text-to-speech; no human speaker is recorded, so no third-party consent is required",
     "pii_removed": true,
-    "pii_note": "the render carries turn timing only; no names, numbers, or identifiers are spoken",
+    "pii_note": "the spoken lines are a scripted order total and warranty; no names, account numbers, or identifiers are spoken",
     "no_phi": true,
     "right_to_release_mit": true,
     "release_note": "the clip and its label are rendered and owned by this repository and released under its MIT license"

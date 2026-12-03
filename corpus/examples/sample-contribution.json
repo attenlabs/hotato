@@ -19,14 +19,14 @@
     "agent_segments_sec": [[0.20, 2.75]]
   },
   "transcript": {
-    "agent": "Great, so your order will ship on Thursday and arrive within three to five business...",
-    "caller": "wait, I need to change the shipping address first"
+    "agent": "Great, so your order will ship on Thursday and...",
+    "caller": "Wait, I need to change the shipping address first."
   },
   "related_signals": ["did_yield", "time_to_yield", "talk_over"],
   "license": "MIT",
   "provenance": {
     "recorded_date": "n/a-synthetic",
-    "description": "Deterministic synthetic render reused from the bundled 01-hard-interruption fixture, included ONLY to exercise the corpus schema and validator. It is a floor, not a real call, and is labelled synthetic so it can never be mistaken for one.",
+    "description": "Deterministic synthetic render: the 01-hard-interruption text-to-speech lines (examples/speech/) placed on this scenario's timing, included ONLY to exercise the corpus schema and validator. It is a floor, not a real call, and is labelled synthetic so it can never be mistaken for one.",
     "notes": "A real contribution would set source_type to real-call or role-played, fill in the consent block, and attest the PII policy."
   },
   "pii": {

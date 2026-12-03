@@ -12,8 +12,8 @@
     "max_talk_over_sec": 0.80
   },
   "transcript": {
-    "agent": "So the total comes to two hundred and forty dollars and that includes the delivery fee and the setup and the extended warranty which I would really recommend because...",
-    "caller": "stop, I did not agree to the warranty, take it off"
+    "agent": "So the total comes to two hundred and forty dollars, and that includes the delivery fee, the setup, and the...",
+    "caller": "Stop, I did not agree to the warranty. Take it off."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 6.00]],
