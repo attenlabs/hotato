@@ -1,0 +1,25 @@
+{
+  "kind": "hotato.scenario",
+  "version": 1,
+  "id": "ivr-keypad-caller",
+  "persona": {
+    "name": "ivr-keypad-caller",
+    "version": 1,
+    "accent": "british",
+    "speaking_rate": 1.0,
+    "interruption": "none",
+    "ivr": { "menu_path": [ { "press": "2", "for": "billing" }, { "press": "1", "for": "speak to someone" } ], "at_s": 3.0, "interval_s": 2.5 },
+    "dtmf": [ { "digits": "40177#", "at_s": 8.5 } ]
+  },
+  "goal": { "type": "query_bill", "target": "account 40177" },
+  "facts": { "account_number": "40177" },
+  "caller": {
+    "script": [
+      { "say": "Hi, I have a question about my last bill." },
+      { "when_agent_asks": "anything_else", "say": "No, that is all, thanks." }
+    ],
+    "behavior": { "speaking_rate": 1.0, "backchannels": { "probability": 0.0 } }
+  },
+  "environment": { "locale": "en-GB", "noise": "clean", "route": "phone", "codec": "g711_ulaw" },
+  "seed": 808
+}

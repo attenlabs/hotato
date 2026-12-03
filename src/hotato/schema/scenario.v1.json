@@ -44,13 +44,78 @@
       "type": "object",
       "required": ["name", "version"],
       "additionalProperties": false,
-      "description": "OPTIONAL named, versioned description of who the scripted caller is. `speaking_rate` is the caller's default pace (an explicit caller.behavior.speaking_rate or a variation_matrix rate wins). `interruption: none` alongside declared caller.behavior.interruptions is refused. There is no `noise` member: the scripted renderer writes a transcript and trace, never audio, so environment.noise stays the declared label. Bad values are refused by hotato.scenario.validate_scenario_doc (exit 2). Additive and gated -- a scenario without a persona renders byte-identically.",
+      "description": "OPTIONAL named, versioned description of who the scripted caller is. `speaking_rate` is the caller's default pace (an explicit caller.behavior.speaking_rate or a variation_matrix rate wins). `interruption: none` alongside declared caller.behavior.interruptions is refused. Caller realism: `voice` picks the TTS engine and voice, `noise` a background-noise bed at an SNR and `channel` the line (codec, sample rate, band limit, packet loss, clipping, gain); these three act only when the caller is rendered to audio (hotato.simulate_audio, `hotato simulate --audio`), so the transcript path keeps environment.noise as a label. `dtmf` and `ivr` render keypad presses as caller turns of kind dtmf (and as DTMF tones in audio); `barge_in.jitter_ms` moves each declared interruption offset by a seeded draw. Bad values are refused by hotato.scenario.validate_scenario_doc (exit 2). Additive and gated -- a scenario without a persona renders byte-identically.",
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "version": { "type": "integer", "minimum": 1 },
         "accent": { "type": "string", "minLength": 1, "description": "A declared accent label (e.g. general-american)." },
         "speaking_rate": { "type": "number", "exclusiveMinimum": 0 },
-        "interruption": { "enum": ["none", "occasional", "frequent"], "description": "How often this caller cuts in." }
+        "interruption": { "enum": ["none", "occasional", "frequent"], "description": "How often this caller cuts in." },
+        "voice": {
+          "type": "object", "additionalProperties": false, "minProperties": 1,
+          "description": "Which text-to-speech engine and voice speak the caller when rendered to audio. Absent, the voice is chosen from accent and locale.",
+          "properties": {
+            "engine": { "enum": ["tone", "piper", "kokoro"] },
+            "id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A Piper voice name (e.g. en_GB-alan-medium) or a Kokoro voice id (e.g. bf_emma)." }
+          }
+        },
+        "noise": {
+          "type": "object", "additionalProperties": false, "required": ["kind"],
+          "description": "A background-noise bed mixed under the caller at snr_db. kind 'file' reads WAV files from <noise dir>/<category> (e.g. MUSAN, fetched by corpus/noise/fetch_musan.py).",
+          "properties": {
+            "kind": { "enum": ["white", "pink", "brown", "babble", "hum", "file"] },
+            "snr_db": { "type": "number", "minimum": -10, "maximum": 60 },
+            "category": { "type": "string", "pattern": "^[A-Za-z0-9_/-]{1,64}$" }
+          }
+        },
+        "channel": {
+          "type": "object", "additionalProperties": false,
+          "description": "The line the caller is heard over: codec (G.711 mu-law/A-law run at 8000 Hz), band limit, packet loss (fraction of 20 ms frames dropped), clipping ceiling and gain.",
+          "properties": {
+            "codec": { "enum": ["pcm16", "mulaw", "alaw"] },
+            "sample_rate": { "enum": [8000, 16000, 24000, 48000] },
+            "band": { "enum": ["full", "wideband", "narrowband"] },
+            "packet_loss": { "type": "number", "minimum": 0, "maximum": 0.5 },
+            "clip_dbfs": { "type": "number", "minimum": -40, "maximum": 0 },
+            "gain_db": { "type": "number", "minimum": -40, "maximum": 20 }
+          }
+        },
+        "dtmf": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "description": "Keypad presses at fixed times: each renders as a caller turn of kind dtmf (and as ITU-T Q.23 dual tones in audio).",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["digits", "at_s"],
+            "properties": {
+              "digits": { "type": "string", "pattern": "^[0-9*#A-D]{1,64}$" },
+              "at_s": { "type": "number", "minimum": 0, "maximum": 3600 },
+              "tone_ms": { "type": "integer", "minimum": 40, "maximum": 1000 },
+              "gap_ms": { "type": "integer", "minimum": 40, "maximum": 1000 }
+            }
+          }
+        },
+        "ivr": {
+          "type": "object", "additionalProperties": false, "required": ["menu_path"],
+          "description": "An IVR menu path pressed as DTMF: step i at at_s + i * interval_s (defaults 3.0 s and 3.0 s).",
+          "properties": {
+            "menu_path": {
+              "type": "array", "minItems": 1, "maxItems": 32,
+              "items": {
+                "oneOf": [
+                  { "type": "string", "pattern": "^[0-9*#A-D]{1,64}$" },
+                  { "type": "object", "additionalProperties": false, "required": ["press"],
+                    "properties": { "press": { "type": "string", "pattern": "^[0-9*#A-D]{1,64}$" }, "for": { "type": "string", "minLength": 1 } } }
+                ]
+              }
+            },
+            "at_s": { "type": "number", "minimum": 0, "maximum": 3600 },
+            "interval_s": { "type": "number", "minimum": 0.2, "maximum": 120 }
+          }
+        },
+        "barge_in": {
+          "type": "object", "additionalProperties": false, "required": ["jitter_ms"],
+          "description": "Seeded jitter on the declared interruption offsets: each moves by a uniform draw in [-jitter_ms, +jitter_ms] (clamped at 0). Needs caller.behavior.interruptions.",
+          "properties": { "jitter_ms": { "type": "integer", "minimum": 0, "maximum": 5000 } }
+        }
       }
     },
     "environment": {
@@ -72,6 +137,7 @@
         "speaking_rate": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
         "noise": { "type": "array", "items": { "type": "string" } },
         "behavior": { "type": "array", "items": { "type": "string" } },
+        "barge_in_shift_ms": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": -5000, "maximum": 5000 }, "description": "OPTIONAL barge-in timing axis: each value (ms) is added to every declared interruption offset (clamped at 0). Needs caller.behavior.interruptions." },
         "repetitions": { "type": "integer", "minimum": 1, "default": 1 }
       }
     },

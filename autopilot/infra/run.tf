@@ -40,7 +40,7 @@ resource "google_cloud_run_v2_service" "monitor" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image] # Cloud Build deploys the real image
+    ignore_changes = [template[0].containers[0].image, client, client_version] # Cloud Build deploys the real image
   }
   depends_on = [google_project_service.api, google_secret_manager_secret_iam_member.monitor_serve_token]
 }
@@ -165,7 +165,7 @@ resource "google_cloud_run_v2_job" "job" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].template[0].containers[0].image]
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
   }
   depends_on = [google_project_service.api]
 }

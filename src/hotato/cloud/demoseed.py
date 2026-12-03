@@ -214,8 +214,9 @@ def _probe_outcome(entry: dict) -> simcases.CaseOutcome:
                            max_duration_s=simcases.DEFAULT_DURATION_S, artifact_dir="",
                            assert_pack=entry.get("assert_pack"))
     category = entry.get("category") or ""
+    # the example agent answers from a table: a fixed clock keeps the seed reproducible
     return simcases.EngineCaseRunner(
-        agent_factory=lambda j: ExampleAgent(j.ref, category))(job)
+        agent_factory=lambda j: ExampleAgent(j.ref, category), clock=lambda: 0.0)(job)
 
 
 # -------------------------------------------------------------------- seeding

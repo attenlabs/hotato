@@ -344,12 +344,15 @@ class EngineCaseRunner:
     """Runs one CaseJob with the shipped engine. ``agent_factory(job)`` builds the
     text target (default :func:`default_agent`); ``phone_call(job, out_path)``
     places a phone call and returns the recording (default
-    :func:`default_phone_call`). Tests pass stubs for both."""
+    :func:`default_phone_call`). Tests pass stubs for both. ``clock`` times a text
+    target's replies (default: the wall clock)."""
 
     def __init__(self, *, agent_factory: Optional[Callable] = None,
-                 phone_call: Optional[Callable] = None):
+                 phone_call: Optional[Callable] = None,
+                 clock: Optional[Callable[[], float]] = None):
         self.agent_factory = agent_factory or default_agent
         self.phone_call = phone_call or default_phone_call
+        self.clock = clock
 
     def __call__(self, job: CaseJob) -> CaseOutcome:
         if job.target["kind"] == "phone":
@@ -360,8 +363,9 @@ class EngineCaseRunner:
         from .. import chat_sim
         agent = self.agent_factory(job)
         try:
+            kw = {"clock": self.clock} if self.clock is not None else {}
             res = chat_sim.drive_target(job.scenario, job.seed, agent,
-                                        max_duration_sec=job.max_duration_s)
+                                        max_duration_sec=job.max_duration_s, **kw)
         finally:
             close = getattr(agent, "close", None)
             if callable(close):

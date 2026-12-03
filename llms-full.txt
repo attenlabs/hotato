@@ -2229,7 +2229,7 @@ output with the CLI's, key for key.
 | `check` | `hotato check` | incidents in one recording (barge-in, talk-over, dead air, latency) plus the HTML report; `demo=true` uses the bundled call |
 | `scan` | `hotato scan` | folder health report over a directory of recordings; `against` + `fail_on_worse` gates build against build |
 | `pull` | `hotato lab pull` | download a stack's recent recordings with the credentials `hotato connect` stored (never passed as a tool argument) |
-| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, bland, synthflow or millis and write the health report |
+| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, twilio, telnyx, elevenlabs, cartesia, bland, synthflow or millis and write the health report |
 | `pin` | `hotato pin` | pin one incident (`apx-<id>#<rank>`) as a portable failure contract; `expect` is the human yield/hold label |
 | `prove` | `hotato prove` | the CI gate: re-measure pinned contracts and any other activated check into one proof |
 | `run_scenarios` | `hotato lab simulate` | run a scenario file or bundled scenario with the deterministic scripted caller |
@@ -2697,6 +2697,28 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
 `--stack synthflow` needs `--model-id` (its list endpoint requires `model_id`);
 `--stack cartesia` needs `--agent-id`; `--stack millis` accepts `--base-url` for
 the EU region. Single-call `capture`/`pull` by explicit id needs none of these.
+
+## One-command health and monitoring
+
+Every auto-pull stack above with a list endpoint also has the two commands
+built on it:
+
+| Stack | `hotato <stack> health` | `hotato monitor run --stack` | Needs |
+| --- | --- | --- | --- |
+| Vapi | yes | yes | API key |
+| Retell | yes | yes | API key |
+| Twilio | yes | yes | account SID and auth token |
+| Telnyx | yes | yes | API key |
+| ElevenLabs | yes, mono block | yes, `--allow-mono` | API key (`--agent-id` optional) |
+| Cartesia | yes, mono block | yes, `--allow-mono` | API key and `--agent-id` (health: or `--call-id`) |
+| Bland | yes, mono block | yes, `--allow-mono` | API key |
+| Synthflow | yes, mono block | yes, `--allow-mono` | API key and model id |
+| Millis | yes, mono block | yes, `--allow-mono` | API key |
+
+`<stack> health` pulls the recent calls and writes the folder health report:
+the Voice Stability Score over the dual-channel calls, and the best-effort mono
+observations block, with its own counts, for one-channel calls. Monitoring is
+described in [`MONITOR.md`](MONITOR.md).
 
 ## No vendor recording to pull
 
@@ -3506,6 +3528,19 @@ The path to a number from your own recordings is manual and consented:
 bring your own labelled audio, governed by `docs/CORPUS-GOVERNANCE.md`
 (consent, PII, data-handling) and the pipeline in `corpus/` (a labelling
 schema and a validator). Synthetic fixtures keep their synthetic label.
+
+To go past the 13 hand-curated AMI clips in `corpus/real/`,
+`corpus/expand/fetch_and_label.py` downloads more AMI meetings into a cache
+outside git, mines floor-takes and backchannels from the word alignments with
+the same rules, and writes labels this harness reads
+(`--benchmark` runs it). Those labels are auto-mined and marked
+`"review": "unreviewed"`, and they are reported as their own set, never pooled
+into the curated figure. A first one-meeting build (IS1001a, 9 clips) gave
+caller-onset errors of 0.12 to 3.0 s, not tens of milliseconds: on most clips
+the floor holder's voice bleeds onto the quiet caller headset and the energy
+detector fires at the start of the clip. The hand review that kept 13 of 17
+candidates for `corpus/real/` screened that out; an unreviewed set needs the
+same pass before its onset numbers mean anything. See `corpus/expand/README.md`.
 
 
 ================================================================================
@@ -5858,6 +5893,50 @@ OPTIONS from a demo session with 403, ahead of every page and API route, so a
 demo session never writes, never counts usage and never reaches a provider.
 Opening `/login` or `/signup` ends the demo session.
 
+## Enterprise controls
+
+A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
+
+- **Single sign-on (OIDC).** Needs `pip install 'hotato[sso]'` (the Docker image
+  has it). First the owner adds the email domain and proves it with a DNS TXT
+  record `_hotato-challenge.<domain>` = `hotato-domain-verification=<token>`.
+  Then they register hotato in the IdP with the redirect URI shown
+  (`<HOTATO_CLOUD_PUBLIC_URL>/sso/callback`), and enter the issuer, client id
+  and secret. Before SSO can be turned on, "Test sign-in" must pass.
+  - People sign in at `/sso`.
+  - First sign-ins can join the workspace on their own, as the default role.
+  - "Require SSO" sends anyone with an email on a verified domain to SSO. The
+    workspace's owners keep the password form as a break-glass.
+  - The flow is the authorization code flow with PKCE and a nonce. The ID token
+    is checked against the IdP's keys.
+  - Works with Google Workspace, Okta, Entra ID (tenant issuer), Auth0,
+    Keycloak and Dex.
+  - SAML is not built in. For a SAML-only IdP, put a Keycloak or Dex bridge in
+    front of it.
+- **Audit log.** One append-only, hash-chained log per workspace
+  (`/orgs/<org id>/audit`, download as `audit.jsonl` or `audit.csv`). Each
+  entry has an actor, an action, a target, the IP and a time. The database
+  refuses UPDATE and DELETE on it.
+  - It records sign-ins (including failed ones), sign-outs, settings changes,
+    downloads and retention purges.
+  - API ingest is logged only with `HOTATO_CLOUD_AUDIT_INGEST=true`.
+  - The page checks the chain and shows "broken" if an entry was changed.
+- **Retention.** Days to keep, set per workspace, for calls, recordings,
+  transcripts and test runs. The purge job runs
+  `python -m hotato.cloud.retention [--dry-run]`; schedule it daily (cron, or a
+  Kubernetes CronJob with the same image and env; the hosted stack runs it
+  as the Cloud Run job `hotato-cloud-retention` at 03:30 UTC). Billing counts, the pinned
+  test set and the audit log are never purged.
+- **PII redaction.** Per workspace. When it is on, transcripts and test-case
+  transcripts are masked as they are stored ([EMAIL], [PHONE], [NAME] and
+  others). The purge job masks transcripts stored before it was turned on.
+  The engine is set by `HOTATO_CLOUD_REDACT_ENGINE`: `auto` (the default),
+  `regex` or `presidio`. Presidio needs `hotato[redact]` and a spaCy model
+  (`HOTATO_CLOUD_PRESIDIO_MODEL`); without them hotato falls back to regex.
+- **Bulk export.** `/orgs/<org id>/export?format=jsonl|csv[&project=<id>][&audio=1]`
+  returns one zip with calls, test runs, test cases, contracts and labels for
+  each project.
+
 ## Roles
 
 Owners manage tokens, connections, members, invites and projects. Members read everything in
@@ -7160,6 +7239,173 @@ hotato loads plugin code only when a document references `kind: custom`, or
 when you run `hotato assert metrics`. Loading runs the file, the same way
 pytest imports a test module, so point hotato only at code you trust. hotato's
 core still depends only on the standard library; a plugin can import anything.
+
+
+================================================================================
+FILE: docs/DEPLOY.md
+================================================================================
+
+# Deploying the hosted stack
+
+Merging to `main` deploys hotato's Google Cloud stack (project `hotato-autopilot`, region
+`us-central1`). The GitHub Actions workflow `.github/workflows/deploy.yml` runs
+`autopilot/build/pipeline.sh`, which:
+
+1. **Plans Terraform** for `autopilot/infra` on every run. It **applies** the plan only when
+   `autopilot/infra` changed since the last apply. A plan that deletes or replaces a resource is
+   refused unless the run is started by hand with `allow_destroy`. After an apply the gate is a
+   fresh plan with nothing left to change.
+2. **Builds** an image with Cloud Build for each component whose sources changed, and only for
+   those.
+3. **Deploys** it to that component's Cloud Run services and jobs.
+4. **Gates** the deploy, and **rolls back** to the previous revision when the gate fails.
+
+No JSON keys are used. GitHub's OIDC token is exchanged for short-lived Google credentials through
+Workload Identity Federation (`google-github-actions/auth`).
+
+## Components
+
+| component | built from | deployed to | gate |
+|---|---|---|---|
+| infra | `autopilot/infra` | Terraform state in `gs://hotato-autopilot-tfstate` | apply succeeds, re-plan is empty |
+| jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs and `hotato-cloud-retention`; service `hotato-monitor` | revisions ready and serving, image matches, `/robots.txt` answers when the monitor is public; `autopilot/operator/bench-go-live.sh --check` |
+| billing | `autopilot/build/cloudbuild-billing.yaml` | service `hotato-billing`; jobs `hotato-sprint-fulfil`, `hotato-meter` | revision ready and serving, `/healthz` answers |
+| hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud`; job `hotato-cloud-retention` (the daily retention purge) | revision ready and serving, `/healthz` answers; `autopilot/infra/hosted-golive.sh --check` |
+
+The pipeline skips `billing` and `hosted` until Terraform has created them. It also skips `hosted`
+until the service's secrets are wired, as `deploy-hosted.sh` does.
+
+A component counts as **changed** when a file under its paths (listed in `paths()` in `pipeline.sh`)
+differs between `HEAD` and the commit it last deployed. Each successful deploy writes that commit
+to a small ledger, `gs://hotato-autopilot-state/deploy/<component>.json`. If a deploy fails, nothing
+is recorded, so the next merge tries that component again. A ledger that cannot be read stops the run;
+it is never treated as "not deployed". The first run has no ledger, so it applies any pending
+Terraform changes and redeploys every provisioned component. Start it by hand with `dry_run` first
+to see what it would do.
+
+### The `--check` gates
+
+Each existing `--check` runs once before the deploy and once after. The gate fails when a step the
+check reported as done before the deploy is no longer done after it, or when the whole check passed
+before and fails after. A step that was still open before (`bench-go-live.sh` with its schedule
+paused, or the Stripe and email steps of `hosted-golive.sh`, which read settings the workflow does
+not have) does not block deploys. Those steps gate nothing until they are done.
+
+### Rollback
+
+Before deploying, the pipeline records each service's ready revision and image, and each job's
+image. On a failed deploy or gate:
+
+- **Services:** traffic goes back to the previous revision at once. The previous image is then
+  deployed again as a new revision serving 100%, so the service keeps serving "latest" and
+  Terraform sees no drift.
+- **Jobs:** they get their previous image back.
+
+The workflow run then fails, and the other components still ship.
+
+The services and jobs ignore `client` and `client_version` in Terraform, as they already ignore the
+image, so a gcloud rollout does not show up as drift in the next plan.
+
+Terraform has no automatic rollback. The state bucket is versioned, so to roll back infra, revert the
+commit; the revert's merge runs the pipeline again.
+
+## Running it
+
+- **Automatically:** on every push to `main`. One deploy runs at a time; a newer merge waits.
+- **By hand:** Actions > deploy > Run workflow, on `main`. Inputs:
+  - `force`: `all` or a list such as `jobs,hosted`, to redeploy unchanged components
+  - `allow_destroy`: allow a plan that deletes or replaces resources
+  - `dry_run`: print every change and make none
+- **Locally**, with the same steps and the fleet credentials:
+
+  ```bash
+  CLOUDSDK_ACTIVE_CONFIG_NAME=fleet autopilot/build/pipeline.sh changed
+  CLOUDSDK_ACTIVE_CONFIG_NAME=fleet autopilot/build/pipeline.sh --dry-run ship jobs
+  ```
+
+Re-runs are safe. A commit whose image already exists is not built again, and a service or job
+already on the target image is left alone.
+
+The run's summary lists each component's result and the Terraform plan's resource changes. The
+summary shows resource addresses only, never values: the repository and its logs are public.
+
+## One-time setup (operator)
+
+```bash
+autopilot/operator/install-deploy-pipeline.sh --dry-run   # what it would change
+autopilot/operator/install-deploy-pipeline.sh             # do it (idempotent)
+autopilot/operator/install-deploy-pipeline.sh --check     # exit 0 when every item is done
+```
+
+The setup script runs with gcloud configuration `fleet` (owner on the project) and `gh` (admin on
+the repository). It creates:
+
+- **Pool `hotato-deploy` with provider `github-main`.** The provider accepts a token only from
+  repository `attenlabs/hotato`, matched by its numeric id. The token must also come from branch
+  `main`, from workflow file `.github/workflows/deploy.yml`, and from environment `production`. A
+  pull request, a fork or any other workflow cannot use this pool.
+
+  The older pool `github` (Terraform, `autopilot/infra/iam.tf`, account `hotato-github-deployer`)
+  is held to the same rules: repository id, `refs/heads/main`, push, manual or scheduled runs, and
+  only the workflow files listed in `github_deployer_workflows`. No workflow uses it today, so that
+  list is empty and the provider admits no token.
+- **Service account `hotato-gha-deploy`**, which builds images and rolls them out:
+  - Cloud Build editor; its builds run only as `hotato-build`
+  - Cloud Run developer
+  - act-as on `hotato-build` and on each Cloud Run runtime account it deploys
+  - read access to the image repository
+  - upload access to the build source bucket
+  - read access to the state bucket, and write access to its `deploy/` prefix only
+  - the read-only roles the `--check` scripts need
+- **Service account `hotato-gha-terraform`**, which runs plan and apply. It holds admin roles for the
+  resource types Terraform manages, plus a custom Secret Manager role that manages secrets and their
+  IAM without the role to read a secret's value. Terraform manages project IAM, so this account
+  could grant itself any role: it is equivalent to owner. Two controls hold it: the token
+  conditions above, and review of changes to `main`.
+
+  The domain mapping for `app.hotato.dev` (`hosted.tf`) can be created or changed only by an
+  identity that is a verified owner of the domain. To let the pipeline change it, add this account
+  as an owner in Search Console. Until then, apply that one change with `bootstrap.sh`.
+- **The GitHub environment `production`**, which allows deployments from `main` only. Its protection
+  rules are kept. Add required reviewers there to approve each deploy by hand.
+- **Repository variables:** `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
+  `GCP_DEPLOY_SA`, `GCP_TERRAFORM_SA` and `GCP_TFSTATE_BUCKET`. These are resource names, not
+  secrets. Until they are set, the workflow skips.
+
+**One applier.** With `self_maintain = true` in `hotato.tfvars`, the Cloud Build trigger
+`hotato-infra-apply` (`autopilot/infra/maintenance.tf`) applies infra on the same pushes. The
+pipeline then plans only and leaves the apply to that trigger, so the two never compete for the
+state lock. Keep `self_maintain = false` to let the pipeline apply.
+
+Terraform reads its variables from `gs://hotato-autopilot-tfstate/config/hotato.tfvars`, the copy
+`bootstrap.sh` uploads. After editing `hotato.tfvars`, run `bootstrap.sh` once so the pipeline uses
+the new values.
+
+When Terraform adds a new Cloud Run job or service, run the setup script again. The deploy account
+needs act-as on the new runtime account; `--check` shows it RED until it has it.
+
+**Undo:** `install-deploy-pipeline.sh --undo` turns the pipeline off without deleting anything:
+
+- it saves and then deletes the repository variables, so the workflow skips
+- it disables the provider and both service accounts
+- it removes every grant the script made
+
+Running the setup script again turns everything back on. `--undo` prints the commands that delete
+the remaining resources for good, without running them.
+
+## The scripts this replaces
+
+The pipeline runs the same builds the operator scripts run, with the same configs and image tags.
+The scripts below still work for one-off use:
+
+- `autopilot/build/deploy-billing.sh --go`
+- `autopilot/build/deploy-hosted.sh --go`
+- `gcloud builds submit --config autopilot/build/cloudbuild.yaml --substitutions _DEPLOY=true,...`,
+  the image step of `atlas-fresh-go.sh`
+
+The pipeline does not take over the go-live steps that need a person: Stripe, DNS and domain
+verification, secrets, the kill flag, schedules, and promotion out of shadow. Those stay with
+`hosted-golive.sh`, `bench-go-live.sh` and `bootstrap.sh`.
 
 
 ================================================================================
@@ -9208,6 +9454,202 @@ deploys stay the same manual, credentialed step described above.
 
 
 ================================================================================
+FILE: docs/IMPORT.md
+================================================================================
+
+# Import tests from another platform
+
+`hotato import <vendor>` reads tests written for another voice-agent testing
+platform and writes them as hotato's own files. It works from a saved export
+file, or from the vendor's API with `--api`. Every field it could not map is
+listed in a report, together with its value and the reason, so nothing is
+dropped without a record.
+
+Supported vendors: Bluejay, Roark, Coval, Vapi, ElevenLabs and Cekura.
+
+```sh
+hotato import roark ./roark                      # a saved config directory
+hotato import coval test-set.csv --out tests/coval
+hotato import vapi --api                         # reads $VAPI_API_KEY
+hotato import bluejay --api --id simulation:sim_123
+hotato test run hotato-tests/roark/scenarios     # run what was imported
+```
+
+## What it writes
+
+Under `--out` (default `hotato-tests/<vendor>`):
+
+| File | What it holds | Used by |
+|---|---|---|
+| `scenarios/NNN-<name>.yaml` | one test case each: persona, goal, success criteria, forbidden behaviours, expected tool calls, variables, repeat, max turns | `hotato test run` ([TESTS.md](TESTS.md)) |
+| `incomplete/<name>.json` | cases with no success criterion; add one, then move the file into `scenarios/` | edit by hand |
+| `assertions.json` | exact and regex transcript checks (`assert.v1`) | `hotato assert run --assertions` ([ASSERTIONS.md](ASSERTIONS.md)) |
+| `rubrics.json` | LLM-judged metrics as judge rubrics (`rubric.v1`) | `hotato rubric run --rubrics` ([RUBRIC.md](RUBRIC.md)) |
+| `import-report.json` | every mapped field, every unmapped field with its value and reason, warnings | you |
+
+Each case keeps a `notes` list (for example "the persona is generic; Coval keeps
+personas in its persona library") and the vendor's own id.
+
+A second import into a non-empty `--out` is refused; pass `--force` to
+replace it. `--format json` prints the report instead of the text summary.
+
+Exit codes: 0 imported; 2 bad input (an unknown vendor, a missing or malformed
+export, `--api` with no key, an API error, no tests found, or a non-empty
+`--out` without `--force`).
+
+## API access
+
+`--api` reads the key from the environment and sends it only to the vendor's
+API host (or to `--base-url`, for a regional or self-hosted endpoint). `--id`
+narrows what is fetched; it can be repeated.
+
+| Vendor | Key (first set wins) | Auth header | Base URL | `--id` |
+|---|---|---|---|---|
+| Bluejay | `BLUEJAY_API_KEY` | `X-API-Key` | `https://api.getbluejay.ai` | required: `simulation:<id>` (default type), `agent:<id>`, `digital_human:<id>`, `custom_metric:<id>` |
+| Roark | `ROARK_API_BEARER_TOKEN`, `ROARK_API_KEY` | `Authorization: Bearer` | `https://api.roark.ai` | flow names or ids to keep |
+| Coval | `COVAL_API_KEY` | `X-API-Key` | `https://api.coval.dev` | test-set ids to keep |
+| Vapi | `VAPI_API_KEY` | `Authorization: Bearer` | `https://api.vapi.ai` | simulation, simulation suite, eval or test-suite ids to keep |
+| ElevenLabs | `ELEVENLABS_API_KEY`, `XI_API_KEY` | `xi-api-key` | `https://api.elevenlabs.io` | test ids (else every test is listed and fetched) |
+| Cekura | `CEKURA_API_KEY` | `X-CEKURA-API-KEY` | `https://api.cekura.ai` | agent ids |
+
+All list calls are paged to the end. Requests are GETs only; nothing is
+written to the vendor.
+
+## Bluejay
+
+Input: a Bluejay as Code YAML file, or a directory of them
+(<https://docs.getbluejay.ai/bluejay-as-code/overview>). API:
+`GET /v1/bluejay-as-code/{root_type}/{root_id}` returns the same YAML. There is
+no documented list call, so `--api` needs `--id`.
+
+| Bluejay field | hotato |
+|---|---|
+| one case per digital human x persona | one case |
+| `digital_humans[].human_name`, simulation name | case name |
+| `digital_humans[].description` | goal |
+| `digital_humans[].success_criteria` | success criteria |
+| `personas[].name`, `role_description`, `language`, `accent`, `gender`, behaviour fields | persona text |
+| `custom_metrics[].prompt` | judge rubric criterion |
+| `agents[]` (system prompt, voice, tools) | not mapped: the agent is what hotato tests |
+| personas no digital human uses, unknown fields | not mapped, kept in the report |
+
+## Roark
+
+Input: the Roark config directory, or one YAML file
+(<https://docs.roark.ai/documentation/config-as-code/overview>, schema
+<https://roark.ai/roark-config.schema.json>). `file://` references are resolved
+against the config root. API: `GET /v1/persona`, `/v1/customer-flow`,
+`/v1/metric/definitions`, `/v1/simulation/plan`, cursor-paged.
+
+| Roark field | hotato |
+|---|---|
+| `kind: flow`, `type: improv`: the happy path and each edge case | one case each |
+| `happyPath.prompt`, `openingLine`, edge-case prompt | goal |
+| `expectations` | success criteria |
+| `kind: flow`, `type: scripted`: customer turns | goal (turns in order) |
+| scripted agent turns | success criteria ("The agent covers: ...") |
+| `kind: persona`: language, accent, gender, age, emotion, pace, clarity, noise, `backstoryPrompt` | persona text |
+| environment (background noise) | persona text |
+| `kind: metric`, `calculationType: LLM_JUDGE` | judge rubric |
+| `kind: simulationPlan`: `iterations` | `repeat` on its cases |
+| THRESHOLD and HTTP_REQUEST metrics, silence nodes, idle messages, plan pass rates and schedules | not mapped, kept in the report |
+
+## Coval
+
+Input: a test-set `.csv` or `.xlsx` (<https://docs.coval.ai/concepts/test-sets/create>),
+or API JSON (<https://docs.coval.ai/api-reference/v1/introduction>). API:
+`GET /v1/test-cases` (paged by `page_token`) and `GET /v1/metrics`.
+
+| Coval field | hotato |
+|---|---|
+| `input` / `input_str` | goal |
+| `expected_behaviors` (JSON array, comma list or one string) | success criteria |
+| `expected_output_str` | success criterion ("The agent's answer matches: ...") |
+| `metadata`, `simulation_metadata_input`, extra columns | case variables |
+| `METRIC_LLM_BINARY` and other LLM metrics | judge rubric |
+| `METRIC_TRANSCRIPT_REGEX` | `assert.v1` regex check |
+| audio and timing metrics, `metric_input`, rows with no input | not mapped, kept in the report |
+
+Coval keeps personas in its persona library, not in the test set, so cases get
+a generic persona and a note to edit it.
+
+## Vapi
+
+Input: Vapi API JSON saved to disk (<https://api.vapi.ai/api-json>,
+<https://docs.vapi.ai/observability/simulations-overview>). API: the
+`/eval/simulation/*` endpoints, `/eval` and, where the account still has it,
+`/test-suite` (a 404 there is skipped).
+
+| Vapi object / field | hotato |
+|---|---|
+| simulation (scenario x personality) | one case |
+| scenario `instructions`, personality first message | goal |
+| personality `assistant` system prompt | persona |
+| scenario `evaluations[]` | success criteria |
+| a scenario no simulation uses | one case, generic persona |
+| chat eval user turns | goal (turns in order) |
+| chat eval `judgePlan` exact / regex | `assert.v1` checks |
+| chat eval `judgePlan` ai | success criteria |
+| chat eval `toolCalls` | expected tool calls |
+| test-suite test `script`, `scorers[].rubric`, `numAttempts` | goal, success criteria, repeat |
+| tool mocks, latency expectations, hooks, tester voice, recorded assistant content, Slack webhooks | not mapped, kept in the report |
+
+## ElevenLabs
+
+Input: agent test JSON as `GET /v1/convai/agent-testing/{test_id}` returns it
+(<https://elevenlabs.io/docs/eleven-agents/api-reference/tests/get>). API: lists
+`/v1/convai/agent-testing` (cursor-paged), then fetches each test; folders are
+skipped.
+
+| ElevenLabs field | hotato |
+|---|---|
+| `name` | case name |
+| `chat_history` user turns | goal ("Say: ...", in order) |
+| `simulation_scenario` | goal |
+| `success_condition`, `success_conditions[]` | success criteria |
+| llm test: first success / failure example | judge rubric pass / fail example |
+| tool test: `referenced_tool` + exact parameters | expected tool call |
+| tool test: regex / llm parameter checks | success criteria |
+| tool test: `verify_absence` | forbidden behaviour |
+| `simulation_max_turns` | max turns |
+| `dynamic_variables` | case variables |
+| recorded agent turns, extra examples, tool mocks, model choices | not mapped, kept in the report |
+
+Tool calls are named by their ElevenLabs tool id; rename them to the tool name
+your agent reports (each such case carries a note).
+
+## Cekura
+
+Input: scenario, metric and personality JSON from
+`cekura scenarios list --format json` or the API
+(<https://docs.cekura.ai/cli-sdk/cli>, <https://docs.cekura.ai/openapi.json>).
+API: `GET /test_framework/v2/scenarios/`, `/test_framework/v2/metrics/`,
+`/test_framework/v1/personalities/`, page-numbered.
+
+| Cekura field | hotato |
+|---|---|
+| scenario | one case |
+| `folder_path` + `name` | case name |
+| personality (by id, or `personality_name`), `scenario_language` | persona |
+| `instructions`, `first_message` | goal |
+| `expected_outcome_prompt` | success criteria |
+| `dynamic_variable_values` | case variables |
+| LLM metrics (`prompt`, `description`) | judge rubric |
+| Python metrics (`custom_code`) | not mapped; the code is kept in the report to port to a custom metric ([CUSTOM-METRICS.md](CUSTOM-METRICS.md)) |
+| conditional actions, `max_duration`, telephony, mocked tools | not mapped, kept in the report |
+
+## Notes
+
+- YAML is read with PyYAML when it is installed, otherwise with hotato's own
+  reader (block scalars included).
+- A placeholder with no value (for example `{{customer_name}}` with no
+  variable) is written as a visible `<customer_name>` with a note, so the case
+  loads.
+- Non-binary metrics (scales, enums) are written as pass/fail rubrics with a
+  warning to state the pass bar.
+
+
+================================================================================
 FILE: docs/INGEST.md
 ================================================================================
 
@@ -10946,7 +11388,8 @@ FILE: docs/MONITOR.md
 
 # Production call monitoring: `hotato monitor`
 
-Monitor every call on LiveKit, Pipecat, Vapi and Retell: each new call is
+Monitor every call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia,
+Bland, Synthflow, Millis, LiveKit and Pipecat: each new call is
 checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
 Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
 with one command.
@@ -10957,12 +11400,17 @@ with one command.
 | Retell | `retell` | the Retell API (`RETELL_API_KEY` or `hotato connect retell`) | per call |
 | LiveKit Agents | `livekit` | `--sessions DIR`: the folders `HotatoReporter` writes | per session |
 | Pipecat | `pipecat` | `--sessions DIR`: the folders `HotatoObserver` writes | per session |
-| Telnyx | `telnyx` | the Telnyx recordings API | per call |
-| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score | incident rules only |
+| Twilio | `twilio` | the Twilio Recordings API (`TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, `--account-sid`/`--auth-token`, or `hotato connect twilio`) | per call (dual-channel recordings) |
+| Telnyx | `telnyx` | the Telnyx recordings API (`TELNYX_API_KEY` or `hotato connect telnyx`) | per call |
+| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score; `--agent-id` narrows the list | incident rules only |
+| Cartesia | `cartesia` | the Cartesia agents API, per agent (`--agent-id` or `CARTESIA_AGENT_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Bland | `bland` | the Bland API; one combined channel, so `--allow-mono` | incident rules only |
+| Synthflow | `synthflow` | the Synthflow API, per model (`--model-id` or `SYNTHFLOW_MODEL_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Millis | `millis` | the Millis API; one combined channel, so `--allow-mono` | incident rules only |
 
-Those six are the stacks `hotato monitor run` covers. Other platforms
-(Twilio, Bland, Synthflow, Millis and more) are reachable with `hotato pull`
-and `hotato check`, not with the monitor loop.
+A mono-only stack without `--allow-mono`, missing credentials, or a missing
+agent / model id is refused (exit 2) with the flag and variable to set, before
+any call is touched.
 
 ```
 export VAPI_API_KEY=...                       # or: hotato connect vapi
@@ -11042,6 +11490,7 @@ report; the monitor's rules read the recording's timing (`latency_gap_s`,
 ```
 STORE/state.json            cursor, retry queue, call -> autopsy id, rule state
 STORE/events/<call>.json    one event per call
+STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
 STORE/audio/                the downloaded recordings (hotato monitor pin needs them)
 STORE/autopsy/              autopsy-<id>.html report and .json envelope
 ```
@@ -11086,7 +11535,7 @@ A JSON list (or `{"rules": [...]}`) of:
 | Field | Meaning |
 | --- | --- |
 | `id` | unique name; part of the PagerDuty dedup key |
-| `when` | a metric test or an incident test |
+| `when` | a metric test, an incident test, or a drift test |
 | `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
 | `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
 | `cooldown_min` | minutes before a still-matching rule alerts again (default 15) |
@@ -11100,6 +11549,23 @@ latency-spike gap), `talk_over_s` (longest barge-in or talk-over overlap),
 A call with no data for a metric (unscored, or a score on a mono call) is neither
 a hit nor a clear. A rule naming a channel with no destination is refused (exit
 2) before any call is touched.
+
+Drift test: `{"drift": {"metric", "baseline_calls", "recent_calls", "delta"
+or "delta_pct"}}`. Per agent, it compares the mean of the metric over the last
+`recent_calls` calls with the mean over the `baseline_calls` calls before them.
+The sign of the threshold is the direction: `"delta": -20` fires when the
+recent mean is 20 or more below the baseline, `"delta_pct": 50` when it is 50%
+or more above it. Until both windows are full the status is `INCONCLUSIVE` and
+the rule neither fires nor clears; a call with no value for the metric leaves
+the series unchanged. A drift rule takes no `window`. Its last status
+(`INCONCLUSIVE`, `STEADY` or `DRIFTING`, with both means) is kept in the rule
+state and shown by `hotato monitor trends`.
+
+```json
+{"id": "score-drop", "channels": ["slack"],
+ "when": {"drift": {"metric": "score", "baseline_calls": 50,
+                    "recent_calls": 10, "delta": -20}}}
+```
 
 State is per rule and agent. A rule alerts when it matches and is not within its
 cooldown; a delivery that fails does not start the cooldown, so the next call
@@ -11141,11 +11607,44 @@ call's top critical incident (or incident N) through `hotato pin`, with all of i
 refusals: a mono recording, a call with no critical incident, or a changed source
 file exits 2 with the reason.
 
+## Promote failing calls
+
+`hotato monitor promote --store DIR [--out contracts] [--since 24h] [--call ID]
+[--dry-run]` groups the store's failing dual-channel calls by agent and by the
+type of their top critical barge-in or talk-over incident, and pins one
+contract per group from its worst call (most critical incidents first) through
+`monitor pin`, with every pin refusal kept; a refused call is skipped for the
+next-worst. `OUT/monitor-promoted.json` records each group's contract, so a
+rerun pins only new groups. Mono calls and calls whose critical incidents carry
+no yield/hold decision (dead air, latency spikes) are listed as skipped with the
+reason. `--dry-run` lists what would be pinned and writes nothing.
+
+## Trends and the alert log
+
+`hotato monitor trends --store DIR [--days 14] [--end YYYY-MM-DD] [--agent ID]`
+prints one row per UTC day: calls, the Voice Stability Score over that day's
+dual-channel calls, critical incidents, alerts fired, and each drift rule's
+status. A day with no monitored call reads "no data", never 0.
+
+`hotato monitor alerts --store DIR [--limit 50] [--rule ID] [--state
+firing|resolved]` prints the alert transitions from `STORE/alerts.jsonl`,
+newest first, and the rules that are firing now. The log holds rule, agent,
+call, score and whether the send was delivered; never a destination, a
+credential, audio or transcript text.
+
+Both are also pages in the local workspace: `hotato serve --monitor-store DIR`
+(or `hotato console --monitor-store DIR`) adds `/monitor` (trends and drift)
+and `/alerts` (the monitor's alert log, next to the production alert
+transitions when `--production-db` is set), each with a `?format=json` mirror.
+
 ## Exit codes
 
 `monitor run`: 0 after the requested cycle(s) or when stopped; 2 usage error.
 `monitor test-alert`: 0 all delivered, 1 any failed, 2 usage error.
 `monitor pin`: 0 pinned, 2 refused.
+`monitor promote`: 0 every group pinned (or a dry run), 1 a group whose every
+call was refused, 2 usage error.
+`monitor trends`, `monitor alerts`: 0 printed, 2 usage error.
 
 
 ================================================================================
@@ -12814,6 +13313,7 @@ name that worked before 1.17 still runs unchanged.
 - [SIMULATE.md](SIMULATE.md) - render a scenario into a deterministic labelled conversation
 - [REDTEAM.md](REDTEAM.md) - the red-team caller probes by category, with severity, tactics, and the assert pack that scores each
 - [TESTS.md](TESTS.md) - persona-driven simulated chat conversations with per-criterion verdicts and pass rates
+- [IMPORT.md](IMPORT.md) - bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, with a report of every field not mapped
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) - one file, one call, a per-dimension scorecard
 - [SUITES.md](SUITES.md) - four tiered deterministic corpus suites
 - [SUITE-RUN.md](SUITE-RUN.md) - execute a suite, per-dimension report
@@ -15539,10 +16039,66 @@ An optional `persona` block names and versions the scripted caller:
 | `speaking_rate` | optional, positive number; the caller's default pace (an explicit `caller.behavior.speaking_rate` or a `variation_matrix` rate wins) |
 | `interruption` | optional, one of `none`, `occasional`, `frequent`; `none` beside declared `caller.behavior.interruptions` is refused |
 
-Any other field, or a bad value, exits 2. There is no `noise` member: the
-scripted renderer writes a transcript and trace, not audio, so
-`environment.noise` remains the declared noise label. Every scenario in the
-shipped packs carries a persona.
+| `voice` | optional `{engine, id}`: `engine` is `tone`, `piper` or `kokoro`; `id` names the voice for that engine |
+| `noise` | optional `{kind, snr_db, category}`: `kind` is `white`, `pink`, `brown`, `babble`, `hum` or `file`; `snr_db` from -10 to 60; `file` reads WAVs from `<--noise-dir>/<category>` |
+| `channel` | optional `{codec, band, sample_rate, packet_loss, clip_dbfs}`: `codec` `pcm`, `mulaw` or `alaw` (G.711, forces 8 kHz); `band` `narrowband`, `wideband` or `full`; `packet_loss` 0 to 0.5 in 20 ms frames |
+| `dtmf` | optional list of `{digits, at_s, tone_ms, gap_ms}`: keypad presses (`0-9 * # A-D`) at a time in seconds |
+| `ivr` | optional `{menu_path, at_s, interval_s}`: menu choices pressed in order; each entry is a key string or `{press, for}` |
+| `barge_in` | optional `{jitter_ms}`: each declared interruption moves by a seeded offset in `[-jitter_ms, +jitter_ms]`; refused without declared interruptions |
+
+Any other field, or a bad value, exits 2. `noise`, `channel` and `voice` act
+only on audio (`--audio`, below); the transcript path keeps
+`environment.noise` as the declared label. `dtmf` and `ivr` presses appear
+as `dtmf` transcript segments and `caller_dtmf` trace spans, and validation
+fails the run (`SIMULATOR_INVALID`) if any press is missing. Every scenario in
+the shipped packs carries a persona.
+
+`variation_matrix.barge_in_shift_ms` (a list of signed milliseconds) adds a
+matrix axis that moves every declared interruption by that amount, so one
+scenario covers early, on-time and late barge-ins.
+
+## Caller audio (`--audio`)
+
+```bash
+hotato simulate noisy-line-caller --out run/ --audio
+hotato simulate ivr-keypad-caller --out run/ --audio --tts kokoro      # pip install 'hotato[kokoro]'
+hotato simulate my.scenario.json --out run/ --audio --tts piper --piper-voices ~/voices
+hotato simulate noisy-line-caller --out run/ --audio --noise-dir ~/.cache/hotato/noise
+```
+
+`--audio` writes `caller.wav` (mono PCM16) and `caller_audio.json` beside the
+conversation. The record names the engine and voice, the effects applied in
+order, the noise source, each turn's start and end, and the PCM sha256. Every
+file is labelled `origin=simulated`, `synthetic=true`.
+
+| Engine | Needs | Output |
+|---|---|---|
+| `tone` (default) | nothing (stdlib) | a speech-shaped signal timed to the words; no words; byte-identical per seed |
+| `piper` | the `piper` binary and a voice model plus its JSON config in `--piper-voices` | local neural speech; `speaking_rate` maps to `--length_scale` |
+| `kokoro` | `pip install 'hotato[kokoro]'` | Kokoro-82M speech in English, Spanish, French, Hindi, Italian, Japanese, Portuguese and Chinese |
+
+The voice is the persona's `voice.id`, else the one mapped from `accent`, else
+the one mapped from `environment.locale`. Piper and Kokoro output is recorded
+by digest; only `tone` renders are promised byte-identical.
+
+Effects run in a fixed order: noise mixed at `snr_db` over active speech,
+band limit, resample, G.711 round trip, packet loss, clipping. Noise,
+packet loss and barge-in timing follow the seed. The `environment.noise`
+labels (`cafe`, `street`, `office`, `car`, ...) and `environment.codec`
+labels (`g711_mulaw`, `g711_alaw`) map to the same effects when the persona
+sets none; an unmapped label is recorded as not rendered.
+`--augment-backend audiomentations` (`hotato[augment]`) mixes coloured noise
+with audiomentations instead of the stdlib mixer.
+
+For recorded noise, fetch the MUSAN noise subset (CC BY 4.0) into a cache
+outside the repository; the run records the file, its sha256 and the notice:
+
+```bash
+python3 corpus/noise/fetch_musan.py --out ~/.cache/hotato/noise
+```
+
+`--audio` needs `--out` and one scenario (not `--matrix` or `--chat`); a
+missing engine or extra exits 2 with the install line.
 
 ## The invariants, enforced structurally
 
@@ -15716,7 +16272,7 @@ and variable substitution applies to the branch lines too.
 |---|---|
 | `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering (and, under `--matrix --conversation-test`, every scored aggregate passed); with `--chat`, every scripted turn was driven and the transcript written |
 | `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or, under `--matrix --conversation-test`, a scored aggregate FAILed |
-| `2` | usage error / unusable input: a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
+| `2` | usage error / unusable input: `--audio` without `--out`, or a missing TTS engine, voice file or extra; a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
 
 ## Related
 

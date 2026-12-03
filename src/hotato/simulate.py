@@ -100,6 +100,17 @@ _BACKCHANNEL_TOKENS = ("mm-hmm", "right", "okay", "yeah")
 
 # variation-matrix dimension defaults (a dimension the matrix omits collapses to
 # the scenario's own single declared value, so expand() always yields >= 1 run).
+# DTMF timing defaults (ITU-T Q.24 asks for >= 40 ms tone and pause; 100/100 ms
+# is the common keypad default).
+DTMF_TONE_MS = 100
+DTMF_GAP_MS = 100
+_IVR_FIRST_PRESS_SEC = 3.0   # when an IVR path starts if `at_s` is not given
+_IVR_INTERVAL_SEC = 3.0      # between menu presses if `interval_s` is not given
+# A separate seeded stream for barge-in jitter (XOR'd into the run seed), so the
+# backchannel draws -- and every scenario WITHOUT persona.barge_in -- keep their
+# exact prior bytes.
+_BARGE_IN_STREAM = 0x5BD1E995
+
 _DEFAULT_LOCALE = "en-US"
 _DEFAULT_NOISE = "clean"
 _DEFAULT_BEHAVIOR = "default"
@@ -270,6 +281,55 @@ def _render_agent_mock(agent_mock: Dict[str, Any], cursor: float) -> List[Dict[s
     return spans
 
 
+def dtmf_presses(persona: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every keypad press a persona declares, in time order: each ``dtmf`` entry,
+    then each ``ivr.menu_path`` step placed at ``ivr.at_s + i * interval_s``.
+    Each press is ``{digits, start, end, tone_ms, gap_ms, source, for?}`` where
+    ``end`` covers every key's tone plus the gaps between keys. Pure: the same
+    persona always yields the same list, so the DTMF timeline is seed-invariant."""
+    presses: List[Dict[str, Any]] = []
+    persona = persona or {}
+
+    def _press(digits: str, at: float, tone_ms: int, gap_ms: int,
+               source: str, label: Optional[str] = None) -> Dict[str, Any]:
+        dur = (len(digits) * tone_ms + (len(digits) - 1) * gap_ms) / 1000.0
+        rec = {"digits": digits, "start": round(float(at), 3),
+               "end": round(float(at) + dur, 3), "tone_ms": int(tone_ms),
+               "gap_ms": int(gap_ms), "source": source}
+        if label:
+            rec["for"] = label
+        return rec
+
+    for press in persona.get("dtmf") or []:
+        presses.append(_press(press["digits"], press["at_s"],
+                              press.get("tone_ms", DTMF_TONE_MS),
+                              press.get("gap_ms", DTMF_GAP_MS), "dtmf"))
+    ivr = persona.get("ivr")
+    if ivr:
+        at = float(ivr.get("at_s", _IVR_FIRST_PRESS_SEC))
+        step_s = float(ivr.get("interval_s", _IVR_INTERVAL_SEC))
+        for i, step in enumerate(ivr["menu_path"]):
+            digits = step if isinstance(step, str) else step["press"]
+            label = None if isinstance(step, str) else step.get("for")
+            presses.append(_press(digits, at + i * step_s, DTMF_TONE_MS,
+                                  DTMF_GAP_MS, f"ivr[{i}]", label))
+    presses.sort(key=lambda p: (p["start"], p["source"]))
+    return presses
+
+
+def _jittered_offsets(interruptions: List[Dict[str, Any]], jitter_ms: int,
+                      seed: int) -> List[int]:
+    """Each declared interruption offset moved by a seeded uniform draw in
+    ``[-jitter_ms, +jitter_ms]`` (clamped at 0). One draw per interruption from
+    a stream separate from the backchannel stream, so a fixed (scenario, seed)
+    is byte-identical and the backchannel draws are untouched."""
+    offsets = [int(i["offset_ms"]) for i in interruptions]
+    if jitter_ms <= 0:
+        return offsets
+    rng = _synth._lcg((int(seed) ^ _BARGE_IN_STREAM) & 0xFFFFFFFF)
+    return [max(0, off + int(round(next(rng) * jitter_ms))) for off in offsets]
+
+
 def render(scenario: Dict[str, Any], seed: int) -> Dict[str, Any]:
     """Render ``scenario`` at ``seed`` into the deterministic caller-side
     conversation (no live agent, no TTS, no network).
@@ -326,10 +386,29 @@ def render(scenario: Dict[str, Any], seed: int) -> Dict[str, Any]:
 
     # Declared interruptions render at their fixed offsets -- deterministic (the
     # same barge-in every seed), the perturbation validate_simulation re-checks.
-    for itr in interruptions:
-        off = round(int(itr["offset_ms"]) / 1000.0, 3)
+    # persona.barge_in.jitter_ms (gated) moves each offset by a seeded draw, so
+    # a matrix of seeds exercises a spread of barge-in timings.
+    persona = doc.get("persona") or {}
+    jitter_ms = int((persona.get("barge_in") or {}).get("jitter_ms", 0))
+    rendered_offsets = _jittered_offsets(interruptions, jitter_ms, seed)
+    for itr, off_ms in zip(interruptions, rendered_offsets):
+        off = round(off_ms / 1000.0, 3)
         spans.append({"type": "caller_barge_in", "time_sec": off,
                       "attributes": {"trigger": itr["trigger"]}})
+
+    # Declared keypad presses (persona.dtmf / persona.ivr; gated) render as
+    # caller turns of kind "dtmf" whose text is the keys pressed, plus a
+    # caller_dtmf span each. Seed-invariant.
+    presses = dtmf_presses(persona)
+    for press in presses:
+        segments.append({"role": "caller", "text": press["digits"],
+                         "start": press["start"], "end": press["end"],
+                         "kind": "dtmf"})
+        attrs = {"digits": press["digits"], "source": press["source"]}
+        if press.get("for"):
+            attrs["for"] = press["for"]
+        spans.append({"type": "caller_dtmf", "start_sec": press["start"],
+                      "end_sec": press["end"], "attributes": attrs})
 
     # The OPTIONAL deterministic mock agent (Phase-2 tool mocks; 1.3 item 9):
     # gated on an explicit ``agent_mock`` block, so a scenario without one is
@@ -361,7 +440,7 @@ def render(scenario: Dict[str, Any], seed: int) -> Dict[str, Any]:
         _canonical_json(transcript).encode("utf-8")
     ).hexdigest()
 
-    return {
+    result = {
         "scenario_id": sid,
         "seed": int(seed),
         "model_id": MODEL_ID,
@@ -386,6 +465,14 @@ def render(scenario: Dict[str, Any], seed: int) -> Dict[str, Any]:
             for i in interruptions
         ],
     }
+    # Gated additions: present only when the persona declares them, so a
+    # scenario without them returns exactly the prior keys.
+    if jitter_ms:
+        result["barge_in_jitter_ms"] = jitter_ms
+        result["rendered_interruption_offsets_ms"] = rendered_offsets
+    if presses:
+        result["dtmf"] = presses
+    return result
 
 
 # =========================================================================
@@ -575,12 +662,33 @@ def validate_simulation(
     got_offsets = sorted(
         round(s.get("time_sec", -1.0), 3)
         for s in spans if s.get("type") == "caller_barge_in")
-    if got_offsets != want_offsets:
+    persona = doc.get("persona") or {}
+    jitter_s = int((persona.get("barge_in") or {}).get("jitter_ms", 0)) / 1000.0
+    if jitter_s and len(got_offsets) == len(want_offsets):
+        # With declared jitter each rendered offset must sit within the jitter
+        # window of a declared one (sorted pairing; clamped at 0).
+        applied = all(abs(g - w) <= jitter_s + 0.0005 and g >= 0
+                      for g, w in zip(got_offsets, want_offsets))
+    else:
+        applied = got_offsets == want_offsets
+    if not applied:
         return _invalid(
             f"declared interruptions {want_offsets} were not applied as barge-in "
             f"spans {got_offsets}; the declared perturbation must be rendered",
             checks)
     checks["perturbation_applied"] = True
+
+    # (4b) every declared keypad press (persona.dtmf / persona.ivr) is rendered,
+    # in time order, as a caller dtmf turn. Gated: absent, the check is skipped.
+    want_keys = [p["digits"] for p in dtmf_presses(persona)]
+    if want_keys:
+        got_keys = [s.get("text") for s in segments if s.get("kind") == "dtmf"]
+        if got_keys != want_keys:
+            return _invalid(
+                f"declared keypad presses {want_keys} were rendered as "
+                f"{got_keys}; every declared DTMF/IVR press must be rendered",
+                checks)
+        checks["dtmf_rendered"] = True
 
     # (5) OPTIONAL mock agent (gated): every declared mock tool renders as a
     # tool_call span, in order. Absent agent_mock -> this check is skipped and
@@ -643,6 +751,8 @@ def _seed_for(scenario_id: str, variation: Dict[str, Any], base: int) -> int:
     path = variation.get("path")
     if path:
         parts.append("path=" + ">".join(path))
+    if "barge_in_shift_ms" in variation:
+        parts.append(f"shift={int(variation['barge_in_shift_ms'])}")
     key = "|".join(parts)
     return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
 
@@ -683,6 +793,13 @@ def _apply_variation(doc: Dict[str, Any], variation: Dict[str, Any]) -> Dict[str
             for line in _scn.node_say_lines(nodes[node_name]):
                 script.append({"say": _scn.substitute_variables(line, binding)})
     caller["script"] = script
+    if "barge_in_shift_ms" in variation:
+        shift = int(variation["barge_in_shift_ms"])
+        behavior["interruptions"] = [
+            {**itr, "offset_ms": max(0, int(itr["offset_ms"]) + shift)}
+            for itr in behavior.get("interruptions") or []
+        ]
+        behavior["barge_in_shift_ms"] = shift
     concrete["caller"] = caller
     # The axes are consumed into the concrete script; drop them so the per-cell
     # doc re-validates and renders as an ordinary single-path scenario.
@@ -724,6 +841,10 @@ def expand(scenario: Dict[str, Any]) -> List[Dict[str, Any]]:
     noises = list(vm.get("noise") or [env.get("noise") or _DEFAULT_NOISE])
     behaviors = list(vm.get("behavior") or [_DEFAULT_BEHAVIOR])
     reps = int(vm.get("repetitions", 1))
+    # OPTIONAL barge-in timing axis: stamped only when declared, so a scenario
+    # without it keeps its exact prior runs, seeds and variation dicts.
+    shifts_declared = bool(vm.get("barge_in_shift_ms"))
+    shifts = list(vm.get("barge_in_shift_ms") or [None])
 
     # The two OPTIONAL axes. Each collapses to a single pass-through value when
     # its block is absent, so a plain scenario keeps its exact prior expansion and
@@ -743,22 +864,25 @@ def expand(scenario: Dict[str, Any]) -> List[Dict[str, Any]]:
                 for rate in rates:
                     for noise in noises:
                         for bvar in behaviors:
-                            for rep in range(reps):
-                                variation = {
-                                    "locale": locale, "speaking_rate": rate,
-                                    "noise": noise, "behavior": bvar,
-                                    "repetition": rep,
-                                }
-                                if variables_declared:
-                                    variation["variables"] = dict(var_combo)
-                                if branches_declared:
-                                    variation["path"] = list(path)
-                                runs.append({
-                                    "scenario_id": doc["id"],
-                                    "scenario": _apply_variation(doc, variation),
-                                    "seed": _seed_for(doc["id"], variation, base),
-                                    "variation": variation,
-                                })
+                            for shift in shifts:
+                                for rep in range(reps):
+                                    variation = {
+                                        "locale": locale, "speaking_rate": rate,
+                                        "noise": noise, "behavior": bvar,
+                                        "repetition": rep,
+                                    }
+                                    if variables_declared:
+                                        variation["variables"] = dict(var_combo)
+                                    if branches_declared:
+                                        variation["path"] = list(path)
+                                    if shifts_declared:
+                                        variation["barge_in_shift_ms"] = int(shift)
+                                    runs.append({
+                                        "scenario_id": doc["id"],
+                                        "scenario": _apply_variation(doc, variation),
+                                        "seed": _seed_for(doc["id"], variation, base),
+                                        "variation": variation,
+                                    })
     return runs
 
 
@@ -876,6 +1000,8 @@ def _cell_key(variation: Dict[str, Any]) -> Dict[str, Any]:
         cell["variables"] = variation["variables"]
     if "path" in variation:
         cell["path"] = variation["path"]
+    if "barge_in_shift_ms" in variation:
+        cell["barge_in_shift_ms"] = variation["barge_in_shift_ms"]
     return cell
 
 
@@ -888,8 +1014,11 @@ def _cell_sort_key(cell: Dict[str, Any]) -> tuple:
         sorted((k, str(v)) for k, v in (cell.get("variables") or {}).items())
     )
     path_key = tuple(cell.get("path") or ())
-    return (cell["locale"], float(cell["speaking_rate"]), cell["noise"],
-            cell["behavior"], vars_key, path_key)
+    key = (cell["locale"], float(cell["speaking_rate"]), cell["noise"],
+           cell["behavior"], vars_key, path_key)
+    if "barge_in_shift_ms" in cell:
+        key = key + (int(cell["barge_in_shift_ms"]),)
+    return key
 
 
 def _score_produced(

@@ -50,7 +50,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from . import scenario as _scn
 from .errors import TOOL as _TOOL
@@ -294,19 +294,21 @@ def drive_target(
     agent: Any,
     *,
     max_duration_sec: Optional[float] = None,
+    clock: Callable[[], float] = time.perf_counter,
 ) -> Dict[str, Any]:
     """Drive ``scenario``'s scripted caller turn plan against any
     :class:`hotato.sim_test.AgentTarget` (Vapi chat, Retell chat, the HTTP chat
     contract, or a caller-session adapter) with the same timeline construction
     as :func:`drive_chat`. ``latency_ms`` is the measured ``agent.send`` round
-    trip. Returns :func:`drive_chat`'s keys (``target`` in place of ``url``) plus
+    trip on ``clock`` (a fixed clock makes a scripted target's run reproducible).
+    Returns :func:`drive_chat`'s keys (``target`` in place of ``url``) plus
     ``tool_calls`` (what the target reported) and ``stopped_at_limit``."""
     agent.start({"case_id": str(scenario.get("id") or "scenario"), "variables": {}})
 
     def post(payload: Dict[str, Any]) -> tuple:
-        t0 = time.perf_counter()
+        t0 = clock()
         reply = agent.send(payload["text"])
-        latency_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
+        latency_ms = max(0, int(round((clock() - t0) * 1000)))
         return str(reply.text or ""), latency_ms, list(reply.tool_calls or [])
 
     out = _drive(scenario, seed, post, max_duration_sec=max_duration_sec,

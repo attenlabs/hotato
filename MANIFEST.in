@@ -97,6 +97,8 @@ prune examples/reference-agent/.out
 prune examples/reference-agent/.workspace
 prune corpus/suites/*/audio
 prune corpus/classes/*/audio
+# corpus/expand/fetch_and_label.py output (gitignored, rebuilt on demand)
+prune corpus/expand/build
 # the schema example's small stereo wav is the validator's PASS fixture, not
 # heavy audio (~0.4 MB); ship it so test_corpus_validate has its example.
 include corpus/examples/sample-contribution.example.wav

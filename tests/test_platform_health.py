@@ -673,9 +673,9 @@ def test_health_stacks_membership_and_routing():
     for stack in healthcmd.HEALTH_STACKS:
         assert stack in cap.PULL_STACKS
     assert (set(healthcmd.HEALTH_STACKS) & set(cap.DUAL_PULL_STACKS)
-            == {"vapi", "retell"})
+            == {"vapi", "retell", "twilio", "telnyx"})
     assert (set(healthcmd.HEALTH_STACKS) & set(cap.MONO_STACKS)
-            == {"bland", "synthflow", "millis"})
+            == {"bland", "synthflow", "millis", "elevenlabs", "cartesia"})
 
 
 def test_synthflow_and_millis_health_are_thin_mono_aliases(

@@ -31,7 +31,7 @@ import itertools
 import json
 import math
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from .assert_ import parse_assertions_yaml
 from .errors import (
@@ -50,6 +50,11 @@ __all__ = [
     "DEFAULT_SPEAKING_RATE",
     "PERSONA_FIELDS",
     "PERSONA_INTERRUPTION_STYLES",
+    "PERSONA_NOISE_KINDS",
+    "PERSONA_CODECS",
+    "PERSONA_BANDS",
+    "PERSONA_VOICE_ENGINES",
+    "DTMF_DIGITS",
     "EXAMPLE_FILENAME",
     "validate_scenario_doc",
     "parse_scenario",
@@ -70,8 +75,20 @@ DEFAULT_SPEAKING_RATE = 1.0
 
 # The OPTIONAL ``persona`` block's members and the closed set of interruption
 # styles it may declare (see :func:`_validate_persona`).
-PERSONA_FIELDS = ("name", "version", "accent", "speaking_rate", "interruption")
+PERSONA_FIELDS = ("name", "version", "accent", "speaking_rate", "interruption",
+                  "voice", "noise", "channel", "dtmf", "ivr", "barge_in")
 PERSONA_INTERRUPTION_STYLES = ("none", "occasional", "frequent")
+
+# Caller-realism members (rendered to audio by :mod:`hotato.simulate_audio`; the
+# scripted transcript path only reads ``dtmf``/``ivr``/``barge_in``).
+PERSONA_VOICE_ENGINES = ("tone", "piper", "kokoro")
+PERSONA_NOISE_KINDS = ("white", "pink", "brown", "babble", "hum", "file")
+PERSONA_CODECS = ("pcm16", "mulaw", "alaw")
+PERSONA_BANDS = ("full", "wideband", "narrowband")
+PERSONA_SAMPLE_RATES = (8000, 16000, 24000, 48000)
+# The sixteen DTMF keys (ITU-T Q.23): 0-9, *, #, and the A-D column.
+DTMF_DIGITS = "0123456789*#ABCD"
+_MAX_BARGE_IN_JITTER_MS = 5000
 
 # The minimal scenario shipped INSIDE the package (installed with the wheel under
 # ``hotato/data/simulate/``) so ``hotato simulate --example`` runs from a bare
@@ -355,16 +372,19 @@ def _validate_persona(persona: Any, caller: Dict[str, Any]) -> None:
     ``caller.behavior.speaking_rate`` is absent, and an explicit behavior rate
     (or a ``variation_matrix`` rate) wins. ``interruption: "none"`` alongside
     declared ``caller.behavior.interruptions`` is a contradiction and refused.
-    There is no ``noise`` member: the scripted renderer writes a transcript and
-    trace, never audio, so it has no noise to mix (``environment.noise`` stays
-    the declared label). Additive and gated -- a scenario without a persona
-    validates and renders byte-identically."""
+    The caller-realism members (``voice``, ``noise``, ``channel``, ``dtmf``,
+    ``ivr``, ``barge_in``) are validated by :func:`_validate_persona_realism`;
+    ``noise`` and ``channel`` act only when the caller is rendered to audio
+    (:mod:`hotato.simulate_audio`), so the scripted transcript path keeps
+    ``environment.noise`` as the declared label. Additive and gated -- a
+    scenario without a persona validates and renders byte-identically."""
     if persona is None:
         return
     if not isinstance(persona, dict):
         raise ValueError(
             "'persona' must be a mapping {name, version, accent?, "
-            "speaking_rate?, interruption?}"
+            "speaking_rate?, interruption?, voice?, noise?, channel?, dtmf?, "
+            "ivr?, barge_in?}"
         )
     _reject_overall_score(persona, "persona")
     unknown = sorted(set(persona) - set(PERSONA_FIELDS))
@@ -412,6 +432,151 @@ def _validate_persona(persona: Any, caller: Dict[str, Any]) -> None:
                 "persona.interruption is 'none' but caller.behavior declares "
                 f"{len(declared)} interruption(s); make them agree"
             )
+    _validate_persona_realism(persona, caller)
+
+
+def _num(value: Any, where: str, low: float, high: float,
+         *, integer: bool = False) -> float:
+    """A finite number in ``[low, high]`` (an integer when ``integer``)."""
+    ok = not isinstance(value, bool) and isinstance(value, (int, float))
+    if integer:
+        ok = ok and isinstance(value, int)
+    if ok:
+        try:
+            ok = math.isfinite(float(value)) and low <= value <= high
+        except OverflowError:
+            ok = False
+    if not ok:
+        kind = "an integer" if integer else "a number"
+        raise ValueError(f"{where} must be {kind} in [{low:g}, {high:g}], got {value!r}")
+    return float(value)
+
+
+def _mapping(value: Any, where: str, allowed: Tuple[str, ...]) -> Dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{where} must be a mapping with fields {list(allowed)}")
+    unknown = sorted(set(value) - set(allowed))
+    if unknown:
+        raise ValueError(f"{where} has unknown field(s) {unknown}; allowed: {list(allowed)}")
+    return value
+
+
+def _dtmf_digits(value: Any, where: str) -> str:
+    if (not isinstance(value, str) or not value or len(value) > 64
+            or any(ch not in DTMF_DIGITS for ch in value)):
+        raise ValueError(
+            f"{where} must be 1-64 DTMF keys from {DTMF_DIGITS!r}, got {value!r}")
+    return value
+
+
+def _validate_persona_realism(persona: Dict[str, Any], caller: Dict[str, Any]) -> None:
+    """The caller-realism members of ``persona``: ``voice`` (which TTS engine and
+    voice speak the caller), ``noise`` (a background-noise bed at an SNR),
+    ``channel`` (codec, sample rate, band limit, packet loss, clipping, gain),
+    ``dtmf`` (keypad presses at fixed times), ``ivr`` (a menu path pressed as
+    DTMF) and ``barge_in`` (seeded jitter on the declared interruption
+    offsets). Each is optional and gated: absent, nothing renders differently."""
+    if "voice" in persona:
+        voice = _mapping(persona["voice"], "persona.voice", ("engine", "id"))
+        if not voice:
+            raise ValueError("persona.voice must declare 'engine' and/or 'id'")
+        if "engine" in voice and voice["engine"] not in PERSONA_VOICE_ENGINES:
+            raise ValueError(
+                f"persona.voice.engine must be one of {list(PERSONA_VOICE_ENGINES)}, "
+                f"got {voice['engine']!r}")
+        if "id" in voice and (not isinstance(voice["id"], str) or not voice["id"]
+                              or len(voice["id"]) > 128):
+            raise ValueError("persona.voice.id must be a non-empty string label")
+    if "noise" in persona:
+        noise = _mapping(persona["noise"], "persona.noise",
+                         ("kind", "snr_db", "category"))
+        if noise.get("kind") not in PERSONA_NOISE_KINDS:
+            raise ValueError(
+                f"persona.noise.kind is required, one of {list(PERSONA_NOISE_KINDS)}, "
+                f"got {noise.get('kind')!r}")
+        if "snr_db" in noise:
+            _num(noise["snr_db"], "persona.noise.snr_db", -10, 60)
+        if "category" in noise:
+            cat = noise["category"]
+            if (not isinstance(cat, str) or not re.fullmatch(r"[A-Za-z0-9_\-/]{1,64}", cat)
+                    or ".." in cat or cat.startswith("/")):
+                raise ValueError(
+                    "persona.noise.category must be a relative folder label such "
+                    f"as 'musan/noise', got {cat!r}")
+        elif noise["kind"] == "file":
+            raise ValueError(
+                "persona.noise.kind 'file' needs a 'category' (the folder under "
+                "the noise directory, e.g. 'musan/noise')")
+    if "channel" in persona:
+        ch = _mapping(persona["channel"], "persona.channel",
+                      ("codec", "sample_rate", "band", "packet_loss",
+                       "clip_dbfs", "gain_db"))
+        if "codec" in ch and ch["codec"] not in PERSONA_CODECS:
+            raise ValueError(
+                f"persona.channel.codec must be one of {list(PERSONA_CODECS)}, "
+                f"got {ch['codec']!r}")
+        if "sample_rate" in ch and (isinstance(ch["sample_rate"], bool)
+                                    or ch["sample_rate"] not in PERSONA_SAMPLE_RATES):
+            raise ValueError(
+                f"persona.channel.sample_rate must be one of "
+                f"{list(PERSONA_SAMPLE_RATES)}, got {ch['sample_rate']!r}")
+        if "band" in ch and ch["band"] not in PERSONA_BANDS:
+            raise ValueError(
+                f"persona.channel.band must be one of {list(PERSONA_BANDS)}, "
+                f"got {ch['band']!r}")
+        if "packet_loss" in ch:
+            _num(ch["packet_loss"], "persona.channel.packet_loss", 0, 0.5)
+        if "clip_dbfs" in ch:
+            _num(ch["clip_dbfs"], "persona.channel.clip_dbfs", -40, 0)
+        if "gain_db" in ch:
+            _num(ch["gain_db"], "persona.channel.gain_db", -40, 20)
+        if ch.get("codec") in ("mulaw", "alaw") and ch.get("sample_rate", 8000) != 8000:
+            raise ValueError(
+                "persona.channel: a G.711 codec (mulaw/alaw) runs at 8000 Hz; "
+                "drop sample_rate or set it to 8000")
+    if "dtmf" in persona:
+        presses = persona["dtmf"]
+        if not isinstance(presses, list) or not presses or len(presses) > 64:
+            raise ValueError("persona.dtmf must be a non-empty list of {digits, at_s}")
+        for j, press in enumerate(presses):
+            where = f"persona.dtmf[{j}]"
+            press = _mapping(press, where, ("digits", "at_s", "tone_ms", "gap_ms"))
+            _dtmf_digits(press.get("digits"), f"{where}.digits")
+            _num(press.get("at_s"), f"{where}.at_s", 0, 3600)
+            if "tone_ms" in press:
+                _num(press["tone_ms"], f"{where}.tone_ms", 40, 1000, integer=True)
+            if "gap_ms" in press:
+                _num(press["gap_ms"], f"{where}.gap_ms", 40, 1000, integer=True)
+    if "ivr" in persona:
+        ivr = _mapping(persona["ivr"], "persona.ivr",
+                       ("menu_path", "at_s", "interval_s"))
+        path = ivr.get("menu_path")
+        if not isinstance(path, list) or not path or len(path) > 32:
+            raise ValueError(
+                "persona.ivr.menu_path must be a non-empty list of key presses "
+                "(a string such as '2', or {press, for})")
+        for j, step in enumerate(path):
+            where = f"persona.ivr.menu_path[{j}]"
+            if isinstance(step, str):
+                _dtmf_digits(step, where)
+                continue
+            step = _mapping(step, where, ("press", "for"))
+            _dtmf_digits(step.get("press"), f"{where}.press")
+            if "for" in step and (not isinstance(step["for"], str) or not step["for"]):
+                raise ValueError(f"{where}.for must be a non-empty string label")
+        if "at_s" in ivr:
+            _num(ivr["at_s"], "persona.ivr.at_s", 0, 3600)
+        if "interval_s" in ivr:
+            _num(ivr["interval_s"], "persona.ivr.interval_s", 0.2, 120)
+    if "barge_in" in persona:
+        bi = _mapping(persona["barge_in"], "persona.barge_in", ("jitter_ms",))
+        _num(bi.get("jitter_ms"), "persona.barge_in.jitter_ms", 0,
+             _MAX_BARGE_IN_JITTER_MS, integer=True)
+        declared = (caller.get("behavior") or {}).get("interruptions") or []
+        if not declared:
+            raise ValueError(
+                "persona.barge_in jitters the declared interruption offsets, but "
+                "caller.behavior declares no interruptions")
 
 
 def _validate_variables(variables: Any) -> None:
@@ -560,6 +725,17 @@ def _validate_variation_matrix(vm: Any) -> None:
             raise ValueError(
                 "variation_matrix.speaking_rate must be a list of positive numbers"
             )
+    shifts = vm.get("barge_in_shift_ms")
+    if shifts is not None:
+        if not isinstance(shifts, list) or not shifts or not all(
+            (not isinstance(v, bool)) and isinstance(v, int) and -5000 <= v <= 5000
+            for v in shifts
+        ):
+            raise ValueError(
+                "variation_matrix.barge_in_shift_ms must be a non-empty list of "
+                "integers in [-5000, 5000] (ms added to every declared "
+                "interruption offset, clamped at 0)"
+            )
     reps = vm.get("repetitions", 1)
     if isinstance(reps, bool) or not isinstance(reps, int) or reps < 1:
         raise ValueError(
@@ -628,6 +804,12 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
 
     _validate_persona(doc.get("persona"), doc["caller"])
     _validate_variation_matrix(doc.get("variation_matrix"))
+    if (doc.get("variation_matrix") or {}).get("barge_in_shift_ms") and not (
+        (doc["caller"].get("behavior") or {}).get("interruptions")
+    ):
+        raise ValueError(
+            "variation_matrix.barge_in_shift_ms shifts the declared interruption "
+            "offsets, but caller.behavior declares no interruptions")
     _validate_agent_mock(doc.get("agent_mock"))
     _validate_variables(doc.get("variables"))
     _validate_branches(doc.get("branches"))

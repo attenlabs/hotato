@@ -23,6 +23,9 @@
   <p><button type="submit">Email me a sign-in link</button></p>
 </form>
 {% endif %}
+{% if sso_ready %}
+<p><a href="/sso?next={{ next|urlencode }}">Sign in with SSO</a></p>
+{% endif %}
 <p class="muted">New here? <a href="/signup">Create an account</a>, or open the invite link an owner sent you.</p>
 </div>
 {% endblock %}

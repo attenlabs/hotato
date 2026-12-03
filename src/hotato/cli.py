@@ -215,10 +215,63 @@ _EXIT_CODES: dict = {
             "window, every listed recording failed to fetch, or zero "
             "analyzable calls (no score is reported over zero calls)"),
     ),
+    "twilio": (
+        (2, "no subcommand given (see hotato twilio health --help)"),
+    ),
+    "twilio health": (
+        (0, "pulled recent calls and wrote the health report; the Voice "
+            "Stability Score is the measured share of dual-channel calls "
+            "with zero critical incidents, times 100"),
+        (2, "usage error, missing credentials (TWILIO_ACCOUNT_SID and "
+            "TWILIO_AUTH_TOKEN, or hotato connect twilio), a malformed --last "
+            "window, no calls in the window, every listed recording failed "
+            "to fetch, or zero analyzable calls (no score is reported over "
+            "zero calls)"),
+    ),
+    "telnyx": (
+        (2, "no subcommand given (see hotato telnyx health --help)"),
+    ),
+    "telnyx health": (
+        (0, "pulled recent calls and wrote the health report; the Voice "
+            "Stability Score is the measured share of dual-channel calls "
+            "with zero critical incidents, times 100"),
+        (2, "usage error, a missing API key (TELNYX_API_KEY or hotato "
+            "connect telnyx), a malformed --last window, no calls in the "
+            "window, every listed recording failed to fetch, or zero "
+            "analyzable calls (no score is reported over zero calls)"),
+    ),
+    "elevenlabs": (
+        (2, "no subcommand given (see hotato elevenlabs health --help)"),
+    ),
+    "elevenlabs health": (
+        (0, "pulled recent calls and wrote the health report (ElevenLabs "
+            "exports one mixed channel, so every call runs the "
+            "measured-confidence mono path and reports into the best-effort "
+            "mono observations block with its own counts)"),
+        (2, "usage error, a missing API key (ELEVENLABS_API_KEY or hotato "
+            "connect elevenlabs), a malformed --last window, no calls in the "
+            "window, every listed recording failed to fetch, or zero "
+            "analyzable calls (no score is reported over zero calls)"),
+    ),
+    "cartesia": (
+        (2, "no subcommand given (see hotato cartesia health --help)"),
+    ),
+    "cartesia health": (
+        (0, "pulled recent calls and wrote the health report (Cartesia "
+            "exports one mixed channel, so every call runs the "
+            "measured-confidence mono path and reports into the best-effort "
+            "mono observations block with its own counts)"),
+        (2, "usage error, a missing API key (CARTESIA_API_KEY or hotato "
+            "connect cartesia), no agent id for the list step "
+            "(CARTESIA_AGENT_ID, --agent-id, or name calls with --call-id), "
+            "a malformed --last window, no calls in the window, every listed "
+            "recording failed to fetch, or zero analyzable calls (no score "
+            "is reported over zero calls)"),
+    ),
     "serve": (
         (0, "the workspace server ran and shut down cleanly (Ctrl-C)"),
-        (2, "usage error: an unusable registry/token, or the port was "
-            "unavailable"),
+        (2, "usage error: an unusable registry/token, production database "
+            "or monitor store, or the port was unavailable"),
     ),
     "console": (
         (0, "the console served and shut down cleanly (Ctrl-C)"),
@@ -636,10 +689,13 @@ _EXIT_CODES: dict = {
         (2, "usage error, or an existing --out without --force"),
     ),
     "scenario generate": (
-        (0, "a scenario.v1 suite was generated from the system prompt"),
-        (2, "usage error / unusable input: a missing or unreadable --prompt "
-            "file, --max below 1, or a prompt naming no capability the "
-            "extraction rules recognise"),
+        (0, "a scenario.v1 suite was generated from the system prompt, "
+            "product docs and/or caller transcripts"),
+        (2, "usage error / unusable input: none of --prompt / --doc / "
+            "--from-calls given, a missing or unreadable input file, a "
+            "--from-calls directory with no transcript, a transcript with no "
+            "caller turns, --max below 1, or a prompt/doc naming no "
+            "capability the extraction rules recognise"),
     ),
     "generate": (
         (0, "a scenario set was written from the agent's prompt, or a replay "
@@ -648,6 +704,14 @@ _EXIT_CODES: dict = {
             "and --from-call, an unreadable or empty input, --max out of "
             "range, a call with no caller turn, or an --out that already holds "
             "files without --force"),
+    ),
+    "import": (
+        (0, "the vendor's tests were mapped and written (cases, checks, rubrics) "
+            "with import-report.json listing every field that did not map"),
+        (2, "usage error / unusable input: an unknown vendor, neither or both "
+            "of FILE and --api, an unreadable or malformed export, --api with "
+            "no key in the vendor's environment variable, an API error, no "
+            "tests found, or an --out that already holds files without --force"),
     ),
     "scenario validate": (
         (0, "every conversation-test / scenario.v1 file validated"),
@@ -677,7 +741,10 @@ _EXIT_CODES: dict = {
             "unusable input: a malformed or unreadable scenario / "
             "conversation-test file, a non-local --chat URL without "
             "--egress-opt-in (refused before any request), an unreachable "
-            "chat agent, or a reply off the --chat POST contract"),
+            "chat agent, or a reply off the --chat POST contract; or, with "
+            "--audio, no --out, an engine that is not installed (piper binary "
+            "or voice files, the kokoro or augment extra), or a missing "
+            "--noise-dir for file noise"),
     ),
     "compare": (
         (0, "compared (measures, does not gate by default)"),
@@ -1112,8 +1179,9 @@ _EXIT_CODES: dict = {
     "monitor run": (
         (0, "ran the requested cycle(s) (--once), or was stopped by the operator"),
         (2, "usage error: a bad rules file, interval or window, a rule naming a "
-            "channel with no destination, a missing API key or --sessions folder, "
-            "or an unusable store"),
+            "channel with no destination, missing credentials or --sessions "
+            "folder, a mono-only stack without --allow-mono, or an unusable "
+            "store"),
     ),
     "monitor test-alert": (
         (0, "every test alert was delivered to every channel the rules name"),
@@ -1126,6 +1194,23 @@ _EXIT_CODES: dict = {
         (2, "refused with the reason and no artifact: an unknown call, or any "
             "refusal hotato pin makes (mono recording, no critical incident, "
             "changed source)"),
+    ),
+    "monitor promote": (
+        (0, "every cluster of failing calls is pinned (now or by an earlier "
+            "run), or --dry-run listed what would be pinned, or there was "
+            "nothing to promote"),
+        (1, "at least one cluster could not be pinned: every call in it was "
+            "refused (the reasons are listed)"),
+        (2, "usage error: not a monitor store, a malformed --since window, or "
+            "an unreadable promote index"),
+    ),
+    "monitor trends": (
+        (0, "printed the per-day trends and drift status"),
+        (2, "usage error: not a monitor store, or a malformed --days / --end"),
+    ),
+    "monitor alerts": (
+        (0, "printed the stored alert transitions"),
+        (2, "usage error: not a monitor store, or a malformed --limit / --state"),
     ),
     "production": (
         (2, "no subcommand given (see hotato production --help)"),
@@ -4757,28 +4842,53 @@ def _read_head(path: str, limit: int = 4096) -> str:
 def _cmd_scenario_generate(args) -> int:
     from . import scenario_gen as _gen
 
-    with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
-        text = fh.read()
-    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max)
+    if not args.prompt and not args.doc and not args.from_calls:
+        raise ValueError("give at least one input: --prompt FILE, --doc FILE "
+                         "(repeatable) or --from-calls DIR")
+    text = None
+    if args.prompt:
+        with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    docs = _gen.read_docs(args.doc or [])
+    calls = _gen.read_calls_dir(args.from_calls) if args.from_calls else []
+    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max,
+                                docs=docs, calls=calls, prompt_name=args.prompt)
     paths = _gen.write_suite(suite, args.out)
     if args.format == "json":
+        scenarios = []
+        for p, (_, doc) in zip(paths, suite["scenarios"]):
+            gf = doc["generated_from"]
+            row = {"path": p, "id": doc["id"],
+                   "capability": gf.get("capability"),
+                   "failure_mode": gf.get("failure_mode"),
+                   "seed": doc["seed"]}
+            if gf.get("origin") == "replay":
+                row.update({"origin": "replay", "source_file": gf["source_file"],
+                            "source_line": None, "goal": gf["goal"]})
+            else:
+                row.update({"source_file": gf.get("capability_source_file"),
+                            "source_line": gf.get("capability_source_line")})
+            scenarios.append(row)
         payload = {
             "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
             "kind": "scenario-generate", "out": args.out,
             "prompt_sha256": suite["prompt_sha256"],
+            "inputs_sha256": suite["inputs_sha256"],
+            "inputs": suite["inputs"],
             "capabilities": suite["capabilities"],
+            "capability_sources": suite["capability_sources"],
             "required_data": suite["required_data"],
             "constraints": suite["refusals"],
             "failure_modes": suite["failure_modes"],
-            "scenarios": [
-                {"path": p, "id": doc["id"],
-                 "capability": doc["generated_from"]["capability"],
-                 "failure_mode": doc["generated_from"]["failure_mode"],
-                 "seed": doc["seed"]}
-                for p, (_, doc) in zip(paths, suite["scenarios"])
-            ],
-            "note": "deterministic offline generation from a system prompt; a "
-                    "starting point to edit, never a complete suite",
+            "scenarios": scenarios,
+            "calls": suite["calls"],
+            "duplicates_dropped": [
+                {"file": c["file"], "duplicate_of": c["duplicate_of"],
+                 "goal": c["goal"]}
+                for c in suite["calls"] if not c["kept"]],
+            "note": "deterministic offline generation from a system prompt, "
+                    "product docs and/or caller transcripts; a starting point "
+                    "to edit, never a complete suite",
         }
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
@@ -4834,6 +4944,22 @@ def _cmd_generate(args) -> int:
             paths=paths), indent=2))
     else:
         print(P.render_text_summary(suite, args.out), end="")
+    return 0
+
+
+def _cmd_import(args) -> int:
+    """``hotato import <vendor> FILE|--api``."""
+    from . import importers as _imp
+
+    report = _imp.run_import(args.vendor, file=args.file, api=args.api,
+                             ids=args.ids, out=args.out, force=args.force,
+                             base_url=args.base_url)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(dict(
+            report, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION),
+            indent=2))
+    else:
+        print(_imp.render_summary(report), end="")
     return 0
 
 
@@ -5080,6 +5206,15 @@ def _cmd_simulate(args) -> int:
                 "drives the scripted turn plan once"
             )
 
+    if getattr(args, "audio", False):
+        if args.chat is not None or args.matrix:
+            raise ValueError(
+                "--audio renders the offline scripted runs; it does not combine "
+                "with --chat or --matrix")
+        if not args.out:
+            raise ValueError("--audio writes caller.wav into each run folder; "
+                             "pass --out DIR")
+
     # --matrix switches to the parallel scenario-matrix runner. --conversation-test
     # / --parallel are matrix-only; refuse them in single-run mode rather than
     # silently ignore them.
@@ -5129,7 +5264,6 @@ def _cmd_simulate(args) -> int:
     if len(runs) == 1:
         runs[0]["seed"] = args.seed if args.seed is not None else int(doc.get("seed", 0))
 
-    single = len(runs) == 1
     # A DETERMINISTIC replay's manifest created_at defaults to a reproducible
     # instant (SOURCE_DATE_EPOCH-style, never the wall clock), matching the
     # --matrix path and write_conversation, so the documented
@@ -5139,6 +5273,29 @@ def _cmd_simulate(args) -> int:
 
     run_records = []
     verdicts = []
+    invalid = 0
+    audio_renderer = None
+    if getattr(args, "audio", False):
+        from . import simulate_audio as _sa
+        audio_renderer = _sa.CallerAudioRenderer(
+            engine=args.tts, sample_rate=args.audio_rate,
+            noise_dir=args.noise_dir, piper_voices=args.piper_voices,
+            augment_backend=args.augment_backend)
+    try:
+        invalid = _simulate_runs(args, runs, created_at, audio_renderer,
+                                 run_records, verdicts)
+    finally:
+        if audio_renderer is not None:
+            audio_renderer.close()
+    return _finish_simulate(args, doc, run_records, verdicts, invalid)
+
+
+def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
+                   verdicts) -> int:
+    """Render, validate and (with --out) write each run; with --audio also
+    voice it. Returns the SIMULATOR_INVALID count."""
+    from . import simulate as SIM
+    single = len(runs) == 1
     invalid = 0
     for i, run in enumerate(runs):
         rendered = SIM.render(run["scenario"], run["seed"])
@@ -5155,7 +5312,7 @@ def _cmd_simulate(args) -> int:
                 rendered, out_dir, created_at=created_at,
                 agent_id=args.agent, conversation_id=None)
             conversation_id = manifest["conversation_id"]
-        run_records.append({
+        record = {
             "index": i,
             "seed": run["seed"],
             "variation": run.get("variation"),
@@ -5166,8 +5323,23 @@ def _cmd_simulate(args) -> int:
             "conversation_id": conversation_id,
             "out": out_dir,
             "simulation": verdict,
-        })
+        }
+        if audio_renderer is not None and out_dir:
+            arec = audio_renderer.render_to_dir(rendered, run["scenario"], out_dir)
+            record["audio"] = {
+                "wav": os.path.join(out_dir, arec["wav"]),
+                "pcm_sha256": arec["pcm_sha256"],
+                "voice": arec["voice"]["engine"] + ":" + arec["voice"]["id"],
+                "sample_rate": arec["sample_rate"],
+                "duration_sec": arec["duration_sec"],
+                "effects": arec["effects"],
+            }
+        run_records.append(record)
+    return invalid
 
+
+def _finish_simulate(args, doc, run_records, verdicts, invalid) -> int:
+    from . import simulate as SIM
     reliab = SIM.reliability([v["ok"] for v in verdicts])
     # SIMULATOR_INVALID is a broken FIXTURE (exit 1), never an agent PASS/FAIL.
     exit_code = 1 if invalid else 0
@@ -5203,6 +5375,12 @@ def _render_simulate_text(p: dict) -> str:
             f"  run {r['index'] + 1}: seed={r['seed']} "
             f"{r['content_hash'][:12]} sim={mark}{loc}"
         )
+        if r.get("audio"):
+            a = r["audio"]
+            fx = ", ".join(a["effects"]) or "no channel effects"
+            lines.append(
+                f"      audio: {a['wav']} ({a['voice']}, {a['sample_rate']} Hz, "
+                f"{a['duration_sec']:.1f} s; {fx}) synthetic")
         if not sim["ok"]:
             lines.append(f"      {sim['reason']}")
     rel = p["reliability"]
@@ -5535,7 +5713,9 @@ def _cmd_monitor_run(args) -> int:
         args.stack, every=args.every, once=args.once, rules_path=args.rules,
         store=args.store, api_key=args.api_key, allow_mono=args.allow_mono,
         since=args.since, limit=args.limit, dest=_monitor_dest(args),
-        fmt=args.format, sessions=args.sessions)
+        fmt=args.format, sessions=args.sessions,
+        account_sid=args.account_sid, auth_token=args.auth_token,
+        agent_id=args.agent_id, model_id=args.model_id)
 
 
 def _cmd_monitor_test_alert(args) -> int:
@@ -5557,6 +5737,44 @@ def _cmd_monitor_pin(args) -> int:
         print(_errors.safe_json_dumps(result, indent=2))
     else:
         print(_pincmd.render_text(result))
+    return 0
+
+
+def _cmd_monitor_promote(args) -> int:
+    from . import monitor as _monitor
+
+    result = _monitor.run_monitor_promote(
+        store=args.store, out_dir=args.out, call_ids=args.call,
+        since=args.since, dry_run=args.dry_run, reviewer=args.reviewer)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(result, indent=2))
+    else:
+        print(_monitor.render_promote_text(result))
+    return 1 if result["counts"]["refused"] else 0
+
+
+def _cmd_monitor_trends(args) -> int:
+    from . import monitor_trends as _trends
+
+    model = _trends.build_monitor_trends(args.store, days=args.days,
+                                         end=args.end, agent=args.agent)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(model, indent=2))
+    else:
+        print(_trends.render_trends_text(model))
+    return 0
+
+
+def _cmd_monitor_alerts(args) -> int:
+    from . import monitor_trends as _trends
+
+    model = _trends.build_monitor_alerts(
+        args.store, limit=args.limit, rule=args.rule,
+        state=args.state.upper() if args.state else None)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(model, indent=2))
+    else:
+        print(_trends.render_alerts_text(model))
     return 0
 
 
@@ -5611,6 +5829,12 @@ def _cmd_scan_folder(args) -> int:
     return 0
 
 
+def _healthcmd_labels() -> dict:
+    from . import healthcmd as _healthcmd
+
+    return dict(_healthcmd.HEALTH_LABELS)
+
+
 def _cmd_platform_health(args) -> int:
     from . import healthcmd as _healthcmd
 
@@ -5623,6 +5847,9 @@ def _cmd_platform_health(args) -> int:
         ids=args.call_id,
         api_key=args.api_key,
         fmt=args.format,
+        account_sid=getattr(args, "account_sid", None),
+        auth_token=getattr(args, "auth_token", None),
+        agent_id=getattr(args, "agent_id", None),
     )
 
 
@@ -6377,6 +6604,7 @@ def _cmd_serve(args) -> int:
         registry=args.registry, token=args.token, token_file=args.token_file,
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=args.score_production,
+        monitor_store=args.monitor_store,
     )
 
 
@@ -6392,6 +6620,7 @@ def _cmd_console(args) -> int:
         registry=args.registry, token=args.token, token_file=args.token_file,
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=True, landing="/calls",
+        monitor_store=args.monitor_store,
     )
 
 
@@ -6453,8 +6682,9 @@ def _get_started_block() -> str:
 _PUBLIC_SURFACE = frozenset({
     # Start here
     "autopsy", "check", "scan", "pin", "prove", "connect",
-    # <stack> health (five stacks)
+    # <stack> health (nine stacks)
     "vapi", "retell", "bland", "synthflow", "millis",
+    "twilio", "telnyx", "elevenlabs", "cartesia",
     # Onboarding
     "start", "demo", "doctor",
     # Continuous use
@@ -9688,15 +9918,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     sg = scnsub.add_parser(
         "generate",
-        help="generate a scenario.v1 suite from an agent's system prompt "
-             "(offline, deterministic)",
+        help="generate a scenario.v1 suite from an agent's system prompt, "
+             "product docs or caller transcripts (offline, deterministic)",
         description=(
-            "Read an agent's system prompt and write a suite of "
-            "hotato.scenario.v1 files: the capabilities it claims, crossed "
-            "with the shipped failure taxonomy (the seven corpus classes plus "
-            "barge-in / dead air / latency spike / echo). Pure string "
-            "matching -- no model, no network -- so the same prompt always "
-            "produces byte-identical files and you can diff a regenerated "
+            "Read an agent's system prompt, its product docs (--doc) and/or a "
+            "folder of caller transcripts (--from-calls), and write a suite of "
+            "hotato.scenario.v1 files. Capabilities from the prompt and docs "
+            "are crossed with the shipped failure taxonomy (the seven corpus "
+            "classes plus barge-in / dead air / latency spike / echo); each "
+            "doc-sourced scenario names its doc file and line. Each caller "
+            "transcript becomes one replay scenario (PII masked, caller turn "
+            "timing kept, as `hotato generate --from-call`), one per distinct "
+            "caller goal; repeats are reported and dropped. Pure string "
+            "matching -- no model, no network -- so the same inputs always "
+            "produce byte-identical files and you can diff a regenerated "
             "suite. The extraction rules are documented in "
             "hotato/scenario_gen.py.\n\n"
             "What it writes is a STARTING POINT you edit. The facts are "
@@ -9708,12 +9943,25 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios "
-            "--max 12 --format json"
+            "--max 12 --format json\n"
+            "  hotato scenario generate --doc help-center.md --doc faq.md "
+            "--out ./scenarios\n"
+            "  hotato scenario generate --from-calls ./transcripts --out ./scenarios"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    sg.add_argument("--prompt", required=True, metavar="FILE",
-                    help="the agent's system prompt, as a text file")
+    sg.add_argument("--prompt", default=None, metavar="FILE",
+                    help="the agent's system prompt, as a text file (at least "
+                         "one of --prompt / --doc / --from-calls is required)")
+    sg.add_argument("--doc", action="append", default=None, metavar="FILE",
+                    help="a product doc (markdown or plain text) to read "
+                         "capabilities, required data and constraints from; "
+                         "repeatable. Each scenario records the doc and line")
+    sg.add_argument("--from-calls", default=None, metavar="DIR",
+                    help="a directory of caller transcripts (*.json turn lists "
+                         "or {segments|transcript} objects, *.txt 'Role: text' "
+                         "lines): one replay scenario per distinct caller "
+                         "goal, in sorted file order")
     sg.add_argument("--out", required=True, metavar="DIR",
                     help="directory to write the scenario files into "
                          "(created if absent)")
@@ -9723,7 +9971,8 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--max", type=int, default=None, metavar="N",
                     help="write at most N scenarios; the truncation walks the "
                          "capability x failure-mode grid diagonally, so a "
-                         "small suite still spans both axes")
+                         "small suite still spans both axes (call replays "
+                         "fill what is left)")
     _add_format_arg(sg, choices=("text", "json"))
     sg.set_defaults(func=_cmd_scenario_generate)
 
@@ -9816,6 +10065,66 @@ def build_parser() -> argparse.ArgumentParser:
                           "model provider")
     _add_format_arg(gen, choices=("text", "json"))
     gen.set_defaults(func=_cmd_generate)
+
+    # --- import: a vendor's test library into hotato's native files --------
+    imp = sub.add_parser(
+        "import",
+        help="import a voice-agent test library from Bluejay, Roark, Coval, "
+             "Vapi, ElevenLabs or Cekura",
+        description=(
+            "Read a vendor's exported tests (a file or directory you already "
+            "hold: the default, offline) or fetch them with --api using your "
+            "own key from the vendor's environment variable, then write them "
+            "as hotato's native files: one `hotato test run` case per test "
+            "(persona, goal, success criteria, forbidden behaviour, expected "
+            "tool calls) under scenarios/, exact-text and regex checks as an "
+            "assert.v1 assertions.json, model-judged scoring rules as "
+            "rubrics.json, and import-report.json. Every source field that "
+            "has no hotato equivalent is listed in the report with its value; "
+            "nothing is dropped silently. A test with no success condition is "
+            "written under incomplete/ with the reason. Vendors and their "
+            "inputs: bluejay (Bluejay as Code YAML), roark (Config as Code "
+            "YAML), coval (test-set CSV/XLSX or API JSON), vapi (test suite "
+            "/ simulation / eval JSON), elevenlabs (agent test JSON), cekura "
+            "(scenario JSON from `cekura scenarios list --format json`). "
+            "Full field maps: docs/IMPORT.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("import") + "\n\n"
+            "Examples:\n"
+            "  hotato import bluejay bluejay/ --out tests/hotato\n"
+            "  hotato import coval test-set.csv\n"
+            "  VAPI_API_KEY=... hotato import vapi --api --id SUITE_ID\n"
+            "  hotato test run hotato-tests/bluejay/scenarios --agent chat:URL"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    imp.add_argument("vendor", choices=["bluejay", "roark", "coval", "vapi",
+                                        "elevenlabs", "cekura"],
+                     help="the tool the tests come from")
+    imp.add_argument("file", nargs="?", default=None, metavar="FILE|DIR",
+                     help="the vendor's export: a file, or a directory read "
+                          "recursively")
+    imp.add_argument("--api", action="store_true",
+                     help="fetch with the vendor's documented read API, using "
+                          "the key in its environment variable (see "
+                          "docs/IMPORT.md); the key is sent only to the "
+                          "vendor's API host")
+    imp.add_argument("--id", dest="ids", action="append", default=None,
+                     metavar="ID",
+                     help="with --api: limit to this suite / simulation / "
+                          "test set / test id (repeatable); default: every "
+                          "one the key can list")
+    imp.add_argument("--base-url", default=None, metavar="URL",
+                     help="with --api: the vendor API base URL (a regional or "
+                          "self-hosted endpoint); default: the vendor's "
+                          "documented public API")
+    imp.add_argument("--out", default=None, metavar="DIR",
+                     help="output directory (default: hotato-tests/<vendor>)")
+    imp.add_argument("--force", action="store_true",
+                     help="overwrite files an earlier import wrote in --out")
+    _add_format_arg(imp, choices=("text", "json"))
+    imp.set_defaults(func=_cmd_import)
 
     # --- conversation: verify a conversation artifact -----------------------
     cvp = sub.add_parser(
@@ -9987,6 +10296,31 @@ def build_parser() -> argparse.ArgumentParser:
                     help="(--chat) allow a NON-LOCAL chat URL; without it, a "
                          "host off localhost/127.0.0.1 is refused (exit 2) "
                          "before any request is sent")
+    sm.add_argument("--audio", action="store_true",
+                    help="also render each run's caller to caller.wav + "
+                         "caller_audio.json in its --out folder: voice, DTMF/IVR "
+                         "keypresses, persona.noise and persona.channel "
+                         "(synthetic, labelled origin=simulated; needs --out)")
+    sm.add_argument("--tts", default="tone", choices=("tone", "piper", "kokoro"),
+                    help="(--audio) the caller's voice engine: tone (default, "
+                         "stdlib, deterministic, speech-shaped without words), "
+                         "piper (local Piper CLI + --piper-voices) or kokoro "
+                         "(pip install 'hotato[kokoro]'); persona.voice.engine "
+                         "overrides it per scenario")
+    sm.add_argument("--piper-voices", default=None, metavar="DIR",
+                    help="(--audio --tts piper) folder of <voice>.onnx + "
+                         "<voice>.onnx.json Piper voices")
+    sm.add_argument("--noise-dir", default=None, metavar="DIR",
+                    help="(--audio) folder of WAV noise for persona.noise kind "
+                         "'file' (e.g. MUSAN via corpus/noise/fetch_musan.py)")
+    sm.add_argument("--audio-rate", type=int, default=16000, metavar="HZ",
+                    help="(--audio) working sample rate before any "
+                         "persona.channel resampling (default 16000)")
+    sm.add_argument("--augment-backend", default="builtin",
+                    choices=("builtin", "audiomentations"),
+                    help="(--audio) render the background-noise stage with the "
+                         "stdlib builtin (default, byte-deterministic) or "
+                         "audiomentations (pip install 'hotato[augment]')")
     _add_format_arg(sm, choices=("text", "json"))
     sm.set_defaults(func=_cmd_simulate)
 
@@ -10343,6 +10677,42 @@ def build_parser() -> argparse.ArgumentParser:
               "or SYNTHFLOW_MODEL_ID).",
         "millis": _HEALTH_MONO_DESCRIPTION.format(
             label="Millis", stack="millis", env="MILLIS_API_KEY"),
+        "twilio": (
+            "ONE command from credentials to the health report: list your "
+            "recent Twilio calls, download each dual-channel recording "
+            "straight from Twilio's own API, check every one, and write the "
+            "folder health report led by the Voice Stability Score -- the "
+            "measured share of dual-channel calls with zero critical "
+            "incidents, times 100, with the formula printed directly "
+            "beneath it and the sample size and policy sha beside it. A "
+            "call recorded on one channel runs the measured-confidence mono "
+            "path and reports into the mono observations block. The "
+            "analysis runs on this machine; recordings go nowhere else. "
+            "Credentials come from --account-sid/--auth-token, hotato "
+            "connect twilio, or TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN."
+        ),
+        "telnyx": (
+            "ONE command from API key to the health report: list your "
+            "recent Telnyx call recordings, download each dual-channel "
+            "recording straight from Telnyx's own API, check every one, and "
+            "write the folder health report led by the Voice Stability "
+            "Score -- the measured share of dual-channel calls with zero "
+            "critical incidents, times 100, with the formula printed "
+            "directly beneath it and the sample size and policy sha beside "
+            "it. A call recorded on one channel runs the "
+            "measured-confidence mono path and reports into the mono "
+            "observations block. The analysis runs on this machine; "
+            "recordings go nowhere else. Credentials come from --api-key, "
+            "hotato connect telnyx, or TELNYX_API_KEY."
+        ),
+        "elevenlabs": _HEALTH_MONO_DESCRIPTION.format(
+            label="ElevenLabs", stack="elevenlabs", env="ELEVENLABS_API_KEY")
+            + " --agent-id (or ELEVENLABS_AGENT_ID) narrows the list to one "
+              "agent.",
+        "cartesia": _HEALTH_MONO_DESCRIPTION.format(
+            label="Cartesia", stack="cartesia", env="CARTESIA_API_KEY")
+            + " The list step needs an agent id (--agent-id, hotato connect "
+              "cartesia, or CARTESIA_AGENT_ID); --call-id skips it.",
     }
     _HEALTH_EXAMPLES = {
         "vapi": (
@@ -10375,12 +10745,32 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato millis health --last 30d --limit 200\n"
             "  hotato millis health --output health.html"
         ),
+        "twilio": (
+            "Examples:\n"
+            "  hotato twilio health\n"
+            "  hotato twilio health --last 30d --limit 200\n"
+            "  hotato twilio health --call-id CA0123 --output health.html"
+        ),
+        "telnyx": (
+            "Examples:\n"
+            "  hotato telnyx health\n"
+            "  hotato telnyx health --last 30d --limit 200\n"
+            "  hotato telnyx health --output health.html"
+        ),
+        "elevenlabs": (
+            "Examples:\n"
+            "  hotato elevenlabs health\n"
+            "  hotato elevenlabs health --agent-id AGENT_ID --last 30d\n"
+            "  hotato elevenlabs health --output health.html"
+        ),
+        "cartesia": (
+            "Examples:\n"
+            "  hotato cartesia health --agent-id AGENT_ID\n"
+            "  hotato cartesia health --call-id CALL_ID\n"
+            "  hotato cartesia health --agent-id AGENT_ID --output health.html"
+        ),
     }
-    for _health_stack, _health_label in (("vapi", "Vapi"),
-                                         ("retell", "Retell"),
-                                         ("bland", "Bland"),
-                                         ("synthflow", "Synthflow"),
-                                         ("millis", "Millis")):
+    for _health_stack, _health_label in _healthcmd_labels().items():
         _health_mono = _health_stack in _capture.MONO_STACKS
         _health_led = ("with the best-effort mono observations block"
                        if _health_mono else "with the Voice Stability Score")
@@ -10426,22 +10816,41 @@ def build_parser() -> argparse.ArgumentParser:
                         help="check this call id (repeatable; skips the "
                              "list step)"
                              )
-        hh.add_argument("--api-key", default=None,
-                        help="vendor API key (else the connection store or "
-                             + _capture.CONNECT_SPECS[_health_stack]["env"]["api_key"]
-                             + ")")
+        _health_env = _capture.CONNECT_SPECS[_health_stack]["env"]
+        if "api_key" in _health_env:
+            hh.add_argument("--api-key", default=None,
+                            help="vendor API key (else the connection store "
+                                 "or " + _health_env["api_key"] + ")")
+        else:
+            hh.set_defaults(api_key=None)
+        if "account_sid" in _health_env:
+            hh.add_argument("--account-sid", default=None, metavar="SID",
+                            help="Twilio account SID (else the connection "
+                                 "store or " + _health_env["account_sid"]
+                                 + ")")
+            hh.add_argument("--auth-token", default=None, metavar="TOKEN",
+                            help="Twilio auth token (else the connection "
+                                 "store or " + _health_env["auth_token"]
+                                 + ")")
+        if "agent_id" in _health_env:
+            hh.add_argument("--agent-id", default=None, metavar="ID",
+                            help="agent id for the list step (else the "
+                                 "connection store or "
+                                 + _health_env["agent_id"] + ")")
         _add_format_arg(hh, choices=("text", "json"))
         hh.set_defaults(func=_cmd_platform_health, stack=_health_stack)
 
     # --- monitor: production call monitoring with alerts ---------------------
     mo = sub.add_parser(
         "monitor",
-        help="score every new Vapi, Retell, LiveKit or Pipecat call as it "
-             "arrives and alert Slack, PagerDuty, Teams, email or a webhook "
-             "on your rules",
+        help="score every new call on Vapi, Retell, Twilio, Telnyx, "
+             "ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit or "
+             "Pipecat as it arrives and alert Slack, PagerDuty, Teams, email "
+             "or a webhook on your rules",
         description=(
             "Production call monitoring. `monitor run` lists new calls on a "
-            "Vapi, Retell, ElevenLabs or Telnyx account, or new finished "
+            "Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, "
+            "Synthflow or Millis account, or new finished "
             "sessions in the folder a LiveKit HotatoReporter or Pipecat "
             "HotatoObserver writes (--sessions), fetches each recording, "
             "checks it with "
@@ -10452,7 +10861,10 @@ def build_parser() -> argparse.ArgumentParser:
             "scored once; a restart resumes from the stored cursor. "
             "`monitor test-alert` sends a labelled test alert through every "
             "channel your rules name. `monitor pin` turns a monitored call "
-            "into a failure contract through the existing pin path. "
+            "into a failure contract through the existing pin path; `monitor "
+            "promote` pins one contract per cluster of failing calls. "
+            "`monitor trends` prints per-day trends and drift status, and "
+            "`monitor alerts` the stored alert transitions. "
             "Destinations come from the flags or environment variables "
             "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY, "
             "HOTATO_MONITOR_WEBHOOK_URL, HOTATO_TEAMS_WEBHOOK_URL and "
@@ -10464,7 +10876,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mosub = mo.add_subparsers(dest="monitor_command", required=True,
-                              metavar="run|test-alert|pin")
+                              metavar="run|test-alert|pin|promote|trends|alerts")
 
     def _monitor_dest_args(p):
         p.add_argument("--slack-webhook-url", default=None, metavar="URL",
@@ -10500,6 +10912,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato monitor run --stack vapi --once --rules rules.json\n"
             "  hotato monitor run --stack retell --every 5m --rules rules.json "
             "--store ./monitor\n"
+            "  hotato monitor run --stack twilio --every 5m --rules rules.json\n"
+            "  hotato monitor run --stack cartesia --agent-id AGENT_ID "
+            "--allow-mono --once\n"
             "  hotato monitor run --stack livekit --sessions hotato-output "
             "--every 30s --rules rules.json"
         ),
@@ -10508,8 +10923,9 @@ def build_parser() -> argparse.ArgumentParser:
     from . import monitor as _monitor_mod
 
     mr.add_argument("--stack", required=True, choices=list(_monitor_mod.STACKS),
-                    help="the voice platform to monitor (elevenlabs needs "
-                         "--allow-mono: its audio is one combined channel; "
+                    help="the voice platform to monitor (elevenlabs, "
+                         "cartesia, bland, synthflow and millis need "
+                         "--allow-mono: their audio is one combined channel; "
                          "livekit and pipecat need --sessions)")
     mr.add_argument("--sessions", default=None, metavar="DIR",
                     help="livekit/pipecat: the out_dir the HotatoReporter or "
@@ -10534,8 +10950,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="also score a mono recording, best-effort (silence "
                          "timing only, no score)")
     mr.add_argument("--api-key", default=None,
-                    help="vendor API key (else the connection store or "
-                         "VAPI_API_KEY / RETELL_API_KEY)")
+                    help="vendor API key (else the connection store or the "
+                         "stack's variable, e.g. VAPI_API_KEY)")
+    mr.add_argument("--account-sid", default=None, metavar="SID",
+                    help="twilio: account SID (else the connection store or "
+                         "TWILIO_ACCOUNT_SID)")
+    mr.add_argument("--auth-token", default=None, metavar="TOKEN",
+                    help="twilio: auth token (else the connection store or "
+                         "TWILIO_AUTH_TOKEN)")
+    mr.add_argument("--agent-id", default=None, metavar="ID",
+                    help="cartesia (required) / elevenlabs (optional): the "
+                         "agent whose calls are listed (else the connection "
+                         "store or CARTESIA_AGENT_ID / ELEVENLABS_AGENT_ID)")
+    mr.add_argument("--model-id", default=None, metavar="ID",
+                    help="synthflow: the model whose calls are listed (else "
+                         "the connection store or SYNTHFLOW_MODEL_ID)")
     mr.add_argument("--report-url-base", default=None, metavar="URL",
                     help="alerts link to URL/<report file> instead of a "
                          "local path")
@@ -10588,6 +11017,89 @@ def build_parser() -> argparse.ArgumentParser:
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(mp, choices=("text", "json"))
     mp.set_defaults(func=_cmd_monitor_pin)
+
+    mpr = mosub.add_parser(
+        "promote",
+        help="pin one failure contract per cluster of failing monitored calls",
+        description=(
+            "Groups the failing calls in the monitor store by agent and top "
+            "critical incident type and pins one contract per cluster from "
+            "its worst call through monitor pin (every pin refusal holds; a "
+            "refused call is skipped for the next-worst). STORE/"
+            "monitor-promoted.json records what was pinned, so a rerun only "
+            "pins new clusters. Mono and unindexed calls are listed as "
+            "skipped."
+        ),
+        epilog=(
+            _exit_codes_epilog("monitor promote") + "\n\n"
+            "Examples:\n"
+            "  hotato monitor promote --dry-run\n"
+            "  hotato monitor promote --since 24h --out contracts\n"
+            "  hotato monitor promote --call CALL_1 --call CALL_2"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mpr.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mpr.add_argument("--out", default="contracts", metavar="DIR",
+                     help="contract directory (default contracts)")
+    mpr.add_argument("--call", action="append", default=None, metavar="ID",
+                     help="consider only this call id (repeatable)")
+    mpr.add_argument("--since", default=None, metavar="WINDOW",
+                     help="consider only calls scored within this window "
+                          "(e.g. 24h, 7d)")
+    mpr.add_argument("--dry-run", action="store_true",
+                     help="list the clusters and the call each would pin; "
+                          "write nothing")
+    mpr.add_argument("--reviewer", default=None,
+                     help="accountable reviewer's name")
+    _add_format_arg(mpr, choices=("text", "json"))
+    mpr.set_defaults(func=_cmd_monitor_promote)
+
+    mtr = mosub.add_parser(
+        "trends",
+        help="per-day call counts, stability, incidents and drift status",
+        description=(
+            "Reads STORE/events and prints one row per day: calls scored, "
+            "the Voice Stability Score over that day's dual-channel calls, "
+            "critical incidents and mono calls, plus each drift rule's last "
+            "status from the run state."
+        ),
+        epilog=_exit_codes_epilog("monitor trends"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mtr.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mtr.add_argument("--days", default=None, metavar="N",
+                     help="days to show, ending today (default 14)")
+    mtr.add_argument("--end", default=None, metavar="YYYY-MM-DD",
+                     help="last day of the window (default today, UTC)")
+    mtr.add_argument("--agent", default=None, metavar="ID",
+                     help="only calls from this agent")
+    _add_format_arg(mtr, choices=("text", "json"))
+    mtr.set_defaults(func=_cmd_monitor_trends)
+
+    mal = mosub.add_parser(
+        "alerts",
+        help="the alert transitions the monitor recorded, newest first",
+        description=(
+            "Reads STORE/alerts.jsonl: every time a rule fired or resolved, "
+            "with the rule, the call that moved it and the channels sent. "
+            "Rules still firing are listed first."
+        ),
+        epilog=_exit_codes_epilog("monitor alerts"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mal.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mal.add_argument("--limit", default=None, metavar="N",
+                     help="most transitions to show (default 50)")
+    mal.add_argument("--rule", default=None, metavar="NAME",
+                     help="only this rule")
+    mal.add_argument("--state", default=None, choices=("firing", "resolved"),
+                     help="only fire or only resolve transitions")
+    _add_format_arg(mal, choices=("text", "json"))
+    mal.set_defaults(func=_cmd_monitor_alerts)
 
     syn = sub.add_parser(
         "synth",
@@ -12655,6 +13167,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="do not open a browser on start (auto-open is also "
                           "skipped when stdout is not a TTY, in CI, or when "
                           "$HOTATO_NO_BROWSER is set)")
+    srv.add_argument("--monitor-store", default=None, metavar="DIR",
+                     help="also show a hotato monitor store (the monitor run "
+                          "--store directory): per-day trends and drift on "
+                          "/monitor, its alert transitions on /alerts")
     srv.set_defaults(func=_cmd_serve)
 
     con = sub.add_parser(
@@ -12704,6 +13220,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="do not open a browser on start (auto-open is also "
                           "skipped when stdout is not a TTY, in CI, or when "
                           "$HOTATO_NO_BROWSER is set)")
+    con.add_argument("--monitor-store", default=None, metavar="DIR",
+                     help="also show a hotato monitor store (the monitor run "
+                          "--store directory): per-day trends and drift on "
+                          "/monitor, its alert transitions on /alerts")
     con.set_defaults(func=_cmd_console)
 
     # Operational families live in a standalone registrar so this integration

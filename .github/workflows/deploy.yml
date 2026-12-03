@@ -1,0 +1,130 @@
+# Deploy hotato's Google Cloud stack (project hotato-autopilot) on every merge to main.
+#
+#   terraform plan (always) -> apply (only when autopilot/infra changed) -> for each changed
+#   component: Cloud Build image -> Cloud Run deploy -> gate -> roll back on a failed gate.
+#
+# Every step is autopilot/build/pipeline.sh; this file authenticates and calls it (docs/DEPLOY.md).
+# No keys: Workload Identity Federation, set up once by autopilot/operator/install-deploy-pipeline.sh,
+# which also sets the repository variables used below. Until it has run, this workflow skips.
+# Only this file, on main, in the `production` environment, can obtain the Google credentials.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Deploy even if unchanged: all, or a comma list of infra,jobs,billing,hosted"
+        type: string
+        default: ""
+      allow_destroy:
+        description: "Allow a Terraform plan that deletes or replaces resources"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Print every change, make none"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer merge waits for the running one instead of cancelling it.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 330   # three builds of up to 80 min each, plus Terraform and rollouts
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      TFSTATE_BUCKET: ${{ vars.GCP_TFSTATE_BUCKET }}
+      WORK: ${{ github.workspace }}/work
+      FORCE: ${{ inputs.force }}
+      ALLOW_DESTROY: ${{ inputs.allow_destroy && '1' || '0' }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+    defaults:
+      run:
+        shell: bash
+        # The checkout lives in repo/: the credential files the auth steps write to the
+        # workspace root are then never inside what `gcloud builds submit` uploads.
+        working-directory: repo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Google credentials for Terraform
+        id: auth_tf
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_TERRAFORM_SA }}
+          export_environment_variables: false
+
+      - name: Google credentials for build and deploy
+        id: auth_deploy
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: What changed
+        id: changed
+        run: autopilot/build/pipeline.sh changed >> "$GITHUB_OUTPUT"
+
+      - name: Terraform plan
+        id: plan
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth_tf.outputs.credentials_file_path }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.auth_tf.outputs.credentials_file_path }}
+        run: autopilot/build/pipeline.sh infra plan
+
+      - name: Terraform apply
+        id: apply
+        if: contains(steps.changed.outputs.components, ',infra,')
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth_tf.outputs.credentials_file_path }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.auth_tf.outputs.credentials_file_path }}
+        run: autopilot/build/pipeline.sh infra apply
+
+      - name: Record infra
+        if: contains(steps.changed.outputs.components, ',infra,') && steps.apply.outcome == 'success'
+        run: autopilot/build/pipeline.sh record infra
+
+      # Each component ships on its own: a failed gate rolls that one back and the others still run.
+      # A failed plan or apply stops them all.
+      - name: Ship jobs (Cloud Run jobs + hotato-monitor)
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && steps.apply.outcome != 'failure' && contains(steps.changed.outputs.components, ',jobs,') }}
+        run: autopilot/build/pipeline.sh ship jobs
+
+      - name: Ship billing (hotato-billing + billing jobs)
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && steps.apply.outcome != 'failure' && contains(steps.changed.outputs.components, ',billing,') }}
+        run: autopilot/build/pipeline.sh ship billing
+
+      - name: Ship hosted (hotato-cloud)
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && steps.apply.outcome != 'failure' && contains(steps.changed.outputs.components, ',hosted,') }}
+        run: autopilot/build/pipeline.sh ship hosted
+
+      - name: Summary
+        if: ${{ always() }}
+        run: autopilot/build/pipeline.sh summary >> "$GITHUB_STEP_SUMMARY"

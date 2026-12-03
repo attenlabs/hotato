@@ -27,7 +27,8 @@ from typing import Any, Dict, List
 
 from ..production import EVIDENCE_LANES
 
-__all__ = ["ProductionBridgeError", "read_production_snapshot"]
+__all__ = ["ProductionBridgeError", "read_production_snapshot",
+           "read_alert_transitions"]
 
 _SCHEMA_VERSION = "1"
 _DEFAULT_SESSION_LIMIT = 200
@@ -505,3 +506,50 @@ def read_production_snapshot(
         "sessions": sessions,
         "alerts": alerts,
     }
+
+
+def read_alert_transitions(path: str, *, limit: int = _DEFAULT_ALERT_LIMIT) -> Dict[str, Any]:
+    """The alert transitions ``hotato production alerts`` stored (rule, session,
+    previous and new state, time), newest first, through the same mode=ro,
+    metadata-only path as :func:`read_production_snapshot`."""
+
+    cap = _bounded_limit(limit, "limit", 10_000)
+    resolved = _resolved_regular_path(path)
+    db = _open_read_only(resolved)
+    try:
+        db.execute("BEGIN")
+        _verify_schema(db)
+        total = int(db.execute("SELECT COUNT(*) FROM alert_transitions").fetchone()[0])
+        rows = db.execute(
+            "SELECT t.sequence AS sequence,t.alert_id AS alert_id,t.at AS at,"
+            "t.previous_state AS previous_state,t.state AS state,"
+            "t.observed_json AS observed_json,a.subject AS subject,"
+            "a.rule_id AS rule_id FROM alert_transitions t "
+            "LEFT JOIN alerts a ON a.id=t.alert_id "
+            "ORDER BY t.at DESC,t.sequence DESC LIMIT ?",
+            (cap,),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise ProductionBridgeError(
+            f"could not read production alert transitions: {exc}"
+        ) from exc
+    finally:
+        db.close()
+    out = []
+    for row in rows:
+        observed = _json_object(row["observed_json"], "alert observation")
+        if set(observed) != {"condition"} or not isinstance(observed["condition"], str):
+            raise ProductionBridgeError("production alert observation is not metadata-only")
+        out.append({
+            "sequence": row["sequence"],
+            "alert_id": row["alert_id"],
+            "rule_id": row["rule_id"],
+            "session_id": row["subject"],
+            "previous_state": row["previous_state"],
+            "state": row["state"],
+            "at": row["at"],
+            "condition": observed["condition"],
+        })
+    return {"source": {"path": resolved, "access": "sqlite-mode-ro"},
+            "total": total, "returned": len(out), "truncated": total > len(out),
+            "transitions": out}

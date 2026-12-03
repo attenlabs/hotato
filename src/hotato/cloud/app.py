@@ -17,7 +17,9 @@ from . import (
     demo,
     deps,
     emailauth,
+    enterprise,
     jobs,
+    oidc,
     plans,
     runs,
     simrun,
@@ -56,7 +58,8 @@ def create_app(settings: Optional[Settings] = None, *,
                        fmt_num=deps.fmt_num, fmt_dur=deps.fmt_dur, safe_href=deps.safe_href,
                        timeline_svg=deps.timeline_svg, is_demo=deps.is_demo,
                        stack_label=connections.stack_label,
-                       email_links=emailauth.links_ready(settings))
+                       email_links=emailauth.links_ready(settings),
+                       sso_ready=oidc.available())
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
@@ -115,4 +118,5 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
+    enterprise.install(app)  # SSO, audit log, retention, redaction, export
     return app

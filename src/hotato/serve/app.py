@@ -101,7 +101,8 @@ class ServeContext:
 
     def __init__(self, *, home: str, workspace: str, store_root: str, token: str,
                  state_dir: str, audit: AuditLog, sessions: SessionStore,
-                 bind_host: str, production_db: Optional[str] = None) -> None:
+                 bind_host: str, production_db: Optional[str] = None,
+                 monitor_store: Optional[str] = None) -> None:
         self.home = home
         self.workspace = workspace
         self.store_root = store_root
@@ -111,6 +112,7 @@ class ServeContext:
         self.sessions = sessions
         self.bind_host = bind_host
         self.production_db = production_db
+        self.monitor_store = monitor_store
 
     def open_registry(self) -> Registry:
         """A fresh registry connection for this request's thread. Read-only in
@@ -496,6 +498,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._trends(ctx, query, fmt)
         if path == "/review":
             return self._review_queue(ctx, query, fmt)
+        if path == "/alerts":
+            return self._alerts(ctx, query, fmt)
+        if path == "/monitor":
+            return self._monitor_trends(ctx, query, fmt)
         if path.startswith("/calls/"):
             subject = unquote(path.split("/", 2)[2]) if path.count("/") >= 2 else ""
             return self._call_detail(ctx, subject, fmt)
@@ -609,6 +615,39 @@ class _Handler(BaseHTTPRequestHandler):
             return 200, _json_bytes(model), "application/json; charset=utf-8", {}
         doc = _render.page("Trends", "/trends",
                            _render.render_console_trends(model),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
+    def _alerts(self, ctx, query, fmt):
+        """Every stored alert transition, newest first (W2.5c): the
+        production evidence database's alert transitions and the monitor
+        store's alert log, each in its own section. Reading never writes."""
+        try:
+            model = _data.build_alerts_view(
+                ctx.workspace, ctx.production_db, ctx.monitor_store,
+                limit=_q(query, "limit"))
+        except ValueError as exc:
+            return self._bad_request(ctx, fmt, str(exc))
+        if fmt == "json":
+            return 200, _json_bytes(model), "application/json; charset=utf-8", {}
+        doc = _render.page("Alerts", "/alerts", _render.render_alerts(model),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
+    def _monitor_trends(self, ctx, query, fmt):
+        """Per-day tiles and drift status over the ``hotato monitor`` store
+        (``--monitor-store``). A day with no monitored call reads no data;
+        a malformed ``days``/``end`` is a 400."""
+        try:
+            model = _data.build_monitor_view(
+                ctx.workspace, ctx.monitor_store, days=_q(query, "days"),
+                end=_q(query, "end"), agent=_q(query, "agent"))
+        except ValueError as exc:
+            return self._bad_request(ctx, fmt, str(exc))
+        if fmt == "json":
+            return 200, _json_bytes(model), "application/json; charset=utf-8", {}
+        doc = _render.page("Monitor", "/monitor",
+                           _render.render_monitor_trends(model),
                            workspace=ctx.workspace)
         return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
 
@@ -824,7 +863,8 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
               token_file: Optional[str] = None, open_browser: bool = True,
               production_db: Optional[str] = None,
               score_production: bool = False,
-              landing: str = "/") -> int:
+              landing: str = "/",
+              monitor_store: Optional[str] = None) -> int:
     """Start the workspace server and serve until interrupted. Returns 0 on a
     clean shutdown. Raises ``ValueError``/``OSError`` (HANDLED -> exit 2) on a bad
     registry, an unusable token, or an unavailable port.
@@ -854,6 +894,15 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
             "the scoring worker reads)"
         )
 
+    resolved_monitor_store = None
+    if monitor_store is not None:
+        resolved_monitor_store = os.path.abspath(os.path.expanduser(monitor_store))
+        if not os.path.isdir(os.path.join(resolved_monitor_store, "events")):
+            raise ValueError(
+                f"--monitor-store {monitor_store!r} is not a monitor store (no "
+                "events/ folder); point it at the directory hotato monitor run "
+                "writes")
+
     state_dir = os.path.join(home, "serve", _safe_dirname(workspace))
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
 
@@ -863,6 +912,7 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
         home=home, workspace=workspace, store_root=_data.store_root_for(home),
         token=tok, state_dir=state_dir, audit=audit, sessions=SessionStore(),
         bind_host=host, production_db=resolved_production_db,
+        monitor_store=resolved_monitor_store,
     )
     server = build_server(ctx, host, port)
 
@@ -967,6 +1017,9 @@ def _print_banner(ctx, host, port, *, source, generated, state_dir, url,
     if ctx.production_db:
         print("  production evidence: %s   (separate SQLite source, mode=ro; "
               "not imported into fleet)" % ctx.production_db, file=out)
+    if ctx.monitor_store:
+        print("  monitor store: %s   (read-only: /monitor trends, /alerts)"
+              % ctx.monitor_store, file=out)
     if host not in _LOOPBACK:
         print("  WARNING:   bound to %s (not loopback). This workspace is "
               "reachable from your network. Token auth still applies; stop the "

@@ -471,7 +471,8 @@ def test_monitor_is_in_the_describe_manifest(capsys):
     manifest = json.loads(capsys.readouterr().out)
     cmds = {c["name"]: c for c in manifest["subcommands"]}
     assert {s["name"] for s in cmds["monitor"]["subcommands"]} == {
-        "monitor run", "monitor test-alert", "monitor pin"}
+        "monitor run", "monitor test-alert", "monitor pin",
+        "monitor promote", "monitor trends", "monitor alerts"}
 
 
 def test_call_score_is_per_call_voice_stability_score():

@@ -621,3 +621,158 @@ class EmailLink(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
     used_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+# --------------------------------------------------------- enterprise controls
+# Tables of the enterprise controls (audit.py, retention.py, oidc.py, redact.py,
+# export.py). New tables only, so create_all adds them to an existing database.
+
+class AuditEvent(Base):
+    """One entry of a workspace's append-only audit log (audit.py): a sign-in,
+    a sign-out or a data action. ``org_id`` is "" for an event that belongs to
+    no workspace (a failed sign-in for an unknown email). ``seq`` numbers the
+    workspace's entries from 1; ``hash`` is SHA-256 over the entry and the
+    previous entry's hash, so an edited or removed entry breaks the chain.
+    Rows are never updated or deleted: the ORM refuses it (audit.py) and the
+    database triggers below refuse it on SQLite and Postgres."""
+    __tablename__ = "audit_events"
+    __table_args__ = (UniqueConstraint("org_id", "seq"),
+                      Index("ix_audit_events_org_at", "org_id", "at"))
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(String(32), default="")
+    seq: Mapped[int] = mapped_column(Integer)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    actor_kind: Mapped[str] = mapped_column(String(10))   # user | token | system | anonymous
+    actor_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    actor_label: Mapped[str] = mapped_column(String(320), default="")
+    action: Mapped[str] = mapped_column(String(80))
+    target: Mapped[Any] = mapped_column(JSON, default=dict)
+    status: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+_AUDIT_GUARD_SQLITE = (
+    "CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events "
+    "BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END",
+    "CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events "
+    "BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END",
+)
+_AUDIT_GUARD_POSTGRES = (
+    "CREATE OR REPLACE FUNCTION hotato_audit_append_only() RETURNS trigger AS $$ "
+    "BEGIN RAISE EXCEPTION 'audit_events is append-only'; END $$ LANGUAGE plpgsql",
+    "CREATE TRIGGER audit_events_no_change BEFORE UPDATE OR DELETE ON audit_events "
+    "FOR EACH ROW EXECUTE FUNCTION hotato_audit_append_only()",
+    "CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON audit_events "
+    "FOR EACH STATEMENT EXECUTE FUNCTION hotato_audit_append_only()",
+)
+
+
+def _audit_guards(target, connection, **_kw) -> None:  # noqa: ANN001
+    """Created with the table (create_all's after_create), once."""
+    stmts = {"sqlite": _AUDIT_GUARD_SQLITE,
+             "postgresql": _AUDIT_GUARD_POSTGRES}.get(connection.dialect.name, ())
+    for stmt in stmts:
+        connection.exec_driver_sql(stmt)
+
+
+event.listen(AuditEvent.__table__, "after_create", _audit_guards)
+
+
+class OrgDataPolicy(Base):
+    """A workspace's data controls. Retention (retention.py): rows older than
+    the given number of days are purged by the daily job; NULL keeps them.
+    ``calls_days`` removes calls with their transcripts, comments, tags,
+    traces, review items and recordings; ``recordings_days`` removes only the
+    recordings; ``transcripts_days`` only the transcripts; ``runs_days`` test
+    runs with their cases and recordings. Usage rows (billing) are kept.
+    Redaction (redact.py): ``redact_transcripts`` masks PII in transcripts as
+    they are stored; ``redact_since`` is when it was turned on, and the purge
+    job redacts the transcripts stored before then once
+    (``redact_backfilled_at``)."""
+    __tablename__ = "org_data_policies"
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("orgs.id", ondelete="CASCADE"), primary_key=True)
+    calls_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recordings_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    transcripts_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    runs_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    redact_transcripts: Mapped[bool] = mapped_column(Boolean, default=False)
+    redact_since: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    redact_backfilled_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_purge_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_purge_result: Mapped[Any] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class SsoConnection(Base):
+    """A workspace's OpenID Connect sign-in (oidc.py). ``issuer`` is the IdP's
+    issuer URL (its discovery document lives under it); the client secret is
+    Vault-encrypted. ``enforce``: members whose email is on one of the
+    workspace's verified domains sign in through SSO only (owners keep their
+    password as a break-glass). ``jit``: a first SSO sign-in from a verified
+    domain opens an account and joins the workspace as ``default_role``."""
+    __tablename__ = "sso_connections"
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("orgs.id", ondelete="CASCADE"), primary_key=True)
+    protocol: Mapped[str] = mapped_column(String(10), default="oidc")
+    issuer: Mapped[str] = mapped_column(String(500))
+    client_id: Mapped[str] = mapped_column(String(300))
+    client_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    enforce: Mapped[bool] = mapped_column(Boolean, default=False)
+    jit: Mapped[bool] = mapped_column(Boolean, default=True)
+    default_role: Mapped[str] = mapped_column(String(10), default="member")
+    last_test_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_test_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    last_test_detail: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class SsoDomain(Base):
+    """An email domain a workspace claims for SSO. It counts once verified by a
+    DNS TXT record (oidc.py); ``verified_domain`` is set then, and its unique
+    index lets only one workspace hold a domain (NULLs never collide)."""
+    __tablename__ = "sso_domains"
+    __table_args__ = (UniqueConstraint("org_id", "domain"),)
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
+    domain: Mapped[str] = mapped_column(String(253))
+    token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    verified_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    verified_domain: Mapped[Optional[str]] = mapped_column(String(253), unique=True,
+                                                           nullable=True)
+
+
+class SsoIdentity(Base):
+    """An IdP subject linked to an account, per workspace connection."""
+    __tablename__ = "sso_identities"
+    __table_args__ = (UniqueConstraint("org_id", "issuer", "subject"),)
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"))
+    issuer: Mapped[str] = mapped_column(String(500))
+    subject: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    last_login_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class SsoLoginState(Base):
+    """One SSO sign-in in flight: the OAuth ``state`` (only its hash is kept),
+    the OIDC nonce and the PKCE verifier. Used once, for oidc.STATE_MINUTES.
+    ``test_by``: the owner running "Test sign-in" (no session is opened)."""
+    __tablename__ = "sso_login_states"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"))
+    nonce: Mapped[str] = mapped_column(String(100))
+    code_verifier: Mapped[str] = mapped_column(String(200))
+    next_path: Mapped[str] = mapped_column(String(500), default="/")
+    test_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
