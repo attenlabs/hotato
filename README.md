@@ -52,10 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v1.24.0
+      - uses: attenlabs/hotato@v1.25.0
         with:
           contracts: contracts/
-          hotato-version: 1.24.0
+          hotato-version: 1.25.0
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).

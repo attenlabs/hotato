@@ -181,8 +181,8 @@ Out of scope:
 
 | Version | Security fixes |
 |---|---|
-| 1.24.x (latest minor) | Yes |
-| older than 1.24 | No: upgrade to the latest release |
+| 1.25.x (latest minor) | Yes |
+| older than 1.25 | No: upgrade to the latest release |
 | Hosted console | Always the current deployment; fixes are deployed by us |
 
 Fixes ship as a new patch release of the latest minor version. Confirm an issue

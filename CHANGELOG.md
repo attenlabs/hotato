@@ -8,7 +8,16 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-03
+
 ### Added
+- Replay: `hotato contract verify --replay --agent TARGET` and `hotato prove --replay-agent TARGET` stream a pinned contract's caller audio into the current agent (`cmd:` over stdin/stdout, or a `ws://` `hotato.replay.v1` bridge), record the new call and score it with the same policy, so a fixed agent turns the gate green; LiveKit and Pipecat targets and `hotato.sdk.replay`; the root Action gains a `replay-agent` input (fails closed on an older pin). See `docs/REPLAY.md`.
+- Open judge: every judged score can run on a local open-weights model (default `qwen3:4b-instruct-2507-q4_K_M`, Apache-2.0); `--judge-timeout` bounds each request; redirects off the configured host are refused unless `--judge-egress-opt-in`.
+- MCP: the `hotato-mcp` server no longer needs the `mcp` package; a stdlib protocol layer speaks MCP 2026-07-28 and earlier versions, with titles, annotations and output schemas on every tool, schema resources, and replay and session-monitoring tools.
+- OpenTelemetry: trace ingest maps GenAI, OpenInference, Traceloop/OpenLLMetry, Vercel AI SDK, pydantic-ai/Logfire, LiveKit Agents and Pipecat spans; `trace export --format otlp-json` emits `hotato.voice.*` conventions (`docs/OTEL-VOICE-CONVENTIONS.md`).
+- Monitoring: `hotato monitor --stack livekit|pipecat --sessions DIR` scores reporter and observer sessions with the existing rules and alerts; stack parity (drift rule, alert log, `monitor trends`/`alerts`/`promote`, `/monitor` and `/alerts` views, Twilio, Telnyx, ElevenLabs and Cartesia health).
+- Bench: daily turn-taking bench runs; a crashed, silent or unscorable call fails every probe, and runs with rig failures are marked incomplete.
+- Team app enterprise controls: OIDC single sign-on, audit log, retention, PII redaction and bulk export; identity hardening with two-factor sign-in, password policy and lockout, session limits and revoke, auditor and per-project roles, scoped expiring API tokens, SCIM 2.0, deletion with a grace period, personal-data export and signed alert webhooks.
 - Simulated callers with realistic audio: persona `voice`, `noise`, `channel` (G.711, band limit, packet loss, clipping), `dtmf` and `ivr` keypad presses, and seeded `barge_in` jitter; `hotato simulate --audio` writes `caller.wav` with a stdlib tone engine, local Piper or Kokoro (`hotato[kokoro]`, multilingual); `variation_matrix.barge_in_shift_ms`; two new pack personas (`ivr-keypad-caller`, `noisy-line-caller`); `corpus/noise/fetch_musan.py` fetches the MUSAN noise subset with its CC BY 4.0 notice.
 - `corpus/expand/fetch_and_label.py`: downloads more AMI meetings into a cache outside git and auto-mines floor-take and backchannel labels the benchmark reads; the labels are marked unreviewed and reported apart from the 13 curated clips.
 - One page per metric under `docs/metrics/`, generated from the metric catalog and labelled deterministic or judged; a test fails when a metric and its page drift apart.
@@ -23,6 +32,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - Team app: per-token and per-address rate limiting (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, HTTP 429 with `Retry-After`), database pool sizing (`HOTATO_CLOUD_DB_POOL_SIZE`, `HOTATO_CLOUD_DB_MAX_OVERFLOW`), `X-Request-ID` on every response, and JSON logs with Cloud Error Reporting fields (`HOTATO_CLOUD_LOG_FORMAT=json`).
 - Hosted Terraform: a private artifact bucket (soft delete, optional CMEK and age backstop), the worker as a Cloud Run job on Cloud Scheduler, database tier, availability and backup location as variables (today's values by default), and an uptime check plus 5xx and stalled-worker alerts for the app; `autopilot/ops/restore-drill.sh` restores into a scratch instance (prints only by default).
 - CI: the full suite with the cloud and SSO extras against a Postgres service, and a build-and-start check of `Dockerfile.cloud` (no push).
+
+### Changed
+- README rewritten: one promise, one loop, banner and a shorter page; PyPI readme regenerated from it.
 
 ### Fixed
 - Hosted Terraform turns plans on (`HOTATO_CLOUD_PLANS=true`), so self-serve workspaces start on Free with its limits.
