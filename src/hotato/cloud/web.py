@@ -99,6 +99,7 @@ EXAMPLE_RULES = [{
 
 # ------------------------------------------------------------- static + health
 
+@router.get("/health")  # Cloud Run reserves /healthz on run.app; external checks use this
 @router.get("/healthz")
 def healthz(db: DbSession = Depends(get_db)):
     db.execute(select(1))

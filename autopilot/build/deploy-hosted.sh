@@ -126,7 +126,7 @@ step gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$
   --format 'value(status.url)'
 
 if [ "$GO" = 0 ]; then
-  echo "+ curl -fsS <service URL>/healthz"
+  echo "+ curl -fsS <service URL>/health"
   echo "(printed only; run with --go to build and deploy ${IMAGE})"
   exit 0
 fi
@@ -134,12 +134,12 @@ fi
 URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" \
   --format 'value(status.url)')
 for attempt in 1 2 3 4 5 6; do
-  if curl -fsS --max-time 10 "${URL}/healthz" >/dev/null; then
+  if curl -fsS --max-time 10 "${URL}/health" >/dev/null; then
     echo "healthy: ${URL}"
     exit 0
   fi
   echo "health check ${attempt}/6 failed; retrying in 10 s" >&2
   sleep 10
 done
-echo "${URL}/healthz did not answer 200. Roll back: gcloud run services update-traffic ${SERVICE} --region ${REGION} --to-revisions <previous revision>=100" >&2
+echo "${URL}/health did not answer 200. Roll back: gcloud run services update-traffic ${SERVICE} --region ${REGION} --to-revisions <previous revision>=100" >&2
 exit 1

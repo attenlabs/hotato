@@ -23,7 +23,7 @@ This one compares the LIVE site with the LIVE product, nightly, read-only:
                the pages' ``softwareVersion``) is PyPI's latest.
   4. deploy    the last finished run of the ``deploy`` workflow on main of the
                product repository succeeded (GitHub API, read-only).
-  5. app       when app.hotato.dev resolves: ``/healthz`` answers ``{"ok": true}``
+  5. app       when app.hotato.dev resolves: ``/health`` answers ``{"ok": true}``
                and its TLS certificate has more than 14 days left. SKIP when the
                name does not resolve (the hosted app is not live yet).
 
@@ -580,13 +580,13 @@ def check_app(app=APP):
     except (socket.gaierror, UnicodeError):
         return Result("app", "SKIP", f"{host} does not resolve (the hosted app is not live)")
     problems = []
-    status, body = fetch(f"{app}/healthz")
+    status, body = fetch(f"{app}/health")
     try:
         ok = status == 200 and json.loads(body).get("ok") is True
     except (ValueError, AttributeError):
         ok = False
     if not ok:
-        problems.append(f"/healthz answered {status} {body[:80]!r}")
+        problems.append(f"/health answered {status} {body[:80]!r}")
     try:
         days = cert_days_left(host)
         if days <= CERT_MIN_DAYS:
@@ -596,7 +596,7 @@ def check_app(app=APP):
         problems.append(f"TLS: {type(e).__name__}: {e}")
     if problems:
         return Result("app", "FAIL", "; ".join(problems))
-    return Result("app", "PASS", f"{host}/healthz ok; certificate valid {days:.0f} more days")
+    return Result("app", "PASS", f"{host}/health ok; certificate valid {days:.0f} more days")
 
 
 # ---- main --------------------------------------------------------------------------

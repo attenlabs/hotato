@@ -22,7 +22,7 @@ Each prints `PASS`, `FAIL` or `SKIP` with a one-line reason, then its details. T
 | `claims` | the site repository's own `tools/check_claims.py --online`, with the live `atlas/feed.json` and the source of the release on PyPI (tag `v<latest>`) as the package | the claims check fails |
 | `crawl` | every URL in the sitemaps answers 200, every internal link on those pages resolves, `/VERSION` and every page's `softwareVersion` equal PyPI's latest | any of those does not hold; pinned `hotato==X` examples on older versions are listed as notes |
 | `deploy` | the last finished run of `.github/workflows/deploy.yml` on `main` succeeded | it did not |
-| `app` | `app.hotato.dev/healthz` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
+| `app` | `app.hotato.dev/health` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
 
 Commands are run in the order a page prints them, in one working directory per page, so a
 page's own flow (`hotato check --demo`, then `hotato pin <id>`, then `hotato prove`) is exercised

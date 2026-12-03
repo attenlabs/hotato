@@ -62,7 +62,7 @@ _INGEST = re.compile(r"^/api/v1/projects/[^/]+/(events|testruns|calls/.+/transcr
 _DOWNLOAD = re.compile(r"/audio$|\.zip$|/export(\.[a-z]+)?$|/audit\.(jsonl|csv|ndjson)$"
                        r"|^/api/v1/orgs/[^/]+/audit$|^/account/export\.json$")
 # oidc.py and scim.py write their own entries
-_SKIP = re.compile(r"^/(static/|healthz$|sso$|sso/|scim/)")
+_SKIP = re.compile(r"^/(static/|health(z)?$|sso$|sso/|scim/)")
 MAX_FORM = 64 * 1024
 APPEND_TRIES = 8
 

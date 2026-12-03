@@ -256,7 +256,7 @@ case "$img" in
   *) if [ "$MODE" = go ]; then "$REPO/autopilot/build/deploy-hosted.sh" --go
      else todo "app image not deployed (deploy-hosted.sh --go)"; fi ;;
 esac
-if [ -n "$run_url" ] && [ "$(http_code "$run_url/healthz")" = 200 ]; then ok "run.app /healthz answers"; fi
+if [ -n "$run_url" ] && [ "$(http_code "$run_url/health")" = 200 ]; then ok "run.app /health answers"; fi
 if [ "$(svc_env HOTATO_CLOUD_PLANS <<<"$SVC")" = true ]; then ok "plans on (Free hard limits apply)"
 else todo "service env lacks HOTATO_CLOUD_PLANS=true (apply this branch's hosted.tf)"; fi
 
@@ -279,8 +279,8 @@ target=${target:-ghs.googlehosted.com.}
 have=$(python3 -c 'import socket,sys
 try: print(socket.gethostbyname_ex(sys.argv[1])[0])
 except OSError: pass' "$DOMAIN" 2>/dev/null || true)
-if [ "$(http_code "$APP_URL/healthz")" = 200 ]; then
-  ok "$APP_URL/healthz answers"
+if [ "$(http_code "$APP_URL/health")" = 200 ]; then
+  ok "$APP_URL/health answers"
 elif [ "$MODE" = go ] && [ -n "${CF_ZONE_ID:-}" ] && [ -n "${CF_TOKEN_CMD:-}" ]; then
   name=${DOMAIN%%.*}
   tok=$(bash -c "$CF_TOKEN_CMD")
@@ -305,7 +305,7 @@ apply
 
 # ---- 10. open self-serve sign-up ------------------------------------------------------------
 say "10. Open self-serve sign-up"
-if [ "$(http_code "$APP_URL/healthz")" = 200 ]; then
+if [ "$(http_code "$APP_URL/health")" = 200 ]; then
   want hosted_allow_signup true || todo "hosted_allow_signup is not true"
   apply
   page=$(curl -s --max-time 15 "$APP_URL/signup" || true)

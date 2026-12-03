@@ -206,7 +206,7 @@ def test_database_availability_and_pool_are_variables_with_todays_defaults():
 def test_hosted_app_is_watched():
     tf = read("infra", "hosted.tf")
     up = block(tf, 'resource "google_monitoring_uptime_check_config" "hosted"')
-    assert 'path           = "/healthz"' in up
+    assert 'path           = "/health"' in up
     down = block(tf, 'resource "google_monitoring_alert_policy" "hosted_down"')
     assert "notification_channels = local.notify_owner" in down
     for name in ("hosted_5xx", "hosted_worker_stalled"):
@@ -277,7 +277,7 @@ def test_dry_run_prints_the_rollout_and_runs_nothing(fake_gcloud):
     out = r.stdout
     assert "+ gcloud builds submit --project proj-x --config autopilot/build/cloudbuild-hosted.yaml" in out
     assert re.search(r"\+ gcloud run deploy hotato-cloud .*--image us-central1-docker\.pkg\.dev/proj-x/hotato/cloud:[0-9a-f]{12}", out)
-    assert "/healthz" in out and "printed only" in out
+    assert "<service URL>/health" in out and "/healthz" not in out and "printed only" in out
     assert not log.exists()
 
 
