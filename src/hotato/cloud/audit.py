@@ -229,6 +229,8 @@ def verify(db: DbSession, org_id: str, batch: int = 1000) -> Tuple[bool, int, st
             if ev.prev_hash != prev or _digest(org_id, _stored(ev)) != ev.hash:
                 return False, n, f"entry {ev.seq} does not match its hash"
             p = pii.get(ev.id)
+            if ev.pii_commit and p is None:
+                return False, n, f"entry {ev.seq}'s personal-data record is missing"
             if (ev.pii_commit and p is not None and p.pseudonymised_at is None
                     and pii_commit(p.salt, p.ip, p.actor_label, p.user_agent) != ev.pii_commit):
                 return False, n, f"entry {ev.seq}'s address or actor does not match its hash"

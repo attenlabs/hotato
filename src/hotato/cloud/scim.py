@@ -210,6 +210,10 @@ def _leave(ctx: Ctx, su: m.ScimUser) -> None:
         if mem.role == "owner" and owners(db, su.org_id) <= 1:
             raise ScimError(409, "this is the workspace's only owner", "mutability")
         db.delete(mem)
+    db.query(m.ProjectRole).filter(          # per-project overrides end with the membership
+        m.ProjectRole.user_id == su.user_id,
+        m.ProjectRole.project_id.in_(select(m.Project.id).where(m.Project.org_id == su.org_id))
+    ).delete(synchronize_session=False)
 
 
 # --------------------------------------------------------------------- users
@@ -365,7 +369,7 @@ async def users_replace(uid: str, request: Request, ctx: Ctx = Depends(scim_ctx)
     for k in ("name", "displayName", "externalId"):
         body.setdefault(k, None if k != "name" else {})
     _set_names(su, body)
-    end = _set_active(ctx, su, _bool(body.get("active", True)))
+    end = _set_active(ctx, su, _bool(body.get("active", su.active)))   # absent = unchanged
     return _finish_user(ctx, su, end, "scim.user_replaced")
 
 

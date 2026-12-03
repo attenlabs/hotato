@@ -789,6 +789,8 @@ def token_rotate(tok_id: str, request: Request, ctx: ProjectCtx = Depends(owner_
     now = m.utcnow()
     if old is None or (old.expires_at is not None and old.expires_at <= now):
         raise HTTPException(404, "not found")
+    if old.rotated_to:
+        raise HTTPException(409, "this token was already rotated; rotate its successor")
     life = (old.expires_at - old.created_at) if old.expires_at else None
     raw, new = _new_token(db, ctx.project.id, old.name, token_scopes(old),
                           now + life if life else None, user.id)

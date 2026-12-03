@@ -313,7 +313,8 @@ A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
 - **Personal data.** Each person downloads what hotato holds about them at
   **Account > Download your personal data**, and can delete their account there (refused
   while they are a workspace's only owner; their call comments stay, signed "deleted
-  account", and their audit entries are pseudonymised). An owner downloads a member's data
+  account", and their audit entries from this release on are pseudonymised; older entries keep their
+  fields, as above). An owner downloads a member's data
   for their workspace from the member list.
 - **Audit log API.** `GET /api/v1/orgs/<org id>/audit?after=<seq>&limit=<1-1000>` (JSON, with
   `next` for paging) and `GET /api/v1/orgs/<org id>/audit.ndjson` (every match, streamed).

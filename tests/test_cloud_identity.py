@@ -405,6 +405,9 @@ def test_rotation_keeps_the_old_token_for_a_day(app):
     url = f"/api/v1/projects/{b.pid}/rules"
     assert b.c.get(url, headers=auth(old)).status_code == 200
     assert b.c.get(url, headers=auth(new)).status_code == 200
+    again = b.post(f"/p/{b.pid}/settings/tokens/{tid}/rotate", {},
+                   form_page=f"/p/{b.pid}/settings")
+    assert again.status_code == 409                       # rotate the successor instead
     with app.state.sessions() as db:
         t = db.get(m.ApiToken, tid)
         assert t.rotated_to and t.expires_at <= m.utcnow() + dt.timedelta(hours=24)
@@ -595,6 +598,9 @@ def test_scim_okta_lifecycle(app):
     assert r.json()["totalResults"] == 1 and r.json()["Resources"][0]["id"] == sid
     carol = user_id(app, "carol@acme.test")
     with app.state.sessions() as db:
+        db.add(m.ProjectRole(project_id=b.pid, user_id=carol, role="member"))
+        db.commit()
+    with app.state.sessions() as db:
         assert db.scalar(select(m.Membership.role).where(
             m.Membership.org_id == b.org, m.Membership.user_id == carol)) == "member"
     outsider = dict(new, userName="eve@evil.test", emails=[{"value": "eve@evil.test"}])
@@ -604,6 +610,9 @@ def test_scim_okta_lifecycle(app):
     assert r.status_code == 200 and r.json()["active"] is False
     with app.state.sessions() as db:
         assert db.scalar(select(m.Membership).where(m.Membership.user_id == carol)) is None
+        assert db.scalar(select(m.ProjectRole).where(m.ProjectRole.user_id == carol)) is None
+    r = c.put(f"/scim/v2/Users/{sid}", headers=h, json={"userName": "carol@acme.test"})
+    assert r.status_code == 200 and r.json()["active"] is False   # absent active: unchanged
     r = c.put(f"/scim/v2/Users/{sid}", headers=h, json=dict(new, active=True))
     assert r.status_code == 200 and r.json()["active"] is True
     assert c.delete(f"/scim/v2/Users/{sid}", headers=h).status_code == 204
@@ -774,7 +783,10 @@ def test_audit_pseudonymisation_keeps_the_chain(app):
         assert a["ip"] != e["ip"] and a["actor_label"] != "alice@acme.test"
     with app.state.sessions() as db:
         ok, n, problem = audit.verify(db, b.org)
-    assert ok, problem
+        assert ok, problem
+        db.delete(db.scalar(select(m.AuditPii)))          # a removed record is tampering
+        db.commit()
+        assert audit.verify(db, b.org)[0] is False
 
 
 # ---------------------------------------------------------------- OpenAPI
