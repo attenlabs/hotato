@@ -215,10 +215,63 @@ _EXIT_CODES: dict = {
             "window, every listed recording failed to fetch, or zero "
             "analyzable calls (no score is reported over zero calls)"),
     ),
+    "twilio": (
+        (2, "no subcommand given (see hotato twilio health --help)"),
+    ),
+    "twilio health": (
+        (0, "pulled recent calls and wrote the health report; the Voice "
+            "Stability Score is the measured share of dual-channel calls "
+            "with zero critical incidents, times 100"),
+        (2, "usage error, missing credentials (TWILIO_ACCOUNT_SID and "
+            "TWILIO_AUTH_TOKEN, or hotato connect twilio), a malformed --last "
+            "window, no calls in the window, every listed recording failed "
+            "to fetch, or zero analyzable calls (no score is reported over "
+            "zero calls)"),
+    ),
+    "telnyx": (
+        (2, "no subcommand given (see hotato telnyx health --help)"),
+    ),
+    "telnyx health": (
+        (0, "pulled recent calls and wrote the health report; the Voice "
+            "Stability Score is the measured share of dual-channel calls "
+            "with zero critical incidents, times 100"),
+        (2, "usage error, a missing API key (TELNYX_API_KEY or hotato "
+            "connect telnyx), a malformed --last window, no calls in the "
+            "window, every listed recording failed to fetch, or zero "
+            "analyzable calls (no score is reported over zero calls)"),
+    ),
+    "elevenlabs": (
+        (2, "no subcommand given (see hotato elevenlabs health --help)"),
+    ),
+    "elevenlabs health": (
+        (0, "pulled recent calls and wrote the health report (ElevenLabs "
+            "exports one mixed channel, so every call runs the "
+            "measured-confidence mono path and reports into the best-effort "
+            "mono observations block with its own counts)"),
+        (2, "usage error, a missing API key (ELEVENLABS_API_KEY or hotato "
+            "connect elevenlabs), a malformed --last window, no calls in the "
+            "window, every listed recording failed to fetch, or zero "
+            "analyzable calls (no score is reported over zero calls)"),
+    ),
+    "cartesia": (
+        (2, "no subcommand given (see hotato cartesia health --help)"),
+    ),
+    "cartesia health": (
+        (0, "pulled recent calls and wrote the health report (Cartesia "
+            "exports one mixed channel, so every call runs the "
+            "measured-confidence mono path and reports into the best-effort "
+            "mono observations block with its own counts)"),
+        (2, "usage error, a missing API key (CARTESIA_API_KEY or hotato "
+            "connect cartesia), no agent id for the list step "
+            "(CARTESIA_AGENT_ID, --agent-id, or name calls with --call-id), "
+            "a malformed --last window, no calls in the window, every listed "
+            "recording failed to fetch, or zero analyzable calls (no score "
+            "is reported over zero calls)"),
+    ),
     "serve": (
         (0, "the workspace server ran and shut down cleanly (Ctrl-C)"),
-        (2, "usage error: an unusable registry/token, or the port was "
-            "unavailable"),
+        (2, "usage error: an unusable registry/token, production database "
+            "or monitor store, or the port was unavailable"),
     ),
     "console": (
         (0, "the console served and shut down cleanly (Ctrl-C)"),
@@ -1112,8 +1165,9 @@ _EXIT_CODES: dict = {
     "monitor run": (
         (0, "ran the requested cycle(s) (--once), or was stopped by the operator"),
         (2, "usage error: a bad rules file, interval or window, a rule naming a "
-            "channel with no destination, a missing API key or --sessions folder, "
-            "or an unusable store"),
+            "channel with no destination, missing credentials or --sessions "
+            "folder, a mono-only stack without --allow-mono, or an unusable "
+            "store"),
     ),
     "monitor test-alert": (
         (0, "every test alert was delivered to every channel the rules name"),
@@ -1126,6 +1180,23 @@ _EXIT_CODES: dict = {
         (2, "refused with the reason and no artifact: an unknown call, or any "
             "refusal hotato pin makes (mono recording, no critical incident, "
             "changed source)"),
+    ),
+    "monitor promote": (
+        (0, "every cluster of failing calls is pinned (now or by an earlier "
+            "run), or --dry-run listed what would be pinned, or there was "
+            "nothing to promote"),
+        (1, "at least one cluster could not be pinned: every call in it was "
+            "refused (the reasons are listed)"),
+        (2, "usage error: not a monitor store, a malformed --since window, or "
+            "an unreadable promote index"),
+    ),
+    "monitor trends": (
+        (0, "printed the per-day trends and drift status"),
+        (2, "usage error: not a monitor store, or a malformed --days / --end"),
+    ),
+    "monitor alerts": (
+        (0, "printed the stored alert transitions"),
+        (2, "usage error: not a monitor store, or a malformed --limit / --state"),
     ),
     "production": (
         (2, "no subcommand given (see hotato production --help)"),
@@ -5535,7 +5606,9 @@ def _cmd_monitor_run(args) -> int:
         args.stack, every=args.every, once=args.once, rules_path=args.rules,
         store=args.store, api_key=args.api_key, allow_mono=args.allow_mono,
         since=args.since, limit=args.limit, dest=_monitor_dest(args),
-        fmt=args.format, sessions=args.sessions)
+        fmt=args.format, sessions=args.sessions,
+        account_sid=args.account_sid, auth_token=args.auth_token,
+        agent_id=args.agent_id, model_id=args.model_id)
 
 
 def _cmd_monitor_test_alert(args) -> int:
@@ -5557,6 +5630,44 @@ def _cmd_monitor_pin(args) -> int:
         print(_errors.safe_json_dumps(result, indent=2))
     else:
         print(_pincmd.render_text(result))
+    return 0
+
+
+def _cmd_monitor_promote(args) -> int:
+    from . import monitor as _monitor
+
+    result = _monitor.run_monitor_promote(
+        store=args.store, out_dir=args.out, call_ids=args.call,
+        since=args.since, dry_run=args.dry_run, reviewer=args.reviewer)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(result, indent=2))
+    else:
+        print(_monitor.render_promote_text(result))
+    return 1 if result["counts"]["refused"] else 0
+
+
+def _cmd_monitor_trends(args) -> int:
+    from . import monitor_trends as _trends
+
+    model = _trends.build_monitor_trends(args.store, days=args.days,
+                                         end=args.end, agent=args.agent)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(model, indent=2))
+    else:
+        print(_trends.render_trends_text(model))
+    return 0
+
+
+def _cmd_monitor_alerts(args) -> int:
+    from . import monitor_trends as _trends
+
+    model = _trends.build_monitor_alerts(
+        args.store, limit=args.limit, rule=args.rule,
+        state=args.state.upper() if args.state else None)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(model, indent=2))
+    else:
+        print(_trends.render_alerts_text(model))
     return 0
 
 
@@ -5611,6 +5722,12 @@ def _cmd_scan_folder(args) -> int:
     return 0
 
 
+def _healthcmd_labels() -> dict:
+    from . import healthcmd as _healthcmd
+
+    return dict(_healthcmd.HEALTH_LABELS)
+
+
 def _cmd_platform_health(args) -> int:
     from . import healthcmd as _healthcmd
 
@@ -5623,6 +5740,9 @@ def _cmd_platform_health(args) -> int:
         ids=args.call_id,
         api_key=args.api_key,
         fmt=args.format,
+        account_sid=getattr(args, "account_sid", None),
+        auth_token=getattr(args, "auth_token", None),
+        agent_id=getattr(args, "agent_id", None),
     )
 
 
@@ -6377,6 +6497,7 @@ def _cmd_serve(args) -> int:
         registry=args.registry, token=args.token, token_file=args.token_file,
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=args.score_production,
+        monitor_store=args.monitor_store,
     )
 
 
@@ -6392,6 +6513,7 @@ def _cmd_console(args) -> int:
         registry=args.registry, token=args.token, token_file=args.token_file,
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=True, landing="/calls",
+        monitor_store=args.monitor_store,
     )
 
 
@@ -6453,8 +6575,9 @@ def _get_started_block() -> str:
 _PUBLIC_SURFACE = frozenset({
     # Start here
     "autopsy", "check", "scan", "pin", "prove", "connect",
-    # <stack> health (five stacks)
+    # <stack> health (nine stacks)
     "vapi", "retell", "bland", "synthflow", "millis",
+    "twilio", "telnyx", "elevenlabs", "cartesia",
     # Onboarding
     "start", "demo", "doctor",
     # Continuous use
@@ -10343,6 +10466,42 @@ def build_parser() -> argparse.ArgumentParser:
               "or SYNTHFLOW_MODEL_ID).",
         "millis": _HEALTH_MONO_DESCRIPTION.format(
             label="Millis", stack="millis", env="MILLIS_API_KEY"),
+        "twilio": (
+            "ONE command from credentials to the health report: list your "
+            "recent Twilio calls, download each dual-channel recording "
+            "straight from Twilio's own API, check every one, and write the "
+            "folder health report led by the Voice Stability Score -- the "
+            "measured share of dual-channel calls with zero critical "
+            "incidents, times 100, with the formula printed directly "
+            "beneath it and the sample size and policy sha beside it. A "
+            "call recorded on one channel runs the measured-confidence mono "
+            "path and reports into the mono observations block. The "
+            "analysis runs on this machine; recordings go nowhere else. "
+            "Credentials come from --account-sid/--auth-token, hotato "
+            "connect twilio, or TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN."
+        ),
+        "telnyx": (
+            "ONE command from API key to the health report: list your "
+            "recent Telnyx call recordings, download each dual-channel "
+            "recording straight from Telnyx's own API, check every one, and "
+            "write the folder health report led by the Voice Stability "
+            "Score -- the measured share of dual-channel calls with zero "
+            "critical incidents, times 100, with the formula printed "
+            "directly beneath it and the sample size and policy sha beside "
+            "it. A call recorded on one channel runs the "
+            "measured-confidence mono path and reports into the mono "
+            "observations block. The analysis runs on this machine; "
+            "recordings go nowhere else. Credentials come from --api-key, "
+            "hotato connect telnyx, or TELNYX_API_KEY."
+        ),
+        "elevenlabs": _HEALTH_MONO_DESCRIPTION.format(
+            label="ElevenLabs", stack="elevenlabs", env="ELEVENLABS_API_KEY")
+            + " --agent-id (or ELEVENLABS_AGENT_ID) narrows the list to one "
+              "agent.",
+        "cartesia": _HEALTH_MONO_DESCRIPTION.format(
+            label="Cartesia", stack="cartesia", env="CARTESIA_API_KEY")
+            + " The list step needs an agent id (--agent-id, hotato connect "
+              "cartesia, or CARTESIA_AGENT_ID); --call-id skips it.",
     }
     _HEALTH_EXAMPLES = {
         "vapi": (
@@ -10375,12 +10534,32 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato millis health --last 30d --limit 200\n"
             "  hotato millis health --output health.html"
         ),
+        "twilio": (
+            "Examples:\n"
+            "  hotato twilio health\n"
+            "  hotato twilio health --last 30d --limit 200\n"
+            "  hotato twilio health --call-id CA0123 --output health.html"
+        ),
+        "telnyx": (
+            "Examples:\n"
+            "  hotato telnyx health\n"
+            "  hotato telnyx health --last 30d --limit 200\n"
+            "  hotato telnyx health --output health.html"
+        ),
+        "elevenlabs": (
+            "Examples:\n"
+            "  hotato elevenlabs health\n"
+            "  hotato elevenlabs health --agent-id AGENT_ID --last 30d\n"
+            "  hotato elevenlabs health --output health.html"
+        ),
+        "cartesia": (
+            "Examples:\n"
+            "  hotato cartesia health --agent-id AGENT_ID\n"
+            "  hotato cartesia health --call-id CALL_ID\n"
+            "  hotato cartesia health --agent-id AGENT_ID --output health.html"
+        ),
     }
-    for _health_stack, _health_label in (("vapi", "Vapi"),
-                                         ("retell", "Retell"),
-                                         ("bland", "Bland"),
-                                         ("synthflow", "Synthflow"),
-                                         ("millis", "Millis")):
+    for _health_stack, _health_label in _healthcmd_labels().items():
         _health_mono = _health_stack in _capture.MONO_STACKS
         _health_led = ("with the best-effort mono observations block"
                        if _health_mono else "with the Voice Stability Score")
@@ -10426,22 +10605,41 @@ def build_parser() -> argparse.ArgumentParser:
                         help="check this call id (repeatable; skips the "
                              "list step)"
                              )
-        hh.add_argument("--api-key", default=None,
-                        help="vendor API key (else the connection store or "
-                             + _capture.CONNECT_SPECS[_health_stack]["env"]["api_key"]
-                             + ")")
+        _health_env = _capture.CONNECT_SPECS[_health_stack]["env"]
+        if "api_key" in _health_env:
+            hh.add_argument("--api-key", default=None,
+                            help="vendor API key (else the connection store "
+                                 "or " + _health_env["api_key"] + ")")
+        else:
+            hh.set_defaults(api_key=None)
+        if "account_sid" in _health_env:
+            hh.add_argument("--account-sid", default=None, metavar="SID",
+                            help="Twilio account SID (else the connection "
+                                 "store or " + _health_env["account_sid"]
+                                 + ")")
+            hh.add_argument("--auth-token", default=None, metavar="TOKEN",
+                            help="Twilio auth token (else the connection "
+                                 "store or " + _health_env["auth_token"]
+                                 + ")")
+        if "agent_id" in _health_env:
+            hh.add_argument("--agent-id", default=None, metavar="ID",
+                            help="agent id for the list step (else the "
+                                 "connection store or "
+                                 + _health_env["agent_id"] + ")")
         _add_format_arg(hh, choices=("text", "json"))
         hh.set_defaults(func=_cmd_platform_health, stack=_health_stack)
 
     # --- monitor: production call monitoring with alerts ---------------------
     mo = sub.add_parser(
         "monitor",
-        help="score every new Vapi, Retell, LiveKit or Pipecat call as it "
-             "arrives and alert Slack, PagerDuty, Teams, email or a webhook "
-             "on your rules",
+        help="score every new call on Vapi, Retell, Twilio, Telnyx, "
+             "ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit or "
+             "Pipecat as it arrives and alert Slack, PagerDuty, Teams, email "
+             "or a webhook on your rules",
         description=(
             "Production call monitoring. `monitor run` lists new calls on a "
-            "Vapi, Retell, ElevenLabs or Telnyx account, or new finished "
+            "Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, "
+            "Synthflow or Millis account, or new finished "
             "sessions in the folder a LiveKit HotatoReporter or Pipecat "
             "HotatoObserver writes (--sessions), fetches each recording, "
             "checks it with "
@@ -10452,7 +10650,10 @@ def build_parser() -> argparse.ArgumentParser:
             "scored once; a restart resumes from the stored cursor. "
             "`monitor test-alert` sends a labelled test alert through every "
             "channel your rules name. `monitor pin` turns a monitored call "
-            "into a failure contract through the existing pin path. "
+            "into a failure contract through the existing pin path; `monitor "
+            "promote` pins one contract per cluster of failing calls. "
+            "`monitor trends` prints per-day trends and drift status, and "
+            "`monitor alerts` the stored alert transitions. "
             "Destinations come from the flags or environment variables "
             "HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY, "
             "HOTATO_MONITOR_WEBHOOK_URL, HOTATO_TEAMS_WEBHOOK_URL and "
@@ -10464,7 +10665,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mosub = mo.add_subparsers(dest="monitor_command", required=True,
-                              metavar="run|test-alert|pin")
+                              metavar="run|test-alert|pin|promote|trends|alerts")
 
     def _monitor_dest_args(p):
         p.add_argument("--slack-webhook-url", default=None, metavar="URL",
@@ -10500,6 +10701,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato monitor run --stack vapi --once --rules rules.json\n"
             "  hotato monitor run --stack retell --every 5m --rules rules.json "
             "--store ./monitor\n"
+            "  hotato monitor run --stack twilio --every 5m --rules rules.json\n"
+            "  hotato monitor run --stack cartesia --agent-id AGENT_ID "
+            "--allow-mono --once\n"
             "  hotato monitor run --stack livekit --sessions hotato-output "
             "--every 30s --rules rules.json"
         ),
@@ -10508,8 +10712,9 @@ def build_parser() -> argparse.ArgumentParser:
     from . import monitor as _monitor_mod
 
     mr.add_argument("--stack", required=True, choices=list(_monitor_mod.STACKS),
-                    help="the voice platform to monitor (elevenlabs needs "
-                         "--allow-mono: its audio is one combined channel; "
+                    help="the voice platform to monitor (elevenlabs, "
+                         "cartesia, bland, synthflow and millis need "
+                         "--allow-mono: their audio is one combined channel; "
                          "livekit and pipecat need --sessions)")
     mr.add_argument("--sessions", default=None, metavar="DIR",
                     help="livekit/pipecat: the out_dir the HotatoReporter or "
@@ -10534,8 +10739,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="also score a mono recording, best-effort (silence "
                          "timing only, no score)")
     mr.add_argument("--api-key", default=None,
-                    help="vendor API key (else the connection store or "
-                         "VAPI_API_KEY / RETELL_API_KEY)")
+                    help="vendor API key (else the connection store or the "
+                         "stack's variable, e.g. VAPI_API_KEY)")
+    mr.add_argument("--account-sid", default=None, metavar="SID",
+                    help="twilio: account SID (else the connection store or "
+                         "TWILIO_ACCOUNT_SID)")
+    mr.add_argument("--auth-token", default=None, metavar="TOKEN",
+                    help="twilio: auth token (else the connection store or "
+                         "TWILIO_AUTH_TOKEN)")
+    mr.add_argument("--agent-id", default=None, metavar="ID",
+                    help="cartesia (required) / elevenlabs (optional): the "
+                         "agent whose calls are listed (else the connection "
+                         "store or CARTESIA_AGENT_ID / ELEVENLABS_AGENT_ID)")
+    mr.add_argument("--model-id", default=None, metavar="ID",
+                    help="synthflow: the model whose calls are listed (else "
+                         "the connection store or SYNTHFLOW_MODEL_ID)")
     mr.add_argument("--report-url-base", default=None, metavar="URL",
                     help="alerts link to URL/<report file> instead of a "
                          "local path")
@@ -10588,6 +10806,89 @@ def build_parser() -> argparse.ArgumentParser:
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(mp, choices=("text", "json"))
     mp.set_defaults(func=_cmd_monitor_pin)
+
+    mpr = mosub.add_parser(
+        "promote",
+        help="pin one failure contract per cluster of failing monitored calls",
+        description=(
+            "Groups the failing calls in the monitor store by agent and top "
+            "critical incident type and pins one contract per cluster from "
+            "its worst call through monitor pin (every pin refusal holds; a "
+            "refused call is skipped for the next-worst). STORE/"
+            "monitor-promoted.json records what was pinned, so a rerun only "
+            "pins new clusters. Mono and unindexed calls are listed as "
+            "skipped."
+        ),
+        epilog=(
+            _exit_codes_epilog("monitor promote") + "\n\n"
+            "Examples:\n"
+            "  hotato monitor promote --dry-run\n"
+            "  hotato monitor promote --since 24h --out contracts\n"
+            "  hotato monitor promote --call CALL_1 --call CALL_2"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mpr.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mpr.add_argument("--out", default="contracts", metavar="DIR",
+                     help="contract directory (default contracts)")
+    mpr.add_argument("--call", action="append", default=None, metavar="ID",
+                     help="consider only this call id (repeatable)")
+    mpr.add_argument("--since", default=None, metavar="WINDOW",
+                     help="consider only calls scored within this window "
+                          "(e.g. 24h, 7d)")
+    mpr.add_argument("--dry-run", action="store_true",
+                     help="list the clusters and the call each would pin; "
+                          "write nothing")
+    mpr.add_argument("--reviewer", default=None,
+                     help="accountable reviewer's name")
+    _add_format_arg(mpr, choices=("text", "json"))
+    mpr.set_defaults(func=_cmd_monitor_promote)
+
+    mtr = mosub.add_parser(
+        "trends",
+        help="per-day call counts, stability, incidents and drift status",
+        description=(
+            "Reads STORE/events and prints one row per day: calls scored, "
+            "the Voice Stability Score over that day's dual-channel calls, "
+            "critical incidents and mono calls, plus each drift rule's last "
+            "status from the run state."
+        ),
+        epilog=_exit_codes_epilog("monitor trends"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mtr.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mtr.add_argument("--days", default=None, metavar="N",
+                     help="days to show, ending today (default 14)")
+    mtr.add_argument("--end", default=None, metavar="YYYY-MM-DD",
+                     help="last day of the window (default today, UTC)")
+    mtr.add_argument("--agent", default=None, metavar="ID",
+                     help="only calls from this agent")
+    _add_format_arg(mtr, choices=("text", "json"))
+    mtr.set_defaults(func=_cmd_monitor_trends)
+
+    mal = mosub.add_parser(
+        "alerts",
+        help="the alert transitions the monitor recorded, newest first",
+        description=(
+            "Reads STORE/alerts.jsonl: every time a rule fired or resolved, "
+            "with the rule, the call that moved it and the channels sent. "
+            "Rules still firing are listed first."
+        ),
+        epilog=_exit_codes_epilog("monitor alerts"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mal.add_argument("--store", default="hotato-monitor", metavar="DIR",
+                     help="the monitor store (default hotato-monitor)")
+    mal.add_argument("--limit", default=None, metavar="N",
+                     help="most transitions to show (default 50)")
+    mal.add_argument("--rule", default=None, metavar="NAME",
+                     help="only this rule")
+    mal.add_argument("--state", default=None, choices=("firing", "resolved"),
+                     help="only fire or only resolve transitions")
+    _add_format_arg(mal, choices=("text", "json"))
+    mal.set_defaults(func=_cmd_monitor_alerts)
 
     syn = sub.add_parser(
         "synth",
@@ -12655,6 +12956,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="do not open a browser on start (auto-open is also "
                           "skipped when stdout is not a TTY, in CI, or when "
                           "$HOTATO_NO_BROWSER is set)")
+    srv.add_argument("--monitor-store", default=None, metavar="DIR",
+                     help="also show a hotato monitor store (the monitor run "
+                          "--store directory): per-day trends and drift on "
+                          "/monitor, its alert transitions on /alerts")
     srv.set_defaults(func=_cmd_serve)
 
     con = sub.add_parser(
@@ -12704,6 +13009,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="do not open a browser on start (auto-open is also "
                           "skipped when stdout is not a TTY, in CI, or when "
                           "$HOTATO_NO_BROWSER is set)")
+    con.add_argument("--monitor-store", default=None, metavar="DIR",
+                     help="also show a hotato monitor store (the monitor run "
+                          "--store directory): per-day trends and drift on "
+                          "/monitor, its alert transitions on /alerts")
     con.set_defaults(func=_cmd_console)
 
     # Operational families live in a standalone registrar so this integration

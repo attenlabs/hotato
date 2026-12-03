@@ -1,6 +1,6 @@
-"""``hotato vapi health`` / ``hotato retell health`` / ``hotato bland
-health`` / ``hotato synthflow health`` / ``hotato millis health``:
-one command from API key to the fleet health report.
+"""``hotato <stack> health`` for Vapi, Retell, Twilio, Telnyx, Bland,
+Synthflow, Millis, ElevenLabs and Cartesia: one command from API key to the
+fleet health report.
 
 ONE implementation behind thin CLI entries: list your recent calls on
 the platform, download each recording with the EXISTING pull machinery
@@ -21,7 +21,12 @@ Design rules honoured here:
     (``VAPI_API_KEY`` / ``RETELL_API_KEY`` / ``BLAND_API_KEY``). A missing
     key is ONE actionable line: export the variable or run
     ``hotato connect <stack>``.
-  * Bland / Synthflow / Millis export one mixed channel, so each of their
+  * Twilio and Telnyx recordings are two-channel like Vapi and Retell; Twilio
+    takes an account SID and auth token (``TWILIO_ACCOUNT_SID`` /
+    ``TWILIO_AUTH_TOKEN``), and Cartesia lists calls per agent
+    (``CARTESIA_AGENT_ID``).
+  * Bland / Synthflow / Millis / ElevenLabs / Cartesia export one mixed
+    channel, so each of their
     calls runs autopsy's mono best-effort path: silence timing (dead air,
     latency gaps) is measured from the mixed channel with a measured
     confidence per finding, and talk-over attribution comes from a
@@ -50,6 +55,7 @@ from . import capture as _capture
 
 __all__ = [
     "HEALTH_STACKS",
+    "HEALTH_LABELS",
     "DEFAULT_LAST",
     "DEFAULT_LIMIT",
     "default_download_dir",
@@ -59,11 +65,22 @@ __all__ = [
 ]
 
 # The platform health entries. Every one already ships a pull adapter
-# (capture.PULL_STACKS); vapi/retell fetch the separated two-channel
-# recording (capture.DUAL_PULL_STACKS); bland/synthflow/millis are
-# mono/mixed by spec (capture.MONO_STACKS) and route through autopsy's
-# best-effort mono path.
-HEALTH_STACKS = ("vapi", "retell", "bland", "synthflow", "millis")
+# (capture.PULL_STACKS); vapi/retell/twilio/telnyx fetch the separated
+# two-channel recording (capture.DUAL_PULL_STACKS); bland/synthflow/millis/
+# elevenlabs/cartesia are mono/mixed by spec (capture.MONO_STACKS) and route
+# through autopsy's best-effort mono path.
+HEALTH_STACKS = ("vapi", "retell", "bland", "synthflow", "millis",
+                 "twilio", "telnyx", "elevenlabs", "cartesia")
+
+# The display name of each entry.
+HEALTH_LABELS = {"vapi": "Vapi", "retell": "Retell", "bland": "Bland",
+                 "synthflow": "Synthflow", "millis": "Millis",
+                 "twilio": "Twilio", "telnyx": "Telnyx",
+                 "elevenlabs": "ElevenLabs", "cartesia": "Cartesia"}
+
+# The list endpoint of these stacks is scoped to one agent, so the id is
+# required before anything is fetched.
+_LIST_NEEDS = {"cartesia": "agent_id"}
 
 DEFAULT_LAST = "7d"
 DEFAULT_LIMIT = 100
@@ -76,9 +93,14 @@ def default_download_dir(stack: str) -> str:
 
 def missing_key_message(stack: str) -> str:
     """The one actionable line for a missing credential."""
-    env = _capture.CONNECT_SPECS[stack]["env"]["api_key"]
-    return (f"{stack} health needs an API key: export {env}=YOUR_KEY or run "
-            f"hotato connect {stack}.")
+    spec = _capture.CONNECT_SPECS[stack]
+    if list(spec["fields"]) == ["api_key"]:
+        env = spec["env"]["api_key"]
+        return (f"{stack} health needs an API key: export {env}=YOUR_KEY or run "
+                f"hotato connect {stack}.")
+    envs = " and ".join(f"export {spec['env'][f]}=..." for f in spec["fields"])
+    return (f"{stack} health needs credentials: {envs}, or run hotato "
+            f"connect {stack}.")
 
 
 def retell_ids_message() -> str:
@@ -108,6 +130,9 @@ def run_health(
     ids: Optional[List[str]] = None,
     api_key: Optional[str] = None,
     fmt: str = "text",
+    account_sid: Optional[str] = None,
+    auth_token: Optional[str] = None,
+    agent_id: Optional[str] = None,
 ) -> int:
     """Pull recent recordings for ``stack``, run the folder health aggregate
     over the download directory, and print the health output (Voice
@@ -133,11 +158,20 @@ def run_health(
             f"are: {', '.join(HEALTH_STACKS)}."
         )
     cutoff = _window_cutoff(last)
+    overrides = {k: v for k, v in (("api_key", api_key),
+                                   ("account_sid", account_sid),
+                                   ("auth_token", auth_token),
+                                   ("agent_id", agent_id)) if v}
     try:
-        creds = _capture.resolve_creds(
-            stack, {"api_key": api_key} if api_key else None)
+        creds = _capture.resolve_creds(stack, overrides or None)
     except ValueError as exc:
         raise ValueError(missing_key_message(stack)) from exc
+    need = _LIST_NEEDS.get(stack)
+    if need and not creds.get(need) and not ids:
+        env = _capture.CONNECT_SPECS[stack]["env"][need]
+        raise ValueError(
+            f"{stack} lists calls per agent: pass --agent-id or export "
+            f"{env}=..., or name calls with --call-id.")
 
     out_dir = dir or default_download_dir(stack)
     # Bland's export is mono/mixed by spec: the recordings are pulled for

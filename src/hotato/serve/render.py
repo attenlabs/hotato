@@ -184,6 +184,8 @@ _STATUS_COLOR = {"PASS": "green", "FAIL": "red", "INCONCLUSIVE": "ember",
 _TABS = (
     ("/calls", "Calls"),
     ("/trends", "Trends"),
+    ("/monitor", "Monitor"),
+    ("/alerts", "Alerts"),
     ("/review", "Review"),
     ("/health", "Suite health"),
     ("/clusters", "Failure clusters"),
@@ -2208,3 +2210,181 @@ def render_401_html(*, host_display: str = "") -> str:
         'and read-only.</div>'
     )
     return _standalone_page("Access token needed", inner)
+
+
+
+# =========================================================================
+# View 10 -- Alerts
+# =========================================================================
+
+def _epoch_iso(value) -> str:
+    import datetime as _dt
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return str(value)
+    try:
+        return _dt.datetime.fromtimestamp(float(value), _dt.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, OSError, ValueError):
+        return str(value)
+
+
+def render_alerts(m: dict) -> str:
+    parts = ['<h2 class="vh">Alerts</h2>',
+             '<p class="vsub">Every stored alert transition, newest first: the '
+             'production alert rules (<span class="mono">hotato production '
+             'alerts</span>) and the call monitor\'s rules (<span class="mono">'
+             'hotato monitor run</span>), each from its own source.</p>']
+    prod = m.get("production") or {}
+    parts.append('<section class="card"><div class="cvsub">production alert '
+                 'transitions</div>')
+    if not prod.get("configured"):
+        parts.append('<div class="cldim">Not wired: start with <span class="mono">'
+                     '--production-db DB</span> to list them.</div></section>')
+    else:
+        rows = prod.get("transitions") or []
+        parts.append('<div class="cldim">%d of %d transition(s)%s</div>' % (
+            len(rows), prod.get("total", 0),
+            " (bounded view)" if prod.get("truncated") else ""))
+        if rows:
+            parts.append('<div class="tablewrap"><table class="ws"><thead><tr>'
+                         '<th>time (UTC)</th><th>state</th><th>rule</th>'
+                         '<th>session</th><th>condition</th><th>from</th>'
+                         '</tr></thead><tbody>')
+            for r in rows:
+                parts.append(
+                    f'<tr><td class="mono">{_esc(_epoch_iso(r.get("at")))}</td>'
+                    f'<td>{_production_state_chip(str(r.get("state")))}</td>'
+                    f'<td class="mono">{_esc(r.get("rule_id"))}</td>'
+                    f'<td class="mono">{_esc(r.get("session_id"))}</td>'
+                    f'<td class="mono">{_esc(r.get("condition"))}</td>'
+                    f'<td class="mono">{_esc(r.get("previous_state") or "-")}</td></tr>')
+            parts.append('</tbody></table></div>')
+        parts.append('</section>')
+    mon = m.get("monitor") or {}
+    parts.append('<section class="card"><div class="cvsub">call monitor alerts'
+                 '</div>')
+    if not mon.get("configured"):
+        parts.append('<div class="cldim">Not wired: start with <span class="mono">'
+                     '--monitor-store DIR</span> (the <span class="mono">hotato '
+                     'monitor run --store</span> directory) to list them.</div>'
+                     '</section>')
+        return "".join(parts)
+    open_now = mon.get("open") or []
+    parts.append('<div class="cldim">%d of %d transition(s) &middot; open now: %s'
+                 '</div>' % (
+                     mon.get("returned", 0), mon.get("total", 0),
+                     _esc(", ".join(f'{o["rule_id"]} ({o["agent_id"] or "all agents"})'
+                                    for o in open_now) or "none")))
+    rows = mon.get("transitions") or []
+    if rows:
+        parts.append('<div class="tablewrap"><table class="ws"><thead><tr>'
+                     '<th>time (UTC)</th><th>state</th><th>rule</th><th>agent</th>'
+                     '<th>call</th><th>what matched</th></tr></thead><tbody>')
+        for r in rows:
+            parts.append(
+                f'<tr><td class="mono">{_esc(r.get("at") or "-")}</td>'
+                f'<td>{_production_state_chip(str(r.get("state")))}</td>'
+                f'<td class="mono">{_esc(r.get("rule_id"))}</td>'
+                f'<td class="mono">{_esc(r.get("agent_id") or "all agents")}</td>'
+                f'<td class="mono">{_esc(r.get("call_id") or "-")}</td>'
+                f'<td>{_esc(r.get("detail") or "")}</td></tr>')
+        parts.append('</tbody></table></div>')
+    parts.append('</section>')
+    return "".join(parts)
+
+
+# =========================================================================
+# View 11 -- Monitor trends
+# =========================================================================
+
+def _monitor_tile(tile: dict, kinds: List[str]) -> str:
+    day = f'<div class="td">{_esc(tile.get("day"))}</div>'
+    if not tile.get("has_data"):
+        return (f'<div class="tile nodata">{day}'
+                '<div class="nodata-txt">no data</div></div>')
+    vss = tile.get("voice_stability_score")
+    parts = [f'<div class="tile">{day}',
+             f'<div class="tv">{_esc("n/a" if vss is None else vss)}</div>'
+             '<div class="cldim">Voice Stability Score</div>',
+             f'<div class="cldim">{_esc(tile.get("calls"))} calls &middot; '
+             f'{_esc(tile.get("alerts_fired"))} alerts</div>']
+    incidents = tile.get("incidents")
+    parts.append('<div style="margin-top:6px">')
+    if incidents is None:
+        parts.append('<div class="cldim">incidents: '
+                     '<span class="nodata-txt">no data</span></div>')
+    else:
+        for kind in kinds:
+            parts.append(f'<div class="cldim"><span class="rel">{_esc(kind)}'
+                         f'</span> <span class="mono">{_esc(incidents.get(kind, 0))}'
+                         '</span></div>')
+    parts.append('</div></div>')
+    return "".join(parts)
+
+
+def render_monitor_trends(m: dict) -> str:
+    parts = ['<h2 class="vh">Monitor</h2>',
+             '<p class="vsub">One tile per UTC day of monitored calls: the Voice '
+             'Stability Score over that day\'s two-channel calls, incidents by '
+             'type and alerts fired, plus every drift rule\'s status. A day '
+             'with no call reads no data.</p>']
+    if not m.get("configured"):
+        parts.append('<div class="notice">No monitor store is wired: start with '
+                     '<span class="mono">--monitor-store DIR</span>, the '
+                     '<span class="mono">hotato monitor run --store</span> '
+                     'directory.</div>')
+        return "".join(parts)
+    window = m.get("window") or {}
+    parts.append(
+        '<form class="filters" method="get" action="/monitor">'
+        f'<label>days<input name="days" value="{_esc(window.get("days") or "")}">'
+        '</label>'
+        f'<label>end (UTC day)<input name="end" value="{_esc(window.get("end") or "")}" '
+        'placeholder="YYYY-MM-DD"></label>'
+        f'<label>agent<input name="agent" value="{_esc(m.get("agent") or "")}">'
+        '</label><button type="submit">show</button></form>')
+    t = m.get("totals") or {}
+    vss = t.get("voice_stability_score")
+    parts.append('<section class="card"><div class="grid">'
+                 + _kv("calls", str(t.get("calls", 0)))
+                 + _kv("Voice Stability Score", "n/a" if vss is None else str(vss))
+                 + _kv("two-channel calls", str(t.get("dual_scored", 0)))
+                 + _kv("alerts fired", str(t.get("alerts_fired", 0)))
+                 + '</div><div class="cldim" style="margin-top:10px">'
+                 f'<span class="mono">{_esc(window.get("start"))}</span> to '
+                 f'<span class="mono">{_esc(window.get("end"))}</span> &middot; '
+                 f'<span class="mono">{_esc(m.get("days_with_data", 0))}</span> of '
+                 f'<span class="mono">{_esc(window.get("days"))}</span> days with '
+                 'calls</div></section>')
+    drift = m.get("drift") or []
+    if drift:
+        parts.append('<section class="card"><div class="cvsub">drift rules</div>'
+                     '<div class="tablewrap"><table class="ws"><thead><tr>'
+                     '<th>rule</th><th>agent</th><th>status</th><th>metric</th>'
+                     '<th>baseline</th><th>recent</th><th>change</th>'
+                     '<th>threshold</th></tr></thead><tbody>')
+        for r in drift:
+            if r.get("status") == "INCONCLUSIVE":
+                base = f'{r.get("n_baseline")} of {r.get("need_baseline")} calls'
+                rec = f'{r.get("n_recent")} of {r.get("need_recent")} calls'
+            else:
+                base, rec = r.get("baseline_mean"), r.get("recent_mean")
+            parts.append(
+                f'<tr><td class="mono">{_esc(r.get("rule_id"))}</td>'
+                f'<td class="mono">{_esc(r.get("agent_id") or "all agents")}</td>'
+                f'<td class="mono">{_esc(r.get("status"))}</td>'
+                f'<td class="mono">{_esc(r.get("metric"))}</td>'
+                f'<td class="mono">{_esc(base)}</td><td class="mono">{_esc(rec)}</td>'
+                f'<td class="mono">{_esc("-" if r.get("change") is None else r.get("change"))}</td>'
+                f'<td class="mono">{_esc(r.get("threshold"))}</td></tr>')
+        parts.append('</tbody></table></div></section>')
+    kinds = m.get("incident_kinds") or []
+    parts.append('<div class="tiles">')
+    for tile in m.get("days") or []:
+        parts.append(_monitor_tile(tile, kinds))
+    parts.append('</div>')
+    if m.get("unreadable_events"):
+        parts.append('<div class="notice">%d event file(s) could not be read and '
+                     'are not counted.</div>' % len(m["unreadable_events"]))
+    return "".join(parts)

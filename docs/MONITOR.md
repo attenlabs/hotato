@@ -1,6 +1,7 @@
 # Production call monitoring: `hotato monitor`
 
-Monitor every call on LiveKit, Pipecat, Vapi and Retell: each new call is
+Monitor every call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia,
+Bland, Synthflow, Millis, LiveKit and Pipecat: each new call is
 checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
 Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
 with one command.
@@ -11,12 +12,17 @@ with one command.
 | Retell | `retell` | the Retell API (`RETELL_API_KEY` or `hotato connect retell`) | per call |
 | LiveKit Agents | `livekit` | `--sessions DIR`: the folders `HotatoReporter` writes | per session |
 | Pipecat | `pipecat` | `--sessions DIR`: the folders `HotatoObserver` writes | per session |
-| Telnyx | `telnyx` | the Telnyx recordings API | per call |
-| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score | incident rules only |
+| Twilio | `twilio` | the Twilio Recordings API (`TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, `--account-sid`/`--auth-token`, or `hotato connect twilio`) | per call (dual-channel recordings) |
+| Telnyx | `telnyx` | the Telnyx recordings API (`TELNYX_API_KEY` or `hotato connect telnyx`) | per call |
+| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score; `--agent-id` narrows the list | incident rules only |
+| Cartesia | `cartesia` | the Cartesia agents API, per agent (`--agent-id` or `CARTESIA_AGENT_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Bland | `bland` | the Bland API; one combined channel, so `--allow-mono` | incident rules only |
+| Synthflow | `synthflow` | the Synthflow API, per model (`--model-id` or `SYNTHFLOW_MODEL_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Millis | `millis` | the Millis API; one combined channel, so `--allow-mono` | incident rules only |
 
-Those six are the stacks `hotato monitor run` covers. Other platforms
-(Twilio, Bland, Synthflow, Millis and more) are reachable with `hotato pull`
-and `hotato check`, not with the monitor loop.
+A mono-only stack without `--allow-mono`, missing credentials, or a missing
+agent / model id is refused (exit 2) with the flag and variable to set, before
+any call is touched.
 
 ```
 export VAPI_API_KEY=...                       # or: hotato connect vapi
@@ -96,6 +102,7 @@ report; the monitor's rules read the recording's timing (`latency_gap_s`,
 ```
 STORE/state.json            cursor, retry queue, call -> autopsy id, rule state
 STORE/events/<call>.json    one event per call
+STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
 STORE/audio/                the downloaded recordings (hotato monitor pin needs them)
 STORE/autopsy/              autopsy-<id>.html report and .json envelope
 ```
@@ -140,7 +147,7 @@ A JSON list (or `{"rules": [...]}`) of:
 | Field | Meaning |
 | --- | --- |
 | `id` | unique name; part of the PagerDuty dedup key |
-| `when` | a metric test or an incident test |
+| `when` | a metric test, an incident test, or a drift test |
 | `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
 | `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
 | `cooldown_min` | minutes before a still-matching rule alerts again (default 15) |
@@ -154,6 +161,23 @@ latency-spike gap), `talk_over_s` (longest barge-in or talk-over overlap),
 A call with no data for a metric (unscored, or a score on a mono call) is neither
 a hit nor a clear. A rule naming a channel with no destination is refused (exit
 2) before any call is touched.
+
+Drift test: `{"drift": {"metric", "baseline_calls", "recent_calls", "delta"
+or "delta_pct"}}`. Per agent, it compares the mean of the metric over the last
+`recent_calls` calls with the mean over the `baseline_calls` calls before them.
+The sign of the threshold is the direction: `"delta": -20` fires when the
+recent mean is 20 or more below the baseline, `"delta_pct": 50` when it is 50%
+or more above it. Until both windows are full the status is `INCONCLUSIVE` and
+the rule neither fires nor clears; a call with no value for the metric leaves
+the series unchanged. A drift rule takes no `window`. Its last status
+(`INCONCLUSIVE`, `STEADY` or `DRIFTING`, with both means) is kept in the rule
+state and shown by `hotato monitor trends`.
+
+```json
+{"id": "score-drop", "channels": ["slack"],
+ "when": {"drift": {"metric": "score", "baseline_calls": 50,
+                    "recent_calls": 10, "delta": -20}}}
+```
 
 State is per rule and agent. A rule alerts when it matches and is not within its
 cooldown; a delivery that fails does not start the cooldown, so the next call
@@ -195,8 +219,41 @@ call's top critical incident (or incident N) through `hotato pin`, with all of i
 refusals: a mono recording, a call with no critical incident, or a changed source
 file exits 2 with the reason.
 
+## Promote failing calls
+
+`hotato monitor promote --store DIR [--out contracts] [--since 24h] [--call ID]
+[--dry-run]` groups the store's failing dual-channel calls by agent and by the
+type of their top critical barge-in or talk-over incident, and pins one
+contract per group from its worst call (most critical incidents first) through
+`monitor pin`, with every pin refusal kept; a refused call is skipped for the
+next-worst. `OUT/monitor-promoted.json` records each group's contract, so a
+rerun pins only new groups. Mono calls and calls whose critical incidents carry
+no yield/hold decision (dead air, latency spikes) are listed as skipped with the
+reason. `--dry-run` lists what would be pinned and writes nothing.
+
+## Trends and the alert log
+
+`hotato monitor trends --store DIR [--days 14] [--end YYYY-MM-DD] [--agent ID]`
+prints one row per UTC day: calls, the Voice Stability Score over that day's
+dual-channel calls, critical incidents, alerts fired, and each drift rule's
+status. A day with no monitored call reads "no data", never 0.
+
+`hotato monitor alerts --store DIR [--limit 50] [--rule ID] [--state
+firing|resolved]` prints the alert transitions from `STORE/alerts.jsonl`,
+newest first, and the rules that are firing now. The log holds rule, agent,
+call, score and whether the send was delivered; never a destination, a
+credential, audio or transcript text.
+
+Both are also pages in the local workspace: `hotato serve --monitor-store DIR`
+(or `hotato console --monitor-store DIR`) adds `/monitor` (trends and drift)
+and `/alerts` (the monitor's alert log, next to the production alert
+transitions when `--production-db` is set), each with a `?format=json` mirror.
+
 ## Exit codes
 
 `monitor run`: 0 after the requested cycle(s) or when stopped; 2 usage error.
 `monitor test-alert`: 0 all delivered, 1 any failed, 2 usage error.
 `monitor pin`: 0 pinned, 2 refused.
+`monitor promote`: 0 every group pinned (or a dry run), 1 a group whose every
+call was refused, 2 usage error.
+`monitor trends`, `monitor alerts`: 0 printed, 2 usage error.

@@ -86,6 +86,28 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
 `--stack cartesia` needs `--agent-id`; `--stack millis` accepts `--base-url` for
 the EU region. Single-call `capture`/`pull` by explicit id needs none of these.
 
+## One-command health and monitoring
+
+Every auto-pull stack above with a list endpoint also has the two commands
+built on it:
+
+| Stack | `hotato <stack> health` | `hotato monitor run --stack` | Needs |
+| --- | --- | --- | --- |
+| Vapi | yes | yes | API key |
+| Retell | yes | yes | API key |
+| Twilio | yes | yes | account SID and auth token |
+| Telnyx | yes | yes | API key |
+| ElevenLabs | yes, mono block | yes, `--allow-mono` | API key (`--agent-id` optional) |
+| Cartesia | yes, mono block | yes, `--allow-mono` | API key and `--agent-id` (health: or `--call-id`) |
+| Bland | yes, mono block | yes, `--allow-mono` | API key |
+| Synthflow | yes, mono block | yes, `--allow-mono` | API key and model id |
+| Millis | yes, mono block | yes, `--allow-mono` | API key |
+
+`<stack> health` pulls the recent calls and writes the folder health report:
+the Voice Stability Score over the dual-channel calls, and the best-effort mono
+observations block, with its own counts, for one-channel calls. Monitoring is
+described in [`MONITOR.md`](MONITOR.md).
+
 ## No vendor recording to pull
 
 - **Deepgram Voice Agent API** (2026-07-07, confirmed absent) -- real-time

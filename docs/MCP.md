@@ -269,7 +269,7 @@ output with the CLI's, key for key.
 | `check` | `hotato check` | incidents in one recording (barge-in, talk-over, dead air, latency) plus the HTML report; `demo=true` uses the bundled call |
 | `scan` | `hotato scan` | folder health report over a directory of recordings; `against` + `fail_on_worse` gates build against build |
 | `pull` | `hotato lab pull` | download a stack's recent recordings with the credentials `hotato connect` stored (never passed as a tool argument) |
-| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, bland, synthflow or millis and write the health report |
+| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, twilio, telnyx, elevenlabs, cartesia, bland, synthflow or millis and write the health report |
 | `pin` | `hotato pin` | pin one incident (`apx-<id>#<rank>`) as a portable failure contract; `expect` is the human yield/hold label |
 | `prove` | `hotato prove` | the CI gate: re-measure pinned contracts and any other activated check into one proof |
 | `run_scenarios` | `hotato lab simulate` | run a scenario file or bundled scenario with the deterministic scripted caller |

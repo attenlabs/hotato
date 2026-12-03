@@ -1,11 +1,16 @@
 """``hotato monitor``: production call monitoring with alerts.
 
-Connect a Vapi, Retell, ElevenLabs or Telnyx account, or point it at the
-session folders a LiveKit or Pipecat agent writes, and every new call is
-fetched, checked with the autopsy engine, written as one event file, and judged
-against your alert rules; a rule that fires posts to Slack, PagerDuty, Microsoft
-Teams, a JSON webhook or email (SMTP with STARTTLS). A bad
-call becomes a regression test with ``hotato monitor pin CALL_ID``.
+Connect a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland,
+Synthflow or Millis account, or point it at the session folders a LiveKit or
+Pipecat agent writes, and every new call is fetched, checked with the autopsy
+engine, written as one event file, and judged against your alert rules (a
+threshold, an incident, a hit rate over a window, or drift of a metric's mean
+against a baseline); a rule that fires posts to Slack, PagerDuty, Microsoft
+Teams, a JSON webhook or email (SMTP with STARTTLS), and every FIRING and
+RESOLVED transition is appended to ``<store>/alerts.jsonl``. A bad call becomes
+a regression test with ``hotato monitor pin CALL_ID``; ``hotato monitor
+promote`` groups the failing calls by agent and incident type and pins the
+worst call of each group, once.
 
 Everything here is a thin layer over machinery that already exists:
 
@@ -25,6 +30,7 @@ The store (one directory, ``--store``) holds::
 
     state.json            cursor, retry queue, call -> autopsy id index, rule state
     events/<call>.json    one ``hotato.monitorevent.v1`` document per call
+    alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
     audio/<stack>__<call>.wav
     autopsy/autopsy-<id>.{html,json}
 
@@ -44,6 +50,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import smtplib
@@ -77,14 +84,25 @@ __all__ = [
     "run_monitor",
     "run_test_alert",
     "run_monitor_pin",
+    "run_monitor_promote",
+    "render_promote_text",
+    "missing_creds_message",
+    "API_STACKS",
+    "promote_candidates",
+    "PROMOTE_INDEX",
 ]
 
 EVENT_SCHEMA = "hotato.monitorevent.v1"
-# ElevenLabs audio is one combined channel (needs --allow-mono, scored
-# best-effort with a null score); Telnyx lists recordings, dual-channel.
-# LiveKit and Pipecat have no vendor call API: their finished sessions are read
-# from the folders the in-process integrations write (--sessions DIR).
-STACKS = ("vapi", "retell", "elevenlabs", "telnyx") + SESSION_STACKS
+# Every stack with a verified list endpoint and a fetch adapter in
+# hotato.capture. Vapi, Retell, Twilio and Telnyx recordings are two-channel;
+# ElevenLabs, Cartesia, Bland, Synthflow and Millis export one combined channel
+# (capture.MONO_STACKS), so they need --allow-mono and are scored best-effort
+# with a null score. LiveKit and Pipecat have no vendor call API: their
+# finished sessions are read from the folders the in-process integrations write
+# (--sessions DIR).
+API_STACKS = ("vapi", "retell", "twilio", "telnyx", "elevenlabs", "cartesia",
+              "bland", "synthflow", "millis")
+STACKS = API_STACKS + SESSION_STACKS
 CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
 METRICS = ("score", "incident_count", "critical_count", "warning_count",
            "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s")
@@ -199,10 +217,16 @@ def _validate_rule(raw: Any, i: int, seen: set) -> dict:
                              f"{', '.join(SEVERITIES)}")
         norm_when = {"incident_type": itype.lower(),
                      "severity_at_least": sev.lower()}
+    elif "drift" in when:
+        norm_when = {"drift": _validate_drift(when["drift"], where)}
     else:
-        raise ValueError(f"{where}: when needs a metric or an incident_type")
+        raise ValueError(f"{where}: when needs a metric, an incident_type or "
+                         "a drift object")
     window = raw.get("window")
     norm_window = None
+    if window is not None and "drift" in norm_when:
+        raise ValueError(f"{where}: a drift rule carries its own windows "
+                         "(baseline_calls, recent_calls); drop window")
     if window is not None:
         if (not isinstance(window, dict)
                 or not isinstance(window.get("calls"), int)
@@ -225,6 +249,92 @@ def _validate_rule(raw: Any, i: int, seen: set) -> dict:
     return {"id": rid, "when": norm_when, "window": norm_window,
             "channels": list(dict.fromkeys(channels)),
             "cooldown_min": float(cooldown)}
+
+
+MAX_DRIFT_CALLS = 5000
+
+
+def _validate_drift(raw: Any, where: str) -> dict:
+    """``{"metric", "baseline_calls", "recent_calls", and exactly one of
+    "delta" or "delta_pct"}``. The sign of the delta is the direction: -20
+    fires when the recent mean falls 20 or more below the baseline mean, +2
+    when it rises 2 or more above it."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: drift must be an object")
+    unknown = set(raw) - {"metric", "baseline_calls", "recent_calls", "delta",
+                          "delta_pct"}
+    if unknown:
+        raise ValueError(f"{where}: drift has unknown field(s) "
+                         f"{', '.join(sorted(unknown))}")
+    metric = raw.get("metric")
+    if metric not in METRICS:
+        raise ValueError(f"{where}: drift metric must be one of "
+                         f"{', '.join(METRICS)}")
+    sizes = {}
+    for key in ("baseline_calls", "recent_calls"):
+        v = raw.get(key)
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_DRIFT_CALLS:
+            raise ValueError(f"{where}: drift {key} must be an integer "
+                             f"1..{MAX_DRIFT_CALLS}")
+        sizes[key] = v
+    has_abs, has_pct = "delta" in raw, "delta_pct" in raw
+    if has_abs == has_pct:
+        raise ValueError(f"{where}: drift needs exactly one of delta (in the "
+                         "metric's units) or delta_pct (percent of the "
+                         "baseline mean)")
+    key = "delta" if has_abs else "delta_pct"
+    d = raw[key]
+    if (isinstance(d, bool) or not isinstance(d, (int, float)) or d == 0
+            or not math.isfinite(d)):
+        raise ValueError(f"{where}: drift {key} must be a non-zero number "
+                         "(its sign is the direction)")
+    return {"metric": metric, "baseline_calls": sizes["baseline_calls"],
+            "recent_calls": sizes["recent_calls"], "unit": key,
+            "threshold": float(d)}
+
+
+def _drift_update(spec: dict, value: Optional[float], rs: dict) -> Optional[bool]:
+    """Append this call's metric value to the rule's per-agent series and
+    judge drift. Returns True (drifted past the threshold), False (measured,
+    within it) or None (no value on this call, or INCONCLUSIVE: the baseline
+    or recent window is not full yet). The status is kept in ``rs["drift"]``
+    for ``hotato monitor trends``."""
+    need_b, need_r = spec["baseline_calls"], spec["recent_calls"]
+    series = list(rs.get("series") or [])
+    if value is not None:
+        series.append(float(value))
+        series = series[-(need_b + need_r):]
+        rs["series"] = series
+    recent = series[-need_r:] if len(series) >= need_r else []
+    baseline = series[:-need_r] if len(series) > need_r else []
+    status: Dict[str, Any] = {
+        "metric": spec["metric"], "threshold": spec["threshold"],
+        "unit": spec["unit"], "need_baseline": need_b, "need_recent": need_r,
+        "n_baseline": len(baseline), "n_recent": len(recent),
+        "baseline_mean": None, "recent_mean": None, "change": None,
+    }
+    result: Optional[bool] = None
+    if len(baseline) < need_b or len(recent) < need_r:
+        status["status"] = "INCONCLUSIVE"
+    else:
+        b = sum(baseline) / len(baseline)
+        r = sum(recent) / len(recent)
+        status["baseline_mean"], status["recent_mean"] = round(b, 4), round(r, 4)
+        if spec["unit"] == "delta":
+            change: Optional[float] = r - b
+        else:
+            change = None if b == 0 else (r - b) / abs(b) * 100.0
+        if change is None:
+            status["status"] = "INCONCLUSIVE"
+            status["reason"] = ("the baseline mean is 0, so a percent change "
+                                "is undefined")
+        else:
+            status["change"] = round(change, 4)
+            t = spec["threshold"]
+            result = change <= t if t < 0 else change >= t
+            status["status"] = "DRIFTING" if result else "STEADY"
+    rs["drift"] = status
+    return None if value is None else result
 
 
 # --- per-call measurement ----------------------------------------------------
@@ -286,6 +396,8 @@ def _hit(rule: dict, event: dict, metrics: Dict[str, Optional[float]]) -> Option
     """True/False, or None when the call carries no data for this rule (an
     unscored call, or a score on a mono call): neither a hit nor a clear."""
     when = rule["when"]
+    if "drift" in when:
+        return None  # judged against the rule's own series in Monitor._evaluate
     if "metric" in when:
         v = metrics.get(when["metric"])
         if v is None:
@@ -451,6 +563,17 @@ def _report_ref(dest: Destinations, report_path: Optional[str]) -> Optional[str]
 
 def _describe_hit(rule: dict, event: dict) -> str:
     w = rule["when"]
+    if "drift" in w:
+        d = w["drift"]
+        unit = "%" if d["unit"] == "delta_pct" else ""
+        what = (f"{d['metric']} mean over the last {d['recent_calls']} calls "
+                f"moved {d['threshold']:+g}{unit} or more from the "
+                f"{d['baseline_calls']} calls before them")
+        obs = (event.get("_drift") or {}).get(rule["id"])
+        if obs and obs.get("change") is not None:
+            what += (f" ({obs['baseline_mean']:g} -> {obs['recent_mean']:g}, "
+                     f"change {obs['change']:+g}{unit})")
+        return what
     if "metric" in w:
         what = f"{w['metric']} {w['op']} {w['value']:g}"
     else:
@@ -722,6 +845,18 @@ class Store:
         _atomic_write(path, json.dumps(doc, indent=2) + "\n")
         return path
 
+    @property
+    def alerts_path(self) -> str:
+        return os.path.join(self.root, "alerts.jsonl")
+
+    def append_alert(self, row: dict) -> None:
+        """One line per alert transition, append-only (``hotato monitor
+        alerts`` and the workspace ``/alerts`` page read it). Never holds a
+        destination, a credential, audio or transcript text."""
+        line = json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
+        with open(self.alerts_path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+
 
 # --- the monitor -------------------------------------------------------------
 
@@ -854,10 +989,19 @@ class Monitor:
         now = self.clock()
         agent = event.get("agent_id")
         for rule in self.rules:
-            hit = _hit(rule, event, metrics)
+            key = f"{rule['id']}|{agent or ''}"
+            if "drift" in rule["when"]:
+                spec = rule["when"]["drift"]
+                if metrics.get(spec["metric"]) is None:
+                    continue  # no data on this call: the series is unchanged
+                rs = st["rules"].setdefault(key, {})
+                hit = _drift_update(spec, metrics[spec["metric"]], rs)
+                event.setdefault("_drift", {})[rule["id"]] = rs["drift"]
+            else:
+                hit = _hit(rule, event, metrics)
             if hit is None:
                 continue
-            rs = st["rules"].setdefault(f"{rule['id']}|{agent or ''}", {})
+            rs = st["rules"].setdefault(key, {})
             window = rule["window"]
             if window:
                 hist = (rs.get("history") or []) + [bool(hit)]
@@ -869,13 +1013,32 @@ class Monitor:
             if active:
                 cooled = (now - rs.get("last_fired", 0.0)) >= rule["cooldown_min"] * 60
                 if hit and (not rs.get("open") or cooled):
-                    if self._deliver(rule, event):
+                    delivered = self._deliver(rule, event)
+                    self._log_transition("FIRING", rule, event, now, delivered)
+                    if delivered:
                         rs["last_fired"], rs["open"] = now, True
                         fired.append(rule["id"])
             elif rs.get("open"):
                 self._resolve(rule, agent)
                 rs["open"] = False
+                self._log_transition("RESOLVED", rule, event, now, None)
         return fired
+
+    def _log_transition(self, state: str, rule: dict, event: dict, now: float,
+                        delivered: Optional[bool]) -> None:
+        append = getattr(self.store, "append_alert", None)
+        if append is None:
+            return  # a store without an alert log (the hosted console's)
+        row = {"at": _now_iso(now), "state": state, "rule_id": rule["id"],
+               "agent_id": event.get("agent_id"), "call_id": event["call_id"],
+               "stack": event.get("stack"), "score": event.get("score"),
+               "detail": _describe_hit(rule, event)}
+        if delivered is not None:
+            row["delivered"] = bool(delivered)
+        try:
+            append(row)
+        except OSError as exc:
+            _log(f"alert log not written ({type(exc).__name__}); alerts still sent")
 
     def _deliver(self, rule: dict, event: dict) -> bool:
         ref = _report_ref(self.dest, event.get("report_path"))
@@ -908,8 +1071,14 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 max_cycles: Optional[int] = None,
                 lister: Optional[Callable] = None,
                 fetcher: Optional[Callable] = None,
-                sessions: Optional[str] = None) -> int:
+                sessions: Optional[str] = None,
+                account_sid: Optional[str] = None,
+                auth_token: Optional[str] = None,
+                agent_id: Optional[str] = None,
+                model_id: Optional[str] = None) -> int:
     stack = (stack or "").strip().lower()
+    if stack not in STACKS:
+        raise ValueError(f"monitor supports {', '.join(STACKS)}; got {stack!r}")
     interval = parse_every(every)
     _capture.since_epoch(since)  # validate the window up front
     rules = load_rules(rules_path) if rules_path else []
@@ -932,15 +1101,28 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
         raise ValueError(
             f"--sessions is for {' and '.join(SESSION_STACKS)}; {stack} calls are "
             "listed through its API.")
+    if stack in _capture.MONO_STACKS and not allow_mono:
+        raise ValueError(
+            f"{stack} exports one combined channel: pass --allow-mono to score "
+            "its calls best-effort (silence timing and incident rules; the "
+            "per-call score is null).")
     if lister is None or fetcher is None:
+        overrides = {k: v for k, v in (("api_key", api_key),
+                                       ("account_sid", account_sid),
+                                       ("auth_token", auth_token),
+                                       ("agent_id", agent_id),
+                                       ("model_id", model_id)) if v}
         try:
-            creds = _capture.resolve_creds(
-                stack, {"api_key": api_key} if api_key else None)
+            creds = _capture.resolve_creds(stack, overrides or None)
         except ValueError as exc:
-            env = _capture.CONNECT_SPECS[stack]["env"]["api_key"]
+            raise ValueError(missing_creds_message(stack)) from exc
+        need = _LIST_NEEDS.get(stack)
+        if need and not creds.get(need):
+            env = _capture.CONNECT_SPECS[stack]["env"][need]
             raise ValueError(
-                f"monitor needs a {stack} API key: pass --api-key, export "
-                f"{env}=YOUR_KEY, or run hotato connect {stack}.") from exc
+                f"monitor lists {stack} calls per {need.replace('_', ' ')}: pass "
+                f"--{need.replace('_', '-')} or export {env}=..., or run "
+                f"hotato connect {stack}.")
     mon = Monitor(stack, Store(store), rules, dest, creds=creds,
                   allow_mono=allow_mono, backfill=since, limit=limit,
                   lister=lister, fetcher=fetcher)
@@ -973,6 +1155,29 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
             time.sleep(interval)
         except KeyboardInterrupt:
             return 0
+
+
+# The list endpoint of these stacks is scoped to one agent or model, so the
+# id is required up front instead of failing on the first cycle.
+_LIST_NEEDS = {"cartesia": "agent_id", "synthflow": "model_id"}
+
+# The flag each credential field has on `monitor run` (and `<stack> health`).
+_CRED_FLAGS = {"api_key": "--api-key", "account_sid": "--account-sid",
+               "auth_token": "--auth-token"}
+
+
+def missing_creds_message(stack: str, command: str = "monitor") -> str:
+    """One actionable line for missing credentials: the flag, the
+    environment variable and ``hotato connect`` for each required field."""
+    spec = _capture.CONNECT_SPECS[stack]
+    parts = []
+    for f in spec["fields"]:
+        flag = _CRED_FLAGS.get(f)
+        env = spec["env"].get(f, "")
+        parts.append((f"{flag} or " if flag else "") + f"export {env}=...")
+    noun = "an API key" if list(spec["fields"]) == ["api_key"] else "credentials"
+    return (f"{command} needs {stack} {noun}: {'; '.join(parts)}; or run "
+            f"hotato connect {stack}.")
 
 
 def _synthetic_event() -> dict:
@@ -1055,3 +1260,209 @@ def run_monitor_pin(call_id: str, *, store: str = "hotato-monitor",
         ref, from_dir=os.path.join(os.path.abspath(store), "autopsy"),
         out_dir=out_dir, expect=expect, contract_id=contract_id,
         reviewer=reviewer, force=force)
+
+
+# --- promote: failing calls -> one pinned contract per cluster ---------------
+
+PROMOTE_INDEX = "monitor-promoted.json"
+PROMOTE_SCHEMA = "hotato.monitorpromote.v1"
+
+
+# The incident kinds that carry a yield/hold decision a contract can pin
+# (hotato pin refuses the silence-timing kinds and the echo caveat).
+PINNABLE_TYPES = ("barge-in", "talk-over")
+
+
+def _cluster_key(agent_id: Optional[str], incident_type: str) -> str:
+    return f"{agent_id or 'all-agents'}/{incident_type}"
+
+
+def promote_candidates(store: str, *, call_ids: Optional[List[str]] = None,
+                       since: Optional[str] = None) -> dict:
+    """Group the store's failing calls (a dual-channel call with at least one
+    critical incident) by agent and by the type of the call's top critical
+    pinnable incident (barge-in or talk-over: the kinds with a yield/hold
+    decision), which is the incident promote pins. Each cluster lists its
+    calls worst first: most critical incidents, then most incidents, then
+    the longest call, then the newest. Calls that cannot become a contract
+    are listed in ``skipped`` with the reason (a mono recording, only
+    silence-timing critical incidents, no stored recording)."""
+    from . import monitor_trends as _trends
+
+    cutoff = _capture.since_epoch(since) if since else None
+    wanted = set(call_ids or [])
+    read = _trends.read_events(store)
+    index = Store(store).load_state()["index"]
+    clusters: Dict[str, dict] = {}
+    skipped: List[dict] = []
+    seen = set()
+    for ev in read["events"]:
+        cid = ev["call_id"]
+        if wanted and cid not in wanted:
+            continue
+        seen.add(cid)
+        if cutoff is not None and (ev["_at"] is None or ev["_at"] < cutoff):
+            continue
+        incidents = ev.get("incidents") or []
+        crit = [i for i in incidents if i.get("severity") == "critical"]
+        if not crit:
+            if wanted:
+                skipped.append({"call_id": cid, "reason": "no critical incident"})
+            continue
+        if ev.get("score") is None:
+            skipped.append({"call_id": cid, "reason": (
+                "mono recording: a contract needs the two-channel recording")})
+            continue
+        if not index.get(cid):
+            skipped.append({"call_id": cid, "reason": "no scored recording in the store"})
+            continue
+        top = next(((n, i) for n, i in enumerate(incidents, 1)
+                    if i.get("severity") == "critical"
+                    and i.get("type") in PINNABLE_TYPES), None)
+        if top is None:
+            kinds = sorted({str(i.get("type")) for i in crit})
+            skipped.append({"call_id": cid, "reason": (
+                f"critical incident(s) {', '.join(kinds)} carry no yield/hold "
+                "decision to pin; the pinnable kinds are barge-in and "
+                "talk-over")})
+            continue
+        rank, inc = top
+        key = _cluster_key(ev.get("agent_id"), str(inc.get("type")))
+        c = clusters.setdefault(key, {
+            "cluster": key, "agent_id": ev.get("agent_id"),
+            "incident_type": str(inc.get("type")), "calls": []})
+        c["calls"].append({
+            "call_id": cid, "incident": rank, "stack": ev.get("stack"),
+            "started_at": ev.get("started_at"),
+            "critical": len(crit), "incidents": len(incidents),
+            "duration_s": ev.get("duration_s"), "_at": ev["_at"] or 0.0})
+    for cid in sorted(wanted - seen):
+        skipped.append({"call_id": cid, "reason": "not in the store"})
+    out = []
+    for key in sorted(clusters):
+        c = clusters[key]
+        c["calls"].sort(key=lambda r: (-r["critical"], -r["incidents"],
+                                       -(r["duration_s"] or 0.0), -r["_at"],
+                                       r["call_id"]))
+        for r in c["calls"]:
+            r.pop("_at", None)
+        c["call_ids"] = [r["call_id"] for r in c["calls"]]
+        c["ranks"] = {r["call_id"]: r["incident"] for r in c["calls"]}
+        out.append(c)
+    return {"clusters": out, "skipped": skipped,
+            "unreadable_events": read["unreadable"]}
+
+
+def _load_promote_index(path: str) -> dict:
+    try:
+        with _errors.open_regular(path, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        return {"schema": PROMOTE_SCHEMA, "clusters": {}}
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path!r} is not readable JSON ({exc}); fix or move it "
+                         "(moving it lets promote pin every cluster again)") from exc
+    if (not isinstance(doc, dict) or doc.get("schema") != PROMOTE_SCHEMA
+            or not isinstance(doc.get("clusters"), dict)):
+        raise ValueError(f"{path!r} is not a {PROMOTE_SCHEMA} index")
+    return doc
+
+
+def run_monitor_promote(*, store: str = "hotato-monitor",
+                        out_dir: str = "contracts",
+                        call_ids: Optional[List[str]] = None,
+                        since: Optional[str] = None, dry_run: bool = False,
+                        reviewer: Optional[str] = None,
+                        clock: Callable[[], float] = time.time) -> dict:
+    """Promote live failing calls into pinned failure contracts: one contract
+    per cluster (agent x top critical incident type), minted from the
+    cluster's worst call through :func:`run_monitor_pin`, which keeps every
+    pin refusal. When the worst call is refused (for example its recording
+    fails the input-health gate) the next-worst is tried. The index
+    ``OUT/monitor-promoted.json`` records cluster -> contract -> call ids, so
+    a rerun skips a cluster already pinned and adds nothing; ``--dry-run``
+    lists what would be pinned and writes nothing. ``hotato prove
+    --contracts OUT`` runs the result."""
+    if not os.path.isdir(os.path.join(os.path.abspath(store), "events")):
+        raise ValueError(
+            f"{store!r} is not a monitor store (no events/ folder); point "
+            "--store at the directory hotato monitor run writes.")
+    cand = promote_candidates(store, call_ids=call_ids, since=since)
+    index_path = os.path.join(out_dir, PROMOTE_INDEX)
+    index = _load_promote_index(index_path)
+    rows: List[dict] = []
+    changed = False
+    for c in cand["clusters"]:
+        row = {"cluster": c["cluster"], "agent_id": c["agent_id"],
+               "incident_type": c["incident_type"], "calls": len(c["calls"]),
+               "call_ids": c["call_ids"], "worst_call": c["call_ids"][0],
+               "action": None, "contract_id": None, "bundle": None,
+               "refusals": []}
+        prior = index["clusters"].get(c["cluster"])
+        if prior:
+            row.update(action="already-pinned", contract_id=prior.get("contract_id"),
+                       bundle=prior.get("bundle"), worst_call=prior.get("call_id"))
+            rows.append(row)
+            continue
+        if dry_run:
+            row["action"] = "would-pin"
+            rows.append(row)
+            continue
+        for cid in c["call_ids"]:
+            try:
+                res = run_monitor_pin(cid, store=store, out_dir=out_dir,
+                                      incident=c["ranks"][cid],
+                                      reviewer=reviewer)
+            except ValueError as exc:
+                row["refusals"].append({"call_id": cid, "reason": str(exc)})
+                continue
+            row.update(action="pinned", worst_call=cid, contract_id=res["id"],
+                       bundle=res.get("dir"), ref=res["pin"]["ref"])
+            index["clusters"][c["cluster"]] = {
+                "cluster": c["cluster"], "agent_id": c["agent_id"],
+                "incident_type": c["incident_type"], "call_id": cid,
+                "ref": res["pin"]["ref"], "contract_id": res["id"],
+                "bundle": res.get("dir"), "call_ids": c["call_ids"],
+                "promoted_at": _now_iso(clock())}
+            changed = True
+            break
+        else:
+            row["action"] = "refused"
+        rows.append(row)
+    if changed:
+        _atomic_write(index_path, json.dumps(index, indent=2, sort_keys=True) + "\n")
+    counts = {a: sum(1 for r in rows if r["action"] == a)
+              for a in ("pinned", "would-pin", "already-pinned", "refused")}
+    import shlex
+
+    return {"kind": "monitor-promote", "schema": PROMOTE_SCHEMA,
+            "store": os.path.abspath(store), "out_dir": out_dir,
+            "index": index_path if (changed or os.path.isfile(index_path)) else None,
+            "dry_run": dry_run, "clusters": rows, "skipped_calls": cand["skipped"],
+            "unreadable_events": cand["unreadable_events"], "counts": counts,
+            "prove": f"hotato prove --contracts {shlex.quote(out_dir)}"}
+
+
+def render_promote_text(result: dict) -> str:
+    c = result["counts"]
+    head = ("hotato monitor promote (dry run): " if result["dry_run"]
+            else "hotato monitor promote: ")
+    lines = [head + f"{len(result['clusters'])} cluster(s) of failing calls; "
+             f"{c['pinned']} pinned, {c['would-pin']} would pin, "
+             f"{c['already-pinned']} already pinned, {c['refused']} refused"]
+    for r in result["clusters"]:
+        who = r["agent_id"] or "all agents"
+        what = {"pinned": f"pinned {r['worst_call']} -> {r['contract_id']}",
+                "would-pin": f"would pin {r['worst_call']}",
+                "already-pinned": f"already pinned as {r['contract_id']}",
+                "refused": "refused"}[r["action"]]
+        lines.append(f"  {r['incident_type']} on {who}: {r['calls']} call(s); {what}")
+        for ref in r["refusals"]:
+            lines.append(f"    {ref['call_id']}: {ref['reason']}")
+    for s in result["skipped_calls"]:
+        lines.append(f"  skipped {s['call_id']}: {s['reason']}")
+    if not result["clusters"]:
+        lines.append("  no failing dual-channel calls to promote")
+    if c["pinned"] or c["already-pinned"]:
+        lines += ["", "gate CI on them:", f"  {result['prove']}"]
+    return "\n".join(lines)
