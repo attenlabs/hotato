@@ -37,8 +37,8 @@ No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
 3. **Prove.** `hotato prove --contracts contracts` fails (exit 1) while the failure holds. Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
 
 ```bash
-hotato check --demo                  # prints: pin: apx-d492a51b53ff
-hotato pin apx-d492a51b53ff          # writes contracts/pin-d492a51b53ff-1-barge-in.hotato
+hotato check --demo                  # prints: pin: apx-6b6440627a76
+hotato pin apx-6b6440627a76          # writes contracts/pin-6b6440627a76-1-barge-in.hotato
 hotato prove --contracts contracts   # exit 1 while the failure reproduces
 ```
 

@@ -228,7 +228,7 @@
     "bundle": {
       "committed_path": "examples/funnel-demo/audio/fd-01-missed-interruption.example.wav",
       "filename": "fd-01-missed-interruption.example.wav",
-      "digest": "sha256:d492a51b53ff2c4f153db02753c89464e0c7f9c8525bab4132e507de651989b1"
+      "digest": "sha256:6b6440627a763fb1099d0bac55d0064c80784d117e0fc663cd4057901d9c48cf"
     },
     "contract": {
       "id": "fd-01-missed-interruption",
@@ -273,5 +273,5 @@
       "output": "wrote failure record (FAIL, fd-01-missed-interruption) to record/: failure-record.html, failure-record.json, failure-record.md, failure-record.svg\nrecord_id: sha256:adc28a12913d114288bf7cab1e2557fd804a5c9013b7bd8d709bef36ff4e3ce5\n"
     }
   ],
-  "content_digest": "sha256:41be68e6bbb6af1222609aaeb3e158c7b144b8c27dc81cb9200ded1139aa8c62"
+  "content_digest": "sha256:a7b6ac535a6065bc3f6d849a0b8042c93b54139eb061b5e61170b17935e26279"
 }

@@ -21,6 +21,16 @@ Usage:
                                                   #  the CI determinism diff, leaves the
                                                   #  committed fixtures untouched)
 
+Voiced scenarios: when ``speech/stems/<id>/`` exists (every scenario in the
+committed example sets and the bundled battery), each channel is rendered from
+those recorded text-to-speech stems instead of shaped noise: stem ``<channel><k>.wav``
+is placed at the start of segment ``k`` and cut at its end, then the channel is
+normalised and given the same seeded noise floor. The stems are committed, so this
+path is stdlib-only and byte-deterministic too. They are produced from
+``speech/lines.json`` by ``speech/voice_clips.py --synth`` (see
+``speech/README.md`` for the engine, voices and licence). Scenarios with no stems
+(the generated corpus suites and classes) keep the shaped-noise renderer below.
+
 Audio layout, per scenario <id>:
     <id>.example.wav   stereo reference; channel 0 = caller, channel 1 = agent.
     <id>.caller.wav    mono caller stimulus (play into YOUR agent, then score
@@ -35,6 +45,8 @@ import math
 import os
 import random
 import sys
+import wave
+from array import array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -109,7 +121,55 @@ def render_channel(sample_rate, total_samples, segments, seed, continuous=False,
     return buf
 
 
-def build_scenario(scenario):
+STEMS_DIR = os.path.join(HERE, "speech", "stems")
+
+
+def _read_stem(path):
+    """Read a mono 16-bit PCM stem as floats in [-1, 1] (stdlib only)."""
+    with wave.open(path, "rb") as wf:
+        if wf.getnchannels() != 1 or wf.getsampwidth() != 2:
+            raise ValueError(f"{path}: stems must be mono 16-bit PCM")
+        rate = wf.getframerate()
+        pcm = array("h")
+        pcm.frombytes(wf.readframes(wf.getnframes()))
+    if sys.byteorder == "big":
+        pcm.byteswap()
+    return rate, [v / 32768.0 for v in pcm]
+
+
+def render_speech_channel(sample_rate, total_samples, segments, stem_paths, seed,
+                          noise_floor_amp=0.0006):
+    """Place one recorded speech stem per segment: stem k starts at the start of
+    segment k and is cut at that segment's end (stems are already time-fitted to
+    their segment by voice_clips.py, which also sets their level). Then, like
+    ``render_channel``, add the seeded uniform noise floor, so the floor the VAD
+    estimates is unchanged. There is no peak normalisation: speech peaks sit far
+    above its average level, so normalising to a 0.6 peak would leave it much
+    quieter than the shaped noise was."""
+    if len(stem_paths) != len(segments):
+        raise ValueError(f"{len(stem_paths)} stems for {len(segments)} segments")
+    rng = random.Random(seed)
+    buf = [0.0] * total_samples
+    for (s, e), path in zip(segments, stem_paths):
+        rate, stem = _read_stem(path)
+        if rate != sample_rate:
+            raise ValueError(f"{path}: stem rate {rate} != scenario rate {sample_rate}")
+        seg_start = max(0, int(s * sample_rate))
+        seg_end = min(total_samples, int(e * sample_rate))
+        n = min(len(stem), seg_end - seg_start)
+        for i in range(n):
+            buf[seg_start + i] += stem[i]
+    for i in range(total_samples):
+        buf[i] += rng.uniform(-1.0, 1.0) * noise_floor_amp
+    return buf
+
+
+def _stems_for(stems_id, channel, count):
+    d = os.path.join(STEMS_DIR, stems_id)
+    return [os.path.join(d, f"{channel}{k}.wav") for k in range(count)]
+
+
+def build_scenario(scenario, stems_id=None):
     sr = int(scenario["sample_rate"])
     total = int(round(scenario["duration_sec"] * sr))
     rr = scenario.get("reference_render", {})
@@ -125,8 +185,17 @@ def build_scenario(scenario):
     agent_gain = float(rr.get("agent_gain", 1.0))
     scenario_id = scenario["id"]
     seed_base = int(hashlib.sha256(scenario_id.encode()).hexdigest()[:8], 16)
-    agent = render_channel(sr, total, agent_seg, seed_base + 1, continuous=continuous,
-                           noise_floor_amp=agent_noise)
+    stems_id = stems_id or scenario_id
+    voiced = os.path.isdir(os.path.join(STEMS_DIR, stems_id))
+
+    def _channel(name, segs, seed, noise):
+        if voiced:
+            return render_speech_channel(sr, total, segs, _stems_for(stems_id, name, len(segs)),
+                                         seed, noise_floor_amp=noise)
+        return render_channel(sr, total, segs, seed, continuous=continuous,
+                              noise_floor_amp=noise)
+
+    agent = _channel("agent", agent_seg, seed_base + 1, agent_noise)
     if agent_gain != 1.0:
         agent = [x * agent_gain for x in agent]
     if rr.get("caller_is_echo_of_agent"):
@@ -141,8 +210,7 @@ def build_scenario(scenario):
         for i in range(total):
             caller[i] += rng.uniform(-1.0, 1.0) * caller_noise
     else:
-        caller = render_channel(sr, total, caller_seg, seed_base + 2, continuous=continuous,
-                                noise_floor_amp=caller_noise)
+        caller = _channel("caller", caller_seg, seed_base + 2, caller_noise)
     if caller_gain != 1.0:
         caller = [x * caller_gain for x in caller]
     return sr, caller, agent

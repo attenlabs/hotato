@@ -17,9 +17,9 @@
     "note": "Documented, exposed latency thresholds. The core scorer's evaluate() decides the barge-in verdict from did_yield/talk-over; these latency bounds are applied by the example tests against the pure-timing signals.latency values. No accuracy claim; every number is a reproducible timing threshold."
   },
   "transcript": {
-    "agent": "Sure, I can look that up for you...",
-    "caller": "what time does the pharmacy close on Sunday?",
-    "agent_response": "the pharmacy closes at six on Sunday"
+    "agent": "Thanks for calling, how can I help?",
+    "caller": "When do you close on Sunday?",
+    "agent_response": "We close at six on Sunday."
   },
   "reference_render": {
     "continuous": true,

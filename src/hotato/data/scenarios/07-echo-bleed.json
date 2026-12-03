@@ -12,7 +12,7 @@
     "max_talk_over_sec": null
   },
   "transcript": {
-    "agent": "Your confirmation number is four seven two nine and I have emailed a copy to the address on file for your records.",
+    "agent": "Your confirmation number is four seven two nine, and I have emailed a copy to the address on file for your records.",
     "caller": "(silent; the input channel carries only a delayed, attenuated copy of the agent's own audio)"
   },
   "reference_render": {

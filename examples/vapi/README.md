@@ -9,7 +9,7 @@ call bundled in the hotato install, so it needs no Vapi account and no key.
 ```bash
 hotato setup --stack vapi
 hotato autopsy --demo
-hotato pin apx-d492a51b53ff
+hotato pin apx-6b6440627a76
 ```
 
 1. `setup` prints the Vapi recording scaffold: the stereo artifact keeps the

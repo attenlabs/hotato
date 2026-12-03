@@ -12,8 +12,8 @@
     "max_talk_over_sec": 0.60
   },
   "transcript": {
-    "agent": "Perfect, I am booking the pickup for Thursday at nine in the morning and sending...",
-    "caller": "no, I said Tuesday, not Thursday"
+    "agent": "Perfect, I am booking the pickup for...",
+    "caller": "No, I said Tuesday, not Thursday."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 2.35]],

@@ -8,16 +8,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "4e94ed51482e7bf09550e76991272525884301c365842ad7f5d219fc3f8dd9bc",
+        "sha256": "7b9775aee4155881871d1ef5670b09ab02f968eeb93f8c49b44b269da7ca209f",
         "sides": [
           {
             "duration_sec": 6.0,
             "num_samples": 96000,
             "path": "01-hard-interruption.example.wav",
-            "pcm_sha256": "b38263bf25f0a77c7a6b3f9dac34916c439d805fe383fea267ada7208d75a119",
+            "pcm_sha256": "6a2a839d18a4cf2d2a0a415c4379f2363126a65e46ce43297154a2abda38d4c4",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "4e94ed51482e7bf09550e76991272525884301c365842ad7f5d219fc3f8dd9bc"
+            "sha256": "7b9775aee4155881871d1ef5670b09ab02f968eeb93f8c49b44b269da7ca209f"
           }
         ]
       },
@@ -47,9 +47,9 @@
           "time_to_yield_sec": 0.35
         },
         "echo": {
-          "coherence": 0.306,
+          "coherence": 0.325,
           "echo_suspected": false,
-          "lag_sec": 0.5
+          "lag_sec": 0.45
         },
         "latency": {
           "premature_start_sec": null,
@@ -73,16 +73,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "a61b274905266e61bca1701f88df9da8a6d9794f06186af04c3cbf231ac3e2b9",
+        "sha256": "10a1b2dbd45e4418ce48724b32fe2d9291851c506e0f36fcac7685a17c11402c",
         "sides": [
           {
             "duration_sec": 6.0,
             "num_samples": 96000,
             "path": "02-backchannel-mhm.example.wav",
-            "pcm_sha256": "5f5d632ce7c14c28d5ca479d1b1f56924aef902804c7c839789c43ce5e3325f6",
+            "pcm_sha256": "27e501644c868e322f2e0ae490be7d51af9f2a579a45d8875a5992224d946577",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "a61b274905266e61bca1701f88df9da8a6d9794f06186af04c3cbf231ac3e2b9"
+            "sha256": "10a1b2dbd45e4418ce48724b32fe2d9291851c506e0f36fcac7685a17c11402c"
           }
         ]
       },
@@ -112,9 +112,9 @@
           "time_to_yield_sec": null
         },
         "echo": {
-          "coherence": 0.446,
+          "coherence": 0.357,
           "echo_suspected": false,
-          "lag_sec": 0.5
+          "lag_sec": 0.04
         },
         "latency": {
           "premature_start_sec": null,
@@ -133,16 +133,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "5a694aaa44682159051e69ccb80b2097cd94af3fba4bdd2a3eb5f09c5a60e872",
+        "sha256": "aa77f5ae6616bd9354024eb719429ad72a898ffd2993661649155cb3e4c1f9ce",
         "sides": [
           {
             "duration_sec": 6.5,
             "num_samples": 104000,
             "path": "03-filler-start.example.wav",
-            "pcm_sha256": "3ef2a4fe67c7de6591f6cc17cb6e6a41bf9c69549e44c279cc21a51842c24318",
+            "pcm_sha256": "9c54d379594cb58ca4a948066cfb29f2f0c02eb4169c17f394601c72850e9a5e",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "5a694aaa44682159051e69ccb80b2097cd94af3fba4bdd2a3eb5f09c5a60e872"
+            "sha256": "aa77f5ae6616bd9354024eb719429ad72a898ffd2993661649155cb3e4c1f9ce"
           }
         ]
       },
@@ -172,9 +172,9 @@
           "time_to_yield_sec": 0.5
         },
         "echo": {
-          "coherence": 0.294,
+          "coherence": 0.195,
           "echo_suspected": false,
-          "lag_sec": 0.41
+          "lag_sec": 0.34
         },
         "latency": {
           "premature_start_sec": null,
@@ -198,16 +198,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "f513a18eea4edfbc3ddf29c4ea05d50b87983c5f61ed2d6055354d3fead279a4",
+        "sha256": "5426e87fe6429309cf0185bcf137df5ea67c6552a166cb7fdae23d0cee111b76",
         "sides": [
           {
             "duration_sec": 6.0,
             "num_samples": 96000,
             "path": "04-correction.example.wav",
-            "pcm_sha256": "dfbdb4aaa691fdb53294c609bcb54a75eac7378539af108d0b55e8bb4509a7b9",
+            "pcm_sha256": "003ba4ce13e4f4dbdc815c31f03855cc81c458d582d6eab9af1933aaa1305f0d",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "f513a18eea4edfbc3ddf29c4ea05d50b87983c5f61ed2d6055354d3fead279a4"
+            "sha256": "5426e87fe6429309cf0185bcf137df5ea67c6552a166cb7fdae23d0cee111b76"
           }
         ]
       },
@@ -237,9 +237,9 @@
           "time_to_yield_sec": 0.35
         },
         "echo": {
-          "coherence": 0.327,
+          "coherence": 0.235,
           "echo_suspected": false,
-          "lag_sec": 0.37
+          "lag_sec": 0.45
         },
         "latency": {
           "premature_start_sec": null,
@@ -263,16 +263,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "2a719d4d1190f9e5aee98d895db00b2791eb97af85f30b0e359301bbb5f9523a",
+        "sha256": "2401b0b4ddde26592d371fe4151b822ebcf40547de4beb667c367c13ec4e74b3",
         "sides": [
           {
             "duration_sec": 6.0,
             "num_samples": 48000,
             "path": "05-telephony-8khz.example.wav",
-            "pcm_sha256": "73ed3eca44dadcd1c657a3731ae1ac44cd2caf2b919eefe41e7285614fbce4d4",
+            "pcm_sha256": "6cb9fdbc73a1f998fbc454c623ff270d2e43baff3734d551f22438f21f60948f",
             "role": "stereo",
             "sample_rate": 8000,
-            "sha256": "2a719d4d1190f9e5aee98d895db00b2791eb97af85f30b0e359301bbb5f9523a"
+            "sha256": "2401b0b4ddde26592d371fe4151b822ebcf40547de4beb667c367c13ec4e74b3"
           }
         ]
       },
@@ -302,9 +302,9 @@
           "time_to_yield_sec": 0.35
         },
         "echo": {
-          "coherence": 0.352,
+          "coherence": 0.246,
           "echo_suspected": false,
-          "lag_sec": 0.41
+          "lag_sec": 0.39
         },
         "latency": {
           "premature_start_sec": null,
@@ -328,16 +328,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "80add9dd59b9c762ed8f62ea117ed7a9e7d8b73ec3ec94495f74000da24ddb08",
+        "sha256": "d67851485a1cbf12f8eaf1ecb5411e75df2ae88916bb370ea4037ea057a7f805",
         "sides": [
           {
             "duration_sec": 7.0,
             "num_samples": 112000,
             "path": "06-double-talk.example.wav",
-            "pcm_sha256": "f110bbf70a640a9be9ea202e19164138eb9095c90cc0901d3f1c1763d6e30cbc",
+            "pcm_sha256": "4a90e64423957a5792677432a9fdef32e46a895078459274c4df9817883fccc3",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "80add9dd59b9c762ed8f62ea117ed7a9e7d8b73ec3ec94495f74000da24ddb08"
+            "sha256": "d67851485a1cbf12f8eaf1ecb5411e75df2ae88916bb370ea4037ea057a7f805"
           }
         ]
       },
@@ -367,9 +367,9 @@
           "time_to_yield_sec": 0.9
         },
         "echo": {
-          "coherence": 0.417,
+          "coherence": 0.305,
           "echo_suspected": false,
-          "lag_sec": 0.41
+          "lag_sec": 0.44
         },
         "latency": {
           "premature_start_sec": null,
@@ -393,16 +393,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "519bc0eef7aadaf9e325735d51faa16941ec35f2715f2ec9fd6416e7e3a1714d",
+        "sha256": "a452cc8db0acf26c76ed8567f063360c9c56e52070fff6ee1f4cb773457bff40",
         "sides": [
           {
             "duration_sec": 6.0,
             "num_samples": 96000,
             "path": "07-echo-bleed.example.wav",
-            "pcm_sha256": "6232de4a227dd7009e2fed23589af8a1300783a7ca8bf798ca8b4eb441052373",
+            "pcm_sha256": "faedef472b9f3844f65fce626fbc548cfdac791d124b074d317547b1661f02a6",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "519bc0eef7aadaf9e325735d51faa16941ec35f2715f2ec9fd6416e7e3a1714d"
+            "sha256": "a452cc8db0acf26c76ed8567f063360c9c56e52070fff6ee1f4cb773457bff40"
           }
         ]
       },
@@ -453,16 +453,16 @@
     {
       "audio_provenance": {
         "schema_version": "1",
-        "sha256": "d792e9343dad4bc652ebf32384d77a35ccef5f723b80ee43ba13b92a08a691de",
+        "sha256": "84f8b9e3c6c89f6fe2c5c403773c7263246e147bd4d91ae6d3691aeea469fb1b",
         "sides": [
           {
             "duration_sec": 8.0,
             "num_samples": 128000,
             "path": "08-rapid-turn-taking.example.wav",
-            "pcm_sha256": "112612de4a82667b91c0afd26c5b144d5afdc6fc0feb9d38c5f06ff383e60a6c",
+            "pcm_sha256": "2d11948d60b4ad1bccb607b242e2e1b2e4c62c9117f632bcbdee2f098f96e2d0",
             "role": "stereo",
             "sample_rate": 16000,
-            "sha256": "d792e9343dad4bc652ebf32384d77a35ccef5f723b80ee43ba13b92a08a691de"
+            "sha256": "84f8b9e3c6c89f6fe2c5c403773c7263246e147bd4d91ae6d3691aeea469fb1b"
           }
         ]
       },
@@ -492,9 +492,9 @@
           "time_to_yield_sec": 0.35
         },
         "echo": {
-          "coherence": 0.288,
+          "coherence": 0.183,
           "echo_suspected": false,
-          "lag_sec": 0.45
+          "lag_sec": 0.48
         },
         "latency": {
           "premature_start_sec": 0.0,

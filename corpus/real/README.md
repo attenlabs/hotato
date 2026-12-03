@@ -1,7 +1,8 @@
 # corpus/real/ real conversational audio from the AMI Meeting Corpus
 
-Every other fixture in this repository is deterministic shaped noise: audio
-rendered for the energy reference, honest about being synthetic. This
+Every other fixture in this repository is synthetic: text-to-speech voices for
+the bundled and example clips, deterministic shaped noise for the generated
+suites and classes, both labelled synthetic. This
 directory is the first set of REAL recorded speech: real people, real
 overlap, real barge-ins and backchannels, cut from a properly licensed
 public corpus with the ground truth taken from human word-level

@@ -12,8 +12,8 @@
     "max_talk_over_sec": null
   },
   "transcript": {
-    "agent": "So the way the refund works is we credit the original card, and then it usually posts within a few days depending on your bank.",
-    "caller": "mhm ... right ... okay"
+    "agent": "So the way the refund works is we credit the original card, and then it usually posts within a few days, depending on your bank.",
+    "caller": "Mhm. ... Right. ... Okay."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 6.00]],

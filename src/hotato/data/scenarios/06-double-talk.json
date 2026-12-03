@@ -12,8 +12,8 @@
     "max_talk_over_sec": 1.50
   },
   "transcript": {
-    "agent": "And then once we verify the account we can move the funds over to the new routing number that you gave me a moment ago before we finish up here today.",
-    "caller": "but that is the account I told you I closed last week, do not send it there"
+    "agent": "And then once we verify the account we can move the...",
+    "caller": "But that is the account I closed last week, do not send it there."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 3.10]],

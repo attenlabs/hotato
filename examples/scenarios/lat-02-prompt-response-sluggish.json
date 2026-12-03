@@ -17,9 +17,9 @@
     "note": "Same exposed latency bound as lat-01. Here the measured response_gap_sec exceeds it: the agent yields correctly (barge-in verdict still passes) but then leaves a long dead-air gap before answering. The latency axis is what fails."
   },
   "transcript": {
-    "agent": "Sure, I can look that up for you...",
-    "caller": "what time does the pharmacy close on Sunday?",
-    "agent_response": "the pharmacy closes at six on Sunday"
+    "agent": "Thanks for calling, how can I help?",
+    "caller": "When do you close on Sunday?",
+    "agent_response": "We close at six on Sunday."
   },
   "reference_render": {
     "continuous": true,

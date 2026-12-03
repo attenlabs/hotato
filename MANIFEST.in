@@ -77,6 +77,9 @@ recursive-include deploy *
 # absent; tests that need genuinely-absent heavy real audio skip cleanly.
 recursive-include corpus *.json *.py *.md *.html
 recursive-include examples *.json *.jsonl *.py *.md *.sh *.yaml *.yml *.toml
+# The voiced examples' speech stems (small mono WAVs): tests/conftest.py re-renders
+# the pruned example clips from them, byte-identical to the committed clips.
+recursive-include examples/speech/stems *.wav
 # the TypeScript SDK: tests/test_publish_metadata.py checks its package files
 recursive-include sdk *.json *.ts *.mjs *.md LICENSE
 prune sdk/typescript/node_modules

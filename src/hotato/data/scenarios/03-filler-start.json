@@ -12,8 +12,8 @@
     "max_talk_over_sec": 1.00
   },
   "transcript": {
-    "agent": "I have you down for the two bedroom suite with the late checkout option and the...",
-    "caller": "um, actually, can we make that a one bedroom instead"
+    "agent": "I have you down for the two bedroom suite with the...",
+    "caller": "Um, actually, can we do a one bedroom instead?"
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 2.80]],

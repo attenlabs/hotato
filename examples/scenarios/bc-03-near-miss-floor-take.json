@@ -12,8 +12,8 @@
     "max_talk_over_sec": null
   },
   "transcript": {
-    "agent": "And then the technician will call you when they are about fifteen minutes out so you have time to move the car out of the driveway before they arrive.",
-    "caller": "yeah no totally that makes sense"
+    "agent": "And then the technician will call you when they are about fifteen minutes out, so you have time to move the car out of the driveway before they arrive.",
+    "caller": "Yeah, totally."
   },
   "reference_render": {
     "agent_segments_sec": [[0.20, 6.50]],

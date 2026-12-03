@@ -373,7 +373,9 @@ to "this is just energy VAD, rebuildable in a weekend."
    probability (identical through the ONNX and torch paths), so at Silero's
    default threshold the neural track is empty there and the timing math
    reports no yield on any of the 48. This measures the fixtures, not any
-   agent. Point the neural cross-check at real recordings.
+   agent. Point the neural cross-check at real recordings. (Measured on the
+   earlier shaped-noise renders; the bundled and example clips are now
+   text-to-speech, see `examples/speech/README.md`.)
  - **On a real-speech recording** (a dual-channel barge-in fixture assembled
    from a recorded human utterance) both backends returned the same yield
    verdict; the measured yield timing differed (energy 0.65 s including its
@@ -389,11 +391,13 @@ to "this is just energy VAD, rebuildable in a weekend."
 
 ## How validity is measured, not claimed
 
-The bundled fixtures are synthetic: band-limited, syllable-modulated noise
-rendered from exact segment boundaries declared in each scenario's
-`reference_render` block (`caller_segments_sec`, `agent_segments_sec`, and an
-optional `continuous` flag that renders one unbroken run per segment so the
-active track equals the rendered boundaries to within one hop). Because the true
+The bundled fixtures are synthetic: two text-to-speech voices (a caller and an
+agent, Kokoro-82M; see `examples/speech/README.md`) placed on the exact segment
+boundaries declared in each scenario's `reference_render` block
+(`caller_segments_sec`, `agent_segments_sec`, and an optional `continuous` flag
+whose lines keep no inner pause, so the active track equals the rendered
+boundaries to within one hop). The generated suites and classes under `corpus/`
+are band-limited, syllable-modulated noise rendered from the same kind of block. Because the true
 boundaries are known exactly, the scorer's **own measurement error** is
 computable, and that is what to report, rather than an accuracy score:
 
