@@ -712,28 +712,70 @@ def quick_start_text() -> str:
 
 
 # --- the self-contained HTML report ------------------------------------------
+#
+# Reading order, top to bottom: the verdict (one line naming the worst
+# incident and the second it happened), the two-channel timeline with that
+# moment shaded, the one next command, then one short card per incident. The
+# recording facts, the method and the scope notes sit in a closed <details>
+# at the foot: the same text as before, folded rather than shown first.
 
 _WAVE_W = 624       # plot width, matching report._PW
-_WAVE_GUT = 92      # left gutter, matching report._GUT
-_WAVE_H = 76        # per-track height
+_WAVE_GUT = 64      # left gutter: room for the "caller" / "agent" labels
+_WAVE_H = 64        # per-track height
 _WAVE_BUCKETS = 312
 
 _EXTRA_CSS = """
-.ihead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.eyebrow{color:%(muted)s;font-size:13px;margin:0 0 10px;
+ display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.eyebrow .logo{width:18px;height:18px;border-radius:6px;margin:0;
+ box-shadow:0 0 0 3px %(ember_halo)s}
+.eyebrow b{color:%(cream)s;font-weight:650}
+.verdict{display:flex;align-items:flex-start;gap:12px;margin:0 0 6px}
+.verdict .h1{font-size:24px;line-height:1.3}
+.vsub{color:%(muted)s;font-size:14px;margin:0 0 16px}
+.vsub b{color:%(cream)s;font-weight:600}
 .sev{font-weight:800;font-size:12px;letter-spacing:0.05em;color:%(on_accent)s;
- border-radius:7px;padding:3px 10px}
+ border-radius:7px;padding:3px 10px;white-space:nowrap}
+.verdict .sev{margin-top:6px}
 .sev-critical{background:%(red)s}
 .sev-warning{background:%(caller)s}
+.sev-clear{background:%(green)s}
+.tlcard{padding:14px 16px 10px}
+.tlhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+ font-size:13px;color:%(muted)s;margin-bottom:4px}
+.tlhead .legend{margin-left:0}
+.wavewrap{margin:4px 0 0}
+.wavewrap svg{display:block;width:100%%;height:auto}
+.next{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+ background:%(card2)s;border:1px solid %(line)s;border-left:3px solid %(ember)s;
+ border-radius:10px;padding:10px 14px;margin:0 0 22px;font-size:13.5px}
+.next .nk{color:%(ember)s;font-weight:700}
+.next code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ font-size:14px;color:%(cream)s;word-break:break-all}
+.next .nd{color:%(muted)s;font-size:12.5px;flex-basis:100%%}
+.sechead{font-size:15px;font-weight:650;margin:4px 0 10px}
+.icard{padding:14px 18px;margin-bottom:12px}
+.ihead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .ikind{font-size:15px;font-weight:650}
 .iid{margin-left:auto;color:%(muted)s;font-size:12px;
  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.iplain{color:%(cream)s;font-size:14px;margin:4px 0 2px}
+.iplain::first-letter{text-transform:uppercase}
 .idetail{color:%(muted)s;font-size:12.5px;margin:4px 0 2px;
  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.iplain{color:%(cream)s;font-size:13.5px;margin:6px 0 2px}
+.iatlas{color:%(muted)s;font-size:12.5px;margin:4px 0 2px;word-break:break-all}
 .iconf{color:%(muted)s;font-size:12.5px;margin:4px 0 2px}
 .icost{color:%(cream)s;font-size:12.5px;margin:6px 0 2px;font-weight:600}
-.wavewrap{overflow-x:auto;margin:8px 0 2px;padding-bottom:4px}
 .scopenote{color:%(muted)s;font-size:12.5px;margin:6px 0 12px}
+details.more{margin-top:22px;border-top:1px solid %(line)s;padding-top:14px}
+details.more summary{cursor:pointer;color:%(muted)s;font-size:13px}
+details.more .scopenote{margin:8px 0}
+.facts{border-collapse:collapse;font-size:12.5px;margin:10px 0 4px}
+.facts th,.facts td{text-align:left;padding:4px 16px 4px 0;
+ border-bottom:1px solid %(line)s}
+.facts th{color:%(muted)s;font-weight:600}
+.facts td{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (max-width:520px){.verdict .h1{font-size:20px}.iid{margin-left:0}}
 """
 
 # Only appended when a trace is attached, so a no-trace report is unchanged.
@@ -757,13 +799,86 @@ def _bucket_peaks(rms: List[float], buckets: int) -> List[float]:
     return out
 
 
+def _incident_span_sec(inc: dict) -> Optional[float]:
+    """How long the incident's measured event lasts from its onset, read from
+    the measurements the incident already carries (overlap, gap, trailing
+    silence, mono silence), or None when the kind has no duration (echo)."""
+    m = inc.get("measurements") or {}
+    for key in ("overlap_sec", "gap_sec", "trailing_silence_sec",
+                "silence_sec"):
+        v = m.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            return float(v)
+    return None
+
+
+def _headline(inc: dict) -> str:
+    """The verdict line for one incident: who did what, for how long, and the
+    second it started. Every number is the incident's own measurement at the
+    same precision the CLI prints."""
+    m = inc.get("measurements") or {}
+    t = f'{inc["t_sec"]:.2f} s'
+    sk = inc.get("scan_kind")
+    if sk == "overlap_while_agent_talking":
+        return (f'Agent talked over the caller for '
+                f'{float(m.get("overlap_sec") or 0.0):.2f} s at {t}')
+    if sk == "agent_start_during_caller":
+        return (f'Agent started talking over the caller for '
+                f'{float(m.get("overlap_sec") or 0.0):.2f} s at {t}')
+    if sk == "long_response_gap":
+        gap = float(m.get("gap_sec") or 0.0)
+        if inc["kind_key"] == "dead-air":
+            return f'Caller waited {gap:.2f} s of dead air at {t}'
+        return f'Agent took {gap:.2f} s to respond at {t}'
+    if sk == "agent_stop_no_caller":
+        return (f'{float(m.get("trailing_silence_sec") or 0.0):.2f} s of '
+                f'silence after the agent stopped at {t}')
+    if sk == "echo_correlated_activity":
+        return f"Caller channel tracks the agent's own audio at {t}"
+    if "silence_sec" in m:  # mono: a measured silence span, no attribution
+        return f'All activity stopped for {float(m["silence_sec"]):.2f} s at {t}'
+    return f'{inc["kind"]} at {t}'
+
+
+def _next_step(result: dict) -> Optional[Tuple[str, str, str]]:
+    """The one next step for the worst incident, as (label, text, note).
+    A two-channel BARGE-IN or TALK-OVER pins straight into a failure
+    contract (the kinds ``hotato pin`` accepts); any other kind points at
+    its atlas entry when it has one; otherwise there is no step to show."""
+    incidents = result["incidents"]
+    if not incidents:
+        return None
+    top = incidents[0]
+    if (result["mode"] == "stereo"
+            and top["kind_key"] in ("barge-in", "talk-over")):
+        return ("Next", f'hotato pin {top["id"]}',
+                f'Pins incident #{top["rank"]} as a failure contract that '
+                'expects the agent to yield.')
+    if top.get("atlas"):
+        a = top["atlas"]
+        return ("Read", f'{a["id"]} {a["url"]}',
+                f'The atlas entry for incident #{top["rank"]}.')
+    return None
+
+
+def _nice_step(dur: float) -> float:
+    for step in (0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0):
+        if dur / step <= 10:
+            return step
+    return 600.0
+
+
 def _waveform_svg(tracks, duration: float, incidents: List[dict],
                   colors: dict) -> str:
     """One SVG: the per-channel RMS envelope (drawn from the same measured
     frame values the analysis walked) with a marker line per incident,
-    labeled by rank. Deterministic text: fixed-precision coordinates only."""
+    labeled by rank. The worst incident (#1) also gets its measured span
+    shaded and its onset second printed beside the marker. Deterministic
+    text: fixed-precision coordinates only."""
     n_tracks = len(tracks)
-    height = n_tracks * _WAVE_H + 34
+    plot_h = n_tracks * _WAVE_H
+    top_pad = 22
+    height = top_pad + plot_h + 26
     width = _WAVE_GUT + _WAVE_W + 30
     dur = duration or 1.0
     track_color = {"caller": colors["caller"], "agent": colors["agent"],
@@ -777,12 +892,44 @@ def _waveform_svg(tracks, duration: float, incidents: List[dict],
         f'viewBox="0 0 {width} {height}" '
         'aria-label="Waveform with one marker per incident">',
     ]
+    # Shade the worst incident's measured span first, so the audio draws over it.
+    if incidents:
+        top = incidents[0]
+        span = _incident_span_sec(top)
+        if span:
+            x1 = X(top["t_sec"])
+            x2 = X(top["t_sec"] + span)
+            color = (colors["red"] if top["severity"] == "CRITICAL"
+                     else colors["ember"])
+            parts.append(
+                f'<rect x="{x1:.1f}" y="{top_pad - 4}" '
+                f'width="{max(1.5, x2 - x1):.1f}" height="{plot_h + 4}" '
+                f'fill="{color}" fill-opacity="0.16" />'
+            )
+    # Time grid.
+    step = _nice_step(dur)
+    axis_y = top_pad + plot_h + 18
+    k = 0
+    while k * step <= dur + 1e-9:
+        t = k * step
+        x = X(t)
+        parts.append(
+            f'<line x1="{x:.1f}" y1="{top_pad}" x2="{x:.1f}" '
+            f'y2="{top_pad + plot_h:.1f}" stroke="{colors["grid"]}" '
+            'stroke-width="1" stroke-opacity="0.5" />'
+        )
+        anchor = "start" if k == 0 else "middle"
+        parts.append(
+            f'<text x="{x:.1f}" y="{axis_y}" text-anchor="{anchor}" '
+            f'fill="{colors["muted"]}" font-size="12">{t:g}s</text>'
+        )
+        k += 1
     for ti, (name, rms) in enumerate(tracks):
-        base = ti * _WAVE_H
+        base = top_pad + ti * _WAVE_H
         mid = base + _WAVE_H / 2
         parts.append(
-            f'<text x="8" y="{mid + 4:.1f}" fill="{colors["muted"]}" '
-            f'font-size="12">{name}</text>'
+            f'<text x="6" y="{mid + 4:.1f}" fill="{track_color[name]}" '
+            f'font-size="13" font-weight="600">{name}</text>'
         )
         parts.append(
             f'<line x1="{_WAVE_GUT}" y1="{mid:.1f}" '
@@ -792,109 +939,142 @@ def _waveform_svg(tracks, duration: float, incidents: List[dict],
         peaks = _bucket_peaks(rms, _WAVE_BUCKETS)
         bw = _WAVE_W / _WAVE_BUCKETS
         for b, p in enumerate(peaks):
-            h = max(1.0, p * (_WAVE_H / 2 - 6))
+            h = max(1.0, p * (_WAVE_H / 2 - 5))
             x = _WAVE_GUT + b * bw
             parts.append(
                 f'<rect x="{x:.1f}" y="{mid - h:.1f}" width="{bw:.1f}" '
                 f'height="{2 * h:.1f}" fill="{track_color[name]}" '
-                'fill-opacity="0.75" />'
+                'fill-opacity="0.8" />'
             )
-    # Incident markers, over the full height, labeled by rank.
+    # Incident markers, over the full height, labeled by rank; #1 also
+    # carries its onset second.
     for inc in incidents:
         x = X(inc["t_sec"])
         color = (colors["red"] if inc["severity"] == "CRITICAL"
                  else colors["ember"])
         parts.append(
-            f'<line x1="{x:.1f}" y1="6" x2="{x:.1f}" '
-            f'y2="{n_tracks * _WAVE_H:.1f}" stroke="{color}" '
-            'stroke-width="2" stroke-opacity="0.9" />'
+            f'<line x1="{x:.1f}" y1="{top_pad - 4}" x2="{x:.1f}" '
+            f'y2="{top_pad + plot_h:.1f}" stroke="{color}" '
+            'stroke-width="2" stroke-opacity="0.95" />'
         )
+        label = f'#{inc["rank"]}'
+        if inc["rank"] == 1:
+            label += f' {inc["t_sec"]:.2f}s'
+        anchor = "end" if x > _WAVE_GUT + _WAVE_W * 0.8 else "start"
+        lx = x - 4 if anchor == "end" else x + 4
         parts.append(
-            f'<text x="{x + 3:.1f}" y="16" fill="{color}" '
-            f'font-size="11" font-weight="700">#{inc["rank"]}</text>'
+            f'<text x="{lx:.1f}" y="{top_pad - 8}" text-anchor="{anchor}" '
+            f'fill="{color}" font-size="13" font-weight="700">{label}</text>'
         )
-    # Time axis: start / end labels.
-    axis_y = n_tracks * _WAVE_H + 22
-    parts.append(
-        f'<text x="{_WAVE_GUT}" y="{axis_y}" fill="{colors["muted"]}" '
-        'font-size="11">0.0s</text>'
-    )
-    parts.append(
-        f'<text x="{_WAVE_GUT + _WAVE_W}" y="{axis_y}" text-anchor="end" '
-        f'fill="{colors["muted"]}" font-size="11">{dur:.1f}s</text>'
-    )
     parts.append("</svg>")
     return "".join(parts)
 
 
 def build_report_html(result: dict, tracks, trace: Optional[dict] = None) -> str:
     """ONE self-contained HTML file, in the report/analyze house style: the
-    waveform with incident markers, then a card per incident with the same
-    measured numbers the CLI printed. Zero external requests: every style is
-    inline and no src/href leaves the file. No wall clock anywhere, so the
-    same recording renders the same bytes on every run."""
+    verdict, the waveform with incident markers, the next command, then a
+    card per incident with the same measured numbers the CLI printed; the
+    recording facts and the method fold away at the foot. Zero external
+    requests: every style is inline and no src/href leaves the file. No wall
+    clock anywhere, so the same recording renders the same bytes on every
+    run."""
     from . import report as _report
 
     esc = _report._esc
-    css = _report._CSS % _report._C + _EXTRA_CSS % _report._C
+    C = _report._C
+    css = _report._CSS % C + _EXTRA_CSS % C
     if trace is not None:
-        css += _TRACE_CSS % _report._C
+        css += _TRACE_CSS % C
     total = result["total_incidents"]
     s = result["summary"]
+    incidents = result["incidents"]
+    ch = result["channels"]
 
     body = [
         '<main class="wrap">',
-        '<header class="top"><div class="logo"></div><div>',
-        '<h1 class="h1">hotato autopsy</h1>',
-        f'<div class="tagline">{esc(result["source"])} &middot; '
-        f'{result["duration_sec"]:.1f}s &middot; {result["channels"]} channel'
-        f'{"s" if result["channels"] != 1 else ""} ({esc(result["mode"])})</div>',
-        '<div class="metarow">'
-        f'<span class="pill"><b>{total}</b> incident{"" if total == 1 else "s"}</span>'
-        f'<span class="pill"><b>{s["critical"]}</b> critical</span>'
-        f'<span class="pill"><b>{s["warning"]}</b> warning</span>'
-        '<span class="pill">offline <b>yes</b></span>'
-        f'<span class="pill">id <b>{esc(result["id"])}</b></span>'
-        '</div></div></header>',
+        '<div class="eyebrow"><div class="logo"></div>'
+        '<span><b>hotato autopsy</b></span>'
+        f'<span>{esc(result["source"])}</span>'
+        f'<span>{result["duration_sec"]:.1f}s</span></div>',
     ]
+
+    # 1. The verdict.
+    if incidents:
+        top = incidents[0]
+        sev_class = ("sev-critical" if top["severity"] == "CRITICAL"
+                     else "sev-warning")
+        body.append(
+            '<div class="verdict">'
+            f'<span class="sev {sev_class}">{esc(top["severity"])}</span>'
+            f'<h1 class="h1">{esc(_headline(top))}</h1></div>'
+        )
+        sub = (f'<b>{total}</b> incident{"" if total == 1 else "s"}: '
+               f'<b>{s["critical"]}</b> critical, '
+               f'<b>{s["warning"]}</b> warning')
+    else:
+        body.append(
+            '<div class="verdict"><span class="sev sev-clear">0 INCIDENTS</span>'
+            f'<h1 class="h1">No incidents in this {result["duration_sec"]:.1f} s '
+            'call</h1></div>'
+        )
+        sub = ('No overlap onsets and no silence gaps over 2.0s crossed the '
+               'bar.')
+    body.append(f'<div class="vsub">{sub}</div>')
     if result["mode"] == "mono":
         body.append(f'<div class="scopenote">{esc(MONO_SCOPE_NOTE)}</div>')
 
-    body.append('<section class="card"><div class="ctitle">Waveform</div>')
+    # 2. The timeline, the worst moment shaded.
+    if result["mode"] == "mono":
+        legend = (f'<span><span class="sw" style="background:{C["caller"]}">'
+                  '</span>mixed audio</span>')
+    else:
+        legend = (f'<span><span class="sw" style="background:{C["caller"]}">'
+                  '</span>caller</span>'
+                  f'<span><span class="sw" style="background:{C["agent"]}">'
+                  '</span>agent</span>')
+    body.append('<section class="card tlcard">'
+                f'<div class="tlhead"><span class="legend">{legend}</span></div>')
     body.append('<div class="wavewrap">'
                 + _waveform_svg(tracks, result["duration_sec"],
-                                result["incidents"], _report._C)
+                                incidents, C)
                 + '</div>')
     if trace is not None:
         from . import autopsy_trace as _at
 
         body.append('<div class="wavewrap">'
                     + _at.trace_row_svg(trace.get("spans") or [],
-                                        result["duration_sec"], _report._C,
+                                        result["duration_sec"], C,
                                         _WAVE_GUT, _WAVE_W)
                     + '</div>')
-    body.append('<div class="scopenote">The envelope is the same measured '
-                'per-frame energy the analysis walked; each marker is one '
-                'incident below.</div></section>')
+    body.append('</section>')
 
-    if total == 0:
+    # 3. The one next step.
+    nxt = _next_step(result)
+    if nxt is not None:
+        label, text, note = nxt
         body.append(
-            '<section class="card"><div class="subtle">0 incidents: no '
-            'overlap onsets and no silence gaps over 2.0s crossed the bar.'
-            '</div></section>'
+            '<div class="next">'
+            f'<span class="nk">{esc(label)}</span>'
+            f'<code>{esc(text)}</code>'
+            f'<span class="nd">{esc(note)}</span></div>'
         )
-    for inc in result["incidents"]:
+
+    # 4. One short card per incident.
+    if incidents:
+        body.append(f'<div class="sechead">{total} incident'
+                    f'{"" if total == 1 else "s"}, worst first</div>')
+    for inc in incidents:
         sev_class = "sev-critical" if inc["severity"] == "CRITICAL" else "sev-warning"
         parts = [
-            '<section class="card">',
+            '<section class="card icard">',
             '<div class="ihead">'
             f'<span class="sev {sev_class}">{esc(inc["severity"])}</span>'
             f'<span class="ikind">#{inc["rank"]} {esc(inc["kind"])} &middot; '
             f't={inc["t_sec"]:.2f}s</span>'
             f'<span class="iid">{esc(inc["id"])}</span>'
             '</div>',
-            f'<div class="idetail">{esc(inc["detail"])}</div>',
             f'<div class="iplain">{esc(inc["plain_english"])}</div>',
+            f'<div class="idetail">{esc(inc["detail"])}</div>',
         ]
         if inc.get("atlas"):
             a = inc["atlas"]
@@ -931,14 +1111,31 @@ def build_report_html(result: dict, tracks, trace: Optional[dict] = None) -> str
             'figure renders.</div></section>'
         )
 
+    # 5. Folded: the recording facts and the method.
+    facts = [
+        ("autopsy id", result["id"]),
+        ("file", result["source"]),
+        ("duration", f'{result["duration_sec"]:.1f}s'),
+        ("channels", f'{ch} ({result["mode"]})'),
+        ("incidents", f'{total} ({s["critical"]} critical, '
+                      f'{s["warning"]} warning)'),
+        ("offline", "yes"),
+    ]
+    rows = "".join(f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>'
+                   for k, v in facts)
     body.append(
-        '<footer class="foot"><div class="scopenote"><b>Method.</b> '
+        '<details class="more"><summary>Recording and method</summary>'
+        f'<table class="facts">{rows}</table>'
+        '<div class="scopenote">The envelope is the same measured '
+        'per-frame energy the analysis walked; each marker is one '
+        'incident above.</div>'
+        '<div class="scopenote"><b>Method.</b> '
         'Deterministic energy measurement over time: per-frame RMS, a '
         'transparent activity threshold, and the timing walk between the two '
         'tracks. Timing and floor-holding, not intent or transcription; a '
         'two-channel recording attributes talk-over, a mono recording '
         'measures silence timing with a stated confidence. Offline; nothing '
-        'leaves this file.</div></footer>'
+        'leaves this file.</div></details>'
     )
     body.append('</main>')
 

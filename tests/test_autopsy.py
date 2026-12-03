@@ -307,3 +307,67 @@ def test_report_json_shape_and_incident_ids(tmp_path, monkeypatch, capsys):
         assert inc["kind_key"] in autopsy_mod.COST_KIND_KEYS
     assert result["report_path"] == os.path.join(
         "hotato-output", f"autopsy-{result['id']}.html")
+
+
+# --- the report's reading order: verdict, timeline, next step, cards -------
+
+def _section_order(html: str, *needles: str):
+    idx = [html.index(n) for n in needles]
+    assert idx == sorted(idx), list(zip(needles, idx))
+
+
+def test_report_leads_with_the_verdict_timeline_and_next_command(
+        tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result, html = autopsy_mod.run_autopsy(
+        _example("autopsy-01-barge-in-say-do"))
+    top = result["incidents"][0]
+    assert top["kind_key"] == "barge-in"
+    over = top["measurements"]["overlap_sec"]
+    # The verdict names the incident, its measured magnitude and its onset,
+    # at the CLI's precision.
+    headline = (f'Agent talked over the caller for {over:.2f} s at '
+                f'{top["t_sec"]:.2f} s')
+    assert f'<h1 class="h1">{headline}</h1>' in html
+    # The timeline marks #1 with its onset second and shades its span.
+    assert f'#1 {top["t_sec"]:.2f}s</text>' in html
+    assert 'fill-opacity="0.16"' in html
+    # The one next command pins the worst incident.
+    assert f'<code>hotato pin {top["id"]}</code>' in html
+    _section_order(html, 'class="verdict"', 'class="card tlcard"',
+                   'class="next"', 'class="card icard"', 'class="more"')
+    # Method and recording facts are folded away (a closed <details>).
+    assert '<details class="more"><summary>' in html
+    assert "<details open" not in html
+    assert html.index("<b>Method.</b>") > html.index('<details class="more">')
+
+
+def test_report_next_step_for_dead_air_is_the_atlas_entry(
+        tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result, html = autopsy_mod.run_autopsy(
+        _example("autopsy-02-latency-dead-air"))
+    top = result["incidents"][0]
+    assert top["kind_key"] == "dead-air"
+    gap = top["measurements"]["gap_sec"]
+    assert (f'Caller waited {gap:.2f} s of dead air at '
+            f'{top["t_sec"]:.2f} s</h1>') in html
+    # hotato pin refuses a dead-air incident, so it is never offered here.
+    assert "hotato pin" not in html
+    a = top["atlas"]
+    assert f'<code>{a["id"]} {a["url"]}</code>' in html
+
+
+def test_report_with_zero_incidents_says_so_and_offers_no_command():
+    result = {
+        "id": "apx-000000000000", "source": "clean.wav",
+        "duration_sec": 9.0, "channels": 2, "mode": "stereo",
+        "total_incidents": 0, "summary": {"critical": 0, "warning": 0},
+        "incidents": [], "cost": None,
+    }
+    html = autopsy_mod.build_report_html(
+        result, [("caller", [0.1] * 50), ("agent", [0.1] * 50)])
+    assert '<h1 class="h1">No incidents in this 9.0 s call</h1>' in html
+    assert "no silence gaps over 2.0s crossed the bar" in html
+    assert 'class="next"' not in html
+    assert 'class="card icard"' not in html
