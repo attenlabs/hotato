@@ -187,7 +187,7 @@ def heartbeat(store, job, outcome="ok", mode=None):
     """`time` is the latest write; `last_ok` the latest run that did its work. A skipped run carries
     the previous file's `last_ok` forward (null when that file is missing or unreadable), so a job
     that only ever skips still looks stale to a monitor reading `last_ok`."""
-    _emit({"hotato_heartbeat": job, "severity": "INFO"})
+    _emit({"hotato_heartbeat": job, "outcome": outcome, "severity": "INFO"})
     key = f"{HEARTBEAT_PREFIX}{job}.json"
     at = now().isoformat()
     if outcome == "ok":
@@ -259,6 +259,24 @@ def skipped(rec):
     return bool(rec.get("skipped")) or (isinstance(res, dict) and bool(res.get("skipped")))
 
 
+def skip_reason(rec):
+    """Why a skipped run did nothing, never empty."""
+    res = rec.get("result")
+    why = rec.get("skipped") or (res.get("skipped") if isinstance(res, dict) else None)
+    return redact(why if isinstance(why, str) else "no reason given")[:300]
+
+
+def end_line(rec):
+    """The run's last log line. A skip carries its reason at NOTICE, and a run that returned an
+    outcome string carries it, so a run that exits 0 having done nothing says so and why."""
+    line = {k: rec[k] for k in ("job", "status")}
+    if rec["status"] == "ok" and skipped(rec):
+        line.update(skipped=skip_reason(rec), severity="NOTICE")
+    elif rec["status"] == "ok" and isinstance(rec.get("result"), str):
+        line["outcome"] = redact(rec["result"])[:300]
+    return line
+
+
 def run_job(name, fn, store=None):
     """Kill switch first, then run fn(store, record); always write a run record.
     An unhandled exception in fn logs hotato_alert job_crash and is re-raised."""
@@ -301,7 +319,7 @@ def run_job(name, fn, store=None):
             # "skipped": the job woke and did nothing (store busy, nothing to do, cap reached),
             # so a monitor can tell it from a run that did its work.
             heartbeat(store, name, "skipped" if skipped(rec) else "ok", rec.get("mode"))
-        _emit({k: rec[k] for k in ("job", "status")})
+        _emit(end_line(rec))
     except Exception as exc:
         if crash is None:  # failure outside fn (state bucket unreachable, ...)
             alert("job_crash", "ERROR", redact(f"{type(exc).__name__}: {exc}"), name)

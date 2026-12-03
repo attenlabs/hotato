@@ -33,7 +33,8 @@ import sys
 import tempfile
 import time
 
-from common import alert, debit, dry_run, env_float, heartbeat, main_guard, now, read_secret, redact
+from common import (HEARTBEAT_PREFIX, alert, debit, dry_run, env_float, heartbeat, main_guard, now,
+                    read_secret, redact)
 import atlas_collector as collector
 import atlas_guard as guard
 import atlas_site as site
@@ -594,6 +595,8 @@ def run(store, rec, job="atlas"):
     rec["job_name"] = job
     lock, held = locked(store, job, wait_s=int(env_float("ATLAS_LOCK_WAIT_S", 120)))
     if held:
+        if held.get("holder") in STORE_ONLY_HOLDERS:
+            return republish(store, rec, job, held)
         rec["skipped"] = f"store busy: {held.get('holder')} since {held.get('acquired')}"
         return rec["skipped"]
     try:
@@ -629,33 +632,74 @@ def run(store, rec, job="atlas"):
             state.clear_flag(store, "allow-shrink")
         state.snapshot_daily(store, w.db)
         set_status(store, last_run=now().isoformat(), collector=rec["collector"]["version"])
-        runwatch.stage("site checkout")
-        tree, live = site_tree(rec, w)
-        if not tree:
-            rec["site"] = live
-            alert("atlas_site_unavailable", "WARNING", f"store updated, pages not published: {live}", job)
-            return "store only"
-        runwatch.stage("pages")
-        rec["stages"]["pages"] = render_pages(w, tree)
-        if rec["stages"]["pages"]:
-            # A site release the generator cannot dress (donor page, stylesheet): the store is fine.
-            alert("atlas_guard_structure", "ERROR",
-                  f"pages not rendered into site {live['commit'][:12]} (atlas publish exited "
-                  f"{rec['stages']['pages']}; see the run log)", job)
-            set_status(store, publish="refused", refused=["render into the live site release failed"])
-            return "refused"
-        try:  # stored notes ride along on every render; a notes fault never blocks the Atlas publish
-            rec["notes"] = insights.overlay(store, tree)
-        except Exception as e:
-            rec["notes"] = f"skipped: {type(e).__name__}"
-            alert("insights_overlay_failed", "WARNING", f"notes not rendered: {type(e).__name__}: {e}"[:300], job)
-        runwatch.stage("publish")
-        rec["publish"] = publish(store, rec, w, tree, live, job, db_gen=gen, lock=lock)
-        return rec["publish"]
+        return render_and_publish(store, rec, w, job, gen, lock)
     finally:
         lock.release()
         runwatch.forget(lock.release)
         charge(store, rec)
+
+
+def render_and_publish(store, rec, w, job, gen, lock):
+    """The saved store `gen` (in w.db) -> pages in a checkout of the live site release -> deploy."""
+    runwatch.stage("site checkout")
+    tree, live = site_tree(rec, w)
+    if not tree:
+        rec["site"] = live
+        alert("atlas_site_unavailable", "WARNING", f"pages not published: {live}", job)
+        return "store only"
+    runwatch.stage("pages")
+    stages = rec.setdefault("stages", {})
+    stages["pages"] = render_pages(w, tree)
+    if stages["pages"]:
+        # A site release the generator cannot dress (donor page, stylesheet): the store is fine.
+        alert("atlas_guard_structure", "ERROR",
+              f"pages not rendered into site {live['commit'][:12]} (atlas publish exited "
+              f"{stages['pages']}; see the run log)", job)
+        set_status(store, publish="refused", refused=["render into the live site release failed"])
+        return "refused"
+    try:  # stored notes ride along on every render; a notes fault never blocks the Atlas publish
+        rec["notes"] = insights.overlay(store, tree)
+    except Exception as e:
+        rec["notes"] = f"skipped: {type(e).__name__}"
+        alert("insights_overlay_failed", "WARNING", f"notes not rendered: {type(e).__name__}: {e}"[:300], job)
+    runwatch.stage("publish")
+    rec["publish"] = publish(store, rec, w, tree, live, job, db_gen=gen, lock=lock)
+    return rec["publish"]
+
+
+# Jobs that hold the writer lock but never deploy. While one of them holds it (the nightly recheck
+# runs for hours), the hourly run still republishes the last saved store.
+STORE_ONLY_HOLDERS = {"atlas-recheck", "atlas-audit", "atlas-cli"}
+
+
+def republish(store, rec, job, held):
+    """The store is busy with a job that only writes the store (recheck, audit, an owner command).
+    No collect and no save: the last saved store is rendered into the live site release and deployed
+    when the live pages are not it, so a site release that shipped the pages committed in the site
+    repository is replaced within the hour even during the nightly recheck (until 3 Dec 2026 every
+    hourly run in that window skipped, for up to four hours, and exited 0).
+
+    The writer lock is not taken: the holder never deploys, the store is only read (a damaged
+    store is reported, never restored from here), and publish() still refuses an older store than
+    the one published, a manifest written meanwhile and a live release that moved."""
+    rec["busy"] = f"{held.get('holder')} since {held.get('acquired')}"
+    runwatch.say("store busy, republishing the saved store", holder=held.get("holder"))
+    try:
+        runwatch.stage("prepare")
+        prepare(store, rec, job, models_needed=False, candidate=False)
+        w = Workdir()
+        runwatch.stage("fetch store")
+        raw, gen = state.Objects(store).read(state.DB_KEY)
+        with open(w.db, "wb") as fh:
+            fh.write(raw or b"")
+        problem = state.db_problem(w.db)
+        if problem:
+            rec["skipped"] = f"store busy ({rec['busy']}) and the saved store is {problem}"
+            return rec["skipped"]
+        out = render_and_publish(store, rec, w, job, gen, None)
+    finally:
+        charge(store, rec)
+    return f"busy: {out}"
 
 
 def db_only(store, rec, job, argv, wait_s, models_needed=False, github=False, deadline_s=None):
@@ -738,9 +782,57 @@ def settle_after(store, rec, fn):
     return out
 
 
+class NotPublished(RuntimeError):
+    """hotato.dev/atlas has not been published for longer than ATLAS_PUBLISH_MAX_AGE_H. The run
+    fails (Cloud Run marks the execution failed, the job failure alert fires) whatever it did."""
+
+
+def last_publish(store):
+    """The latest confirmed publish -> aware datetime, or None when nothing was ever published.
+    The atlas-publish heartbeat's last_ok (a deploy that landed, or a run that found the live site
+    already serving its render), else a verified deploy in the publish manifest."""
+    times = []
+    hb = store.get_json(f"{HEARTBEAT_PREFIX}atlas-publish.json") or {}
+    times.append(_parse_ts(hb.get("last_ok") or "") if isinstance(hb, dict) else None)
+    m = store.get_json(MANIFEST_KEY) or {}
+    if isinstance(m, dict) and m.get("verified"):
+        times.append(_parse_ts(m.get("deployed") or ""))
+    times = [t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc) for t in times if t]
+    return max(times) if times else None
+
+
+def require_recent_publish(store, rec, outcome, at=None):
+    """Every hourly run, whatever its outcome (a skip included): fail loudly once nothing has been
+    published for ATLAS_PUBLISH_MAX_AGE_H (26 h), so runs that exit 0 without publishing can never
+    go on unseen. Shadow runs deploy nothing by design and are not held to it."""
+    if dry_run():
+        return
+    limit_h = env_float("ATLAS_PUBLISH_MAX_AGE_H", 26)
+    last = last_publish(store)
+    if last is None:
+        if store.get_json(MANIFEST_KEY) is None:
+            rec["last_publish"] = "never (bring-up: nothing was ever published)"
+            return
+        age_h = None
+    else:
+        age_h = ((at or now()) - last).total_seconds() / 3600
+        rec["last_publish"] = last.isoformat()
+    if age_h is None or age_h > limit_h:
+        since = "with no confirmed publish on record" if age_h is None else \
+            f"for {age_h:.1f} h (last confirmed publish {last.isoformat()})"
+        raise NotPublished(f"hotato.dev/atlas has not been published {since}; the limit is "
+                           f"{limit_h:g} h. This run's outcome: {outcome}")
+
+
+def hourly(store, rec):
+    out = settle_after(store, rec, run)
+    require_recent_publish(store, rec, out)
+    return out
+
+
 def work_for(mode, extra=()):
     if mode == "run":
-        return lambda store, rec: settle_after(store, rec, run)
+        return hourly
     if mode in ("recheck", "audit"):
         # recheck makes one GitHub API call per stored issue (~2,700): without the token GitHub allows
         # 60 an hour, so the nightly pass hit its timeout every night and saved nothing (29 Nov 2026)
