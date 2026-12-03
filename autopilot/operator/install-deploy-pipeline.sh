@@ -80,6 +80,7 @@ DEPLOY_ROLES=(
   roles/cloudscheduler.viewer              # bench-go-live.sh --check reads its schedule
   roles/secretmanager.viewer               # hosted-golive.sh --check: secret versions exist (no values)
   roles/iam.securityReviewer               # bench-go-live.sh --check reads the project IAM policy
+  roles/cloudsql.viewer                    # a hotato-cloud revision names its Cloud SQL instance
 )
 TF_ROLES=(
   roles/artifactregistry.admin roles/cloudbuild.builds.editor roles/cloudfunctions.admin
@@ -190,6 +191,12 @@ sa_make() {  # <email> <display name>
     MISSING) g iam service-accounts create "${1%%@*}" --display-name "$2" ;;
     *) g iam service-accounts enable "$1" ;;
   esac
+  # a new account takes a few seconds to be visible to IAM bindings
+  local _n; for _n in 1 2 3 4 5 6 7 8 9 10 11 12; do sa_ok "$1" && return 0; sleep 5; done
+  return 1
+}
+retry() {  # a grant made right after its account was created can fail until IAM catches up
+  local _n; for _n in 1 2 3 4 5 6; do "$@" && return 0; sleep 5; done; return 1
 }
 role_ok() {
   g iam roles describe "$SECRETS_ROLE_ID" --project "$PROJECT_ID" --format=json 2>/dev/null | python3 -c '
@@ -218,9 +225,13 @@ env_ok() {
 env_make() {
   # keep the environment's existing protection rules (reviewers, wait timer): a PUT without them clears them
   local body
-  body=$( (gh api "repos/$REPO/environments/$ENV_NAME" 2>/dev/null || echo '{}') | python3 -c '
+  local cur
+  cur=$(gh api "repos/$REPO/environments/$ENV_NAME" 2>/dev/null) || cur='{}'   # 404 on the first run
+  body=$(printf '%s' "$cur" | python3 -c '
 import json, sys
-d = json.load(sys.stdin)
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+if "protection_rules" not in d: d = {}
 out = {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
 for r in d.get("protection_rules", []):
     if r.get("type") == "wait_timer": out["wait_timer"] = r.get("wait_timer", 0)
@@ -296,10 +307,10 @@ if [ "$MODE" = undo ]; then
     g artifacts repositories remove-iam-policy-binding hotato --location "$REGION" --role roles/artifactregistry.reader --member "serviceAccount:$DEPLOY_SA"
   for r in roles/storage.objectUser roles/storage.legacyBucketReader; do
     undo_step "deploy: $r on $SOURCE_BUCKET" bucket_has_plain "$SOURCE_BUCKET" "$r" "serviceAccount:$DEPLOY_SA" -- \
-      gs storage buckets remove-iam-policy-binding "gs://$SOURCE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role "$r"
+      gs storage buckets remove-iam-policy-binding "gs://$SOURCE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role "$r" --condition=None
   done
   undo_step "deploy reads $STATE_BUCKET" bucket_has_plain "$STATE_BUCKET" roles/storage.objectViewer "serviceAccount:$DEPLOY_SA" -- \
-    gs storage buckets remove-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectViewer
+    gs storage buckets remove-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectViewer --condition=None
   undo_step "deploy writes $STATE_BUCKET/deploy/" bucket_has "$STATE_BUCKET" roles/storage.objectUser "serviceAccount:$DEPLOY_SA" "$LEDGER_TITLE" -- \
     gs storage buckets remove-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectUser \
     --condition "expression=$LEDGER_EXPR,title=$LEDGER_TITLE"
@@ -330,10 +341,10 @@ ensure "provider $PROVIDER (condition and mapping current)" provider_ok -- provi
 echo "3. deploy account ${DEPLOY_SA%%@*}"
 ensure "account exists and is enabled" sa_ok "$DEPLOY_SA" -- sa_make "$DEPLOY_SA" "GitHub deploy.yml: builds images, rolls out Cloud Run"
 ensure "federation may act as it" sa_has "$DEPLOY_SA" roles/iam.workloadIdentityUser "$PRINCIPAL" -- \
-  g iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role roles/iam.workloadIdentityUser --member "$PRINCIPAL"
+  retry g iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role roles/iam.workloadIdentityUser --member "$PRINCIPAL"
 for r in "${DEPLOY_ROLES[@]}"; do
   ensure "$r" project_has "$r" "serviceAccount:$DEPLOY_SA" -- \
-    g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$DEPLOY_SA" --role "$r" --condition=None
+    retry g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$DEPLOY_SA" --role "$r" --condition=None
 done
 for sa in $BUILD_SA $RUNTIME_SAS; do
   ensure "acts as ${sa%%@*}" sa_has "$sa" roles/iam.serviceAccountUser "serviceAccount:$DEPLOY_SA" -- \
@@ -343,10 +354,10 @@ ensure "reads image repository hotato" repo_has roles/artifactregistry.reader "s
   g artifacts repositories add-iam-policy-binding hotato --location "$REGION" --role roles/artifactregistry.reader --member "serviceAccount:$DEPLOY_SA"
 for r in roles/storage.objectUser roles/storage.legacyBucketReader; do
   ensure "$r on $SOURCE_BUCKET (build source upload)" bucket_has_plain "$SOURCE_BUCKET" "$r" "serviceAccount:$DEPLOY_SA" -- \
-    gs storage buckets add-iam-policy-binding "gs://$SOURCE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role "$r"
+    gs storage buckets add-iam-policy-binding "gs://$SOURCE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role "$r" --condition=None
 done
 ensure "reads $STATE_BUCKET (gates)" bucket_has_plain "$STATE_BUCKET" roles/storage.objectViewer "serviceAccount:$DEPLOY_SA" -- \
-  gs storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectViewer
+  gs storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectViewer --condition=None
 ensure "writes $STATE_BUCKET/deploy/ only (deploy ledger)" bucket_has "$STATE_BUCKET" roles/storage.objectUser "serviceAccount:$DEPLOY_SA" "$LEDGER_TITLE" -- \
   gs storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectUser \
   --condition "expression=$LEDGER_EXPR,title=$LEDGER_TITLE"
@@ -355,10 +366,10 @@ echo "4. terraform account ${TF_SA%%@*}"
 ensure "custom role $SECRETS_ROLE_ID (secrets without values)" role_ok -- role_make
 ensure "account exists and is enabled" sa_ok "$TF_SA" -- sa_make "$TF_SA" "GitHub deploy.yml: terraform plan and apply of autopilot/infra"
 ensure "federation may act as it" sa_has "$TF_SA" roles/iam.workloadIdentityUser "$PRINCIPAL" -- \
-  g iam service-accounts add-iam-policy-binding "$TF_SA" --role roles/iam.workloadIdentityUser --member "$PRINCIPAL"
+  retry g iam service-accounts add-iam-policy-binding "$TF_SA" --role roles/iam.workloadIdentityUser --member "$PRINCIPAL"
 for r in "${TF_ROLES[@]}"; do
   ensure "$r" project_has "$r" "serviceAccount:$TF_SA" -- \
-    g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$TF_SA" --role "$r" --condition=None
+    retry g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$TF_SA" --role "$r" --condition=None
 done
 
 echo "5. GitHub environment $ENV_NAME (deploys from main only)"

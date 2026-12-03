@@ -21,7 +21,7 @@ Workload Identity Federation (`google-github-actions/auth`).
 | component | built from | deployed to | gate |
 |---|---|---|---|
 | infra | `autopilot/infra` | Terraform state in `gs://hotato-autopilot-tfstate` | apply succeeds, re-plan is empty |
-| jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs; service `hotato-monitor` | revisions ready and serving, image matches; `autopilot/operator/bench-go-live.sh --check` |
+| jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs; service `hotato-monitor` | revisions ready and serving, image matches, `/robots.txt` answers when the monitor is public; `autopilot/operator/bench-go-live.sh --check` |
 | billing | `autopilot/build/cloudbuild-billing.yaml` | service `hotato-billing`; jobs `hotato-sprint-fulfil`, `hotato-meter` | revision ready and serving, `/healthz` answers |
 | hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud` | revision ready and serving, `/healthz` answers; `autopilot/infra/hosted-golive.sh --check` |
 
@@ -31,13 +31,18 @@ until the service's secrets are wired, as `deploy-hosted.sh` does.
 A component counts as **changed** when a file under its paths (listed in `paths()` in `pipeline.sh`)
 differs between `HEAD` and the commit it last deployed. Each successful deploy writes that commit
 to a small ledger, `gs://hotato-autopilot-state/deploy/<component>.json`. If a deploy fails, nothing
-is recorded, so the next merge tries that component again. The first run deploys every component.
+is recorded, so the next merge tries that component again. A ledger that cannot be read stops the run;
+it is never treated as "not deployed". The first run has no ledger, so it applies any pending
+Terraform changes and redeploys every provisioned component. Start it by hand with `dry_run` first
+to see what it would do.
 
 ### The `--check` gates
 
-Each existing `--check` runs once before the deploy and once after. The gate fails only when the
-check passed (exit 0) before the deploy and fails after it. A go-live step that is still open
-(`bench-go-live.sh` with its schedule paused, for example) does not block deploys.
+Each existing `--check` runs once before the deploy and once after. The gate fails when a step the
+check reported as done before the deploy is no longer done after it, or when the whole check passed
+before and fails after. A step that was still open before (`bench-go-live.sh` with its schedule
+paused, or the Stripe and email steps of `hosted-golive.sh`, which read settings the workflow does
+not have) does not block deploys. Those steps gate nothing until they are done.
 
 ### Rollback
 
@@ -50,6 +55,9 @@ image. On a failed deploy or gate:
 - **Jobs:** they get their previous image back.
 
 The workflow run then fails, and the other components still ship.
+
+The services and jobs ignore `client` and `client_version` in Terraform, as they already ignore the
+image, so a gcloud rollout does not show up as drift in the next plan.
 
 Terraform has no automatic rollback. The state bucket is versioned, so to roll back infra, revert the
 commit; the revert's merge runs the pipeline again.
@@ -88,7 +96,13 @@ the repository). It creates:
 - **Pool `hotato-deploy` with provider `github-main`.** The provider accepts a token only from
   repository `attenlabs/hotato`, matched by its numeric id. The token must also come from branch
   `main`, from workflow file `.github/workflows/deploy.yml`, and from environment `production`. A
-  pull request, a fork or any other workflow gets no Google credentials.
+  pull request, a fork or any other workflow cannot use this pool.
+
+  The older pool `github`, managed by Terraform in `autopilot/infra/iam.tf`, is separate. Its
+  provider checks only the repository name, so any workflow of this repository on any branch can
+  act as `hotato-github-deployer` (Cloud Build editor, act-as `hotato-build`). Narrowing that
+  provider's `attribute_condition` to `main`, or removing the pool once this pipeline is live, is a
+  separate Terraform change.
 - **Service account `hotato-gha-deploy`**, which builds images and rolls them out:
   - Cloud Build editor; its builds run only as `hotato-build`
   - Cloud Run developer
@@ -99,13 +113,23 @@ the repository). It creates:
   - the read-only roles the `--check` scripts need
 - **Service account `hotato-gha-terraform`**, which runs plan and apply. It holds admin roles for the
   resource types Terraform manages, plus a custom Secret Manager role that manages secrets and their
-  IAM but cannot read a secret's value. Terraform manages IAM, so this account is powerful. Two
-  controls hold it: the token conditions above, and review of changes to `main`.
+  IAM without the role to read a secret's value. Terraform manages project IAM, so this account
+  could grant itself any role: it is equivalent to owner. Two controls hold it: the token
+  conditions above, and review of changes to `main`.
+
+  The domain mapping for `app.hotato.dev` (`hosted.tf`) can be created or changed only by an
+  identity that is a verified owner of the domain. To let the pipeline change it, add this account
+  as an owner in Search Console. Until then, apply that one change with `bootstrap.sh`.
 - **The GitHub environment `production`**, which allows deployments from `main` only. Its protection
   rules are kept. Add required reviewers there to approve each deploy by hand.
 - **Repository variables:** `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
   `GCP_DEPLOY_SA`, `GCP_TERRAFORM_SA` and `GCP_TFSTATE_BUCKET`. These are resource names, not
   secrets. Until they are set, the workflow skips.
+
+**One applier.** With `self_maintain = true` in `hotato.tfvars`, the Cloud Build trigger
+`hotato-infra-apply` (`autopilot/infra/maintenance.tf`) applies infra on the same pushes. The
+pipeline then plans only and leaves the apply to that trigger, so the two never compete for the
+state lock. Keep `self_maintain = false` to let the pipeline apply.
 
 Terraform reads its variables from `gs://hotato-autopilot-tfstate/config/hotato.tfvars`, the copy
 `bootstrap.sh` uploads. After editing `hotato.tfvars`, run `bootstrap.sh` once so the pipeline uses

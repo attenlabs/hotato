@@ -41,7 +41,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 180
+    timeout-minutes: 330   # three builds of up to 80 min each, plus Terraform and rollouts
     permissions:
       contents: read
       id-token: write

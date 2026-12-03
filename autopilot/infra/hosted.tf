@@ -318,7 +318,7 @@ resource "google_cloud_run_v2_service" "hosted" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image] # build/deploy-hosted.sh deploys the real image
+    ignore_changes = [template[0].containers[0].image, client, client_version] # build/deploy-hosted.sh deploys the real image
   }
   depends_on = [google_project_service.hosted_api, google_secret_manager_secret_iam_member.hosted_secrets, google_project_iam_member.hosted_sql_client]
 }

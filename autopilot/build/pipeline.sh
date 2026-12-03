@@ -54,11 +54,13 @@ COMPONENTS="infra jobs billing hosted"
 paths() {  # what each component's image or plan is made from
   case "$1" in
     infra) echo "autopilot/infra" ;;
-    jobs) echo "autopilot/jobs autopilot/scan autopilot/gates autopilot/requirements.txt \
-      autopilot/build/Dockerfile.jobs autopilot/build/Dockerfile.monitor autopilot/build/cloudbuild.yaml \
-      autopilot/build/benchmark-baseline.json autopilot/build/benchmark_check.py src pyproject.toml bench atlas" ;;
-    billing) echo "autopilot/billing autopilot/jobs autopilot/build/Dockerfile.billing \
-      autopilot/build/cloudbuild-billing.yaml src pyproject.toml" ;;
+    jobs) echo "autopilot/jobs autopilot/scan autopilot/gates autopilot/tests autopilot/requirements.txt \
+      autopilot/requirements-dev.txt autopilot/build/Dockerfile.jobs autopilot/build/Dockerfile.monitor \
+      autopilot/build/cloudbuild.yaml autopilot/build/benchmark-baseline.json autopilot/build/benchmark_check.py \
+      autopilot/build/copycheck.py src tests pyproject.toml README.md README.pypi.md llms.txt LICENSE NOTICE \
+      MANIFEST.in bench atlas" ;;
+    billing) echo "autopilot/billing autopilot/jobs autopilot/gates autopilot/build/Dockerfile.billing \
+      autopilot/build/cloudbuild-billing.yaml src pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in" ;;
     hosted) echo "src pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in deploy/cloud-start.py \
       deploy/seed-demo.py Dockerfile.cloud autopilot/build/cloudbuild-hosted.yaml" ;;
     *) die "unknown component: $1 (one of: $COMPONENTS)" ;;
@@ -81,9 +83,13 @@ $1"
 }
 
 # ---- ledger: what each component last deployed -----------------------------------------------
-ledger_cat() {  # <name> : the object's text, or nothing
+ledger_cat() {  # <name> : the object's text, or nothing when it does not exist; any other error stops
   case "$LEDGER" in
-    gs://*) gcloud storage cat "$LEDGER/$1" 2>/dev/null || true ;;
+    gs://*)
+      local out
+      if out=$(gcloud storage cat "$LEDGER/$1" 2>&1); then printf '%s' "$out"
+      elif [[ "$out" == *"matched no objects"* || "$out" == *"No URLs matched"* || "$out" == *"404"* ]]; then :
+      else die "cannot read the deploy ledger $LEDGER/$1 (a read error is never taken as 'not deployed')"; fi ;;
     *) cat "$LEDGER/$1" 2>/dev/null || true ;;
   esac
 }
@@ -141,8 +147,8 @@ tf_plan() {  # <plan file> <lock true|false> ; returns terraform's -detailed-exi
   local rc=0
   (cd autopilot/infra && "$TF" plan -input=false -no-color -lock="$2" -detailed-exitcode \
     -var-file="$WORK/hotato.tfvars" -out="$1" > "$WORK/plan.log" 2>&1) || rc=$?
-  if [ "$rc" = 1 ]; then
-    grep -E '^(Error|│ Error)' "$WORK/plan.log" >&2 || tail -n 5 "$WORK/plan.log" >&2
+  if [ "$rc" = 1 ]; then  # error headings only: the details may quote values and the log is public
+    grep -E '^(│ )?Error: ' "$WORK/plan.log" >&2 || say "terraform plan failed (details withheld from the public log)"
   fi
   return "$rc"
 }
@@ -164,7 +170,7 @@ cmd_infra() {
       case "$rc" in
         0) : > "$WORK/infra.actions"; result infra "plan: no changes" ;;
         2) plan_actions "$WORK/tfplan" | tee "$WORK/infra.actions" >&2
-           result infra "plan: $(wc -l < "$WORK/infra.actions") resource changes (not applied: autopilot/infra unchanged)" ;;
+           result infra "plan: $(wc -l < "$WORK/infra.actions") resource changes (applied only when autopilot/infra changed)" ;;
         *) result infra "plan failed"; exit 1 ;;
       esac
       echo "$rc" > "$WORK/infra.plan.rc" ;;
@@ -173,6 +179,11 @@ cmd_infra() {
       if [ "$(cat "$WORK/infra.plan.rc")" = 0 ]; then
         result infra "no changes"; return 0
       fi
+      # the Cloud Build trigger hotato-infra-apply (maintenance.tf, self_maintain = true) applies the
+      # same pushes: two appliers would race for the state lock, so the trigger keeps the job then
+      if grep -qE '^[[:space:]]*self_maintain[[:space:]]*=[[:space:]]*true' "$WORK/hotato.tfvars"; then
+        result infra "not applied: self_maintain = true, the hotato-infra-apply trigger applies infra"; return 0
+      fi
       if grep -qE '^(delete|replace) ' "$WORK/infra.actions" && [ "${ALLOW_DESTROY:-0}" != 1 ]; then
         result infra "refused: the plan deletes or replaces resources (dispatch with allow_destroy)"
         exit 3
@@ -180,7 +191,7 @@ cmd_infra() {
       printf '+ terraform apply (%s changes)\n' "$(wc -l < "$WORK/infra.actions")" >&2
       if [ "$DRY" = 1 ]; then result infra "dry run: apply not made"; return 0; fi
       (cd autopilot/infra && "$TF" apply -input=false -no-color "$WORK/tfplan" > "$WORK/apply.log" 2>&1) || rc=$?
-      grep -E 'complete|Error|│ Error' "$WORK/apply.log" >&2 || true
+      grep -E '^(│ )?Error: |^Apply complete' "$WORK/apply.log" >&2 || true
       [ "$rc" = 0 ] || { result infra "apply failed (no automatic rollback: revert the commit)"; exit 1; }
       rc=0; tf_plan "$WORK/tfplan.after" false || rc=$?
       if [ "$rc" = 0 ]; then result infra "applied; re-plan clean"
@@ -200,10 +211,13 @@ targets() {
       echo "service hotato-monitor monitor"
       # every hotato-* job except the two that run the billing image (deploy-billing.sh)
       gc run jobs list --region "$REGION" --format='value(metadata.name)' \
-        | grep -E '^hotato-' | grep -vE '^hotato-(meter|sprint-fulfil)$' | sed 's/^/job /; s/$/ jobs/' ;;
+        | { grep -E '^hotato-' || true; } | { grep -vE '^hotato-(meter|sprint-fulfil)$' || true; } \
+        | sed 's/^/job /; s/$/ jobs/' ;;
     billing)
       echo "service hotato-billing billing"
-      local j; for j in hotato-sprint-fulfil hotato-meter; do job_exists "$j" && echo "job $j billing"; done ;;
+      local j; for j in hotato-sprint-fulfil hotato-meter; do
+        if job_exists "$j"; then echo "job $j billing"; fi
+      done ;;
     hosted) echo "service hotato-cloud cloud" ;;
   esac
 }
@@ -224,14 +238,20 @@ check_script() {  # the component's existing read-only --check, if it has one
   esac
 }
 health_path() {
-  case "$1" in hotato-cloud|hotato-billing) echo /healthz ;; hotato-monitor) echo / ;; esac
+  # hotato-monitor: /robots.txt is the one path its token does not gate (Dockerfile.monitor)
+  case "$1" in hotato-cloud|hotato-billing) echo /healthz ;; hotato-monitor) echo /robots.txt ;; esac
 }
 
 image_exists() { gc artifacts docker images describe "$1" --format='value(image_summary.digest)' >/dev/null 2>&1; }
 wait_build() {  # <build id> ; up to 80 min
-  local id=$1 st i
+  local id=$1 st i misses=0
+  [ -n "$id" ] || { say "no build id: the submit failed"; return 1; }
   for i in $(seq 1 160); do
-    st=$(gc builds describe "$id" --region "$REGION" --format='value(status)')
+    if ! st=$(gc builds describe "$id" --region "$REGION" --format='value(status)'); then
+      misses=$((misses + 1)); [ "$misses" -ge 5 ] && { say "build $id: cannot read its status"; return 1; }
+      sleep 30; continue
+    fi
+    misses=0
     case "$st" in
       SUCCESS) say "build $id: SUCCESS"; return 0 ;;
       FAILURE|INTERNAL_ERROR|TIMEOUT|CANCELLED|EXPIRED)
@@ -260,7 +280,7 @@ cmd_build() {
       if [ -n "$id" ] && image_exists "$AR/jobs:$id" && image_exists "$AR/monitor:$id"; then
         say "jobs: reusing build $id of ${TAG}"
       else
-        id=$(submit autopilot/build/cloudbuild.yaml --substitutions "_REGION=$REGION,_DEPLOY=false,_RELEASE=false")
+        id=$(submit autopilot/build/cloudbuild.yaml --substitutions "_REGION=$REGION,_DEPLOY=false,_RELEASE=false") || return 1
         [ "$DRY" = 1 ] || wait_build "$id" || return 1
         [ "$DRY" = 1 ] || printf '%s' "$id" | ledger_put "builds/jobs-$HEAD.txt"
       fi
@@ -271,7 +291,7 @@ cmd_build() {
       if image_exists "$AR/$name:$TAG"; then
         say "$c: image $name:$TAG already built"
       else
-        id=$(submit "$cfg" --substitutions "_REGION=$REGION,_TAG=$TAG" --service-account "$BUILD_SA")
+        id=$(submit "$cfg" --substitutions "_REGION=$REGION,_TAG=$TAG" --service-account "$BUILD_SA") || return 1
         [ "$DRY" = 1 ] || wait_build "$id" || return 1
       fi
       echo "$AR/$name:$TAG" > "$WORK/img.$name" ;;
@@ -325,6 +345,10 @@ http_ok() {  # <url> <private 0|1> : 2xx; a private service may answer 401/403 f
   done
   return 1
 }
+done_lines() {  # the steps a --check reports as done, one per line, sorted
+  # hosted-golive.sh prints "  [done] <step>"; bench-go-live.sh prints "<step>  <state>"
+  sed -nE 's/^[[:space:]]*\[done\][[:space:]]+(.*)$/\1/p; t; s/^(.*[^[:space:]])[[:space:]]+(present|enabled|granted|clear)$/\1/p' | sort -u
+}
 cmd_gate() {  # <component> [ready-only]
   local c=$1 mode=${2:-full} kind name key img bad=0 url
   [ "$DRY" = 1 ] && { say "$c: dry run, gate not evaluated"; return 0; }
@@ -338,7 +362,7 @@ rev=s.get('latestReadyRevisionName')
 served=sum(t.get('percent',0) for t in s.get('traffic',[]) if t.get('latestRevision') or t.get('revisionName')==rev)
 img=d['spec']['template']['spec']['containers'][0]['image']
 ok=ready and ready[0].get('status')=='True' and rev==s.get('latestCreatedRevisionName') and served==100 and ('$img'=='' or img=='$img')
-print('  service $name: ready=%s revision=%s served=%s%%' % (ready and ready[0].get('status'), rev, served), file=sys.stderr)
+print('  service $name: ready=%s revision=%s served=%s%% image ok=%s' % (ready and ready[0].get('status'), rev, served, '$img'=='' or img=='$img'), file=sys.stderr)
 sys.exit(0 if ok else 1)"; then bad=1; continue; fi
       if [ "$mode" = full ]; then
         url=$(gc run services describe "$name" --region "$REGION" --format='value(status.url)')
@@ -359,9 +383,14 @@ sys.exit(0 if ok else 1)"; then bad=1; fi
     baseline "$c" after
     # gate on regressions only: a --check that was not green before the deploy (a go-live step
     # still open) says nothing about this deploy
-    if [ "$(cat "$WORK/$c.check.before.rc")" = 0 ] && [ "$(cat "$WORK/$c.check.after.rc")" != 0 ]; then
-      say "  $(check_script "$c") --check was green before the deploy and is not now:"
-      diff "$WORK/$c.check.before" "$WORK/$c.check.after" >&2 || true
+    local lost
+    lost=$(comm -23 <(done_lines < "$WORK/$c.check.before") <(done_lines < "$WORK/$c.check.after"))
+    if [ -n "$lost" ]; then
+      say "  $(check_script "$c") --check: steps done before the deploy and not after:"
+      printf '    %s\n' "$lost" >&2
+      bad=1
+    elif [ "$(cat "$WORK/$c.check.before.rc")" = 0 ] && [ "$(cat "$WORK/$c.check.after.rc")" != 0 ]; then
+      say "  $(check_script "$c") --check was green before the deploy and is not now"
       bad=1
     fi
   fi
@@ -392,7 +421,10 @@ cmd_rollback() {
 cmd_record() {
   local c=$1 imgs=""
   [ "$DRY" = 1 ] && { say "$c: dry run, not recorded"; return 0; }
-  imgs=$(cat "$WORK"/img.* 2>/dev/null | tr '\n' ' ' || true)
+  local key
+  while read -r key; do
+    imgs="$imgs $(cat "$WORK/img.$key" 2>/dev/null || true)"
+  done < <(awk '{print $3}' "$WORK/$c.targets" 2>/dev/null | sort -u)
   python3 - "$HEAD" "$imgs" "${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-local}" <<'PY' | ledger_put "$c.json"
 import json, sys, datetime
 print(json.dumps({"commit": sys.argv[1], "images": sys.argv[2].split(), "run": sys.argv[3],
@@ -408,7 +440,7 @@ cmd_ship() {
   snapshot "$c"
   baseline "$c" before
   if cmd_deploy "$c" && cmd_gate "$c"; then
-    cmd_record "$c"
+    cmd_record "$c" || { result "$c" "deployed ${TAG}, gate passed; ledger write failed (the next run redeploys)"; return 1; }
     result "$c" "$([ "$DRY" = 1 ] && echo 'dry run: printed only' || echo "deployed ${TAG}, gate passed")"
     return 0
   fi
