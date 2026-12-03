@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato import <vendor>`: bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, from an export file or the vendor's API (`--api`), as hotato test cases, assertions and judge rubrics, with `import-report.json` listing every field not mapped and why. See `docs/IMPORT.md`.
 - Hosted console: sign up and sign in by emailed link (`HOTATO_CLOUD_VERIFY_EMAIL`), so a self-serve Free workspace opens without an invite; links work once, for 30 minutes, and never reveal whether an email has an account.
 
 ### Fixed

@@ -1,0 +1,13 @@
+[
+  {"id": 101, "name": "Reschedule", "personality": 12, "personality_name": "Calm Maria",
+   "agent": 123, "scenario_type": "instruction",
+   "instructions": "You are Maria. Ask to move Tuesday to Thursday.",
+   "expected_outcome_prompt": "Agent confirms the new Thursday slot.",
+   "first_message": "Hi, I need to move my appointment.",
+   "metrics": [7, 9], "tags": ["regression"], "folder_path": "scheduling/reschedule",
+   "scenario_language": "en", "max_duration": 300,
+   "dynamic_variable_values": {"patient_id": "P-1"}},
+  {"id": 102, "name": "Branchy", "personality": 13, "scenario_type": "conditional_actions",
+   "conditional_actions": [{"if": "agent asks DOB", "then": "give 01/02/1950"}],
+   "expected_outcome_prompt": ""}
+]

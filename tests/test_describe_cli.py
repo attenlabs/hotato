@@ -49,7 +49,7 @@ _ALL_SUBCOMMANDS = [
     "record", "record render", "record verify",
     "rubric", "rubric run", "rubric calibrate", "rubric packs",
     "scenario", "scenario init", "scenario generate", "scenario validate",
-    "generate",
+    "generate", "import",
     "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
     "ui", "ui import",
     "optimize",
