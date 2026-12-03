@@ -35,6 +35,8 @@ _EXPECTED_NAMES = {
     "caller-talk-over",
     "fast-interrupter",
     "slow-speaker",
+    "ivr-keypad-caller",
+    "noisy-line-caller",
 }
 
 
@@ -195,7 +197,9 @@ def test_every_pack_scenario_declares_a_persona():
         persona = raw.get("persona")
         assert isinstance(persona, dict), name
         assert persona["name"] and persona["version"] >= 1, name
-        assert "noise" not in persona, name
+        # persona.noise, when present, is the audio noise bed (a mapping),
+        # never a second copy of the environment.noise label
+        assert isinstance(persona.get("noise", {}), dict), name
         doc = PACK.load_scenario(name)
         assert persona["speaking_rate"] == doc["caller"]["behavior"]["speaking_rate"], name
         declared = doc["caller"]["behavior"].get("interruptions") or []

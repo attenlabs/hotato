@@ -1,0 +1,20 @@
+{
+  "about": "sha256 of AMI source files not pinned in corpus/real/build_real.py, recorded trust-on-first-use by fetch_and_label.py --update-lock. A later download or cached copy that differs is refused.",
+  "sources": {
+    "IS1001a.Headset-0.wav": {
+      "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1001a/audio/IS1001a.Headset-0.wav",
+      "sha256": "f460bafa57daa45fe195caea937053a1b6a251067ace08dd149a397351c9105c",
+      "bytes": 29091261
+    },
+    "IS1001a.Headset-1.wav": {
+      "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1001a/audio/IS1001a.Headset-1.wav",
+      "sha256": "84d1cb1e12571445f430922bdde86211f3b3584c779fa8bed928255ce1ef3954",
+      "bytes": 29091261
+    },
+    "IS1001a.Headset-2.wav": {
+      "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1001a/audio/IS1001a.Headset-2.wav",
+      "sha256": "a00c8d843eaeb3bb036b597e653d4bd4b76553dab1d012e626fa3734782c482f",
+      "bytes": 29091261
+    }
+  }
+}

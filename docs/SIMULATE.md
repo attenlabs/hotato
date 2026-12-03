@@ -192,10 +192,66 @@ An optional `persona` block names and versions the scripted caller:
 | `speaking_rate` | optional, positive number; the caller's default pace (an explicit `caller.behavior.speaking_rate` or a `variation_matrix` rate wins) |
 | `interruption` | optional, one of `none`, `occasional`, `frequent`; `none` beside declared `caller.behavior.interruptions` is refused |
 
-Any other field, or a bad value, exits 2. There is no `noise` member: the
-scripted renderer writes a transcript and trace, not audio, so
-`environment.noise` remains the declared noise label. Every scenario in the
-shipped packs carries a persona.
+| `voice` | optional `{engine, id}`: `engine` is `tone`, `piper` or `kokoro`; `id` names the voice for that engine |
+| `noise` | optional `{kind, snr_db, category}`: `kind` is `white`, `pink`, `brown`, `babble`, `hum` or `file`; `snr_db` from -10 to 60; `file` reads WAVs from `<--noise-dir>/<category>` |
+| `channel` | optional `{codec, band, sample_rate, packet_loss, clip_dbfs}`: `codec` `pcm`, `mulaw` or `alaw` (G.711, forces 8 kHz); `band` `narrowband`, `wideband` or `full`; `packet_loss` 0 to 0.5 in 20 ms frames |
+| `dtmf` | optional list of `{digits, at_s, tone_ms, gap_ms}`: keypad presses (`0-9 * # A-D`) at a time in seconds |
+| `ivr` | optional `{menu_path, at_s, interval_s}`: menu choices pressed in order; each entry is a key string or `{press, for}` |
+| `barge_in` | optional `{jitter_ms}`: each declared interruption moves by a seeded offset in `[-jitter_ms, +jitter_ms]`; refused without declared interruptions |
+
+Any other field, or a bad value, exits 2. `noise`, `channel` and `voice` act
+only on audio (`--audio`, below); the transcript path keeps
+`environment.noise` as the declared label. `dtmf` and `ivr` presses appear
+as `dtmf` transcript segments and `caller_dtmf` trace spans, and validation
+fails the run (`SIMULATOR_INVALID`) if any press is missing. Every scenario in
+the shipped packs carries a persona.
+
+`variation_matrix.barge_in_shift_ms` (a list of signed milliseconds) adds a
+matrix axis that moves every declared interruption by that amount, so one
+scenario covers early, on-time and late barge-ins.
+
+## Caller audio (`--audio`)
+
+```bash
+hotato simulate noisy-line-caller --out run/ --audio
+hotato simulate ivr-keypad-caller --out run/ --audio --tts kokoro      # pip install 'hotato[kokoro]'
+hotato simulate my.scenario.json --out run/ --audio --tts piper --piper-voices ~/voices
+hotato simulate noisy-line-caller --out run/ --audio --noise-dir ~/.cache/hotato/noise
+```
+
+`--audio` writes `caller.wav` (mono PCM16) and `caller_audio.json` beside the
+conversation. The record names the engine and voice, the effects applied in
+order, the noise source, each turn's start and end, and the PCM sha256. Every
+file is labelled `origin=simulated`, `synthetic=true`.
+
+| Engine | Needs | Output |
+|---|---|---|
+| `tone` (default) | nothing (stdlib) | a speech-shaped signal timed to the words; no words; byte-identical per seed |
+| `piper` | the `piper` binary and a voice model plus its JSON config in `--piper-voices` | local neural speech; `speaking_rate` maps to `--length_scale` |
+| `kokoro` | `pip install 'hotato[kokoro]'` | Kokoro-82M speech in English, Spanish, French, Hindi, Italian, Japanese, Portuguese and Chinese |
+
+The voice is the persona's `voice.id`, else the one mapped from `accent`, else
+the one mapped from `environment.locale`. Piper and Kokoro output is recorded
+by digest; only `tone` renders are promised byte-identical.
+
+Effects run in a fixed order: noise mixed at `snr_db` over active speech,
+band limit, resample, G.711 round trip, packet loss, clipping. Noise,
+packet loss and barge-in timing follow the seed. The `environment.noise`
+labels (`cafe`, `street`, `office`, `car`, ...) and `environment.codec`
+labels (`g711_mulaw`, `g711_alaw`) map to the same effects when the persona
+sets none; an unmapped label is recorded as not rendered.
+`--augment-backend audiomentations` (`hotato[augment]`) mixes coloured noise
+with audiomentations instead of the stdlib mixer.
+
+For recorded noise, fetch the MUSAN noise subset (CC BY 4.0) into a cache
+outside the repository; the run records the file, its sha256 and the notice:
+
+```bash
+python3 corpus/noise/fetch_musan.py --out ~/.cache/hotato/noise
+```
+
+`--audio` needs `--out` and one scenario (not `--matrix` or `--chat`); a
+missing engine or extra exits 2 with the install line.
 
 ## The invariants, enforced structurally
 
@@ -369,7 +425,7 @@ and variable substitution applies to the branch lines too.
 |---|---|
 | `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering (and, under `--matrix --conversation-test`, every scored aggregate passed); with `--chat`, every scripted turn was driven and the transcript written |
 | `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or, under `--matrix --conversation-test`, a scored aggregate FAILed |
-| `2` | usage error / unusable input: a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
+| `2` | usage error / unusable input: `--audio` without `--out`, or a missing TTS engine, voice file or extra; a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
 
 ## Related
 

@@ -5,7 +5,7 @@ Pinned here: a well-formed persona validates (Python validator and, when
 ``ValueError`` and ``hotato simulate`` exits 2 on it; the persona pace is the
 caller's default while an explicit behavior rate or a variation-matrix rate
 wins; ``interruption: none`` cannot sit beside declared interruptions; there is
-no ``noise`` member (the scripted renderer writes no audio); and a scenario
+``noise`` is a mapping (kind, snr_db) that acts only on rendered audio; and a scenario
 without a persona renders byte-identically.
 """
 
@@ -80,7 +80,8 @@ _BAD = [
     ({"name": "x", "version": 1, "speaking_rate": False}, "persona.speaking_rate"),
     ({"name": "x", "version": 1, "interruption": "always"}, "persona.interruption"),
     ({"name": "x", "version": 1, "interruption": 2}, "persona.interruption"),
-    ({"name": "x", "version": 1, "noise": "cafe"}, "unknown field"),
+    ({"name": "x", "version": 1, "noise": "cafe"}, "persona.noise must be a mapping"),
+    ({"name": "x", "version": 1, "mood": "calm"}, "unknown field"),
     ({"name": "x", "version": 1, "overall_score": 1}, "overall_score"),
 ]
 
@@ -164,8 +165,10 @@ def test_scenario_without_persona_is_byte_identical():
     assert ident["content_hash"] == before["content_hash"]
 
 
-def test_persona_fields_are_exported_and_have_no_noise():
+def test_persona_fields_are_exported():
+    # noise/channel/voice act only when the caller is rendered to audio
+    # (hotato.simulate_audio); dtmf/ivr/barge_in also shape the transcript.
     assert SC.PERSONA_FIELDS == (
-        "name", "version", "accent", "speaking_rate", "interruption")
-    assert "noise" not in SC.PERSONA_FIELDS
+        "name", "version", "accent", "speaking_rate", "interruption",
+        "voice", "noise", "channel", "dtmf", "ivr", "barge_in")
     assert SC.PERSONA_INTERRUPTION_STYLES == ("none", "occasional", "frequent")

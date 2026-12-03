@@ -151,6 +151,16 @@ transcribe = ["faster-whisper>=1.0"]
 # cryptography (Ed25519); absent it, an HMAC 'human-shared' tier (stdlib) or an
 # unsigned verdict is used -- never a hollow signature.
 judge = []
+# OPTIONAL simulated-caller voices and noise for `hotato simulate --audio`. The
+# default caller engine ('tone') is stdlib and byte-deterministic; these extras
+# only add engines. [kokoro]: Kokoro-82M multilingual TTS (Apache-2.0 code and
+# weights; weights download on first use, so tests never touch it). Piper needs
+# no extra: it runs as the external `piper` binary with local voice files.
+# [augment]: audiomentations colored-noise backend (MIT) instead of the stdlib
+# mixer. Absent either extra, the flag that needs it exits 2 with the install
+# line; nothing falls back silently to another engine.
+kokoro = ["kokoro>=0.9"]
+augment = ["audiomentations>=0.35", "numpy>=1.21"]
 # Everything a contributor might want to exercise the live capture paths locally.
 all = ["mcp>=1.2.0,<3", "livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
 

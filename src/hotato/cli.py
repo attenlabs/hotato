@@ -689,10 +689,13 @@ _EXIT_CODES: dict = {
         (2, "usage error, or an existing --out without --force"),
     ),
     "scenario generate": (
-        (0, "a scenario.v1 suite was generated from the system prompt"),
-        (2, "usage error / unusable input: a missing or unreadable --prompt "
-            "file, --max below 1, or a prompt naming no capability the "
-            "extraction rules recognise"),
+        (0, "a scenario.v1 suite was generated from the system prompt, "
+            "product docs and/or caller transcripts"),
+        (2, "usage error / unusable input: none of --prompt / --doc / "
+            "--from-calls given, a missing or unreadable input file, a "
+            "--from-calls directory with no transcript, a transcript with no "
+            "caller turns, --max below 1, or a prompt/doc naming no "
+            "capability the extraction rules recognise"),
     ),
     "generate": (
         (0, "a scenario set was written from the agent's prompt, or a replay "
@@ -730,7 +733,10 @@ _EXIT_CODES: dict = {
             "unusable input: a malformed or unreadable scenario / "
             "conversation-test file, a non-local --chat URL without "
             "--egress-opt-in (refused before any request), an unreachable "
-            "chat agent, or a reply off the --chat POST contract"),
+            "chat agent, or a reply off the --chat POST contract; or, with "
+            "--audio, no --out, an engine that is not installed (piper binary "
+            "or voice files, the kokoro or augment extra), or a missing "
+            "--noise-dir for file noise"),
     ),
     "compare": (
         (0, "compared (measures, does not gate by default)"),
@@ -4828,28 +4834,53 @@ def _read_head(path: str, limit: int = 4096) -> str:
 def _cmd_scenario_generate(args) -> int:
     from . import scenario_gen as _gen
 
-    with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
-        text = fh.read()
-    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max)
+    if not args.prompt and not args.doc and not args.from_calls:
+        raise ValueError("give at least one input: --prompt FILE, --doc FILE "
+                         "(repeatable) or --from-calls DIR")
+    text = None
+    if args.prompt:
+        with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    docs = _gen.read_docs(args.doc or [])
+    calls = _gen.read_calls_dir(args.from_calls) if args.from_calls else []
+    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max,
+                                docs=docs, calls=calls, prompt_name=args.prompt)
     paths = _gen.write_suite(suite, args.out)
     if args.format == "json":
+        scenarios = []
+        for p, (_, doc) in zip(paths, suite["scenarios"]):
+            gf = doc["generated_from"]
+            row = {"path": p, "id": doc["id"],
+                   "capability": gf.get("capability"),
+                   "failure_mode": gf.get("failure_mode"),
+                   "seed": doc["seed"]}
+            if gf.get("origin") == "replay":
+                row.update({"origin": "replay", "source_file": gf["source_file"],
+                            "source_line": None, "goal": gf["goal"]})
+            else:
+                row.update({"source_file": gf.get("capability_source_file"),
+                            "source_line": gf.get("capability_source_line")})
+            scenarios.append(row)
         payload = {
             "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
             "kind": "scenario-generate", "out": args.out,
             "prompt_sha256": suite["prompt_sha256"],
+            "inputs_sha256": suite["inputs_sha256"],
+            "inputs": suite["inputs"],
             "capabilities": suite["capabilities"],
+            "capability_sources": suite["capability_sources"],
             "required_data": suite["required_data"],
             "constraints": suite["refusals"],
             "failure_modes": suite["failure_modes"],
-            "scenarios": [
-                {"path": p, "id": doc["id"],
-                 "capability": doc["generated_from"]["capability"],
-                 "failure_mode": doc["generated_from"]["failure_mode"],
-                 "seed": doc["seed"]}
-                for p, (_, doc) in zip(paths, suite["scenarios"])
-            ],
-            "note": "deterministic offline generation from a system prompt; a "
-                    "starting point to edit, never a complete suite",
+            "scenarios": scenarios,
+            "calls": suite["calls"],
+            "duplicates_dropped": [
+                {"file": c["file"], "duplicate_of": c["duplicate_of"],
+                 "goal": c["goal"]}
+                for c in suite["calls"] if not c["kept"]],
+            "note": "deterministic offline generation from a system prompt, "
+                    "product docs and/or caller transcripts; a starting point "
+                    "to edit, never a complete suite",
         }
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
@@ -5151,6 +5182,15 @@ def _cmd_simulate(args) -> int:
                 "drives the scripted turn plan once"
             )
 
+    if getattr(args, "audio", False):
+        if args.chat is not None or args.matrix:
+            raise ValueError(
+                "--audio renders the offline scripted runs; it does not combine "
+                "with --chat or --matrix")
+        if not args.out:
+            raise ValueError("--audio writes caller.wav into each run folder; "
+                             "pass --out DIR")
+
     # --matrix switches to the parallel scenario-matrix runner. --conversation-test
     # / --parallel are matrix-only; refuse them in single-run mode rather than
     # silently ignore them.
@@ -5200,7 +5240,6 @@ def _cmd_simulate(args) -> int:
     if len(runs) == 1:
         runs[0]["seed"] = args.seed if args.seed is not None else int(doc.get("seed", 0))
 
-    single = len(runs) == 1
     # A DETERMINISTIC replay's manifest created_at defaults to a reproducible
     # instant (SOURCE_DATE_EPOCH-style, never the wall clock), matching the
     # --matrix path and write_conversation, so the documented
@@ -5210,6 +5249,29 @@ def _cmd_simulate(args) -> int:
 
     run_records = []
     verdicts = []
+    invalid = 0
+    audio_renderer = None
+    if getattr(args, "audio", False):
+        from . import simulate_audio as _sa
+        audio_renderer = _sa.CallerAudioRenderer(
+            engine=args.tts, sample_rate=args.audio_rate,
+            noise_dir=args.noise_dir, piper_voices=args.piper_voices,
+            augment_backend=args.augment_backend)
+    try:
+        invalid = _simulate_runs(args, runs, created_at, audio_renderer,
+                                 run_records, verdicts)
+    finally:
+        if audio_renderer is not None:
+            audio_renderer.close()
+    return _finish_simulate(args, doc, run_records, verdicts, invalid)
+
+
+def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
+                   verdicts) -> int:
+    """Render, validate and (with --out) write each run; with --audio also
+    voice it. Returns the SIMULATOR_INVALID count."""
+    from . import simulate as SIM
+    single = len(runs) == 1
     invalid = 0
     for i, run in enumerate(runs):
         rendered = SIM.render(run["scenario"], run["seed"])
@@ -5226,7 +5288,7 @@ def _cmd_simulate(args) -> int:
                 rendered, out_dir, created_at=created_at,
                 agent_id=args.agent, conversation_id=None)
             conversation_id = manifest["conversation_id"]
-        run_records.append({
+        record = {
             "index": i,
             "seed": run["seed"],
             "variation": run.get("variation"),
@@ -5237,8 +5299,23 @@ def _cmd_simulate(args) -> int:
             "conversation_id": conversation_id,
             "out": out_dir,
             "simulation": verdict,
-        })
+        }
+        if audio_renderer is not None and out_dir:
+            arec = audio_renderer.render_to_dir(rendered, run["scenario"], out_dir)
+            record["audio"] = {
+                "wav": os.path.join(out_dir, arec["wav"]),
+                "pcm_sha256": arec["pcm_sha256"],
+                "voice": arec["voice"]["engine"] + ":" + arec["voice"]["id"],
+                "sample_rate": arec["sample_rate"],
+                "duration_sec": arec["duration_sec"],
+                "effects": arec["effects"],
+            }
+        run_records.append(record)
+    return invalid
 
+
+def _finish_simulate(args, doc, run_records, verdicts, invalid) -> int:
+    from . import simulate as SIM
     reliab = SIM.reliability([v["ok"] for v in verdicts])
     # SIMULATOR_INVALID is a broken FIXTURE (exit 1), never an agent PASS/FAIL.
     exit_code = 1 if invalid else 0
@@ -5274,6 +5351,12 @@ def _render_simulate_text(p: dict) -> str:
             f"  run {r['index'] + 1}: seed={r['seed']} "
             f"{r['content_hash'][:12]} sim={mark}{loc}"
         )
+        if r.get("audio"):
+            a = r["audio"]
+            fx = ", ".join(a["effects"]) or "no channel effects"
+            lines.append(
+                f"      audio: {a['wav']} ({a['voice']}, {a['sample_rate']} Hz, "
+                f"{a['duration_sec']:.1f} s; {fx}) synthetic")
         if not sim["ok"]:
             lines.append(f"      {sim['reason']}")
     rel = p["reliability"]
@@ -9811,15 +9894,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     sg = scnsub.add_parser(
         "generate",
-        help="generate a scenario.v1 suite from an agent's system prompt "
-             "(offline, deterministic)",
+        help="generate a scenario.v1 suite from an agent's system prompt, "
+             "product docs or caller transcripts (offline, deterministic)",
         description=(
-            "Read an agent's system prompt and write a suite of "
-            "hotato.scenario.v1 files: the capabilities it claims, crossed "
-            "with the shipped failure taxonomy (the seven corpus classes plus "
-            "barge-in / dead air / latency spike / echo). Pure string "
-            "matching -- no model, no network -- so the same prompt always "
-            "produces byte-identical files and you can diff a regenerated "
+            "Read an agent's system prompt, its product docs (--doc) and/or a "
+            "folder of caller transcripts (--from-calls), and write a suite of "
+            "hotato.scenario.v1 files. Capabilities from the prompt and docs "
+            "are crossed with the shipped failure taxonomy (the seven corpus "
+            "classes plus barge-in / dead air / latency spike / echo); each "
+            "doc-sourced scenario names its doc file and line. Each caller "
+            "transcript becomes one replay scenario (PII masked, caller turn "
+            "timing kept, as `hotato generate --from-call`), one per distinct "
+            "caller goal; repeats are reported and dropped. Pure string "
+            "matching -- no model, no network -- so the same inputs always "
+            "produce byte-identical files and you can diff a regenerated "
             "suite. The extraction rules are documented in "
             "hotato/scenario_gen.py.\n\n"
             "What it writes is a STARTING POINT you edit. The facts are "
@@ -9831,12 +9919,25 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios "
-            "--max 12 --format json"
+            "--max 12 --format json\n"
+            "  hotato scenario generate --doc help-center.md --doc faq.md "
+            "--out ./scenarios\n"
+            "  hotato scenario generate --from-calls ./transcripts --out ./scenarios"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    sg.add_argument("--prompt", required=True, metavar="FILE",
-                    help="the agent's system prompt, as a text file")
+    sg.add_argument("--prompt", default=None, metavar="FILE",
+                    help="the agent's system prompt, as a text file (at least "
+                         "one of --prompt / --doc / --from-calls is required)")
+    sg.add_argument("--doc", action="append", default=None, metavar="FILE",
+                    help="a product doc (markdown or plain text) to read "
+                         "capabilities, required data and constraints from; "
+                         "repeatable. Each scenario records the doc and line")
+    sg.add_argument("--from-calls", default=None, metavar="DIR",
+                    help="a directory of caller transcripts (*.json turn lists "
+                         "or {segments|transcript} objects, *.txt 'Role: text' "
+                         "lines): one replay scenario per distinct caller "
+                         "goal, in sorted file order")
     sg.add_argument("--out", required=True, metavar="DIR",
                     help="directory to write the scenario files into "
                          "(created if absent)")
@@ -9846,7 +9947,8 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--max", type=int, default=None, metavar="N",
                     help="write at most N scenarios; the truncation walks the "
                          "capability x failure-mode grid diagonally, so a "
-                         "small suite still spans both axes")
+                         "small suite still spans both axes (call replays "
+                         "fill what is left)")
     _add_format_arg(sg, choices=("text", "json"))
     sg.set_defaults(func=_cmd_scenario_generate)
 
@@ -10110,6 +10212,31 @@ def build_parser() -> argparse.ArgumentParser:
                     help="(--chat) allow a NON-LOCAL chat URL; without it, a "
                          "host off localhost/127.0.0.1 is refused (exit 2) "
                          "before any request is sent")
+    sm.add_argument("--audio", action="store_true",
+                    help="also render each run's caller to caller.wav + "
+                         "caller_audio.json in its --out folder: voice, DTMF/IVR "
+                         "keypresses, persona.noise and persona.channel "
+                         "(synthetic, labelled origin=simulated; needs --out)")
+    sm.add_argument("--tts", default="tone", choices=("tone", "piper", "kokoro"),
+                    help="(--audio) the caller's voice engine: tone (default, "
+                         "stdlib, deterministic, speech-shaped without words), "
+                         "piper (local Piper CLI + --piper-voices) or kokoro "
+                         "(pip install 'hotato[kokoro]'); persona.voice.engine "
+                         "overrides it per scenario")
+    sm.add_argument("--piper-voices", default=None, metavar="DIR",
+                    help="(--audio --tts piper) folder of <voice>.onnx + "
+                         "<voice>.onnx.json Piper voices")
+    sm.add_argument("--noise-dir", default=None, metavar="DIR",
+                    help="(--audio) folder of WAV noise for persona.noise kind "
+                         "'file' (e.g. MUSAN via corpus/noise/fetch_musan.py)")
+    sm.add_argument("--audio-rate", type=int, default=16000, metavar="HZ",
+                    help="(--audio) working sample rate before any "
+                         "persona.channel resampling (default 16000)")
+    sm.add_argument("--augment-backend", default="builtin",
+                    choices=("builtin", "audiomentations"),
+                    help="(--audio) render the background-noise stage with the "
+                         "stdlib builtin (default, byte-deterministic) or "
+                         "audiomentations (pip install 'hotato[augment]')")
     _add_format_arg(sm, choices=("text", "json"))
     sm.set_defaults(func=_cmd_simulate)
 

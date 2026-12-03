@@ -21,6 +21,7 @@ hardest thing here to fake, which is exactly why they are worth doing right.
 | `suites/build_suites.py` | Deterministic builder. Regenerates every label and WAV byte-identically; `--check` proves it. |
 | `classes/` | Four additional, standalone scenario classes built the same deterministic way: `mid-utterance-pause`, `backchannel-multilingual`, `noise-hold`, `telephony-degraded`. See `classes/README.md`. |
 | `label.schema.json` | JSON Schema (draft-07) for a contribution: the bundled scenario shape extended with provenance, consent, PII, and attestation fields. |
+| `expand/` | `fetch_and_label.py` grows the timing set past the 13 hand-curated `real/` clips: it downloads AMI Meeting Corpus annotations and headset audio into a cache outside git, mines floor-takes and backchannels from the word alignments, and writes labels plus a manifest into the gitignored `expand/build/`. These labels are auto-mined and marked `"review": "unreviewed"`. See `expand/README.md`. |
 | `validate.py` | Standalone, stdlib-only validator for one `(recording, label)` pair. Runnable: `python3 corpus/validate.py <label.json> [audio.wav]`. |
 | `examples/sample-contribution.json` | A schema example. Its `source_type` is `synthetic` and it says so everywhere: it exercises the validator. |
 | `examples/sample-contribution.example.wav` | The synthetic audio for that example (a deterministic render reused from the bundled `01-hard-interruption` fixture). |

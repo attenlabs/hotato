@@ -53,6 +53,8 @@ benchmark-report/
 corpus/suites/*/audio/
 # rendered class-corpus audio regenerates byte-identically: python3 corpus/classes/build_classes.py
 corpus/classes/*/audio/
+# auto-mined AMI clips: built on demand by corpus/expand/fetch_and_label.py, never committed
+corpus/expand/build/
 
 # reference-agent runtime output (regenerates via `make reference`)
 examples/reference-agent/.workspace/

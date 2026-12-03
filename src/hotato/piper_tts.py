@@ -304,7 +304,10 @@ class PiperCallerTTS:
         if process is not None and process.poll() is None:
             _kill_process(process)
 
-    def synthesize(self, text: str) -> Mapping[str, Any]:
+    def synthesize(self, text: str, *, length_scale: Optional[float] = None) -> Mapping[str, Any]:
+        """Speak ``text``. ``length_scale`` (Piper's ``--length_scale``; above
+        1 is slower, below 1 faster) sets the caller's speaking rate; absent,
+        the voice's configured pace is used and the command is unchanged."""
         if self._closed:
             raise PiperTTSError("Piper adapter is closed")
         if not isinstance(text, str) or not text:
@@ -323,6 +326,9 @@ class PiperCallerTTS:
             os.fspath(self._staged_config),
             "--output_raw",
         ]
+        if length_scale is not None:
+            scale = _positive_number(length_scale, "length_scale", 10.0)
+            command += ["--length_scale", f"{scale:.4f}"]
         if _hash_regular_bounded(
             self._staged_executable, self._max_executable_bytes
         ) != self._executable_sha256:
@@ -446,6 +452,8 @@ class PiperCallerTTS:
                 "channels": 1,
                 "stderr_bytes": stderr.total,
                 "stderr_sha256": diagnostic_sha256,
+                **({"length_scale": round(float(length_scale), 4)}
+                   if length_scale is not None else {}),
             },
         }
 
