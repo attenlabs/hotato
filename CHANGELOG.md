@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato scenario generate --doc FILE` (repeatable) and `--from-calls DIR`: scenarios from product docs (each names its doc file and line) and from caller transcripts (one replay per distinct caller goal, duplicates reported); `--prompt` is now optional, and prompt-only output is unchanged.
 - Hosted console: sign up and sign in by emailed link (`HOTATO_CLOUD_VERIFY_EMAIL`), so a self-serve Free workspace opens without an invite; links work once, for 30 minutes, and never reveal whether an email has an account.
 
 ### Fixed

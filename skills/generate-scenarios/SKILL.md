@@ -30,6 +30,21 @@ The JSON lists `capabilities`, `required_data`, `constraints`,
 `failure_mode`, `seed`). `--stack vapi` (or another stack) records the
 stack on each scenario. `--max` keeps both axes covered when it truncates.
 
+Product docs and real calls work as inputs too (any mix; at least one of
+`--prompt`, `--doc`, `--from-calls`):
+
+```bash
+hotato lab scenario generate --doc help-center.md --doc faq.md --out scenarios --format json
+hotato lab scenario generate --from-calls transcripts/ --out scenarios --format json
+```
+
+`--doc` reads "customers can ...", "the agent can ...", "lets you ...",
+verb-led headings ("## Cancel an order") and stem-introduced bullet lists;
+each scenario's `source_file` and `source_line` point at the doc line.
+`--from-calls` turns each `*.json` / `*.txt` transcript into one replay
+scenario (PII masked, caller timing kept), keeps one file per caller goal and
+lists the rest in `duplicates_dropped`. A transcript with no caller turn exits 2.
+
 ## 3. Validate
 
 ```bash

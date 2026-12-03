@@ -55,6 +55,35 @@ can predict the output from the prompt):
 6. DOMAIN NOUNS. Tokens of 4+ characters that are not in :data:`_STOPWORDS`,
    ranked by frequency then first appearance. Used only to name a goal target
    when a capability has no object of its own.
+7. PRODUCT DOCS (``--doc FILE``, repeatable; :func:`extract_doc`). Docs speak
+   about the product, not to the agent, so rule 3 runs with the extra stems in
+   :data:`_DOC_STEMS` ("customers can", "callers can", "users can", "the agent
+   can", "lets you", "allows you to", ...) on top of the prompt's. A markdown
+   heading whose first word is in :data:`_VERB_LEXICON` ("## Cancel an order")
+   is read as "you can cancel an order". A bullet list after a line that ends
+   in ``:`` and contains a stem gives one unit per bullet ("Customers can:" /
+   "- cancel an order" reads "Customers can cancel an order"), at the
+   bullet's line. Fenced code is skipped; other hard-wrapped lines unwrap as
+   in rule 1. Unlike a prompt, a doc capability's verb must be in the
+   lexicon (docs are prose, so "the agent will never ..." is not a claim). Rules 4 and 5 run over the same units, so required data and
+   constraints may come from docs too. Every doc capability records its
+   source file (the path as given) and 1-based line, and each scenario built
+   from it names both in ``generated_from.capability_source_file`` /
+   ``capability_source_line``. Capabilities merge prompt first, then docs in
+   the order given, first occurrence of a slug wins.
+8. CALLER TRANSCRIPTS (``--from-calls DIR``; :func:`read_calls_dir`). Each
+   ``*.json`` / ``*.txt`` file in DIR, in sorted name order, is read by
+   :func:`hotato.prompt2tests.parse_transcript_text` and rebuilt by
+   :func:`hotato.prompt2tests.replay_call` (the ``hotato generate
+   --from-call`` inference: PII masked, caller turn timing kept) into one
+   ``origin: "replay"`` scenario. The caller's GOAL is rule 3 run over the
+   masked caller turns with the caller stems in :data:`_CALLER_STEMS` ("I need
+   to", "I'd like to", "can you", ...), keeping only lexicon verbs and
+   dropping "my"/"our"/"please"; with none found, the first caller turn
+   lowercased with digits, punctuation and mask tokens removed. The first file
+   per goal is kept; later ones are reported as duplicates of it. A
+   transcript with no caller turn is an error naming the file. These are not
+   crossed with the failure taxonomy: a call is already one conversation.
 
 THE CROSS. Every extracted capability is crossed with the failure taxonomy in
 :data:`FAILURE_MODES` -- the seven shipped corpus classes plus the four
@@ -67,6 +96,10 @@ axes instead of exhausting one capability against every mode.
 DETERMINISM. Every id, seed and synthetic fact value is derived from
 ``sha256`` of the normalised prompt plus the scenario's own index and pair
 name. Nothing reads the clock, the filesystem order, or a random source.
+A prompt on its own keeps exactly that root, so its suite is unchanged by
+rules 7 and 8. With docs or calls the root is :func:`inputs_digest`: sha256
+over the prompt's digest, each doc's name and normalised digest in the order
+given, and each call file's name and text digest in sorted order.
 """
 
 from __future__ import annotations
@@ -84,6 +117,11 @@ __all__ = [
     "normalize_prompt",
     "prompt_digest",
     "extract",
+    "extract_doc",
+    "call_goal",
+    "inputs_digest",
+    "read_docs",
+    "read_calls_dir",
     "generate_suite",
     "write_suite",
     "render_json_text",
@@ -210,12 +248,14 @@ def _slug(text: str) -> str:
     return s or "unnamed"
 
 
-def _extract_capabilities(sentences: List[str]) -> List[Dict[str, Any]]:
+def _extract_capabilities(sentences: List[str],
+                          stem_re: "re.Pattern[str]" = None) -> List[Dict[str, Any]]:
+    stem_re = stem_re or _CAPABILITY_STEM_RE
     found: List[Dict[str, Any]] = []
     seen = set()
     for sent in sentences:
         low = sent.lower()
-        m = _CAPABILITY_STEM_RE.search(low)
+        m = stem_re.search(low)
         if not m:
             continue
         clause = low[m.end():].strip()
@@ -387,6 +427,250 @@ def extract(prompt_text: str) -> Dict[str, Any]:
         "domain_nouns": _domain_nouns(normalized),
         "sentences": len(sents),
     }
+
+
+# --- 7: product docs (--doc) ------------------------------------------------
+
+# Docs describe the product to its users, so they name capabilities in the
+# third person ("customers can ...", "the agent can ...") or as a feature
+# ("lets you ...", "allows you to ..."), not as instructions to the agent. The
+# prompt stems still apply: a doc that says "you can" means it.
+_DOC_STEMS = _CAPABILITY_STEMS + [
+    r"\b(?:customers|callers|users|patients|members|clients) can\b",
+    r"\b(?:customers|callers|users|patients|members|clients) are able to\b",
+    r"\bthe (?:agent|assistant|bot) (?:can|will)\b",
+    r"\b(?:lets|let) (?:you|customers|callers|users)\b",
+    r"\ballows (?:you|customers|callers|users) to\b",
+    r"\benables (?:you|customers|callers|users) to\b",
+]
+_DOC_STEM_RE = re.compile("|".join(_DOC_STEMS))
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+_EMPHASIS_RE = re.compile(r"\*\*|__|`")
+_SENTENCE_RUN_RE = re.compile(r"[^.;!?\n]+")
+
+
+def _doc_clean(raw: str) -> str:
+    return _WS_RE.sub(" ", _EMPHASIS_RE.sub("", _BULLET_RE.sub("", raw))).strip()
+
+
+def _doc_units(text: str) -> List[Tuple[str, int, str]]:
+    """The doc as ``(sentence, line, source_text)`` units, each carrying the
+    1-based line it starts on. ``sentence`` is what the rules read and
+    ``source_text`` is what the scenario quotes back. Fenced code is skipped; a
+    heading is a unit of its own; a bullet after a ``:`` line that names a stem
+    becomes ``"<intro> <item>"`` at the BULLET's line (one item per bullet);
+    any other hard-wrapped line is unwrapped onto the previous one under the
+    prompt's rule 1."""
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    # logical lines: (text, [(offset, line_no)], is_heading)
+    logical: List[List[Any]] = []
+    units: List[Tuple[str, int, str]] = []
+    in_fence = False
+    intro = None  # the stem line a bullet list hangs off, colon stripped
+    for no, raw in enumerate(raw_lines, start=1):
+        if _FENCE_RE.match(raw):
+            in_fence = not in_fence
+            logical.append(["", [(0, no)], False])
+            intro = None
+            continue
+        if in_fence:
+            continue
+        hm = _HEADING_RE.match(raw)
+        if hm:
+            head = _doc_clean(hm.group(1))
+            intro = None
+            logical.append(["", [(0, no)], False])
+            tokens = re.findall(r"[a-z0-9']+", head.lower())
+            if tokens and tokens[0] in _VERB_LEXICON:
+                # "## Cancel an order" names a capability by its verb; read it
+                # as if the doc had written "you can cancel an order".
+                units.append((f"you can {head}", no, head))
+            continue
+        bulleted = bool(_BULLET_RE.match(raw))
+        line = _doc_clean(raw)
+        if not line:
+            logical.append(["", [(0, no)], False])
+            continue  # a blank line does not end a pending colon list
+        if bulleted and intro is not None:
+            units.append((f"{intro} {line}", no, line))
+            continue
+        if not bulleted and intro is not None:
+            intro = None
+        if line.endswith(":") and _DOC_STEM_RE.search(line.lower()):
+            intro = line.rstrip(":").strip()
+            logical.append(["", [(0, no)], False])
+            continue
+        prev = logical[-1] if logical else None
+        if (prev is not None and prev[0] and not bulleted
+                and prev[0][-1] not in ".;:!?" and not line[0].isupper()):
+            prev[1].append((len(prev[0]) + 1, no))
+            prev[0] = f"{prev[0]} {line}"
+        else:
+            logical.append([line, [(0, no)], False])
+    for text_, offsets, _h in logical:
+        for m in _SENTENCE_RUN_RE.finditer(text_):
+            sent = m.group(0).strip()
+            if not sent:
+                continue
+            start = m.start() + (len(m.group(0)) - len(m.group(0).lstrip()))
+            line_no = offsets[0][1]
+            for off, n in offsets:
+                if off <= start:
+                    line_no = n
+            units.append((sent, line_no, sent))
+    units.sort(key=lambda u: u[1])
+    return units
+
+
+def extract_doc(text: str, source: str) -> Dict[str, Any]:
+    """Run the capability, required-data and constraint rules over one
+    product doc (markdown or plain text). Every capability carries
+    ``source_file`` (``source`` as given) and ``source_line`` (1-based). Pure:
+    same text and name in, same dict out."""
+    units = _doc_units(text)
+    caps: List[Dict[str, Any]] = []
+    seen = set()
+    for sent, line_no, quoted in units:
+        for cap in _extract_capabilities([sent], _DOC_STEM_RE):
+            # Docs are prose for people, so a lone unknown verb is far more
+            # often "the agent will never ..." or "you can ask for ..." than
+            # a capability: a doc capability's verb must be in the lexicon.
+            if cap["verb"].split()[0] not in _VERB_LEXICON:
+                continue
+            if cap["slug"] in seen:
+                continue
+            seen.add(cap["slug"])
+            cap["source_sentence"] = quoted
+            cap["source_file"] = source
+            cap["source_line"] = line_no
+            caps.append(cap)
+    sents = [u[0] for u in units]
+    normalized = "\n".join(sents)
+    return {
+        "source": source,
+        "normalized": normalized,
+        "sha256": prompt_digest(normalized),
+        "capabilities": caps,
+        "required_data": _extract_required_data(sents),
+        "refusals": _extract_refusals(sents),
+        "sentences": len(sents),
+    }
+
+
+# --- 8: caller transcripts (--from-calls) -----------------------------------
+
+# What a caller says when they state why they called. Run with the capability
+# rule over the MASKED caller turns, so "I'd like to cancel my order" and "hi,
+# I want to cancel my order please" land on the same goal.
+_CALLER_STEMS = [
+    r"\bi (?:need|want|wanted|have|would like) to\b",
+    r"\bi'd like to\b",
+    r"\bi(?:'m| am) (?:calling|trying|hoping|looking) to\b",
+    r"\b(?:can|could|would) you (?:please )?(?:help me )?",
+    r"\bcan i\b",
+    r"\bhelp me\b",
+]
+_CALLER_STEM_RE = re.compile("|".join(_CALLER_STEMS))
+_GOAL_DROP = {"my", "our", "me", "us", "this", "that", "some", "please", "just"}
+CALL_SUFFIXES = (".json", ".txt")
+
+
+def call_goal(caller_turns: List[str]) -> Tuple[str, str]:
+    """``(goal_key, goal_phrase)`` for one call: the first capability the
+    caller stems find in the caller's turns, in order; else the first caller
+    turn lowercased with digits, punctuation and mask tokens removed. Two calls
+    with the same key are the same test."""
+    for turn in caller_turns:
+        for sent in _sentences(turn):
+            caps = [c for c in _extract_capabilities([sent], _CALLER_STEM_RE)
+                    if c["verb"].split()[0] in _VERB_LEXICON]
+            if caps:
+                words = [w for w in caps[0]["phrase"].split() if w not in _GOAL_DROP]
+                phrase = " ".join(words)
+                return _slug(phrase), phrase
+    first = caller_turns[0] if caller_turns else ""
+    first = re.sub(r"\[[A-Z]+\]", " ", first).lower()
+    words = re.findall(r"[a-z']+", first)
+    phrase = " ".join(words)
+    return "opener-" + _slug(phrase), phrase
+
+
+def read_docs(paths: List[str]) -> List[Tuple[str, str]]:
+    """``(path as given, text)`` for each ``--doc``, in the order given."""
+    from . import errors as _errors
+    out = []
+    for p in paths:
+        with _errors.open_regular(p, "r", encoding="utf-8") as fh:
+            out.append((p, fh.read()))
+    return out
+
+
+def read_calls_dir(path: str) -> List[Tuple[str, str]]:
+    """``(file name, text)`` for every ``*.json`` / ``*.txt`` regular file in
+    ``path``, sorted by name. Raises ValueError for a missing directory or one
+    with no transcript file."""
+    from . import errors as _errors
+    if not os.path.isdir(path):
+        raise ValueError(f"--from-calls {path}: not a directory")
+    out = []
+    for name in sorted(os.listdir(path)):
+        full = os.path.join(path, name)
+        if name.startswith(".") or not name.lower().endswith(CALL_SUFFIXES):
+            continue
+        if not os.path.isfile(full):
+            continue
+        with _errors.open_regular(full, "r", encoding="utf-8") as fh:
+            out.append((name, fh.read()))
+    if not out:
+        raise ValueError(f"--from-calls {path}: no *.json or *.txt transcript "
+                         "files in the directory")
+    return out
+
+
+def _call_scenarios(calls: List[Tuple[str, str]], digest: str):
+    """One replay scenario per distinct caller goal, built by the same
+    inference as ``hotato generate --from-call``
+    (:func:`hotato.prompt2tests.replay_call`: PII masked, caller turn timing
+    kept). Returns ``(kept, report)``: ``kept`` is ``[(name, goal_key, doc)]``
+    in sorted file order; ``report`` has one row per file, duplicates naming
+    the file they repeat."""
+    from . import prompt2tests as _p2t  # lazy: prompt2tests imports this module
+    kept: List[Tuple[str, str, Dict[str, Any]]] = []
+    report: List[Dict[str, Any]] = []
+    first_by_goal: Dict[str, str] = {}
+    for name, text in sorted(calls):
+        try:
+            parsed = _p2t.parse_transcript_text(text)
+            replay = _p2t.replay_call(parsed, source_id=name)
+        except ValueError as exc:
+            raise ValueError(f"--from-calls {name}: {exc}") from None
+        scn = replay["scenario"]
+        caller_turns = [t["say"] for t in scn["caller"]["script"]]
+        key, phrase = call_goal(caller_turns)
+        if key in first_by_goal:
+            report.append({"file": name, "goal": phrase, "goal_key": key,
+                           "kept": False, "duplicate_of": first_by_goal[key]})
+            continue
+        first_by_goal[key] = name
+        report.append({"file": name, "goal": phrase, "goal_key": key,
+                       "kept": True, "duplicate_of": None})
+        scn["generated_from"] = {
+            "generator": "hotato.scenario_gen",
+            "origin": "replay",
+            "inferred_by": "hotato.prompt2tests.replay_call",
+            "inputs_sha256": digest,
+            "source_file": name,
+            "goal": phrase,
+            "goal_key": key,
+            "note": "Rebuilt from a caller transcript: caller turns masked "
+                    "for PII and kept in order with their recorded timing. "
+                    "One scenario per distinct caller goal; review the masked "
+                    "text before sharing it.",
+        }
+        validate_scenario_doc(scn)
+        kept.append((name, key, scn))
+    return kept, report
 
 
 # --- the failure taxonomy ---------------------------------------------------
@@ -656,12 +940,33 @@ def _build_scenario(cap: Dict[str, Any], mode: Dict[str, Any], index: int,
     }
 
 
-def generate_suite(prompt_text: str, stack: str = None,
-                   max_scenarios: int = None) -> Dict[str, Any]:
-    """Extract from ``prompt_text`` and return the generated suite: the
-    extraction summary plus the ordered ``(filename, doc)`` scenarios. Every
-    doc is validated HERE, so a generator bug surfaces as an exit-2 error
-    rather than as a directory of files that fail at run time."""
+def generate_suite(prompt_text: str = None, stack: str = None,
+                   max_scenarios: int = None, *,
+                   docs: List[Tuple[str, str]] = None,
+                   calls: List[Tuple[str, str]] = None,
+                   prompt_name: str = None) -> Dict[str, Any]:
+    """Extract from the inputs and return the generated suite: the extraction
+    summary plus the ordered ``(filename, doc)`` scenarios. Every doc is
+    validated HERE, so a generator bug surfaces as an exit-2 error rather than
+    as a directory of files that fail at run time.
+
+    ``prompt_text`` is the system prompt; ``docs`` is ``[(name, text)]`` product
+    docs (rule 7); ``calls`` is ``[(file name, text)]`` caller transcripts
+    (rule 8). At least one is required. A prompt on its own takes exactly the
+    path it always has, so its suite is byte-identical to earlier releases."""
+    docs = list(docs or [])
+    calls = list(calls or [])
+    if prompt_text is None and not docs and not calls:
+        raise ValueError("give at least one input: --prompt FILE, --doc FILE "
+                         "or --from-calls DIR")
+    if not docs and not calls:
+        return _generate_from_prompt(prompt_text, stack, max_scenarios)
+    return _generate_from_sources(prompt_text, prompt_name, docs, calls, stack,
+                                  max_scenarios)
+
+
+def _generate_from_prompt(prompt_text: str, stack: str,
+                          max_scenarios: int) -> Dict[str, Any]:
     extraction = extract(prompt_text)
     caps = extraction["capabilities"]
     if not caps:
@@ -687,10 +992,118 @@ def generate_suite(prompt_text: str, stack: str = None,
         items.append((f"{index:03d}-{doc['id']}.scenario.json", doc))
     return {
         "prompt_sha256": digest,
+        "inputs_sha256": digest,
         "capabilities": [c["phrase"] for c in caps],
+        "capability_sources": [{"phrase": c["phrase"], "file": None,
+                                "line": None} for c in caps],
         "required_data": [d["label"] for d in extraction["required_data"]],
         "refusals": extraction["refusals"],
         "failure_modes": [m["slug"] for m in FAILURE_MODES],
+        "inputs": {"prompt": True, "docs": [], "calls": []},
+        "calls": [],
+        "scenarios": items,
+    }
+
+
+def inputs_digest(prompt_sha: str, docs: List[Tuple[str, str]],
+                  calls: List[Tuple[str, str]]) -> str:
+    """sha256 over every input of a combined run: the prompt's normalised
+    digest (or none), each doc's name and normalised digest in the order
+    given, and each call file's name and raw-text digest in sorted name order.
+    Root of every id and seed when more than a prompt is given."""
+    canon = {
+        "prompt": prompt_sha,
+        "docs": [[name, prompt_digest(normalize_prompt(text))]
+                 for name, text in docs],
+        "calls": [[name, hashlib.sha256(text.encode("utf-8")).hexdigest()]
+                  for name, text in sorted(calls)],
+    }
+    return hashlib.sha256(json.dumps(canon, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _merge_unique(lists, key):
+    out, seen = [], set()
+    for items in lists:
+        for it in items:
+            k = key(it)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(it)
+    return out
+
+
+def _generate_from_sources(prompt_text, prompt_name, docs, calls, stack,
+                           max_scenarios) -> Dict[str, Any]:
+    if max_scenarios is not None and max_scenarios < 1:
+        raise ValueError("--max must be 1 or greater")
+    pext = extract(prompt_text) if prompt_text is not None else None
+    if pext is not None:
+        for c in pext["capabilities"]:
+            c["source_file"] = prompt_name or "prompt"
+            c["source_line"] = None  # the prompt is read unwrapped (rule 1)
+    dexts = [extract_doc(text, name) for name, text in docs]
+    exts = ([pext] if pext else []) + dexts
+    caps = _merge_unique([e["capabilities"] for e in exts], lambda c: c["slug"])
+    if exts and not caps and not calls:
+        raise ValueError(
+            "no capabilities found in the prompt or docs: nothing matched a "
+            "capability stem (\"you can ...\", \"customers can ...\", \"lets "
+            "you ...\", or a heading such as \"## Cancel an order\"). Add a "
+            "sentence naming what the agent does, or author a scenario by hand "
+            "with `hotato lab scenario init`"
+        )
+    digest = inputs_digest(pext["sha256"] if pext else None, docs, calls)
+    normalized = "\n".join(e["normalized"] for e in exts)
+    extraction = {
+        "required_data": _merge_unique([e["required_data"] for e in exts],
+                                       lambda d: d["key"]),
+        "refusals": _merge_unique([e["refusals"] for e in exts], lambda r: r),
+        "domain_nouns": _domain_nouns(normalized),
+    }
+    order = _pair_order(len(caps), len(FAILURE_MODES))
+    if max_scenarios is not None:
+        order = order[:max_scenarios]
+    items: List[Tuple[str, Dict[str, Any]]] = []
+    for index, (ci, mi) in enumerate(order):
+        cap, mode = caps[ci], FAILURE_MODES[mi]
+        doc = _build_scenario(cap, mode, index, digest, extraction, stack)
+        gf = doc["generated_from"]
+        gf["prompt_sha256"] = pext["sha256"] if pext else None
+        gf["inputs_sha256"] = digest
+        gf["capability_source_file"] = cap.get("source_file")
+        gf["capability_source_line"] = cap.get("source_line")
+        gf["note"] = ("Generated from a system prompt and/or product docs by "
+                      "deterministic string matching -- a starting point to "
+                      "edit, not a claim that these are the right caller "
+                      "turns, the right ground truth, or a complete suite for "
+                      "this agent.")
+        validate_scenario_doc(doc)
+        items.append((f"{index:03d}-{doc['id']}.scenario.json", doc))
+    call_report: List[Dict[str, Any]] = []
+    if calls:
+        kept, call_report = _call_scenarios(calls, digest)
+        for name, _key, scn in kept:
+            if max_scenarios is not None and len(items) >= max_scenarios:
+                break
+            if stack:
+                scn["environment"]["stack"] = stack
+                validate_scenario_doc(scn)
+            items.append((f"{len(items):03d}-{scn['id']}.scenario.json", scn))
+    return {
+        "prompt_sha256": pext["sha256"] if pext else None,
+        "inputs_sha256": digest,
+        "capabilities": [c["phrase"] for c in caps],
+        "capability_sources": [{"phrase": c["phrase"],
+                                "file": c.get("source_file"),
+                                "line": c.get("source_line")} for c in caps],
+        "required_data": [d["label"] for d in extraction["required_data"]],
+        "refusals": extraction["refusals"],
+        "failure_modes": [m["slug"] for m in FAILURE_MODES],
+        "inputs": {"prompt": pext is not None,
+                   "docs": [name for name, _ in docs],
+                   "calls": sorted(name for name, _ in calls)},
+        "calls": call_report,
         "scenarios": items,
     }
 
@@ -722,15 +1135,42 @@ def render_text_summary(suite: Dict[str, Any], out_dir: str) -> str:
     coverage or completeness claim here because a string matcher cannot earn
     one."""
     n_caps = len(suite["capabilities"])
+    inputs = suite.get("inputs") or {"prompt": True, "docs": [], "calls": []}
+    if not inputs["docs"] and not inputs["calls"]:
+        first = f"read the prompt (sha256 {suite['prompt_sha256'][:12]}): "
+    else:
+        read = (["the prompt"] if inputs["prompt"] else []) + [
+            f"{len(inputs['docs'])} doc(s)"] * bool(inputs["docs"]) + [
+            f"{len(inputs['calls'])} call transcript(s)"] * bool(inputs["calls"])
+        first = (f"read {', '.join(read)} (inputs sha256 "
+                 f"{suite['inputs_sha256'][:12]}): ")
     lines = [
-        f"read the prompt (sha256 {suite['prompt_sha256'][:12]}): "
-        f"{n_caps} capabilit{'y' if n_caps == 1 else 'ies'}, "
+        first + f"{n_caps} capabilit{'y' if n_caps == 1 else 'ies'}, "
         f"{len(suite['required_data'])} required data field(s), "
         f"{len(suite['refusals'])} stated constraint(s)",
         f"wrote {len(suite['scenarios'])} scenario file(s) to {out_dir}, "
         f"drawn from {len(suite['failure_modes'])} failure modes",
     ]
-    lines.extend(f"  capability: {p}" for p in suite["capabilities"])
+    for src in suite.get("capability_sources") or [
+            {"phrase": p, "file": None, "line": None}
+            for p in suite["capabilities"]]:
+        where = ""
+        if src["file"] and src["line"]:
+            where = f" ({src['file']}:{src['line']})"
+        elif src["file"]:
+            where = f" ({src['file']})"
+        lines.append(f"  capability: {src['phrase']}{where}")
+    calls = suite.get("calls") or []
+    if calls:
+        kept = [c for c in calls if c["kept"]]
+        lines.append(f"{len(kept)} call scenario(s) from {len(calls)} "
+                     f"transcript(s), one per distinct caller goal")
+        for c in calls:
+            if c["kept"]:
+                lines.append(f"  call: {c['file']} -> goal \"{c['goal']}\"")
+            else:
+                lines.append(f"  dropped: {c['file']} repeats the goal of "
+                             f"{c['duplicate_of']} (\"{c['goal']}\")")
     lines.append(
         "a starting point you edit: the facts are synthetic placeholders, and "
         "a generator cannot know your agent's domain rules or which caller "

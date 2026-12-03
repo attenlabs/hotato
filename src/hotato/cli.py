@@ -636,10 +636,13 @@ _EXIT_CODES: dict = {
         (2, "usage error, or an existing --out without --force"),
     ),
     "scenario generate": (
-        (0, "a scenario.v1 suite was generated from the system prompt"),
-        (2, "usage error / unusable input: a missing or unreadable --prompt "
-            "file, --max below 1, or a prompt naming no capability the "
-            "extraction rules recognise"),
+        (0, "a scenario.v1 suite was generated from the system prompt, "
+            "product docs and/or caller transcripts"),
+        (2, "usage error / unusable input: none of --prompt / --doc / "
+            "--from-calls given, a missing or unreadable input file, a "
+            "--from-calls directory with no transcript, a transcript with no "
+            "caller turns, --max below 1, or a prompt/doc naming no "
+            "capability the extraction rules recognise"),
     ),
     "generate": (
         (0, "a scenario set was written from the agent's prompt, or a replay "
@@ -4757,28 +4760,53 @@ def _read_head(path: str, limit: int = 4096) -> str:
 def _cmd_scenario_generate(args) -> int:
     from . import scenario_gen as _gen
 
-    with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
-        text = fh.read()
-    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max)
+    if not args.prompt and not args.doc and not args.from_calls:
+        raise ValueError("give at least one input: --prompt FILE, --doc FILE "
+                         "(repeatable) or --from-calls DIR")
+    text = None
+    if args.prompt:
+        with _errors.open_regular(args.prompt, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    docs = _gen.read_docs(args.doc or [])
+    calls = _gen.read_calls_dir(args.from_calls) if args.from_calls else []
+    suite = _gen.generate_suite(text, stack=args.stack, max_scenarios=args.max,
+                                docs=docs, calls=calls, prompt_name=args.prompt)
     paths = _gen.write_suite(suite, args.out)
     if args.format == "json":
+        scenarios = []
+        for p, (_, doc) in zip(paths, suite["scenarios"]):
+            gf = doc["generated_from"]
+            row = {"path": p, "id": doc["id"],
+                   "capability": gf.get("capability"),
+                   "failure_mode": gf.get("failure_mode"),
+                   "seed": doc["seed"]}
+            if gf.get("origin") == "replay":
+                row.update({"origin": "replay", "source_file": gf["source_file"],
+                            "source_line": None, "goal": gf["goal"]})
+            else:
+                row.update({"source_file": gf.get("capability_source_file"),
+                            "source_line": gf.get("capability_source_line")})
+            scenarios.append(row)
         payload = {
             "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
             "kind": "scenario-generate", "out": args.out,
             "prompt_sha256": suite["prompt_sha256"],
+            "inputs_sha256": suite["inputs_sha256"],
+            "inputs": suite["inputs"],
             "capabilities": suite["capabilities"],
+            "capability_sources": suite["capability_sources"],
             "required_data": suite["required_data"],
             "constraints": suite["refusals"],
             "failure_modes": suite["failure_modes"],
-            "scenarios": [
-                {"path": p, "id": doc["id"],
-                 "capability": doc["generated_from"]["capability"],
-                 "failure_mode": doc["generated_from"]["failure_mode"],
-                 "seed": doc["seed"]}
-                for p, (_, doc) in zip(paths, suite["scenarios"])
-            ],
-            "note": "deterministic offline generation from a system prompt; a "
-                    "starting point to edit, never a complete suite",
+            "scenarios": scenarios,
+            "calls": suite["calls"],
+            "duplicates_dropped": [
+                {"file": c["file"], "duplicate_of": c["duplicate_of"],
+                 "goal": c["goal"]}
+                for c in suite["calls"] if not c["kept"]],
+            "note": "deterministic offline generation from a system prompt, "
+                    "product docs and/or caller transcripts; a starting point "
+                    "to edit, never a complete suite",
         }
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
@@ -9688,15 +9716,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     sg = scnsub.add_parser(
         "generate",
-        help="generate a scenario.v1 suite from an agent's system prompt "
-             "(offline, deterministic)",
+        help="generate a scenario.v1 suite from an agent's system prompt, "
+             "product docs or caller transcripts (offline, deterministic)",
         description=(
-            "Read an agent's system prompt and write a suite of "
-            "hotato.scenario.v1 files: the capabilities it claims, crossed "
-            "with the shipped failure taxonomy (the seven corpus classes plus "
-            "barge-in / dead air / latency spike / echo). Pure string "
-            "matching -- no model, no network -- so the same prompt always "
-            "produces byte-identical files and you can diff a regenerated "
+            "Read an agent's system prompt, its product docs (--doc) and/or a "
+            "folder of caller transcripts (--from-calls), and write a suite of "
+            "hotato.scenario.v1 files. Capabilities from the prompt and docs "
+            "are crossed with the shipped failure taxonomy (the seven corpus "
+            "classes plus barge-in / dead air / latency spike / echo); each "
+            "doc-sourced scenario names its doc file and line. Each caller "
+            "transcript becomes one replay scenario (PII masked, caller turn "
+            "timing kept, as `hotato generate --from-call`), one per distinct "
+            "caller goal; repeats are reported and dropped. Pure string "
+            "matching -- no model, no network -- so the same inputs always "
+            "produce byte-identical files and you can diff a regenerated "
             "suite. The extraction rules are documented in "
             "hotato/scenario_gen.py.\n\n"
             "What it writes is a STARTING POINT you edit. The facts are "
@@ -9708,12 +9741,25 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios\n"
             "  hotato scenario generate --prompt agent-prompt.txt --out ./scenarios "
-            "--max 12 --format json"
+            "--max 12 --format json\n"
+            "  hotato scenario generate --doc help-center.md --doc faq.md "
+            "--out ./scenarios\n"
+            "  hotato scenario generate --from-calls ./transcripts --out ./scenarios"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    sg.add_argument("--prompt", required=True, metavar="FILE",
-                    help="the agent's system prompt, as a text file")
+    sg.add_argument("--prompt", default=None, metavar="FILE",
+                    help="the agent's system prompt, as a text file (at least "
+                         "one of --prompt / --doc / --from-calls is required)")
+    sg.add_argument("--doc", action="append", default=None, metavar="FILE",
+                    help="a product doc (markdown or plain text) to read "
+                         "capabilities, required data and constraints from; "
+                         "repeatable. Each scenario records the doc and line")
+    sg.add_argument("--from-calls", default=None, metavar="DIR",
+                    help="a directory of caller transcripts (*.json turn lists "
+                         "or {segments|transcript} objects, *.txt 'Role: text' "
+                         "lines): one replay scenario per distinct caller "
+                         "goal, in sorted file order")
     sg.add_argument("--out", required=True, metavar="DIR",
                     help="directory to write the scenario files into "
                          "(created if absent)")
@@ -9723,7 +9769,8 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--max", type=int, default=None, metavar="N",
                     help="write at most N scenarios; the truncation walks the "
                          "capability x failure-mode grid diagonally, so a "
-                         "small suite still spans both axes")
+                         "small suite still spans both axes (call replays "
+                         "fill what is left)")
     _add_format_arg(sg, choices=("text", "json"))
     sg.set_defaults(func=_cmd_scenario_generate)
 
