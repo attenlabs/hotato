@@ -260,7 +260,7 @@ resource "google_cloud_run_v2_service" "billing" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image] # build/deploy-billing.sh deploys the real image
+    ignore_changes = [template[0].containers[0].image, client, client_version] # build/deploy-billing.sh deploys the real image
   }
   depends_on = [google_project_service.billing_api]
 }
@@ -311,7 +311,7 @@ resource "google_cloud_run_v2_job" "billing" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].template[0].containers[0].image] # build/deploy-billing.sh deploys the real image
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version] # build/deploy-billing.sh deploys the real image
   }
   depends_on = [google_project_service.billing_api]
 }
