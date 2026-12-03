@@ -5916,7 +5916,7 @@ private-network host is refused when saved and skipped when a run delivers.
 | `HOTATO_CLOUD_ARTIFACT_BUCKET` | A Cloud Storage bucket that holds those files; the directory above is then a local cache. Reads fetch a missing file from the bucket; retention and removals delete from it. Authenticates as the instance's service account (metadata server). Unset = the directory is the store. |
 | `HOTATO_CLOUD_ARTIFACT_PREFIX`, `HOTATO_CLOUD_ARTIFACT_CACHE_MB` | Object name prefix in the bucket; the most the local cache keeps (files already in the bucket are evicted oldest first). Default none / 0 = no bound. |
 | `HOTATO_CLOUD_BACKGROUND` | `thread` (default): test runs and jobs run on in-process threads. `queue`: they wait for [the worker](#the-worker). |
-| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, `HOTATO_CLOUD_RATE_LIMIT_BURST` | Requests a minute per API token (project or SCIM; a request with a bearer token, or `?token=` while `HOTATO_CLOUD_QUERY_TOKENS` is on), or per client address without one, and the burst allowed. Past it: HTTP 429 with `Retry-After` in seconds (JSON under `/api/`). Counted in each server process. `/healthz` and `/static/` are exempt. Default 0 = no limit. |
+| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, `HOTATO_CLOUD_RATE_LIMIT_BURST` | Requests a minute per API token (project or SCIM; a request with a bearer token, or `?token=` while `HOTATO_CLOUD_QUERY_TOKENS` is on), or per client address without one, and the burst allowed. Past it: HTTP 429 with `Retry-After` in seconds (JSON under `/api/`). Counted in each server process. `/healthz`, `/health` and `/static/` are exempt. `/health` answers what `/healthz` does; use it for checks from outside, because Cloud Run reserves `/healthz` on run.app and answers it with its own 404. Default 0 = no limit. |
 | `HOTATO_CLOUD_DB_POOL_SIZE`, `HOTATO_CLOUD_DB_MAX_OVERFLOW` | Database connections each process keeps open, and may open beyond that under load. Default 5 and 10. Keep (processes x both) under the database's connection limit. The hosted worker and retention jobs set 2 and 0. |
 | `HOTATO_CLOUD_LOG_FORMAT` | `json`: one JSON object a line with `severity`, `request_id` and, for an exception, the Cloud Error Reporting event fields. Default plain text. |
 
@@ -7428,8 +7428,8 @@ Workload Identity Federation (`google-github-actions/auth`).
 |---|---|---|---|
 | infra | `autopilot/infra` | Terraform state in `gs://hotato-autopilot-tfstate` | apply succeeds, re-plan is empty |
 | jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs and `hotato-cloud-retention`; service `hotato-monitor` | revisions ready and serving, image matches, `/robots.txt` answers when the monitor is public; `autopilot/operator/bench-go-live.sh --check` |
-| billing | `autopilot/build/cloudbuild-billing.yaml` | service `hotato-billing`; jobs `hotato-sprint-fulfil`, `hotato-meter` | revision ready and serving, `/healthz` answers |
-| hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud`; job `hotato-cloud-retention` (the daily retention purge) | revision ready and serving, `/healthz` answers; `autopilot/infra/hosted-golive.sh --check` |
+| billing | `autopilot/build/cloudbuild-billing.yaml` | service `hotato-billing`; jobs `hotato-sprint-fulfil`, `hotato-meter` | revision ready and serving, `/health` answers |
+| hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud`; job `hotato-cloud-retention` (the daily retention purge) | revision ready and serving, `/health` answers; `autopilot/infra/hosted-golive.sh --check` |
 
 The pipeline skips `billing` and `hosted` until Terraform has created them. It also skips `hosted`
 until the service's secrets are wired, as `deploy-hosted.sh` does.
@@ -7570,7 +7570,7 @@ verification, secrets, the kill flag, schedules, and promotion out of shadow. Th
 
 `.github/workflows/truth-check.yml` checks every night, read-only, that the last `deploy` run on
 `main` succeeded and that the live site, the release on PyPI and (once it resolves)
-`app.hotato.dev/healthz` agree with what hotato.dev says. See [TRUTH-CHECK.md](TRUTH-CHECK.md).
+`app.hotato.dev/health` agree with what hotato.dev says. See [TRUTH-CHECK.md](TRUTH-CHECK.md).
 
 
 ================================================================================
@@ -18909,7 +18909,7 @@ Each prints `PASS`, `FAIL` or `SKIP` with a one-line reason, then its details. T
 | `claims` | the site repository's own `tools/check_claims.py --online`, with the live `atlas/feed.json` and the source of the release on PyPI (tag `v<latest>`) as the package | the claims check fails |
 | `crawl` | every URL in the sitemaps answers 200, every internal link on those pages resolves, `/VERSION` and every page's `softwareVersion` equal PyPI's latest | any of those does not hold; pinned `hotato==X` examples on older versions are listed as notes |
 | `deploy` | the last finished run of `.github/workflows/deploy.yml` on `main` succeeded | it did not |
-| `app` | `app.hotato.dev/healthz` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
+| `app` | `app.hotato.dev/health` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
 
 Commands are run in the order a page prints them, in one working directory per page, so a
 page's own flow (`hotato check --demo`, then `hotato pin <id>`, then `hotato prove`) is exercised

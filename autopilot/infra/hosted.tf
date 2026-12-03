@@ -693,7 +693,7 @@ resource "google_cloud_scheduler_job" "hosted_worker" {
 }
 
 # ---- Monitoring of the hosted app ----------------------------------------------------------
-# Uptime of /healthz (it reads the database), to the owner like the site and monitor checks in
+# Uptime of /health (Cloud Run reserves /healthz on run.app; it reads the database), to the owner like the site and monitor checks in
 # monitoring.tf; 5xx answers and a stalled worker go to the lanes. A failed worker or retention
 # execution is already reported by monitoring.tf's job_failed (every hotato-* job). Exceptions
 # reach Cloud Error Reporting through the app's structured logs (observability.py).
@@ -708,7 +708,7 @@ resource "google_monitoring_uptime_check_config" "hosted" {
   period       = "300s"
 
   http_check {
-    path           = "/healthz"
+    path           = "/health"
     port           = 443
     use_ssl        = true
     validate_ssl   = true
@@ -749,7 +749,7 @@ resource "google_monitoring_alert_policy" "hosted_down" {
   }
   documentation {
     subject   = "Hotato: the hosted team app is down"
-    content   = "The uptime check for https://${local.hosted_uptime_host}/healthz has failed from more than one region for 5 minutes. /healthz reads the database, so a database outage shows here too. No notice is sent when it recovers."
+    content   = "The uptime check for https://${local.hosted_uptime_host}/health has failed from more than one region for 5 minutes. /health reads the database, so a database outage shows here too. No notice is sent when it recovers."
     mime_type = "text/markdown"
   }
   notification_channels = local.notify_owner

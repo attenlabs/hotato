@@ -12,7 +12,7 @@ callers that accept JSON, plain text otherwise.
 
 The count is a token bucket held in the server process, so each instance of a
 scaled-out service counts on its own: the limit a caller sees is per instance.
-``/healthz`` and ``/static/`` are never limited. Tokens are kept only as a
+``/healthz``, ``/health`` and ``/static/`` are never limited. Tokens are kept only as a
 truncated SHA-256, never in the clear. A request with a token is also charged
 to its address at :data:`ADDRESS_FACTOR` times the limit, so sending a new
 made-up token with every request does not escape the limit.
@@ -28,7 +28,7 @@ from collections import OrderedDict
 from typing import Optional, Tuple
 
 EXEMPT_PREFIXES = ("/static/",)
-EXEMPT_PATHS = ("/healthz",)
+EXEMPT_PATHS = ("/healthz", "/health")
 MAX_KEYS = 20000
 ADDRESS_FACTOR = 4   # an address's cap across all the tokens it sends
 
