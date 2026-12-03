@@ -358,7 +358,8 @@ def test_registered_tools_equal_the_inventory(fake_server):
 
 @pytest.mark.parametrize("tool", sorted(set(m.CORE_TOOL_SPECS) - {"list_incidents"}))
 def test_core_tool_parameters_map_to_cli_arguments(fake_server, tool):
-    fn, description = fake_server.tools[tool]
+    fn = fake_server.tools[tool]
+    description = fake_server.specs[tool].description
     spec = m.CORE_TOOL_SPECS[tool]
     mapped = (set(spec.get("positional", ())) | set(spec.get("options", {}))
               | set(spec.get("repeat", {})) | set(spec.get("switches", {})))

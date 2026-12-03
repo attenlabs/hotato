@@ -57,6 +57,9 @@
     "generate_scenarios",
     "describe_metrics",
     "describe",
-    "list_incidents"
+    "list_incidents",
+    "replay",
+    "monitor_sessions",
+    "monitor_once"
   ]
 }

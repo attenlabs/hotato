@@ -1,6 +1,6 @@
 """MCP server exposing the hotato evaluation and its local fleet control plane.
 
-Run it (zero-install) with the MCP extra:
+Run it (zero-install):
 
     uvx --from "hotato[mcp]" hotato-mcp
 
@@ -8,7 +8,16 @@ or, if installed:
 
     python -m hotato.mcp_server
 
-It speaks MCP over stdio and exposes a local tool set: one scoring tool,
+The server is stdlib-only (:mod:`hotato.mcp_protocol`); the ``mcp`` extra is
+kept so the documented install line keeps working. It speaks MCP over stdio at
+protocol 2026-07-28 (stateless, per-request ``_meta``) and, for clients that
+open with ``initialize``, at 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05.
+Every tool advertises a ``title``, ``annotations`` and an ``outputSchema`` and
+returns ``structuredContent`` plus ``resource_link`` blocks for the files it
+wrote (to clients at 2025-06-18 or later); the package's JSON Schemas are
+resources and the main workflows are prompts.
+
+It exposes a local tool set: one scoring tool,
 ``voice_eval_run`` (whose schema states the scope and ceiling and which
 returns the same JSON envelope as the CLI), counterexample compile/verify/
 reproduce tools, plus fleet tools. Fleet reads
@@ -1276,6 +1285,13 @@ CORE_TOOL_SPECS = {
 CORE_TOOL_NAMES = tuple(CORE_TOOL_SPECS)
 TOOL_NAMES = TOOL_NAMES + CORE_TOOL_NAMES
 
+# Tools for the loop after a fix: ``replay`` re-runs pinned callers against the
+# current agent build (hotato.replay); ``monitor_sessions`` / ``monitor_once``
+# read the session folders a LiveKit HotatoReporter or Pipecat HotatoObserver
+# writes (hotato.monitor_sessions).
+LOOP_TOOL_NAMES = ("replay", "monitor_sessions", "monitor_once")
+TOOL_NAMES = TOOL_NAMES + LOOP_TOOL_NAMES
+
 _CORE_TOOL_DESCRIPTIONS = {
     "check": (
         "Find what broke in ONE call recording (`hotato check`): barge-in, "
@@ -1584,6 +1600,554 @@ def mcp_list_incidents(from_dir: Optional[str] = None,
     })
 
 
+# --- replay and LiveKit / Pipecat monitoring tools ---------------------------
+
+# A ``cmd:`` replay target starts a local process and a remote target sends the
+# pinned caller audio off the machine. Both stay off for an MCP caller (an LLM
+# that may be steered by untrusted content) until the operator turns them on in
+# the server's environment; a loopback ``ws://`` bridge needs neither.
+REPLAY_CMD_ENV = "HOTATO_MCP_ALLOW_CMD_TARGET"
+REPLAY_REMOTE_ENV = "HOTATO_MCP_ALLOW_REMOTE_TARGET"
+
+
+def _env_on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _iso(epoch) -> Optional[str]:
+    import time as _time
+
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+        return None
+    return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(epoch))
+
+
+def mcp_replay(contracts: str, target: str, out_dir: Optional[str] = None,
+               allow_remote: bool = False, seed: Optional[int] = None,
+               frame_ms: Optional[int] = None, pace: Optional[str] = None,
+               timeout: Optional[float] = None) -> dict:
+    """``hotato contract verify --replay --agent TARGET`` as a tool: replay each
+    pinned contract's caller channel against ``target`` (any target
+    :func:`hotato.replay.parse_target` accepts), write the new two-channel
+    recordings under ``out_dir`` and score them with the contract's own onset,
+    label and policy. Returns the contract-verify JSON (lane "replay")."""
+    from . import contract as _contract
+    from . import replay as _replay
+
+    _guard_input_path(contracts, "contracts")
+    out_dir = out_dir or "hotato-replay"
+    _guard_output_path(out_dir, "out_dir")
+    if os.path.exists(out_dir) and not os.path.isdir(out_dir):
+        raise ValueError(f"out_dir {out_dir!r} exists and is not a folder")
+    if allow_remote and not _env_on(REPLAY_REMOTE_ENV):
+        raise ValueError(
+            "allow_remote sends the pinned caller audio off this machine; an MCP "
+            f"caller may only do that when the operator sets {REPLAY_REMOTE_ENV}=1 "
+            "in the server's environment")
+    parsed = _replay.parse_target(target, allow_remote=bool(allow_remote))
+    if parsed.get("kind") == "cmd" and not _env_on(REPLAY_CMD_ENV):
+        raise ValueError(
+            "a cmd: target starts a local process; an MCP caller may only do that "
+            f"when the operator sets {REPLAY_CMD_ENV}=1 in the server's "
+            "environment. Without it, run the agent behind a ws://127.0.0.1 "
+            "bridge and pass that URL")
+    allowed_frames = tuple(getattr(_replay, "_ALLOWED_FRAME_MS", (10, 20, 40, 60)))
+    frame_ms = _replay.DEFAULT_FRAME_MS if frame_ms is None else frame_ms
+    if frame_ms not in allowed_frames:
+        raise ValueError("frame_ms must be one of "
+                         + ", ".join(str(f) for f in allowed_frames))
+    pace = pace or "lockstep"
+    if pace not in _replay.PACES:
+        raise ValueError(f"pace must be one of {', '.join(_replay.PACES)}")
+    timeout = _replay.DEFAULT_TIMEOUT_SEC if timeout is None else float(timeout)
+    if timeout <= 0:
+        raise ValueError("timeout must be a positive number of seconds")
+    if seed is not None and seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    os.makedirs(out_dir, exist_ok=True)
+    verified = _contract.verify_contracts(contracts, replay={
+        "target": parsed, "out_dir": out_dir, "seed": seed,
+        "frame_ms": frame_ms, "pace": pace, "timeout": timeout,
+    })
+    results = verified.get("results") or []
+    digests = [r["replay"]["agent_pcm_sha256"] for r in results
+               if (r.get("replay") or {}).get("agent_pcm_sha256")]
+    scored = any(r.get("scorable") for r in results)
+    return _envelope(verified,
+                     evidence_status=_evidence.TIER_MEASURED if scored else None,
+                     artifact_digests=digests)
+
+
+def mcp_monitor_sessions(sessions: str, stack: str,
+                         limit: Optional[int] = None) -> dict:
+    """The finished LiveKit reporter / Pipecat observer sessions in
+    ``sessions``, oldest first (the newest ``limit`` when set)."""
+    from . import monitor_sessions as _ms
+
+    _guard_input_path(sessions, "sessions")
+    if stack not in _ms.SESSION_STACKS:
+        raise ValueError(f"stack must be one of {', '.join(_ms.SESSION_STACKS)} "
+                         f"(got {stack!r})")
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
+    found = _ms.find_sessions(sessions, stack)
+    if limit is not None:
+        found = found[-limit:]
+    rows = [{"id": s["id"], "agent_id": s.get("agent_id"),
+             "started_at": _iso(s.get("started")),
+             "finished_at": _iso(s.get("created")),
+             "recording": s.get("_wav")} for s in found]
+    return _envelope({
+        "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+        "kind": "monitor-sessions", "stack": stack, "sessions_dir": sessions,
+        "count": len(rows), "sessions": rows, "exit_code": 0,
+    })
+
+
+def mcp_monitor_once(sessions: str, stack: str, store: str = "hotato-monitor",
+                     since: str = "1h", limit: int = 50,
+                     allow_mono: bool = False) -> dict:
+    """One ``hotato monitor run --stack livekit|pipecat --sessions DIR --once``
+    cycle with no alert channels: score the sessions not yet in ``store`` and
+    return each new event (score, incidents, HTML report, autopsy envelope for
+    ``pin`` / ``list_incidents``)."""
+    import json as _json
+
+    from . import monitor as _monitor
+    from . import monitor_sessions as _ms
+
+    _guard_input_path(sessions, "sessions")
+    _guard_output_path(store, "store")
+    if stack not in _ms.SESSION_STACKS:
+        raise ValueError(f"stack must be one of {', '.join(_ms.SESSION_STACKS)} "
+                         f"(got {stack!r})")
+    if not os.path.isdir(sessions):
+        raise ValueError(f"sessions {sessions!r} is not a folder")
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    source = _ms.SessionSource(sessions)
+    mon = _monitor.Monitor(
+        stack, _monitor.Store(store), [], _monitor.Destinations(use_env=False),
+        allow_mono=allow_mono, backfill=since, limit=limit,
+        lister=source.lister, fetcher=source.fetcher)
+    summary = mon.run_cycle()
+    events = []
+    for call_id in summary.get("events") or ():
+        try:
+            with _open_regular(mon.store.event_path(call_id), "r",
+                               encoding="utf-8") as fh:
+                doc = _json.load(fh)
+        except (OSError, ValueError):
+            continue
+        events.append({k: v for k, v in doc.items() if not k.startswith("_")})
+    return _envelope({
+        "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
+        "kind": "monitor-cycle", "stack": stack, "sessions_dir": sessions,
+        "store": mon.store.root, "autopsy_dir": mon.store.autopsy_dir,
+        "listed": summary.get("listed", 0), "scored": summary.get("scored", 0),
+        "unscored": summary.get("unscored", 0), "retry": summary.get("retry", 0),
+        "events": events, "exit_code": 0,
+    }, evidence_status=_evidence.TIER_MEASURED if summary.get("scored") else None)
+
+
+# --- MCP metadata: titles, annotations, schemas -------------------------------
+
+_CONTROL_KEYS = ("evidence_status", "refusal_reason", "artifact_digests",
+                 "pending_irreversible_action")
+
+_BASE_OUTPUT_PROPERTIES = {
+    "evidence_status": {
+        "type": ["integer", "string", "null"],
+        "description": "evidence tier (or authenticity axis) of this result; "
+                       "null for a pure read or a refusal"},
+    "refusal_reason": {"type": ["string", "null"],
+                       "description": "why the request was declined, else null"},
+    "artifact_digests": {"type": "array", "items": {"type": "string"},
+                         "description": "content-addressed digests this result touched"},
+    "pending_irreversible_action": {
+        "type": ["string", "object", "null"],
+        "description": "the human-gated action still pending (e.g. deployment "
+                       "approval), else null"},
+    "ok": {"type": "boolean", "description": "false on a refusal or an error"},
+    "exit_code": {"type": "integer",
+                  "description": "the CLI exit code: 0 pass, 1 fail, 2 refused"},
+    "error_code": {"type": "string"},
+    "message": {"type": "string"},
+}
+
+
+def _output_schema(**extra) -> dict:
+    """Every result, success or refusal, carries the four control keys; the
+    rest is tool-specific and absent on a refusal, so only those are required."""
+    props = dict(_BASE_OUTPUT_PROPERTIES)
+    props.update(extra)
+    return {"type": "object", "properties": props,
+            "required": list(_CONTROL_KEYS), "additionalProperties": True}
+
+
+def _ann(read_only: bool, destructive: bool = False, idempotent: bool = False,
+         open_world: bool = False) -> dict:
+    return {"readOnlyHint": read_only, "destructiveHint": destructive,
+            "idempotentHint": idempotent, "openWorldHint": open_world}
+
+
+_READ = _ann(True, idempotent=True)
+_OBJ = {"type": "object"}
+_OBJECTS = {"type": "array", "items": {"type": "object"}}
+_CLI = {"cli_command": {"type": "string",
+                        "description": "the equivalent hotato command line"}}
+_STACK_SESSIONS = {"type": "string", "enum": ["livekit", "pipecat"],
+                   "description": "livekit (HotatoReporter folders) or pipecat "
+                                  "(HotatoObserver folders)"}
+_SESSIONS_DIR = {"type": "string", "minLength": 1,
+                 "description": "the folder the reporter/observer writes "
+                                "(its out_dir, default hotato-output)"}
+
+TOOL_META = {
+    "voice_eval_run": {
+        "title": "Score a call recording (turn-taking)",
+        "annotations": _ann(False, idempotent=True),
+        "params": {"expect": {"enum": ["yield", "hold"]},
+                   "caller_channel": {"minimum": 0},
+                   "agent_channel": {"minimum": 0}},
+        "output": {"events": _OBJECTS, "summary": _OBJ,
+                   "report_path": {"type": "string"}},
+    },
+    "counterexample_compile": {"title": "Compile a counterexample capsule",
+                               "annotations": _ann(False)},
+    "counterexample_verify": {"title": "Verify a counterexample capsule",
+                              "annotations": _READ},
+    "counterexample_reproduce": {"title": "Reproduce a counterexample capsule",
+                                 "annotations": _READ},
+    "fleet_status": {"title": "Fleet workspace status", "annotations": _READ},
+    "candidate_list": {"title": "List candidate moments", "annotations": _READ,
+                       "params": {"limit": {"minimum": 1}}},
+    "candidate_inspect": {"title": "Inspect a candidate moment",
+                          "annotations": _READ},
+    "contract_list": {"title": "List workspace contracts", "annotations": _READ},
+    "trial_explain": {"title": "Explain a trial verdict", "annotations": _READ},
+    "experiment_status": {"title": "Experiment status", "annotations": _READ},
+    "artifact_verify": {"title": "Verify a contract bundle", "annotations": _READ},
+    "experiment_propose": {"title": "Propose experiment variants",
+                           "annotations": _READ},
+    "experiment_create": {"title": "Precommit an experiment manifest",
+                          "annotations": _ann(False)},
+    "experiment_run": {"title": "Run a clone-scoped experiment",
+                       "annotations": _ann(False)},
+    "clone_cleanup": {"title": "Delete a staging clone",
+                      "annotations": _ann(False, destructive=True,
+                                          idempotent=True, open_world=True)},
+    "check": {"title": "Check one call recording",
+              "annotations": _ann(False, idempotent=True), "output": _CLI},
+    "scan": {"title": "Scan a folder of call recordings",
+             "annotations": _ann(False, idempotent=True), "output": _CLI},
+    "pull": {"title": "Pull recent call recordings",
+             "annotations": _ann(False, open_world=True), "output": _CLI},
+    "health": {"title": "Platform health report",
+               "annotations": _ann(False, open_world=True),
+               "params": {"stack": {"enum": list(HEALTH_STACKS)}},
+               "output": _CLI},
+    "pin": {"title": "Pin an incident as a contract",
+            "annotations": _ann(False, destructive=True), "output": _CLI},
+    "prove": {"title": "Prove (the CI gate)",
+              "annotations": _ann(False, idempotent=True), "output": _CLI},
+    "run_scenarios": {"title": "Run a simulated scenario",
+                      "annotations": _ann(False, idempotent=True), "output": _CLI},
+    "list_scenarios": {"title": "List bundled scenarios", "annotations": _READ,
+                       "output": _CLI},
+    "generate_scenarios": {"title": "Generate scenarios from a system prompt",
+                           "annotations": _ann(False, idempotent=True),
+                           "output": _CLI},
+    "describe_metrics": {"title": "Describe the metric catalog",
+                         "annotations": _READ, "output": _CLI},
+    "describe": {"title": "Describe the CLI", "annotations": _READ, "output": _CLI},
+    "list_incidents": {"title": "List stored incidents", "annotations": _READ,
+                       "output": {"count": {"type": "integer"},
+                                  "incidents": _OBJECTS,
+                                  "calls": {"type": "array",
+                                            "items": {"type": "string"}}}},
+    "replay": {
+        "title": "Replay pinned calls against the current agent",
+        "annotations": _ann(False, open_world=True),
+        "params": {
+            "contracts": {"minLength": 1, "description": (
+                "a contract bundle folder, or a folder of *.hotato bundles "
+                "(what pin writes, default contracts/)")},
+            "target": {"minLength": 1, "description": (
+                "the agent under test, any target hotato replay accepts: "
+                "ws://127.0.0.1:PORT/PATH for a hotato.replay.v1 bridge (a "
+                "LiveKit room, Pipecat pipeline, SIP leg or hosted agent), or "
+                "cmd:<command line> for a local agent process (needs the "
+                f"operator's {REPLAY_CMD_ENV}=1)")},
+            "out_dir": {"description": "where the new recordings are written "
+                                       "(default hotato-replay)"},
+            "allow_remote": {"description": (
+                "allow a non-loopback wss:// target; sends the pinned caller "
+                f"audio off this machine (needs the operator's {REPLAY_REMOTE_ENV}=1)")},
+            "seed": {"minimum": 0, "description": "replay seed (default: stable "
+                                                  "per contract)"},
+            "frame_ms": {"enum": [10, 20, 40, 60],
+                         "description": "frame size in ms (default 20)"},
+            "pace": {"enum": ["lockstep", "realtime"], "description": (
+                "lockstep (default) exchanges frames as fast as the agent "
+                "answers; realtime paces them on the wall clock")},
+            "timeout": {"exclusiveMinimum": 0, "description": (
+                "seconds to wait for each agent frame (default 10)")},
+        },
+        "output": {
+            "kind": {"type": "string"}, "lane": {"type": "string"},
+            "replay": _OBJ, "dir": {"type": "string"},
+            "count": {"type": "integer"},
+            "results": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string"},
+                               "passed": {"type": "boolean"},
+                               "scorable": {"type": "boolean"},
+                               "replay": _OBJ}}},
+            "summary": {"type": "object", "properties": {
+                "passed": {"type": "integer"}, "failed": {"type": "integer"}}},
+        },
+    },
+    "monitor_sessions": {
+        "title": "List LiveKit or Pipecat sessions",
+        "annotations": _READ,
+        "params": {"sessions": _SESSIONS_DIR, "stack": _STACK_SESSIONS,
+                   "limit": {"minimum": 1,
+                             "description": "only the newest N sessions"}},
+        "output": {
+            "stack": {"type": "string"}, "sessions_dir": {"type": "string"},
+            "count": {"type": "integer"},
+            "sessions": {"type": "array", "items": {
+                "type": "object", "required": ["id", "recording"],
+                "properties": {"id": {"type": "string"},
+                               "agent_id": {"type": ["string", "null"]},
+                               "started_at": {"type": ["string", "null"]},
+                               "finished_at": {"type": ["string", "null"]},
+                               "recording": {"type": "string"}}}},
+        },
+    },
+    "monitor_once": {
+        "title": "Score new LiveKit or Pipecat sessions",
+        "annotations": _ann(False),
+        "params": {
+            "sessions": _SESSIONS_DIR, "stack": _STACK_SESSIONS,
+            "store": {"minLength": 1, "description": (
+                "the monitor store: events, recordings, HTML reports and autopsy "
+                "envelopes (default hotato-monitor); a session already in it is "
+                "not scored again")},
+            "since": {"minLength": 1, "description": (
+                "on the store's first cycle, how far back to look, e.g. 1h, 2d "
+                "(default 1h)")},
+            "limit": {"minimum": 1, "description": "sessions per cycle (default 50)"},
+            "allow_mono": {"description": "score a one-channel recording too"},
+        },
+        "output": {
+            "stack": {"type": "string"}, "store": {"type": "string"},
+            "autopsy_dir": {"type": "string"},
+            "listed": {"type": "integer"}, "scored": {"type": "integer"},
+            "unscored": {"type": "integer"}, "retry": {"type": "integer"},
+            "events": _OBJECTS,
+        },
+    },
+}
+for _name, _meta in TOOL_META.items():
+    _meta["output_schema"] = _output_schema(**_meta.pop("output", {}))
+del _name, _meta
+
+_TOOL_DESCRIPTIONS_LOOP = {
+    "replay": (
+        "Replay pinned contracts against the CURRENT agent build (`hotato "
+        "contract verify --replay --agent TARGET`): stream each contract's "
+        "pinned caller audio into the agent, record the new two-channel call, "
+        "and score it with the contract's own onset, label and policy. A fixed "
+        "agent turns the contract green; an agent that still talks over the "
+        "caller stays red; a call that cannot be completed is not a pass. "
+        "`target` is any replay target (a ws:// hotato.replay.v1 bridge for "
+        "LiveKit, Pipecat, SIP or a hosted agent; cmd: for a local process when "
+        "the operator allows it). Returns the contract-verify JSON with lane "
+        "\"replay\" and each new recording."
+    ),
+    "monitor_sessions": (
+        "List the finished sessions a LiveKit HotatoReporter or Pipecat "
+        "HotatoObserver wrote to a folder: id, agent label, start and finish "
+        "time, and the two-channel recording (score one with `check` or "
+        "`voice_eval_run`). Read-only."
+    ),
+    "monitor_once": (
+        "One monitoring pass over a LiveKit or Pipecat session folder (`hotato "
+        "monitor run --stack livekit|pipecat --sessions DIR --once`), with no "
+        "alert channels: scores every finished session the store has not seen "
+        "and returns each one's score, incidents, HTML report and autopsy "
+        "envelope. `list_incidents` and `pin` take the returned `autopsy_dir` "
+        "as `from_dir`. Local; nothing leaves the machine."
+    ),
+}
+
+SERVER_INSTRUCTIONS = """\
+hotato measures turn-taking in voice-agent calls (barge-in, talk-over, dead air, \
+latency) from two-channel recordings, offline, and turns a failure into a \
+contract CI keeps red until the agent is fixed.
+Core loop: check (one recording) or scan (a folder) -> list_incidents -> pin an \
+incident -> prove (the CI gate). After changing the agent, replay re-runs each \
+pinned caller against the current build and scores the new call. LiveKit and \
+Pipecat apps: monitor_sessions lists the sessions the HotatoReporter or \
+HotatoObserver wrote; monitor_once scores the new ones. describe lists every \
+CLI command.
+Paths are sandboxed: reads inside HOTATO_MCP_INPUT_DIR (default: the temp \
+directory, the working directory, hotato's bundled fixtures), writes inside \
+HOTATO_MCP_REPORT_DIR (default: the working directory or the temp directory).
+Every result carries evidence_status, refusal_reason, artifact_digests and \
+pending_irreversible_action; ok:false is a refusal with a message saying what \
+to change. No tool deploys anything."""
+
+# Keys whose string value names a file a tool wrote or read; each existing one
+# is returned as a resource_link.
+RESOURCE_LINK_KEYS = ("report_path", "recording", "html", "html_path", "junit",
+                      "out", "output", "json_path", "envelope")
+
+_TEXT_SUFFIXES = (".json", ".jsonl", ".html", ".htm", ".txt", ".md", ".xml",
+                  ".csv", ".yaml", ".yml", ".log")
+_MAX_RESOURCE_BYTES = 16 * 1024 * 1024
+
+
+def _readable_roots() -> list:
+    """Where a ``file://`` resource may be read from: the input and output
+    sandboxes together (the temp and working directories stand in for either
+    when it is not configured)."""
+    import tempfile
+
+    roots, defaults = [], False
+    for variable in ("HOTATO_MCP_INPUT_DIR", "HOTATO_MCP_REPORT_DIR"):
+        value = os.environ.get(variable, "").strip()
+        if value:
+            roots.append(os.path.realpath(os.path.expanduser(value)))
+        else:
+            defaults = True
+    if defaults:
+        roots += [os.path.realpath(tempfile.gettempdir()),
+                  os.path.realpath(os.getcwd())]
+    return roots
+
+
+def _read_file_resource(uri: str) -> dict:
+    """``resources/read`` for a ``file://`` URI (the resource links tools
+    return), confined to :func:`_readable_roots`."""
+    import base64
+    import mimetypes
+    from urllib.parse import unquote, urlsplit
+
+    parts = urlsplit(uri)
+    if parts.netloc not in ("", "localhost"):
+        raise ValueError("only local file:// URIs are served")
+    path = unquote(parts.path)
+    if os.name == "nt" and len(path) > 2 and path[0] == "/" and path[2] == ":":
+        path = path[1:]
+    real = os.path.realpath(path)
+    inside = False
+    for root in _readable_roots():
+        try:
+            if os.path.commonpath([root, real]) == root:
+                inside = True
+                break
+        except ValueError:
+            continue
+    if not inside:
+        raise ValueError("the file is outside HOTATO_MCP_INPUT_DIR / "
+                         "HOTATO_MCP_REPORT_DIR (or the temp and working "
+                         "directories when those are unset)")
+    if not os.path.isfile(real):
+        raise ValueError("no such file")
+    if os.path.getsize(real) > _MAX_RESOURCE_BYTES:
+        raise ValueError(f"the file is larger than {_MAX_RESOURCE_BYTES} bytes")
+    mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
+    with _open_regular(real, "rb") as fh:
+        data = fh.read()
+    if real.lower().endswith(_TEXT_SUFFIXES):
+        return {"mimeType": mime, "text": data.decode("utf-8", errors="replace")}
+    return {"mimeType": mime, "blob": base64.b64encode(data).decode("ascii")}
+
+
+def _add_schema_resources(server) -> None:
+    """Each JSON Schema shipped in the package as ``hotato://schema/<file>``."""
+    import json as _json
+    from importlib import resources
+
+    try:
+        entries = sorted((p for p in resources.files("hotato").joinpath("schema").iterdir()
+                          if p.name.endswith(".json")), key=lambda p: p.name)
+    except Exception:  # pragma: no cover - the schema folder always ships
+        return
+    for entry in entries:
+        description = None
+        try:
+            # open-ok: bundled importlib resource (installed package data, not a user path)
+            doc = _json.loads(entry.read_text(encoding="utf-8"))
+            description = doc.get("description") or doc.get("title")
+        except (OSError, ValueError, AttributeError):
+            pass
+
+        def reader(entry=entry) -> dict:
+            # open-ok: bundled importlib resource (installed package data, not a user path)
+            text = entry.read_text(encoding="utf-8")
+            return {"mimeType": "application/schema+json", "text": text}
+
+        server.add_resource(
+            f"hotato://schema/{entry.name}", name=entry.name,
+            title=f"{entry.name} (JSON Schema)",
+            description=description[:300] if isinstance(description, str) else None,
+            mime_type="application/schema+json", reader=reader)
+
+
+def _user(text: str) -> list:
+    return [{"role": "user", "content": {"type": "text", "text": text}}]
+
+
+def _add_prompts(server) -> None:
+    server.add_prompt(
+        "triage_recording", title="Find, pin and gate a call failure",
+        description="Check one recording, pin its worst incident, run the gate.",
+        arguments=[{"name": "recording", "required": True,
+                    "description": "path to a two-channel call recording"}],
+        render=lambda a: _user(
+            f"Run the hotato `check` tool on {a['recording']}. Then call "
+            "`list_incidents` and pick the most severe incident with "
+            "pinnable=true; explain it in one line with its timestamp and "
+            "magnitude. Pin it with `pin` (ref apx-<id>#<rank>) and run `prove` "
+            "on the contracts folder. Report the contract path and the prove "
+            "exit_code. Do not pin anything that is not pinnable."))
+    server.add_prompt(
+        "verify_fix_with_replay", title="Check an agent fix by replay",
+        description="Replay the pinned callers against the current agent build.",
+        arguments=[{"name": "contracts", "required": True,
+                    "description": "the contracts folder pin wrote"},
+                   {"name": "target", "required": True,
+                    "description": "the agent under test, e.g. ws://127.0.0.1:8765/replay"}],
+        render=lambda a: _user(
+            f"Run the hotato `replay` tool with contracts={a['contracts']} and "
+            f"target={a['target']}. For each contract say whether it passed, "
+            "the measured seconds_to_yield and talk_over_sec, and the new "
+            "recording. If a contract is not scorable, quote its "
+            "not_scorable_reason. Summarise how many passed and failed."))
+    server.add_prompt(
+        "watch_live_sessions", title="Score new LiveKit or Pipecat sessions",
+        description="List and score the sessions a LiveKit or Pipecat app wrote.",
+        arguments=[{"name": "stack", "required": True,
+                    "description": "livekit or pipecat"},
+                   {"name": "sessions", "required": True,
+                    "description": "the folder the HotatoReporter or HotatoObserver writes"}],
+        render=lambda a: _user(
+            f"Call the hotato `monitor_sessions` tool with stack={a['stack']} and "
+            f"sessions={a['sessions']}, then `monitor_once` with the same "
+            "arguments. List each scored session's score and its incidents, "
+            "worst first. For a barge-in or talk-over incident, offer to pin it "
+            "with `pin` using the returned autopsy_dir as from_dir."))
+
+
+def _mcp_error_payload(message: str) -> dict:
+    """The control-envelope error a malformed tool call returns."""
+    return _control_error(_errors.error_object("usage_error", message))
+
+
 def _register_core_tools(server) -> None:
     """Register the core-loop tools (CORE_TOOL_SPECS) on ``server``."""
     d = _CORE_TOOL_DESCRIPTIONS
@@ -1683,39 +2247,24 @@ def _register_core_tools(server) -> None:
 
 
 def build_server():
-    """Construct the MCP server with the scoring tool and the fleet tools registered."""
+    """Construct the MCP server (stdlib-only, :class:`hotato.mcp_protocol.Server`)
+    with every tool, the schema resources and the workflow prompts registered.
+    ``server.tools`` maps each tool name to its Python callable; ``server.specs``
+    holds what ``tools/list`` advertises (title, annotations, schemas)."""
     from . import __version__ as _hotato_version
+    from .mcp_protocol import Server
 
-    # MCP SDK 2.x moved the high-level server to mcp.server.mcpserver.MCPServer
-    # (and takes the application version directly); 1.x ships it as
-    # mcp.server.fastmcp.FastMCP. Prefer 2.x, fall back to 1.x.
-    server = None
-    try:
-        from mcp.server.mcpserver import MCPServer
-
-        server = MCPServer("hotato", version=_hotato_version)
-    except ImportError:
-        pass
-    if server is None:
-        try:
-            from mcp.server.fastmcp import FastMCP
-        except Exception as exc:  # pragma: no cover - only when extra not installed
-            raise SystemExit(
-                "the MCP SDK is not installed. Install the extra:\n"
-                "    pip install 'hotato[mcp]'\n"
-                "or run zero-install:\n"
-                '    uvx --from "hotato[mcp]" hotato-mcp\n'
-                f"(import error: {exc})"
-            )
-
-        server = FastMCP("hotato")
-        # FastMCP (1.x) does not forward an application version to its low-level
-        # Server, so serverInfo.version in the initialize handshake would default
-        # to the MCP SDK's own version. Pin it to hotato's version. The unit-test
-        # doubles (_FakeFastMCP) do not expose _mcp_server; the real SDK does.
-        _low_server = getattr(server, "_mcp_server", None)
-        if _low_server is not None:
-            _low_server.version = _hotato_version
+    server = Server(
+        "hotato", _hotato_version, title="hotato",
+        description=("Voice-agent regression testing: find what broke in a call, "
+                     "pin it, keep CI red until it is fixed. Local and offline."),
+        website_url="https://hotato.dev",
+        instructions=SERVER_INSTRUCTIONS,
+        tool_metadata=TOOL_META,
+        error_payload=_mcp_error_payload,
+        link_keys=RESOURCE_LINK_KEYS,
+        file_reader=_read_file_resource,
+    )
 
     @server.tool(name="voice_eval_run", description=_TOOL_DESCRIPTION)
     def voice_eval_run(
@@ -1856,12 +2405,47 @@ def build_server():
         return _guarded(mcp_clone_cleanup, home, workspace_id, trial_id, receipt_id, stack, work_dir)
 
     _register_core_tools(server)
+
+    loop = _TOOL_DESCRIPTIONS_LOOP
+
+    @server.tool(name="replay", description=loop["replay"])
+    def replay(contracts: str, target: str, out_dir: Optional[str] = None,
+               allow_remote: bool = False, seed: Optional[int] = None,
+               frame_ms: Optional[int] = None, pace: Optional[str] = None,
+               timeout: Optional[float] = None) -> dict:
+        return _guarded(mcp_replay, contracts, target, out_dir, allow_remote,
+                        seed, frame_ms, pace, timeout)
+
+    @server.tool(name="monitor_sessions", description=loop["monitor_sessions"])
+    def monitor_sessions(sessions: str, stack: str,
+                         limit: Optional[int] = None) -> dict:
+        return _guarded(mcp_monitor_sessions, sessions, stack, limit)
+
+    @server.tool(name="monitor_once", description=loop["monitor_once"])
+    def monitor_once(sessions: str, stack: str, store: str = "hotato-monitor",
+                     since: str = "1h", limit: int = 50,
+                     allow_mono: bool = False) -> dict:
+        return _guarded(mcp_monitor_once, sessions, stack, store, since, limit,
+                        allow_mono)
+
+    _add_schema_resources(server)
+    _add_prompts(server)
     return server
 
 
 def main(argv=None) -> int:
     server = build_server()
-    server.run()  # stdio transport by default
+    stdin = sys.stdin.buffer
+    # Keep the protocol stream clean: JSON-RPC goes to a private copy of file
+    # descriptor 1, and descriptor 1 itself now points at stderr, so a stray
+    # print or a child process writing to stdout can never corrupt a frame.
+    try:
+        proto = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
+        sys.stdout.flush()
+        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):  # no real descriptors
+        proto = sys.stdout.buffer
+    server.run(stdin, proto)
     return 0
 
 

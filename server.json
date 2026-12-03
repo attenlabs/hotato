@@ -28,12 +28,12 @@
         {
           "type": "positional",
           "value": "hotato[mcp]",
-          "description": "hotato with the mcp extra, so the hotato-mcp console script and its mcp>=1.2.0 dependency are installed"
+          "description": "hotato with the mcp extra; the hotato-mcp server itself needs only the Python standard library, and the extra is kept so existing install lines keep working"
         },
         {
           "type": "positional",
           "value": "hotato-mcp",
-          "description": "console script entry point: the hotato MCP server (voice_eval_run, proof-preserving counterexample tools, and read/verify/propose or clone-scoped fleet tools), stdio transport"
+          "description": "console script entry point: the hotato MCP server (core-loop tools, voice_eval_run, proof-preserving counterexample tools, read/verify/propose or clone-scoped fleet tools, replay and LiveKit/Pipecat session monitoring), stdio transport, MCP 2026-07-28 with 2025-11-25 and older clients through initialize"
         }
       ]
     }
