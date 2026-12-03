@@ -2080,14 +2080,16 @@ def _add_schema_resources(server) -> None:
     for entry in entries:
         description = None
         try:
+            # open-ok: bundled importlib resource (installed package data, not a user path)
             doc = _json.loads(entry.read_text(encoding="utf-8"))
             description = doc.get("description") or doc.get("title")
         except (OSError, ValueError, AttributeError):
             pass
 
         def reader(entry=entry) -> dict:
-            return {"mimeType": "application/schema+json",
-                    "text": entry.read_text(encoding="utf-8")}
+            # open-ok: bundled importlib resource (installed package data, not a user path)
+            text = entry.read_text(encoding="utf-8")
+            return {"mimeType": "application/schema+json", "text": text}
 
         server.add_resource(
             f"hotato://schema/{entry.name}", name=entry.name,
