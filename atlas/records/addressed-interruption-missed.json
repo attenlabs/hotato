@@ -164,7 +164,7 @@
     "provenance": {
       "hotato": {
         "name": "hotato",
-        "version": "1.24.0"
+        "version": "1.25.0"
       },
       "inputs": [
         {
@@ -196,7 +196,7 @@
       ],
       "source_result_digest": "sha256:8a87aa30be4c1eed0537643144dd1327835abd48d393a8e4b7738c720587988c"
     },
-    "record_id": "sha256:72511921bf2655cd44884be210f837979820d10ec7cc3f90388bc0e4f620ade9",
+    "record_id": "sha256:adc28a12913d114288bf7cab1e2557fd804a5c9013b7bd8d709bef36ff4e3ce5",
     "reproduction": {
       "argv": [
         "hotato",
@@ -222,7 +222,7 @@
     "version": "1.0"
   },
   "reproduction_metadata": {
-    "hotato_version": "1.24.0",
+    "hotato_version": "1.25.0",
     "reviewer_principal": "hotato-examples",
     "working_directory": ".",
     "bundle": {
@@ -242,7 +242,7 @@
     "verify_output": "verify.json",
     "selector": "fd-01-missed-interruption",
     "record_out": "record",
-    "expected_record_id": "sha256:72511921bf2655cd44884be210f837979820d10ec7cc3f90388bc0e4f620ade9"
+    "expected_record_id": "sha256:adc28a12913d114288bf7cab1e2557fd804a5c9013b7bd8d709bef36ff4e3ce5"
   },
   "supersedes": {
     "record_id": "sha256:772fbb2a13addeb5cfbfb82d3c1652b15cb547d004e2db3db4341779c99c4336",
@@ -270,8 +270,8 @@
     },
     {
       "command": "hotato record render verify.json#fd-01-missed-interruption --out record",
-      "output": "wrote failure record (FAIL, fd-01-missed-interruption) to record/: failure-record.html, failure-record.json, failure-record.md, failure-record.svg\nrecord_id: sha256:72511921bf2655cd44884be210f837979820d10ec7cc3f90388bc0e4f620ade9\n"
+      "output": "wrote failure record (FAIL, fd-01-missed-interruption) to record/: failure-record.html, failure-record.json, failure-record.md, failure-record.svg\nrecord_id: sha256:adc28a12913d114288bf7cab1e2557fd804a5c9013b7bd8d709bef36ff4e3ce5\n"
     }
   ],
-  "content_digest": "sha256:ab7ccedd5dbe6bd691a194e3d3f7061d7743efdf1da8fc6eb68c1327d206fd6c"
+  "content_digest": "sha256:41be68e6bbb6af1222609aaeb3e158c7b144b8c27dc81cb9200ded1139aa8c62"
 }

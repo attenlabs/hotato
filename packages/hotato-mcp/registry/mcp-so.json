@@ -1,7 +1,7 @@
 {
   "name": "hotato",
   "title": "hotato: voice agent testing and monitoring",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "Find the calls where your voice agent broke. Keep them fixed. Local, offline, MIT.",
   "url": "https://github.com/attenlabs/hotato",
   "homepage": "https://hotato.dev",

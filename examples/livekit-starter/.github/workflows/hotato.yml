@@ -24,12 +24,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato and pytest
-        run: python -m pip install "hotato==1.24.0" pytest
+        run: python -m pip install "hotato==1.25.0" pytest
       - name: Talk-over, cut-off and dead air
         run: python -m pytest -q tests/test_hotato_turn_taking.py
       - name: Pinned failing calls
         if: hashFiles('contracts/**') != ''
-        uses: attenlabs/hotato@v1.24.0
+        uses: attenlabs/hotato@v1.25.0
         with:
           contracts: contracts/
-          hotato-version: 1.24.0
+          hotato-version: 1.25.0
