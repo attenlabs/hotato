@@ -33,6 +33,67 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
 
+  # The hosted team app (src/hotato/cloud) WITH its extras installed. The pytest
+  # job installs only ".[dev]", so every test that needs FastAPI/SQLAlchemy
+  # (tests/test_cloud_*.py and the console tests) skips there. This job runs the
+  # FULL suite with the cloud and SSO extras, so none of them skip, plus a
+  # Postgres service: the tests that read HOTATO_TEST_POSTGRES_URL run against a
+  # real Postgres (schema creation, worker leases) as the hosted app uses it.
+  # The database is a throwaway service container; its login is not a secret.
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hotato
+          POSTGRES_DB: hotato_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hotato -d hotato_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install -e ".[dev,cloud,sso]" pytest-xdist
+      # fail loudly if the extras did not install (the tests would skip, not fail)
+      - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc"
+      - run: python -m pytest -q -n auto
+
+  # The hosted app's image builds from Dockerfile.cloud (no push), starts, and
+  # answers /healthz with the request id it was given; the worker entry runs in it.
+  cloud-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HOTATO_CLOUD_SECRET: ci-only-session-key-not-a-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -f Dockerfile.cloud -t hotato-cloud:ci .
+      - name: Start the image and wait for /healthz
+        run: |
+          cid=$(docker run -d -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato \
+            -p 127.0.0.1:8080:8080 hotato-cloud:ci)
+          for i in $(seq 1 30); do
+            if curl -fsS -D headers.txt http://127.0.0.1:8080/healthz -H 'X-Request-ID: ci-smoke'; then
+              grep -qi '^x-request-id: ci-smoke' headers.txt && exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$cid"
+          exit 1
+      - name: Run the worker entry once
+        run: >-
+          docker run --rm -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato
+          hotato-cloud:ci exec python -m hotato.cloud worker --phase jobs
+
   # Lint gate (RATCHET). Runs Ruff against the config baked into pyproject.toml
   # ([tool.ruff]): `ruff check` is the enforced gate. It is a deliberately GREEN
   # baseline -- never a red job -- tightened over time by shrinking

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import audit, export, oidc, redact, retention
 from . import db as m
-from .deps import csrf_guard, get_db, redirect, render, require_user
+from .deps import AUDIT_ROLES, ROLES, csrf_guard, get_db, redirect, render, require_user
 
 router = APIRouter()
 ROLES_JIT = ("member", "viewer")
@@ -61,8 +61,37 @@ def _page(request: Request, db: DbSession, org: m.Org, user: m.User, status: int
         sso_link=oidc.sign_in_link(org.id), engine=redact.active_engine(),
         engine_pref=redact.engine_pref(), audit_count=audit.count(db, org.id),
         verified=oidc.verified_domains(db, org.id), error=None, notice=None)
+    ctx.update(_identity_ctx(db, org))
     ctx.update(extra)
     return render(request, "org_security.html", status, **ctx)
+
+
+def _identity_ctx(db: DbSession, org: m.Org) -> dict:
+    """Sign-in policy, SCIM and scheduled deletions for the security page."""
+    from . import access
+    pids = [p.id for p in db.scalars(select(m.Project).where(m.Project.org_id == org.id))]
+    return dict(
+        auth=access.auth_policy(db, org.id), mfa_modes=access.MFA_MODES,
+        scim_tokens=list(db.scalars(select(m.ScimToken).where(
+            m.ScimToken.org_id == org.id).order_by(m.ScimToken.created_at.desc()))),
+        scim_groups=list(db.scalars(select(m.ScimGroup).where(
+            m.ScimGroup.org_id == org.id).order_by(m.ScimGroup.display_name))),
+        roles=ROLES, new_scim_token=None,
+        deleting=[p for p in db.scalars(select(m.Project).where(
+            m.Project.id.in_(pids), m.Project.delete_after.is_not(None)))] if pids else [],
+        now=m.utcnow())
+
+
+def audit_org(org_id: str, user: m.User, db: DbSession) -> m.Org:
+    """An owner or an auditor of the workspace; 404 for non-members."""
+    role = db.scalar(select(m.Membership.role).where(m.Membership.org_id == org_id,
+                                                     m.Membership.user_id == user.id))
+    org = db.get(m.Org, org_id) if role else None
+    if org is None:
+        raise HTTPException(404, "not found")
+    if role not in AUDIT_ROLES:
+        raise HTTPException(403, "only an owner or auditor reads the audit log")
+    return org
 
 
 def _back(org: m.Org, anchor: str, notice: str = "") -> object:
@@ -79,7 +108,13 @@ NOTICES = {"retention": "Retention saved. The daily purge job applies it.",
            "sso-enforced": "SSO is required for the verified domains.",
            "sso-optional": "SSO is optional again.", "sso-removed": "SSO settings removed.",
            "domain": "Domain added. Publish the TXT record, then verify it.",
-           "domain-verified": "Domain verified.", "domain-removed": "Domain removed."}
+           "domain-verified": "Domain verified.", "domain-removed": "Domain removed.",
+           "signin": "Sign-in policy saved. It applies to sessions from their next request.",
+           "scim-revoked": "SCIM token revoked.", "scim-group": "Group role saved and applied.",
+           "signed-out": "That member is signed out everywhere.",
+           "org-deleting": "The workspace is scheduled for deletion. Cancel below to keep it.",
+           "project-deleting": "The project is scheduled for deletion. Cancel below to keep it.",
+           "delete-cancelled": "Deletion cancelled."}
 
 
 @router.get("/orgs/{org_id}/security")
@@ -276,10 +311,11 @@ def domain_delete(org_id: str, did: str, user=Depends(require_user),
 @router.get("/orgs/{org_id}/audit")
 def audit_page(org_id: str, request: Request, before: Optional[int] = None,
                user=Depends(require_user), db: DbSession = Depends(get_db)):
-    org = owner_org(org_id, user, db)
+    org = audit_org(org_id, user, db)
     rows = audit.entries(db, org.id, before_seq=before, limit=AUDIT_PAGE)
     ok, n, problem = audit.verify(db, org.id)
     older = rows[-1].seq if rows and rows[-1].seq > 1 else None
+    rows = audit.views(db, rows)
     return render(request, "org_audit.html", user=user, sec_org=org, rows=rows, older=older,
                   chain_ok=ok, checked=n, problem=problem)
 
@@ -287,7 +323,7 @@ def audit_page(org_id: str, request: Request, before: Optional[int] = None,
 @router.get("/orgs/{org_id}/audit.{fmt}")
 def audit_download(org_id: str, fmt: str, request: Request, user=Depends(require_user),
                    db: DbSession = Depends(get_db)):
-    org = owner_org(org_id, user, db)
+    org = audit_org(org_id, user, db)
     if fmt not in ("jsonl", "csv"):
         raise HTTPException(404, "not found")
     stamp = m.utcnow().strftime("%Y%m%dT%H%M%SZ")

@@ -104,7 +104,9 @@ def monitor_state(settings=None) -> MonitorState:
     from .security import Vault
 
     settings = settings or Settings.from_env()
-    engine = m.make_engine(settings.database_url)
+    from .observability import configure_logging
+    configure_logging(settings)
+    engine = m.engine_for(settings)
     m.ensure_schema(engine)
     return MonitorState(settings, m.make_session_factory(engine), Vault(settings.secret))
 
@@ -226,8 +228,40 @@ def build_destinations(settings, saved: Dict[str, Any], *,
     dest = _mon.Destinations(
         slack_url=urls.get("slack_url"), teams_url=urls.get("teams_url"),
         webhook_url=urls.get("webhook_url"), pagerduty_key=saved.get("pagerduty_key"),
-        email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False)
+        email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False,
+        webhook_secrets=webhook_secrets(saved))
     return dest, refused
+
+
+SECRET_OVERLAP_HOURS = 24
+
+
+def webhook_secrets(saved: Dict[str, Any], now: Optional[dt.datetime] = None) -> List[str]:
+    """The JSON webhook's signing secrets: the current one, plus the previous
+    one for SECRET_OVERLAP_HOURS after a rotation."""
+    out = [saved["webhook_secret"]] if saved.get("webhook_secret") else []
+    until = saved.get("webhook_secret_prev_until")
+    if saved.get("webhook_secret_prev") and until:
+        now = now or m.utcnow()
+        if dt.datetime.fromisoformat(until) > now:
+            out.append(saved["webhook_secret_prev"])
+    return out
+
+
+def rotate_webhook_secret(saved: Dict[str, Any], now: Optional[dt.datetime] = None) -> str:
+    """A new signing secret; the old one keeps signing alongside for a day."""
+    from .security import new_secret_token
+    now = now or m.utcnow()
+    new = new_secret_token("whsec_")
+    if saved.get("webhook_secret"):
+        saved["webhook_secret_prev"] = saved["webhook_secret"]
+        saved["webhook_secret_prev_until"] = (
+            now + dt.timedelta(hours=SECRET_OVERLAP_HOURS)).isoformat()
+    saved["webhook_secret"] = new
+    return new
+
+
+SECRET_KEYS = ("webhook_secret", "webhook_secret_prev", "webhook_secret_prev_until")
 
 
 def smtp_ready() -> bool:

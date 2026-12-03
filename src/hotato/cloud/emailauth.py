@@ -36,10 +36,8 @@ from .deps import (
     client_ip,
     csrf_guard,
     get_db,
-    redirect,
     render,
     safe_next,
-    start_session,
 )
 from .security import new_secret_token, sha256_hex
 
@@ -281,6 +279,6 @@ def link_use(request: Request, t: str = Form(""), db: DbSession = Depends(get_db
         db.flush()
         _org, proj = web.open_self_serve_org(request, db, user, row.org_name or row.email)
         target = f"/p/{proj.id}/"
-    resp = redirect(safe_next(target))
-    start_session(request, db, user, resp)  # commits the account, the link's use and the session
-    return resp
+    from . import mfa
+    db.commit()  # the account and the link's use, whatever the second factor does
+    return mfa.after_first_factor(request, db, user, target, method="email")

@@ -33,8 +33,7 @@ from .. import latency_stages, otel_voice
 from ..theme import REPORT as _C
 from . import db as m
 from . import monitoring, usage
-from .deps import ensure_not_suspended
-from .security import sha256_hex
+from .deps import bearer, check_token, ensure_not_deleting, ensure_not_suspended
 
 MAX_SPANS_PER_CALL = 5000
 MAX_CALLS_PER_REQUEST = 500
@@ -46,25 +45,15 @@ PROTOBUF = "application/x-protobuf"
 def token_project(request: Request, db: DbSession) -> m.Project:
     """The project of the API token in the bearer header (or
     ``X-Hotato-Token``). The token alone scopes the request."""
-    raw = request.headers.get("x-hotato-token") or ""
-    auth = request.headers.get("authorization", "")
-    if not raw and auth.lower().startswith("bearer "):
-        raw = auth[7:]
-    raw = raw.strip()
-    if not raw:
+    raw = request.headers.get("x-hotato-token") or bearer(request)
+    if not raw.strip():
         raise HTTPException(401, "missing token: send Authorization: Bearer <project API token>")
-    tok = db.scalar(select(m.ApiToken).where(m.ApiToken.token_hash == sha256_hex(raw),
-                                             m.ApiToken.revoked_at.is_(None)))
-    if tok is None:
-        raise HTTPException(401, "invalid or revoked token")
+    tok = check_token(request, db, raw.strip(), "ingest")
     project = db.get(m.Project, tok.project_id)
     if project is None:
         raise HTTPException(404, "not found")
     ensure_not_suspended(request, db, project.org_id)
-    now = m.utcnow()
-    if tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1):
-        tok.last_used_at = now
-        db.commit()
+    ensure_not_deleting(db.get(m.Org, project.org_id), project)
     return project
 
 

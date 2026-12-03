@@ -5,6 +5,9 @@ One script, four modes (the Cloud Run job passes the mode as its first argument)
   run      hotato-atlas, hourly. Collect, classify new reports on a time budget, run the
            propose/review loop, render the pages into a checkout of the exact site release that
            is live, check them against what is published, deploy, and confirm the live feed.
+           Collection stays hourly; the deploy is skipped ("skipped: unchanged") when the render
+           differs from the last verified deploy only in its data timestamp, and is forced at
+           least every ATLAS_FORCE_PUBLISH_H (24) hours.
   recheck  hotato-atlas-recheck, daily. Re-checks the evidence behind every entry (store only).
   audit    hotato-atlas-audit, weekly. The adversarial audit over what is published (store only).
   cli      one-off owner commands against the cloud store (withdraw, merge, dispute, ...):
@@ -47,6 +50,7 @@ RESOLVED = {"model": None}  # set by prepare() from gates/policy.json models.atl
 USAGE = {"calls": 0, "in": 0, "out": 0, "retries": 0}
 JOBS = {"run": "atlas", "recheck": "atlas-recheck", "audit": "atlas-audit", "cli": "atlas-cli"}
 MANIFEST_KEY = "atlas/published/manifest.json"
+SKIPPED_UNCHANGED = "skipped: unchanged"  # render == the last verified deploy but for its data timestamp
 STATUS_KEY = "atlas/status.json"
 NEWEST_KEY = "atlas/newest.json"  # read by freshness.py
 RETRYABLE = {408, 429, 500, 502, 503, 504}
@@ -510,10 +514,19 @@ def publish(store, rec, w, tree, live, job, sleep=time.sleep, db_gen=0, lock=Non
     if old and int(old.get("db_generation") or 0) > int(db_gen or 0):
         return held_back(store, job, f"a newer store (generation {old['db_generation']}) is already "
                                      f"published; this run rendered generation {db_gen}")
-    go, reason = guard.needs_deploy(new, old, _sha(live_feed))
+    go, reason = guard.needs_deploy(new, old, _sha(live_feed), at=now(),
+                                    force_h=env_float("ATLAS_FORCE_PUBLISH_H", guard.FORCE_PUBLISH_H))
     rec["deploy_reason"] = reason
     if not go:
+        # The live site serves this render, or one that differs only in its data timestamp (the
+        # last deploy is under ATLAS_FORCE_PUBLISH_H old). Either way the published pages are
+        # current: the publish heartbeat (read by require_recent_publish) is refreshed, so a quiet
+        # day never reads as a dead job, and the forced daily deploy keeps the dates true.
         heartbeat(store, "atlas-publish", "ok", rec.get("mode"))
+        if reason == guard.UNCHANGED:
+            set_status(store, publish="unchanged", live_commit=live["commit"], checked_as_of=new["as_of"],
+                       last_deploy=old.get("deployed", ""))
+            return SKIPPED_UNCHANGED
         set_status(store, publish="current", live_commit=live["commit"], as_of=new["as_of"])
         return "current"
     if dry_run():
@@ -753,7 +766,7 @@ def db_only(store, rec, job, argv, wait_s, models_needed=False, github=False, de
     return "ok"
 
 
-CLEAN = {"deployed", "current", "shadow"}   # published, already live, or would publish (shadow)
+CLEAN = {"deployed", "current", SKIPPED_UNCHANGED, "shadow"}  # published, already live, or would publish
 FAULTS = {"shrink refused", "refused"}       # the render itself was refused
 
 

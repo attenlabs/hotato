@@ -387,6 +387,14 @@ class InlineJobRunner(JobRunner):
             execute(state, job_id)
 
 
+class QueueJobRunner(JobRunner):
+    """Leaves every job queued for a worker's :func:`run_due`
+    (HOTATO_CLOUD_BACKGROUND=queue; worker.py)."""
+
+    def submit(self, state, job_id: str, delay: float = 0.0) -> None:
+        return None
+
+
 class ThreadJobRunner(JobRunner):
     """The self-hosted default: a pool of :data:`WORKERS` daemon threads, so
     at most that many jobs run at once in a server process; a delayed job is

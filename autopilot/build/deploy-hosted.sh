@@ -114,12 +114,14 @@ fi
 step gcloud builds submit --project "$PROJECT_ID" --config autopilot/build/cloudbuild-hosted.yaml \
   --substitutions "_REGION=${REGION},_TAG=${TAG}" .
 step gcloud run deploy "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE"
-# the daily retention purge runs the same image (infra/hosted.tf creates it once the secrets
-# are wired; a dry run prints the update either way)
-if [ "$GO" = 0 ] || gcloud run jobs describe hotato-cloud-retention --project "$PROJECT_ID" --region "$REGION" \
-    --format 'value(metadata.name)' >/dev/null 2>&1; then
-  step gcloud run jobs update hotato-cloud-retention --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE"
-fi
+# the daily retention purge and the worker run the same image (infra/hosted.tf creates them
+# once the secrets are wired; a dry run prints the updates either way)
+for JOB in hotato-cloud-retention hotato-cloud-worker; do
+  if [ "$GO" = 0 ] || gcloud run jobs describe "$JOB" --project "$PROJECT_ID" --region "$REGION" \
+      --format 'value(metadata.name)' >/dev/null 2>&1; then
+    step gcloud run jobs update "$JOB" --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE"
+  fi
+done
 step gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" \
   --format 'value(status.url)'
 

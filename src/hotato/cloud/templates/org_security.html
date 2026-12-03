@@ -6,6 +6,24 @@
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
 
+<section class="card" aria-labelledby="signin"><h2 id="signin">Sign-in policy</h2>
+<form method="post" action="/orgs/{{ sec_org.id }}/security/signin">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="sp-mfa">Require two-factor sign-in (password and email-link sign-ins; SSO leaves it to your identity provider)</label>
+  <select id="sp-mfa" name="require_mfa">{% for mo in mfa_modes %}<option value="{{ mo }}" {% if (auth.require_mfa if auth else 'off') == mo %}selected{% endif %}>{{ {'off': 'no', 'owners': 'for owners', 'all': 'for everyone'}[mo] }}</option>{% endfor %}</select>
+  <label for="sp-idle">Sign out after this many idle minutes (blank = never)</label>
+  <input id="sp-idle" name="idle_minutes" type="number" min="5" value="{{ auth.idle_minutes if auth and auth.idle_minutes else '' }}">
+  <label for="sp-max">Longest session, hours (blank = the server default, 14 days)</label>
+  <input id="sp-max" name="max_session_hours" type="number" min="1" value="{{ auth.max_session_hours if auth and auth.max_session_hours else '' }}">
+  {% if conn %}<label for="sp-re">Re-check SSO sessions with the identity provider every N minutes (blank = never); a user removed there is signed out here</label>
+  <input id="sp-re" name="recheck_minutes" type="number" min="5" value="{{ conn.recheck_minutes or '' }}">{% endif %}
+  <label for="sp-pii">Pseudonymise names and addresses in audit entries older than N days (blank = keep)</label>
+  <input id="sp-pii" name="audit_pii_days" type="number" min="1" value="{{ auth.audit_pii_days if auth and auth.audit_pii_days else '' }}">
+  <p><button type="submit">Save sign-in policy</button></p>
+</form>
+<p class="muted">Each person gets the strictest setting among their workspaces. Requiring two-factor sign-in needs it on your own account first.</p>
+</section>
+
 <section class="card" aria-labelledby="sso"><h2 id="sso">Single sign-on (OpenID Connect)</h2>
 {% if not sso_ready %}<p class="err">{{ sso_missing }}</p>{% else %}
 <p class="muted">Works with Google Workspace, Okta, Microsoft Entra ID, Auth0, Keycloak and any IdP with OpenID Connect discovery. Register hotato as a web app in your IdP with this redirect URI:</p>
@@ -69,6 +87,22 @@
 </form>
 </section>
 
+<section class="card" aria-labelledby="scim"><h2 id="scim">User provisioning (SCIM 2.0)</h2>
+<p>Base URL: <code>{{ request.base_url }}scim/v2</code>. Your identity provider (Okta, Microsoft Entra ID and others) creates, updates and deactivates members here; a deactivated member is removed and signed out. Users must be on a verified domain.</p>
+{% if new_scim_token %}<div class="ok" role="status"><strong>Copy this SCIM token now. It is shown once.</strong><p class="secret mono">{{ new_scim_token }}</p></div>{% endif %}
+{% if scim_tokens %}<div class="tablewrap"><table><thead><tr><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
+{% for t in scim_tokens %}<tr><td class="mono">{{ t.hint }}...</td><td>{{ fmt_ts(t.created_at) }}</td><td>{{ fmt_ts(t.last_used_at) if t.last_used_at else 'never' }}</td>
+<td>{% if t.revoked_at %}<span class="chip">revoked</span>{% else %}<form method="post" action="/orgs/{{ sec_org.id }}/security/scim/token/{{ t.id }}/revoke" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Revoke</button></form>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>{% endif %}
+<form method="post" action="/orgs/{{ sec_org.id }}/security/scim/token"><input type="hidden" name="csrf_token" value="{{ csrf }}"><p><button type="submit">Create SCIM token</button></p></form>
+{% if scim_groups %}<h3>Pushed groups</h3>
+<p class="muted">Give a group a role and its members get that role (the highest of their groups). Members of no group keep their role.</p>
+<div class="tablewrap"><table><thead><tr><th>Group</th><th>Role</th></tr></thead><tbody>
+{% for g in scim_groups %}<tr><td>{{ g.display_name }}</td><td><form method="post" action="/orgs/{{ sec_org.id }}/security/scim/groups/{{ g.id }}/role" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<select name="role" aria-label="Role for {{ g.display_name }}"><option value="">no role</option>{% for r in roles %}<option value="{{ r }}" {% if g.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select> <button class="secondary" type="submit">Set</button></form></td></tr>
+{% endfor %}</tbody></table></div>{% endif %}
+</section>
+
 <section class="card" aria-labelledby="retention"><h2 id="retention">Retention</h2>
 <p class="muted">Data older than the number of days below is deleted by the daily purge job. Leave a field empty to keep that data. Usage counts, pinned test-set contracts and the audit log are kept.</p>
 {% if policy and policy.last_purge_at %}<p class="muted">Last purge {{ fmt_ts(policy.last_purge_at) }}: {% for k, v in (policy.last_purge_result or {}).items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% else %}nothing to remove{% endfor %}.</p>{% endif %}
@@ -105,5 +139,18 @@
   <div class="fit"><label><input type="checkbox" class="auto" name="audio" value="1"> Include recordings</label></div>
   <div class="fit"><button type="submit">Download export</button></div>
 </form>
+</section>
+<section class="card" aria-labelledby="delete"><h2 id="delete">Deletion</h2>
+{% for p in deleting %}<form method="post" action="/orgs/{{ sec_org.id }}/projects/{{ p.id }}/delete/cancel" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<p>Project {{ p.name }} is deleted after {{ fmt_ts(p.delete_after) }}. <button class="secondary" type="submit">Keep it</button></p></form>{% endfor %}
+{% if sec_org.delete_after %}
+<form method="post" action="/orgs/{{ sec_org.id }}/delete/cancel"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<p class="err">This workspace and all its data are deleted after {{ fmt_ts(sec_org.delete_after) }}. Its projects are closed until then. <button type="submit">Keep the workspace</button></p></form>
+{% else %}
+<p>Deleting the workspace removes every project, call, recording, run and member after a grace period; download the export above first. The audit log keeps a record of the deletion.</p>
+<form method="post" action="/orgs/{{ sec_org.id }}/delete" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="del-ws">Type the workspace name to confirm</label><input id="del-ws" name="confirm" autocomplete="off" required></div>
+  <div class="fit"><button type="submit" class="danger">Delete workspace</button></div></form>
+{% endif %}
 </section>
 {% endblock %}

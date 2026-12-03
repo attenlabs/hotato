@@ -111,8 +111,16 @@ def test_hosted_identity_is_least_privilege():
     sql = block(tf, 'resource "google_project_iam_member" "hosted_sql_client"')
     assert 'role    = "roles/cloudsql.client"' in sql and "condition {" in sql
     roles = re.findall(r'role\s+= "([^"]+)"', tf)
-    assert sorted(set(roles)) == ["roles/cloudsql.client", "roles/run.invoker",
-                                  "roles/secretmanager.secretAccessor"]
+    assert sorted(set(roles)) == ["roles/cloudkms.cryptoKeyEncrypterDecrypter",
+                                  "roles/cloudsql.client", "roles/run.invoker",
+                                  "roles/secretmanager.secretAccessor",
+                                  "roles/storage.objectAdmin"]
+    # objects in its own bucket only (a bucket-level grant, never a project role)
+    assert 'resource "google_project_iam_member"' not in tf.replace(
+        'resource "google_project_iam_member" "hosted_sql_client"', "")
+    # the key grant goes to Cloud Storage's service agent, and only when a key is set
+    kms = block(tf, 'resource "google_kms_crypto_key_iam_member" "hosted_artifacts"')
+    assert 'var.hosted_artifact_kms_key != ""' in kms and "email_address" in kms
     public = block(tf, 'resource "google_cloud_run_v2_service_iam_member" "hosted_public"')
     assert "google_cloud_run_v2_service.hosted[0].name" in public
 
@@ -126,7 +134,8 @@ def test_retention_purge_runs_daily_on_the_app_image_and_settings():
     assert "google_service_account.hosted[0].email" in job
     assert "google_cloud_run_v2_service.hosted[0].template[0].containers[0].image" in job
     assert 'args = ["exec", "python", "-m", "hotato.cloud.retention"]' in job
-    assert "for_each = local.hosted_env" in job and "for_each = local.hosted_service_secret_env" in job
+    assert "for_each = local.hosted_job_env" in job and "for_each = local.hosted_service_secret_env" in job
+    assert "hosted_job_env = merge(local.hosted_env," in tf  # the app settings, smaller pool
     assert "cloud_sql_instance" in job and "ignore_changes" in job
     sched = block(tf, 'resource "google_cloud_scheduler_job" "hosted_retention"')
     assert "schedule  = var.hosted_retention_cron" in sched
@@ -136,12 +145,74 @@ def test_retention_purge_runs_daily_on_the_app_image_and_settings():
     assert "google_service_account.hosted_scheduler[0].email" in runs
 
 
-def test_pipeline_ships_the_retention_job_with_the_hosted_image():
+def test_pipeline_ships_the_retention_and_worker_jobs_with_the_hosted_image():
     pipeline = read("build", "pipeline.sh")
     hosted = re.search(r"\n    hosted\)\n(.*?);;", pipeline, re.S).group(1)
-    assert "service hotato-cloud cloud" in hosted and "job hotato-cloud-retention cloud" in hosted
-    assert "grep -vE '^hotato-(meter|sprint-fulfil|cloud-retention)$'" in pipeline
-    assert "jobs update hotato-cloud-retention" in read("build", "deploy-hosted.sh")
+    assert "service hotato-cloud cloud" in hosted and 'echo "job $h cloud"' in hosted
+    assert "for h in hotato-cloud-retention hotato-cloud-worker" in hosted
+    assert "grep -vE '^hotato-(meter|sprint-fulfil|cloud-retention|cloud-worker)$'" in pipeline
+    deploy = read("build", "deploy-hosted.sh")
+    assert "for JOB in hotato-cloud-retention hotato-cloud-worker" in deploy
+    assert 'jobs update "$JOB"' in deploy
+
+
+def test_worker_runs_on_a_schedule_on_the_app_image_and_settings():
+    tf = read("infra", "hosted.tf")
+    assert variable_default(tf, "hosted_worker_cron") == '"* * * * *"'
+    job = block(tf, 'resource "google_cloud_run_v2_job" "hosted_worker"')
+    assert "count    = local.hosted_retention" in job
+    assert 'name     = "hotato-cloud-worker"' in job
+    assert 'args  = ["exec", "python", "-m", "hotato.cloud", "worker", "--budget-s", "3000"]' in job
+    assert 'timeout         = "3600s"' in job          # longer than the drain budget
+    assert "google_cloud_run_v2_service.hosted[0].template[0].containers[0].image" in job
+    assert "for_each = local.hosted_job_env" in job and "for_each = local.hosted_service_secret_env" in job
+    assert "hosted_job_env = merge(local.hosted_env," in tf  # the app settings, smaller pool
+    assert "cloud_sql_instance" in job and "ignore_changes" in job
+    sched = block(tf, 'resource "google_cloud_scheduler_job" "hosted_worker"')
+    assert "schedule  = var.hosted_worker_cron" in sched
+    assert "google_cloud_run_v2_job.hosted_worker[0].name}:run" in sched
+    runs = block(tf, 'resource "google_cloud_run_v2_job_iam_member" "hosted_scheduler_runs_worker"')
+    assert "google_service_account.hosted_scheduler[0].email" in runs
+    # CPU only during requests means the web tier only queues; the worker runs the queue
+    assert "cpu_idle          = var.hosted_cpu_idle" in tf
+    assert 'HOTATO_CLOUD_BACKGROUND         = var.hosted_cpu_idle ? "queue" : "thread"' in tf
+
+
+def test_artifacts_live_in_a_private_bucket_only_the_app_reads():
+    tf = read("infra", "hosted.tf")
+    bucket = block(tf, 'resource "google_storage_bucket" "hosted_artifacts"')
+    assert "uniform_bucket_level_access = true" in bucket
+    assert 'public_access_prevention    = "enforced"' in bucket
+    assert "force_destroy               = false" in bucket
+    assert "soft_delete_policy" in bucket and "default_kms_key_name" in bucket
+    iam = block(tf, 'resource "google_storage_bucket_iam_member" "hosted_artifacts"')
+    assert '"roles/storage.objectAdmin"' in iam and "google_service_account.hosted[0].email" in iam
+    assert "HOTATO_CLOUD_ARTIFACT_BUCKET   = local.hosted_artifact_bucket" in tf
+    assert variable_default(tf, "hosted_artifact_max_age_days") == "0"
+
+
+def test_database_availability_and_pool_are_variables_with_todays_defaults():
+    tf = read("infra", "hosted.tf")
+    assert variable_default(tf, "hosted_db_availability_type") == '"ZONAL"'
+    assert variable_default(tf, "hosted_db_backup_location") == '""'
+    assert "availability_type           = var.hosted_db_availability_type" in tf
+    assert "value = tostring(local.hosted_db_max_connections)" in tf
+    # defaults: (2 instances + 2 jobs) * (4 + 4) + 10 = 42, so the flag stays at 50
+    assert "max(50, (var.hosted_max_instances + 2) * local.hosted_db_conns_per_process + 10)" in tf
+    assert variable_default(tf, "hosted_db_pool_size") == "4"
+    assert variable_default(tf, "hosted_db_max_overflow") == "4"
+
+
+def test_hosted_app_is_watched():
+    tf = read("infra", "hosted.tf")
+    up = block(tf, 'resource "google_monitoring_uptime_check_config" "hosted"')
+    assert 'path           = "/healthz"' in up
+    down = block(tf, 'resource "google_monitoring_alert_policy" "hosted_down"')
+    assert "notification_channels = local.notify_owner" in down
+    for name in ("hosted_5xx", "hosted_worker_stalled"):
+        pol = block(tf, f'resource "google_monitoring_alert_policy" "{name}"')
+        assert "notification_channels = local.notify_lanes" in pol
+    assert 'HOTATO_CLOUD_LOG_FORMAT = "json"' in tf
 
 
 def test_domain_mapping_only_when_a_domain_is_set():

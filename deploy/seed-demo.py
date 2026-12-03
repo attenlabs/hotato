@@ -45,7 +45,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import time
 
 # Two illustrative "days" (epoch seconds) so production-health has >= 2 points.
 _DAY1 = 1_720_000_000.0          # older
@@ -247,6 +246,9 @@ def seed_cloud(org_ref: str) -> int:
     try:
         with m.make_session_factory(engine)() as db:
             out = seed_demo(db, ref, settings.artifact_dir)
+        # with an artifact bucket (hosted), the demo recordings live there, not on this disk
+        from hotato.cloud import demoseed, storage
+        storage.publish(settings, demoseed.SAMPLE_DIR)
     except ValueError as exc:
         print("seed-demo: %s" % exc, file=sys.stderr)
         return 2

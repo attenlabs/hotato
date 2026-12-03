@@ -231,8 +231,11 @@ def _challenge(verifier: str) -> str:
 
 def authorize_url(doc: Dict[str, Any], conn: m.SsoConnection, redirect_to: str, state: str,
                   nonce: str, verifier: str, login_hint: str = "") -> str:
+    scope = SCOPES
+    if conn.recheck_minutes and "offline_access" in (doc.get("scopes_supported") or []):
+        scope += " offline_access"   # a refresh token, so re-checks need no new sign-in
     params = {"response_type": "code", "client_id": conn.client_id,
-              "redirect_uri": redirect_to, "scope": SCOPES, "state": state, "nonce": nonce,
+              "redirect_uri": redirect_to, "scope": scope, "state": state, "nonce": nonce,
               "code_challenge": _challenge(verifier), "code_challenge_method": "S256"}
     if login_hint:
         params["login_hint"] = login_hint[:320]
@@ -444,6 +447,8 @@ def finish(request: Request, db: DbSession, row: m.SsoLoginState, code: str
     doc = discover(st, conn.issuer)
     token = exchange_code(st, conn, doc, redirect_uri(request), code, row.code_verifier)
     id_token = token.get("id_token")
+    rt = token.get("refresh_token")
+    request.state.sso_refresh = rt if isinstance(rt, str) and len(rt) < 4000 else None
     if not id_token:
         raise SsoError("The IdP sent no ID token. Is the openid scope allowed for the app?")
     return conn, validate_id_token(st, doc, id_token, conn.client_id, row.nonce)
@@ -594,7 +599,10 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
         return _done(request, _fail(request, str(exc), 403))
     target = row.next_path or "/"
     resp = redirect(safe_next(target))
-    start_session(request, db, user, resp)   # commits the account, membership and link
+    rt = getattr(request.state, "sso_refresh", None)
+    start_session(request, db, user, resp, method="sso", sso_org_id=conn.org_id,
+                  sso_refresh_enc=request.app.state.vault.encrypt(rt)
+                  if rt and conn.recheck_minutes else None)  # commits account, membership, link
     _audit(request, db, audit.user_org_ids(db, user.id), "auth.sign_in", user=user,
            method="sso", issuer=normalize_issuer(conn.issuer))
     return _done(request, resp)
@@ -620,6 +628,74 @@ def _test_result(request: Request, db: DbSession, row: m.SsoLoginState, ok: bool
     return render(request, "sso_test.html", user=user, ok=ok, detail=detail,
                   claims=json.dumps(_test_summary(claims), indent=2, sort_keys=True),
                   org_id=row.org_id)
+
+
+# --------------------------------------------------------------- re-check
+
+def refresh_grant(state, conn: m.SsoConnection, doc: Dict[str, Any],
+                  refresh_token: str) -> Tuple[str, Optional[str]]:
+    """One refresh-token grant: ("ok", new refresh token or None), ("refused",
+    None) when the IdP says no (the person was disabled, the grant revoked), or
+    ("unreachable", None)."""
+    import httpx
+    secret = state.vault.decrypt(conn.client_secret_enc) if conn.client_secret_enc else ""
+    form = {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    headers = {"Accept": "application/json"}
+    if _auth_method(doc) == "client_secret_basic":
+        pair = f"{quote(conn.client_id, safe='')}:{quote(secret, safe='')}"
+        headers["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode()
+    else:
+        form.update(client_id=conn.client_id, client_secret=secret)
+    try:
+        with _http(state) as http:
+            r = http.post(doc["token_endpoint"], data=form, headers=headers)
+    except httpx.HTTPError:
+        return "unreachable", None
+    if r.status_code >= 500:
+        return "unreachable", None
+    if r.status_code != 200:
+        return "refused", None
+    try:
+        body = r.json()
+    except ValueError:
+        return "unreachable", None
+    new = body.get("refresh_token") if isinstance(body, dict) else None
+    return "ok", new if isinstance(new, str) else None
+
+
+def recheck_session(request: Request, db: DbSession, row: m.Session, now: dt.datetime) -> bool:
+    """Keep an SSO session only while the IdP still accepts it. Every
+    ``recheck_minutes`` (the workspace's setting; blank = never) the stored
+    refresh token is traded at the IdP: a refusal ends the session; with no
+    refresh token the person signs in through the IdP again (usually without a
+    prompt while their IdP session lasts). An IdP that cannot be reached is
+    given until twice the interval. SSO turned off for the workspace ends it."""
+    conn = db.get(m.SsoConnection, row.sso_org_id)
+    if conn is None or not conn.recheck_minutes:
+        return True
+    if not conn.enabled:
+        return False
+    last = row.sso_checked_at or row.created_at
+    age = (now - last).total_seconds() / 60
+    if age < conn.recheck_minutes:
+        return True
+    if not row.sso_refresh_enc or not available():
+        return False
+    st = request.app.state
+    try:
+        doc = discover(st, conn.issuer)
+        outcome, new = refresh_grant(st, conn, doc, st.vault.decrypt(row.sso_refresh_enc))
+    except (SsoError, ValueError):
+        outcome, new = "unreachable", None
+    if outcome == "ok":
+        row.sso_checked_at = now
+        if new:
+            row.sso_refresh_enc = st.vault.encrypt(new)
+        db.commit()
+        return True
+    if outcome == "refused":
+        return False
+    return age < 2 * conn.recheck_minutes
 
 
 # --------------------------------------------------------------- enforcement

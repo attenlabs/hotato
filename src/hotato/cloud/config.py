@@ -44,9 +44,34 @@ Console test runs (any install):
 
 - ``HOTATO_CLOUD_ARTIFACT_DIR``: directory for call recordings of console runs
   (default ``hotato-cloud-artifacts``).
+- ``HOTATO_CLOUD_ARTIFACT_BUCKET``: a Cloud Storage bucket that holds the
+  recordings and contract bundles (storage.py); the directory above is then
+  only a local cache. ``HOTATO_CLOUD_ARTIFACT_PREFIX`` puts the objects under
+  a prefix; ``HOTATO_CLOUD_ARTIFACT_CACHE_MB`` bounds the cache (default 0 =
+  no bound). Unset = the directory is the store (self-hosting).
 - ``HOTATO_CLOUD_PRIVATE_TARGETS``: ``true`` lets a WebSocket target, or an alert
   webhook destination, name a loopback or private-network host. Default on, off
   when plans are on.
+
+Operation (any install):
+
+- ``HOTATO_CLOUD_BACKGROUND``: ``thread`` (default) runs console test runs and
+  background jobs on in-process threads; ``queue`` only queues them, for a
+  worker (``python -m hotato.cloud worker``, worker.py) to run. Use ``queue``
+  where the server gets no CPU between requests (Cloud Run with CPU only
+  during requests).
+- ``HOTATO_CLOUD_RATE_LIMIT_PER_MIN``: requests a minute one API token, or one
+  client address without a token, may make (ratelimit.py); past it, HTTP 429
+  with Retry-After. Counted per server process. Default 0 = no limit.
+  ``HOTATO_CLOUD_RATE_LIMIT_BURST`` (default: the per-minute figure) is how
+  many may come at once.
+- ``HOTATO_CLOUD_DB_POOL_SIZE`` / ``HOTATO_CLOUD_DB_MAX_OVERFLOW``: database
+  connections each server process keeps open / may open beyond that (default
+  5 / 10, SQLAlchemy's). Size them so every process together stays under the
+  database's connection limit.
+- ``HOTATO_CLOUD_LOG_FORMAT``: ``json`` writes one JSON object a line, with the
+  request id and the fields Cloud Logging and Error Reporting read
+  (observability.py). Default: plain text.
 """
 
 from __future__ import annotations
@@ -118,6 +143,29 @@ class Settings:
     mail_outbox: str = ""
     # Server-wide link emails an hour (HOTATO_CLOUD_LINK_MAX_PER_HOUR).
     link_max_per_hour: int = 200
+    # Object store behind the artifact directory (storage.py); empty = none.
+    artifact_bucket: str = ""
+    artifact_prefix: str = ""
+    artifact_cache_mb: int = 0
+    # "thread" runs test runs and jobs in-process; "queue" leaves them to a worker.
+    background: str = "thread"
+    # Requests a minute per API token or client address (ratelimit.py); 0 = off.
+    rate_limit_per_min: int = 0
+    rate_limit_burst: int = 0
+    # Database connections per process (pool, overflow); None = SQLAlchemy's default.
+    db_pool_size: Optional[int] = None
+    db_max_overflow: Optional[int] = None
+    # "json" = structured logs (observability.py); else plain text.
+    log_format: str = "text"
+    # Deprecated: accept a project API token in the webhook URL (?token=) as
+    # before (HOTATO_CLOUD_QUERY_TOKENS). Default off: send it in a header.
+    query_tokens: bool = False
+    # Opt-in breached-password check by the Have I Been Pwned k-anonymity range
+    # API (HOTATO_CLOUD_PWNED_CHECK). Off = offline checks only.
+    pwned_check: bool = False
+    # Days between an owner asking to delete a workspace or project and the
+    # daily job removing it (HOTATO_CLOUD_DELETE_GRACE_DAYS).
+    delete_grace_days: int = 7
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -159,11 +207,50 @@ class Settings:
             mail_outbox=_text(overrides, "mail_outbox", "HOTATO_CLOUD_MAIL_OUTBOX"),
             link_max_per_hour=int(overrides.get(
                 "link_max_per_hour", os.environ.get("HOTATO_CLOUD_LINK_MAX_PER_HOUR") or 200)),
+            artifact_bucket=_text(overrides, "artifact_bucket", "HOTATO_CLOUD_ARTIFACT_BUCKET"),
+            artifact_prefix=_text(overrides, "artifact_prefix", "HOTATO_CLOUD_ARTIFACT_PREFIX"),
+            artifact_cache_mb=_int(overrides, "artifact_cache_mb", "HOTATO_CLOUD_ARTIFACT_CACHE_MB", 0),
+            background=_choice(overrides, "background", "HOTATO_CLOUD_BACKGROUND",
+                               ("thread", "queue")),
+            rate_limit_per_min=_int(overrides, "rate_limit_per_min",
+                                    "HOTATO_CLOUD_RATE_LIMIT_PER_MIN", 0),
+            rate_limit_burst=_int(overrides, "rate_limit_burst", "HOTATO_CLOUD_RATE_LIMIT_BURST", 0),
+            db_pool_size=_opt_int(overrides, "db_pool_size", "HOTATO_CLOUD_DB_POOL_SIZE"),
+            db_max_overflow=_opt_int(overrides, "db_max_overflow", "HOTATO_CLOUD_DB_MAX_OVERFLOW"),
+            log_format=_choice(overrides, "log_format", "HOTATO_CLOUD_LOG_FORMAT", ("text", "json")),
+            query_tokens=overrides.get("query_tokens", _flag("HOTATO_CLOUD_QUERY_TOKENS", False)),
+            pwned_check=overrides.get("pwned_check", _flag("HOTATO_CLOUD_PWNED_CHECK", False)),
+            delete_grace_days=max(0, int(overrides.get(
+                "delete_grace_days", os.environ.get("HOTATO_CLOUD_DELETE_GRACE_DAYS") or 7))),
         )
 
 
 def _text(overrides: dict, key: str, env: str) -> str:
     return str(overrides.get(key, os.environ.get(env, "")) or "").strip()
+
+
+def _int(overrides: dict, key: str, env: str, default: int) -> int:
+    raw = _text(overrides, key, env)
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+    except ValueError:
+        raise ConfigError(f"{env} must be a whole number, not {raw!r}") from None
+    if val < 0:
+        raise ConfigError(f"{env} must not be negative")
+    return val
+
+
+def _opt_int(overrides: dict, key: str, env: str) -> Optional[int]:
+    return _int(overrides, key, env, 0) if _text(overrides, key, env) else None
+
+
+def _choice(overrides: dict, key: str, env: str, options: tuple) -> str:
+    raw = _text(overrides, key, env).lower() or options[0]
+    if raw not in options:
+        raise ConfigError(f"{env} must be one of {', '.join(options)}, not {raw!r}")
+    return raw
 
 
 def _admin_token() -> str:

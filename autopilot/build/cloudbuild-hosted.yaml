@@ -22,3 +22,7 @@ images:
 options:
   logging: CLOUD_LOGGING_ONLY
   requestedVerifyOption: VERIFIED
+
+# Run as hotato-build, which may read the uploaded source and push to the hotato repository; without
+# this the build runs as the default compute account, which has neither (403 on the source object).
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/hotato-build@$PROJECT_ID.iam.gserviceaccount.com

@@ -28,8 +28,15 @@ DEMO_EMAIL = "demo@hotato.invalid"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 DEMO_READ_ONLY = ("This is the read-only demo workspace, so nothing here can be changed. "
                   "Start free at /signup for a workspace of your own.")
-ROLES = ("owner", "member", "viewer")
+ROLES = ("owner", "member", "viewer", "auditor")
 RUN_ROLES = ("owner", "member")
+AUDIT_ROLES = ("owner", "auditor")      # read the workspace audit log
+PROJECT_ROLES = ("none", "viewer", "member", "auditor")   # per-project overrides
+# What an API token may do. ingest: send calls, test runs, transcripts, traces
+# and webhooks; read: GET the project's rules; audit:read: read the audit log of
+# the token's workspace (/api/v1/orgs/<id>/audit).
+TOKEN_SCOPES = ("ingest", "read", "audit:read")
+TOUCH_SECONDS = 60
 
 
 class LoginRedirect(Exception):
@@ -103,13 +110,65 @@ def current_user(request: Request, db: DbSession = Depends(get_db)) -> Optional[
 
 def session_user(request: Request, db: DbSession) -> Optional[m.User]:
     """The signed-in account behind the session cookie, ignoring any demo session."""
+    row = session_row(request, db)
+    return db.get(m.User, row.user_id) if row is not None else None
+
+
+def policy_limits(db: DbSession, user_id: str):
+    """(idle minutes, max session hours, MFA required) for an account: the
+    strictest over the workspaces it belongs to (None = no limit)."""
+    rows = db.execute(select(m.OrgAuthPolicy, m.Membership.role)
+                      .join(m.Membership, m.Membership.org_id == m.OrgAuthPolicy.org_id)
+                      .where(m.Membership.user_id == user_id)).all()
+    idle = [p.idle_minutes for p, _ in rows if p.idle_minutes]
+    hours = [p.max_session_hours for p, _ in rows if p.max_session_hours]
+    mfa = any(p.require_mfa == "all" or (p.require_mfa == "owners" and role == "owner")
+              for p, role in rows)
+    return (min(idle) if idle else None, min(hours) if hours else None, mfa)
+
+
+def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
+    """The live Session row of the cookie, or None. Ends (deletes) a session that
+    is past its idle timeout or maximum lifetime, that lacks a second factor a
+    workspace now requires, or whose SSO sign-in the IdP no longer accepts.
+    Checked once per request."""
+    cached = getattr(request.state, "hotato_session", False)
+    if cached is not False:
+        return cached
     raw = request.cookies.get(SESSION_COOKIE)
-    if not raw:
-        return None
-    row = db.get(m.Session, sha256_hex(raw))
-    if row is None or row.expires_at < m.utcnow():
-        return None
-    return db.get(m.User, row.user_id)
+    row = db.get(m.Session, sha256_hex(raw)) if raw else None
+    now = m.utcnow()
+    if row is not None:
+        idle, hours, mfa_req = policy_limits(db, row.user_id)
+        seen = row.last_seen_at or row.created_at
+        dead = (row.expires_at < now
+                or (hours and row.created_at + dt.timedelta(hours=hours) < now)
+                or (idle and seen + dt.timedelta(minutes=idle) < now)
+                or (mfa_req and not row.mfa and row.method != "sso"))
+        if not dead and row.method == "sso" and row.sso_org_id:
+            from . import oidc
+            dead = not oidc.recheck_session(request, db, row, now)
+        if dead:
+            db.delete(row)
+            db.commit()
+            row = None
+        elif row.last_seen_at is None or (now - row.last_seen_at).total_seconds() > TOUCH_SECONDS:
+            row.last_seen_at = now
+            db.commit()
+    request.state.hotato_session = row
+    return row
+
+
+def revoke_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) -> int:
+    """End every session of an account (but ``keep``, an id hash). Commits."""
+    q = db.query(m.Session).filter(m.Session.user_id == user_id)
+    if keep:
+        q = q.filter(m.Session.id_hash != keep)
+    n = q.delete(synchronize_session=False)
+    db.query(m.MfaChallenge).filter(m.MfaChallenge.user_id == user_id).delete(
+        synchronize_session=False)
+    db.commit()
+    return n
 
 
 def require_user(request: Request, user: Optional[m.User] = Depends(current_user)) -> m.User:
@@ -119,7 +178,9 @@ def require_user(request: Request, user: Optional[m.User] = Depends(current_user
     return user
 
 
-def start_session(request: Request, db: DbSession, user: m.User, resp) -> None:
+def start_session(request: Request, db: DbSession, user: m.User, resp, *,
+                  method: str = "password", mfa: bool = False, sso_org_id: Optional[str] = None,
+                  sso_refresh_enc: Optional[str] = None) -> None:
     old = request.cookies.get(SESSION_COOKIE)
     if old:
         prev = db.get(m.Session, sha256_hex(old))
@@ -127,10 +188,20 @@ def start_session(request: Request, db: DbSession, user: m.User, resp) -> None:
             db.delete(prev)
     raw = new_secret_token()
     days = request.app.state.settings.session_days
-    db.add(m.Session(id_hash=sha256_hex(raw), user_id=user.id,
-                     expires_at=m.utcnow() + dt.timedelta(days=days)))
+    life = dt.timedelta(days=days)
+    _idle, hours, _mfa = policy_limits(db, user.id)
+    if hours:
+        life = min(life, dt.timedelta(hours=hours))
+    now = m.utcnow()
+    db.add(m.Session(id_hash=sha256_hex(raw), user_id=user.id, expires_at=now + life,
+                     created_at=now, last_seen_at=now, ip=client_ip(request),
+                     user_agent=request.headers.get("user-agent", "")[:200],
+                     method=method[:12], mfa=mfa, sso_org_id=sso_org_id,
+                     sso_checked_at=now if sso_org_id else None,
+                     sso_refresh_enc=sso_refresh_enc))
     db.commit()
-    set_cookie(request, resp, SESSION_COOKIE, raw, max_age=days * 86400)
+    request.state.hotato_session = False   # the cookie changes with this response
+    set_cookie(request, resp, SESSION_COOKIE, raw, max_age=int(life.total_seconds()))
 
 
 def safe_next(nxt: Optional[str]) -> str:
@@ -193,7 +264,9 @@ class ProjectCtx:
 def project_ctx(pid: str, request: Request, user: m.User = Depends(require_user),
                 db: DbSession = Depends(get_db)) -> ProjectCtx:
     """The ONLY way a page reaches a project: the row must be reachable through
-    one of the caller's memberships, else 404 (never 403, so ids do not leak)."""
+    one of the caller's memberships, else 404 (never 403, so ids do not leak).
+    A per-project role (ProjectRole) overrides a non-owner's workspace role;
+    ``none`` hides the project like any other that is not yours."""
     row = db.execute(
         select(m.Project, m.Org, m.Membership.role)
         .join(m.Org, m.Org.id == m.Project.org_id)
@@ -201,8 +274,21 @@ def project_ctx(pid: str, request: Request, user: m.User = Depends(require_user)
         .where(m.Project.id == pid, m.Membership.user_id == user.id)).first()
     if row is None:
         raise HTTPException(404, "not found")
-    ensure_not_suspended(request, db, row[1].id)
-    return ProjectCtx(*row)
+    project, org, role = row
+    role = effective_role(db, project.id, user.id, role)
+    if role == "none":
+        raise HTTPException(404, "not found")
+    ensure_not_suspended(request, db, org.id)
+    ensure_not_deleting(org, project)
+    return ProjectCtx(project, org, role)
+
+
+def effective_role(db: DbSession, project_id: str, user_id: str, org_role: str) -> str:
+    if org_role == "owner":
+        return org_role
+    pr = db.scalar(select(m.ProjectRole.role).where(m.ProjectRole.project_id == project_id,
+                                                    m.ProjectRole.user_id == user_id))
+    return pr or org_role
 
 
 def ensure_not_suspended(request: Request, db: DbSession, org_id: str) -> None:
@@ -213,6 +299,16 @@ def ensure_not_suspended(request: Request, db: DbSession, org_id: str) -> None:
         msg = "This workspace is suspended until its billing is up to date. Your data is kept."
         url = request.app.state.settings.billing_url
         raise HTTPException(402, msg + (f" Update billing: {url}" if url else ""))
+
+
+def ensure_not_deleting(org: Optional[m.Org], project: Optional[m.Project] = None) -> None:
+    """A workspace or project an owner asked to delete answers 423 until the
+    daily job removes it; an owner cancels on the workspace Security page."""
+    for row, what in ((org, "workspace"), (project, "project")):
+        if row is not None and row.delete_after is not None:
+            raise HTTPException(423, f"This {what} is scheduled for deletion on "
+                                     f"{row.delete_after:%Y-%m-%d %H:%M} UTC. A workspace "
+                                     "owner can cancel that on the Security page.")
 
 
 def owner_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
@@ -228,35 +324,63 @@ def member_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
 
 
 def user_projects(db: DbSession, user: m.User):
-    return db.execute(
+    """(project, org, effective role) of every project the account can open."""
+    rows = db.execute(
         select(m.Project, m.Org, m.Membership.role)
         .join(m.Org, m.Org.id == m.Project.org_id)
         .join(m.Membership, m.Membership.org_id == m.Org.id)
         .where(m.Membership.user_id == user.id)
         .order_by(m.Org.name, m.Project.name)).all()
+    over = dict(db.execute(select(m.ProjectRole.project_id, m.ProjectRole.role)
+                           .where(m.ProjectRole.user_id == user.id)).all())
+    out = []
+    for p, o, role in rows:
+        eff = role if role == "owner" else over.get(p.id, role)
+        if eff != "none":
+            out.append((p, o, eff))
+    return out
 
 
-def token_project(request: Request, pid: str, db: DbSession) -> m.Project:
-    """API auth: a bearer token is valid for exactly one project."""
+def bearer(request: Request) -> str:
     auth = request.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer "):
-        raise HTTPException(401, "missing bearer token",
-                            headers={"WWW-Authenticate": "Bearer"})
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+
+def check_token(request: Request, db: DbSession, raw: str, scope: str) -> m.ApiToken:
+    """The live API token ``raw`` names, holding ``scope``; 401/403 otherwise.
+    Records when and from where it was last used (at most once a minute)."""
+    if not raw:
+        raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
     tok = db.scalar(select(m.ApiToken).where(
-        m.ApiToken.token_hash == sha256_hex(auth[7:].strip()), m.ApiToken.revoked_at.is_(None)))
-    if tok is None:
-        raise HTTPException(401, "invalid or revoked token",
+        m.ApiToken.token_hash == sha256_hex(raw), m.ApiToken.revoked_at.is_(None)))
+    now = m.utcnow()
+    if tok is None or (tok.expires_at is not None and tok.expires_at <= now):
+        raise HTTPException(401, "invalid, expired or revoked token",
                             headers={"WWW-Authenticate": "Bearer"})
+    if scope not in token_scopes(tok):
+        raise HTTPException(403, f"this token lacks the {scope} scope")
+    ip = client_ip(request)
+    if (tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1)
+            or tok.last_used_ip != ip):
+        tok.last_used_at, tok.last_used_ip = now, ip
+        db.commit()
+    return tok
+
+
+def token_scopes(tok: m.ApiToken) -> tuple:
+    return tuple(x for x in (tok.scopes or "").split(",") if x in TOKEN_SCOPES)
+
+
+def token_project(request: Request, pid: str, db: DbSession, scope: str = "ingest") -> m.Project:
+    """API auth: a bearer token is valid for exactly one project."""
+    tok = check_token(request, db, bearer(request), scope)
     if tok.project_id != pid:
         raise HTTPException(404, "not found")
-    now = m.utcnow()
-    if tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1):
-        tok.last_used_at = now
-        db.commit()
     project = db.get(m.Project, pid)
     if project is None:
         raise HTTPException(404, "not found")
     ensure_not_suspended(request, db, project.org_id)
+    ensure_not_deleting(db.get(m.Org, project.org_id), project)
     return project
 
 

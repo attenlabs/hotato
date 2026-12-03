@@ -9,12 +9,24 @@ data "archive_file" "killswitch" {
   source_dir  = "${path.module}/function"
   excludes    = ["__pycache__"] # a local test run must not change the archive and redeploy the function
   output_path = "${path.module}/.killswitch.zip"
+  # fixed file mode: a checkout's permissions (CI vs a laptop) must not change the archive bytes
+  output_file_mode = "0644"
+}
+
+locals {
+  # The object name follows the function's source files, not the zip: zip bytes can differ between
+  # machines (timestamps), which re-planned a replacement on every CI deploy.
+  killswitch_src_hash = sha256(join("", [for f in sort(fileset("${path.module}/function", "**")) : "${f}:${filesha256("${path.module}/function/${f}")}" if !strcontains(f, "__pycache__")]))
 }
 
 resource "google_storage_bucket_object" "killswitch_src" {
-  name   = "src/killswitch-${data.archive_file.killswitch.output_md5}.zip"
+  name   = "src/killswitch-${substr(local.killswitch_src_hash, 0, 32)}.zip"
   bucket = google_storage_bucket.state.name
   source = data.archive_file.killswitch.output_path
+  lifecycle {
+    # the name already changes with the source files; the zip's own bytes are not compared
+    ignore_changes = [source, detect_md5hash]
+  }
 }
 
 resource "google_cloudfunctions2_function" "killswitch" {

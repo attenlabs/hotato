@@ -457,7 +457,7 @@ def test_webhook_retries_are_bounded_and_the_call_is_stored_unscored(tmp_path):
     b = Browser(app).signup("owner@example.com")
     tok = make_token(b)
     save_key(b)
-    assert b.c.post(f"/p/{b.pid}/ingest/vapi?token={tok}", json=VAPI_END).status_code == 202
+    assert b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     for _ in range(10):
         if not jobs.run_due(app.state, now=m.utcnow() + dt.timedelta(hours=1)):
             break
@@ -476,7 +476,7 @@ def test_webhook_call_whose_fetch_raises_is_retried_not_lost(tmp_path, monkeypat
     b = Browser(app).signup("owner@example.com")
     tok = make_token(b)
     save_key(b)
-    assert b.c.post(f"/p/{b.pid}/ingest/vapi?token={tok}", json=VAPI_END).status_code == 202
+    assert b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     (first,) = job_rows(app, b.pid, jobs.WEBHOOK)
 
     def boom(*a, **kw):
@@ -532,7 +532,7 @@ def test_a_monitored_connection_keeps_the_monitor_retry_queue(tmp_path):
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))
         db.commit()
-    assert b.c.post(f"/p/{b.pid}/ingest/vapi?token={tok}", json=VAPI_END).status_code == 202
+    assert b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     (only,) = job_rows(app, b.pid, jobs.WEBHOOK)                 # no retry job of its own
     assert only.result["waiting"] == []
     with app.state.sessions() as db:

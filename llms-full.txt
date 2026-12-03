@@ -5752,10 +5752,18 @@ POST https://hotato.example.com/p/<project-id>/ingest/retell
 Authorization: Bearer <project API token>      (or X-Hotato-Token: <token>)
 ```
 
-Use the header form wherever the platform lets you set a header. A
-`?token=<project API token>` query parameter still works for a platform
-that only takes a URL; the console removes the token from the request line it writes to the
-uvicorn and gunicorn access logs, but a proxy or load balancer in front may log the full URL.
+The token needs the `ingest` scope. Two platform-native proofs also apply:
+
+- **Retell** signs each webhook with its API key (`X-Retell-Signature: v=<ms>,d=<hex>`).
+  With the project's Retell key saved, hotato checks that signature (within 5 minutes) and
+  the token can be left off. A request that carries a signature that does not match is
+  refused even with a token.
+- **Vapi**: save the assistant's server URL secret under Settings > Connections. From then
+  on each Vapi webhook must carry it in `X-Vapi-Secret` as well as the token.
+
+A token in the URL (`?token=`) is refused by default: URLs end up in proxy and load-balancer
+logs. A server that still needs it for an older integration sets
+`HOTATO_CLOUD_QUERY_TOKENS=true`; such requests are answered with a `Deprecation: true` header.
 
 A Vapi `end-of-call-report` or a Retell `call_ended` / `call_analyzed` event answers 202 and
 queues the call as a background job: its recording is fetched with the project's saved key and
@@ -5795,6 +5803,25 @@ now; saving a new key lists it afresh.
 `python -m hotato.cloud monitor-tick` and `python -m hotato.cloud --drain` also run every
 queued job that is due, including a webhook retry whose timer died with a restart.
 
+### The worker
+
+`python -m hotato.cloud worker` does all of the periodic work once and exits: the project
+monitors that are due, the queued background jobs whose time has come, then the due scenario
+schedules and queued test runs until none is left (or `--budget-s`, default 3000 seconds, is
+spent). Run it every minute from cron or a scheduled job. It prints one JSON summary line and
+exits 1 when a phase raised. Overlapping runs are safe: each monitor, job and test run is
+claimed atomically, and each phase is held by a lease in the `cloud_worker_leases` table, so a
+run that starts while another is still draining test runs skips that phase and does the rest.
+A lease whose holder died expires after 15 minutes.
+
+With `HOTATO_CLOUD_BACKGROUND=queue` the web server only queues test runs and jobs, and the
+worker runs them. Use it where the server gets no CPU between requests (Cloud Run with CPU
+allocated only during requests); a test run then starts at the worker's next run.
+
+The daily work stays in `python -m hotato.cloud.retention`: each workspace's retention policy,
+the purge of deleted projects and workspaces whose grace period is over, and audit-log
+pseudonymisation. Run it once a day (the hosted app's `hosted_retention_cron`).
+
 ## Send data to it
 
 1. In Settings create an API token (shown once; stored as a hash). Note the project id.
@@ -5825,7 +5852,7 @@ send to: Slack, Microsoft
 Teams, a JSON webhook, a PagerDuty routing key and email recipients. Webhook URLs and the
 routing key are stored encrypted and never shown again; a blank field keeps the saved value.
 
-Runs happen when a scheduler calls the tick, for example every 5 minutes from cron or a Cloud
+Runs happen when a scheduler calls the tick ([the worker](#the-worker) includes it), for example every 5 minutes from cron or a Cloud
 Run job:
 
 ```bash
@@ -5841,6 +5868,28 @@ after the run. The last run's time, calls, alerts and status (or the vendor erro
 Settings > Connections and Alerts. On the Free plan a project at its monthly allowance is skipped with status `limit`, and
 one notice a month goes to its destinations (never PagerDuty). Exit 0 when the tick ran, 2 when
 the configuration is unusable.
+
+**Signed JSON webhooks.** When a JSON webhook URL is first saved the console shows a signing
+secret (`whsec_...`) once. Every JSON webhook delivery carries
+`X-Hotato-Signature: t=<unix seconds>,v1=<hex>`, the HMAC-SHA256 of `<t>.<raw body>` under
+the secret. **Rotate the signing secret** under Alerts makes a new one; for 24 hours each
+delivery carries a `v1=` for both, so the receiver can switch without a gap. Check it like
+this (Python):
+
+```python
+import hashlib, hmac, time
+
+def hotato_signature_ok(raw_body: bytes, header: str, secret: str) -> bool:
+    parts = [p.split("=", 1) for p in header.split(",") if "=" in p]
+    t = next((v for k, v in parts if k == "t"), "")
+    if not t.isdigit() or abs(time.time() - int(t)) > 300:   # refuse replays
+        return False
+    want = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return any(k == "v1" and hmac.compare_digest(v, want) for k, v in parts)
+```
+
+Slack, Teams and PagerDuty deliveries are unsigned: those services authenticate by their URL
+or routing key.
 
 Tenants never reach the server's own monitor destinations: only the project's saved ones are
 used. With `HOTATO_CLOUD_PRIVATE_TARGETS` off, a webhook URL that reaches a loopback or
@@ -5858,8 +5907,22 @@ private-network host is refused when saved and skipped when a run delivers.
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
 | `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
 | `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
+| `HOTATO_CLOUD_QUERY_TOKENS` | `true` still accepts `?token=` on the webhook ingest URL (deprecated; answered with `Deprecation: true`). Default false: send `Authorization: Bearer`. |
+| `HOTATO_CLOUD_PWNED_CHECK` | `true` also refuses new passwords found in the Have I Been Pwned corpus (k-anonymity range API: only the first 5 hex characters of the SHA-1 leave the server). Default false. If the service cannot be reached the password is accepted. |
+| `HOTATO_CLOUD_DELETE_GRACE_DAYS` | Days between "Delete project" or "Delete workspace" and the purge. Default 7. |
 | `HOTATO_SMTP_HOST`, `HOTATO_SMTP_FROM` | The SMTP relay for email alerts (both required for email). Always STARTTLS. |
 | `HOTATO_SMTP_PORT`, `HOTATO_SMTP_USER`, `HOTATO_SMTP_PASSWORD` | Relay port (default 587) and optional login. |
+| `HOTATO_CLOUD_ARTIFACT_DIR` | Where recordings of console runs, contract bundles and review fixtures are kept. Default `hotato-cloud-artifacts`. |
+| `HOTATO_CLOUD_ARTIFACT_BUCKET` | A Cloud Storage bucket that holds those files; the directory above is then a local cache. Reads fetch a missing file from the bucket; retention and removals delete from it. Authenticates as the instance's service account (metadata server). Unset = the directory is the store. |
+| `HOTATO_CLOUD_ARTIFACT_PREFIX`, `HOTATO_CLOUD_ARTIFACT_CACHE_MB` | Object name prefix in the bucket; the most the local cache keeps (files already in the bucket are evicted oldest first). Default none / 0 = no bound. |
+| `HOTATO_CLOUD_BACKGROUND` | `thread` (default): test runs and jobs run on in-process threads. `queue`: they wait for [the worker](#the-worker). |
+| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, `HOTATO_CLOUD_RATE_LIMIT_BURST` | Requests a minute per API token (project or SCIM; a request with a bearer token, or `?token=` while `HOTATO_CLOUD_QUERY_TOKENS` is on), or per client address without one, and the burst allowed. Past it: HTTP 429 with `Retry-After` in seconds (JSON under `/api/`). Counted in each server process. `/healthz` and `/static/` are exempt. Default 0 = no limit. |
+| `HOTATO_CLOUD_DB_POOL_SIZE`, `HOTATO_CLOUD_DB_MAX_OVERFLOW` | Database connections each process keeps open, and may open beyond that under load. Default 5 and 10. Keep (processes x both) under the database's connection limit. The hosted worker and retention jobs set 2 and 0. |
+| `HOTATO_CLOUD_LOG_FORMAT` | `json`: one JSON object a line with `severity`, `request_id` and, for an exception, the Cloud Error Reporting event fields. Default plain text. |
+
+Every response carries `X-Request-ID`: the caller's own when it sends a short one (letters,
+digits, `.`, `_`, `:`, `-`, at most 128), else a new one. Log lines written while serving the
+request carry the same id, and an unhandled error answers 500 naming it.
 
 Run it behind a TLS-terminating proxy for anything but local use.
 
@@ -5933,23 +5996,115 @@ A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
   The engine is set by `HOTATO_CLOUD_REDACT_ENGINE`: `auto` (the default),
   `regex` or `presidio`. Presidio needs `hotato[redact]` and a spaCy model
   (`HOTATO_CLOUD_PRESIDIO_MODEL`); without them hotato falls back to regex.
+- **Sign-in policy.** Require two-factor sign-in (no, for owners, for everyone), an idle
+  timeout and a longest session. Each person gets the strictest setting among their
+  workspaces, from their next request. Requiring two-factor sign-in needs it on the owner's
+  own account first. SSO sign-ins leave the second factor to the IdP.
+  - With SSO, **re-check** sets how often (minutes) a session is checked with the IdP by a
+    refresh-token grant (hotato asks for `offline_access`). A refusal signs the person out at
+    once; an IdP that cannot be reached is given twice the interval. Without a refresh token
+    the person signs in again through the IdP.
+  - **Audit personal data** sets after how many days the name, email, address and browser
+    of audit entries are replaced by a keyed pseudonym (the daily job does it). The hash
+    chain stays valid: entries store a salted commitment to those fields, not the fields.
+    Entries written before this release keep their personal fields in the chain itself and
+    cannot be pseudonymised.
+- **User provisioning (SCIM 2.0).** Base URL `<public URL>/scim/v2`, authenticated by a
+  SCIM token created on the Security page. Users (create, read, filter
+  `userName eq "..."`, replace, patch, delete) and Groups (members by add, remove or
+  replace), plus `ServiceProviderConfig`, `ResourceTypes` and `Schemas`. Tested with the
+  request shapes Okta and Microsoft Entra ID send (Entra's capitalised `Replace` and string
+  booleans included).
+  - Only emails on the workspace's verified domains can be provisioned.
+  - `active: false` or DELETE removes the person from the workspace and signs them out.
+  - Give a pushed group a role on the Security page: its members get the highest role of
+    their groups. Members of no group with a role keep the role they have.
+  - The last owner is never removed or demoted by SCIM (409).
+- **Deletion.** "Delete project" (project settings) and "Delete workspace" (Security) close
+  it at once and purge it, with its recordings, bundles and run files (from the artifact
+  bucket too, when `HOTATO_CLOUD_ARTIFACT_BUCKET` is set), after
+  `HOTATO_CLOUD_DELETE_GRACE_DAYS` (default 7) days; until then an owner can cancel on the
+  Security page. The purge runs in the daily retention job; if the artifact bucket cannot be
+  reached, that deletion waits for the next run. The audit log keeps the deletion record,
+  with a deleted workspace's emails, addresses and user agents pseudonymised. In the hosted
+  app the bucket keeps deleted objects restorable for `hosted_artifact_soft_delete_days`
+  (default 7).
+- **Personal data.** Each person downloads what hotato holds about them at
+  **Account > Download your personal data**, and can delete their account there (refused
+  while they are a workspace's only owner; their call comments stay, signed "deleted
+  account", and their audit entries from this release on are pseudonymised; older entries keep their
+  fields, as above). An owner downloads a member's data
+  for their workspace from the member list.
+- **Audit log API.** `GET /api/v1/orgs/<org id>/audit?after=<seq>&limit=<1-1000>` (JSON, with
+  `next` for paging) and `GET /api/v1/orgs/<org id>/audit.ndjson` (every match, streamed).
+  Filters: `action`, `actor` (user id), `since`, `until` (ISO 8601). Authenticate with a
+  project API token that has the `audit:read` scope, or as a signed-in owner or auditor.
 - **Bulk export.** `/orgs/<org id>/export?format=jsonl|csv[&project=<id>][&audio=1]`
   returns one zip with calls, test runs, test cases, contracts and labels for
   each project.
 
 ## Roles
 
-Owners manage tokens, connections, members, invites and projects. Members read everything in
-their organisation's projects and edit alert rules. Only owners change the scheduled monitor
-and alert destinations.
+| Role | Can |
+|---|---|
+| owner | Everything: tokens, connections, members and roles, invites, projects, the scheduled monitor, alert destinations, Security. |
+| member | Read every project of the workspace, start runs, comment, review and edit alert rules. |
+| viewer | Read only. |
+| auditor | Read only, plus the audit log (page, downloads and API). |
+
+An owner changes a member's role from the member list; the person's sessions end so the new
+role applies at once, and a workspace always keeps one owner. A **project role** (no access,
+viewer, member or auditor) overrides the workspace role for one project; owners always keep
+every project.
+
+## Accounts and API tokens
+
+- **Account page** (`/account`, the email at the top right): change password (signs out the
+  other sessions), list and sign out sessions, turn on two-factor sign-in, download personal
+  data, delete the account.
+- **Two-factor sign-in** uses an authenticator app (TOTP, RFC 6238, 30-second codes, each code
+  used once) and 10 single-use recovery codes. It applies to password and email-link
+  sign-ins. Five wrong codes end the sign-in attempt.
+- **Passwords** are at least 10 characters, not a common password, and must not contain the
+  email name. After 5 wrong passwords in a row the account locks for 1 minute, doubling each
+  further miss up to an hour; a right password resets it.
+- **API tokens** belong to one project and carry scopes: `ingest` (send calls, events and
+  runs), `read` (read alert rules), `audit:read` (read the workspace audit log). A token can
+  expire after 30, 90 or 365 days. **Rotate** makes a new token with the same name and scopes
+  and keeps the old one working for 24 hours. Each token shows when and from which address it
+  was last used. Tokens made before scopes existed keep `ingest` and `read`.
 
 ## Backup
 
-Everything is in the database. Postgres:
+Everything except recordings, contract bundles and review fixtures is in the database; those
+are files under `HOTATO_CLOUD_ARTIFACT_DIR` (back the directory up with the database), or
+objects in `HOTATO_CLOUD_ARTIFACT_BUCKET`. Postgres:
 `docker compose -f docker-compose.cloud.yml exec db pg_dump -U hotato hotato > hotato-backup.sql`.
 SQLite: `sqlite3 hotato-cloud.sqlite3 ".backup out.sqlite3"`. Keep `HOTATO_CLOUD_SECRET` with
 the backup: saved connection keys cannot be decrypted without it. Restore: load the dump into an
 empty database and start the app with the same secret.
+
+### The hosted app (Cloud SQL)
+
+The hosted app's database is a Cloud SQL instance (`autopilot/infra/hosted.tf`). What its
+configuration gives, at the defaults:
+
+- Automated daily backups, the newest 14 kept, and point-in-time recovery from 7 days of
+  write-ahead log. Recovery point: a restore can return to any chosen moment in the last 7
+  days; what was written after that moment is not in the restored copy.
+- `hosted_db_availability_type` `ZONAL` (default): one zone, no standby. If the zone fails, the
+  database is down until it recovers or is restored into a new instance. `REGIONAL`: a standby
+  in a second zone takes over automatically. It needs a dedicated-core `hosted_db_tier`.
+- `hosted_db_backup_location`: where the backups are stored. Empty (default) is Cloud SQL's
+  default location; naming a region other than the instance's keeps backups out of its region.
+- Recordings live in a separate bucket with soft delete (`hosted_artifact_soft_delete_days`,
+  default 7): a deleted object can be restored for that long.
+
+No recovery time objective is stated here: it is what a restore drill measures. Run
+`autopilot/ops/restore-drill.sh` (prints the steps; `--go` runs them). It restores a recent
+point in time into a new scratch instance, waits until it serves, optionally counts the main
+tables (`DRILL_PSQL=1`), prints how many minutes the restore took, and deletes the scratch
+instance. It never writes to the production instance. Keep the printed line from each drill.
 
 ## Upgrade
 
@@ -5958,13 +6113,17 @@ git pull
 docker compose -f docker-compose.cloud.yml up -d --build
 ```
 
-On start the app creates any tables that are missing. It does not alter existing tables, so back
-up first; a release that changes a column carries a migration note in the changelog.
+On start the app creates any tables that are missing and adds, once, the columns a newer
+release added to existing tables (`ADDED_COLUMNS` in `src/hotato/cloud/db.py`: each nullable or
+with a default, so existing rows keep working). It never drops or changes a column. Back up
+first; a release that needs more carries a migration note in the changelog.
 
 ## Security notes
 
-Passwords: Argon2. Sessions: random token in an HttpOnly, SameSite=Lax cookie (Secure over
-https), stored hashed, 14 days. Forms carry a CSRF token bound to the session, plus an Origin
+Passwords: Argon2, with the policy and lockout above. Sessions: random token in an HttpOnly,
+SameSite=Lax cookie (Secure over https), stored hashed, 14 days unless a workspace sets a
+shorter limit or an idle timeout. A two-factor challenge in progress is a separate short-lived
+cookie; a session exists only once every required factor passed. Forms carry a CSRF token bound to the session, plus an Origin
 check. Login, sign-up and invite attempts are rate limited per address and per email. API tokens
 and invite links are stored as SHA-256 hashes. Every project query is joined to the caller's
 membership; a project that is not yours answers 404. Pages send a strict Content-Security-Policy
@@ -7406,6 +7565,12 @@ The scripts below still work for one-off use:
 The pipeline does not take over the go-live steps that need a person: Stripe, DNS and domain
 verification, secrets, the kill flag, schedules, and promotion out of shadow. Those stay with
 `hosted-golive.sh`, `bench-go-live.sh` and `bootstrap.sh`.
+
+## After a deploy: the nightly truth check
+
+`.github/workflows/truth-check.yml` checks every night, read-only, that the last `deploy` run on
+`main` succeeded and that the live site, the release on PyPI and (once it resolves)
+`app.hotato.dev/healthz` agree with what hotato.dev says. See [TRUTH-CHECK.md](TRUTH-CHECK.md).
 
 
 ================================================================================
@@ -18720,6 +18885,64 @@ Everything runs offline, on your machine, reusing hotato's existing
 primitives -- the hardened WAV reader, reference framing, energy VAD, and
 cross-channel echo coherence. It reports input-health signals only, never an
 accuracy percentage.
+
+
+================================================================================
+FILE: docs/TRUTH-CHECK.md
+================================================================================
+
+# Truth check
+
+A nightly check that the live product does what hotato.dev says it does. Every other gate
+compares a page with something its own repository committed; this one compares the live site
+with the released package and the running services. It is read-only and needs no cloud
+credentials.
+
+- Script: `scripts/truth_check.py` (stdlib only).
+- Schedule: `.github/workflows/truth-check.yml`, daily at 05:17 UTC, and by hand
+  (`workflow_dispatch`).
+- On a FAIL the run fails, and one open issue labelled `truth-check` is created or commented
+  on with the table of results.
+
+## The checks
+
+Each prints `PASS`, `FAIL` or `SKIP` with a one-line reason, then its details. The script exits
+1 when any check fails.
+
+| check | what it proves | FAIL when |
+|---|---|---|
+| `install` | `pip install hotato==<latest on PyPI>` in a fresh virtualenv, then every `hotato ...` command the site prints (its command spans, `uvx` forms read as `hotato`) | the install fails, `hotato --version` is not the release, a printed command names a subcommand, flag or choice the released CLI does not have (judged from `hotato describe --format json`), or a command that needs only the package exits outside its documented codes (0, or 1 for verdict commands such as `prove` and `contract verify`; 2 is a usage error) |
+| `claims` | the site repository's own `tools/check_claims.py --online`, with the live `atlas/feed.json` and the source of the release on PyPI (tag `v<latest>`) as the package | the claims check fails |
+| `crawl` | every URL in the sitemaps answers 200, every internal link on those pages resolves, `/VERSION` and every page's `softwareVersion` equal PyPI's latest | any of those does not hold; pinned `hotato==X` examples on older versions are listed as notes |
+| `deploy` | the last finished run of `.github/workflows/deploy.yml` on `main` succeeded | it did not |
+| `app` | `app.hotato.dev/healthz` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
+
+Commands are run in the order a page prints them, in one working directory per page, so a
+page's own flow (`hotato check --demo`, then `hotato pin <id>`, then `hotato prove`) is exercised
+as a reader would follow it. A command is **parsed only** (checked against the CLI, not run) when
+it needs an input the reader brings (`call.wav`, `FILE`, `<id>`, a folder an earlier step did not
+make). It is **skipped** when it needs network credentials or a voice stack (`capture`, `pull`,
+`monitor`, `serve`, `vapi health`, ...), an audio device, or is a shell pipeline. Every parsed
+and skipped command is listed in the output.
+
+## Access
+
+- `GITHUB_TOKEN` (the workflow's own token) reads the deploy runs.
+- The site repository is private. The claims check reads it with the optional repository secret
+  `HOTATO_SITE_TOKEN` (a fine-grained token with read-only contents access to that repository);
+  without it the check reports `SKIP`. Locally, `TRUTH_SITE_REPO_DIR=<clone>` uses a local clone
+  (its `TRUTH_SITE_REF`, default `main`). The claims check judges the site repository's `main`,
+  which can be ahead of the release that is live.
+
+## Running it
+
+```
+python3 scripts/truth_check.py                       # all checks
+python3 scripts/truth_check.py --only crawl,deploy   # some
+python3 scripts/truth_check.py --out truth.json      # also as JSON
+```
+
+`TRUTH_SITE_URL`, `TRUTH_APP_URL` and `TRUTH_PRODUCT_REPO` point it elsewhere.
 
 
 ================================================================================
