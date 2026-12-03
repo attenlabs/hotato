@@ -4,14 +4,14 @@ The TOTAL-QA congruence audit (2026-07-13) found the canonical description split
 across surfaces. test_version_lockstep guards version NUMBERS; this guards the
 POSITIONING COPY so they can never drift apart again.
 
-The invariant (2026-07-24 front-door repositioning): every user-facing surface
-leads with the promise "Find what broke in your agent calls. Pin it so it never
-ships again." (local call forensics and regression guards for AI agents), and
-NONE of them still leads with a retired product definition (turn-taking eval,
-flight recorder, conversation QA for voice agents, regression testing for voice
-agents, the vague "AI engineering platform", or the 2026-07-22 "local-first
-testing and observability" identity). The turn-taking wedge survives as a
-capability/example, not as the product's identity.
+The invariant (2026-12-03 repositioning): every user-facing surface carries
+the category "Regression tests for voice agents" and the promise "Find the calls
+where your voice agent broke. Keep them fixed.", and NONE of them still leads
+with a retired product definition (turn-taking eval, flight recorder,
+conversation QA for voice agents, the vague "AI engineering platform", the
+2026-07-22 "local-first testing and observability" identity, the 2026-07-24
+promise or the 2026-11-30 platform-first tagline). The README's front page is
+the Find / Pin / Prove loop; everything else sits under it.
 """
 import pathlib
 import re
@@ -31,7 +31,7 @@ _SURFACES = [
 ]
 
 # The canonical promise line every surface must carry.
-_POSITIONING = "find what broke in your agent calls. pin it and ci stays red until you fix it."
+_POSITIONING = "find the calls where your voice agent broke. keep them fixed."
 
 # Retired product DEFINITIONS that must not survive as the lead identity. These
 # are exact product-definition phrases, not the individual words -- "voice",
@@ -41,9 +41,10 @@ _RETIRED = [
     "flight recorder for production voice agents",
     "Offline turn-taking analysis and regression evidence for dual-channel",
     "conversation QA for voice agents",
-    "regression testing for voice agents",
     "AI engineering platform",
     "local-first testing and observability for AI agents",
+    "Find what broke in your agent calls. Pin it and CI stays red until you fix it.",
+    "Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI.",
 ]
 
 
@@ -66,8 +67,8 @@ def test_every_surface_says_the_promise():
         if _POSITIONING not in full:
             missing.append(rel)
     assert not missing, (
-        "these surfaces no longer carry the promise 'Find what broke in your "
-        "agent calls. Pin it so it never ships again.' (positioning drift): "
+        "these surfaces no longer carry the promise 'Find the calls where your "
+        "voice agent broke. Keep them fixed.' (positioning drift): "
         f"{missing}")
 
 
@@ -80,14 +81,14 @@ def test_no_surface_leads_with_a_retired_product_definition():
                 hits.append(f"{rel}: {phrase!r}")
     assert not hits, (
         "a surface still leads with a retired product definition; "
-        "reposition it to the promise 'Find what broke in your agent calls. "
-        f"Pin it so it never ships again.': {hits}")
+        "reposition it to the promise 'Find the calls where your voice agent "
+        f"broke. Keep them fixed.': {hits}")
 
 
-# The canonical tagline (2026-11-30 platform-first README). The site's lockstep
+# The canonical tagline (2026-12-03): category + promise. The site's lockstep
 # gate reads it from the README's bold line right under the `# hotato` heading.
-_TAGLINE = ("Open-source voice agent testing and monitoring: simulate, evaluate, "
-            "monitor, gate CI. Free to self-host, hosted when you want it.")
+_TAGLINE = ("Regression tests for voice agents. Find the calls where your voice "
+            "agent broke. Keep them fixed.")
 
 _TAGLINE_SURFACES = [
     "README.md",
@@ -117,11 +118,16 @@ def test_every_surface_carries_the_tagline():
     assert not missing, f"these surfaces lost the canonical tagline: {missing}"
 
 
-def test_readme_leads_with_the_platform_grid():
-    head = _head("README.md", 4000)
-    for area in ("Scores calls", "Gates CI", "Monitors production", "Simulates callers",
-                 "Console", "MCP for coding agents", "Atlas"):
-        assert f"- **{area}" in head, f"README feature list lost the {area!r} row"
+def test_readme_leads_with_the_find_pin_prove_loop():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    loop = text.index("## The loop: Find, Pin, Prove")
+    for verb in ("Find", "Pin", "Prove"):
+        assert f"**{verb}.**" in text[loop:], f"README loop lost the {verb!r} step"
+    # the rest of the platform sits under the loop, not beside it
+    for area in ("Scores calls", "Simulates and red-teams callers", "Monitors production",
+                 "Team console", "MCP for coding agents"):
+        row = text.find(f"- **{area}")
+        assert row > loop, f"README lost the {area!r} row, or moved it above the loop"
 
 
 def test_the_five_dimensions_are_named_consistently():
@@ -130,8 +136,10 @@ def test_the_five_dimensions_are_named_consistently():
     # cut it leads with the shipped loop (autopsy / scan / <stack> health / pin /
     # prove) and the four-tier evidence contract, and names the dimensions nowhere,
     # so pinning them there would re-introduce the retired testing-platform frame.
-    for rel, n in [("README.md", 4000),
+    # The README leads with the Find / Pin / Prove loop since 2026-12-03, so the
+    # scoring model sits further down: check the whole front page there.
+    for rel, n in [("README.md", None),
                    ("src/hotato/__init__.py", 1200)]:
-        head = _head(rel, n).lower()
+        head = (_head(rel, n) if n else (ROOT / rel).read_text(encoding="utf-8")).lower()
         for dim in ("outcome", "policy", "conversation", "speech", "reliability"):
             assert dim in head, f"{rel} omits the '{dim}' dimension from its lead"

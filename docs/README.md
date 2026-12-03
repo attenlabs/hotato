@@ -1,6 +1,6 @@
 # hotato docs
 
-Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
 
 ## The platform at a glance
 
@@ -15,7 +15,6 @@ Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gat
 
 ## Where to begin
 
-Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 The loop: `autopsy` one recording (or `scan` a folder, or pull a platform's
 recent calls with `vapi health`), `pin` the incident as a portable failure
 check, and `prove` re-measures that stored evidence on every push, holding the

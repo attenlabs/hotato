@@ -1,82 +1,48 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hotato-banner-dark.svg">
-  <img src=".github/assets/hotato-banner.svg" alt="hotato: simulate, monitor and gate voice agents in CI" width="560" style="max-width:100%;height:auto;">
+  <img src=".github/assets/hotato-banner.svg" alt="hotato: regression tests for voice agents" width="560" style="max-width:100%;height:auto;">
 </picture>
 </p>
 
 # hotato
 
-**Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.**
-
-Find what broke in your agent calls. Pin it and CI stays red until you fix it.
+**Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.**
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
-**The caller interrupted. Your agent kept talking.**
-
-Transcripts show both voices in tidy turns, so they hide what callers feel: the agent talking over them, missing a barge-in, or going silent.
-hotato reads the call audio, one channel per party, finds those moments and turns each one into a failing test for CI.
+The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
+hotato reads the call audio, finds those moments to the second, and turns each one into a test that keeps CI red until it is fixed.
 
 ## Quickstart
 
+The first two commands need no account and run offline:
+
 ```bash
 pip install hotato
-hotato check --demo                  # bundled call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
-hotato pin apx-d492a51b53ff          # pin that incident as a contract in contracts/
-hotato prove --contracts contracts   # the CI check: exit 1 while the failure reproduces
+hotato check --demo        # bundled call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
+hotato check ./call.wav    # your own recording
+hotato vapi health         # your Vapi account's recent calls (export VAPI_API_KEY first)
 ```
 
-On your own recording: `hotato check ./call.wav` prints the id to pin.
 No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
 
-## What hotato measures that others don't
+## The loop: Find, Pin, Prove
 
-- **Talk-over:** where the agent spoke over the caller.
-- **Barge-in:** whether the agent stopped when the caller cut in, and how fast.
-- **Dead air and latency spikes,** from the audio, on any stack.
-- On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([METHODOLOGY.md](METHODOLOGY.md)).
+1. **Find.** `hotato check call.wav`, `hotato vapi health` or `hotato retell health` lists every talk-over, missed barge-in, dead-air gap and latency spike, with its timestamp and an id.
+2. **Pin.** `hotato pin apx-<id>` turns that bad call into a contract file in your repo.
+3. **Prove.** `hotato prove --contracts contracts` fails (exit 1) while the failure holds. Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](docs/REPLAY.md)).
 
-The same recording gives the same report, byte for byte, offline. Every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
-
-## In pytest
-
-From a clone, `pip install hotato pytest`, save this as `test_call.py` and run `pytest test_call.py`:
-
-```python
-def test_agent_yields_to_interruption(hotato_score):
-    call = "src/hotato/data/audio/01-hard-interruption.example.wav"
-    verdict = hotato_score(stereo=call, expect="yield")["events"][0]["verdict"]
-    assert verdict["did_yield"]
-    assert verdict["seconds_to_yield"] < 1.0
+```bash
+hotato check --demo                  # prints: pin: apx-d492a51b53ff
+hotato pin apx-d492a51b53ff          # writes contracts/pin-d492a51b53ff-1-barge-in.hotato
+hotato prove --contracts contracts   # exit 1 while the failure reproduces
 ```
 
-`pip install hotato` registers the `hotato_score` fixture ([docs/PYTEST.md](docs/PYTEST.md)).
-
-## What it does
-
-- **Scores calls** on outcome, policy, conversation, speech and reliability.
-- **Gates CI:** `hotato pin` turns an incident into a contract, `hotato prove` fails the build while it reproduces, and `hotato contract verify --replay` replays the pinned caller against your agent ([docs/REPLAY.md](docs/REPLAY.md)).
-- **Monitors production** calls on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run`, alerting Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
-- **Simulates callers:** seeded personas and red-team scenarios with `hotato simulate` ([docs/SIMULATE.md](docs/SIMULATE.md)).
-- **Console:** scored calls and trends in a browser tab with `hotato ui --demo` after `pip install "hotato[cloud]"` ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
-- **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
-- **Atlas:** public reports of voice-agent failure modes across stacks at [hotato.dev/atlas](https://hotato.dev/atlas/).
-
-## The core loop
-
-<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
-2. `hotato scan ./calls` -- the folder health report over a directory
-3. `hotato vapi health` -- pull recent Vapi calls and write the health report
-4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
-5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
-<!-- core-loop:end -->
-
-## GitHub Actions
+In GitHub Actions:
 
 ```yaml
 # .github/workflows/voice-qa.yml
@@ -92,10 +58,57 @@ jobs:
           hotato-version: 1.24.0
 ```
 
-Add `comment-pr: true` (with `pull-requests: write`) to post one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
+Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
-## Links
+Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
-[Docs](https://hotato.dev/docs/) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [MCP](docs/MCP.md) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md) &#183; [MIT licence](LICENSE)
+```python
+def test_agent_yields_to_interruption(hotato_score):
+    call = "src/hotato/data/audio/01-hard-interruption.example.wav"
+    verdict = hotato_score(stereo=call, expect="yield")["events"][0]["verdict"]
+    assert verdict["did_yield"]
+    assert verdict["seconds_to_yield"] < 1.0
+```
+
+<!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
+1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
+2. `hotato scan ./calls` -- the folder health report over a directory
+3. `hotato vapi health` -- pull recent Vapi calls and write the health report
+4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
+5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
+<!-- core-loop:end -->
+
+## What it finds
+
+- **Talk-over:** the agent speaking over the caller, and for how long.
+- **Missed barge-in:** the caller cut in and the agent did not stop, or stopped late.
+- **Dead air and latency spikes:** silent gaps and slow replies, each with its timestamp.
+
+Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
+
+## Why it is different
+
+- **Measured from the audio, one channel per party.** No LLM judge in the loop; the same recording gives the same verdict, byte for byte.
+- **Free, MIT, offline.** It runs in your repo and your CI; no call leaves your machine.
+- **The public [Failure Atlas](https://hotato.dev/atlas/):** 90 voice-agent failure modes, 198 linked public reports, 32 stacks.
+- **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](corpus/real/README.md), [the method](METHODOLOGY.md)).
+
+## Also in the box, under the same loop
+
+- **Scores calls** on outcome, policy, conversation, speech and reliability ([docs/CONVERSATION-TEST.md](docs/CONVERSATION-TEST.md)).
+- **Simulates and red-teams callers:** seeded personas and probe scenarios with `hotato simulate` ([docs/SIMULATE.md](docs/SIMULATE.md), [docs/REDTEAM.md](docs/REDTEAM.md)).
+- **Monitors production:** `hotato monitor run` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
+- **Team console:** `hotato ui --demo` after `pip install "hotato[cloud]"`, or self-host it ([docs/LOCAL-UI.md](docs/LOCAL-UI.md), [docs/SELF-HOST.md](docs/SELF-HOST.md)).
+- **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
+
+**Integrations:** Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit, Pipecat, OpenTelemetry, pytest, GitHub Actions ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
+
+## More
+
+[Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
+
+## License
+
+MIT ([LICENSE](LICENSE)).
 
 mcp-name: io.github.attenlabs/hotato

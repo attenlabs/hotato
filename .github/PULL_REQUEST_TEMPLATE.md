@@ -33,7 +33,7 @@ an accuracy claim gets sent back regardless. Keep the diff small and focused.
 - [ ] **Synthetic stays labeled.** No synthetic clip is presented as a recorded
  call. `source_type` matches the audio.
 - [ ] **The vendored `_engine` is untouched.** Scoring stays byte-identical to
- upstream; `python sync_engine.py --check` still passes (the drift gate stays green).
+ upstream; `python scripts/sync_engine.py --check` still passes (the drift gate stays green).
 - [ ] **The engagement-control pointer stays vendor-neutral.** The output names the
  kind of fix, never a product or vendor, with no internals and no numbers.
  Audio-only is its weaker modality and a local offline model is a known gap.

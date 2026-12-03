@@ -1,5 +1,5 @@
-"""The README quickstart leads with the bundled-sample check -> pin -> prove
-loop; its pytest example follows. Both run exactly as printed, from the repo
+"""The README quickstart leads with the bundled-sample check; the Find / Pin /
+Prove loop runs check -> pin -> prove on it; its pytest example follows. Both run exactly as printed, from the repo
 root, against the sample recording the repo ships."""
 import os
 import re
@@ -34,39 +34,53 @@ def test_readme_snippet_runs_and_passes(tmp_path):
     assert "1 passed" in r.stdout
 
 
-def _first_bash_block():
+def _bash_blocks():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     # skip a leading ```text art block: it is a banner, not an example
     text = re.sub(r"\A```text\n.*?```\n", "", text, count=1, flags=re.S)
     first_fence = re.search(r"```(\w*)\n", text)
-    assert first_fence.group(1) == "bash", "the first code block in README.md is the check/pin/prove loop"
-    return re.search(r"```bash\n(.*?)```", text, re.S).group(1)
+    assert first_fence.group(1) == "bash", "the first code block in README.md is the quickstart"
+    return re.findall(r"```bash\n(.*?)```", text, re.S)
 
 
-def test_readme_first_example_is_check_pin_prove_on_the_bundled_sample(tmp_path):
-    cmds = [ln.split("#")[0].split() for ln in _first_bash_block().strip().splitlines()]
-    cmds = [c for c in cmds if c and c[0] == "hotato"]
-    assert [c[1] for c in cmds] == ["check", "pin", "prove"], cmds
-    assert cmds[0][2:] == ["--demo"]
+def _hotato_cmds(block):
+    cmds = [ln.split("#")[0].split() for ln in block.strip().splitlines()]
+    return [c for c in cmds if c and c[0] == "hotato"]
+
+
+def _run(args, cwd):
     env = dict(os.environ)
     env["PYTHONPATH"] = os.path.join(ROOT, "src")
+    return subprocess.run(
+        [sys.executable, "-c", "import sys; from hotato.cli import main; sys.exit(main(sys.argv[1:]))"] + args,
+        cwd=cwd, env=env, capture_output=True, text=True)
 
-    def run(args):
-        return subprocess.run(
-            [sys.executable, "-c", "import sys; from hotato.cli import main; sys.exit(main(sys.argv[1:]))"] + args,
-            cwd=tmp_path, env=env, capture_output=True, text=True)
 
-    r = run(cmds[0][1:])
+def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
+    quick = _bash_blocks()[0].strip().splitlines()
+    assert quick[0].split("#")[0].split() == ["pip", "install", "hotato"], quick
+    cmds = _hotato_cmds(_bash_blocks()[0])
+    assert cmds[0][1:] == ["check", "--demo"], cmds
+    r = _run(cmds[0][1:], tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
+    loops = [b for b in _bash_blocks() if [c[1] for c in _hotato_cmds(b)] == ["check", "pin", "prove"]]
+    assert loops, "README.md lost its check -> pin -> prove block"
+    cmds = _hotato_cmds(loops[0])
+    assert cmds[0][2:] == ["--demo"]
+    r = _run(cmds[0][1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     # the id printed in the README is the one the bundled sample produces
     assert cmds[1][2] in r.stdout, (cmds[1][2], r.stdout)
-    r = run(cmds[1][1:])
+    r = _run(cmds[1][1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    r = run(cmds[2][1:])
+    r = _run(cmds[2][1:], tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
 
 
-def test_readme_leads_with_the_measured_edge():
+def test_readme_names_the_measured_edge():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert text.index("What hotato measures that others don't") < text.index("## What it does")
+    assert text.index("## The loop: Find, Pin, Prove") < text.index("## Why it is different")
     assert "median error between measured caller-onset and the human word-alignment label is **20 ms**" in text

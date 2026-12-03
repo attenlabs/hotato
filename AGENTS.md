@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+> Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
 
 You are an agent evaluating or wiring up **hotato** to simulate, evaluate,
 monitor, and gate an AI agent (voice, chat, or LLM) in CI. This file is written

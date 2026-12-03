@@ -6766,7 +6766,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             _get_started_block()
             + "\n\n"
-            "Find what broke in your agent calls. Pin it and CI stays red until you fix it.\n"
+            "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.\n"
             "Hotato is local call forensics and regression guards for AI agents, on your\n"
             "machine, with nothing leaving it. It measures turn timing (who\n"
             "spoke when, and whether the agent stopped for the caller) and say-do\n"

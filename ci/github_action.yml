@@ -14,7 +14,7 @@
 # and dependency-light:
 #   1. deterministic generation .... render the example fixtures TWICE, diff
 #   2. tests ....................... python -m pytest -q
-#   3. engine drift ................ python sync_engine.py --check
+#   3. engine drift ................ python scripts/sync_engine.py --check
 #   4. bundled battery ............. score the frozen barge-in suite, fail on regression
 #   5. report ...................... write results.md to the job summary, upload results.json
 #
@@ -63,7 +63,7 @@ jobs:
       # 3. Drift gate: the vendored _engine must be byte-identical to upstream.
       #    In a public clone with no upstream present this SKIPS cleanly (exit 0).
       - name: Engine drift check
-        run: python sync_engine.py --check
+        run: python scripts/sync_engine.py --check
 
       # 4a. Produce the report artifacts (always succeeds; --no-fail).
       - name: Score bundled battery (artifacts)

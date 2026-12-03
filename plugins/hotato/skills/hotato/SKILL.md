@@ -5,7 +5,7 @@ description: Use when a voice agent (Vapi, Retell, Bland, Synthflow, Millis, Twi
 
 # hotato
 
-Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI. Free to self-host, hosted when you want it.
+Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
 
 Use hotato when someone reports that a voice agent talked over a caller, ignored
 an interruption, went silent, answered late, or said it did something it did not
