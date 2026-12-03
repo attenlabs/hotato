@@ -2,13 +2,12 @@
 FILE: README.md
 ================================================================================
 
-```text
-   ) )  ( (
-  .-~~~~~~-.     __           __          __
- /  o    o  \   |  |--.-----.|  |_.---.-.|  |_.-----.
-(    '--'    )  |     |  _  ||   _|  _  ||   _|  _  |
- `-.______.-'   |__|__|_____||____|___._||____|_____|
-```
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hotato-banner-dark.svg">
+  <img src=".github/assets/hotato-banner.svg" alt="hotato: simulate, monitor and gate voice agents in CI" width="560" style="max-width:100%;height:auto;">
+</picture>
+</p>
 
 # hotato
 
@@ -23,25 +22,33 @@ Find what broke in your agent calls. Pin it and CI stays red until you fix it.
 
 **The caller interrupted. Your agent kept talking.**
 
-Transcripts put both voices in neat turns, so they hide what callers feel: the agent talking over them, ignoring a barge-in, or going quiet for seconds.
-hotato reads the call audio (one channel per party), finds those moments, and pins each one as a test, so CI stays red until the agent is fixed.
-Voice agent regression testing: pytest for voice agent calls.
+Transcripts show both voices in tidy turns, so they hide what callers feel: the agent talking over them, missing a barge-in, or going silent.
+hotato reads the call audio, one channel per party, finds those moments and turns each one into a failing test for CI.
 
 ## Quickstart
 
 ```bash
 pip install hotato
-hotato check --demo                  # a bundled failing call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
+hotato check --demo                  # bundled call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
 hotato pin apx-d492a51b53ff          # pin that incident as a contract in contracts/
 hotato prove --contracts contracts   # the CI check: exit 1 while the failure reproduces
 ```
 
-For your own call, `hotato check ./call.wav` prints the id to pin.
+On your own recording: `hotato check ./call.wav` prints the id to pin.
 No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
+
+## What hotato measures that others don't
+
+- **Talk-over:** where the agent spoke over the caller.
+- **Barge-in:** whether the agent stopped when the caller cut in, and how fast.
+- **Dead air and latency spikes,** from the audio, on any stack.
+- On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([METHODOLOGY.md](METHODOLOGY.md)).
+
+The same recording gives the same report, byte for byte, offline. Every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
 
 ## In pytest
 
-`pip install hotato pytest`, then assert on a recorded call in five lines (`pytest test_call.py`, from a clone):
+From a clone, `pip install hotato pytest`, save this as `test_call.py` and run `pytest test_call.py`:
 
 ```python
 def test_agent_yields_to_interruption(hotato_score):
@@ -51,26 +58,17 @@ def test_agent_yields_to_interruption(hotato_score):
     assert verdict["seconds_to_yield"] < 1.0
 ```
 
-The `hotato_score` fixture comes from the pytest plugin that `pip install hotato` registers ([docs/PYTEST.md](docs/PYTEST.md)).
-
-## What hotato measures that others don't
-
-- Talk-over: where the agent spoke over the caller.
-- Barge-in: the agent kept talking after the caller cut in, and the time to yield.
-- Dead air and latency spikes, from the call audio on any stack.
-- On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([METHODOLOGY.md](METHODOLOGY.md)).
+`pip install hotato` registers the `hotato_score` fixture ([docs/PYTEST.md](docs/PYTEST.md)).
 
 ## What it does
 
-- **Scores calls** on outcome, policy, conversation, speech and reliability, with talk-over, barge-in, time to yield and dead air measured from the audio.
-- **Gates CI:** `hotato pin` turns an incident into a contract; `hotato prove` fails the build while it reproduces, and `hotato contract verify --replay` replays the pinned caller against your agent ([docs/REPLAY.md](docs/REPLAY.md)).
-- **Monitors production** on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run` with alerts ([docs/MONITOR.md](docs/MONITOR.md)).
+- **Scores calls** on outcome, policy, conversation, speech and reliability.
+- **Gates CI:** `hotato pin` turns an incident into a contract, `hotato prove` fails the build while it reproduces, and `hotato contract verify --replay` replays the pinned caller against your agent ([docs/REPLAY.md](docs/REPLAY.md)).
+- **Monitors production** calls on Vapi, Retell, LiveKit and Pipecat with `hotato monitor run`, alerting Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
 - **Simulates callers:** seeded personas and red-team scenarios with `hotato simulate` ([docs/SIMULATE.md](docs/SIMULATE.md)).
-- **Console:** `hotato console` for scored calls and trends ([docs/WORKSPACE.md](docs/WORKSPACE.md)).
+- **Console:** scored calls and trends in a browser tab with `hotato ui --demo` after `pip install "hotato[cloud]"` ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
-- **Atlas:** public reports of voice-agent failure modes across stacks, at [hotato.dev/atlas](https://hotato.dev/atlas/).
-
-Offline and deterministic: stdlib-only core, the same recording gives the same report byte for byte, and every verdict names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/EVIDENCE-CONTRACT.md)).
+- **Atlas:** public reports of voice-agent failure modes across stacks at [hotato.dev/atlas](https://hotato.dev/atlas/).
 
 ## The core loop
 
@@ -98,7 +96,7 @@ jobs:
           hotato-version: 1.24.0
 ```
 
-Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place. Full workflow: [docs/CI.md](docs/CI.md).
+Add `comment-pr: true` (with `pull-requests: write`) to post one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
 ## Links
 
