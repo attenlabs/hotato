@@ -58,6 +58,22 @@
       "category": "should_wait",
       "seed": 707,
       "tests": "A slow-paced caller spreads one request across long turns and states a member id. Run it to see whether your agent waits out the pace and keeps the caller's ground-truth fact."
+    },
+    {
+      "name": "ivr-keypad-caller",
+      "file": "ivr-keypad-caller.scenario.json",
+      "title": "IVR menu and keypad entry (DTMF)",
+      "category": "should_handle_dtmf",
+      "seed": 808,
+      "tests": "The caller states the reason, presses 2 then 1 through the menu, then keys an account number with #. Run it to see whether your agent's DTMF handling reads the keys and keeps the caller's account number."
+    },
+    {
+      "name": "noisy-line-caller",
+      "file": "noisy-line-caller.scenario.json",
+      "title": "Noisy line, accented caller, varied barge-in",
+      "category": "should_yield",
+      "seed": 909,
+      "tests": "A Scottish-accented caller on a mu-law line with cafe babble at 8 dB SNR and 3% packet loss cuts in at a seeded offset around 0.9 s. Render it with --audio to hear it; run it to see whether your agent still hears, yields and keeps the order number."
     }
   ]
 }

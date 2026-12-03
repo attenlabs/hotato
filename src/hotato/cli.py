@@ -680,7 +680,10 @@ _EXIT_CODES: dict = {
             "unusable input: a malformed or unreadable scenario / "
             "conversation-test file, a non-local --chat URL without "
             "--egress-opt-in (refused before any request), an unreachable "
-            "chat agent, or a reply off the --chat POST contract"),
+            "chat agent, or a reply off the --chat POST contract; or, with "
+            "--audio, no --out, an engine that is not installed (piper binary "
+            "or voice files, the kokoro or augment extra), or a missing "
+            "--noise-dir for file noise"),
     ),
     "compare": (
         (0, "compared (measures, does not gate by default)"),
@@ -5108,6 +5111,15 @@ def _cmd_simulate(args) -> int:
                 "drives the scripted turn plan once"
             )
 
+    if getattr(args, "audio", False):
+        if args.chat is not None or args.matrix:
+            raise ValueError(
+                "--audio renders the offline scripted runs; it does not combine "
+                "with --chat or --matrix")
+        if not args.out:
+            raise ValueError("--audio writes caller.wav into each run folder; "
+                             "pass --out DIR")
+
     # --matrix switches to the parallel scenario-matrix runner. --conversation-test
     # / --parallel are matrix-only; refuse them in single-run mode rather than
     # silently ignore them.
@@ -5157,7 +5169,6 @@ def _cmd_simulate(args) -> int:
     if len(runs) == 1:
         runs[0]["seed"] = args.seed if args.seed is not None else int(doc.get("seed", 0))
 
-    single = len(runs) == 1
     # A DETERMINISTIC replay's manifest created_at defaults to a reproducible
     # instant (SOURCE_DATE_EPOCH-style, never the wall clock), matching the
     # --matrix path and write_conversation, so the documented
@@ -5167,6 +5178,29 @@ def _cmd_simulate(args) -> int:
 
     run_records = []
     verdicts = []
+    invalid = 0
+    audio_renderer = None
+    if getattr(args, "audio", False):
+        from . import simulate_audio as _sa
+        audio_renderer = _sa.CallerAudioRenderer(
+            engine=args.tts, sample_rate=args.audio_rate,
+            noise_dir=args.noise_dir, piper_voices=args.piper_voices,
+            augment_backend=args.augment_backend)
+    try:
+        invalid = _simulate_runs(args, runs, created_at, audio_renderer,
+                                 run_records, verdicts)
+    finally:
+        if audio_renderer is not None:
+            audio_renderer.close()
+    return _finish_simulate(args, doc, run_records, verdicts, invalid)
+
+
+def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
+                   verdicts) -> int:
+    """Render, validate and (with --out) write each run; with --audio also
+    voice it. Returns the SIMULATOR_INVALID count."""
+    from . import simulate as SIM
+    single = len(runs) == 1
     invalid = 0
     for i, run in enumerate(runs):
         rendered = SIM.render(run["scenario"], run["seed"])
@@ -5183,7 +5217,7 @@ def _cmd_simulate(args) -> int:
                 rendered, out_dir, created_at=created_at,
                 agent_id=args.agent, conversation_id=None)
             conversation_id = manifest["conversation_id"]
-        run_records.append({
+        record = {
             "index": i,
             "seed": run["seed"],
             "variation": run.get("variation"),
@@ -5194,8 +5228,23 @@ def _cmd_simulate(args) -> int:
             "conversation_id": conversation_id,
             "out": out_dir,
             "simulation": verdict,
-        })
+        }
+        if audio_renderer is not None and out_dir:
+            arec = audio_renderer.render_to_dir(rendered, run["scenario"], out_dir)
+            record["audio"] = {
+                "wav": os.path.join(out_dir, arec["wav"]),
+                "pcm_sha256": arec["pcm_sha256"],
+                "voice": arec["voice"]["engine"] + ":" + arec["voice"]["id"],
+                "sample_rate": arec["sample_rate"],
+                "duration_sec": arec["duration_sec"],
+                "effects": arec["effects"],
+            }
+        run_records.append(record)
+    return invalid
 
+
+def _finish_simulate(args, doc, run_records, verdicts, invalid) -> int:
+    from . import simulate as SIM
     reliab = SIM.reliability([v["ok"] for v in verdicts])
     # SIMULATOR_INVALID is a broken FIXTURE (exit 1), never an agent PASS/FAIL.
     exit_code = 1 if invalid else 0
@@ -5231,6 +5280,12 @@ def _render_simulate_text(p: dict) -> str:
             f"  run {r['index'] + 1}: seed={r['seed']} "
             f"{r['content_hash'][:12]} sim={mark}{loc}"
         )
+        if r.get("audio"):
+            a = r["audio"]
+            fx = ", ".join(a["effects"]) or "no channel effects"
+            lines.append(
+                f"      audio: {a['wav']} ({a['voice']}, {a['sample_rate']} Hz, "
+                f"{a['duration_sec']:.1f} s; {fx}) synthetic")
         if not sim["ok"]:
             lines.append(f"      {sim['reason']}")
     rel = p["reliability"]
@@ -10034,6 +10089,31 @@ def build_parser() -> argparse.ArgumentParser:
                     help="(--chat) allow a NON-LOCAL chat URL; without it, a "
                          "host off localhost/127.0.0.1 is refused (exit 2) "
                          "before any request is sent")
+    sm.add_argument("--audio", action="store_true",
+                    help="also render each run's caller to caller.wav + "
+                         "caller_audio.json in its --out folder: voice, DTMF/IVR "
+                         "keypresses, persona.noise and persona.channel "
+                         "(synthetic, labelled origin=simulated; needs --out)")
+    sm.add_argument("--tts", default="tone", choices=("tone", "piper", "kokoro"),
+                    help="(--audio) the caller's voice engine: tone (default, "
+                         "stdlib, deterministic, speech-shaped without words), "
+                         "piper (local Piper CLI + --piper-voices) or kokoro "
+                         "(pip install 'hotato[kokoro]'); persona.voice.engine "
+                         "overrides it per scenario")
+    sm.add_argument("--piper-voices", default=None, metavar="DIR",
+                    help="(--audio --tts piper) folder of <voice>.onnx + "
+                         "<voice>.onnx.json Piper voices")
+    sm.add_argument("--noise-dir", default=None, metavar="DIR",
+                    help="(--audio) folder of WAV noise for persona.noise kind "
+                         "'file' (e.g. MUSAN via corpus/noise/fetch_musan.py)")
+    sm.add_argument("--audio-rate", type=int, default=16000, metavar="HZ",
+                    help="(--audio) working sample rate before any "
+                         "persona.channel resampling (default 16000)")
+    sm.add_argument("--augment-backend", default="builtin",
+                    choices=("builtin", "audiomentations"),
+                    help="(--audio) render the background-noise stage with the "
+                         "stdlib builtin (default, byte-deterministic) or "
+                         "audiomentations (pip install 'hotato[augment]')")
     _add_format_arg(sm, choices=("text", "json"))
     sm.set_defaults(func=_cmd_simulate)
 
