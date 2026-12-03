@@ -11,6 +11,7 @@
   {% else %}<p class="muted">No projects yet.</p>{% endif %}
   {% if o.role == 'owner' %}
   {% if request.app.state.settings.plans %}<p><a href="/billing?org={{ o.org.id|urlencode }}">Billing and plan</a></p>{% endif %}
+  <p><a href="/orgs/{{ o.org.id|urlencode }}/security">Security and data: single sign-on, audit log, retention, export</a></p>
   <form method="post" action="/orgs/{{ o.org.id }}/projects" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div><label for="pn-{{ o.org.id }}">New project name</label>

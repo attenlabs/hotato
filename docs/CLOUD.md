@@ -208,6 +208,49 @@ OPTIONS from a demo session with 403, ahead of every page and API route, so a
 demo session never writes, never counts usage and never reaches a provider.
 Opening `/login` or `/signup` ends the demo session.
 
+## Enterprise controls
+
+A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
+
+- **Single sign-on (OIDC).** Needs `pip install 'hotato[sso]'` (the Docker image
+  has it). First the owner adds the email domain and proves it with a DNS TXT
+  record `_hotato-challenge.<domain>` = `hotato-domain-verification=<token>`.
+  Then they register hotato in the IdP with the redirect URI shown
+  (`<HOTATO_CLOUD_PUBLIC_URL>/sso/callback`), and enter the issuer, client id
+  and secret. Before SSO can be turned on, "Test sign-in" must pass.
+  - People sign in at `/sso`.
+  - First sign-ins can join the workspace on their own, as the default role.
+  - "Require SSO" sends anyone with an email on a verified domain to SSO. The
+    workspace's owners keep the password form as a break-glass.
+  - The flow is the authorization code flow with PKCE and a nonce. The ID token
+    is checked against the IdP's keys.
+  - Works with Google Workspace, Okta, Entra ID (tenant issuer), Auth0,
+    Keycloak and Dex.
+  - SAML is not built in. For a SAML-only IdP, put a Keycloak or Dex bridge in
+    front of it.
+- **Audit log.** One append-only, hash-chained log per workspace
+  (`/orgs/<org id>/audit`, download as `audit.jsonl` or `audit.csv`). Each
+  entry has an actor, an action, a target, the IP and a time. The database
+  refuses UPDATE and DELETE on it.
+  - It records sign-ins (including failed ones), sign-outs, settings changes,
+    downloads and retention purges.
+  - API ingest is logged only with `HOTATO_CLOUD_AUDIT_INGEST=true`.
+  - The page checks the chain and shows "broken" if an entry was changed.
+- **Retention.** Days to keep, set per workspace, for calls, recordings,
+  transcripts and test runs. The purge job runs
+  `python -m hotato.cloud.retention [--dry-run]`; schedule it daily (cron, or a
+  Kubernetes CronJob with the same image and env). Billing counts, the pinned
+  test set and the audit log are never purged.
+- **PII redaction.** Per workspace. When it is on, transcripts and test-case
+  transcripts are masked as they are stored ([EMAIL], [PHONE], [NAME] and
+  others). The purge job masks transcripts stored before it was turned on.
+  The engine is set by `HOTATO_CLOUD_REDACT_ENGINE`: `auto` (the default),
+  `regex` or `presidio`. Presidio needs `hotato[redact]` and a spaCy model
+  (`HOTATO_CLOUD_PRESIDIO_MODEL`); without them hotato falls back to regex.
+- **Bulk export.** `/orgs/<org id>/export?format=jsonl|csv[&project=<id>][&audio=1]`
+  returns one zip with calls, test runs, test cases, contracts and labels for
+  each project.
+
 ## Roles
 
 Owners manage tokens, connections, members, invites and projects. Members read everything in
