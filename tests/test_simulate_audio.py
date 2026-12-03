@@ -458,7 +458,7 @@ def test_fetch_musan_extracts_only_the_noise_subset_offline(tmp_path):
     archive.write_bytes(buf.getvalue())
     out = tmp_path / "cache"
     assert mod.main(["--out", str(out), "--from-file", str(archive)]) == 0
-    files = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
+    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     assert files == ["ATTRIBUTION-MUSAN.txt", "musan/noise/free-sound/a.wav"]
     assert "CC BY 4.0" in (out / "ATTRIBUTION-MUSAN.txt").read_text(encoding="utf-8")
     assert mod.main(["--out", os.path.join(root, "corpus", "x"),

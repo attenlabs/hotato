@@ -92,6 +92,15 @@ ICSI_NOT_WIRED = (
 )
 
 
+
+def _shown(path):
+    """A path for a message: relative to the working folder when it can be (on
+    Windows a path on another drive has no relative form), else as given."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return str(path)
+
 class SourceMismatch(Exception):
     """A source file's sha256 does not match its pin or lock entry."""
 
@@ -480,7 +489,7 @@ def build(meetings: list, cache: str, out: str, max_per_meeting: int,
         fh.write(attribution_text(br, sorted({e["meeting"] for e in entries})))
     if fetcher.save_lock():
         print(f"recorded {len(fetcher.new_lock)} new source hash(es) in "
-              f"{os.path.relpath(lock_path)}", file=sys.stderr)
+              f"{_shown(lock_path)}", file=sys.stderr)
     return manifest
 
 
