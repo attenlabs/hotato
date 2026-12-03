@@ -170,7 +170,7 @@ variable "hosted_smtp_from" {
 variable "hosted_retention_cron" {
   type        = string
   default     = "30 3 * * *"
-  description = "When the daily retention purge (python -m hotato.cloud.retention) runs, UTC cron. It applies each workspace's retention policy from Security."
+  description = "When the daily retention purge (python -m hotato.cloud.retention) runs, UTC cron. It applies each workspace's retention policy from Security, purges deleted projects and workspaces past their grace period (with their artifact objects) and pseudonymises old audit entries."
 }
 locals {
   hosted = var.hosted_enabled ? 1 : 0

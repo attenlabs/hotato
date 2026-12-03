@@ -247,6 +247,13 @@ def main(argv=None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     res = purge(state.settings, state.sessions, dry=a.dry_run)
+    if not a.dry_run:
+        from .access import daily
+        ident = daily(state.settings, state.sessions)
+        gone = list(ident["deleted"])
+        print(f"identity: {sum(k.startswith('org:') for k in gone)} workspace(s) and "
+              f"{sum(k.startswith('project:') for k in gone)} project(s) deleted, "
+              f"{sum(ident['pseudonymised'].values())} audit entries pseudonymised")
     touched = {k: v for k, v in res.items() if any(v.values())}
     verb = "would remove" if a.dry_run else "removed"
     print(f"retention: {len(res)} workspace(s) with a policy, {len(touched)} {verb} data")

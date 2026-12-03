@@ -1,0 +1,538 @@
+"""Workspace access controls an owner manages, and the machine-readable audit
+log.
+
+- Sign-in policy (OrgAuthPolicy): require MFA, idle timeout, maximum session
+  length, and how long the audit log keeps IP addresses and emails.
+- Roles: change a member's workspace role, set a per-project role, sign a
+  member out everywhere. Every role change ends the person's sessions.
+- Deleting a project or the whole workspace: access stops at once, and the
+  daily job (``daily``, run by ``python -m hotato.cloud.retention``) removes
+  the rows and their files once the grace period has passed.
+- SCIM provisioning tokens and the role each provisioned group grants (scim.py).
+- ``GET /api/v1/orgs/<org id>/audit`` (paged JSON) and ``.../audit.ndjson``.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import func, select, true
+from sqlalchemy.orm import Session as DbSession
+
+from . import audit, mfa
+from . import db as m
+from .deps import (
+    AUDIT_ROLES,
+    PROJECT_ROLES,
+    ROLES,
+    ProjectCtx,
+    bearer,
+    check_token,
+    client_ip,
+    csrf_guard,
+    get_db,
+    owner_ctx,
+    redirect,
+    require_user,
+    revoke_sessions,
+    session_user,
+)
+from .security import new_secret_token, sha256_hex
+
+router = APIRouter()
+MFA_MODES = ("off", "owners", "all")
+MAX_IDLE_MINUTES = 7 * 24 * 60
+MAX_SESSION_HOURS = 90 * 24
+MAX_PII_DAYS = 3650
+AUDIT_API_MAX = 1000
+
+
+def auth_policy(db: DbSession, org_id: str, create: bool = False) -> Optional[m.OrgAuthPolicy]:
+    row = db.get(m.OrgAuthPolicy, org_id)
+    if row is None and create:
+        row = m.OrgAuthPolicy(org_id=org_id)
+        db.add(row)
+    return row
+
+
+def _int_or_none(raw: str, label: str, hi: int) -> Optional[int]:
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or not 1 <= int(raw) <= hi:
+        raise ValueError(f"{label}: a whole number from 1 to {hi}, or blank for no limit.")
+    return int(raw)
+
+
+def _owner(org_id: str, user: m.User, db: DbSession) -> m.Org:
+    from .enterprise import owner_org
+    return owner_org(org_id, user, db)
+
+
+def _security(org: m.Org, anchor: str, notice: str = ""):
+    return redirect(f"/orgs/{org.id}/security" + (f"?notice={notice}" if notice else "")
+                    + f"#{anchor}")
+
+
+# ------------------------------------------------------------ sign-in policy
+
+@router.post("/orgs/{org_id}/security/signin", dependencies=[Depends(csrf_guard)])
+def signin_policy_save(org_id: str, request: Request, require_mfa: str = Form("off"),
+                       idle_minutes: str = Form(""), max_session_hours: str = Form(""),
+                       recheck_minutes: str = Form(""), audit_pii_days: str = Form(""),
+                       user=Depends(require_user), db: DbSession = Depends(get_db)):
+    from .enterprise import _page
+    org = _owner(org_id, user, db)
+    if require_mfa not in MFA_MODES:
+        raise HTTPException(400, "require_mfa: off, owners or all")
+    try:
+        idle = _int_or_none(idle_minutes, "Idle timeout", MAX_IDLE_MINUTES)
+        hours = _int_or_none(max_session_hours, "Maximum session length", MAX_SESSION_HOURS)
+        recheck = _int_or_none(recheck_minutes, "SSO re-check", MAX_IDLE_MINUTES)
+        pii_days = _int_or_none(audit_pii_days, "Audit personal data", MAX_PII_DAYS)
+    except ValueError as exc:
+        return _page(request, db, org, user, 400, error=str(exc))
+    if require_mfa != "off":
+        here = db.get(m.Session, mfa.current_session_hash(request))
+        if here is None or not (here.mfa or here.method == "sso"):
+            return _page(request, db, org, user, 400, error=(
+                "Turn on two-factor sign-in for your own account first (Account), then sign "
+                "in with it, so requiring it cannot lock you out."))
+    pol = auth_policy(db, org.id, create=True)
+    pol.require_mfa, pol.idle_minutes, pol.max_session_hours = require_mfa, idle, hours
+    pol.audit_pii_days = pii_days
+    pol.updated_at, pol.updated_by = m.utcnow(), user.id
+    conn = db.get(m.SsoConnection, org.id)
+    if conn is not None:
+        conn.recheck_minutes = recheck
+    db.commit()
+    return _security(org, "signin", "signin")
+
+
+# --------------------------------------------------------------------- roles
+
+def _member(db: DbSession, org_id: str, user_id: str) -> m.Membership:
+    mem = db.scalar(select(m.Membership).where(m.Membership.org_id == org_id,
+                                               m.Membership.user_id == user_id))
+    if mem is None:
+        raise HTTPException(404, "not found")
+    return mem
+
+
+def owners(db: DbSession, org_id: str) -> int:
+    return db.scalar(select(func.count()).select_from(m.Membership).where(
+        m.Membership.org_id == org_id, m.Membership.role == "owner")) or 0
+
+
+def set_role(db: DbSession, mem: m.Membership, role: str) -> bool:
+    """Change a workspace role, never leaving the workspace without an owner.
+    Ends the person's sessions when the role changes. False = refused."""
+    if role not in ROLES:
+        raise HTTPException(400, "role must be owner, member, viewer or auditor")
+    if mem.role == role:
+        return True
+    if mem.role == "owner" and owners(db, mem.org_id) <= 1:
+        return False
+    mem.role = role
+    db.commit()
+    revoke_sessions(db, mem.user_id)
+    return True
+
+
+@router.post("/p/{pid}/settings/members/{member_user_id}/role",
+             dependencies=[Depends(csrf_guard)])
+def member_role(member_user_id: str, request: Request, role: str = Form(""),
+                ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+    mem = _member(db, ctx.org.id, member_user_id)
+    old = mem.role
+    me = session_user(request, db)
+    if not set_role(db, mem, role):
+        raise HTTPException(409, "An organisation needs at least one owner.")
+    if old != role and me is not None:
+        audit.append(db, ctx.org.id, "member.role_changed",
+                     target={"user_id": member_user_id, "from": old, "to": role},
+                     **_who(request, db, me))
+    if me is None or me.id == member_user_id:
+        return redirect("/login")
+    return redirect(f"/p/{ctx.project.id}/settings#members")
+
+
+@router.post("/p/{pid}/settings/members/{member_user_id}/project-role",
+             dependencies=[Depends(csrf_guard)])
+def member_project_role(member_user_id: str, request: Request, role: str = Form(""),
+                        ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+    """A per-project role for a non-owner; blank removes it (the workspace role
+    applies again). Owners always keep owner on every project."""
+    mem = _member(db, ctx.org.id, member_user_id)
+    if mem.role == "owner":
+        raise HTTPException(400, "an owner has every project; change the workspace role first")
+    row = db.scalar(select(m.ProjectRole).where(m.ProjectRole.project_id == ctx.project.id,
+                                                m.ProjectRole.user_id == member_user_id))
+    if role == "":
+        if row is not None:
+            db.delete(row)
+    elif role in PROJECT_ROLES:
+        if row is None:
+            row = m.ProjectRole(project_id=ctx.project.id, user_id=member_user_id, role=role)
+            db.add(row)
+        row.role, row.updated_at = role, m.utcnow()
+        row.updated_by = session_user(request, db).id
+    else:
+        raise HTTPException(400, "role must be blank, none, viewer, member or auditor")
+    db.commit()
+    revoke_sessions(db, member_user_id)
+    return redirect(f"/p/{ctx.project.id}/settings#members")
+
+
+@router.post("/orgs/{org_id}/members/{member_user_id}/sessions/revoke",
+             dependencies=[Depends(csrf_guard)])
+def member_sessions_revoke(org_id: str, member_user_id: str, user=Depends(require_user),
+                           db: DbSession = Depends(get_db)):
+    org = _owner(org_id, user, db)
+    _member(db, org.id, member_user_id)
+    revoke_sessions(db, member_user_id)
+    return _security(org, "members", "signed-out")
+
+
+@router.get("/orgs/{org_id}/members/{member_user_id}/export.json")
+def member_export(org_id: str, member_user_id: str, user=Depends(require_user),
+                  db: DbSession = Depends(get_db)):
+    """An owner answering a data-subject request: what this workspace holds
+    about one of its members."""
+    from fastapi.responses import Response
+
+    from .account import personal_data
+    org = _owner(org_id, user, db)
+    _member(db, org.id, member_user_id)
+    body = json.dumps(personal_data(db, db.get(m.User, member_user_id), org_id=org.id),
+                      indent=2, sort_keys=True, default=str)
+    return Response(body, media_type="application/json", headers={
+        "Content-Disposition": f'attachment; filename="hotato-member-{member_user_id}.json"',
+        "Cache-Control": "private, no-store"})
+
+
+# ------------------------------------------------------------------ deletion
+
+def _grace(request: Request) -> dt.datetime:
+    return m.utcnow() + dt.timedelta(days=request.app.state.settings.delete_grace_days)
+
+
+def _who(request: Request, db: DbSession, user: m.User) -> dict:
+    return dict(actor_kind="user", actor_id=user.id, actor_label=user.email,
+                ip=client_ip(request), user_agent=request.headers.get("user-agent", ""))
+
+
+@router.post("/p/{pid}/settings/delete", dependencies=[Depends(csrf_guard)])
+def project_delete(request: Request, confirm: str = Form(""),
+                   ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+    if confirm.strip() != ctx.project.name:
+        raise HTTPException(400, "type the project name to confirm")
+    ctx.project.delete_after = _grace(request)
+    db.commit()
+    user = session_user(request, db)
+    audit.append(db, ctx.org.id, "project.deletion_scheduled",
+                 target={"pid": ctx.project.id, "purge_after": ctx.project.delete_after.isoformat()},
+                 **_who(request, db, user))
+    return redirect(f"/orgs/{ctx.org.id}/security?notice=project-deleting#delete")
+
+
+@router.post("/orgs/{org_id}/projects/{pid}/delete/cancel", dependencies=[Depends(csrf_guard)])
+def project_delete_cancel(org_id: str, pid: str, user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
+    org = _owner(org_id, user, db)
+    p = db.get(m.Project, pid)
+    if p is None or p.org_id != org.id:
+        raise HTTPException(404, "not found")
+    p.delete_after = None
+    db.commit()
+    return _security(org, "delete", "delete-cancelled")
+
+
+@router.post("/orgs/{org_id}/delete", dependencies=[Depends(csrf_guard)])
+def org_delete(org_id: str, request: Request, confirm: str = Form(""),
+               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    org = _owner(org_id, user, db)
+    if confirm.strip() != org.name:
+        raise HTTPException(400, "type the workspace name to confirm")
+    org.delete_after = _grace(request)
+    db.commit()
+    audit.append(db, org.id, "org.deletion_scheduled",
+                 target={"purge_after": org.delete_after.isoformat()}, **_who(request, db, user))
+    return _security(org, "delete", "org-deleting")
+
+
+@router.post("/orgs/{org_id}/delete/cancel", dependencies=[Depends(csrf_guard)])
+def org_delete_cancel(org_id: str, user=Depends(require_user), db: DbSession = Depends(get_db)):
+    org = _owner(org_id, user, db)
+    org.delete_after = None
+    db.commit()
+    return _security(org, "delete", "delete-cancelled")
+
+
+def _files(db: DbSession, pids: list) -> tuple:
+    audio, bundles = set(), set()
+    for i in range(0, len(pids), 500):
+        chunk = pids[i:i + 500]
+        audio |= set(db.scalars(select(m.Call.audio_path).where(
+            m.Call.project_id.in_(chunk), m.Call.audio_path.is_not(None))))
+        audio |= set(db.scalars(select(m.SimCase.audio_path).where(
+            m.SimCase.project_id.in_(chunk), m.SimCase.audio_path.is_not(None))))
+        bundles |= set(db.scalars(select(m.TestSetItem.bundle_path).where(
+            m.TestSetItem.project_id.in_(chunk))))
+    return audio, bundles
+
+
+def _remove_bundles(settings, rels) -> int:
+    """Delete test-set bundle directories under the artifact root, locally and
+    in the artifact bucket (storage.py), whether or not a local copy exists."""
+    from . import simrun, storage
+    root = simrun.artifact_root(settings)
+    n = 0
+    for rel in sorted({r for r in rels if r}):
+        path = os.path.realpath(os.path.join(root, rel))
+        if path == root or os.path.commonpath([root, path]) != root:
+            continue
+        gone = storage.remove_dir(settings, os.path.relpath(path, root)) > 0
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            gone = True
+        n += gone
+    return n
+
+
+def _remove_project_dirs(settings, pids) -> int:
+    """Delete each project's own directory under the artifact root (console
+    test runs, test sets, review fixtures) locally and in the artifact bucket.
+    Returns how many bucket objects went."""
+    from . import simrun, storage
+    root = simrun.artifact_root(settings)
+    n = 0
+    for pid in pids:
+        path = os.path.realpath(os.path.join(root, pid))
+        if not pid or path == root or os.path.dirname(path) != root:
+            continue
+        n += storage.remove_dir(settings, pid)
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+    return n
+
+
+def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
+    """Rows first (the database cascades), then every file the rows named and
+    the projects' directories: through the artifact store, so a bucket-backed
+    deployment (HOTATO_CLOUD_ARTIFACT_BUCKET) loses the objects too."""
+    from .retention import _remove_files
+    audio, bundles = _files(db, pids)
+    for pid in pids:
+        p = db.get(m.Project, pid)
+        if p is not None:
+            db.delete(p)
+    db.commit()
+    out = {"projects": len(pids), "files": _remove_files(settings, audio, db),
+           "bundles": _remove_bundles(settings, bundles)}
+    objects = _remove_project_dirs(settings, pids)
+    if objects:
+        out["objects"] = objects
+    return out
+
+
+def purge_deletions(settings, sessions, now: Optional[dt.datetime] = None) -> dict:
+    """Remove every project and workspace whose grace period is over: rows (the
+    database cascades from the project or workspace) and their recordings and
+    bundles under the artifact root. An ``org.deleted`` / ``project.deleted``
+    entry (with counts) is the deletion record. Files go through the artifact
+    store (storage.py), so the bucket objects go too; the audit log itself is kept."""
+    now = now or m.utcnow()
+    out: dict = {}
+    with sessions() as db:
+        orgs = list(db.scalars(select(m.Org.id).where(m.Org.delete_after.is_not(None),
+                                                      m.Org.delete_after <= now)))
+        projs = db.execute(select(m.Project.id, m.Project.org_id).where(
+            m.Project.delete_after.is_not(None), m.Project.delete_after <= now,
+            m.Project.org_id.not_in(orgs) if orgs else true())).all()
+    for pid, oid in projs:
+        with sessions() as db:
+            res = _purge_projects(settings, db, oid, [pid])
+            audit.append(db, oid, "project.deleted", actor_kind="system",
+                         actor_label="deletion job", target=dict(res, pid=pid))
+            out[f"project:{pid}"] = res
+    for oid in orgs:
+        with sessions() as db:
+            pids = list(db.scalars(select(m.Project.id).where(m.Project.org_id == oid)))
+            res = _purge_projects(settings, db, oid, pids)
+            org = db.get(m.Org, oid)
+            members = db.scalar(select(func.count()).select_from(m.Membership)
+                                .where(m.Membership.org_id == oid)) or 0
+            if org is not None:
+                db.delete(org)
+                db.commit()
+            res["members"] = members
+            audit.append(db, oid, "org.deleted", actor_kind="system",
+                         actor_label="deletion job", target=res)
+            out[f"org:{oid}"] = res
+    return out
+
+
+def pseudonymise_due(settings, sessions, key: bytes, now: Optional[dt.datetime] = None) -> dict:
+    """Each workspace with an audit personal-data limit: pseudonymise older entries."""
+    now = now or m.utcnow()
+    out = {}
+    with sessions() as db:
+        pols = [(p.org_id, p.audit_pii_days) for p in db.scalars(
+            select(m.OrgAuthPolicy).where(m.OrgAuthPolicy.audit_pii_days.is_not(None)))]
+    for oid, days in pols:
+        with sessions() as db:
+            n = audit.pseudonymise(db, key, org_id=oid, before=now - dt.timedelta(days=days))
+            pol = db.get(m.OrgAuthPolicy, oid)
+            if pol is not None:
+                pol.last_pseudonymise_at = now
+                db.commit()
+            if n:
+                audit.append(db, oid, "audit.pseudonymised", actor_kind="system",
+                             actor_label="retention job", target={"entries": n, "days": days})
+            out[oid] = n
+    return out
+
+
+def daily(settings, sessions, now: Optional[dt.datetime] = None) -> dict:
+    """The identity part of the daily job: deletions due and audit pseudonyms."""
+    from .security import Vault
+    key = Vault(settings.secret).audit_key
+    return {"deleted": purge_deletions(settings, sessions, now),
+            "pseudonymised": pseudonymise_due(settings, sessions, key, now)}
+
+
+# ------------------------------------------------------------- SCIM tokens
+
+@router.post("/orgs/{org_id}/security/scim/token", dependencies=[Depends(csrf_guard)])
+def scim_token_create(org_id: str, request: Request, user=Depends(require_user),
+                      db: DbSession = Depends(get_db)):
+    from .enterprise import _page
+    org = _owner(org_id, user, db)
+    raw = new_secret_token("scim_")
+    db.add(m.ScimToken(org_id=org.id, token_hash=sha256_hex(raw), hint=raw[:9],
+                       created_by=user.id))
+    db.commit()
+    return _page(request, db, org, user, new_scim_token=raw)
+
+
+@router.post("/orgs/{org_id}/security/scim/token/{tid}/revoke",
+             dependencies=[Depends(csrf_guard)])
+def scim_token_revoke(org_id: str, tid: str, user=Depends(require_user),
+                      db: DbSession = Depends(get_db)):
+    org = _owner(org_id, user, db)
+    t = db.get(m.ScimToken, tid)
+    if t is None or t.org_id != org.id:
+        raise HTTPException(404, "not found")
+    t.revoked_at = t.revoked_at or m.utcnow()
+    db.commit()
+    return _security(org, "scim", "scim-revoked")
+
+
+@router.post("/orgs/{org_id}/security/scim/groups/{gid}/role",
+             dependencies=[Depends(csrf_guard)])
+def scim_group_role(org_id: str, gid: str, role: str = Form(""), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    from . import scim
+    org = _owner(org_id, user, db)
+    g = db.get(m.ScimGroup, gid)
+    if g is None or g.org_id != org.id:
+        raise HTTPException(404, "not found")
+    if role not in ("",) + ROLES:
+        raise HTTPException(400, "role must be blank, owner, member, viewer or auditor")
+    g.role = role or None
+    db.commit()
+    scim.apply_group_roles(db, org.id, scim.group_user_ids(db, g.id))
+    return _security(org, "scim", "scim-group")
+
+
+# ------------------------------------------------------------ audit log API
+
+def _parse_time(raw: str, name: str) -> Optional[dt.datetime]:
+    if not raw:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(400, f"{name}: an ISO 8601 time") from None
+    if t.tzinfo is not None:
+        t = t.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    return t
+
+
+def audit_reader(request: Request, org_id: str, db: DbSession) -> None:
+    """A bearer token with the audit:read scope from a project of this
+    workspace, or a signed-in owner or auditor of it. 404 for anyone else."""
+    raw = bearer(request)
+    if raw:
+        tok = check_token(request, db, raw, "audit:read")
+        p = db.get(m.Project, tok.project_id)
+        if p is None or p.org_id != org_id:
+            raise HTTPException(404, "not found")
+        return
+    user = session_user(request, db)
+    if user is None:
+        raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+    role = db.scalar(select(m.Membership.role).where(m.Membership.org_id == org_id,
+                                                     m.Membership.user_id == user.id))
+    if role is None:
+        raise HTTPException(404, "not found")
+    if role not in AUDIT_ROLES:
+        raise HTTPException(403, "only an owner or auditor reads the audit log")
+
+
+def _filters(after: int, action: str, actor: str, since: str, until: str) -> dict:
+    if after < 0:
+        raise HTTPException(400, "after: 0 or more")
+    return dict(after=after, action=action[:80], actor_id=actor[:32],
+                since=_parse_time(since, "since"), until=_parse_time(until, "until"))
+
+
+@router.get("/api/v1/orgs/{org_id}/audit")
+def audit_api(org_id: str, request: Request, after: int = 0, limit: int = 100,
+              action: str = "", actor: str = "", since: str = "", until: str = "",
+              db: DbSession = Depends(get_db)):
+    """Entries oldest first. Page with ``after`` = the ``next`` of the previous
+    page; ``next`` is null on the last page."""
+    audit_reader(request, org_id, db)
+    if not 1 <= limit <= AUDIT_API_MAX:
+        raise HTTPException(400, f"limit: 1 to {AUDIT_API_MAX}")
+    f = _filters(after, action, actor, since, until)
+    rows = audit.query(db, org_id, limit=limit + 1, **f)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    pii = audit.pii_map(db, rows)
+    return JSONResponse({"org_id": org_id, "entries": [audit.as_dict(e, pii) for e in rows],
+                         "next": rows[-1].seq if more and rows else None},
+                        headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/api/v1/orgs/{org_id}/audit.ndjson")
+def audit_api_ndjson(org_id: str, request: Request, after: int = 0, action: str = "",
+                     actor: str = "", since: str = "", until: str = "",
+                     db: DbSession = Depends(get_db)):
+    """Every matching entry as JSON lines, streamed."""
+    audit_reader(request, org_id, db)
+    f = _filters(after, action, actor, since, until)
+    sessions = request.app.state.sessions
+
+    def lines():
+        last = f.pop("after")
+        with sessions() as s:
+            while True:
+                rows = audit.query(s, org_id, after=last, limit=AUDIT_API_MAX, **f)
+                if not rows:
+                    return
+                pii = audit.pii_map(s, rows)
+                yield "".join(json.dumps(audit.as_dict(e, pii), sort_keys=True,
+                                         ensure_ascii=False) + "\n" for e in rows)
+                last = rows[-1].seq
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "private, no-store"})

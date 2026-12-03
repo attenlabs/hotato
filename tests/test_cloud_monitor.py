@@ -652,8 +652,9 @@ def test_console_refuses_a_private_webhook_when_private_targets_are_off():
     r = b.post(f"{p}/alerts/destinations", {"webhook_url": "http://127.0.0.1:8080/hook"},
                form_page=f"{p}/alerts")
     assert r.status_code == 400 and "loopback or private-network" in r.text
-    assert b.post(f"{p}/alerts/destinations", {"webhook_url": "https://hooks.example.com/x"},
-                  form_page=f"{p}/alerts").status_code == 303
+    r = b.post(f"{p}/alerts/destinations", {"webhook_url": "https://hooks.example.com/x"},
+               form_page=f"{p}/alerts")
+    assert r.status_code == 200 and "signing secret" in r.text   # shown once, on first save
 
 
 def test_only_owners_change_the_monitor_and_destinations():

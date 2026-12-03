@@ -18,7 +18,10 @@ it, so a long test-run drain does not gather a queue of workers behind it,
 and the next run still does the monitor and the jobs. A lease expires on its
 own when its holder dies; the drain renews its lease between runs.
 
-The retention purge stays its own daily job (retention.py).
+The daily work stays its own job (retention.py): retention policies, the
+purge of deleted projects and workspaces past their grace period (access.py)
+and audit-log pseudonymisation. SSO re-validation and token expiry are checked
+on each request (deps.py), so they need no periodic phase.
 """
 
 from __future__ import annotations

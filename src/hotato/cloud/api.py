@@ -106,7 +106,7 @@ async def ingest_events(pid: str, request: Request, db: DbSession = Depends(get_
 
 @router.get("/rules")
 def get_rules(pid: str, request: Request, db: DbSession = Depends(get_db)):
-    project = token_project(request, pid, db)
+    project = token_project(request, pid, db, "read")
     row = db.get(m.ProjectRules, project.id)
     return JSONResponse(row.rules if row else [], headers={"Cache-Control": "no-store"})
 

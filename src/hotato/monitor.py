@@ -517,7 +517,8 @@ class Destinations:
                  teams_url: Optional[str] = None,
                  email_to: Any = None,
                  smtp: Optional[SmtpSettings] = None,
-                 use_env: bool = True):
+                 use_env: bool = True,
+                 webhook_secrets: Optional[List[str]] = None):
         env = os.environ.get if use_env else (lambda _k: None)
         self.slack_url = slack_url or env(ENV_SLACK) or None
         self.pagerduty_key = pagerduty_key or env(ENV_PAGERDUTY) or None
@@ -529,6 +530,8 @@ class Destinations:
         self.pagerduty_url = (pagerduty_url or env(ENV_PAGERDUTY_URL)
                               or PAGERDUTY_EVENTS_URL)
         self.report_url_base = report_url_base
+        # JSON webhook deliveries carry a Hotato-Signature header under these
+        self.webhook_secrets = [s for s in (webhook_secrets or []) if s] or None
         for url in (self.slack_url, self.webhook_url, self.teams_url, self.pagerduty_url):
             if url:
                 _notify.validate_notify_url(url)
@@ -737,7 +740,7 @@ def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
         rule_id=rule["id"], call_id=event["call_id"], stack=event["stack"],
         agent_id=event.get("agent_id"), score=event["score"],
         started_at=event.get("started_at"), incidents=event["incidents"])
-    return _notify.post_notification(dest.webhook_url, payload)
+    return _notify.post_notification(dest.webhook_url, payload, secrets=dest.webhook_secrets)
 
 
 NOTICE_CHANNELS = ("slack", "teams", "webhook", "email")
@@ -771,7 +774,7 @@ def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monit
         elif ch == "webhook":
             ok = _notify.post_notification(dest.webhook_url, _notify.build_payload(
                 kind=kind, text=f"{title}: {text}", counts={},
-                artifacts={"console": link} if link else {}))
+                artifacts={"console": link} if link else {}), secrets=dest.webhook_secrets)
         else:
             ok = send_email(dest.smtp, dest.email_to, title,
                             text + (f"\n\n{link}" if link else "") + "\n")

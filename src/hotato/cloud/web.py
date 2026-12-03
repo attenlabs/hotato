@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import json
 import logging
 import math
 import re
+import time
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
@@ -32,16 +34,22 @@ from . import (
     usage,
 )
 from . import db as m
+from .account import check_new_password
 from .api import _json_body
 from .deps import (
     ANON_COOKIE,
+    PROJECT_ROLES,
     ROLES,
     SESSION_COOKIE,
+    TOKEN_SCOPES,
     ProjectCtx,
+    bearer,
+    check_token,
     client_ip,
     csrf_guard,
     current_user,
     end_demo,
+    ensure_not_deleting,
     ensure_not_suspended,
     get_db,
     member_ctx,
@@ -52,19 +60,21 @@ from .deps import (
     redirect,
     render,
     require_user,
+    revoke_sessions,
     safe_href,
     safe_next,
     session_user,
     start_session,
     throttled,
+    token_scopes,
     user_projects,
 )
 from .security import (
-    MIN_PASSWORD_LEN,
     TOKEN_PREFIX,
     checkout_ref,
     hash_password,
     new_secret_token,
+    retell_signature_ok,
     sha256_hex,
     verify_password,
 )
@@ -136,15 +146,38 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
         return render(request, "login.html", 429, next=safe_next(next),
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
     u = db.scalar(select(m.User).where(m.User.email == email))
+    now = m.utcnow()
+    if u is not None and u.locked_until is not None and u.locked_until > now:
+        note_attempt(db, ip_key)
+        return render(request, "login.html", 429, next=safe_next(next),
+                      error="Too many sign-in attempts. Wait a few minutes and try again.")
     ok = verify_password(u.pw_hash if u else None, password)
     if not (u and ok):
         note_attempt(db, ip_key)
         note_attempt(db, em_key)
+        if u is not None:
+            lock_after_failure(u, now)
+            db.commit()
         return render(request, "login.html", 401, next=safe_next(next),
                       error="Email or password is wrong.")
-    resp = redirect(safe_next(next))
-    start_session(request, db, u, resp)
-    return resp
+    u.failed_logins, u.locked_until = 0, None
+    db.commit()
+    from . import mfa
+    return mfa.after_first_factor(request, db, u, next, method="password")
+
+
+LOCK_AFTER = 5          # consecutive wrong passwords before an account lock
+LOCK_MAX_MINUTES = 60
+
+
+def lock_after_failure(u: m.User, now: dt.datetime) -> None:
+    """Backoff per account: from the 5th consecutive wrong password the account
+    locks for 1, 2, 4 ... minutes, at most an hour; a right password resets it.
+    The per-address and per-email throttles above still apply."""
+    u.failed_logins = (u.failed_logins or 0) + 1
+    if u.failed_logins >= LOCK_AFTER:
+        minutes = min(2 ** (u.failed_logins - LOCK_AFTER), LOCK_MAX_MINUTES)
+        u.locked_until = now + dt.timedelta(minutes=minutes)
 
 
 @router.post("/logout", dependencies=[Depends(csrf_guard)])
@@ -230,8 +263,8 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         err = "Too many sign-ups from this address. Try again later."
     elif not _email_ok(email):
         err = "Enter a valid email address."
-    elif len(password) < MIN_PASSWORD_LEN:
-        err = f"Use a password of at least {MIN_PASSWORD_LEN} characters."
+    elif check_new_password(request, password, email):
+        err = check_new_password(request, password, email)
     elif not org_name:
         err = "Name your organisation."
     elif db.scalar(select(m.User).where(m.User.email == email)):
@@ -283,8 +316,8 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
             err = "Too many attempts. Try again later."
         elif not _email_ok(email):
             err = "Enter a valid email address."
-        elif len(password) < MIN_PASSWORD_LEN:
-            err = f"Use a password of at least {MIN_PASSWORD_LEN} characters."
+        elif check_new_password(request, password, email):
+            err = check_new_password(request, password, email)
         elif db.scalar(select(m.User).where(m.User.email == email)):
             err = "That email already has an account. Sign in, then open this link again."
         if err:
@@ -300,10 +333,11 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
     db.commit()
     first = db.scalar(select(m.Project).where(m.Project.org_id == inv.org_id)
                       .order_by(m.Project.created_at))
-    out = redirect(f"/p/{first.id}/" if first else "/")
+    target = f"/p/{first.id}/" if first else "/"
     if resp:
-        start_session(request, db, user, out)
-    return out
+        from . import mfa
+        return mfa.after_first_factor(request, db, user, target, method="invite")
+    return redirect(target)
 
 
 # --------------------------------------------------------------- home + projects
@@ -537,6 +571,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
                                                          schemas.DESTINATION_FIELDS},
         email_to=", ".join(saved.get("email_to") or []), smtp_ready=monitoring.smtp_ready(),
         dest_error=None, dest_saved=request.query_params.get("dest_saved"),
+        webhook_signed=bool(saved.get("webhook_secret")), new_webhook_secret=None,
         channels=schemas.CHANNELS)
     c.update(rule_form_ctx())
     c.update(extra)
@@ -551,7 +586,7 @@ def alerts(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 
 @router.post("/p/{pid}/alerts", dependencies=[Depends(csrf_guard)])
 def alerts_save(request: Request, rules_json: str = Form(""),
-                ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
+                ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
                 db: DbSession = Depends(get_db)):
     err, rules = None, None
     if len(rules_json) > 200_000:
@@ -651,10 +686,37 @@ async def destinations_save(request: Request, ctx: ProjectCtx = Depends(owner_ct
         db.rollback()
         return render(request, "alerts.html", 400, **_alerts_ctx(
             request, ctx, user, db, dest_error=err))
+    for key in monitoring.SECRET_KEYS:      # the signing secret survives a save
+        if dest.get("webhook_url") and merged.get(key):
+            dest[key] = merged[key]
+    new_secret = None
+    if dest.get("webhook_url") and not dest.get("webhook_secret"):
+        new_secret = monitoring.rotate_webhook_secret(dest)
     monitoring.save_destinations(vault, row, dest)
     row.updated_at, row.updated_by = m.utcnow(), user.id
     db.commit()
+    if new_secret:
+        return render(request, "alerts.html", **_alerts_ctx(
+            request, ctx, user, db, new_webhook_secret=new_secret))
     return redirect(f"/p/{ctx.project.id}/alerts?dest_saved=1")
+
+
+@router.post("/p/{pid}/alerts/destinations/webhook-secret", dependencies=[Depends(csrf_guard)])
+def webhook_secret_rotate(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """A new signing secret for the JSON webhook, shown once. Deliveries carry
+    a signature under both the new and the previous secret for a day."""
+    row = _monitor_row(db, ctx.project.id)
+    vault = request.app.state.vault
+    saved = dict(monitoring.load_destinations(vault, row))
+    if not saved.get("webhook_url"):
+        raise HTTPException(409, "save a JSON webhook URL first")
+    new_secret = monitoring.rotate_webhook_secret(saved)
+    monitoring.save_destinations(vault, row, saved)
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return render(request, "alerts.html", **_alerts_ctx(
+        request, ctx, user, db, new_webhook_secret=new_secret))
 
 
 # ------------------------------------------------------------------- settings
@@ -666,7 +728,13 @@ def _settings_ctx(request, ctx, user, db, **extra):
                         .order_by(m.ApiToken.created_at.desc())).all()
     conns = {c.provider: c for c in db.scalars(select(m.Connection).where(
         m.Connection.project_id == ctx.project.id))}
+    proles = dict(db.execute(select(m.ProjectRole.user_id, m.ProjectRole.role)
+                             .where(m.ProjectRole.project_id == ctx.project.id)).all())
     return _base(request, ctx, user, db, "settings", members=members, tokens=tokens, conns=conns,
+                 project_roles=proles, roles=ROLES, project_role_choices=PROJECT_ROLES,
+                 token_scopes=TOKEN_SCOPES, token_expiry=TOKEN_EXPIRY_DAYS, now=m.utcnow(),
+                 query_tokens=request.app.state.settings.query_tokens,
+                 delete_grace_days=request.app.state.settings.delete_grace_days,
                  providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
                  new_token=None, invite_link=None, error=None,
                  **{**_monitor_settings(request, db, ctx), **extra})
@@ -678,12 +746,57 @@ def settings(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     return render(request, "settings.html", **_settings_ctx(request, ctx, user, db))
 
 
-@router.post("/p/{pid}/settings/tokens", dependencies=[Depends(csrf_guard)])
-def token_create(request: Request, name: str = Form(""), ctx: ProjectCtx = Depends(owner_ctx),
-                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+TOKEN_EXPIRY_DAYS = (30, 90, 365)   # the choices; blank = never expires
+ROTATE_OVERLAP_HOURS = 24
+
+
+def _new_token(db: DbSession, project_id: str, name: str, scopes, expires_at, user_id):
     raw = new_secret_token(TOKEN_PREFIX)
-    db.add(m.ApiToken(project_id=ctx.project.id, name=(name.strip() or "token")[:100],
-                      token_hash=sha256_hex(raw), hint=raw[:8]))
+    tok = m.ApiToken(project_id=project_id, name=(name.strip() or "token")[:100],
+                     token_hash=sha256_hex(raw), hint=raw[:8], scopes=",".join(scopes),
+                     expires_at=expires_at, created_by=user_id)
+    db.add(tok)
+    db.flush()
+    return raw, tok
+
+
+@router.post("/p/{pid}/settings/tokens", dependencies=[Depends(csrf_guard)])
+async def token_create(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                       user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """A token with the scopes ticked (ingest and read when none are sent, as
+    before scopes existed) and an optional expiry in days."""
+    form = await request.form()
+    scopes = [s for s in TOKEN_SCOPES if s in form.getlist("scope")] or ["ingest", "read"]
+    days = str(form.get("expires_days") or "").strip()
+    if days and (not days.isdigit() or int(days) not in TOKEN_EXPIRY_DAYS):
+        raise HTTPException(400, "expires_days: 30, 90, 365 or blank")
+    exp = m.utcnow() + dt.timedelta(days=int(days)) if days else None
+    raw, _tok = _new_token(db, ctx.project.id, str(form.get("name") or ""), scopes, exp, user.id)
+    db.commit()
+    c = _settings_ctx(request, ctx, user, db)
+    c["new_token"] = raw
+    return render(request, "settings.html", **c)
+
+
+@router.post("/p/{pid}/settings/tokens/{tok_id}/rotate", dependencies=[Depends(csrf_guard)])
+def token_rotate(tok_id: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+                 user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """A new token with the same name, scopes and lifetime; the old one keeps
+    working for ROTATE_OVERLAP_HOURS so senders can switch without a gap."""
+    old = db.scalar(select(m.ApiToken).where(m.ApiToken.id == tok_id,
+                                             m.ApiToken.project_id == ctx.project.id,
+                                             m.ApiToken.revoked_at.is_(None)))
+    now = m.utcnow()
+    if old is None or (old.expires_at is not None and old.expires_at <= now):
+        raise HTTPException(404, "not found")
+    if old.rotated_to:
+        raise HTTPException(409, "this token was already rotated; rotate its successor")
+    life = (old.expires_at - old.created_at) if old.expires_at else None
+    raw, new = _new_token(db, ctx.project.id, old.name, token_scopes(old),
+                          now + life if life else None, user.id)
+    overlap = now + dt.timedelta(hours=ROTATE_OVERLAP_HOURS)
+    old.expires_at = min(old.expires_at, overlap) if old.expires_at else overlap
+    old.rotated_to = new.id
     db.commit()
     c = _settings_ctx(request, ctx, user, db)
     c["new_token"] = raw
@@ -757,7 +870,7 @@ def connection_delete(provider: str, ctx: ProjectCtx = Depends(owner_ctx),
 def invite_create(request: Request, role: str = Form("member"), ctx: ProjectCtx = Depends(owner_ctx),
                   user=Depends(require_user), db: DbSession = Depends(get_db)):
     if role not in ROLES:
-        raise HTTPException(400, "role must be owner, member or viewer")
+        raise HTTPException(400, "role must be owner, member, viewer or auditor")
     usage.enforce_seat(request, db, ctx.org.id)
     raw = new_secret_token()
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,
@@ -782,8 +895,13 @@ def member_remove(member_user_id: str, request: Request, ctx: ProjectCtx = Depen
         c["error"] = "An organisation needs at least one owner."
         return render(request, "settings.html", 400, **c)
     db.delete(mem)
+    db.query(m.ProjectRole).filter(
+        m.ProjectRole.user_id == member_user_id,
+        m.ProjectRole.project_id.in_(select(m.Project.id).where(m.Project.org_id == ctx.org.id))
+    ).delete(synchronize_session=False)
     db.commit()
-    return redirect(f"/p/{ctx.project.id}/settings" if member_user_id != user.id else "/")
+    revoke_sessions(db, member_user_id)
+    return redirect(f"/p/{ctx.project.id}/settings" if member_user_id != user.id else "/login")
 
 
 # -------------------------------------------------------------------- billing
@@ -1070,32 +1188,82 @@ def agent_page(stack: str, agent_ref: str, request: Request,
 
 # ------------------------------------------------------------ webhook receiver
 
-def _ingest_project(request: Request, pid: str, db: DbSession) -> m.Project:
-    """The project of an API token from an ``Authorization: Bearer`` header
-    (the documented form), an ``X-Hotato-Token`` header, or ``?token=`` for a
-    platform that cannot set headers (the access log redacts it, see
-    :func:`install_log_redaction`); a token is valid for its own project only."""
-    raw = request.query_params.get("token") or request.headers.get("x-hotato-token") or ""
-    auth = request.headers.get("authorization", "")
-    if not raw and auth.lower().startswith("bearer "):
-        raw = auth[7:]
-    raw = raw.strip()
-    if not raw:
+def _ingest_project(request: Request, pid: str, db: DbSession,
+                    provider: str = "", body: bytes = b"") -> m.Project:
+    """The project of an end-of-call webhook. Accepted proofs:
+
+    - a project API token with the ingest scope, as ``Authorization: Bearer``
+      (the documented form) or ``X-Hotato-Token``;
+    - for Retell, which cannot add headers, its own ``X-Retell-Signature``
+      checked with the project's saved Retell key (no token needed);
+    - ``?token=`` only where the server still allows it
+      (HOTATO_CLOUD_QUERY_TOKENS, deprecated; the response says so).
+
+    A Vapi connection with a saved server-URL secret also needs a matching
+    ``X-Vapi-Secret``; a Retell request that carries a signature must pass it."""
+    st = request.app.state
+    raw = request.headers.get("x-hotato-token") or bearer(request)
+    if not raw and request.query_params.get("token"):
+        if not st.settings.query_tokens:
+            raise HTTPException(401, "a token in the URL is no longer accepted: send it as "
+                                     "'Authorization: Bearer <token>'")
+        raw = request.query_params["token"]
+        request.state.deprecated_query_token = True
+    conn = None
+    if provider:
+        conn = db.scalar(select(m.Connection).where(m.Connection.project_id == pid,
+                                                    m.Connection.provider == provider))
+    sig = request.headers.get("x-retell-signature", "")
+    if provider == "retell" and sig:
+        key = ""
+        if conn is not None:
+            try:
+                key = st.vault.decrypt(conn.secret_enc)
+            except ValueError:
+                key = ""
+        if not retell_signature_ok(body, sig, key, time.time()):
+            raise HTTPException(401, "the Retell signature does not match the saved Retell key")
+        if not raw:
+            project = db.get(m.Project, pid)
+            if project is None:
+                raise HTTPException(404, "not found")
+            ensure_not_suspended(request, db, project.org_id)
+            ensure_not_deleting(db.get(m.Org, project.org_id), project)
+            return project
+    if raw.strip():
+        tok = check_token(request, db, raw.strip(), "ingest")
+        project = db.get(m.Project, pid) if tok.project_id == pid else None
+        if project is None:
+            raise HTTPException(404, "not found")
+        ensure_not_suspended(request, db, project.org_id)
+        ensure_not_deleting(db.get(m.Org, project.org_id), project)
+    else:
         raise HTTPException(401, "missing token: send a project API token as "
-                                 "'Authorization: Bearer <token>' (or ?token=)")
-    tok = db.scalar(select(m.ApiToken).where(m.ApiToken.token_hash == sha256_hex(raw),
-                                             m.ApiToken.revoked_at.is_(None)))
-    if tok is None:
-        raise HTTPException(401, "invalid or revoked token")
-    project = db.get(m.Project, pid) if tok.project_id == pid else None
-    if project is None:
-        raise HTTPException(404, "not found")
-    ensure_not_suspended(request, db, project.org_id)
-    now = m.utcnow()
-    if tok.last_used_at is None or now - tok.last_used_at > dt.timedelta(minutes=1):
-        tok.last_used_at = now
-        db.commit()
+                                 "'Authorization: Bearer <token>'")
+    if provider == "vapi" and conn is not None and conn.webhook_secret_enc:
+        want = st.vault.decrypt(conn.webhook_secret_enc)
+        got = request.headers.get("x-vapi-secret", "")
+        if not hmac.compare_digest(want.encode(), got.encode()):
+            raise HTTPException(401, "X-Vapi-Secret does not match the saved server URL secret")
     return project
+
+
+@router.post("/p/{pid}/settings/connections/vapi/webhook-secret",
+             dependencies=[Depends(csrf_guard)])
+def vapi_webhook_secret(request: Request, secret: str = Form(""),
+                        ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+    """Vapi's server URL secret: once saved, the webhook must carry it in
+    X-Vapi-Secret. Blank removes it."""
+    row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
+                                               m.Connection.provider == "vapi"))
+    if row is None:
+        raise HTTPException(404, "save the Vapi key first")
+    secret = secret.strip()
+    if len(secret) > 500:
+        raise HTTPException(400, "the secret is longer than 500 characters")
+    row.webhook_secret_enc = request.app.state.vault.encrypt(secret) if secret else None
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/settings")
 
 
 @router.post("/p/{pid}/ingest/{provider}")
@@ -1110,14 +1278,15 @@ async def ingest_webhook(pid: str, provider: str, request: Request,
     try:
         if provider not in monitoring.WEBHOOK_PROVIDERS:
             raise HTTPException(404, "no webhook receiver for that platform")
-        project = _ingest_project(request, pid, db)
+        raw_body = await request.body()
+        project = _ingest_project(request, pid, db, provider, raw_body)
         body = await _json_body(request)
         try:
             item = monitoring.webhook_item(provider, body)
         except monitoring.WebhookError as exc:
             raise HTTPException(422, str(exc)) from None
         if item is None:
-            return JSONResponse({"ok": True, "queued": False})
+            return JSONResponse({"ok": True, "queued": False}, headers=_deprecation(request))
         if provider not in _conns(db, project.id):
             raise HTTPException(409, f"save the {connections.PROVIDERS[provider]} key in "
                                      "Settings > Connections; the recording is fetched with it")
@@ -1128,7 +1297,15 @@ async def ingest_webhook(pid: str, provider: str, request: Request,
     if job is not None:
         jobs.submit(st, job.id)
     jobs.sweep(st)  # retries whose timer a restart dropped
-    return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202)
+    return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202,
+                        headers=_deprecation(request))
+
+
+def _deprecation(request: Request) -> dict:
+    if getattr(request.state, "deprecated_query_token", False):
+        return {"Deprecation": "true",
+                "Warning": '299 - "?token= is deprecated: send Authorization: Bearer"'}
+    return {}
 
 
 # ------------------------------------------------- call page, review, test set

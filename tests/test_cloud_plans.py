@@ -572,7 +572,7 @@ def test_plan_column_is_added_to_an_older_database(tmp_path):
         conn.execute(text("INSERT INTO orgs (id, name) VALUES ('o1', 'Old'), ('o2', 'New')"))
         conn.execute(text("INSERT INTO org_billing (org_id, external_id, status) "
                           "VALUES ('o1', 'sub_old', 'active')"))
-    assert m.ensure_schema(engine) == ["org_billing.plan"]
+    assert "org_billing.plan" in m.ensure_schema(engine)
     assert m.ensure_schema(engine) == []  # idempotent
     sessions = m.make_session_factory(engine)
     with sessions() as db:

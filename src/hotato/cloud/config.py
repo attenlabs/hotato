@@ -157,6 +157,15 @@ class Settings:
     db_max_overflow: Optional[int] = None
     # "json" = structured logs (observability.py); else plain text.
     log_format: str = "text"
+    # Deprecated: accept a project API token in the webhook URL (?token=) as
+    # before (HOTATO_CLOUD_QUERY_TOKENS). Default off: send it in a header.
+    query_tokens: bool = False
+    # Opt-in breached-password check by the Have I Been Pwned k-anonymity range
+    # API (HOTATO_CLOUD_PWNED_CHECK). Off = offline checks only.
+    pwned_check: bool = False
+    # Days between an owner asking to delete a workspace or project and the
+    # daily job removing it (HOTATO_CLOUD_DELETE_GRACE_DAYS).
+    delete_grace_days: int = 7
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -209,6 +218,10 @@ class Settings:
             db_pool_size=_opt_int(overrides, "db_pool_size", "HOTATO_CLOUD_DB_POOL_SIZE"),
             db_max_overflow=_opt_int(overrides, "db_max_overflow", "HOTATO_CLOUD_DB_MAX_OVERFLOW"),
             log_format=_choice(overrides, "log_format", "HOTATO_CLOUD_LOG_FORMAT", ("text", "json")),
+            query_tokens=overrides.get("query_tokens", _flag("HOTATO_CLOUD_QUERY_TOKENS", False)),
+            pwned_check=overrides.get("pwned_check", _flag("HOTATO_CLOUD_PWNED_CHECK", False)),
+            delete_grace_days=max(0, int(overrides.get(
+                "delete_grace_days", os.environ.get("HOTATO_CLOUD_DELETE_GRACE_DAYS") or 7))),
         )
 
 

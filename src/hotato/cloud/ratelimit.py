@@ -2,8 +2,9 @@
 
 ``HOTATO_CLOUD_RATE_LIMIT_PER_MIN`` requests a minute (0 = off, the default),
 with bursts of up to ``HOTATO_CLOUD_RATE_LIMIT_BURST`` (default: the same
-figure). A request that names an API token (``Authorization: Bearer ...`` or
-``?token=``) counts against that token, whichever address it comes from; any
+figure). A request that names an API token (``Authorization: Bearer ...``, or
+``?token=`` while HOTATO_CLOUD_QUERY_TOKENS is on) counts against that token
+(project and SCIM tokens alike, scoped or not), whichever address it comes from; any
 other request counts against the client address (``deps.client_ip``, which
 reads X-Forwarded-For only behind a trusted proxy). Past the limit the answer
 is HTTP 429 with ``Retry-After`` (whole seconds): JSON under ``/api/`` and for
@@ -64,17 +65,20 @@ class Buckets:
         return max(1, math.ceil((1.0 - tokens) / self.rate))
 
 
-def _token(request) -> str:
+def _token(request, query_tokens: bool = True) -> str:
+    """The API token the request presents the way the app accepts one: a
+    bearer header, or ``?token=`` only while HOTATO_CLOUD_QUERY_TOKENS is on
+    (deps.py refuses it otherwise, so it must not buy a token's bucket)."""
     auth = request.headers.get("authorization", "")
     if auth[:7].lower() == "bearer " and auth[7:].strip():
         return auth[7:].strip()
-    return request.query_params.get("token", "")
+    return request.query_params.get("token", "") if query_tokens else ""
 
 
-def key_for(request) -> str:
+def key_for(request, query_tokens: bool = True) -> str:
     from .deps import client_ip
 
-    tok = _token(request)
+    tok = _token(request, query_tokens)
     if tok:
         return "t:" + hashlib.sha256(tok.encode("utf-8", "replace")).hexdigest()[:32]
     return "ip:" + client_ip(request)
@@ -97,13 +101,14 @@ def install(app, settings) -> Optional[Buckets]:
     per_addr = Buckets(settings.rate_limit_per_min * ADDRESS_FACTOR,
                        (settings.rate_limit_burst or settings.rate_limit_per_min) * ADDRESS_FACTOR)
     app.state.rate_limit = buckets
+    query_tokens = bool(getattr(settings, "query_tokens", False))
 
     @app.middleware("http")
     async def rate_limit(request: Request, call_next):
         path = request.url.path
         if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
             return await call_next(request)
-        key = key_for(request)
+        key = key_for(request, query_tokens)
         wait = buckets.take(key)
         if wait is None and key.startswith("t:"):
             wait = per_addr.take(address_key(request))
