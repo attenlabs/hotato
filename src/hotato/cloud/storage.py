@@ -362,9 +362,10 @@ def fetch_dir(settings, rel_dir: str, match: Optional[Callable[[str], bool]] = N
     return n
 
 
-def remove(settings, rel: Optional[str]) -> bool:
+def remove(settings, rel: Optional[str], *, strict: bool = False) -> bool:
     """Delete the object for ``rel`` from the store (the caller removes any
-    local copy). True when an object was deleted."""
+    local copy). True when an object was deleted. A store failure is logged
+    and answers False, or raises StoreError when ``strict``."""
     store = for_settings(settings)
     clean = _rel(settings, rel) if rel else None
     if store is None or clean is None:
@@ -373,23 +374,28 @@ def remove(settings, rel: Optional[str]) -> bool:
         _SYNCED.pop(os.path.join(_root(settings), clean), None)
     try:
         return store.delete(key(settings, clean))
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        if strict:
+            raise StoreError(f"artifact delete failed: {clean}") from exc
         log.exception("artifact delete failed: %s", clean)
         return False
 
 
-def remove_dir(settings, rel_dir: str) -> int:
-    """Delete every object under ``rel_dir``; returns how many."""
+def remove_dir(settings, rel_dir: str, *, strict: bool = False) -> int:
+    """Delete every object under ``rel_dir``; returns how many. ``strict``:
+    a listing or delete failure raises StoreError instead of being logged."""
     store = for_settings(settings)
     clean = _rel(settings, rel_dir) if rel_dir else None
     if store is None or clean is None:
         return 0
     try:
         keys = store.list(key(settings, clean).rstrip("/") + "/")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        if strict:
+            raise StoreError(f"artifact listing failed: {clean}") from exc
         log.exception("artifact listing failed: %s", clean)
         return 0
-    return sum(1 for k in keys if remove(settings, _rel_of_key(settings, k)))
+    return sum(1 for k in keys if remove(settings, _rel_of_key(settings, k), strict=strict))
 
 
 def prune(settings) -> int:

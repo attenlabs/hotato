@@ -339,8 +339,11 @@ A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
   it at once and purge it, with its recordings, bundles and run files (from the artifact
   bucket too, when `HOTATO_CLOUD_ARTIFACT_BUCKET` is set), after
   `HOTATO_CLOUD_DELETE_GRACE_DAYS` (default 7) days; until then an owner can cancel on the
-  Security page. The purge runs in the daily retention job. The audit log keeps the
-  deletion record.
+  Security page. The purge runs in the daily retention job; if the artifact bucket cannot be
+  reached, that deletion waits for the next run. The audit log keeps the deletion record,
+  with a deleted workspace's emails, addresses and user agents pseudonymised. In the hosted
+  app the bucket keeps deleted objects restorable for `hosted_artifact_soft_delete_days`
+  (default 7).
 - **Personal data.** Each person downloads what hotato holds about them at
   **Account > Download your personal data**, and can delete their account there (refused
   while they are a workspace's only owner; their call comments stay, signed "deleted

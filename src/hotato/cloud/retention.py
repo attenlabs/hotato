@@ -246,14 +246,22 @@ def main(argv=None) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    res = purge(state.settings, state.sessions, dry=a.dry_run)
+    failed = None
+    try:
+        res = purge(state.settings, state.sessions, dry=a.dry_run)
+    except Exception as exc:  # noqa: BLE001 - the deletions below still run
+        failed, res = exc, {}
     if not a.dry_run:
         from .access import daily
         ident = daily(state.settings, state.sessions)
-        gone = list(ident["deleted"])
+        gone = [k for k, v in ident["deleted"].items() if "error" not in v]
+        later = len(ident["deleted"]) - len(gone)
         print(f"identity: {sum(k.startswith('org:') for k in gone)} workspace(s) and "
               f"{sum(k.startswith('project:') for k in gone)} project(s) deleted, "
-              f"{sum(ident['pseudonymised'].values())} audit entries pseudonymised")
+              f"{sum(ident['pseudonymised'].values())} audit entries pseudonymised"
+              + (f", {later} deletion(s) postponed (artifact store error)" if later else ""))
+    if failed is not None:
+        raise failed
     touched = {k: v for k, v in res.items() if any(v.values())}
     verb = "would remove" if a.dry_run else "removed"
     print(f"retention: {len(res)} workspace(s) with a policy, {len(touched)} {verb} data")

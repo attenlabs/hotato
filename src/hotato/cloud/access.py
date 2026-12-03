@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import shutil
 from typing import Optional
@@ -44,6 +45,8 @@ from .deps import (
     session_user,
 )
 from .security import new_secret_token, sha256_hex
+
+log = logging.getLogger(__name__)
 
 router = APIRouter()
 MFA_MODES = ("off", "owners", "all")
@@ -288,55 +291,73 @@ def _files(db: DbSession, pids: list) -> tuple:
     return audio, bundles
 
 
-def _remove_bundles(settings, rels) -> int:
-    """Delete test-set bundle directories under the artifact root, locally and
-    in the artifact bucket (storage.py), whether or not a local copy exists."""
-    from . import simrun, storage
-    root = simrun.artifact_root(settings)
-    n = 0
-    for rel in sorted({r for r in rels if r}):
-        path = os.path.realpath(os.path.join(root, rel))
-        if path == root or os.path.commonpath([root, path]) != root:
-            continue
-        gone = storage.remove_dir(settings, os.path.relpath(path, root)) > 0
-        if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
-            gone = True
-        n += gone
-    return n
+def _inside(root: str, rel: str) -> Optional[str]:
+    """``rel`` as a path inside the artifact root (never the root), or None."""
+    path = os.path.realpath(os.path.join(root, rel))
+    if path == root or os.path.commonpath([root, path]) != root:
+        return None
+    return path
 
 
-def _remove_project_dirs(settings, pids) -> int:
-    """Delete each project's own directory under the artifact root (console
-    test runs, test sets, review fixtures) locally and in the artifact bucket.
-    Returns how many bucket objects went."""
-    from . import simrun, storage
-    root = simrun.artifact_root(settings)
-    n = 0
-    for pid in pids:
-        path = os.path.realpath(os.path.join(root, pid))
-        if not pid or path == root or os.path.dirname(path) != root:
-            continue
-        n += storage.remove_dir(settings, pid)
-        if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
-    return n
+def _shared(db: DbSession, pids: list, audio: set) -> set:
+    """The recordings in ``audio`` a row outside ``pids`` also names (a demo
+    sample several projects point at): those stay."""
+    keep: set = set()
+    rels = sorted(audio)
+    for i in range(0, len(rels), 500):
+        chunk = rels[i:i + 500]
+        for model in (m.Call, m.SimCase):
+            keep |= set(db.scalars(select(model.audio_path).where(
+                model.audio_path.in_(chunk), model.project_id.not_in(pids))))
+    return keep
+
+
+def _project_dirs(pids: list) -> list:
+    """Each project's own directories under the artifact root: its console
+    runs, test sets and review fixtures, and its copied sample calls."""
+    from .samples import DIR as SAMPLES
+    return [d for pid in pids if pid and "/" not in pid and os.sep not in pid
+            and pid not in (".", "..") for d in (pid, os.path.join(SAMPLES, pid))]
 
 
 def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
-    """Rows first (the database cascades), then every file the rows named and
-    the projects' directories: through the artifact store, so a bucket-backed
-    deployment (HOTATO_CLOUD_ARTIFACT_BUCKET) loses the objects too."""
-    from .retention import _remove_files
+    """Delete projects with everything they stored. The artifact bucket
+    (storage.py, HOTATO_CLOUD_ARTIFACT_BUCKET) goes first and strictly: a
+    bucket failure raises storage.StoreError before any row is touched, so the
+    project stays and the next run tries again. Then the rows (the database
+    cascades), then the local copies."""
+    from . import simrun, storage
+    from .samples import DIR as SAMPLES
+    root = simrun.artifact_root(settings)
     audio, bundles = _files(db, pids)
+    audio -= _shared(db, pids, audio)
+    files = [(r, p) for r in sorted(a for a in audio if a) if (p := _inside(root, r))]
+    dirs = [(r, p) for r in sorted({b for b in bundles if b} | set(_project_dirs(pids)))
+            if (p := _inside(root, r))]
+    objects = sum(storage.remove(settings, os.path.relpath(p, root), strict=True)
+                  for _, p in files)
+    objects += sum(storage.remove_dir(settings, os.path.relpath(p, root), strict=True)
+                   for _, p in dirs)
     for pid in pids:
         p = db.get(m.Project, pid)
         if p is not None:
             db.delete(p)
     db.commit()
-    out = {"projects": len(pids), "files": _remove_files(settings, audio, db),
-           "bundles": _remove_bundles(settings, bundles)}
-    objects = _remove_project_dirs(settings, pids)
+    n_files = 0
+    for _, path in files:
+        if os.path.isfile(path):
+            os.remove(path)
+            n_files += 1
+    n_dirs = 0
+    for rel, path in dirs:
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            n_dirs += rel in bundles
+    for pid in pids:   # the "samples copied" marker
+        marker = _inside(root, os.path.join(SAMPLES, pid + ".copied"))
+        if marker and os.path.isfile(marker):
+            os.remove(marker)
+    out = {"projects": len(pids), "files": n_files, "bundles": n_dirs}
     if objects:
         out["objects"] = objects
     return out
@@ -356,16 +377,31 @@ def purge_deletions(settings, sessions, now: Optional[dt.datetime] = None) -> di
         projs = db.execute(select(m.Project.id, m.Project.org_id).where(
             m.Project.delete_after.is_not(None), m.Project.delete_after <= now,
             m.Project.org_id.not_in(orgs) if orgs else true())).all()
+    from . import storage
+    from .security import Vault
+    key = Vault(settings.secret).audit_key
     for pid, oid in projs:
         with sessions() as db:
-            res = _purge_projects(settings, db, oid, [pid])
+            try:
+                res = _purge_projects(settings, db, oid, [pid])
+            except storage.StoreError as exc:   # nothing deleted: the next run retries
+                log.error("deletion of project %s postponed: %s", pid, exc)
+                out[f"project:{pid}"] = {"error": str(exc)[:200]}
+                continue
             audit.append(db, oid, "project.deleted", actor_kind="system",
                          actor_label="deletion job", target=dict(res, pid=pid))
             out[f"project:{pid}"] = res
     for oid in orgs:
         with sessions() as db:
             pids = list(db.scalars(select(m.Project.id).where(m.Project.org_id == oid)))
-            res = _purge_projects(settings, db, oid, pids)
+            try:
+                res = _purge_projects(settings, db, oid, pids)
+            except storage.StoreError as exc:
+                log.error("deletion of workspace %s postponed: %s", oid, exc)
+                out[f"org:{oid}"] = {"error": str(exc)[:200]}
+                continue
+            # the audit log outlives the workspace; its personal data does not
+            res["pseudonymised"] = audit.pseudonymise(db, key, org_id=oid)
             org = db.get(m.Org, oid)
             members = db.scalar(select(func.count()).select_from(m.Membership)
                                 .where(m.Membership.org_id == oid)) or 0

@@ -349,3 +349,51 @@ def test_create_app_installs_both_features(tmp_path, monkeypatch):
     assert app.state.rate_limit is not None
     r = TestClient(app).get("/healthz", headers={"X-Request-ID": "abc-1"})
     assert r.status_code == 200 and r.headers["X-Request-ID"] == "abc-1"
+
+
+class _BrokenStore(storage.MemoryStore):
+    def delete(self, key):
+        raise OSError("bucket unreachable")
+
+
+def test_a_bucket_failure_postpones_the_deletion(tmp_path):
+    broken = _BrokenStore()
+    storage.install(BUCKET, broken)
+    try:
+        app = _bucket_app(tmp_path)
+        b = owner(app)
+        _put(app, f"{b.pid}/run1/case.wav", evict=True)
+        with app.state.sessions() as db:
+            db.get(m.Project, b.pid).delete_after = m.utcnow() - dt.timedelta(minutes=1)
+            db.commit()
+        res = access.purge_deletions(app.state.settings, app.state.sessions)
+        assert "error" in res[f"project:{b.pid}"]
+        with app.state.sessions() as db:   # nothing went: the next run tries again
+            assert db.get(m.Project, b.pid) is not None
+            assert not db.scalar(select(m.AuditEvent).where(
+                m.AuditEvent.action == "project.deleted"))
+        assert len(broken.objects) == 1
+        storage.install(BUCKET, storage.MemoryStore())   # the bucket is back
+        res = access.purge_deletions(app.state.settings, app.state.sessions)
+        assert "error" not in res[f"project:{b.pid}"]
+        with app.state.sessions() as db:
+            assert db.get(m.Project, b.pid) is None
+    finally:
+        storage.install(BUCKET, None)
+
+
+def test_workspace_deletion_pseudonymises_its_audit_personal_data(tmp_path, store):
+    app = _bucket_app(tmp_path)
+    b = owner(app)
+    with app.state.sessions() as db:
+        assert db.scalar(select(m.AuditPii).where(m.AuditPii.org_id == b.org,
+                                                  m.AuditPii.pseudonymised_at.is_(None)))
+        db.get(m.Org, b.org).delete_after = m.utcnow() - dt.timedelta(minutes=1)
+        db.commit()
+    res = access.purge_deletions(app.state.settings, app.state.sessions)
+    assert res[f"org:{b.org}"]["pseudonymised"] >= 1
+    with app.state.sessions() as db:   # only the deletion job's own entry is left as is
+        left = list(db.scalars(select(m.AuditPii).where(
+            m.AuditPii.org_id == b.org, m.AuditPii.pseudonymised_at.is_(None))))
+        assert all(r.actor_id is None and not r.ip and "@" not in r.actor_label
+                   for r in left)
