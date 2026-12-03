@@ -21,7 +21,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1 — build a venv with hotato + the selected extras installed
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 ARG WITH_TRANSCRIBE=0
 ARG WITH_SIGN=0
@@ -46,7 +46,7 @@ RUN pip install --no-cache-dir --upgrade pip "setuptools>=77" wheel \
 # ---------------------------------------------------------------------------
 # Stage 2 — slim runtime, non-root, no build tooling
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 # A fixed, non-root uid/gid so host bind-mount permissions are predictable.
 ARG APP_UID=10001

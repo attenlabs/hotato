@@ -9,7 +9,8 @@ Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gat
 - Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
 - Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
 - CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
-- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md)
+- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](CLOUD-API.md)
+- Every command, with an example: [CLI.md](CLI.md)
 - Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
 
 ## Where to begin
@@ -65,6 +66,9 @@ command): **[INIT.md](INIT.md)**.
 - [METHODOLOGY.md](../METHODOLOGY.md) - how the timing measurement works, end to end
 - [SECURITY-PACKET.md](SECURITY-PACKET.md) - one page for a security review: licence, data flow, provenance, SBOM, reporting
 - [THREAT-MODEL.md](THREAT-MODEL.md) - which commands are offline, which reach the network
+- [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) - how releases and images are built, signed and verified
+- [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md) - severity levels, roles, notification and post-mortems
+- [VERSIONING.md](VERSIONING.md) - SemVer, the public surface, deprecation windows, hosted API versions
 - [EGRESS.md](EGRESS.md) - every network call site mapped to its command
 - [VALIDATION.md](VALIDATION.md) - the three separate jobs hotato is validated on
 - [EVIDENCE-PACK.md](EVIDENCE-PACK.md) - the reproducible proof artifacts, ranked

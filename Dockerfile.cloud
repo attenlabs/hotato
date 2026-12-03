@@ -8,13 +8,28 @@
 # the URL and the sign-in, then runs `hotato cloud serve`. The console refuses to
 # start without a secret: set HOTATO_CLOUD_SECRET, or HOTATO_STATE_DIR on a
 # persistent volume so one is generated and kept there. See docs/SELF-HOST.md.
-FROM python:3.12-slim AS builder
+#
+# Supply chain: the base image is pinned by digest (Dependabot's docker ecosystem
+# proposes new digests), and every third-party package comes from
+# deploy/requirements-cloud.txt, installed with --require-hashes. hotato itself
+# is then built from this source with the locked setuptools and --no-deps, so the
+# build fetches nothing unhashed. Regenerate the lock: scripts/lock_cloud_deps.sh.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 WORKDIR /src
+COPY deploy/requirements-cloud.txt /tmp/requirements-cloud.txt
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements-cloud.txt
 COPY pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in ./
 COPY src ./src
-RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir ".[cloud,sso]"
+RUN /opt/venv/bin/pip install --no-cache-dir --no-deps --no-build-isolation . \
+ && /opt/venv/bin/pip check
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+# Debian security fixes published after the pinned base digest. The CI image scan
+# (.github/workflows/supply-chain.yml) fails on any fixed HIGH/CRITICAL left over.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 hotato
 COPY --from=builder /opt/venv /opt/venv
 COPY deploy/cloud-start.py deploy/seed-demo.py /opt/hotato-deploy/

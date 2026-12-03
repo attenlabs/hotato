@@ -1,0 +1,254 @@
+{
+  "run": [
+    "hotato run --stereo call.wav --transcribe"
+  ],
+  "capture": [
+    "hotato capture --stack twilio --call-id CA0123456789abcdef --out call.wav"
+  ],
+  "drive": [
+    "hotato drive scenario.json --stack vapi --assistant ASSISTANT_ID --yes"
+  ],
+  "setup": [
+    "hotato setup --stack livekit"
+  ],
+  "connect": [
+    "hotato connect ultravox"
+  ],
+  "pull": [
+    "hotato pull"
+  ],
+  "sweep": [
+    "hotato sweep"
+  ],
+  "report": [
+    "hotato report --stereo call.wav --otel trace.json"
+  ],
+  "team": [
+    "hotato team ./reports"
+  ],
+  "export": [
+    "hotato export --stereo call.wav --out evidence/"
+  ],
+  "benchmark": [
+    "hotato benchmark compare livekit.json vapi.json"
+  ],
+  "bench": [
+    "hotato bench verify bench-gold.json"
+  ],
+  "doctor": [
+    "hotato doctor --stereo call.wav"
+  ],
+  "demo": [
+    "hotato demo --format json"
+  ],
+  "start": [
+    "hotato start --demo"
+  ],
+  "card": [
+    "hotato card result.json --out card.svg"
+  ],
+  "diagnose": [
+    "hotato diagnose result.json"
+  ],
+  "inspect": [
+    "hotato inspect --stack pipecat --config bot.py"
+  ],
+  "plan": [
+    "hotato plan result.json"
+  ],
+  "explain": [
+    "hotato explain result.json"
+  ],
+  "fixture": [
+    "hotato fixture promote hotato-sweep.json#3 --expect yield --id refund-cutoff-001 --out tests/hotato"
+  ],
+  "regression": [
+    "hotato regression prepare --from result.json --rights rights.json --redaction redaction.json --out regression/"
+  ],
+  "counterexample": [
+    "hotato counterexample verify ce/"
+  ],
+  "contract": [
+    "hotato contract verify contracts"
+  ],
+  "trace": [
+    "hotato trace latency --otel trace.json"
+  ],
+  "observe": [
+    "hotato observe cost voice_trace.jsonl --prices starter"
+  ],
+  "assert": [
+    "hotato assert run --transcript .hotato/chat-transcript.json --pack impersonation-resistance"
+  ],
+  "test": [
+    "hotato test new refund-flow"
+  ],
+  "suite": [
+    "hotato suite run suite.yaml --agent agent.yaml"
+  ],
+  "release": [
+    "hotato release compare reference-agent-v1 reference-agent-rc2"
+  ],
+  "baseline": [
+    "hotato baseline check tolerances.json baseline.json candidate.json"
+  ],
+  "record": [
+    "hotato record render results/contract-verify.json --all --out results/records"
+  ],
+  "rubric": [
+    "hotato rubric packs"
+  ],
+  "scenario": [
+    "hotato scenario init refund-flow --agent support-v3 --out refund.yaml"
+  ],
+  "generate": [
+    "hotato generate --from-prompt system-prompt.txt --out hotato-tests"
+  ],
+  "import": [
+    "hotato import vapi --api"
+  ],
+  "conversation": [
+    "hotato conversation verify ./sim"
+  ],
+  "simulate": [
+    "hotato simulate --list"
+  ],
+  "compare": [
+    "hotato compare --before bad-call.wav --after new-take.wav --onset 42.18 --expect yield"
+  ],
+  "autopsy": [
+    "hotato autopsy call.wav"
+  ],
+  "check": [
+    "hotato check --demo"
+  ],
+  "pin": [
+    "hotato pin apx-cc33f46fad58"
+  ],
+  "scan": [
+    "hotato scan ./calls"
+  ],
+  "vapi": [
+    "hotato vapi health"
+  ],
+  "retell": [
+    "hotato retell health --call-id ID"
+  ],
+  "bland": [
+    "hotato bland health"
+  ],
+  "synthflow": [
+    "hotato synthflow health"
+  ],
+  "millis": [
+    "hotato millis health"
+  ],
+  "twilio": [
+    "hotato twilio health --last 7d"
+  ],
+  "telnyx": [
+    "hotato telnyx health --last 7d"
+  ],
+  "elevenlabs": [
+    "hotato elevenlabs health --last 7d"
+  ],
+  "cartesia": [
+    "hotato cartesia health --last 7d"
+  ],
+  "monitor": [
+    "hotato monitor pin CALL_ID --store ./monitor"
+  ],
+  "synth": [
+    "hotato synth call.wav --out synth/"
+  ],
+  "battery": [
+    "hotato battery robustness --wav call.wav --out robustness/"
+  ],
+  "gauntlet": [
+    "hotato gauntlet badge"
+  ],
+  "trust": [
+    "hotato trust --stereo FILE.wav"
+  ],
+  "ingest": [
+    "hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/"
+  ],
+  "analyze": [
+    "hotato analyze ./recordings"
+  ],
+  "patch": [
+    "hotato patch fixplan.json"
+  ],
+  "apply": [
+    "hotato apply patch.json --clone --name staging-refund-fix --battery tests/hotato"
+  ],
+  "verify": [
+    "hotato verify --before before.json --after after.json"
+  ],
+  "fix": [
+    "hotato fix trial patch.json --before before.json --after after.json"
+  ],
+  "prove": [
+    "hotato prove --contracts contracts"
+  ],
+  "candidate": [
+    "hotato candidate hash --provider vapi --assistant ASSISTANT_ID"
+  ],
+  "loop": [
+    "hotato loop ./recordings"
+  ],
+  "investigate": [
+    "hotato investigate call.wav"
+  ],
+  "investigate label": [
+    "hotato investigate label apx-cc33f46fad58 --expect yield"
+  ],
+  "describe": [
+    "hotato describe --format json"
+  ],
+  "metrics": [
+    "hotato metrics"
+  ],
+  "init": [
+    "hotato init --agents"
+  ],
+  "issue": [
+    "hotato issue create hotato-sweep.json"
+  ],
+  "pr": [
+    "hotato pr create --fixtures tests/hotato --repo you/your-repo --title \"Add turn-taking regression fixtures\""
+  ],
+  "fleet": [
+    "hotato fleet init -w acme"
+  ],
+  "serve": [
+    "hotato serve --workspace default"
+  ],
+  "console": [
+    "hotato console --production-db .hotato/production.sqlite3"
+  ],
+  "telephony": [
+    "hotato telephony capabilities --provider local"
+  ],
+  "caller": [
+    "hotato caller verify caller-out/"
+  ],
+  "load": [
+    "hotato load caller verify load-out/"
+  ],
+  "production": [
+    "hotato production status session-1"
+  ],
+  "cloud": [
+    "hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token \"$HOTATO_TOKEN\""
+  ],
+  "ui": [
+    "hotato ui --demo"
+  ],
+  "optimize": [
+    "hotato optimize --prompt agent-prompt.txt --cases cases/ --target llm"
+  ],
+  "leaderboard": [
+    "hotato leaderboard example-targets"
+  ]
+}
