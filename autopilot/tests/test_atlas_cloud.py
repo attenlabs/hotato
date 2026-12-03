@@ -626,6 +626,8 @@ def test_needs_deploy_skips_a_timestamp_only_change_and_forces_a_daily_publish(t
     # a manifest written before content_digest existed: deploy once, then skips work
     legacy = {k: v for k, v in last.items() if k != "content_digest"}
     assert guard.needs_deploy(new, legacy, last["feed_sha256"], at=at) == (True, "render changed")
+    future = dict(last, deployed="2026-12-05T00:00:00+00:00")  # a clock fault never stops publishing
+    assert guard.needs_deploy(new, future, last["feed_sha256"], at=at)[0]
     assert guard.needs_deploy(new, dict(last, deployed=""), last["feed_sha256"], at=at)[1] == \
         "daily publish: the last deploy names no time"
 

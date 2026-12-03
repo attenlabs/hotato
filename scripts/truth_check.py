@@ -166,8 +166,11 @@ VERDICT = ("check", "prove", "run", "contract verify", "test run", "assert run",
 PLACEHOLDER_RE = re.compile(r"^<.*>$|^[A-Z][A-Z_]{2,}$|\.\.\.|^your[/_-]|/your[/_-]")
 # A run that stopped on an input the reader brings (a folder, a file, a stored id from an
 # earlier step): the CLI accepted the command, the example just needs its own inputs.
-MISSING_INPUT_RE = re.compile(r"not a directory|no such file|does not exist|not found|no stored|"
-                              r"unknown \w+ id", re.I)
+MISSING_INPUT_RE = re.compile(r"not a directory|no such file|does not exist|no stored envelope", re.I)
+# A flag's value counts as an input only when it is plainly a file (a known extension), a
+# folder (a trailing slash) or a placeholder, so `--target a/b` or `--format JSON` is still run.
+FLAG_PLACEHOLDER_RE = re.compile(r"^<.*>$|\.\.\.|^your[/_-]|/your[/_-]")
+FLAG_PATHISH_RE = re.compile(r"/$|\.(wav|json|jsonl|yaml|yml|csv|sqlite3|txt)(#\d+)?$")
 PATHISH_RE = re.compile(r"/|\.(wav|json|jsonl|yaml|yml|html|md|xml|csv|sqlite3|txt)(#\d+)?$")
 
 
@@ -245,14 +248,24 @@ def classify(name, rest, workdir):
         return "skip", "talks to a URL"
     prev = ""
     for t in rest:
+        if prev in OUTPUT_FLAGS and not safe_relative(t):
+            return "skip", f"writes outside its working directory ({t})"
         if prev not in OUTPUT_FLAGS and not t.startswith("-"):
-            if PLACEHOLDER_RE.search(t):
+            positional = not prev.startswith("-")
+            if (PLACEHOLDER_RE.search(t) if positional else FLAG_PLACEHOLDER_RE.search(t)):
                 return "parse", f"placeholder {t}"
             path = t.split("#")[0]
-            if PATHISH_RE.search(t) and not os.path.exists(os.path.join(workdir, path)):
+            pathish = PATHISH_RE.search(t) if positional else FLAG_PATHISH_RE.search(t)
+            if pathish and not os.path.exists(os.path.join(workdir, path)):
                 return "parse", f"needs {path}"
-        prev = t.partition("=")[0]
+        prev = t.partition("=")[0] if t.startswith("-") else ""
     return "run", None
+
+
+def safe_relative(path):
+    """A path a command may write: relative, and never above its working directory."""
+    return bool(path) and not os.path.isabs(path) and not path.startswith("~") and \
+        ".." not in re.split(r"[\\/]", path)
 
 
 def expected_exits(name):
@@ -263,20 +276,33 @@ def split_redirect(cmd):
     """`hotato ... > out.json` -> ("hotato ...", "out.json"); other shell syntax -> (None, why)."""
     if re.search(r"\|\||&&|[|;`]|\$\(", cmd):
         return None, "a shell pipeline"
+    if re.search(r"[0-9]?>&|\s<\s|\s&$|\$\w|\$\{|(^|\s)~", cmd):
+        return None, "shell syntax (a variable, ~, & or an input redirect)"
     if re.search(r"\s>", cmd):  # `> file`; a `<id>` placeholder is not a redirect
         left, _, right = re.split(r"\s(>)", cmd, maxsplit=1)
         right = right.strip()
-        if not right or ">" in right or " " in right:
+        if not right or ">" in right or " " in right or not safe_relative(right):
             return None, "a shell redirect"
         return left.strip(), right
     return cmd, None
 
 
+def clean_env(venv_bin=None, home=None):
+    """The environment for the package and the commands a page prints: no tokens, no
+    credentials, only what a fresh shell needs."""
+    env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP")
+           if k in os.environ}
+    env.update(BROWSER="true", NO_COLOR="1", PYTHONUNBUFFERED="1", CI="1",
+               HOME=home or tempfile.gettempdir())
+    if venv_bin:
+        env["PATH"] = venv_bin + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def check_commands(commands, venv_bin, index, workroot):
     """commands: [(page, printed)] in crawl order -> (failures, lines)."""
     hotato = os.path.join(venv_bin, "hotato")
-    env = dict(os.environ, BROWSER="true", NO_COLOR="1", PYTHONUNBUFFERED="1", CI="1")
-    env["PATH"] = venv_bin + os.pathsep + env.get("PATH", "")
+    env = clean_env(venv_bin, workroot)
     fails, ran, parsed, skipped, seen = [], [], [], [], set()
     for page, printed in commands:
         cmd = normalize(printed)
@@ -323,7 +349,11 @@ def check_commands(commands, venv_bin, index, workroot):
                 fh.write(cp.stdout)
         want = expected_exits(name)
         tail = (cp.stderr or cp.stdout).decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
-        if cp.returncode == 2 and MISSING_INPUT_RE.search(tail[0]):
+        crashed = b"Traceback (most recent call last)" in cp.stderr
+        if crashed:
+            fails.append(f"{where}: `{cmd}`: crashed (exit {cp.returncode}): {tail[0][:200]}")
+        elif cp.returncode == 2 and MISSING_INPUT_RE.search(tail[0]) and \
+                any(tok.split("#")[0] in tail[0] for tok in rest if not tok.startswith("-")):
             parsed.append(f"{where}: `{cmd}` (ran; stopped on a missing input: {tail[0][:120]})")
         elif cp.returncode not in want:
             fails.append(f"{where}: `{cmd}`: exit {cp.returncode}, documented "
@@ -368,24 +398,24 @@ def check_install(crawl, latest, keep):
         return Result("install", "FAIL", f"cannot list the site's pages: {crawl.error}"), None
     venv = os.path.join(keep, "venv")
     try:
-        subprocess.run([sys.executable, "-m", "venv", venv], check=True, capture_output=True, timeout=300)
+        subprocess.run([sys.executable, "-m", "venv", venv], check=True, capture_output=True, timeout=300, env=clean_env(home=keep))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         return Result("install", "FAIL", f"cannot create a virtualenv: {e}"), None
     vbin = os.path.join(venv, "Scripts" if os.name == "nt" else "bin")
     pip = subprocess.run([os.path.join(vbin, "python"), "-m", "pip", "install", "-q",
                           "--disable-pip-version-check", f"hotato=={latest}"],
-                         capture_output=True, text=True, timeout=900)
+                         capture_output=True, text=True, timeout=900, env=clean_env(vbin, keep))
     if pip.returncode:
         return Result("install", "FAIL", f"pip install hotato=={latest} exited {pip.returncode}: "
                       f"{(pip.stderr or pip.stdout).strip()[-300:]}"), None
     ver = subprocess.run([os.path.join(vbin, "hotato"), "--version"], capture_output=True, text=True,
-                         timeout=120)
+                         timeout=120, env=clean_env(vbin, keep))
     shown = (ver.stdout + ver.stderr).strip()
     if ver.returncode or latest not in shown:
         return Result("install", "FAIL", f"`hotato --version` after installing {latest} said "
                       f"{shown[:120]!r} (exit {ver.returncode})"), vbin
     d = subprocess.run([os.path.join(vbin, "hotato"), "describe", "--format", "json"],
-                       capture_output=True, text=True, timeout=180)
+                       capture_output=True, text=True, timeout=180, env=clean_env(vbin, keep))
     try:
         index = command_index(json.loads(d.stdout))
     except ValueError:
@@ -487,7 +517,8 @@ def check_claims(latest, keep, python=None):
         return Result("claims", "FAIL", f"the release on PyPI ({latest}) has no tag v{latest} in "
                       f"{REPO}: {err}")
     cp = subprocess.run([python or sys.executable, script, "--pkg", pkg, "--online"], cwd=site_dir,
-                        capture_output=True, text=True, timeout=1200)
+                        capture_output=True, text=True, timeout=1200,
+                        env=clean_env(os.path.dirname(python) if python else None, keep))
     out = (cp.stdout + cp.stderr).strip().splitlines()
     last = next((ln for ln in reversed(out) if ln.startswith("check-claims: P") or
                  ln.startswith("check-claims: F")), out[-1] if out else "")
@@ -516,7 +547,12 @@ def check_deploy():
                               "?branch=main&per_page=20")
     if status != 200:
         return Result("deploy", "FAIL", f"GitHub API answered {status} for the deploy runs of {REPO}")
-    runs = [r for r in json.loads(body).get("workflow_runs", []) if r.get("status") == "completed"]
+    try:
+        runs = json.loads(body).get("workflow_runs", [])
+    except ValueError:
+        return Result("deploy", "FAIL", "GitHub API answered with something that is not JSON")
+    # A run cancelled by the workflow's concurrency group was replaced by a newer one: not a verdict.
+    runs = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")]
     if not runs:
         return Result("deploy", "FAIL", f"no finished deploy run on main of {REPO}")
     r = runs[0]
@@ -541,7 +577,7 @@ def check_app(app=APP):
     host = urllib.parse.urlparse(app).hostname
     try:
         socket.getaddrinfo(host, 443)
-    except socket.gaierror:
+    except (socket.gaierror, UnicodeError):
         return Result("app", "SKIP", f"{host} does not resolve (the hosted app is not live)")
     problems = []
     status, body = fetch(f"{app}/healthz")
@@ -575,20 +611,31 @@ def run(only=CHECKS, keep=None):
         except (RuntimeError, ValueError, KeyError) as e:
             latest = None
             results.append(Result("pypi", "FAIL", f"cannot read the latest release: {e}"))
-        crawl = Crawl() if latest and ({"install", "crawl"} & set(only)) else None
+        def guarded(name, fn):
+            """One check's crash is that check's FAIL; the others still run and report."""
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001 - reported, never swallowed
+                return Result(name, "FAIL", f"the check itself crashed: {type(e).__name__}: {e}"[:400])
+
+        crawl = guarded("crawl", Crawl) if latest and ({"install", "crawl"} & set(only)) else None
+        if isinstance(crawl, Result):
+            results.append(crawl)
+            crawl = None
         venv_bin = None
-        if "install" in only and latest:
-            r, venv_bin = check_install(crawl, latest, keep)
+        if "install" in only and latest and crawl:
+            out = guarded("install", lambda: check_install(crawl, latest, keep))
+            r, venv_bin = (out, None) if isinstance(out, Result) else out
             results.append(r)
         if "claims" in only and latest:
             py = os.path.join(venv_bin, "python") if venv_bin else None
-            results.append(check_claims(latest, keep, py))
-        if "crawl" in only and latest:
-            results.append(check_crawl(crawl, latest))
+            results.append(guarded("claims", lambda: check_claims(latest, keep, py)))
+        if "crawl" in only and latest and crawl:
+            results.append(guarded("crawl", lambda: check_crawl(crawl, latest)))
         if "deploy" in only:
-            results.append(check_deploy())
+            results.append(guarded("deploy", check_deploy))
         if "app" in only:
-            results.append(check_app())
+            results.append(guarded("app", check_app))
     finally:
         if own_tmp:
             shutil.rmtree(keep, ignore_errors=True)

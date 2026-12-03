@@ -140,14 +140,15 @@ FORCE_PUBLISH_H = 24
 
 
 def _deployed_age_h(last_manifest, at):
-    """Hours since the manifest's deploy, or None when it names no readable time."""
+    """Hours since the manifest's deploy, or None when it names no readable (or a future) time."""
     try:
         t = dt.datetime.fromisoformat(str(last_manifest.get("deployed") or "").replace("Z", "+00:00"))
     except ValueError:
         return None
     if t.tzinfo is None:
         t = t.replace(tzinfo=dt.timezone.utc)
-    return (at - t).total_seconds() / 3600
+    age = (at - t).total_seconds() / 3600
+    return None if age < 0 else age  # a deploy "in the future" (a clock fault) names no usable time
 
 
 def needs_deploy(new, last_manifest, live_feed_sha, at=None, force_h=FORCE_PUBLISH_H):
@@ -157,7 +158,7 @@ def needs_deploy(new, last_manifest, live_feed_sha, at=None, force_h=FORCE_PUBLI
     and the "re-checked daily" claim stay true. A render that differs from the last verified
     deploy only in its data timestamp (content_digest equal) is not deployed (UNCHANGED)."""
     if not last_manifest:
-        return True, "render changed"
+        return True, "nothing published by this pipeline yet"
     if at is not None:
         age = _deployed_age_h(last_manifest, at)
         if age is None or age >= force_h:

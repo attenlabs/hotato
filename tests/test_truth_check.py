@@ -49,6 +49,9 @@ def test_redirects_are_run_and_other_shell_is_skipped():
         ("hotato capture --stack vapi --call-id <id>", None)
     assert tc.split_redirect("hotato run x | jq .")[0] is None
     assert tc.split_redirect("hotato a && hotato b")[0] is None
+    for shell in ("hotato run a 2>&1", "hotato run $CALL", "hotato run ~/call.wav", "hotato run < in.wav",
+                  "hotato run a > /tmp/x.json", "hotato run a > ../x.json"):
+        assert tc.split_redirect(shell)[0] is None, shell
 
 
 def test_commands_are_judged_against_the_released_cli():
@@ -75,6 +78,14 @@ def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
     assert tc.classify("check", ["--agent", "chat:http://127.0.0.1:8080/chat"], w)[0] == "skip"
     assert tc.expected_exits("contract verify") == {0, 1} and tc.expected_exits("metrics") == {0}
     assert tc.MISSING_INPUT_RE.search("error: 'contracts' is not a directory")
+    assert not tc.MISSING_INPUT_RE.search("error: preset not found")  # a CLI mismatch stays a FAIL
+    assert tc.classify("check", ["--target", "a/b", "--format", "JSON"], w) == ("run", None)
+    assert tc.classify("prove", ["--contracts", "contracts/"], w) == ("parse", "needs contracts/")
+    assert tc.classify("check", ["--out", "/etc/x.html"], w)[0] == "skip"
+    assert tc.classify("check", ["--out", "../x.html"], w)[0] == "skip"
+    env = tc.clean_env("/v/bin", "/h")
+    assert env["PATH"].startswith("/v/bin") and env["HOME"] == "/h"
+    assert not any("TOKEN" in k for k in env)
 
 
 def test_links_and_sitemaps():
@@ -121,6 +132,8 @@ def test_deploy_reads_the_last_finished_run(monkeypatch):
     assert r.status == "FAIL" and "run 2" in r.reason and r.details == ["https://x/2"]
     runs["workflow_runs"].pop(1)
     assert tc.check_deploy().status == "PASS"
+    runs["workflow_runs"].insert(0, {"id": 4, "status": "completed", "conclusion": "cancelled"})
+    assert tc.check_deploy().status == "PASS"  # superseded by concurrency: not a verdict
     monkeypatch.setattr(tc, "github_get", lambda path: (403, b""))
     assert tc.check_deploy().status == "FAIL"
 
@@ -147,3 +160,12 @@ def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
     tc.step_summary([tc.Result("crawl", "FAIL", "1 problem", ["a | b"])], str(out))
     text = out.read_text()
     assert "| crawl | FAIL | 1 problem |" in text and "- a | b" in text
+
+
+def test_a_crashing_check_is_its_own_fail(monkeypatch):
+    monkeypatch.setattr(tc, "pypi_latest", lambda: "1.24.0")
+    monkeypatch.setattr(tc, "check_deploy", lambda: 1 / 0)
+    monkeypatch.setattr(tc, "check_app", lambda: tc.Result("app", "SKIP", "x"))
+    res = tc.run(("deploy", "app"))
+    assert [(r.name, r.status) for r in res] == [("deploy", "FAIL"), ("app", "SKIP")]
+    assert "ZeroDivisionError" in res[0].reason
