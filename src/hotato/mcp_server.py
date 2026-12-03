@@ -1172,8 +1172,9 @@ CORE_TOOL_ADDED_KEYS = (
     "pending_irreversible_action", "exit_code", "cli_command",
 )
 
-# Stacks with a ``hotato <stack> health`` command (core loop step 3).
-HEALTH_STACKS = ("vapi", "retell", "bland", "synthflow", "millis")
+# Stacks with a ``hotato <stack> health`` command (core loop step 3): the
+# one list in hotato.healthcmd, so the tool and the CLI cannot disagree.
+from .healthcmd import HEALTH_STACKS  # noqa: E402
 
 CORE_TOOL_SPECS = {
     "check": {
@@ -1319,8 +1320,9 @@ _CORE_TOOL_DESCRIPTIONS = {
     ),
     "health": (
         "Pull a platform's recent calls and write the health report "
-        "(`hotato <stack> health`, stack one of vapi, retell, bland, synthflow, "
-        "millis). Uses the stored connection or the API-key environment "
+        "(`hotato <stack> health`, stack one of vapi, retell, twilio, telnyx, "
+        "bland, synthflow, millis, elevenlabs, cartesia). Uses the stored "
+        "connection or the API-key environment "
         "variable; downloads recordings from the stack's API, scores them "
         "locally. Returns the CLI's JSON."
     ),

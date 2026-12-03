@@ -62,6 +62,8 @@ __all__ = [
     "build_console_trends",
     "build_review_queue",
     "flagged_call",
+    "build_alerts_view",
+    "build_monitor_view",
 ]
 
 # The five conversation-QA dimensions (GPT Pro §2; never blended into one score).
@@ -1991,3 +1993,70 @@ def build_record_detail(home: str, record_id: str) -> Optional[Dict[str, Any]]:
         if doc is not None:
             return doc
     return None
+
+
+
+# =========================================================================
+# View 10 -- Alerts (production alert transitions + monitor alert log)
+# =========================================================================
+
+_ALERTS_DEFAULT_LIMIT = 200
+_ALERTS_MAX_LIMIT = 10_000
+
+
+def build_alerts_view(ws: str, production_db: Optional[str],
+                      monitor_store: Optional[str], *,
+                      limit: Optional[str] = None) -> Dict[str, Any]:
+    """W2.5c: every stored alert transition, newest first, from the two places
+    alerts are kept: the transitions ``hotato production alerts`` stores in
+    the production evidence database (``--production-db``), and the
+    FIRING / RESOLVED lines ``hotato monitor run`` appends to its store's
+    ``alerts.jsonl`` (``--monitor-store``). Each source keeps its own rows and
+    counts; a source that is not wired reads ``configured: false``, never an
+    empty list presented as "no alerts". A malformed ``limit`` is a 400."""
+    try:
+        n = int(limit) if limit is not None else _ALERTS_DEFAULT_LIMIT
+    except (TypeError, ValueError):
+        raise ValueError(f"limit must be an integer, got {limit!r}") from None
+    if not 1 <= n <= _ALERTS_MAX_LIMIT:
+        raise ValueError(f"limit must be 1..{_ALERTS_MAX_LIMIT}")
+    model: Dict[str, Any] = {
+        "view": "alerts",
+        "workspace": ws,
+        "limit": n,
+        "production": {"configured": False},
+        "monitor": {"configured": False},
+    }
+    if production_db:
+        from .production_bridge import read_alert_transitions
+
+        prod = read_alert_transitions(production_db, limit=n)
+        model["production"] = dict(prod, configured=True)
+    if monitor_store:
+        from ..monitor_trends import build_monitor_alerts
+
+        mon = build_monitor_alerts(monitor_store, limit=n)
+        model["monitor"] = dict(mon, configured=True)
+    return model
+
+
+# =========================================================================
+# View 11 -- Monitor trends (per-day tiles + drift over a monitor store)
+# =========================================================================
+
+def build_monitor_view(ws: str, monitor_store: Optional[str], *,
+                       days: Optional[str] = None, end: Optional[str] = None,
+                       agent: Optional[str] = None,
+                       now: Optional[float] = None) -> Dict[str, Any]:
+    """Per-day tiles over the ``hotato monitor`` store (calls, Voice
+    Stability Score, incidents by type, alerts fired) and the drift rules'
+    status, the same model ``hotato monitor trends --format json`` prints."""
+    if not monitor_store:
+        return {"view": "monitor_trends", "workspace": ws, "configured": False}
+    from ..monitor_trends import build_monitor_trends
+
+    model = build_monitor_trends(monitor_store, days=days, end=end,
+                                 agent=agent, now=now)
+    model["workspace"] = ws
+    model["configured"] = True
+    return model
