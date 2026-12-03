@@ -102,6 +102,17 @@
   </div>
   <p><button type="submit">Save destinations</button></p>
 </form>
+{% if new_webhook_secret %}
+<div class="ok" role="status"><p>JSON webhook signing secret. Copy it now: it is not shown again.</p>
+<p><code class="token">{{ new_webhook_secret }}</code></p></div>
+{% endif %}
+{% if webhook_signed %}
+<p class="muted">Each JSON webhook delivery carries an <code>X-Hotato-Signature</code> header (<code>t=&lt;unix seconds&gt;,v1=&lt;HMAC-SHA256 hex&gt;</code>). Check it with the signing secret, as the docs show.</p>
+<form method="post" action="/p/{{ project.id }}/alerts/destinations/webhook-secret">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p><button type="submit" class="secondary">Rotate the signing secret</button> <span class="muted">The previous secret keeps signing for 24 hours.</span></p>
+</form>
+{% endif %}
 {% else %}
 <ul>{% for key, label in dest_fields %}{% if dest_set[key] %}<li>{{ label }}: saved</li>{% endif %}{% endfor %}
 {% if email_to %}<li>Email: {{ email_to }}</li>{% endif %}</ul>

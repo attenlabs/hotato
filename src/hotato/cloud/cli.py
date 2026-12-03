@@ -1,5 +1,5 @@
-"""Server-side commands (need the extra): serve, drain, monitor-tick and admin
-create-user."""
+"""Server-side commands (need the extra): serve, drain, monitor-tick, worker
+and admin create-user."""
 
 from __future__ import annotations
 
@@ -19,8 +19,11 @@ def serve(host: str, port: int) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    kw = {}
+    if app.state.settings.log_format == "json":
+        kw["log_config"] = None   # uvicorn's own records go through the JSON handler too
     uvicorn.run(app, host=host, port=port, proxy_headers=False, access_log=False,
-                log_level="warning")
+                log_level="warning", **kw)
     return 0
 
 
@@ -97,14 +100,22 @@ def monitor_tick() -> int:
 def main(argv=None) -> int:
     import argparse
     p = argparse.ArgumentParser(prog="python -m hotato.cloud")
-    p.add_argument("command", nargs="?", choices=("serve", "monitor-tick"), default="serve",
+    p.add_argument("command", nargs="?", choices=("serve", "monitor-tick", "worker"),
+                   default="serve",
                    help="serve (default) runs the web app; monitor-tick runs every due "
-                        "project monitor once, then exits (cron or job entry)")
+                        "project monitor once, then exits (cron or job entry); worker runs "
+                        "the monitor tick, due background jobs and queued test runs once, "
+                        "then exits (worker.py; worker --help for its options)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--drain", action="store_true",
                    help="execute queued console test runs, then exit (worker or job entry)")
-    a = p.parse_args(argv)
+    a, rest = p.parse_known_args(argv)
+    if a.command == "worker":
+        from .worker import main as worker_main
+        return worker_main(rest)
+    if rest:
+        p.error("unrecognized arguments: " + " ".join(rest))
     if a.command == "monitor-tick":
         return monitor_tick()
     if a.drain:

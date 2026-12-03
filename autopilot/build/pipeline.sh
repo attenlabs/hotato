@@ -19,8 +19,8 @@
 # Add --dry-run before the command (or set DRY_RUN=1) to print every change and make none.
 # Components: infra (autopilot/infra), jobs (every hotato-* Cloud Run job on the jobs image, and
 # the hotato-monitor service), billing (hotato-billing, hotato-sprint-fulfil, hotato-meter),
-# hosted (hotato-cloud and its hotato-cloud-retention job). billing and hosted are skipped while
-# Terraform has not created them.
+# hosted (hotato-cloud and its hotato-cloud-retention and hotato-cloud-worker jobs). billing and
+# hosted are skipped while Terraform has not created them.
 #
 # Env: PROJECT_ID (default hotato-autopilot), REGION (us-central1), TFSTATE_BUCKET
 # (<project>-tfstate), STATE_BUCKET (<project>-state), LEDGER (gs://<state bucket>/deploy, or a
@@ -214,10 +214,10 @@ targets() {
     jobs)
       echo "service hotato-monitor monitor"
       # every hotato-* job except the two that run the billing image (deploy-billing.sh) and
-      # the one that runs the hosted app's image (component hosted)
+      # the two that run the hosted app's image (component hosted)
       gc run jobs list --region "$REGION" --format='value(metadata.name)' \
         | { grep -E '^hotato-' || true; } \
-        | { grep -vE '^hotato-(meter|sprint-fulfil|cloud-retention)$' || true; } \
+        | { grep -vE '^hotato-(meter|sprint-fulfil|cloud-retention|cloud-worker)$' || true; } \
         | sed 's/^/job /; s/$/ jobs/' ;;
     billing)
       echo "service hotato-billing billing"
@@ -226,7 +226,9 @@ targets() {
       done ;;
     hosted)
       echo "service hotato-cloud cloud"
-      if job_exists hotato-cloud-retention; then echo "job hotato-cloud-retention cloud"; fi ;;
+      local h; for h in hotato-cloud-retention hotato-cloud-worker; do
+        if job_exists "$h"; then echo "job $h cloud"; fi
+      done ;;
   esac
 }
 provisioned() {  # <component> : Terraform has made what it deploys to

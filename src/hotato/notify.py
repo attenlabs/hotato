@@ -22,8 +22,11 @@ operator should see immediately, not a delivery failure to shrug off.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, Iterable, List, Optional
@@ -94,7 +97,22 @@ def validate_notify_urls(urls: Optional[Iterable[str]]) -> List[str]:
     return [validate_notify_url(u) for u in (urls or [])]
 
 
-def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10) -> bool:
+SIGNATURE_HEADER = "X-Hotato-Signature"
+
+
+def signature_header(body: bytes, secrets: Iterable[str], now: float) -> str:
+    """``t=<unix seconds>,v1=<hex>[,v1=<hex>]``: HMAC-SHA256 of
+    ``"<t>." + body`` under each secret (two while a rotated secret overlaps).
+    A receiver accepts the delivery when any ``v1`` matches its secret and
+    ``t`` is within five minutes of its clock."""
+    t = str(int(now))
+    sigs = [hmac.new(s.encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+            for s in secrets if s]
+    return ",".join([f"t={t}"] + [f"v1={x}" for x in sigs])
+
+
+def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
+                      secrets: Optional[List[str]] = None) -> bool:
     """POST ``payload`` as JSON to ``url`` with the repo's ``hotato/<version>``
     User-Agent (the same UA every other outbound request in this repo sends;
     see ``capture.py``/``apply.py``/``inspectcfg.py``).
@@ -109,15 +127,13 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10) -> b
     validate_notify_url(url)
     try:
         body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "User-Agent": f"hotato/{_version()} (+https://hotato.dev)",
-            },
-        )
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": f"hotato/{_version()} (+https://hotato.dev)",
+        }
+        if secrets:
+            headers[SIGNATURE_HEADER] = signature_header(body, secrets, time.time())
+        req = urllib.request.Request(url, data=body, method="POST", headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             _errors.read_bounded_http_body(
                 resp,

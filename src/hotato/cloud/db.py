@@ -49,6 +49,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     pw_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    # Password lockout (web.login): consecutive failures and the lock they set.
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    password_changed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class Org(Base):
@@ -56,6 +60,9 @@ class Org(Base):
     id: Mapped[str] = _pk()
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    # Set when an owner asks to delete the workspace: access stops now, the
+    # daily job (access.purge_deletions) removes everything after this time.
+    delete_after: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class Membership(Base):
@@ -64,7 +71,8 @@ class Membership(Base):
     id: Mapped[str] = _pk()
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    role: Mapped[str] = mapped_column(String(10))  # owner | member | viewer (read-only)
+    # owner | member | viewer (read-only) | auditor (read-only plus the audit log)
+    role: Mapped[str] = mapped_column(String(10))
 
 
 class Invite(Base):
@@ -85,6 +93,15 @@ class Session(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    # Idle timeout, session list and SSO re-validation (deps.session_row).
+    last_seen_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    method: Mapped[str] = mapped_column(String(12), default="password")  # password|email|sso|...
+    mfa: Mapped[bool] = mapped_column(Boolean, default=False)   # a second factor was checked
+    sso_org_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    sso_checked_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    sso_refresh_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class LoginAttempt(Base):
@@ -100,6 +117,7 @@ class Project(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    delete_after: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class ApiToken(Base):
@@ -112,6 +130,13 @@ class ApiToken(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     last_used_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     revoked_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    # deps.TOKEN_SCOPES, comma separated. Tokens made before scopes existed
+    # keep what they could do then (ingest and read).
+    scopes: Mapped[str] = mapped_column(String(200), default="ingest,read")
+    expires_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_used_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    rotated_to: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class Connection(Base):
@@ -125,6 +150,9 @@ class Connection(Base):
     last_test_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     last_test_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     last_test_detail: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    # Vapi's "server URL secret" (X-Vapi-Secret), Vault-encrypted; when set,
+    # the end-of-call webhook must carry it.
+    webhook_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class TestRun(Base):
@@ -418,6 +446,29 @@ ADDED_COLUMNS = (
     ("org_billing", "plan", f"VARCHAR(20) NOT NULL DEFAULT '{LEGACY_PLAN}'"),
     ("calls", "audio_path", "TEXT"),
     ("calls", "timeline", "JSON"),
+    # identity and access (deps, mfa, access, scim): every one nullable or with a
+    # default that keeps what an existing row could do before.
+    ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "locked_until", "TIMESTAMP"),
+    ("users", "password_changed_at", "TIMESTAMP"),
+    ("orgs", "delete_after", "TIMESTAMP"),
+    ("projects", "delete_after", "TIMESTAMP"),
+    ("sessions", "last_seen_at", "TIMESTAMP"),
+    ("sessions", "ip", "VARCHAR(45) NOT NULL DEFAULT ''"),
+    ("sessions", "user_agent", "VARCHAR(200) NOT NULL DEFAULT ''"),
+    ("sessions", "method", "VARCHAR(12) NOT NULL DEFAULT 'password'"),
+    ("sessions", "mfa", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("sessions", "sso_org_id", "VARCHAR(32)"),
+    ("sessions", "sso_checked_at", "TIMESTAMP"),
+    ("sessions", "sso_refresh_enc", "TEXT"),
+    ("api_tokens", "scopes", "VARCHAR(200) NOT NULL DEFAULT 'ingest,read'"),
+    ("api_tokens", "expires_at", "TIMESTAMP"),
+    ("api_tokens", "created_by", "VARCHAR(32)"),
+    ("api_tokens", "last_used_ip", "VARCHAR(45)"),
+    ("api_tokens", "rotated_to", "VARCHAR(32)"),
+    ("connections", "webhook_secret_enc", "TEXT"),
+    ("sso_connections", "recheck_minutes", "INTEGER"),
+    ("audit_events", "pii_commit", "VARCHAR(64)"),
 )
 
 
@@ -445,8 +496,16 @@ def ensure_schema(engine) -> list:
     return added
 
 
-def make_engine(url: str):
+def make_engine(url: str, *, pool_size: Optional[int] = None,
+                max_overflow: Optional[int] = None):
+    """``pool_size`` / ``max_overflow`` (Settings.db_pool_size / db_max_overflow)
+    bound the connections one process holds on a server database; None keeps
+    SQLAlchemy's defaults. SQLite ignores them."""
     kw: dict = {"pool_pre_ping": True}
+    if pool_size is not None:
+        kw["pool_size"] = max(1, pool_size)
+    if max_overflow is not None:
+        kw["max_overflow"] = max(0, max_overflow)
     if url.startswith("sqlite"):
         kw = {"connect_args": {"check_same_thread": False}}
         if url in ("sqlite://", "sqlite:///:memory:"):
@@ -459,6 +518,12 @@ def make_engine(url: str):
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
     return engine
+
+
+def engine_for(settings):
+    """The engine for ``settings``: its database URL and connection pool size."""
+    return make_engine(settings.database_url, pool_size=getattr(settings, "db_pool_size", None),
+                       max_overflow=getattr(settings, "db_max_overflow", None))
 
 
 def make_session_factory(engine):
@@ -652,6 +717,27 @@ class AuditEvent(Base):
     user_agent: Mapped[str] = mapped_column(String(200), default="")
     prev_hash: Mapped[str] = mapped_column(String(64), default="")
     hash: Mapped[str] = mapped_column(String(64))
+    # Entries written since personal-data retention: ip, actor_label and
+    # user_agent are "" here and live in AuditPii; this SHA-256 commitment to
+    # them is part of ``hash``, so pseudonymising AuditPii keeps the chain valid.
+    pii_commit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+
+class AuditPii(Base):
+    """The personal fields of one audit entry (audit.append). Mutable on
+    purpose: audit.pseudonymise replaces them after the workspace's retention
+    days. ``salt`` keeps the commitment from being guessed from a known email."""
+    __tablename__ = "audit_pii"
+    __table_args__ = (Index("ix_audit_pii_org_at", "org_id", "at"),)
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    org_id: Mapped[str] = mapped_column(String(32), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    actor_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    actor_label: Mapped[str] = mapped_column(String(320), default="")
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    salt: Mapped[str] = mapped_column(String(32))
+    pseudonymised_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 _AUDIT_GUARD_SQLITE = (
@@ -726,6 +812,9 @@ class SsoConnection(Base):
     enforce: Mapped[bool] = mapped_column(Boolean, default=False)
     jit: Mapped[bool] = mapped_column(Boolean, default=True)
     default_role: Mapped[str] = mapped_column(String(10), default="member")
+    # Minutes between checks of an SSO session against the IdP (refresh token,
+    # else a new sign-in); NULL = no re-check.
+    recheck_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     last_test_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     last_test_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     last_test_detail: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
@@ -776,3 +865,132 @@ class SsoLoginState(Base):
     test_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class WorkerLease(Base):
+    """A named lease one worker holds while it runs a phase of the periodic
+    work (worker.py), so overlapping worker runs skip that phase instead of
+    piling onto it. ``expires_at`` bounds a lease whose holder died."""
+    __tablename__ = "cloud_worker_leases"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+# ------------------------------------------------------- identity and access
+# Tables of mfa.py, access.py and scim.py. New tables only, so create_all adds them.
+
+class UserMfa(Base):
+    """A TOTP second factor (RFC 6238). ``enabled_at`` is NULL while enrolment
+    waits for the first code. ``last_step`` refuses a code used before.
+    ``recovery`` holds SHA-256 hashes of unused recovery codes."""
+    __tablename__ = "user_mfa"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    secret_enc: Mapped[str] = mapped_column(Text)
+    enabled_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_step: Mapped[int] = mapped_column(Integer, default=0)
+    recovery: Mapped[Any] = mapped_column(JSON, default=list)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class MfaChallenge(Base):
+    """A password (or email-link) sign-in waiting for its second factor. The
+    cookie holds the raw token; only its hash is kept. ``enrol_secret_enc``:
+    the workspace requires MFA and the account has none yet, so the challenge
+    enrols it."""
+    __tablename__ = "mfa_challenges"
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    method: Mapped[str] = mapped_column(String(12), default="password")
+    next_path: Mapped[str] = mapped_column(String(500), default="/")
+    enrol_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class OrgAuthPolicy(Base):
+    """A workspace's sign-in rules. ``require_mfa``: off | owners | all (password
+    and email-link sign-ins; an SSO sign-in leaves the second factor to the IdP).
+    ``idle_minutes`` / ``max_session_hours``: NULL = the server default. A person
+    in several workspaces gets the strictest. ``audit_pii_days``: pseudonymise
+    the IP, email and user agent of audit entries older than this (NULL = keep)."""
+    __tablename__ = "org_auth_policies"
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"),
+                                        primary_key=True)
+    require_mfa: Mapped[str] = mapped_column(String(10), default="off")
+    idle_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_session_hours: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    audit_pii_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_pseudonymise_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ProjectRole(Base):
+    """A per-project role that overrides a non-owner's workspace role for one
+    project: viewer | member | auditor, or ``none`` (no access to it)."""
+    __tablename__ = "project_roles"
+    __table_args__ = (UniqueConstraint("project_id", "user_id"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"),
+                                            index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class ScimToken(Base):
+    """The bearer token an IdP provisions a workspace with (scim.py)."""
+    __tablename__ = "scim_tokens"
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    hint: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    last_used_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class ScimUser(Base):
+    """A SCIM User resource: one account as provisioned into one workspace.
+    ``active`` false = deprovisioned: the membership is removed and kept here."""
+    __tablename__ = "scim_users"
+    __table_args__ = (UniqueConstraint("org_id", "user_id"),)
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_name: Mapped[str] = mapped_column(String(320))
+    external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    given_name: Mapped[str] = mapped_column(String(200), default="")
+    family_name: Mapped[str] = mapped_column(String(200), default="")
+    display_name: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ScimGroup(Base):
+    """A SCIM Group. ``role``: the workspace role its members get (set by an
+    owner on the Security page); NULL = the group grants nothing."""
+    __tablename__ = "scim_groups"
+    __table_args__ = (UniqueConstraint("org_id", "display_name"),)
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id", ondelete="CASCADE"), index=True)
+    display_name: Mapped[str] = mapped_column(String(300))
+    external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    role: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ScimGroupMember(Base):
+    __tablename__ = "scim_group_members"
+    __table_args__ = (UniqueConstraint("group_id", "scim_user_id"),)
+    id: Mapped[str] = _pk()
+    group_id: Mapped[str] = mapped_column(ForeignKey("scim_groups.id", ondelete="CASCADE"),
+                                          index=True)
+    scim_user_id: Mapped[str] = mapped_column(ForeignKey("scim_users.id", ondelete="CASCADE"),
+                                              index=True)

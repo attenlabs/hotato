@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import evaluators, simrun, turns
+from . import evaluators, simrun, storage, turns
 
 MANUAL = "manual"
 EXPECTS = ("yield", "hold")
@@ -147,6 +147,7 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
     if item.fixture_id:
         for path, _arc in _files_for(settings, item.project_id, item.fixture_id):
             os.remove(path)
+            storage.remove(settings, os.path.relpath(path, simrun.artifact_root(settings)))
     item.fixture_id = item.fixture_detail = None
     if not make_fixture:
         return
@@ -172,7 +173,7 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
     except (ValueError, OSError) as exc:
         # force=True keeps a refused fixture's files for inspection; the console
         # has no use for them, and a later label rewrites them anyway.
-        for path, _arc in _files_for(settings, item.project_id, fid):
+        for path, _arc in _files_for(settings, item.project_id, fid, local=True):
             os.remove(path)
         item.fixture_id = None
         item.fixture_detail = (f"No fixture was written: {exc}"
@@ -180,6 +181,8 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
                                [:500])
         return
     item.fixture_id = fid
+    for path, _arc in _files_for(settings, item.project_id, fid, local=True):
+        storage.publish(settings, path)
     item.fixture_detail = (f"Fixture {fid} written (expect {item.expected} at "
                            f"{float(mo['onset']):.2f} s).")
 
@@ -191,8 +194,14 @@ def fixture_files(settings, item: m.ReviewItem) -> List[Tuple[str, str]]:
     return _files_for(settings, item.project_id, item.fixture_id)
 
 
-def _files_for(settings, project_id: str, fid: str) -> List[Tuple[str, str]]:
+def _files_for(settings, project_id: str, fid: str,
+               local: bool = False) -> List[Tuple[str, str]]:
+    """The fixture's files; unless ``local``, those the artifact bucket keeps
+    are fetched first (storage.py)."""
     base = fixture_dir(settings, project_id)
+    if not local:
+        rel = os.path.relpath(base, simrun.artifact_root(settings))
+        storage.fetch_dir(settings, rel, lambda name: name.startswith((fid + ".", fid + "-")))
     out = []
     for sub in FIXTURE_DIRS:
         d = os.path.join(base, sub)

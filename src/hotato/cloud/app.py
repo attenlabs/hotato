@@ -19,8 +19,10 @@ from . import (
     emailauth,
     enterprise,
     jobs,
+    observability,
     oidc,
     plans,
+    ratelimit,
     runs,
     simrun,
     usage,
@@ -50,7 +52,7 @@ def create_app(settings: Optional[Settings] = None, *,
     # The demo's read-only gate sits on the app itself, ahead of every route.
     app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None,
                   dependencies=[Depends(deps.refuse_demo_writes)])
-    engine = m.make_engine(settings.database_url)
+    engine = m.engine_for(settings)
     m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
@@ -64,30 +66,17 @@ def create_app(settings: Optional[Settings] = None, *,
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
-    st.executor = executor or simrun.ThreadExecutor()
+    queue = settings.background == "queue"
+    st.executor = executor or (simrun.QueueExecutor() if queue else simrun.ThreadExecutor())
     st.case_runner = case_runner or simrun.EngineCaseRunner()
     st.job_runner = job_runner or (jobs.InlineJobRunner()
                                    if isinstance(st.executor, simrun.InlineExecutor)
+                                   else jobs.QueueJobRunner() if queue
                                    else jobs.ThreadJobRunner())
     st.agent_cache = agents.AgentListCache()
     web.install_log_redaction()
+    observability.configure_logging(settings)
     st.css, st.js = APP_CSS, APP_JS
-
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        resp = await call_next(request)
-        h = resp.headers
-        h.setdefault("Content-Security-Policy", CSP)
-        h.setdefault("X-Content-Type-Options", "nosniff")
-        h.setdefault("X-Frame-Options", "DENY")
-        h.setdefault("Referrer-Policy", "same-origin")
-        h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        if deps.is_https(request):
-            h.setdefault("Strict-Transport-Security", "max-age=31536000")
-        if not request.url.path.startswith("/static/"):
-            h.setdefault("Cache-Control", "no-store")
-        return resp
-
     @app.exception_handler(deps.LoginRedirect)
     async def _login(request: Request, exc: deps.LoginRedirect):
         if request.url.path.startswith("/api/"):
@@ -118,5 +107,39 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
+    from . import access, account, mfa, scim
+    app.include_router(mfa.router)
+    app.include_router(account.router)
+    app.include_router(access.router)
+    scim.install(app)        # /scim/v2, with SCIM-shaped errors
     enterprise.install(app)  # SSO, audit log, retention, redaction, export
+    try:  # the OpenAPI description of /api/v1, where that module is present
+        from .. import cloud_openapi
+    except ImportError:
+        cloud_openapi = None
+    if cloud_openapi is not None:
+        cloud_openapi.install(app)
+    # Outermost to innermost: request id and logs (observability), security
+    # headers, the rate limit, then the audit log and SSO enforcement
+    # (enterprise.install above). A 429 carries the request id and the security
+    # headers, and is refused before the audit or SSO middleware reads the
+    # body or the database.
+    ratelimit.install(app, settings)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        resp = await call_next(request)
+        h = resp.headers
+        h.setdefault("Content-Security-Policy", CSP)
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "same-origin")
+        h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if deps.is_https(request):
+            h.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if not request.url.path.startswith("/static/"):
+            h.setdefault("Cache-Control", "no-store")
+        return resp
+
+    observability.install(app)  # outermost: every response carries X-Request-ID
     return app

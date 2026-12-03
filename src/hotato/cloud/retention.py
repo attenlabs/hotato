@@ -31,7 +31,7 @@ from typing import Dict, Iterable, List, Optional
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
-from . import audit, redact, simrun
+from . import audit, redact, simrun, storage
 from . import db as m
 
 MAX_DAYS = 3650
@@ -72,7 +72,8 @@ def _chunks(ids: List[str]) -> Iterable[List[str]]:
 
 
 def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int:
-    """Delete recordings inside the artifact root that no remaining row names."""
+    """Delete recordings inside the artifact root (and the artifact bucket,
+    storage.py) that no remaining row names."""
     root = simrun.artifact_root(settings)
     n = 0
     for rel in sorted({r for r in rels if r}):
@@ -83,9 +84,13 @@ def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int
         if still:
             continue
         path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([root, path]) == root and os.path.isfile(path):
+        if os.path.commonpath([root, path]) != root or path == root:
+            continue
+        gone = storage.remove(settings, rel)
+        if os.path.isfile(path):
             os.remove(path)
-            n += 1
+            gone = True
+        n += bool(gone)
     return n
 
 
@@ -241,12 +246,40 @@ def main(argv=None) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    res = purge(state.settings, state.sessions, dry=a.dry_run)
+    failed = None
+    try:
+        res = purge(state.settings, state.sessions, dry=a.dry_run)
+    except Exception as exc:  # noqa: BLE001 - the deletions below still run
+        failed, res = exc, {}
+    later = 0
+    if not a.dry_run:
+        from .access import daily
+        try:
+            ident = daily(state.settings, state.sessions)
+        except Exception as exc:  # noqa: BLE001
+            if failed is None:
+                raise
+            # both failed: log the identity error; the purge's (first) one is
+            # raised, with this one as its context in the traceback
+            print(f"error: identity daily job failed too: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+            raise failed
+        gone = [k for k, v in ident["deleted"].items() if "error" not in v]
+        later = len(ident["deleted"]) - len(gone)
+        print(f"identity: {sum(k.startswith('org:') for k in gone)} workspace(s) and "
+              f"{sum(k.startswith('project:') for k in gone)} project(s) deleted, "
+              f"{sum(ident['pseudonymised'].values())} audit entries pseudonymised"
+              + (f", {later} deletion(s) postponed (artifact store error)" if later else ""))
+    if failed is not None:
+        raise failed
     touched = {k: v for k, v in res.items() if any(v.values())}
     verb = "would remove" if a.dry_run else "removed"
     print(f"retention: {len(res)} workspace(s) with a policy, {len(touched)} {verb} data")
     for oid, counts in sorted(touched.items()):
         print(f"  {oid}: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    if later:   # a bucket outage: nonzero so the scheduler shows a failed run
+        print(f"error: {later} deletion(s) postponed; the next run retries", file=sys.stderr)
+        return 3
     return 0
 
 

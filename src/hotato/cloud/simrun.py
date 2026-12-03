@@ -23,7 +23,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import jobs, usage
+from . import jobs, storage, usage
 from .security import new_id
 from .simcases import (  # noqa: F401 - re-exported for the routes and templates
     CATEGORY_LABELS,
@@ -108,13 +108,19 @@ def _inside(root: str, path: str) -> bool:
 
 def audio_file(settings, rel: Optional[str]) -> Optional[str]:
     """The absolute path of a stored recording, only when it sits inside the
-    artifact root and exists."""
+    artifact root and exists (fetched from the artifact bucket into the local
+    root first, when one is configured: storage.py)."""
     if not rel:
         return None
     root = artifact_root(settings)
     path = os.path.realpath(os.path.join(root, rel))  # a symlink cannot lead out
-    if not _inside(root, path) or not os.path.isfile(path):
+    if not _inside(root, path) or path == root:
         return None
+    if not os.path.isfile(path):
+        storage.fetch(settings, os.path.relpath(path, root))
+        path = os.path.realpath(path)
+        if not _inside(root, path) or not os.path.isfile(path):
+            return None
     return path
 
 
@@ -257,6 +263,8 @@ def _run_cases(state, run_pk: str, project: m.Project, run_id: str, target: Dict
         if out.audio_path:
             root, ap = artifact_root(st), os.path.realpath(out.audio_path)
             out.audio_path = os.path.relpath(ap, root) if _inside(root, ap) else None
+            if out.audio_path:
+                storage.publish(st, ap)   # the bucket keeps it past this instance
         with state.sessions() as db:
             _record(db.get(m.SimCase, case_pk), db.get(m.TestCaseRow, case_pk), out)
             if out.seconds > 0:
@@ -331,6 +339,14 @@ class InlineExecutor(RunExecutor):
 
     def submit(self, state, run_pk: str) -> None:
         execute_run(state, run_pk)
+
+
+class QueueExecutor(RunExecutor):
+    """Leaves the run queued for a worker (``python -m hotato.cloud worker``):
+    for a server that gets no CPU between requests (HOTATO_CLOUD_BACKGROUND=queue)."""
+
+    def submit(self, state, run_pk: str) -> None:
+        return None
 
 
 class ThreadExecutor(RunExecutor):

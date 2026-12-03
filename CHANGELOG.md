@@ -15,6 +15,11 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato scenario generate --doc FILE` (repeatable) and `--from-calls DIR`: scenarios from product docs (each names its doc file and line) and from caller transcripts (one replay per distinct caller goal, duplicates reported); `--prompt` is now optional, and prompt-only output is unchanged.
 - `hotato import <vendor>`: bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, from an export file or the vendor's API (`--api`), as hotato test cases, assertions and judge rubrics, with `import-report.json` listing every field not mapped and why. See `docs/IMPORT.md`.
 - Hosted console: sign up and sign in by emailed link (`HOTATO_CLOUD_VERIFY_EMAIL`), so a self-serve Free workspace opens without an invite; links work once, for 30 minutes, and never reveal whether an email has an account.
+- Team app: `HOTATO_CLOUD_ARTIFACT_BUCKET` keeps recordings, contract bundles and review fixtures in a Cloud Storage bucket, with the artifact directory as a bounded local cache; retention and removals delete from the bucket.
+- Team app: `python -m hotato.cloud worker` runs due monitors, background jobs and queued test runs once (each phase held by a database lease, so overlapping runs are safe); `HOTATO_CLOUD_BACKGROUND=queue` leaves that work to it.
+- Team app: per-token and per-address rate limiting (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, HTTP 429 with `Retry-After`), database pool sizing (`HOTATO_CLOUD_DB_POOL_SIZE`, `HOTATO_CLOUD_DB_MAX_OVERFLOW`), `X-Request-ID` on every response, and JSON logs with Cloud Error Reporting fields (`HOTATO_CLOUD_LOG_FORMAT=json`).
+- Hosted Terraform: a private artifact bucket (soft delete, optional CMEK and age backstop), the worker as a Cloud Run job on Cloud Scheduler, database tier, availability and backup location as variables (today's values by default), and an uptime check plus 5xx and stalled-worker alerts for the app; `autopilot/ops/restore-drill.sh` restores into a scratch instance (prints only by default).
+- CI: the full suite with the cloud and SSO extras against a Postgres service, and a build-and-start check of `Dockerfile.cloud` (no push).
 
 ### Fixed
 - Hosted Terraform turns plans on (`HOTATO_CLOUD_PLANS=true`), so self-serve workspaces start on Free with its limits.
