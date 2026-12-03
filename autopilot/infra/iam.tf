@@ -164,7 +164,23 @@ resource "google_service_account_iam_member" "build_acts_as" {
   member             = "serviceAccount:${google_service_account.build.email}"
 }
 
-# Workload identity federation for GitHub: no keys. Only the named repo can act as the deployer.
+# Workload identity federation for GitHub: no keys. A token is accepted only from this repository
+# (matched by its numeric id, so a renamed or re-created repository of the same name gets nothing),
+# from branch main, from a push, manual or scheduled run (never pull_request_target, which runs
+# with ref = main on behalf of a pull request), and from a workflow file listed in
+# var.github_deployer_workflows. No workflow uses this pool today, so the list is empty and the
+# provider admits no token; the merge-to-main deploy uses its own pool (docs/DEPLOY.md).
+locals {
+  github_deployer_workflow_refs = [for w in var.github_deployer_workflows : "${var.github_repo}/${w}@refs/heads/main"]
+
+  github_oidc_condition = join(" && ", [
+    "assertion.repository_id == \"${var.github_repo_id}\"",
+    "assertion.ref == \"refs/heads/main\"",
+    "assertion.event_name in [\"push\", \"workflow_dispatch\", \"schedule\"]",
+    "assertion.job_workflow_ref in ${jsonencode(local.github_deployer_workflow_refs)}",
+  ])
+}
+
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github"
   display_name              = "GitHub"
@@ -175,10 +191,11 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "github-oidc"
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.repository" = "assertion.repository"
+    "google.subject"          = "assertion.sub"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
   }
-  attribute_condition = "assertion.repository == \"${var.github_repo}\""
+  attribute_condition = local.github_oidc_condition
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
@@ -187,7 +204,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 resource "google_service_account_iam_member" "github_deployer" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repo}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${var.github_repo_id}"
 }
 
 resource "google_project_iam_member" "deployer_builds" {

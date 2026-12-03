@@ -47,6 +47,26 @@ variable "github_repo" {
   description = "owner/name of the hotato repo."
 }
 
+variable "github_repo_id" {
+  type        = string
+  default     = "1290364502"
+  description = "Numeric id of the github_repo repository (gh api repos/OWNER/NAME --jq .id). The GitHub token conditions match it, not the name."
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repo_id))
+    error_message = "github_repo_id must be the numeric repository id."
+  }
+}
+
+variable "github_deployer_workflows" {
+  type        = list(string)
+  default     = []
+  description = "Workflow files (for example .github/workflows/x.yml) that may act as hotato-github-deployer, on main only. Empty: none may."
+  validation {
+    condition     = alltrue([for w in var.github_deployer_workflows : can(regex("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$", w))])
+    error_message = "Each entry is a workflow file path under .github/workflows/."
+  }
+}
+
 variable "alert_email" {
   type        = string
   description = "Email for the alerts the owner must act on: site or monitor down, budget kill-switch error, Atlas publish failed. Every other alert goes to the lane Pub/Sub channel (monitoring.tf)."

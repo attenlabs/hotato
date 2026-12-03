@@ -258,7 +258,7 @@ REPO_ID=$(gh api "repos/$REPO" --jq .id) || { echo "gh cannot read $REPO (gh aut
 PROVIDER_NAME="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER"
 PRINCIPAL="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository_id/$REPO_ID"
 MAPPING="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.environment=assertion.environment,attribute.job_workflow_ref=assertion.job_workflow_ref"
-CONDITION="assertion.repository_id == \"$REPO_ID\" && assertion.repository == \"$REPO\" && assertion.ref == \"refs/heads/main\" && assertion.environment == \"$ENV_NAME\" && assertion.job_workflow_ref == \"$REPO/$WORKFLOW@refs/heads/main\""
+CONDITION="assertion.repository_id == \"$REPO_ID\" && assertion.repository == \"$REPO\" && assertion.ref == \"refs/heads/main\" && assertion.event_name in [\"push\", \"workflow_dispatch\"] && assertion.environment == \"$ENV_NAME\" && assertion.job_workflow_ref == \"$REPO/$WORKFLOW@refs/heads/main\""
 
 # Cloud Run runtime accounts the pipeline deploys as (it needs act-as on each): the hotato-* jobs,
 # and the services hotato-monitor, hotato-billing, hotato-cloud.

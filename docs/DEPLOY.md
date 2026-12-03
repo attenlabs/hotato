@@ -98,11 +98,10 @@ the repository). It creates:
   `main`, from workflow file `.github/workflows/deploy.yml`, and from environment `production`. A
   pull request, a fork or any other workflow cannot use this pool.
 
-  The older pool `github`, managed by Terraform in `autopilot/infra/iam.tf`, is separate. Its
-  provider checks only the repository name, so any workflow of this repository on any branch can
-  act as `hotato-github-deployer` (Cloud Build editor, act-as `hotato-build`). Narrowing that
-  provider's `attribute_condition` to `main`, or removing the pool once this pipeline is live, is a
-  separate Terraform change.
+  The older pool `github` (Terraform, `autopilot/infra/iam.tf`, account `hotato-github-deployer`)
+  is held to the same rules: repository id, `refs/heads/main`, push, manual or scheduled runs, and
+  only the workflow files listed in `github_deployer_workflows`. No workflow uses it today, so that
+  list is empty and the provider admits no token.
 - **Service account `hotato-gha-deploy`**, which builds images and rolls them out:
   - Cloud Build editor; its builds run only as `hotato-build`
   - Cloud Run developer
