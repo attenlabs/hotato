@@ -341,6 +341,10 @@ def test_create_app_installs_both_features(tmp_path, monkeypatch):
     fake = types.ModuleType("hotato.cloud_openapi")
     fake.install = lambda app: called.append(app)
     monkeypatch.setitem(sys.modules, "hotato.cloud_openapi", fake)
+    # `from .. import cloud_openapi` reads the package attribute first once the real module was imported
+    # by another test in this worker, so replace that too.
+    import hotato
+    monkeypatch.setattr(hotato, "cloud_openapi", fake, raising=False)
     app = _limited_app(tmp_path)
     assert called == [app]
     names = [mw.cls.__name__ if hasattr(mw.cls, "__name__") else str(mw.cls)

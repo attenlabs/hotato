@@ -1,6 +1,12 @@
 # Builds the Hotato Cloud image (Dockerfile.cloud at the repository root: the team app) and pushes
 # it to the hotato Artifact Registry repository. Started by build/deploy-hosted.sh, which then
 # rolls it out to hotato-cloud; this file deploys nothing.
+#
+# Supply chain: Dockerfile.cloud installs a hashed lock on a digest-pinned base.
+# requestedVerifyOption VERIFIED makes Cloud Build record SLSA build provenance
+# for every image in `images` (stored with the image in Artifact Registry). How to
+# read it, and the SBOM and vulnerability scan Artifact Registry keeps:
+# docs/SUPPLY-CHAIN.md.
 substitutions:
   _REGION: us-central1
   _AR_REPO: hotato
@@ -15,6 +21,7 @@ images:
   - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/cloud:latest"
 options:
   logging: CLOUD_LOGGING_ONLY
+  requestedVerifyOption: VERIFIED
 
 # Run as hotato-build, which may read the uploaded source and push to the hotato repository; without
 # this the build runs as the default compute account, which has neither (403 on the source object).
