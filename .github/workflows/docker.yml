@@ -34,6 +34,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write      # Sigstore keyless signing + provenance attestation
+      attestations: write  # actions/attest-build-provenance
     steps:
       - name: Resolve the release tag
         id: rel
@@ -84,10 +86,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: mode=max
+          sbom: true
           tags: |
             ghcr.io/attenlabs/hotato:${{ steps.rel.outputs.version }}
             ghcr.io/attenlabs/hotato:latest
@@ -96,3 +101,21 @@ jobs:
             org.opencontainers.image.description=hotato self-host workspace (hotato serve)
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.rel.outputs.version }}
+
+      # Supply chain: sign the pushed image by digest with Sigstore keyless
+      # signing (the GitHub OIDC identity of this workflow; no key to keep) and
+      # attach a SLSA build-provenance attestation. build-push-action above also
+      # stores BuildKit provenance (mode=max) and an SPDX SBOM with the image.
+      # Verify commands: docs/SUPPLY-CHAIN.md.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image (cosign keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/attenlabs/hotato@${DIGEST}"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/attenlabs/hotato
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

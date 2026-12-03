@@ -13216,7 +13216,8 @@ Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gat
 - Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
 - Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
 - CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
-- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md)
+- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](CLOUD-API.md)
+- Every command, with an example: [CLI.md](CLI.md)
 - Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
 
 ## Where to begin
@@ -13272,6 +13273,9 @@ command): **[INIT.md](INIT.md)**.
 - [METHODOLOGY.md](../METHODOLOGY.md) - how the timing measurement works, end to end
 - [SECURITY-PACKET.md](SECURITY-PACKET.md) - one page for a security review: licence, data flow, provenance, SBOM, reporting
 - [THREAT-MODEL.md](THREAT-MODEL.md) - which commands are offline, which reach the network
+- [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) - how releases and images are built, signed and verified
+- [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md) - severity levels, roles, notification and post-mortems
+- [VERSIONING.md](VERSIONING.md) - SemVer, the public surface, deprecation windows, hosted API versions
 - [EGRESS.md](EGRESS.md) - every network call site mapped to its command
 - [VALIDATION.md](VALIDATION.md) - the three separate jobs hotato is validated on
 - [EVIDENCE-PACK.md](EVIDENCE-PACK.md) - the reproducible proof artifacts, ranked
@@ -13858,7 +13862,8 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 - [ ] Verify the published SBOM(s): download the `hotato-sbom` artifact of the `publish-pypi-oidc.yml` run (these are the attested SBOMs; the ones `release.yml` or a local `gen_sbom.py` run writes carry a different timestamp and will not match the attestation), re-run `python3 scripts/gen_sbom.py --check hotato.sbom.cdx.json` (and each `hotato.sbom.<profile>.cdx.json`) on them, and confirm each SBOM's `metadata.component.version` matches the release version. Attach these files to the GitHub release in place of any SBOM attached earlier.
 - [ ] Verify `uvx hotato demo` works from the published package (fresh machine or cleared uv cache): it renders and opens the failing demo report.
 - [ ] Verify `uvx hotato doctor` (self-test path) works from the published package.
-- [ ] Publish the GitHub release notes for the tag `vX.Y.Z` (created above), pointing at the CHANGELOG entry.
+- [ ] On a new minor version, update the supported-versions table in `SECURITY.md`.
+- [ ] Check the GitHub Release for `vX.Y.Z`: the `github-release` job in `release.yml` creates it on the tag push, with that version's CHANGELOG section as notes and the wheel, sdist and SBOMs attached. If the job did not run, `scripts/backfill_github_releases.sh --tags vX.Y.Z` (dry run) then `--apply`.
 - [ ] **Reconcile the public surfaces (release-blocking).** Run `python3 scripts/check_public_surfaces.py --online` from a clean network. It cross-checks the version across `pyproject.toml`, `hotato.__version__`, the git tag, the README Action pin, the CHANGELOG top entry, and `llms.txt` (offline group A), then asserts PyPI's `/pypi/hotato/<version>/json`, `hotato.dev/release.json`, `hotato.dev/llms.txt`, and the `hotato.dev/` landing page (Googlebot UA, no-cache) all report the shipped version and positioning with no retired overclaim (group B). The release is not done until this exits 0. If the site lags, redeploy from the `vX.Y.Z` tag and purge the Cloudflare HTML cache, then re-run. (Group A alone runs in CI with no egress.)
 
 ### Publishing path: PyPI Trusted Publishing (OIDC) -- DEFAULT
@@ -14816,8 +14821,9 @@ is the code in this repository, what the threat model covers, and how to report
 a vulnerability. Each answer links to the longer page it summarises.
 
 hotato is a command-line tool and Python package that tests voice agents. It
-scores call recordings, transcripts and traces on your own machine. There is
-no hosted hotato service and no telemetry.
+scores call recordings, transcripts and traces on your own machine. The CLI
+and package send no telemetry. The optional team console is separate: you can
+host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 
 ## At a glance
 

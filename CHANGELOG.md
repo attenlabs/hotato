@@ -15,6 +15,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato scenario generate --doc FILE` (repeatable) and `--from-calls DIR`: scenarios from product docs (each names its doc file and line) and from caller transcripts (one replay per distinct caller goal, duplicates reported); `--prompt` is now optional, and prompt-only output is unchanged.
 - `hotato import <vendor>`: bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, from an export file or the vendor's API (`--api`), as hotato test cases, assertions and judge rubrics, with `import-report.json` listing every field not mapped and why. See `docs/IMPORT.md`.
 - Hosted console: sign up and sign in by emailed link (`HOTATO_CLOUD_VERIFY_EMAIL`), so a self-serve Free workspace opens without an invite; links work once, for 30 minutes, and never reveal whether an email has an account.
+- Supply chain: the hosted image installs a hashed dependency lock (`deploy/requirements-cloud.txt`, `--require-hashes`) on a digest-pinned base; Dependabot tracks pip and docker; CI runs pip-audit and a Trivy image scan; ghcr images are cosign-signed with build provenance and an SBOM; Cloud Build records SLSA provenance. Verify commands: `docs/SUPPLY-CHAIN.md`.
+- GitHub Releases are created for every version tag, notes from this file, with the wheel, sdist and SBOMs attached; `scripts/backfill_github_releases.sh` backfills older tags.
+- `docs/CLI.md`: every command with a runnable example, generated from `hotato describe` and checked in CI; `docs/CLOUD-API.md`: the hosted `/api/v1` reference from its OpenAPI document; `docs/VERSIONING.md`, `docs/INCIDENT-RESPONSE.md`, and a rewritten `SECURITY.md` (private reporting routes, response targets, safe harbour, scope, supported versions).
 
 ### Fixed
 - Hosted Terraform turns plans on (`HOTATO_CLOUD_PLANS=true`), so self-serve workspaces start on Free with its limits.

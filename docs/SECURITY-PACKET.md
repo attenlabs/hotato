@@ -7,8 +7,9 @@ is the code in this repository, what the threat model covers, and how to report
 a vulnerability. Each answer links to the longer page it summarises.
 
 hotato is a command-line tool and Python package that tests voice agents. It
-scores call recordings, transcripts and traces on your own machine. There is
-no hosted hotato service and no telemetry.
+scores call recordings, transcripts and traces on your own machine. The CLI
+and package send no telemetry. The optional team console is separate: you can
+host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 
 ## At a glance
 

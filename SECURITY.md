@@ -1,10 +1,21 @@
 # Security Policy
 
-## Posture
+This page covers what Hotato sends where, how to report a vulnerability, what
+we do with a report and which versions get fixes. It applies to two things
+that share one codebase:
 
-Hotato has **no hosted backend and no telemetry**. `pip install hotato` pulls
-zero runtime dependencies, so the core is standard-library Python with nothing
-to phone home.
+- **The open-source package**: the `hotato` CLI, the Python API, the MCP
+  server, the pytest plugin, the GitHub Action and the container images built
+  from this repository (`ghcr.io/attenlabs/hotato`), including the team console
+  you run yourself (`hotato cloud serve`, `Dockerfile.cloud`).
+- **The hosted team console**, where Attention Labs offers it: the same console
+  code, operated by us. What it stores and its API are in
+  [`docs/CLOUD.md`](docs/CLOUD.md) and [`docs/CLOUD-API.md`](docs/CLOUD-API.md).
+
+## Posture: the open-source package
+
+The package sends **no telemetry**. `pip install hotato` pulls zero runtime
+dependencies, so the core is standard-library Python with nothing to phone home.
 
 Your call recordings stay on your machine. Scoring, scanning, input-health
 checks, reports, fixtures, comparison, verification, diagnosis, plans, patches,
@@ -20,6 +31,8 @@ reach out, and only against a stack, repository, or webhook you configured:
 - `ingest` runs a webhook worker you host; it treats payloads as data, never as
   instructions.
 - `issue` and `pr` act on GitHub through your existing local `gh` auth.
+- `cloud push` posts test runs and monitor events to the team console URL you
+  pass, with that console's project token.
 - `apply` operates on a fresh staging clone only, dry-run by default; it never
   mutates the source or a production stack.
 
@@ -94,19 +107,85 @@ and the pass/fail outcome. `hotato contract inspect --format json` and
 fields without the audio; reach for the bundle or an embedded-audio report
 only once that is not enough.
 
-## Reporting
+## Reporting a vulnerability
 
-Do not open a public GitHub issue for:
+Report privately. Do not open a public GitHub issue, discussion or pull request for:
 
-- vulnerabilities in Hotato or its packaging
-- anything involving call recordings, consent, PII, PHI, or private audio
+- a vulnerability in Hotato, its packaging, its images or the hosted console;
+- anything involving call recordings, consent, PII, PHI or private audio.
 
-Email: contact@attentionlabs.ai
+Two private routes:
 
-Include what you found, how to reproduce it, and your version
-(`hotato --version`). You will get an acknowledgement within 3 business days.
+- **GitHub**: the "Report a vulnerability" button on this repository's
+  [Security tab](https://github.com/attenlabs/hotato/security), where shown.
+- **Email**: contact@attentionlabs.ai, subject starting `SECURITY:`.
+
+Include what you found, how to reproduce it, the impact you see, and your
+version (`hotato --version`, or the image digest). Please do not send real
+call recordings or personal data; a synthetic reproduction is enough.
+
+## What happens after you report
+
+| Step | Target |
+|---|---|
+| Acknowledgement | within 3 business days |
+| First assessment (accepted or not, severity) | within 10 business days |
+| Fix for a critical or high severity issue | within 30 days of the assessment |
+| Fix for a medium or low severity issue | in a following release, within 90 days |
+| Public disclosure | coordinated with you, by default when the fix ships and at most 90 days after your report |
+
+We keep you updated until the fix ships, credit you in the advisory and the
+CHANGELOG unless you ask us not to, and publish a GitHub Security Advisory
+(with a CVE where one applies) for every accepted vulnerability in a released
+version. If a fix needs longer, we tell you why and agree a new date with you.
+Incidents in the hosted console follow
+[`docs/INCIDENT-RESPONSE.md`](docs/INCIDENT-RESPONSE.md).
+
+## Safe harbour
+
+We will not take legal action against, or ask a provider to act against, anyone
+who researches and reports in good faith under this policy. Good faith means:
+
+- you test against your own installation, your own account or the bundled
+  demo data, never another person's account or data;
+- you stop and report as soon as you reach data that is not yours, and do not
+  keep, share or use it;
+- you avoid degrading the service for others (no volumetric denial of service,
+  no spam, no automated scanning that floods the hosted console);
+- you give us reasonable time to fix the issue before you disclose it.
+
+If a third party brings a claim over research that followed this policy, we will
+say publicly that you acted with our authorisation.
+
+## Scope
+
+In scope:
+
+- the `hotato` package from PyPI and this repository, at a supported version;
+- the container images `ghcr.io/attenlabs/hotato` (workspace and `-cloud`);
+- the team console, self-hosted or hosted by us when offered, including its
+  `/api/v1` machine API, sign-in, SSO and tenant isolation;
+- the release and build pipeline in this repository (workflows, signing,
+  provenance).
+
+Out of scope:
+
+- the voice platforms, model providers and other services you connect Hotato
+  to (report those to their vendor);
+- findings that need a compromised machine, a malicious local administrator or
+  physical access;
+- volumetric denial of service, social engineering and spam;
+- automated scanner output without a demonstrated impact.
 
 ## Supported versions
 
-Security fixes land in the latest release; upgrade to the newest version and
-confirm the issue reproduces there before reporting.
+| Version | Security fixes |
+|---|---|
+| 1.24.x (latest minor) | Yes |
+| older than 1.24 | No: upgrade to the latest release |
+| Hosted console | Always the current deployment; fixes are deployed by us |
+
+Fixes ship as a new patch release of the latest minor version. Confirm an issue
+reproduces on the latest release before reporting. How releases are built,
+signed and verified: [`docs/SUPPLY-CHAIN.md`](docs/SUPPLY-CHAIN.md); how versions
+and deprecations work: [`docs/VERSIONING.md`](docs/VERSIONING.md).
