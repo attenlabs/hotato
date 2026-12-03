@@ -185,7 +185,10 @@ cmd_infra() {
       if grep -qE '^[[:space:]]*self_maintain[[:space:]]*=[[:space:]]*true' "$WORK/hotato.tfvars"; then
         result infra "not applied: self_maintain = true, the hotato-infra-apply trigger applies infra"; return 0
       fi
-      if grep -qE '^(delete|replace) ' "$WORK/infra.actions" && [ "${ALLOW_DESTROY:-0}" != 1 ]; then
+      # Replacing a content-addressed upload (the kill-switch source zip, named by its source hash)
+      # loses nothing: it is the one replacement the deploy makes without allow_destroy.
+      if grep -E '^(delete|replace) ' "$WORK/infra.actions" | grep -vqE '^replace google_storage_bucket_object\.killswitch_src$' \
+         && [ "${ALLOW_DESTROY:-0}" != 1 ]; then
         result infra "refused: the plan deletes or replaces resources (dispatch with allow_destroy)"
         exit 3
       fi
