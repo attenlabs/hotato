@@ -623,6 +623,18 @@ def test_meter_crash_before_ledger_resends_the_same_identifier(store, monkeypatc
 
 # ---- HTTP front end -------------------------------------------------------------
 
+def test_service_health_answers_like_healthz(store, tmp_path):
+    pytest.importorskip("fastapi")
+    from billing import service
+    from billing.blobs import LocalBlobs
+    from fastapi.testclient import TestClient
+    c = TestClient(service.create_app(store=store, secrets=SECRET,
+                                      blobs=LocalBlobs(str(tmp_path / "blobs"))))
+    a, b = c.get("/healthz"), c.get("/health")
+    assert a.status_code == b.status_code == 200
+    assert a.json() == b.json() == {"ok": True}
+
+
 def test_service_webhook_and_order_lookup(store, tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient

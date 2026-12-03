@@ -249,7 +249,8 @@ check_script() {  # the component's existing read-only --check, if it has one
 }
 health_path() {
   # hotato-monitor: /robots.txt is the one path its token does not gate (Dockerfile.monitor)
-  case "$1" in hotato-cloud|hotato-billing) echo /healthz ;; hotato-monitor) echo /robots.txt ;; esac
+  # Cloud Run reserves /healthz on run.app (its own 404, never the container), so /health
+  case "$1" in hotato-cloud|hotato-billing) echo /health ;; hotato-monitor) echo /robots.txt ;; esac
 }
 
 image_exists() { gc artifacts docker images describe "$1" --format='value(image_summary.digest)' >/dev/null 2>&1; }

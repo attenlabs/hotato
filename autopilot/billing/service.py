@@ -5,7 +5,7 @@
   POST /orders/<checkout id>/uploads  {name, size} -> signed resumable upload for one recording
   POST /orders/<checkout id>/done     {repo, stack} -> uploads complete, scoring starts
   GET  /r/<release token>/<file>      report.html or bundle.zip of a released sprint (private URL)
-  GET  /healthz
+  GET  /healthz, /health
 
 Env: STATE_BUCKET, SPRINT_BUCKET, SITE_ORIGIN (default https://hotato.dev),
 GCP_PROJECT. Secrets (env first, else read from Secret Manager at run time, so an empty secret
@@ -130,6 +130,7 @@ def create_app(store=None, hosted=None, secrets=None, blobs=None):
         return RedirectResponse(url, status_code=303, headers={**NO_STORE,
                                                                "Referrer-Policy": "no-referrer"})
 
+    @app.get("/health")  # Cloud Run reserves /healthz on run.app; external checks use this
     @app.get("/healthz")
     def healthz():
         return {"ok": True}

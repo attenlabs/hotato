@@ -125,6 +125,13 @@ def test_healthz_and_security_headers(app):
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
+def test_health_answers_like_healthz(app):
+    c = TestClient(app)
+    a, b = c.get("/healthz"), c.get("/health")
+    assert b.status_code == a.status_code == 200
+    assert b.json() == a.json() == {"ok": True}
+
+
 # ----------------------------------------------------------------------- auth
 
 def test_signup_then_every_page_renders_empty(alice):
