@@ -45,6 +45,7 @@
   <a href="{{ base }}/alerts" {% if section == 'alerts' %}aria-current="page"{% endif %}>Alerts</a>
   <a href="{{ base }}/settings" {% if section == 'settings' %}aria-current="page"{% endif %}>Settings</a>
   {% if request.app.state.settings.plans and ctx is defined and ctx.is_owner %}<a href="/billing?org={{ org.id|urlencode }}">Billing</a>{% endif %}
+  {% if ctx is defined and ctx.is_owner and not is_demo(request) %}<a href="/orgs/{{ org.id|urlencode }}/security">Security</a>{% endif %}
   {% if projects|length > 1 %}<a href="/">Switch project</a>{% endif %}
 </nav>
 {% endif %}

@@ -17,6 +17,7 @@ from . import (
     demo,
     deps,
     emailauth,
+    enterprise,
     jobs,
     plans,
     runs,
@@ -115,4 +116,5 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
+    enterprise.install(app)  # SSO, audit log, retention, redaction, export
     return app
