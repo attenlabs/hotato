@@ -48,9 +48,39 @@ def test_heartbeat_line_and_file(tmp_path, capsys, monkeypatch):
     s = store(tmp_path)
     assert common.run_job("atlasx", lambda st, r: {"n": 1}, s) == 0
     out = lines(capsys)
-    assert {"hotato_heartbeat": "atlasx", "severity": "INFO"} in out
+    assert {"hotato_heartbeat": "atlasx", "outcome": "ok", "severity": "INFO"} in out
     hb = s.get_json("heartbeats/atlasx.json")
     assert hb["outcome"] == "ok" and hb["version"] == "abc123" and hb["time"]
+
+
+def test_a_skip_logs_its_reason_and_never_reads_as_work(tmp_path, capsys):
+    """A run that exits 0 having done nothing says so, and why, in its last line (3 Dec 2026: the
+    hourly Atlas run skipped for hours on a busy store and logged only status=ok)."""
+    s = store(tmp_path)
+
+    def busy(st, r):
+        r["skipped"] = "store busy: atlas-recheck since 2026-12-03T03:31:52Z"
+        return r["skipped"]
+    assert common.run_job("atlasx", busy, s) == 0
+    out = lines(capsys)
+    end = [o for o in out if o.get("job") == "atlasx" and "status" in o][-1]
+    assert end["skipped"].startswith("store busy: atlas-recheck") and end["severity"] == "NOTICE"
+    assert {"hotato_heartbeat": "atlasx", "outcome": "skipped", "severity": "INFO"} in out
+    assert s.get_json("heartbeats/atlasx.json")["last_ok"] is None
+
+
+def test_a_skip_without_a_reason_still_says_it_skipped(tmp_path, capsys):
+    s = store(tmp_path)
+    assert common.run_job("atlasx", lambda st, r: {"skipped": True}, s) == 0
+    end = [o for o in lines(capsys) if o.get("job") == "atlasx" and "status" in o][-1]
+    assert end["skipped"] == "no reason given"
+
+
+def test_an_outcome_string_is_on_the_last_line(tmp_path, capsys):
+    s = store(tmp_path)
+    assert common.run_job("atlasx", lambda st, r: "busy: deployed", s) == 0
+    end = [o for o in lines(capsys) if o.get("job") == "atlasx" and "status" in o][-1]
+    assert end == {"job": "atlasx", "status": "ok", "outcome": "busy: deployed"}
 
 
 def test_crash_alerts_reraises_and_skips_heartbeat(tmp_path, capsys):
@@ -609,9 +639,10 @@ def test_skipped_run_writes_heartbeat_outcome_skipped(tmp_path, capsys, fn):
     s = store(tmp_path)
     assert common.run_job("skippy", fn, s) == 0
     out = lines(capsys)
-    assert {"hotato_heartbeat": "skippy", "severity": "INFO"} in out  # log line unchanged: the job is alive
+    assert {"hotato_heartbeat": "skippy", "outcome": "skipped", "severity": "INFO"} in out  # the job is alive, and says it skipped
     assert s.get_json("heartbeats/skippy.json")["outcome"] == "skipped"
-    assert {"job": "skippy", "status": "ok"} in out and not alerts(out)
+    end = [o for o in out if o.get("job") == "skippy"][-1]
+    assert end["status"] == "ok" and end["skipped"] in ("store busy", "backlog empty") and not alerts(out)
 
 
 def test_work_run_keeps_outcome_ok(tmp_path, capsys):

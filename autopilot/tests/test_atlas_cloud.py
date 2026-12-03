@@ -781,6 +781,114 @@ def test_the_writer_lock_is_held_through_the_deploy(hourly, store, monkeypatch, 
     assert state.Objects(store).read(state.LOCK_KEY) == (None, 0)  # released afterwards
 
 
+def hold_lock(store, holder):
+    state.Objects(store).write(state.LOCK_KEY, json.dumps(
+        {"holder": holder, "execution": "other-exec", "acquired": "2026-12-03T03:31:52Z",
+         "expires": (common.now() + dt.timedelta(hours=1)).isoformat()}).encode(), 0)
+
+
+def test_a_store_busy_with_the_recheck_still_republishes_the_saved_store(hourly, store, monkeypatch, tmp_path):
+    """3 Dec 2026: the nightly recheck held the writer lock for hours and every hourly run in that
+    window skipped and exited 0, while a site release had put the 27 Aug pages back live."""
+    job, fake = hourly
+    hold_lock(store, "atlas-recheck")
+    seen = {}
+    monkeypatch.setattr(job, "site_tree", lambda rec, w: (str(tmp_path), {"commit": "c" * 40}))
+    monkeypatch.setattr(job, "render_pages", lambda w, tree: 0)
+
+    def publish(store_, rec, w, tree, live, j, db_gen=0, lock=None):
+        seen.update(db_gen=db_gen, lock=lock, db=sqlite3.connect(w.db).execute(
+            "SELECT count(*) FROM patterns").fetchone()[0])
+        return "deployed"
+    monkeypatch.setattr(job, "publish", publish)
+    gens = state.Objects(store).generations(state.DB_KEY)
+    rec = {}
+    assert job.run(store, rec) == "busy: deployed"
+    assert seen == {"db_gen": gens[0], "lock": None, "db": len(IDS)}  # the saved store, rendered
+    assert not any(c in a for a in fake.calls for c in ("collect", "propose", "review"))
+    assert state.Objects(store).generations(state.DB_KEY) == gens  # nothing saved
+    assert json.loads(state.Objects(store).read(state.LOCK_KEY)[0])["holder"] == "atlas-recheck"  # untouched
+    assert rec["busy"].startswith("atlas-recheck") and "skipped" not in rec
+    assert job.verdict("busy: deployed") == "inconclusive"  # never promotes a candidate
+
+
+def test_a_store_busy_with_another_hourly_run_is_a_skip_with_its_reason(hourly, store):
+    job, fake = hourly
+    hold_lock(store, "atlas")
+    rec = {}
+    out = job.run(store, rec)
+    assert out == rec["skipped"] and out.startswith("store busy: atlas since") and fake.calls == []
+
+
+def test_a_busy_store_that_does_not_read_back_is_reported_not_restored(hourly, store, monkeypatch):
+    job, fake = hourly
+    o = state.Objects(store)
+    o.write(state.DB_KEY, b"garbage", o.generation(state.DB_KEY))
+    hold_lock(store, "atlas-recheck")
+    monkeypatch.setattr(job, "publish", lambda *a, **k: pytest.fail("must not publish"))
+    rec = {}
+    assert job.run(store, rec).startswith("store busy (atlas-recheck")
+    assert "skipped" in rec and o.read(state.DB_KEY)[0] == b"garbage"  # no restore under another's lock
+
+
+def publish_heartbeat(store, at):
+    store.put_json(f"{common.HEARTBEAT_PREFIX}atlas-publish.json",
+                   {"time": at.isoformat(), "outcome": "ok", "last_ok": at.isoformat()})
+
+
+def test_a_run_fails_loudly_once_nothing_was_published_for_26_hours(store, monkeypatch):
+    import atlas_job as job
+    monkeypatch.setenv("DRY_RUN", "0")
+    at = dt.datetime(2026, 12, 3, 4, tzinfo=dt.timezone.utc)
+    store.put_json(job.MANIFEST_KEY, {"verified": True, "deployed": "2026-08-27T18:20:00+00:00"})
+    publish_heartbeat(store, at - dt.timedelta(hours=25))
+    rec = {}
+    job.require_recent_publish(store, rec, "store busy: atlas-recheck", at=at)  # 25 h: still fine
+    assert rec["last_publish"].startswith("2026-12-02T03:00")
+    publish_heartbeat(store, at - dt.timedelta(hours=27))
+    with pytest.raises(job.NotPublished, match=r"not been published for 27\.0 h.*store busy: atlas-recheck"):
+        job.require_recent_publish(store, {}, "store busy: atlas-recheck", at=at)
+    monkeypatch.setenv("ATLAS_PUBLISH_MAX_AGE_H", "30")
+    job.require_recent_publish(store, {}, "x", at=at)
+
+
+def test_a_verified_deploy_counts_when_the_heartbeat_file_is_missing(store, monkeypatch):
+    import atlas_job as job
+    monkeypatch.setenv("DRY_RUN", "0")
+    at = dt.datetime(2026, 12, 3, 4, tzinfo=dt.timezone.utc)
+    store.put_json(job.MANIFEST_KEY, {"verified": True, "deployed": "2026-12-03T03:08:34+00:00"})
+    job.require_recent_publish(store, {}, "deployed", at=at)
+    store.put_json(job.MANIFEST_KEY, {"verified": False, "deployed": "2026-12-03T03:08:34+00:00"})
+    with pytest.raises(job.NotPublished, match="no confirmed publish on record"):
+        job.require_recent_publish(store, {}, "unverified", at=at)
+
+
+def test_bring_up_and_shadow_are_not_held_to_the_publish_limit(store, monkeypatch):
+    import atlas_job as job
+    monkeypatch.setenv("DRY_RUN", "0")
+    rec = {}
+    job.require_recent_publish(store, rec, "store only")  # nothing was ever published
+    assert rec["last_publish"].startswith("never")
+    store.put_json(job.MANIFEST_KEY, {"verified": True, "deployed": "2026-08-27T18:20:00+00:00"})
+    monkeypatch.setenv("DRY_RUN", "1")
+    job.require_recent_publish(store, {}, "shadow")
+
+
+def test_a_skipping_hourly_run_exits_non_zero_once_the_pages_are_26_hours_old(hourly, store, monkeypatch, capsys):
+    """End to end through the job wrapper: a run that skips, while nothing was published for 26 h,
+    is a failed Cloud Run execution with the reason, not a quiet exit 0."""
+    job, fake = hourly
+    hold_lock(store, "atlas")
+    publish_heartbeat(store, common.now() - dt.timedelta(hours=30))
+    store.put_json(job.MANIFEST_KEY, {"verified": True, "deployed": "2026-08-27T18:20:00+00:00"})
+    with pytest.raises(job.NotPublished):
+        common.run_job("atlas", job.work_for("run"), store)
+    out = capsys.readouterr().out
+    assert "job_crash" in out and "not been published for 30" in out
+    publish_heartbeat(store, common.now() - dt.timedelta(hours=1))
+    assert common.run_job("atlas", job.work_for("run"), store) == 0  # a recent publish: a plain skip
+
+
 @pytest.mark.parametrize("outcome,settled", [
     ("deployed", "promoted"), ("current", "promoted"), ("shadow", "promoted"),
     ("shrink refused", "rejected"), ("refused", "rejected"),
