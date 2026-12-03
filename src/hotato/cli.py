@@ -705,6 +705,14 @@ _EXIT_CODES: dict = {
             "range, a call with no caller turn, or an --out that already holds "
             "files without --force"),
     ),
+    "import": (
+        (0, "the vendor's tests were mapped and written (cases, checks, rubrics) "
+            "with import-report.json listing every field that did not map"),
+        (2, "usage error / unusable input: an unknown vendor, neither or both "
+            "of FILE and --api, an unreadable or malformed export, --api with "
+            "no key in the vendor's environment variable, an API error, no "
+            "tests found, or an --out that already holds files without --force"),
+    ),
     "scenario validate": (
         (0, "every conversation-test / scenario.v1 file validated"),
         (2, "at least one file is malformed, or a usage error (no file/dir, or "
@@ -4936,6 +4944,22 @@ def _cmd_generate(args) -> int:
             paths=paths), indent=2))
     else:
         print(P.render_text_summary(suite, args.out), end="")
+    return 0
+
+
+def _cmd_import(args) -> int:
+    """``hotato import <vendor> FILE|--api``."""
+    from . import importers as _imp
+
+    report = _imp.run_import(args.vendor, file=args.file, api=args.api,
+                             ids=args.ids, out=args.out, force=args.force,
+                             base_url=args.base_url)
+    if args.format == "json":
+        print(_errors.safe_json_dumps(dict(
+            report, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION),
+            indent=2))
+    else:
+        print(_imp.render_summary(report), end="")
     return 0
 
 
@@ -10041,6 +10065,66 @@ def build_parser() -> argparse.ArgumentParser:
                           "model provider")
     _add_format_arg(gen, choices=("text", "json"))
     gen.set_defaults(func=_cmd_generate)
+
+    # --- import: a vendor's test library into hotato's native files --------
+    imp = sub.add_parser(
+        "import",
+        help="import a voice-agent test library from Bluejay, Roark, Coval, "
+             "Vapi, ElevenLabs or Cekura",
+        description=(
+            "Read a vendor's exported tests (a file or directory you already "
+            "hold: the default, offline) or fetch them with --api using your "
+            "own key from the vendor's environment variable, then write them "
+            "as hotato's native files: one `hotato test run` case per test "
+            "(persona, goal, success criteria, forbidden behaviour, expected "
+            "tool calls) under scenarios/, exact-text and regex checks as an "
+            "assert.v1 assertions.json, model-judged scoring rules as "
+            "rubrics.json, and import-report.json. Every source field that "
+            "has no hotato equivalent is listed in the report with its value; "
+            "nothing is dropped silently. A test with no success condition is "
+            "written under incomplete/ with the reason. Vendors and their "
+            "inputs: bluejay (Bluejay as Code YAML), roark (Config as Code "
+            "YAML), coval (test-set CSV/XLSX or API JSON), vapi (test suite "
+            "/ simulation / eval JSON), elevenlabs (agent test JSON), cekura "
+            "(scenario JSON from `cekura scenarios list --format json`). "
+            "Full field maps: docs/IMPORT.md."
+        ),
+        epilog=(
+            _exit_codes_epilog("import") + "\n\n"
+            "Examples:\n"
+            "  hotato import bluejay bluejay/ --out tests/hotato\n"
+            "  hotato import coval test-set.csv\n"
+            "  VAPI_API_KEY=... hotato import vapi --api --id <test-suite-id>\n"
+            "  hotato test run hotato-tests/bluejay/scenarios --agent chat:URL"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    imp.add_argument("vendor", choices=["bluejay", "roark", "coval", "vapi",
+                                        "elevenlabs", "cekura"],
+                     help="the tool the tests come from")
+    imp.add_argument("file", nargs="?", default=None, metavar="FILE|DIR",
+                     help="the vendor's export: a file, or a directory read "
+                          "recursively")
+    imp.add_argument("--api", action="store_true",
+                     help="fetch with the vendor's documented read API, using "
+                          "the key in its environment variable (see "
+                          "docs/IMPORT.md); the key is sent only to the "
+                          "vendor's API host")
+    imp.add_argument("--id", dest="ids", action="append", default=None,
+                     metavar="ID",
+                     help="with --api: limit to this suite / simulation / "
+                          "test set / test id (repeatable); default: every "
+                          "one the key can list")
+    imp.add_argument("--base-url", default=None, metavar="URL",
+                     help="with --api: the vendor API base URL (a regional or "
+                          "self-hosted endpoint); default: the vendor's "
+                          "documented public API")
+    imp.add_argument("--out", default=None, metavar="DIR",
+                     help="output directory (default: hotato-tests/<vendor>)")
+    imp.add_argument("--force", action="store_true",
+                     help="overwrite files an earlier import wrote in --out")
+    _add_format_arg(imp, choices=("text", "json"))
+    imp.set_defaults(func=_cmd_import)
 
     # --- conversation: verify a conversation artifact -----------------------
     cvp = sub.add_parser(
