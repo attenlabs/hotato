@@ -159,3 +159,9 @@ The scripts below still work for one-off use:
 The pipeline does not take over the go-live steps that need a person: Stripe, DNS and domain
 verification, secrets, the kill flag, schedules, and promotion out of shadow. Those stay with
 `hosted-golive.sh`, `bench-go-live.sh` and `bootstrap.sh`.
+
+## After a deploy: the nightly truth check
+
+`.github/workflows/truth-check.yml` checks every night, read-only, that the last `deploy` run on
+`main` succeeded and that the live site, the release on PyPI and (once it resolves)
+`app.hotato.dev/healthz` agree with what hotato.dev says. See [TRUTH-CHECK.md](TRUTH-CHECK.md).
