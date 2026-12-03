@@ -19,8 +19,10 @@ from . import (
     emailauth,
     enterprise,
     jobs,
+    observability,
     oidc,
     plans,
+    ratelimit,
     runs,
     simrun,
     usage,
@@ -50,7 +52,7 @@ def create_app(settings: Optional[Settings] = None, *,
     # The demo's read-only gate sits on the app itself, ahead of every route.
     app = FastAPI(title="hotato cloud", docs_url=None, redoc_url=None, openapi_url=None,
                   dependencies=[Depends(deps.refuse_demo_writes)])
-    engine = m.make_engine(settings.database_url)
+    engine = m.engine_for(settings)
     m.ensure_schema(engine)
     env = Environment(loader=PackageLoader("hotato.cloud", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
@@ -64,14 +66,18 @@ def create_app(settings: Optional[Settings] = None, *,
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
-    st.executor = executor or simrun.ThreadExecutor()
+    queue = settings.background == "queue"
+    st.executor = executor or (simrun.QueueExecutor() if queue else simrun.ThreadExecutor())
     st.case_runner = case_runner or simrun.EngineCaseRunner()
     st.job_runner = job_runner or (jobs.InlineJobRunner()
                                    if isinstance(st.executor, simrun.InlineExecutor)
+                                   else jobs.QueueJobRunner() if queue
                                    else jobs.ThreadJobRunner())
     st.agent_cache = agents.AgentListCache()
     web.install_log_redaction()
+    observability.configure_logging(settings)
     st.css, st.js = APP_CSS, APP_JS
+    ratelimit.install(app, settings)   # inside the security headers: a 429 carries them
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -119,4 +125,5 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(api.router)
     app.include_router(admin.router)
     enterprise.install(app)  # SSO, audit log, retention, redaction, export
+    observability.install(app)  # outermost: every response carries X-Request-ID
     return app

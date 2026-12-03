@@ -110,6 +110,21 @@ now; saving a new key lists it afresh.
 `python -m hotato.cloud monitor-tick` and `python -m hotato.cloud --drain` also run every
 queued job that is due, including a webhook retry whose timer died with a restart.
 
+### The worker
+
+`python -m hotato.cloud worker` does all of the periodic work once and exits: the project
+monitors that are due, the queued background jobs whose time has come, then the due scenario
+schedules and queued test runs until none is left (or `--budget-s`, default 3000 seconds, is
+spent). Run it every minute from cron or a scheduled job. It prints one JSON summary line and
+exits 1 when a phase raised. Overlapping runs are safe: each monitor, job and test run is
+claimed atomically, and each phase is held by a lease in the `cloud_worker_leases` table, so a
+run that starts while another is still draining test runs skips that phase and does the rest.
+A lease whose holder died expires after 15 minutes.
+
+With `HOTATO_CLOUD_BACKGROUND=queue` the web server only queues test runs and jobs, and the
+worker runs them. Use it where the server gets no CPU between requests (Cloud Run with CPU
+allocated only during requests); a test run then starts at the worker's next run.
+
 ## Send data to it
 
 1. In Settings create an API token (shown once; stored as a hash). Note the project id.
@@ -140,7 +155,7 @@ send to: Slack, Microsoft
 Teams, a JSON webhook, a PagerDuty routing key and email recipients. Webhook URLs and the
 routing key are stored encrypted and never shown again; a blank field keeps the saved value.
 
-Runs happen when a scheduler calls the tick, for example every 5 minutes from cron or a Cloud
+Runs happen when a scheduler calls the tick ([the worker](#the-worker) includes it), for example every 5 minutes from cron or a Cloud
 Run job:
 
 ```bash
@@ -175,6 +190,17 @@ private-network host is refused when saved and skipped when a run delivers.
 | `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
 | `HOTATO_SMTP_HOST`, `HOTATO_SMTP_FROM` | The SMTP relay for email alerts (both required for email). Always STARTTLS. |
 | `HOTATO_SMTP_PORT`, `HOTATO_SMTP_USER`, `HOTATO_SMTP_PASSWORD` | Relay port (default 587) and optional login. |
+| `HOTATO_CLOUD_ARTIFACT_DIR` | Where recordings of console runs, contract bundles and review fixtures are kept. Default `hotato-cloud-artifacts`. |
+| `HOTATO_CLOUD_ARTIFACT_BUCKET` | A Cloud Storage bucket that holds those files; the directory above is then a local cache. Reads fetch a missing file from the bucket; retention and removals delete from it. Authenticates as the instance's service account (metadata server). Unset = the directory is the store. |
+| `HOTATO_CLOUD_ARTIFACT_PREFIX`, `HOTATO_CLOUD_ARTIFACT_CACHE_MB` | Object name prefix in the bucket; the most the local cache keeps (files already in the bucket are evicted oldest first). Default none / 0 = no bound. |
+| `HOTATO_CLOUD_BACKGROUND` | `thread` (default): test runs and jobs run on in-process threads. `queue`: they wait for [the worker](#the-worker). |
+| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, `HOTATO_CLOUD_RATE_LIMIT_BURST` | Requests a minute per API token (a request with a bearer token or `?token=`), or per client address without one, and the burst allowed. Past it: HTTP 429 with `Retry-After` in seconds (JSON under `/api/`). Counted in each server process. `/healthz` and `/static/` are exempt. Default 0 = no limit. |
+| `HOTATO_CLOUD_DB_POOL_SIZE`, `HOTATO_CLOUD_DB_MAX_OVERFLOW` | Database connections each process keeps open, and may open beyond that under load. Default 5 and 10. Keep (processes x both) under the database's connection limit. The hosted worker and retention jobs set 2 and 0. |
+| `HOTATO_CLOUD_LOG_FORMAT` | `json`: one JSON object a line with `severity`, `request_id` and, for an exception, the Cloud Error Reporting event fields. Default plain text. |
+
+Every response carries `X-Request-ID`: the caller's own when it sends a short one (letters,
+digits, `.`, `_`, `:`, `-`, at most 128), else a new one. Log lines written while serving the
+request carry the same id, and an unhandled error answers 500 naming it.
 
 Run it behind a TLS-terminating proxy for anything but local use.
 
@@ -260,11 +286,35 @@ and alert destinations.
 
 ## Backup
 
-Everything is in the database. Postgres:
+Everything except recordings, contract bundles and review fixtures is in the database; those
+are files under `HOTATO_CLOUD_ARTIFACT_DIR` (back the directory up with the database), or
+objects in `HOTATO_CLOUD_ARTIFACT_BUCKET`. Postgres:
 `docker compose -f docker-compose.cloud.yml exec db pg_dump -U hotato hotato > hotato-backup.sql`.
 SQLite: `sqlite3 hotato-cloud.sqlite3 ".backup out.sqlite3"`. Keep `HOTATO_CLOUD_SECRET` with
 the backup: saved connection keys cannot be decrypted without it. Restore: load the dump into an
 empty database and start the app with the same secret.
+
+### The hosted app (Cloud SQL)
+
+The hosted app's database is a Cloud SQL instance (`autopilot/infra/hosted.tf`). What its
+configuration gives, at the defaults:
+
+- Automated daily backups, the newest 14 kept, and point-in-time recovery from 7 days of
+  write-ahead log. Recovery point: a restore can return to any chosen moment in the last 7
+  days; what was written after that moment is not in the restored copy.
+- `hosted_db_availability_type` `ZONAL` (default): one zone, no standby. If the zone fails, the
+  database is down until it recovers or is restored into a new instance. `REGIONAL`: a standby
+  in a second zone takes over automatically. It needs a dedicated-core `hosted_db_tier`.
+- `hosted_db_backup_location`: where the backups are stored. Empty (default) is Cloud SQL's
+  default location; naming a region other than the instance's keeps backups out of its region.
+- Recordings live in a separate bucket with soft delete (`hosted_artifact_soft_delete_days`,
+  default 7): a deleted object can be restored for that long.
+
+No recovery time objective is stated here: it is what a restore drill measures. Run
+`autopilot/ops/restore-drill.sh` (prints the steps; `--go` runs them). It restores a recent
+point in time into a new scratch instance, waits until it serves, optionally counts the main
+tables (`DRILL_PSQL=1`), prints how many minutes the restore took, and deletes the scratch
+instance. It never writes to the production instance. Keep the printed line from each drill.
 
 ## Upgrade
 

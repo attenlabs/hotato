@@ -445,8 +445,16 @@ def ensure_schema(engine) -> list:
     return added
 
 
-def make_engine(url: str):
+def make_engine(url: str, *, pool_size: Optional[int] = None,
+                max_overflow: Optional[int] = None):
+    """``pool_size`` / ``max_overflow`` (Settings.db_pool_size / db_max_overflow)
+    bound the connections one process holds on a server database; None keeps
+    SQLAlchemy's defaults. SQLite ignores them."""
     kw: dict = {"pool_pre_ping": True}
+    if pool_size is not None:
+        kw["pool_size"] = max(1, pool_size)
+    if max_overflow is not None:
+        kw["max_overflow"] = max(0, max_overflow)
     if url.startswith("sqlite"):
         kw = {"connect_args": {"check_same_thread": False}}
         if url in ("sqlite://", "sqlite:///:memory:"):
@@ -459,6 +467,12 @@ def make_engine(url: str):
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
     return engine
+
+
+def engine_for(settings):
+    """The engine for ``settings``: its database URL and connection pool size."""
+    return make_engine(settings.database_url, pool_size=getattr(settings, "db_pool_size", None),
+                       max_overflow=getattr(settings, "db_max_overflow", None))
 
 
 def make_session_factory(engine):
@@ -775,4 +789,14 @@ class SsoLoginState(Base):
     next_path: Mapped[str] = mapped_column(String(500), default="/")
     test_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class WorkerLease(Base):
+    """A named lease one worker holds while it runs a phase of the periodic
+    work (worker.py), so overlapping worker runs skip that phase instead of
+    piling onto it. ``expires_at`` bounds a lease whose holder died."""
+    __tablename__ = "cloud_worker_leases"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)

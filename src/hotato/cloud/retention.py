@@ -31,7 +31,7 @@ from typing import Dict, Iterable, List, Optional
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
-from . import audit, redact, simrun
+from . import audit, redact, simrun, storage
 from . import db as m
 
 MAX_DAYS = 3650
@@ -72,7 +72,8 @@ def _chunks(ids: List[str]) -> Iterable[List[str]]:
 
 
 def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int:
-    """Delete recordings inside the artifact root that no remaining row names."""
+    """Delete recordings inside the artifact root (and the artifact bucket,
+    storage.py) that no remaining row names."""
     root = simrun.artifact_root(settings)
     n = 0
     for rel in sorted({r for r in rels if r}):
@@ -83,9 +84,13 @@ def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int
         if still:
             continue
         path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([root, path]) == root and os.path.isfile(path):
+        if os.path.commonpath([root, path]) != root or path == root:
+            continue
+        gone = storage.remove(settings, rel)
+        if os.path.isfile(path):
             os.remove(path)
-            n += 1
+            gone = True
+        n += bool(gone)
     return n
 
 
