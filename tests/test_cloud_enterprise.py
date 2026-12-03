@@ -637,3 +637,11 @@ def test_security_page_without_the_sso_extra(app, alice, monkeypatch):
     page = alice.page(f"/orgs/{alice.org}/security").text
     assert "hotato[sso]" in page and "Retention" in page
     assert Browser(app).c.get("/sso").status_code == 404
+
+
+def test_login_page_links_to_sso_only_when_the_extra_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(oidc, "available", lambda: True)
+    page = Browser(make_app(tmp_path)).c.get("/login?next=/p/x").text
+    assert 'href="/sso?next=/p/x"' in page and "Sign in with SSO" in page
+    monkeypatch.setattr(oidc, "available", lambda: False)
+    assert "Sign in with SSO" not in Browser(make_app(tmp_path)).c.get("/login").text
