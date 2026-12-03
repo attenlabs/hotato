@@ -157,7 +157,7 @@ def test_save_and_test_the_key_from_the_setup_steps():
     page = b.c.get(f"{p}/onboarding?provider=vapi").text
     assert "vk-secret-1" not in page and "key saved" in page and "Pull calls now" in page
     assert "/ingest/vapi</pre>" in page and "Authorization: Bearer YOUR_API_TOKEN" in page
-    assert "?token=YOUR_API_TOKEN</code> to the URL instead" in page
+    assert "?token=" not in page and "X-Retell-Signature" in page
     r = b.post(f"{p}/onboarding/vapi/test", {}, form_page=f"{p}/onboarding")
     assert r.status_code == 303 and r.headers["location"] == f"{p}/onboarding?provider=vapi#key"
     assert "connected" in b.c.get(f"{p}/onboarding?provider=vapi").text
@@ -424,9 +424,9 @@ def test_webhook_queues_the_call_through_the_pull_path(tmp_path):
     tok = make_token(b)
     hook = b.c                                    # the same client; the route reads no cookie
     assert hook.post(f"{p}/ingest/vapi", json=VAPI_END).status_code == 401
-    assert hook.post(f"{p}/ingest/vapi?token=hto_nope", json=VAPI_END).status_code == 401
-    assert hook.post(f"{p}/ingest/twilio?token={tok}", json={}).status_code == 404
-    r = hook.post(f"{p}/ingest/vapi?token={tok}", json=VAPI_END)
+    assert hook.post(f"{p}/ingest/vapi", headers={"Authorization": "Bearer hto_nope"}, json=VAPI_END).status_code == 401
+    assert hook.post(f"{p}/ingest/twilio", headers={"Authorization": f"Bearer {tok}"}, json={}).status_code == 404
+    r = hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END)
     assert r.status_code == 409 and "save the Vapi key" in r.json()["error"]
     save_key(b, "vapi")
     save_key(b, "retell", "rk-1")
@@ -434,11 +434,11 @@ def test_webhook_queues_the_call_through_the_pull_path(tmp_path):
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))
         db.commit()
-    r = hook.post(f"{p}/ingest/vapi?token={tok}", json={"message": {"type": "transcript"}})
+    r = hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json={"message": {"type": "transcript"}})
     assert r.status_code == 200 and r.json() == {"ok": True, "queued": False}
-    assert hook.post(f"{p}/ingest/vapi?token={tok}", json={"message": 1}).status_code == 422
-    assert hook.post(f"{p}/ingest/vapi?token={tok}", content=b"not json").status_code == 400
-    r = hook.post(f"{p}/ingest/vapi?token={tok}", json=VAPI_END)
+    assert hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json={"message": 1}).status_code == 422
+    assert hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, content=b"not json").status_code == 400
+    r = hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END)
     assert r.status_code == 202 and r.json() == {"ok": True, "queued": True, "call_id": "vc-1"}
     rows = stored(app, b.pid)
     assert rows["vc-1"].stack == "vapi" and rows["vc-1"].agent_id == "asst-1"
@@ -447,7 +447,7 @@ def test_webhook_queues_the_call_through_the_pull_path(tmp_path):
     row = monitor_row(app, b.pid)
     assert (row.cursor, row.provider, row.last_run_at) == (99.0, "vapi", None)
     # a re-sent event stores and counts nothing twice
-    assert hook.post(f"{p}/ingest/vapi?token={tok}", json=VAPI_END).status_code == 202
+    assert hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     assert v.fetches == ["vc-1"]
     with app.state.sessions() as db:
         assert db.scalar(select(func.count()).select_from(m.CallUsage).where(
@@ -461,7 +461,7 @@ def test_webhook_queues_the_call_through_the_pull_path(tmp_path):
     # a token of another project gets 404
     other = Browser(app).signup("other@example.com", org="Other")
     other_tok = make_token(other)
-    assert hook.post(f"{p}/ingest/vapi?token={other_tok}", json=VAPI_END).status_code == 404
+    assert hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {other_tok}"}, json=VAPI_END).status_code == 404
 
 
 def test_webhook_call_without_a_recording_joins_the_monitor_retry_queue(tmp_path):
@@ -476,7 +476,7 @@ def test_webhook_call_without_a_recording_joins_the_monitor_retry_queue(tmp_path
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))
         db.commit()
-    assert b.c.post(f"{p}/ingest/vapi?token={tok}", json=VAPI_END).status_code == 202
+    assert b.c.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     assert stored(app, b.pid) == {}
     pending = monitor_row(app, b.pid).state["pending"]
     assert pending["vc-1"]["attempts"] == 1 and pending["vc-1"]["agent_id"] == "asst-1"

@@ -67,10 +67,18 @@ POST https://hotato.example.com/p/<project-id>/ingest/retell
 Authorization: Bearer <project API token>      (or X-Hotato-Token: <token>)
 ```
 
-Use the header form wherever the platform lets you set a header. A
-`?token=<project API token>` query parameter still works for a platform
-that only takes a URL; the console removes the token from the request line it writes to the
-uvicorn and gunicorn access logs, but a proxy or load balancer in front may log the full URL.
+The token needs the `ingest` scope. Two platform-native proofs also apply:
+
+- **Retell** signs each webhook with its API key (`X-Retell-Signature: v=<ms>,d=<hex>`).
+  With the project's Retell key saved, hotato checks that signature (within 5 minutes) and
+  the token can be left off. A request that carries a signature that does not match is
+  refused even with a token.
+- **Vapi**: save the assistant's server URL secret under Settings > Connections. From then
+  on each Vapi webhook must carry it in `X-Vapi-Secret` as well as the token.
+
+A token in the URL (`?token=`) is refused by default: URLs end up in proxy and load-balancer
+logs. A server that still needs it for an older integration sets
+`HOTATO_CLOUD_QUERY_TOKENS=true`; such requests are answered with a `Deprecation: true` header.
 
 A Vapi `end-of-call-report` or a Retell `call_ended` / `call_analyzed` event answers 202 and
 queues the call as a background job: its recording is fetched with the project's saved key and
@@ -157,6 +165,28 @@ Settings > Connections and Alerts. On the Free plan a project at its monthly all
 one notice a month goes to its destinations (never PagerDuty). Exit 0 when the tick ran, 2 when
 the configuration is unusable.
 
+**Signed JSON webhooks.** When a JSON webhook URL is first saved the console shows a signing
+secret (`whsec_...`) once. Every JSON webhook delivery carries
+`X-Hotato-Signature: t=<unix seconds>,v1=<hex>`, the HMAC-SHA256 of `<t>.<raw body>` under
+the secret. **Rotate the signing secret** under Alerts makes a new one; for 24 hours each
+delivery carries a `v1=` for both, so the receiver can switch without a gap. Check it like
+this (Python):
+
+```python
+import hashlib, hmac, time
+
+def hotato_signature_ok(raw_body: bytes, header: str, secret: str) -> bool:
+    parts = [p.split("=", 1) for p in header.split(",") if "=" in p]
+    t = next((v for k, v in parts if k == "t"), "")
+    if not t.isdigit() or abs(time.time() - int(t)) > 300:   # refuse replays
+        return False
+    want = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return any(k == "v1" and hmac.compare_digest(v, want) for k, v in parts)
+```
+
+Slack, Teams and PagerDuty deliveries are unsigned: those services authenticate by their URL
+or routing key.
+
 Tenants never reach the server's own monitor destinations: only the project's saved ones are
 used. With `HOTATO_CLOUD_PRIVATE_TARGETS` off, a webhook URL that reaches a loopback or
 private-network host is refused when saved and skipped when a run delivers.
@@ -173,6 +203,9 @@ private-network host is refused when saved and skipped when a run delivers.
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
 | `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
 | `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
+| `HOTATO_CLOUD_QUERY_TOKENS` | `true` still accepts `?token=` on the webhook ingest URL (deprecated; answered with `Deprecation: true`). Default false: send `Authorization: Bearer`. |
+| `HOTATO_CLOUD_PWNED_CHECK` | `true` also refuses new passwords found in the Have I Been Pwned corpus (k-anonymity range API: only the first 5 hex characters of the SHA-1 leave the server). Default false. If the service cannot be reached the password is accepted. |
+| `HOTATO_CLOUD_DELETE_GRACE_DAYS` | Days between "Delete project" or "Delete workspace" and the purge. Default 7. |
 | `HOTATO_SMTP_HOST`, `HOTATO_SMTP_FROM` | The SMTP relay for email alerts (both required for email). Always STARTTLS. |
 | `HOTATO_SMTP_PORT`, `HOTATO_SMTP_USER`, `HOTATO_SMTP_PASSWORD` | Relay port (default 587) and optional login. |
 
@@ -248,15 +281,78 @@ A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
   The engine is set by `HOTATO_CLOUD_REDACT_ENGINE`: `auto` (the default),
   `regex` or `presidio`. Presidio needs `hotato[redact]` and a spaCy model
   (`HOTATO_CLOUD_PRESIDIO_MODEL`); without them hotato falls back to regex.
+- **Sign-in policy.** Require two-factor sign-in (no, for owners, for everyone), an idle
+  timeout and a longest session. Each person gets the strictest setting among their
+  workspaces, from their next request. Requiring two-factor sign-in needs it on the owner's
+  own account first. SSO sign-ins leave the second factor to the IdP.
+  - With SSO, **re-check** sets how often (minutes) a session is checked with the IdP by a
+    refresh-token grant (hotato asks for `offline_access`). A refusal signs the person out at
+    once; an IdP that cannot be reached is given twice the interval. Without a refresh token
+    the person signs in again through the IdP.
+  - **Audit personal data** sets after how many days the name, email, address and browser
+    of audit entries are replaced by a keyed pseudonym (the daily job does it). The hash
+    chain stays valid: entries store a salted commitment to those fields, not the fields.
+    Entries written before this release keep their personal fields in the chain itself and
+    cannot be pseudonymised.
+- **User provisioning (SCIM 2.0).** Base URL `<public URL>/scim/v2`, authenticated by a
+  SCIM token created on the Security page. Users (create, read, filter
+  `userName eq "..."`, replace, patch, delete) and Groups (members by add, remove or
+  replace), plus `ServiceProviderConfig`, `ResourceTypes` and `Schemas`. Tested with the
+  request shapes Okta and Microsoft Entra ID send (Entra's capitalised `Replace` and string
+  booleans included).
+  - Only emails on the workspace's verified domains can be provisioned.
+  - `active: false` or DELETE removes the person from the workspace and signs them out.
+  - Give a pushed group a role on the Security page: its members get the highest role of
+    their groups. Members of no group with a role keep the role they have.
+  - The last owner is never removed or demoted by SCIM (409).
+- **Deletion.** "Delete project" (project settings) and "Delete workspace" (Security) close
+  it at once and purge it, with its recordings and bundles, after
+  `HOTATO_CLOUD_DELETE_GRACE_DAYS` (default 7) days; until then an owner can cancel on the
+  Security page. The purge runs in the daily retention job. The audit log keeps the
+  deletion record.
+- **Personal data.** Each person downloads what hotato holds about them at
+  **Account > Download your personal data**, and can delete their account there (refused
+  while they are a workspace's only owner; their call comments stay, signed "deleted
+  account", and their audit entries are pseudonymised). An owner downloads a member's data
+  for their workspace from the member list.
+- **Audit log API.** `GET /api/v1/orgs/<org id>/audit?after=<seq>&limit=<1-1000>` (JSON, with
+  `next` for paging) and `GET /api/v1/orgs/<org id>/audit.ndjson` (every match, streamed).
+  Filters: `action`, `actor` (user id), `since`, `until` (ISO 8601). Authenticate with a
+  project API token that has the `audit:read` scope, or as a signed-in owner or auditor.
 - **Bulk export.** `/orgs/<org id>/export?format=jsonl|csv[&project=<id>][&audio=1]`
   returns one zip with calls, test runs, test cases, contracts and labels for
   each project.
 
 ## Roles
 
-Owners manage tokens, connections, members, invites and projects. Members read everything in
-their organisation's projects and edit alert rules. Only owners change the scheduled monitor
-and alert destinations.
+| Role | Can |
+|---|---|
+| owner | Everything: tokens, connections, members and roles, invites, projects, the scheduled monitor, alert destinations, Security. |
+| member | Read every project of the workspace, start runs, comment, review and edit alert rules. |
+| viewer | Read only. |
+| auditor | Read only, plus the audit log (page, downloads and API). |
+
+An owner changes a member's role from the member list; the person's sessions end so the new
+role applies at once, and a workspace always keeps one owner. A **project role** (no access,
+viewer, member or auditor) overrides the workspace role for one project; owners always keep
+every project.
+
+## Accounts and API tokens
+
+- **Account page** (`/account`, the email at the top right): change password (signs out the
+  other sessions), list and sign out sessions, turn on two-factor sign-in, download personal
+  data, delete the account.
+- **Two-factor sign-in** uses an authenticator app (TOTP, RFC 6238, 30-second codes, each code
+  used once) and 10 single-use recovery codes. It applies to password and email-link
+  sign-ins. Five wrong codes end the sign-in attempt.
+- **Passwords** are at least 10 characters, not a common password, and must not contain the
+  email name. After 5 wrong passwords in a row the account locks for 1 minute, doubling each
+  further miss up to an hour; a right password resets it.
+- **API tokens** belong to one project and carry scopes: `ingest` (send calls, events and
+  runs), `read` (read alert rules), `audit:read` (read the workspace audit log). A token can
+  expire after 30, 90 or 365 days. **Rotate** makes a new token with the same name and scopes
+  and keeps the old one working for 24 hours. Each token shows when and from which address it
+  was last used. Tokens made before scopes existed keep `ingest` and `read`.
 
 ## Backup
 
@@ -278,8 +374,10 @@ up first; a release that changes a column carries a migration note in the change
 
 ## Security notes
 
-Passwords: Argon2. Sessions: random token in an HttpOnly, SameSite=Lax cookie (Secure over
-https), stored hashed, 14 days. Forms carry a CSRF token bound to the session, plus an Origin
+Passwords: Argon2, with the policy and lockout above. Sessions: random token in an HttpOnly,
+SameSite=Lax cookie (Secure over https), stored hashed, 14 days unless a workspace sets a
+shorter limit or an idle timeout. A two-factor challenge in progress is a separate short-lived
+cookie; a session exists only once every required factor passed. Forms carry a CSRF token bound to the session, plus an Origin
 check. Login, sign-up and invite attempts are rate limited per address and per email. API tokens
 and invite links are stored as SHA-256 hashes. Every project query is joined to the caller's
 membership; a project that is not yours answers 404. Pages send a strict Content-Security-Policy

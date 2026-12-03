@@ -36,6 +36,7 @@ from urllib.parse import parse_qs
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm import object_session
 from starlette.concurrency import run_in_threadpool
 
 from . import db as m
@@ -46,17 +47,22 @@ log = logging.getLogger(__name__)
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 FIELDS = ("seq", "at", "actor_kind", "actor_id", "actor_label", "action", "target",
           "status", "ip", "user_agent", "prev_hash", "hash")
+PII_FIELDS = ("ip", "actor_label", "user_agent")
+EXPORT_FIELDS = FIELDS + ("pii_commit", "pseudonymised")
 # Sign-in routes and what each one is called in the log.
 _SIGN_IN = (
     (re.compile(r"^/login$"), "password"),
     (re.compile(r"^/auth/email$"), "email_link"),
     (re.compile(r"^/signup$"), "signup"),
     (re.compile(r"^/invite/[^/]+$"), "invite"),
+    (re.compile(r"^/login/mfa$"), "mfa"),
 )
 _INGEST = re.compile(r"^/api/v1/projects/[^/]+/(events|testruns|calls/.+/transcript)$"
                      r"|^/p/[^/]+/ingest/|^/v1/traces$")
-_DOWNLOAD = re.compile(r"/audio$|\.zip$|/export(\.[a-z]+)?$|/audit\.(jsonl|csv)$")
-_SKIP = re.compile(r"^/(static/|healthz$|sso$|sso/)")   # oidc.py writes its own entries
+_DOWNLOAD = re.compile(r"/audio$|\.zip$|/export(\.[a-z]+)?$|/audit\.(jsonl|csv|ndjson)$"
+                       r"|^/api/v1/orgs/[^/]+/audit$|^/account/export\.json$")
+# oidc.py and scim.py write their own entries
+_SKIP = re.compile(r"^/(static/|healthz$|sso$|sso/|scim/)")
 MAX_FORM = 64 * 1024
 APPEND_TRIES = 8
 
@@ -83,10 +89,20 @@ def _canonical(fields: Dict[str, Any]) -> str:
 
 
 def _digest(org_id: str, row: Dict[str, Any]) -> str:
+    """Over the stored row. An entry with a ``pii_commit`` (written since
+    personal-data retention) stores its personal fields as "" and is bound to
+    them through the commitment instead."""
     body = {k: row[k] for k in FIELDS if k != "hash"}
     body["org_id"] = org_id
     body["at"] = row["at"].isoformat() if hasattr(row["at"], "isoformat") else row["at"]
+    if row.get("pii_commit"):
+        body["pii_commit"] = row["pii_commit"]
     return hashlib.sha256(_canonical(body).encode()).hexdigest()
+
+
+def pii_commit(salt: str, ip: str, actor_label: str, user_agent: str) -> str:
+    body = _canonical({"ip": ip, "actor_label": actor_label, "user_agent": user_agent})
+    return hashlib.sha256((salt + body).encode()).hexdigest()
 
 
 def append(db: DbSession, org_id: str, action: str, *, actor_kind: str = "system",
@@ -95,20 +111,27 @@ def append(db: DbSession, org_id: str, action: str, *, actor_kind: str = "system
            ip: str = "", user_agent: str = "") -> m.AuditEvent:
     """Add one entry at the end of ``org_id``'s chain and commit it. Two writers
     racing for the same ``seq`` collide on the unique index; the loser reads the
-    new tail and tries again."""
+    new tail and tries again. The personal fields go to AuditPii, bound to the
+    entry by ``pii_commit``."""
+    import secrets as _secrets
     org_id = org_id or ""
+    pii = {"ip": (ip or "")[:45], "actor_label": (actor_label or "")[:320],
+           "user_agent": (user_agent or "")[:200]}
     for _ in range(APPEND_TRIES):
         tail = db.execute(select(m.AuditEvent.seq, m.AuditEvent.hash)
                           .where(m.AuditEvent.org_id == org_id)
                           .order_by(m.AuditEvent.seq.desc()).limit(1)).first()
+        salt = _secrets.token_hex(16)
         row = dict(seq=(tail[0] + 1) if tail else 1, at=m.utcnow(),
-                   actor_kind=actor_kind, actor_id=actor_id,
-                   actor_label=(actor_label or "")[:320], action=action[:80],
-                   target=dict(target or {}), status=status, ip=(ip or "")[:45],
-                   user_agent=(user_agent or "")[:200], prev_hash=tail[1] if tail else "")
+                   actor_kind=actor_kind, actor_id=actor_id, actor_label="",
+                   action=action[:80], target=dict(target or {}), status=status, ip="",
+                   user_agent="", prev_hash=tail[1] if tail else "",
+                   pii_commit=pii_commit(salt, **pii))
         row["hash"] = _digest(org_id, row)
-        ev = m.AuditEvent(org_id=org_id, **row)
+        ev = m.AuditEvent(id=m.new_id(), org_id=org_id, **row)
         db.add(ev)
+        db.add(m.AuditPii(event_id=ev.id, org_id=org_id, at=row["at"], actor_id=actor_id,
+                          salt=salt, **pii))
         try:
             db.commit()
             return ev
@@ -146,15 +169,51 @@ def count(db: DbSession, org_id: str) -> int:
                      .where(m.AuditEvent.org_id == org_id)) or 0
 
 
-def as_dict(ev: m.AuditEvent) -> Dict[str, Any]:
+def _stored(ev: m.AuditEvent) -> Dict[str, Any]:
     out = {k: getattr(ev, k) for k in FIELDS}
-    out["at"] = ev.at.isoformat()
+    out["pii_commit"] = ev.pii_commit
+    return out
+
+
+def pii_map(db: DbSession, events: Iterable[m.AuditEvent]) -> Dict[str, m.AuditPii]:
+    ids = [e.id for e in events if e.pii_commit]
+    out: Dict[str, m.AuditPii] = {}
+    for i in range(0, len(ids), 500):
+        for p in db.scalars(select(m.AuditPii).where(m.AuditPii.event_id.in_(ids[i:i + 500]))):
+            out[p.event_id] = p
+    return out
+
+
+def as_dict(ev: m.AuditEvent, pii: Optional[Dict[str, m.AuditPii]] = None,
+            keep_dt: bool = False) -> Dict[str, Any]:
+    """The entry as read: its personal fields filled in from AuditPii (or the
+    pseudonyms that replaced them)."""
+    out = _stored(ev)
+    if ev.pii_commit:
+        if pii is None:
+            s = object_session(ev)
+            pii = pii_map(s, [ev]) if s is not None else {}
+        p = pii.get(ev.id)
+        if p is not None:
+            out.update(ip=p.ip, actor_label=p.actor_label, user_agent=p.user_agent)
+        out["pseudonymised"] = p is None or p.pseudonymised_at is not None
+    else:
+        out["pseudonymised"] = False
+    if not keep_dt:
+        out["at"] = ev.at.isoformat()
     out["org_id"] = ev.org_id
     return out
 
 
+def views(db: DbSession, rows: List[m.AuditEvent]) -> List[Dict[str, Any]]:
+    pii = pii_map(db, rows)
+    return [as_dict(ev, pii, keep_dt=True) for ev in rows]
+
+
 def verify(db: DbSession, org_id: str, batch: int = 1000) -> Tuple[bool, int, str]:
-    """Walk the chain from seq 1: (intact, entries checked, first problem or "")."""
+    """Walk the chain from seq 1: (intact, entries checked, first problem or "").
+    An entry's personal fields are checked against its commitment until they
+    are pseudonymised."""
     prev, expect, n = "", 1, 0
     last = 0
     while True:
@@ -163,13 +222,64 @@ def verify(db: DbSession, org_id: str, batch: int = 1000) -> Tuple[bool, int, st
             .order_by(m.AuditEvent.seq).limit(batch)))
         if not rows:
             return True, n, ""
+        pii = pii_map(db, rows)
         for ev in rows:
             if ev.seq != expect:
                 return False, n, f"entry {expect} is missing"
-            d = as_dict(ev)
-            if ev.prev_hash != prev or _digest(org_id, d) != ev.hash:
+            if ev.prev_hash != prev or _digest(org_id, _stored(ev)) != ev.hash:
                 return False, n, f"entry {ev.seq} does not match its hash"
+            p = pii.get(ev.id)
+            if (ev.pii_commit and p is not None and p.pseudonymised_at is None
+                    and pii_commit(p.salt, p.ip, p.actor_label, p.user_agent) != ev.pii_commit):
+                return False, n, f"entry {ev.seq}'s address or actor does not match its hash"
             prev, expect, n, last = ev.hash, expect + 1, n + 1, ev.seq
+
+
+def pseudonym(key: bytes, label: str) -> str:
+    import hmac as _hmac
+    if not label:
+        return ""
+    return "pseudonym:" + _hmac.new(key, label.lower().encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def pseudonymise(db: DbSession, key: bytes, *, org_id: Optional[str] = None,
+                 before: Optional[Any] = None, actor_id: Optional[str] = None) -> int:
+    """Replace the IP, actor email and user agent of entries (of ``org_id``,
+    older than ``before``, or of ``actor_id``) with a keyed pseudonym of the
+    email and empty address and agent. The same email always maps to the same
+    pseudonym, so an investigation can still group an actor's entries. The
+    chain stays valid (the entries themselves never change). Commits."""
+    q = select(m.AuditPii).where(m.AuditPii.pseudonymised_at.is_(None))
+    if org_id is not None:
+        q = q.where(m.AuditPii.org_id == org_id)
+    if before is not None:
+        q = q.where(m.AuditPii.at < before)
+    if actor_id is not None:
+        q = q.where(m.AuditPii.actor_id == actor_id)
+    n, now = 0, m.utcnow()
+    for p in db.scalars(q):
+        p.actor_label, p.ip, p.user_agent = pseudonym(key, p.actor_label), "", ""
+        p.salt, p.pseudonymised_at = "", now
+        n += 1
+    db.commit()
+    return n
+
+
+def query(db: DbSession, org_id: str, *, after: int = 0, limit: int = 100,
+          action: str = "", actor_id: str = "", since=None, until=None) -> List[m.AuditEvent]:
+    """Entries oldest first after ``after`` (a seq), filtered: ``action`` is a
+    prefix ("auth." for every sign-in event), ``actor_id`` exact, ``since`` and
+    ``until`` bound the time."""
+    q = select(m.AuditEvent).where(m.AuditEvent.org_id == org_id, m.AuditEvent.seq > after)
+    if action:
+        q = q.where(m.AuditEvent.action.startswith(action, autoescape=True))
+    if actor_id:
+        q = q.where(m.AuditEvent.actor_id == actor_id)
+    if since is not None:
+        q = q.where(m.AuditEvent.at >= since)
+    if until is not None:
+        q = q.where(m.AuditEvent.at < until)
+    return list(db.scalars(q.order_by(m.AuditEvent.seq).limit(limit)))
 
 
 def export_lines(db: DbSession, org_id: str, fmt: str = "jsonl", batch: int = 1000):
@@ -177,7 +287,7 @@ def export_lines(db: DbSession, org_id: str, fmt: str = "jsonl", batch: int = 10
     last = 0
     if fmt == "csv":
         buf = io.StringIO()
-        csv.writer(buf).writerow(FIELDS)
+        csv.writer(buf).writerow(EXPORT_FIELDS)
         yield buf.getvalue()
     while True:
         rows = list(db.scalars(select(m.AuditEvent).where(
@@ -187,11 +297,12 @@ def export_lines(db: DbSession, org_id: str, fmt: str = "jsonl", batch: int = 10
             return
         buf = io.StringIO()
         w = csv.writer(buf) if fmt == "csv" else None
+        pii = pii_map(db, rows)
         for ev in rows:
-            d = as_dict(ev)
+            d = as_dict(ev, pii)
             if w is not None:
                 w.writerow([json.dumps(d[k], sort_keys=True) if k == "target" else
-                            ("" if d[k] is None else d[k]) for k in FIELDS])
+                            ("" if d[k] is None else d[k]) for k in EXPORT_FIELDS])
             else:
                 buf.write(json.dumps(d, sort_keys=True, ensure_ascii=False) + "\n")
             last = ev.seq
@@ -388,7 +499,8 @@ def _token_actor(db: DbSession, headers):
     auth = _header(headers, b"authorization")
     if auth.lower().startswith("bearer "):
         tok = db.scalar(select(m.ApiToken).where(
-            m.ApiToken.token_hash == sha256_hex(auth[7:].strip())))
+            m.ApiToken.token_hash == sha256_hex(auth[7:].strip()),
+            m.ApiToken.revoked_at.is_(None)))
         if tok is not None:
             return ("token", tok.id, f"{tok.name} ({tok.hint}...)")
     return ("anonymous", None, "")

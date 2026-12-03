@@ -118,5 +118,16 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(demo.router)
     app.include_router(api.router)
     app.include_router(admin.router)
+    from . import access, account, mfa, scim
+    app.include_router(mfa.router)
+    app.include_router(account.router)
+    app.include_router(access.router)
+    scim.install(app)        # /scim/v2, with SCIM-shaped errors
     enterprise.install(app)  # SSO, audit log, retention, redaction, export
+    try:  # the OpenAPI description of /api/v1, where that module is present
+        from .. import cloud_openapi
+    except ImportError:
+        cloud_openapi = None
+    if cloud_openapi is not None:
+        cloud_openapi.install(app)
     return app
