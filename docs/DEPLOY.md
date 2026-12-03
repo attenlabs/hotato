@@ -21,9 +21,9 @@ Workload Identity Federation (`google-github-actions/auth`).
 | component | built from | deployed to | gate |
 |---|---|---|---|
 | infra | `autopilot/infra` | Terraform state in `gs://hotato-autopilot-tfstate` | apply succeeds, re-plan is empty |
-| jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs; service `hotato-monitor` | revisions ready and serving, image matches, `/robots.txt` answers when the monitor is public; `autopilot/operator/bench-go-live.sh --check` |
+| jobs | `autopilot/build/cloudbuild.yaml` (tests, leak scan, copy check, benchmark, then the jobs and monitor images) | every `hotato-*` Cloud Run job except the two billing jobs and `hotato-cloud-retention`; service `hotato-monitor` | revisions ready and serving, image matches, `/robots.txt` answers when the monitor is public; `autopilot/operator/bench-go-live.sh --check` |
 | billing | `autopilot/build/cloudbuild-billing.yaml` | service `hotato-billing`; jobs `hotato-sprint-fulfil`, `hotato-meter` | revision ready and serving, `/healthz` answers |
-| hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud` | revision ready and serving, `/healthz` answers; `autopilot/infra/hosted-golive.sh --check` |
+| hosted | `autopilot/build/cloudbuild-hosted.yaml` | service `hotato-cloud`; job `hotato-cloud-retention` (the daily retention purge) | revision ready and serving, `/healthz` answers; `autopilot/infra/hosted-golive.sh --check` |
 
 The pipeline skips `billing` and `hosted` until Terraform has created them. It also skips `hosted`
 until the service's secrets are wired, as `deploy-hosted.sh` does.

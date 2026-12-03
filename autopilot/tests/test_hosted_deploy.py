@@ -117,6 +117,33 @@ def test_hosted_identity_is_least_privilege():
     assert "google_cloud_run_v2_service.hosted[0].name" in public
 
 
+def test_retention_purge_runs_daily_on_the_app_image_and_settings():
+    tf = read("infra", "hosted.tf")
+    assert variable_default(tf, "hosted_retention_cron") == '"30 3 * * *"'
+    assert "hosted_retention = var.hosted_enabled && var.hosted_secrets_ready ? 1 : 0" in tf
+    job = block(tf, 'resource "google_cloud_run_v2_job" "hosted_retention"')
+    assert 'name     = "hotato-cloud-retention"' in job
+    assert "google_service_account.hosted[0].email" in job
+    assert "google_cloud_run_v2_service.hosted[0].template[0].containers[0].image" in job
+    assert 'args = ["exec", "python", "-m", "hotato.cloud.retention"]' in job
+    assert "for_each = local.hosted_env" in job and "for_each = local.hosted_service_secret_env" in job
+    assert "cloud_sql_instance" in job and "ignore_changes" in job
+    sched = block(tf, 'resource "google_cloud_scheduler_job" "hosted_retention"')
+    assert "schedule  = var.hosted_retention_cron" in sched
+    assert "google_cloud_run_v2_job.hosted_retention[0].name}:run" in sched
+    assert "google_service_account.hosted_scheduler[0].email" in sched
+    runs = block(tf, 'resource "google_cloud_run_v2_job_iam_member" "hosted_scheduler_runs"')
+    assert "google_service_account.hosted_scheduler[0].email" in runs
+
+
+def test_pipeline_ships_the_retention_job_with_the_hosted_image():
+    pipeline = read("build", "pipeline.sh")
+    hosted = re.search(r"\n    hosted\)\n(.*?);;", pipeline, re.S).group(1)
+    assert "service hotato-cloud cloud" in hosted and "job hotato-cloud-retention cloud" in hosted
+    assert "grep -vE '^hotato-(meter|sprint-fulfil|cloud-retention)$'" in pipeline
+    assert "jobs update hotato-cloud-retention" in read("build", "deploy-hosted.sh")
+
+
 def test_domain_mapping_only_when_a_domain_is_set():
     dm = block(read("infra", "hosted.tf"), 'resource "google_cloud_run_domain_mapping" "hosted"')
     assert 'var.hosted_enabled && var.hosted_domain != ""' in dm
@@ -138,7 +165,7 @@ def test_hosted_image_is_built_from_the_cloud_dockerfile():
     cb = read("build", "cloudbuild-hosted.yaml")
     assert '"-f", "Dockerfile.cloud"' in cb and "/cloud:${_TAG}" in cb
     dockerfile = open(os.path.join(REPO, "Dockerfile.cloud"), encoding="utf-8").read()
-    assert ".[cloud]" in dockerfile and "8080" in dockerfile and "/healthz" in dockerfile
+    assert ".[cloud,sso]" in dockerfile and "8080" in dockerfile and "/healthz" in dockerfile
 
 
 # --- deploy script

@@ -239,7 +239,8 @@ A workspace owner finds these under **Security** (`/orgs/<org id>/security`).
 - **Retention.** Days to keep, set per workspace, for calls, recordings,
   transcripts and test runs. The purge job runs
   `python -m hotato.cloud.retention [--dry-run]`; schedule it daily (cron, or a
-  Kubernetes CronJob with the same image and env). Billing counts, the pinned
+  Kubernetes CronJob with the same image and env; the hosted stack runs it
+  as the Cloud Run job `hotato-cloud-retention` at 03:30 UTC). Billing counts, the pinned
   test set and the audit log are never purged.
 - **PII redaction.** Per workspace. When it is on, transcripts and test-case
   transcripts are masked as they are stored ([EMAIL], [PHONE], [NAME] and

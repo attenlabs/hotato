@@ -97,6 +97,11 @@ variable "hosted_smtp_from" {
   description = "HOTATO_SMTP_FROM, for example \"hotato <no-reply@hotato.dev>\"."
 }
 
+variable "hosted_retention_cron" {
+  type        = string
+  default     = "30 3 * * *"
+  description = "When the daily retention purge (python -m hotato.cloud.retention) runs, UTC cron. It applies each workspace's retention policy from Security."
+}
 locals {
   hosted      = var.hosted_enabled ? 1 : 0
   hosted_smtp = var.hosted_smtp_user != ""
@@ -136,7 +141,7 @@ locals {
 }
 
 resource "google_project_service" "hosted_api" {
-  for_each           = var.hosted_enabled ? toset(["run.googleapis.com", "secretmanager.googleapis.com", "sqladmin.googleapis.com"]) : toset([])
+  for_each           = var.hosted_enabled ? toset(["cloudscheduler.googleapis.com", "run.googleapis.com", "secretmanager.googleapis.com", "sqladmin.googleapis.com"]) : toset([])
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false
@@ -330,6 +335,106 @@ resource "google_cloud_run_v2_service_iam_member" "hosted_public" {
   location = var.region
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# ---- Retention purge: a daily job on the app's image, settings and identity -----------------
+# Applies every workspace's retention policy (src/hotato/cloud/retention.py). Created once the
+# secrets are wired (it needs the database), on the image the service runs then; the deploy
+# pipeline (build/pipeline.sh, component hosted) moves it to each new image with the service.
+locals {
+  hosted_retention = var.hosted_enabled && var.hosted_secrets_ready ? 1 : 0
+}
+
+resource "google_cloud_run_v2_job" "hosted_retention" {
+  count    = local.hosted_retention
+  name     = "hotato-cloud-retention"
+  location = var.region
+
+  template {
+    template {
+      service_account = google_service_account.hosted[0].email
+      max_retries     = 1
+      timeout         = "3600s"
+      volumes {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.hosted[0].connection_name]
+        }
+      }
+      containers {
+        image = google_cloud_run_v2_service.hosted[0].template[0].containers[0].image
+        # the image's entrypoint (deploy/cloud-start.py) settles the same settings, then execs
+        args = ["exec", "python", "-m", "hotato.cloud.retention"]
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "512Mi"
+          }
+        }
+        volume_mounts {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+        dynamic "env" {
+          for_each = local.hosted_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+        dynamic "env" {
+          for_each = local.hosted_service_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value
+                version = "latest"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version] # build/pipeline.sh deploys the real image
+  }
+  depends_on = [google_project_service.hosted_api, google_secret_manager_secret_iam_member.hosted_secrets, google_project_iam_member.hosted_sql_client]
+}
+
+# The scheduler's own identity may start this one job and nothing else.
+resource "google_service_account" "hosted_scheduler" {
+  count        = local.hosted_retention
+  account_id   = "hotato-cloud-scheduler"
+  display_name = "starts the hotato-cloud retention purge"
+}
+
+resource "google_cloud_run_v2_job_iam_member" "hosted_scheduler_runs" {
+  count    = local.hosted_retention
+  name     = google_cloud_run_v2_job.hosted_retention[0].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.hosted_scheduler[0].email}"
+}
+
+resource "google_cloud_scheduler_job" "hosted_retention" {
+  count     = local.hosted_retention
+  name      = "hotato-cloud-retention"
+  region    = var.region
+  schedule  = var.hosted_retention_cron
+  time_zone = "Etc/UTC"
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.hosted_retention[0].name}:run"
+    oauth_token {
+      service_account_email = google_service_account.hosted_scheduler[0].email
+      scope                 = "https://www.googleapis.com/auth/cloud-platform"
+    }
+  }
+  depends_on = [google_project_service.hosted_api, google_cloud_run_v2_job_iam_member.hosted_scheduler_runs]
 }
 
 # ---- Custom domain (the domain must be verified for the deploying identity first) -----------
