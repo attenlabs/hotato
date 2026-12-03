@@ -244,3 +244,16 @@ The path to a number from your own recordings is manual and consented:
 bring your own labelled audio, governed by `docs/CORPUS-GOVERNANCE.md`
 (consent, PII, data-handling) and the pipeline in `corpus/` (a labelling
 schema and a validator). Synthetic fixtures keep their synthetic label.
+
+To go past the 13 hand-curated AMI clips in `corpus/real/`,
+`corpus/expand/fetch_and_label.py` downloads more AMI meetings into a cache
+outside git, mines floor-takes and backchannels from the word alignments with
+the same rules, and writes labels this harness reads
+(`--benchmark` runs it). Those labels are auto-mined and marked
+`"review": "unreviewed"`, and they are reported as their own set, never pooled
+into the curated figure. A first one-meeting build (IS1001a, 9 clips) gave
+caller-onset errors of 0.12 to 3.0 s, not tens of milliseconds: on most clips
+the floor holder's voice bleeds onto the quiet caller headset and the energy
+detector fires at the start of the clip. The hand review that kept 13 of 17
+candidates for `corpus/real/` screened that out; an unreviewed set needs the
+same pass before its onset numbers mean anything. See `corpus/expand/README.md`.
