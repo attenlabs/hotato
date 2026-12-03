@@ -312,6 +312,37 @@ def _shared(db: DbSession, pids: list, audio: set) -> set:
     return keep
 
 
+def _dir_shared(db: DbSession, pids: list, rel_dir: str) -> bool:
+    """True when a row outside ``pids`` names a file or bundle under
+    ``rel_dir``. By construction none does (bundles and run files are written
+    under the project's own id, demo samples under demo/samples), so this is a
+    guard against a future layout change, not an expected case."""
+    prefix = rel_dir.rstrip("/") + "/"
+    for col, model in ((m.Call.audio_path, m.Call), (m.SimCase.audio_path, m.SimCase),
+                       (m.TestSetItem.bundle_path, m.TestSetItem)):
+        if db.scalar(select(func.count()).select_from(model).where(
+                (col == rel_dir.rstrip("/")) | col.startswith(prefix, autoescape=True),
+                model.project_id.not_in(pids))):
+            return True
+    return False
+
+
+def _unlink(path: str, tree: bool = False) -> bool:
+    """Remove a local file or directory once its rows are committed: a failure
+    is logged and the purge carries on (the rows, and the record, still go)."""
+    try:
+        if tree:
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.error("could not remove %s after its rows were deleted: %s", path, exc)
+        return False
+
+
 def _project_dirs(pids: list) -> list:
     """Each project's own directories under the artifact root: its console
     runs, test sets and review fixtures, and its copied sample calls."""
@@ -333,7 +364,7 @@ def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
     audio -= _shared(db, pids, audio)
     files = [(r, p) for r in sorted(a for a in audio if a) if (p := _inside(root, r))]
     dirs = [(r, p) for r in sorted({b for b in bundles if b} | set(_project_dirs(pids)))
-            if (p := _inside(root, r))]
+            if (p := _inside(root, r)) and not _dir_shared(db, pids, r)]
     objects = sum(storage.remove(settings, os.path.relpath(p, root), strict=True)
                   for _, p in files)
     objects += sum(storage.remove_dir(settings, os.path.relpath(p, root), strict=True)
@@ -345,18 +376,15 @@ def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
     db.commit()
     n_files = 0
     for _, path in files:
-        if os.path.isfile(path):
-            os.remove(path)
-            n_files += 1
+        n_files += os.path.isfile(path) and _unlink(path)
     n_dirs = 0
     for rel, path in dirs:
-        if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
+        if os.path.isdir(path) and _unlink(path, tree=True):
             n_dirs += rel in bundles
     for pid in pids:   # the "samples copied" marker
         marker = _inside(root, os.path.join(SAMPLES, pid + ".copied"))
         if marker and os.path.isfile(marker):
-            os.remove(marker)
+            _unlink(marker)
     out = {"projects": len(pids), "files": n_files, "bundles": n_dirs}
     if objects:
         out["objects"] = objects

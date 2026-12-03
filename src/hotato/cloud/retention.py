@@ -251,9 +251,19 @@ def main(argv=None) -> int:
         res = purge(state.settings, state.sessions, dry=a.dry_run)
     except Exception as exc:  # noqa: BLE001 - the deletions below still run
         failed, res = exc, {}
+    later = 0
     if not a.dry_run:
         from .access import daily
-        ident = daily(state.settings, state.sessions)
+        try:
+            ident = daily(state.settings, state.sessions)
+        except Exception as exc:  # noqa: BLE001
+            if failed is None:
+                raise
+            # both failed: log the identity error; the purge's (first) one is
+            # raised, with this one as its context in the traceback
+            print(f"error: identity daily job failed too: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+            raise failed
         gone = [k for k, v in ident["deleted"].items() if "error" not in v]
         later = len(ident["deleted"]) - len(gone)
         print(f"identity: {sum(k.startswith('org:') for k in gone)} workspace(s) and "
@@ -267,6 +277,9 @@ def main(argv=None) -> int:
     print(f"retention: {len(res)} workspace(s) with a policy, {len(touched)} {verb} data")
     for oid, counts in sorted(touched.items()):
         print(f"  {oid}: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    if later:   # a bucket outage: nonzero so the scheduler shows a failed run
+        print(f"error: {later} deletion(s) postponed; the next run retries", file=sys.stderr)
+        return 3
     return 0
 
 

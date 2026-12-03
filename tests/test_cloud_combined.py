@@ -397,3 +397,83 @@ def test_workspace_deletion_pseudonymises_its_audit_personal_data(tmp_path, stor
             m.AuditPii.org_id == b.org, m.AuditPii.pseudonymised_at.is_(None))))
         assert all(r.actor_id is None and not r.ip and "@" not in r.actor_label
                    for r in left)
+
+
+def _env_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOTATO_CLOUD_SECRET", SECRET)
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'r.sqlite3'}")
+    monkeypatch.setenv("HOTATO_CLOUD_ARTIFACT_DIR", str(tmp_path / "art"))
+    monkeypatch.setenv("HOTATO_CLOUD_ARTIFACT_BUCKET", BUCKET)
+    monkeypatch.setenv("HOTATO_CLOUD_ALLOW_SIGNUP", "true")
+    return create_app()
+
+
+def test_retention_exits_nonzero_when_a_deletion_is_postponed(tmp_path, monkeypatch):
+    from hotato.cloud import retention
+    broken = _BrokenStore()
+    storage.install(BUCKET, broken)
+    try:
+        app = _env_app(tmp_path, monkeypatch)
+        b = owner(app)
+        _put(app, f"{b.pid}/run1/case.wav", evict=True)
+        with app.state.sessions() as db:
+            db.get(m.Project, b.pid).delete_after = m.utcnow() - dt.timedelta(minutes=1)
+            db.commit()
+        app.state.engine.dispose()
+        assert retention.main([]) != 0
+    finally:
+        storage.install(BUCKET, None)
+
+
+def test_retention_keeps_the_first_error_when_both_jobs_fail(tmp_path, monkeypatch, capsys):
+    from hotato.cloud import retention
+
+    def purge_boom(*a, **k):
+        raise RuntimeError("purge failed")
+
+    def daily_boom(*a, **k):
+        raise ValueError("daily failed")
+
+    _env_app(tmp_path, monkeypatch).state.engine.dispose()
+    monkeypatch.setattr(retention, "purge", purge_boom)
+    monkeypatch.setattr(access, "daily", daily_boom)
+    with pytest.raises(RuntimeError, match="purge failed") as exc:
+        retention.main([])
+    assert isinstance(exc.value.__context__, ValueError)
+    assert "daily failed" in capsys.readouterr().err
+
+
+def test_a_local_remove_failure_still_records_the_deletion(tmp_path, store, monkeypatch):
+    app = _bucket_app(tmp_path)
+    b = owner(app)
+    _put(app, f"{b.pid}/run1/case.wav")
+    with app.state.sessions() as db:
+        db.get(m.Project, b.pid).delete_after = m.utcnow() - dt.timedelta(minutes=1)
+        db.commit()
+
+    def refuse(*a, **k):
+        raise PermissionError("read-only file system")
+
+    monkeypatch.setattr(access.shutil, "rmtree", refuse)
+    monkeypatch.setattr(access.os, "remove", refuse)
+    res = access.purge_deletions(app.state.settings, app.state.sessions)
+    assert "error" not in res[f"project:{b.pid}"]
+    with app.state.sessions() as db:
+        assert db.get(m.Project, b.pid) is None
+        assert db.scalar(select(m.AuditEvent).where(m.AuditEvent.action == "project.deleted"))
+    assert store.objects == {}
+
+
+def test_a_directory_another_project_names_is_kept(tmp_path, store):
+    app = _bucket_app(tmp_path)
+    b = owner(app)
+    other = owner(app, "bob@other.test")
+    shared = _put(app, f"{b.pid}/run1/case.wav")
+    with app.state.sessions() as db:   # a row of another project points inside b's directory
+        _call(db, other.pid, f"{b.pid}/run1/case.wav")
+        db.get(m.Project, b.pid).delete_after = m.utcnow() - dt.timedelta(minutes=1)
+        db.commit()
+    access.purge_deletions(app.state.settings, app.state.sessions)
+    with app.state.sessions() as db:
+        assert db.get(m.Project, b.pid) is None
+    assert os.path.isfile(shared) and len(store.objects) == 1
