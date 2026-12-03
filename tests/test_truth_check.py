@@ -1,0 +1,149 @@
+"""scripts/truth_check.py: the pure parts (no network, no install)."""
+import importlib.util
+import json
+import os
+import socket
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SCRIPT = os.path.join(_REPO_ROOT, "scripts", "truth_check.py")
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("truth_check", _SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+tc = _load()
+
+MANIFEST = {"version": "1.24.0", "subcommands": [
+    {"name": "check", "args": [{"name": "--demo"}, {"name": "--format", "choices": ["text", "json"]}]},
+    {"name": "contract", "args": [], "subcommands": [
+        {"name": "contract verify", "args": [{"name": "--junit"}]}]},
+    {"name": "monitor", "args": [], "subcommands": [
+        {"name": "monitor run", "args": [{"name": "--stack", "choices": ["vapi", "retell"]}]}]},
+    {"name": "record", "args": [], "subcommands": [{"name": "record verify", "args": []}]},
+]}
+
+
+def test_normalize_reads_the_printed_forms_as_one_hotato_line():
+    assert tc.normalize("$ hotato check --demo") == "hotato check --demo"
+    assert tc.normalize("uvx hotato doctor") == "hotato doctor"
+    assert tc.normalize('uvx --from "hotato[mcp]" hotato check') == "hotato check"
+    assert tc.normalize("uvx --from hotato==1.22.0 hotato record verify r.json") == "hotato record verify r.json"
+    assert tc.normalize("hotato contract verify contracts \\\n    --junit x.xml") == \
+        "hotato contract verify contracts --junit x.xml"
+    assert tc.normalize("hotato prove --contracts contracts   # exit 1 by design") == \
+        "hotato prove --contracts contracts"
+    assert tc.normalize("hotato contract verify contracts \\") == "hotato contract verify contracts"
+    for not_ours in ("pip install hotato", "check", "hotato", "docker compose up -d",
+                     'uvx --from "hotato[mcp]" hotato-mcp'):
+        assert tc.normalize(not_ours) is None
+
+
+def test_redirects_are_run_and_other_shell_is_skipped():
+    assert tc.split_redirect("hotato run --suite barge-in --format json > base.json") == \
+        ("hotato run --suite barge-in --format json", "base.json")
+    assert tc.split_redirect("hotato capture --stack vapi --call-id <id>") == \
+        ("hotato capture --stack vapi --call-id <id>", None)
+    assert tc.split_redirect("hotato run x | jq .")[0] is None
+    assert tc.split_redirect("hotato a && hotato b")[0] is None
+
+
+def test_commands_are_judged_against_the_released_cli():
+    idx = tc.command_index(MANIFEST)
+    assert tc.resolve(["contract", "verify", "contracts"], idx) == ("contract verify", ["contracts"])
+    assert tc.resolve(["--version"], idx) == ("", ["--version"])
+    assert tc.resolve(["autopsy", "label", "x"], idx) == (None, ["autopsy", "label", "x"])
+    assert tc.parse_problems("check", ["--demo", "--format", "json"], idx) == []
+    assert tc.parse_problems("check", ["--stack", "vapi"], idx) == ["no flag --stack"]
+    assert tc.parse_problems("check", ["--format=yaml"], idx) == ["--format yaml: not one of text, json"]
+
+
+def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
+    w = str(tmp_path)
+    assert tc.classify("check", ["--demo"], w) == ("run", None)
+    assert tc.classify("monitor run", ["--stack", "vapi"], w)[0] == "skip"
+    assert tc.classify("record", [], w) == ("skip", "needs an audio device")
+    assert tc.classify("record verify", ["r.json"], w) == ("parse", "needs r.json")
+    assert tc.classify("check", ["call.wav"], w) == ("parse", "needs call.wav")
+    assert tc.classify("check", ["FILE"], w) == ("parse", "placeholder FILE")
+    assert tc.classify("check", ["--out", "report.html"], w) == ("run", None)  # an output, not an input
+    (tmp_path / "call.wav").write_bytes(b"")
+    assert tc.classify("check", ["call.wav"], w) == ("run", None)  # an earlier step made it
+    assert tc.classify("check", ["--agent", "chat:http://127.0.0.1:8080/chat"], w)[0] == "skip"
+    assert tc.expected_exits("contract verify") == {0, 1} and tc.expected_exits("metrics") == {0}
+    assert tc.MISSING_INPUT_RE.search("error: 'contracts' is not a directory")
+
+
+def test_links_and_sitemaps():
+    text = ('<a href="/docs/">d</a><a href="https://hotato.dev/x?y=1#z">x</a>'
+            '<a href="https://github.com/a">gh</a><a href="#top">t</a>'
+            '<link rel="stylesheet" href="/assets/hotato.abc.css"><script src="app.js"></script>'
+            '<a href="/cdn-cgi/l/email-protection#abc">mail</a>')
+    assert tc.internal_links("https://hotato.dev/docs/page", text, "https://hotato.dev") == {
+        "https://hotato.dev/docs/", "https://hotato.dev/x", "https://hotato.dev/assets/hotato.abc.css",
+        "https://hotato.dev/docs/app.js"}
+    docs = {"https://s/sitemap_index.xml": b"<sitemap><loc>https://s/a.xml</loc></sitemap>"
+                                           b"<sitemap><loc>https://s/b.xml</loc></sitemap>",
+            "https://s/a.xml": b"<url><loc>https://s/</loc></url><url><loc>https://s/p</loc></url>",
+            "https://s/b.xml": b"<url><loc>https://s/p</loc></url><url><loc>https://s/q</loc></url>"}
+    get = lambda u: (200, docs[u]) if u in docs else (404, b"")  # noqa: E731
+    assert tc.sitemap_urls("https://s", get) == ["https://s/", "https://s/p", "https://s/q"]
+    assert tc.page_commands('<span class="c-cmd">hotato <b>check</b> --demo &amp;</span>'
+                            '<span class="c-cmd">hotato check --demo &amp;</span>') == ["hotato check --demo &"]
+
+
+def test_crawl_fails_on_a_dead_page_a_dead_link_and_a_stale_version():
+    site = "https://s"
+    docs = {f"{site}/sitemap_index.xml": (404, b""),
+            f"{site}/sitemap.xml": (200, b"<loc>https://s/</loc><loc>https://s/gone</loc>"),
+            f"{site}/": (200, b'<a href="/missing">m</a> "softwareVersion": "1.23.0" hotato==1.22.0'),
+            f"{site}/gone": (404, b""), f"{site}/VERSION": (200, b"1.24.0\n")}
+    crawl = tc.Crawl(site, lambda u: docs.get(u, (404, b"")), workers=2)
+    r = tc.check_crawl(crawl, "1.24.0")
+    assert r.status == "FAIL"
+    assert "https://s/gone answered 404" in r.details
+    assert any(d.startswith("https://s/missing (linked from /) answered 404") for d in r.details)
+    assert "/: softwareVersion 1.23.0; PyPI's latest is 1.24.0" in r.details
+    assert any(d.startswith("note: pins hotato==1.22.0") for d in r.details)
+
+
+def test_deploy_reads_the_last_finished_run(monkeypatch):
+    runs = {"workflow_runs": [
+        {"id": 3, "status": "in_progress", "conclusion": None, "head_sha": "c" * 40},
+        {"id": 2, "status": "completed", "conclusion": "failure", "head_sha": "b" * 40,
+         "event": "push", "created_at": "t", "html_url": "https://x/2"},
+        {"id": 1, "status": "completed", "conclusion": "success", "head_sha": "a" * 40}]}
+    monkeypatch.setattr(tc, "github_get", lambda path: (200, json.dumps(runs).encode()))
+    r = tc.check_deploy()
+    assert r.status == "FAIL" and "run 2" in r.reason and r.details == ["https://x/2"]
+    runs["workflow_runs"].pop(1)
+    assert tc.check_deploy().status == "PASS"
+    monkeypatch.setattr(tc, "github_get", lambda path: (403, b""))
+    assert tc.check_deploy().status == "FAIL"
+
+
+def test_app_is_skipped_until_its_name_resolves(monkeypatch):
+    def nope(*a, **k):
+        raise socket.gaierror("no such host")
+    monkeypatch.setattr(tc.socket, "getaddrinfo", nope)
+    assert tc.check_app("https://app.example.invalid").status == "SKIP"
+    monkeypatch.setattr(tc.socket, "getaddrinfo", lambda *a, **k: [()])
+    monkeypatch.setattr(tc, "fetch", lambda url, **k: (200, b'{"ok": true}'))
+    monkeypatch.setattr(tc, "cert_days_left", lambda host: 10.0)
+    r = tc.check_app("https://app.example.invalid")
+    assert r.status == "FAIL" and "expires in 10.0 days" in r.reason
+    monkeypatch.setattr(tc, "cert_days_left", lambda host: 60.0)
+    assert tc.check_app("https://app.example.invalid").status == "PASS"
+
+
+def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
+    monkeypatch.delenv("TRUTH_SITE_REPO_DIR", raising=False)
+    monkeypatch.delenv("HOTATO_SITE_TOKEN", raising=False)
+    assert tc.check_claims("1.24.0", str(tmp_path)).status == "SKIP"
+    out = tmp_path / "summary.md"
+    tc.step_summary([tc.Result("crawl", "FAIL", "1 problem", ["a | b"])], str(out))
+    text = out.read_text()
+    assert "| crawl | FAIL | 1 problem |" in text and "- a | b" in text
