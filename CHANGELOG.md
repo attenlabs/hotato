@@ -8,6 +8,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-03
+
 ### Changed
 - `hotato autopsy` / `hotato check` HTML report: opens on a one-line verdict naming the worst incident and its onset second, the two-channel timeline with that span shaded and second ticks, and the one next command (`hotato pin <id>#N` for a two-channel barge-in or talk-over, else the incident's atlas entry); per-incident cards follow; recording facts and the method fold into a closed "Recording and method" section. Same numbers, same ids.
 - Example clips are spoken: the 36 bundled example and demo clips that were shaped noise now carry two-voice synthetic speech (Kokoro-82M, Apache-2.0; caller `am_michael`, agent `af_heart`) on the same timing, so every verdict is unchanged. Lines, stems and the script that places them are in `examples/speech/`. The `hotato check --demo` pin id is now `apx-6b6440627a76`.
