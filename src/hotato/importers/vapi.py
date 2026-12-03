@@ -314,7 +314,7 @@ def _eval_case(ev: Dict[str, Any], result: Result, taken: set) -> None:
                     aid = unique_id(f"{base}-turn-{i}", taken)
                     result.add_assertion(phrase_assertion(aid, regex=regex, role="agent"))
                     jf.mapped.append({"field": f"{jf.path}.content",
-                                      "to": f"assertions[] (phrase) + case.success_criteria"})
+                                      "to": "assertions[] (phrase) + case.success_criteria"})
                     criteria.append(f"After the caller's turn {len(says)}, the agent's reply "
                                     + (f"is exactly: {content}" if jtype == "exact"
                                        else f"matches the regex /{content}/"))
