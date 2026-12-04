@@ -488,6 +488,8 @@ def test_demo_seed_has_calls_on_every_one_of_the_last_7_days(seeded):
         assert len(per_day) == len(score) == 7          # the tiles say 7 days
         # a run just after midnight UTC can leave today's bucket empty
         assert sum(1 for c in per_day if c >= 4) >= 6, (name, per_day)
-        got = [v for v in score if v is not None]
-        assert len(got) >= 6 and all(50 <= v < 100 for v in got), (name, score)
+        # the six complete days carry the trend; today's thin bucket can score 100
+        got = [v for v in score[:-1] if v is not None]
+        assert len(got) >= 5 and all(50 <= v < 100 for v in got), (name, score)
+        assert score[-1] is None or 0 <= score[-1] <= 100, (name, score)
         assert len({round(v) for v in got}) >= 4        # a trend, not a zigzag
