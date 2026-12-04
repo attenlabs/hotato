@@ -36,6 +36,7 @@ STATUSES = ("open", "keep", "revert")
 DIRECTIONS = ("up", "down")
 AGGS = ("sum", "mean", "last")
 DEFAULT_HOLD = 28
+MIN_COVERAGE = 0.8  # a window needs data on at least this share of its days to be judged
 KIND_HOLD = {"title_description": 28, "internal_links": 28, "structured_data": 28, "new_page": 28,
              "refresh": 28, "readme_answer": 28, "pypi_metadata": 28, "llms_txt": 14, "aeo_content": 14}
 
@@ -116,6 +117,9 @@ def open_experiment(store, kind, target, metric, metrics=None, *, today, baselin
         value, ndays = window_value(metrics, metric, start, end, agg)
         if value is None:
             raise LedgerError(f"no data for {metric} in {start}..{end}; cannot freeze a baseline")
+        if ndays < MIN_COVERAGE * baseline_days:
+            raise LedgerError(f"{metric} has data on {ndays} of {baseline_days} days in {start}..{end}; "
+                              "too little to freeze a baseline")
     else:
         value, ndays = baseline_value, None
     hold = int(hold_days if hold_days is not None else KIND_HOLD.get(kind, DEFAULT_HOLD))
@@ -141,17 +145,24 @@ def open_experiment(store, kind, target, metric, metrics=None, *, today, baselin
     return row
 
 
-def _rate(value, span, agg):
-    """sum windows are compared per day, so a 14-day result can be judged against a 28-day baseline."""
-    return value / span if agg == "sum" else value
+def _rate(value, days, agg):
+    """sum windows are compared per day with data, so a 14-day result can be judged against a
+    28-day baseline and a missing day does not read as a drop."""
+    return value / max(days, 1) if agg == "sum" else value
 
 
-def judge(row, value, span):
-    """-> (verdict, delta, rel). delta and rel are on the per-day rate for sum metrics."""
-    base = _rate(row["baseline"]["value"], row["baseline"].get("span") or 1, row["agg"])
-    cur = _rate(value, span, row["agg"])
+def _days(w):
+    """Days a window's value covers: the days with data, or the span for a given value."""
+    return w.get("days") or w.get("span") or 1
+
+
+def judge(row, value, days):
+    """-> (verdict, delta, rel). delta and rel are on the per-day rate for sum metrics.
+    A zero baseline is never a keep on its own: there is nothing to compare a lift with."""
+    base = _rate(row["baseline"]["value"], _days(row["baseline"]), row["agg"])
+    cur = _rate(value, days, row["agg"])
     delta = cur - base
-    rel = (delta / abs(base)) if base else (1.0 if delta > 0 else (-1.0 if delta < 0 else 0.0))
+    rel = (delta / abs(base)) if base else 0.0
     gain = rel if row["direction"] == "up" else -rel
     verdict = "keep" if gain >= row["min_rel_lift"] else "revert"
     return verdict, round(delta, 6), round(rel, 6)
@@ -188,7 +199,10 @@ def close_experiment(store, exp_id, metrics=None, *, today, value=None, force=Fa
         v, ndays = (value, None) if value is not None else window_value(metrics, r["metric"], start, end, r["agg"])
         if v is None:
             raise LedgerError(f"no data for {r['metric']} in {start}..{end}; cannot judge {exp_id}")
-        verdict, delta, rel = judge(r, v, max(span_now, 1))
+        if ndays is not None and ndays < MIN_COVERAGE * span_now:
+            raise LedgerError(f"{r['metric']} has data on {ndays} of {span_now} days in {start}..{end}; "
+                              f"cannot judge {exp_id} yet")
+        verdict, delta, rel = judge(r, v, ndays or max(span_now, 1))
         r["status"] = verdict
         r["result"] = {"start": start, "end": end, "value": v, "days": ndays, "span": span_now,
                        "delta": delta, "rel": rel, "closed": today, "reason": reason or ("forced" if force else "hold ended")}

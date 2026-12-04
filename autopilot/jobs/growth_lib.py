@@ -67,7 +67,7 @@ def merge_series(metrics, points, today, keep_days=SERIES_KEEP_DAYS):
     for name, by_day in points.items():
         cur = series.setdefault(name, {})
         for d, v in by_day.items():
-            if v is None:
+            if v is None or not isinstance(d, str):
                 continue
             cur[d] = v
         for d in [d for d in cur if d < horizon]:

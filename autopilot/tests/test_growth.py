@@ -87,13 +87,35 @@ def test_close_waits_for_the_hold_then_keeps_a_win(store):
 
 
 def test_close_reverts_a_flat_metric_and_respects_direction(store):
-    m = metrics_with(M, [2] * 80, start="2026-10-01")
+    m = metrics_with(M, [2] * 90, start="2026-10-01")
     row = ledger.open_experiment(store, "refresh", "u", M, m, today="2026-11-28")
     assert ledger.close_experiment(store, row["id"], m, today="2026-12-26")["status"] == "revert"
     pos = "gsc.page.position|u"
-    m2 = metrics_with(pos, [12.0] * 58 + [8.0] * 30, start="2026-10-01")
+    m2 = metrics_with(pos, [12.0] * 58 + [8.0] * 32, start="2026-10-01")
     row = ledger.open_experiment(store, "refresh", "u", pos, m2, today="2026-11-28", agg="mean", direction="down")
     assert ledger.close_experiment(store, row["id"], m2, today="2026-12-26")["status"] == "keep"
+
+
+def test_thin_windows_are_refused_and_zero_baselines_are_not_wins(store):
+    m = metrics_with(M, [2] * 10, start="2026-11-18")  # 10 of 28 days
+    with pytest.raises(ledger.LedgerError, match="too little"):
+        ledger.open_experiment(store, "refresh", "u", M, m, today="2026-11-28")
+    row = ledger.open_experiment(store, "refresh", "z", "x", None, today="2026-11-01", baseline_value=0, hold_days=14)
+    assert ledger.close_experiment(store, row["id"], None, today="2026-11-15", value=5)["status"] == "revert"
+    m = metrics_with(M, [2] * 60, start="2026-10-01")
+    m["series"][M] = {d: v for d, v in m["series"][M].items() if d < "2026-11-28" or d > "2026-12-20"}
+    row = ledger.open_experiment(store, "refresh", "w", M, m, today="2026-11-28")
+    with pytest.raises(ledger.LedgerError, match="cannot judge"):
+        ledger.close_experiment(store, row["id"], m, today="2026-12-26")
+
+
+def test_missing_days_do_not_read_as_a_drop(store):
+    m = metrics_with(M, [2] * 90, start="2026-10-01")
+    for d in ("2026-12-01", "2026-12-02", "2026-12-03"):
+        del m["series"][M][d]
+    row = ledger.open_experiment(store, "refresh", "u", M, m, today="2026-11-28")
+    out = ledger.close_experiment(store, row["id"], m, today="2026-12-26")
+    assert out["result"]["days"] == 25 and out["result"]["rel"] == 0
 
 
 def test_sum_metrics_compare_per_day_across_window_lengths(store):
@@ -294,6 +316,13 @@ def test_a_failing_source_alerts_and_the_rest_still_land(store, capsys):
     assert not store.exists("growth/baseline/pypi.json") and store.exists("growth/baseline/github.json")
 
 
+def test_partial_pulls_freeze_no_baseline(store):
+    ctx, _ = ctx_for(granted=False)
+    sense.job(store, rec := {}, ctx=ctx)
+    assert rec["sources"]["github"] == "ok" and "github" not in rec["baselines_frozen"]
+    assert rec["baselines_frozen"] == ["pypi"]
+
+
 def test_baselines_freeze_once(store, fixed_day, monkeypatch):
     ctx, _ = ctx_for()
     sense.job(store, {}, ctx=ctx)
@@ -469,6 +498,13 @@ def test_aeo_run_records_answers_rates_and_freezes_a_baseline(store, monkeypatch
     aeo.job(store, {}, providers=[FakeProvider()], panel=PANEL)
     assert len(store.get_bytes("growth/aeo/history.jsonl").splitlines()) == 2
     assert store.get_json("growth/baseline/aeo-fake.json")["errors"] == 1  # frozen: the first run stays
+
+
+def test_a_mostly_failed_panel_freezes_no_baseline(store, monkeypatch):
+    monkeypatch.setenv("AGENTS_CAP_USD", "100")
+    ids = [q["id"] for q in PANEL["questions"]]
+    aeo.job(store, {}, providers=[FakeProvider(fail_ids=ids[:40])], panel=PANEL)
+    assert store.exists("growth/aeo/latest.json") and not store.exists("growth/baseline/aeo-fake.json")
 
 
 def test_aeo_spend_caps_and_readiness(store, monkeypatch):

@@ -329,7 +329,8 @@ def job(store, rec, providers=None, panel=None):
         summ["mode"] = mode
         store.put_json(f"{AEO}runs/{today}/{p.name}.json", {"summary": summ, "answers": rows})
         store.append_jsonl(f"{AEO}history.jsonl", summ)
-        gl.freeze_once(store, f"{gl.BASELINE}aeo-{p.name}.json", dict(summ, frozen=today))
+        if summ["answered"] and summ["errors"] <= len(rows) // 2:  # only a mostly answered run is a baseline
+            gl.freeze_once(store, f"{gl.BASELINE}aeo-{p.name}.json", dict(summ, frozen=today))
         summaries[p.name] = summ
         if summ["errors"] > len(rows) // 2:
             alert("growth_aeo_errors", "WARNING", f"{p.name}: {summ['errors']} of {len(rows)} questions failed", JOB)

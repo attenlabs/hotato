@@ -320,6 +320,8 @@ def pull_gsc(ctx):
                              "user (Restricted is enough) on the property, and enable searchconsole.googleapis.com")
         raise
     points = {}
+    raw["daily"] = [r for r in raw["daily"] if r.get("date")]
+    raw["daily_page"] = [r for r in raw["daily_page"] if r.get("date") and r.get("page")]
     for r in raw["daily"]:
         for m in ("clicks", "impressions", "ctr", "position"):
             points.setdefault(f"gsc.{m}", {})[r["date"]] = r[m]
@@ -537,7 +539,7 @@ def job(store, rec, ctx=None):
     store.update_json(gl.METRICS, fold_metrics(results, today, at.isoformat(), mode), {})
     frozen = []
     for name, res in results.items():
-        if res["status"] == gl.OK:
+        if res["status"] == gl.OK and all(v == gl.OK for v in (res.get("parts") or {}).values()):
             doc = {"source": name, "frozen": today, "latest": res.get("latest", {}), "points": res.get("points", {})}
             if gl.freeze_once(store, f"{gl.BASELINE}{name}.json", doc)["frozen"] == today:
                 frozen.append(name)

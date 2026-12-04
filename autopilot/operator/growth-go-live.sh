@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
     --check) mode="check" ;;
     --undo) mode="undo" ;;
     --run-now) run_now=1 ;;
-    --add-secret) mode="secret"; secret_name="${2:-}"; shift ;;
+    --add-secret) mode="secret"; secret_name="${2:-}"; [ -n "$secret_name" ] || { echo "usage: $0 --add-secret NAME" >&2; exit 64; }; shift ;;
     -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "usage: $0 [--check|--undo|--run-now|--add-secret NAME]" >&2; exit 64 ;;
   esac
