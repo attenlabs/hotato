@@ -414,7 +414,10 @@ def guard_store(store, rec, w, job):
               f"{'; '.join(why[:3])}. Deliberate? set atlas/flags/allow-shrink", job)
         set_status(store, publish="refused", refused=why[:5])
         return "shrink refused", allow
-    return None, allow
+    # The flag is consumed only by a save that needed it: a run that would have passed anyway
+    # (a recheck, an unchanged hourly run) leaves it for the shrink it was set for (4 Dec 2026).
+    used = allow and not guard.check(new, base, allow_shrink=False)[0]
+    return None, used
 
 
 # ---- publishing ----------------------------------------------------------------------
