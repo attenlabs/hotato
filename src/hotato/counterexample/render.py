@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from typing import Any, Dict
 
+from ..attribution import footer_html as _attribution_footer
 from ..theme import BORDER, EMBER, EMBER_GLOW, GROUND, INK, MUTED, SURFACE
 
 # The capsule pages read their colours from the shared design-system tokens
@@ -143,7 +144,7 @@ table{border-collapse:separate;border-spacing:0;width:100%;overflow:hidden}th,td
 </div>
 <table><thead><tr><th>Measure</th><th>Source</th><th>Reduced</th><th>Reduction</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p>{'Run <code>./reproduce.sh</code> from this private capsule.' if capsule.get('privacy', {}).get('profile') == 'private-runnable-v1' else 'This share-safe projection is non-runnable; use the corresponding private capsule.'} The verifier requires the source-selected structured failure branch; an inconclusive candidate never counts.</p>
-</main></body></html>"""
+</main>{_attribution_footer()}</body></html>"""
 
 
 def render_svg(capsule: Dict[str, Any]) -> str:

@@ -31,6 +31,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`demo`](#hotato-demo) | Run the packaged two-scenario battery -- a synthesized talk-over and a recorded call on a provider's DEFAULT interruption settings: |
 | [`start`](#hotato-start) | The zero-setup first run, in two acts. |
 | [`card`](#hotato-card) | Turn a hotato result into a self-contained SVG card you can drop into a PR or an issue. |
+| [`badge`](#hotato-badge) | Write a shields.io endpoint JSON (label "voice tested", message "hotato N/M pass", green when every check passed, else red) into your repository from a resul... |
 | [`diagnose`](#hotato-diagnose) | Read a hotato envelope JSON (hotato run --format json > result.json) and emit one diagnosis per failing event (finding, measured evidence, likely layer, conf... |
 | [`inspect`](#hotato-inspect) | Fetch (Vapi, Retell) or statically parse (LiveKit, Pipecat) the turn-taking configuration a target is actually running and normalize it into one model: |
 | [`plan`](#hotato-plan) | Diagnose a finished run, optionally inspect the live config, and write a fix plan (schema hotato.fixplan.v1). |
@@ -443,6 +444,30 @@ Example:
 
 ```bash
 hotato card result.json --out card.svg
+```
+
+<a id="hotato-badge"></a>
+
+## hotato badge
+
+Write a shields.io endpoint JSON (label "voice tested", message "hotato N/M pass", green when every check passed, else red) into your repository from a result hotato already wrote, and print the README Markdown that shows it. shields.io reads the committed file from your repository's raw URL, so nothing is hosted by hotato and this command makes no network call. The raw URL comes from the git remote (GitHub; the default branch from origin/HEAD, else the current branch); any other host needs --url. The badge needs a public repository. Deterministic: the same result file gives the same bytes.
+
+Canonical name: `hotato lab badge` (`hotato badge` is the compatibility alias).
+
+Arguments: `result`.
+
+Flags: `--out`, `--url`, `--branch`.
+
+Exit codes:
+
+- `0`: the badge JSON was written and the README snippet printed (a failing result still exits 0: the badge shows it red)
+- `2`: usage error, an unreadable or unrecognised result file, or no raw URL (not a GitHub remote; pass --url)
+
+Example:
+
+```bash
+hotato badge contract-verify.json
+hotato badge suite-run.json --out docs/hotato-badge.json
 ```
 
 <a id="hotato-diagnose"></a>

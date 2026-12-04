@@ -60,6 +60,8 @@ jobs:
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
+Show the result in your README: `hotato badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown ([docs/CI.md](docs/CI.md#readme-badge)).
+
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
 ```python

@@ -30,7 +30,7 @@ _ALL_SUBCOMMANDS = [
     "run", "capture", "drive", "setup", "connect", "pull", "sweep", "report", "team",
     "export", "benchmark", "benchmark compare",
     "bench", "bench run", "bench verify", "doctor", "demo", "start",
-    "card", "diagnose",
+    "card", "badge", "diagnose",
     "inspect", "plan", "explain", "patch", "apply", "fixture", "fixture create",
     "fixture promote", "regression", "regression prepare",
     "counterexample", "counterexample compile", "counterexample verify",

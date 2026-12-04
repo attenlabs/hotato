@@ -83,6 +83,7 @@ from . import manifest as _manifest
 from . import recompute as _recompute
 from . import report as _report
 from . import verify as _verify
+from .attribution import footer_html as _attribution_footer
 
 __all__ = [
     "SCHEMA",
@@ -838,7 +839,7 @@ def _wrap_html(title: str, body: str) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{title}</title>"
         f'<meta name="description" content="{desc}">'
-        f"<style>{_report._CSS}</style></head><body>{body}</body></html>\n"
+        f"<style>{_report._CSS}</style></head><body>{body}{_attribution_footer()}</body></html>\n"
     )
 
 

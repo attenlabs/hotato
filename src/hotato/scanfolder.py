@@ -77,6 +77,7 @@ import os
 from typing import List, Optional, Tuple
 
 from . import autopsy as _autopsy
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -1100,5 +1101,5 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
         f"<title>{esc(title)}</title>"
         f"<style>{css}</style></head><body>"
         + "".join(body)
-        + "</body></html>\n"
+        + f"{_attribution_footer()}</body></html>\n"
     )

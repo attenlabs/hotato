@@ -46,6 +46,7 @@ import wave
 from typing import List, Optional, Tuple
 
 from ._engine.score import ScoreConfig
+from .attribution import footer_html as _attribution_footer
 from .errors import ChannelRangeError
 from .errors import wav_read as _wav_read
 from .scan import SCAN_NOTE, activity_tracks, scan_recording
@@ -822,5 +823,5 @@ def build_dashboard_html(
         f"<style>{css}</style></head><body>"
         + "".join(body)
         + f"<script>{_PLAYER_JS}</script><script>{_ACTIONS_JS}</script>"
-        "</body></html>\n"
+        f"{_attribution_footer()}</body></html>\n"
     )
