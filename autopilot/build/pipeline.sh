@@ -285,7 +285,7 @@ cmd_build() {
   local c=$1 id
   case "$c" in
     jobs)
-      # one build makes both images (gates first; tests ran on GitHub, _TESTS=false); tagged with the build id, as the
+      # one build makes both images (gates and autopilot tests first; _TESTS=false skips the package suite GitHub ran); tagged with the build id, as the
       # Cloud Build deploy step and atlas-fresh-go.sh expect. A re-run reuses this commit's build.
       id=$(ledger_cat "builds/jobs-$HEAD.txt")
       if [ -n "$id" ] && image_exists "$AR/jobs:$id" && image_exists "$AR/monitor:$id"; then
