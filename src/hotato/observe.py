@@ -49,6 +49,7 @@ from typing import List, Optional, Sequence
 from . import _stats
 from . import report as _report
 from . import trace as _trace
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -626,7 +627,7 @@ def _page(title: str, description: str, body: str) -> str:
         f"<title>{esc(title)}</title>"
         f"<meta name=\"description\" content=\"{esc(description)}\">"
         f"<style>{css}</style></head><body><div class=\"wrap\">{body}"
-        "</div></body></html>\n"
+        f"</div>{_attribution_footer()}</body></html>\n"
     )
 
 

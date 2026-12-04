@@ -911,6 +911,12 @@ _EXIT_CODES: dict = {
             "that is not a fix plan / verify result / contract / test-run "
             "result / sweep candidate"),
     ),
+    "badge": (
+        (0, "the badge JSON was written and the README snippet printed (a "
+            "failing result still exits 0: the badge shows it red)"),
+        (2, "usage error, an unreadable or unrecognised result file, or no "
+            "raw URL (not a GitHub remote; pass --url)"),
+    ),
     "start": (
         (0, "the guided first run completed (--demo, or --stereo on your own "
             "recording)"),
@@ -6568,6 +6574,25 @@ def _cmd_card(args) -> int:
     return 0
 
 
+def _cmd_badge(args) -> int:
+    from . import badge as _badge
+
+    text = _badge.render(args.result)
+    raw_url = args.url or _badge.github_raw_url(args.out, branch=args.branch)
+    if not raw_url:
+        raise ValueError(
+            "could not derive the badge JSON's raw URL from the git remote "
+            "(not a git checkout, no origin, or not a GitHub remote); pass "
+            "--url with the public raw URL of " + args.out)
+    parent = os.path.dirname(os.path.abspath(args.out))
+    os.makedirs(parent, exist_ok=True)
+    _atomic_write_text(args.out, text)
+    print(f"wrote {args.out}", file=sys.stderr)
+    print("Commit that file, then add this line to your README:", file=sys.stderr)
+    print(_badge.readme_snippet(raw_url))
+    return 0
+
+
 def _cmd_start(args) -> int:
     from . import start as _start
 
@@ -6807,6 +6832,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--version", action="version", version=f"hotato {__version__}")
+    p.add_argument("--no-attribution", action="store_true",
+                   help="leave the one \"made with hotato\" footer line off "
+                        "every HTML report this run writes (same as "
+                        "HOTATO_NO_ATTRIBUTION=1)")
     # Not required: bare `hotato` prints the first-run guide (score your OWN call),
     # rather than an argparse usage error.
     # metavar collapses the command names into one token in the usage line and
@@ -7836,6 +7865,46 @@ def build_parser() -> argparse.ArgumentParser:
                     help="show the source recording's basename on a candidate "
                          "card; hidden by default (a card is shareable)")
     cd.set_defaults(func=_cmd_card)
+
+    bdg = sub.add_parser(
+        "badge",
+        help="write a README badge (shields.io endpoint JSON) from a contract "
+             "verify, suite run, or test run result, and print its Markdown",
+        description=(
+            "Write a shields.io endpoint JSON (label \"voice tested\", message "
+            "\"hotato N/M pass\", green when every check passed, else red) "
+            "into your repository from a result hotato already wrote, and "
+            "print the README Markdown that shows it. shields.io reads the "
+            "committed file from your repository's raw URL, so nothing is "
+            "hosted by hotato and this command makes no network call. The raw "
+            "URL comes from the git remote (GitHub; the default branch from "
+            "origin/HEAD, else the current branch); any other host needs "
+            "--url. The badge needs a public repository. Deterministic: the "
+            "same result file gives the same bytes."
+        ),
+        epilog=(
+            _exit_codes_epilog("badge") + "\n\n"
+            "Examples:\n"
+            "  hotato contract verify contracts/ --format json > contract-verify.json\n"
+            "  hotato badge contract-verify.json\n\n"
+            "  hotato badge hotato-results/suite-run.json --out docs/hotato-badge.json\n"
+            "  hotato badge result.json --url https://example.com/raw/hotato.json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    bdg.add_argument("result", metavar="RESULT",
+                     help="a contract-verify, hotato.suite-run, or "
+                          "hotato.test-run JSON file (the Action's suite-result)")
+    bdg.add_argument("--out", default=".github/badges/hotato.json",
+                     help="where to write the endpoint JSON, inside your "
+                          "repository (default: .github/badges/hotato.json)")
+    bdg.add_argument("--url", default=None,
+                     help="the public raw URL the committed JSON is served "
+                          "at; required when the git remote is not GitHub")
+    bdg.add_argument("--branch", default=None,
+                     help="branch for the derived raw URL (default: the "
+                          "remote's default branch, else the current one)")
+    bdg.set_defaults(func=_cmd_badge)
 
     # --- diagnose: Level 0 of the guarded fix ladder (read-only) ------------
     dg = sub.add_parser(
@@ -13319,8 +13388,22 @@ def _route_lab(argv, parser) -> "list | int | None":
 
 
 def main(argv=None) -> int:
-    parser = build_parser()
     raw = sys.argv[1:] if argv is None else list(argv)
+    if raw and raw[0] == "--no-attribution":
+        # A global flag ahead of the command: strip it before the routers see
+        # argv, and switch the HTML footer off for this run only.
+        from . import attribution as _attribution
+
+        prior = os.environ.get(_attribution.ENV_VAR)
+        os.environ[_attribution.ENV_VAR] = "1"
+        try:
+            return main(raw[1:])
+        finally:
+            if prior is None:
+                os.environ.pop(_attribution.ENV_VAR, None)
+            else:
+                os.environ[_attribution.ENV_VAR] = prior
+    parser = build_parser()
     lab = _route_lab(raw, parser)
     if isinstance(lab, int):
         return lab

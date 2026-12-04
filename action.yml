@@ -168,6 +168,15 @@ inputs:
       yet is reported in the comment, never an error.
     required: false
     default: ""
+  badge:
+    description: >-
+      Workspace-relative path to write a README badge to (a shields.io
+      endpoint JSON: "voice tested | hotato 12/12 pass", green or red), e.g.
+      .github/badges/hotato.json. Empty (default) writes nothing. Fail-open
+      and offline; the README Markdown is printed and added to the job
+      summary. Committing the file is the workflow's choice.
+    required: false
+    default: ""
   github-token:
     description: >-
       Token used ONLY by the opt-in PR-comment step (comment-pr: true); the
@@ -213,6 +222,11 @@ outputs:
       pass, fail, inconclusive, or error, read from the machine result
       (presentation only; the exit code owns the gate).
     value: ${{ steps.gate.outputs.status }}
+  badge:
+    description: >-
+      Workspace-relative path of the badge JSON when the badge input was set
+      and the badge was written, else empty.
+    value: ${{ steps.badge.outputs.badge }}
   hotato-version:
     description: The executed hotato package version.
     value: ${{ steps.gate.outputs.hotato-version }}
@@ -256,6 +270,17 @@ runs:
         HOTATO_ACTION_REPLAY_AGENT: ${{ inputs.replay-agent }}
         HOTATO_ACTION_PATH: ${{ github.action_path }}
       run: python "${GITHUB_ACTION_PATH}/ci/action/gate.py"
+    # Opt-in, fail-open README badge (badge: <path>). Runs on pass and on
+    # failure (a failing run makes a red badge); never changes the exit code.
+    - id: badge
+      if: ${{ always() && inputs.badge != '' && steps.gate.outputs.suite-result != '' }}
+      shell: bash
+      env:
+        HOTATO_BADGE_OUT: ${{ inputs.badge }}
+        HOTATO_BADGE_RESULT: ${{ steps.gate.outputs.suite-result }}
+        HOTATO_BADGE_BRANCH: ${{ github.event.repository.default_branch }}
+        HOTATO_ACTION_PATH: ${{ github.action_path }}
+      run: python "${GITHUB_ACTION_PATH}/ci/action/badge_write.py"
     # Opt-in, fail-open PR comment. Skipped entirely by default
     # (comment-pr: false), so the default Action reads no token and posts
     # nothing. When enabled, this mirrors the rendered PR report (or, on an

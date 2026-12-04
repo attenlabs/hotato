@@ -41,6 +41,7 @@ from html import escape
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import rubric as _rubric
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -977,7 +978,7 @@ def render_html(result: Dict[str, Any]) -> str:
     return ("<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>hotato test run</title><style>{css}</style></head>"
-            f"<body><div class='w'>{''.join(body)}</div></body></html>\n")
+            f"<body><div class='w'>{''.join(body)}</div>{_attribution_footer()}</body></html>\n")
 
 
 # =========================================================================
