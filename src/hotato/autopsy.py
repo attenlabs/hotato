@@ -86,6 +86,7 @@ from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import energy_vad
 from .atlas_ids import atlas_for_kind
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
 
@@ -1147,5 +1148,5 @@ def build_report_html(result: dict, tracks, trace: Optional[dict] = None) -> str
         f"<title>{esc(title)}</title>"
         f"<style>{css}</style></head><body>"
         + "".join(body)
-        + "</body></html>\n"
+        + f"{_attribution_footer()}</body></html>\n"
     )

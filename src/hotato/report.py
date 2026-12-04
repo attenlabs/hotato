@@ -105,6 +105,7 @@ from .acoustic import (
 from .acoustic import (
     acoustic_report_split as _acoustic_report_split,
 )
+from .attribution import footer_html as _attribution_footer
 from .core import (
     LIMITS,
     _bundled_audio_path,
@@ -3268,7 +3269,7 @@ def _render_page(env: dict, models: list, cfg: ScoreConfig,
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<title>{title}</title>"
         f"<meta name=\"description\" content=\"{_esc(desc)}\">"
-        f"<style>{style_css}</style></head><body>{body}</body></html>\n"
+        f"<style>{style_css}</style></head><body>{body}{_attribution_footer()}</body></html>\n"
     )
 
 

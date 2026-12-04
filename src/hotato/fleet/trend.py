@@ -42,6 +42,7 @@ from typing import Optional
 
 from .. import report as _report
 from .._stats import dist_summary
+from ..attribution import footer_html as _attribution_footer
 from .registry import Registry
 
 __all__ = ["collect", "build_trend_html", "DEFAULT_OUT"]
@@ -392,5 +393,5 @@ def build_trend_html(data: dict) -> str:
         f"<meta name=\"description\" content=\"{_esc(desc)}\">"
         f"<style>{css}</style></head><body>"
         + "".join(body)
-        + "</body></html>\n"
+        + f"{_attribution_footer()}</body></html>\n"
     )

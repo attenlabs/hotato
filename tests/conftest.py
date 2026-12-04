@@ -10,6 +10,12 @@ if _SRC not in sys.path:
 import pathlib
 import subprocess
 
+# The "made with hotato" footer link (hotato.attribution) is switched off for
+# the suite so the many self-containment and byte-stable HTML checks read the
+# report body alone. tests/test_attribution.py clears this per test and checks
+# the footer on real rendered pages.
+os.environ["HOTATO_NO_ATTRIBUTION"] = "1"
+
 _SUITES = pathlib.Path(_ROOT) / "corpus" / "suites"
 _CLASSES = pathlib.Path(_ROOT) / "corpus" / "classes"
 _EXAMPLES = pathlib.Path(_ROOT) / "examples"

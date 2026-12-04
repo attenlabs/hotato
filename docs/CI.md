@@ -120,6 +120,7 @@ Everything else is optional:
 | `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](PR-COMMENT.md)); default `false` reads no token |
 | `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
 | `baseline` | The base branch's result of the same kind, for the report's comparison |
+| `badge` | Workspace-relative path for a README badge JSON, e.g. `.github/badges/hotato.json` ([README badge](#readme-badge)); empty writes nothing |
 | `github-token` | The token the comment step uses; defaults to the workflow token |
 | `hotato-version` | Which install to use -- see below |
 
@@ -158,6 +159,7 @@ The machine JSON stays primary:
 | `exit-code` | As a string |
 | `status` | `pass`, `fail`, `inconclusive`, or `error`, read from the machine result -- presentation only |
 | `hotato-version` | The executed package version |
+| `badge` | The badge JSON path when `badge` was set and written, else empty |
 
 The five-lane summary (Outcome, Policy, Conversation, Speech, Reliability)
 appends to the job page on pass and on failure, with the reproduce command
@@ -171,6 +173,60 @@ The conformance fixture:
 [`tests/fixtures/action-consumer/`](../tests/fixtures/action-consumer/);
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
+
+## README badge
+
+`hotato badge` turns a result hotato already wrote (`hotato contract verify
+--format json`, a suite run, or a test run; the Action's `suite-result`) into
+a [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON in your
+own repository, and prints the README Markdown for it:
+
+```bash
+hotato contract verify contracts/ --format json > contract-verify.json
+hotato badge contract-verify.json        # writes .github/badges/hotato.json
+```
+
+```markdown
+[![voice tested with hotato](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F.github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)
+```
+
+The badge reads `voice tested | hotato 12/12 pass`: green when every check
+passed, red otherwise. The raw URL comes from the `origin` remote (GitHub;
+the default branch from `origin/HEAD`, else the current branch); any other
+host takes `--url`. Nothing is hosted by hotato and the command makes no
+network call: shields.io reads the committed file, so the repository must be
+public. The same result file always gives the same bytes.
+
+In the Action, set `badge:` and commit the file on the default branch:
+
+```yaml
+# .github/workflows/voice-badge.yml
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  hotato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: attenlabs/hotato@v1.25.1
+        with:
+          contracts: contracts/
+          badge: .github/badges/hotato.json
+      - if: always()
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add .github/badges/hotato.json
+          git diff --cached --quiet || git commit -m "Update hotato badge"
+          git push
+```
+
+The badge step runs on pass and on failure (a failing run makes a red
+badge), is fail-open, and never changes the step's exit code. The README
+Markdown is printed in the log and added to the job summary.
 
 ## Replay the pinned caller against the PR build
 

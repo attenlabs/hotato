@@ -64,6 +64,8 @@ jobs:
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
+Show the result in your README: `hotato badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown ([docs/CI.md](docs/CI.md#readme-badge)).
+
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
 ```python
@@ -1212,6 +1214,7 @@ Everything else is optional:
 | `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](PR-COMMENT.md)); default `false` reads no token |
 | `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
 | `baseline` | The base branch's result of the same kind, for the report's comparison |
+| `badge` | Workspace-relative path for a README badge JSON, e.g. `.github/badges/hotato.json` ([README badge](#readme-badge)); empty writes nothing |
 | `github-token` | The token the comment step uses; defaults to the workflow token |
 | `hotato-version` | Which install to use -- see below |
 
@@ -1250,6 +1253,7 @@ The machine JSON stays primary:
 | `exit-code` | As a string |
 | `status` | `pass`, `fail`, `inconclusive`, or `error`, read from the machine result -- presentation only |
 | `hotato-version` | The executed package version |
+| `badge` | The badge JSON path when `badge` was set and written, else empty |
 
 The five-lane summary (Outcome, Policy, Conversation, Speech, Reliability)
 appends to the job page on pass and on failure, with the reproduce command
@@ -1263,6 +1267,60 @@ The conformance fixture:
 [`tests/fixtures/action-consumer/`](../tests/fixtures/action-consumer/);
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
+
+## README badge
+
+`hotato badge` turns a result hotato already wrote (`hotato contract verify
+--format json`, a suite run, or a test run; the Action's `suite-result`) into
+a [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON in your
+own repository, and prints the README Markdown for it:
+
+```bash
+hotato contract verify contracts/ --format json > contract-verify.json
+hotato badge contract-verify.json        # writes .github/badges/hotato.json
+```
+
+```markdown
+[![voice tested with hotato](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F.github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)
+```
+
+The badge reads `voice tested | hotato 12/12 pass`: green when every check
+passed, red otherwise. The raw URL comes from the `origin` remote (GitHub;
+the default branch from `origin/HEAD`, else the current branch); any other
+host takes `--url`. Nothing is hosted by hotato and the command makes no
+network call: shields.io reads the committed file, so the repository must be
+public. The same result file always gives the same bytes.
+
+In the Action, set `badge:` and commit the file on the default branch:
+
+```yaml
+# .github/workflows/voice-badge.yml
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  hotato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: attenlabs/hotato@v1.25.1
+        with:
+          contracts: contracts/
+          badge: .github/badges/hotato.json
+      - if: always()
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add .github/badges/hotato.json
+          git diff --cached --quiet || git commit -m "Update hotato badge"
+          git push
+```
+
+The badge step runs on pass and on failure (a failing run makes a red
+badge), is fail-open, and never changes the step's exit code. The README
+Markdown is printed in the log and added to the job summary.
 
 ## Replay the pinned caller against the PR build
 
@@ -5733,6 +5791,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`demo`](#hotato-demo) | Run the packaged two-scenario battery -- a synthesized talk-over and a recorded call on a provider's DEFAULT interruption settings: |
 | [`start`](#hotato-start) | The zero-setup first run, in two acts. |
 | [`card`](#hotato-card) | Turn a hotato result into a self-contained SVG card you can drop into a PR or an issue. |
+| [`badge`](#hotato-badge) | Write a shields.io endpoint JSON (label "voice tested", message "hotato N/M pass", green when every check passed, else red) into your repository from a resul... |
 | [`diagnose`](#hotato-diagnose) | Read a hotato envelope JSON (hotato run --format json > result.json) and emit one diagnosis per failing event (finding, measured evidence, likely layer, conf... |
 | [`inspect`](#hotato-inspect) | Fetch (Vapi, Retell) or statically parse (LiveKit, Pipecat) the turn-taking configuration a target is actually running and normalize it into one model: |
 | [`plan`](#hotato-plan) | Diagnose a finished run, optionally inspect the live config, and write a fix plan (schema hotato.fixplan.v1). |
@@ -6145,6 +6204,30 @@ Example:
 
 ```bash
 hotato card result.json --out card.svg
+```
+
+<a id="hotato-badge"></a>
+
+## hotato badge
+
+Write a shields.io endpoint JSON (label "voice tested", message "hotato N/M pass", green when every check passed, else red) into your repository from a result hotato already wrote, and print the README Markdown that shows it. shields.io reads the committed file from your repository's raw URL, so nothing is hosted by hotato and this command makes no network call. The raw URL comes from the git remote (GitHub; the default branch from origin/HEAD, else the current branch); any other host needs --url. The badge needs a public repository. Deterministic: the same result file gives the same bytes.
+
+Canonical name: `hotato lab badge` (`hotato badge` is the compatibility alias).
+
+Arguments: `result`.
+
+Flags: `--out`, `--url`, `--branch`.
+
+Exit codes:
+
+- `0`: the badge JSON was written and the README snippet printed (a failing result still exits 0: the badge shows it red)
+- `2`: usage error, an unreadable or unrecognised result file, or no raw URL (not a GitHub remote; pass --url)
+
+Example:
+
+```bash
+hotato badge contract-verify.json
+hotato badge suite-run.json --out docs/hotato-badge.json
 ```
 
 <a id="hotato-diagnose"></a>
@@ -16449,6 +16532,16 @@ and better marks clearly flagged. The same `--base` flag drives
 The page ships print CSS: print it from any browser and the interactive
 parts collapse into a clean paper layout -- print-to-PDF is the PDF
 export.
+
+### The footer line
+
+Every HTML report hotato writes (report, doctor, autopsy, investigate,
+verify, scan, team, trend and the rest) ends with one small line, "made with
+hotato", linking to hotato.dev. It is a plain link: no image, no script, and
+opening the report still makes no request. Leave it off with
+`HOTATO_NO_ATTRIBUTION=1` in the environment, or
+`hotato --no-attribution <command>` for one run. Terminal output never
+carries it. The Failure Record keeps its own footer, which has no link.
 
 ## `hotato team`: the trend view
 

@@ -142,6 +142,16 @@ The page ships print CSS: print it from any browser and the interactive
 parts collapse into a clean paper layout -- print-to-PDF is the PDF
 export.
 
+### The footer line
+
+Every HTML report hotato writes (report, doctor, autopsy, investigate,
+verify, scan, team, trend and the rest) ends with one small line, "made with
+hotato", linking to hotato.dev. It is a plain link: no image, no script, and
+opening the report still makes no request. Leave it off with
+`HOTATO_NO_ATTRIBUTION=1` in the environment, or
+`hotato --no-attribution <command>` for one run. Terminal output never
+carries it. The Failure Record keeps its own footer, which has no link.
+
 ## `hotato team`: the trend view
 
 Aggregates a directory of run envelopes into one trend.

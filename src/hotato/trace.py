@@ -56,6 +56,7 @@ from . import otel_voice as _otel_voice
 from . import report as _report
 from . import theme as _theme
 from ._engine.score import ScoreConfig
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -904,7 +905,7 @@ def _render_timeline_with_trace_html(
         f'<div class="stats">{stat_html}</div>'
         f'<div style="margin-top:10px">{findings_html}</div>'
         f'<p class="note">{esc(_contract._NOT_PROVED)}</p>'
-        "</div></body></html>\n"
+        f"</div>{_attribution_footer()}</body></html>\n"
     )
 
 
