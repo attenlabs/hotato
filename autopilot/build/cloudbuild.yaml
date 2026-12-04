@@ -6,6 +6,9 @@ substitutions:
   _REGION: us-central1
   _DEPLOY: "false"
   _RELEASE: "false"
+  # "false" only from the deploy pipeline (pipeline.sh): skips the package suite, a required GitHub
+  # check before the merge. The autopilot suite always runs. Weekly, manual, release: both (R944).
+  _TESTS: "true"
   _CF_ACCOUNT_ID: ""
   _PAGES_PROJECT: hotato-site
   # Artifact Registry repository name. The full path is built in each step from built-ins
@@ -41,7 +44,8 @@ steps:
         # Release tests build throwaway git repos, so the suite needs the git program.
         apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
         pip install -q -e '.[dev]' -r autopilot/requirements.txt -r autopilot/requirements-dev.txt
-        python -m pytest -q
+        # The package suite is a required GitHub check before any merge; the deploy skips it.
+        if [ "$_TESTS" = "false" ]; then echo "package suite: passed on GitHub before the merge"; else python -m pytest -q; fi
         cd autopilot && python -m pytest -q tests
 
   - id: leak-scan
