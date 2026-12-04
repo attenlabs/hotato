@@ -52,17 +52,17 @@ TAG=${HEAD:0:12}
 mkdir -p "$WORK"
 
 COMPONENTS="infra jobs billing hosted"
-paths() {  # what each component's image or plan is made from
+paths() {  # what each component's image or plan runs: code only (R944, 4 Dec 2026). Tests, docs and
+  # licence text are checked on GitHub before the merge and change nothing a deployed service does.
   case "$1" in
     infra) echo "autopilot/infra" ;;
     jobs) echo "autopilot/jobs autopilot/scan autopilot/gates autopilot/tests autopilot/requirements.txt \
       autopilot/requirements-dev.txt autopilot/build/Dockerfile.jobs autopilot/build/Dockerfile.monitor \
       autopilot/build/cloudbuild.yaml autopilot/build/benchmark-baseline.json autopilot/build/benchmark_check.py \
-      autopilot/build/copycheck.py src tests pyproject.toml README.md README.pypi.md llms.txt LICENSE NOTICE \
-      MANIFEST.in bench atlas" ;;
+      autopilot/build/copycheck.py src pyproject.toml bench atlas" ;;
     billing) echo "autopilot/billing autopilot/jobs autopilot/gates autopilot/build/Dockerfile.billing \
-      autopilot/build/cloudbuild-billing.yaml src pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in" ;;
-    hosted) echo "src pyproject.toml README.pypi.md LICENSE NOTICE MANIFEST.in deploy/cloud-start.py \
+      autopilot/build/cloudbuild-billing.yaml src pyproject.toml" ;;
+    hosted) echo "src pyproject.toml deploy/cloud-start.py \
       deploy/seed-demo.py Dockerfile.cloud autopilot/build/cloudbuild-hosted.yaml" ;;
     *) die "unknown component: $1 (one of: $COMPONENTS)" ;;
   esac
@@ -285,13 +285,13 @@ cmd_build() {
   local c=$1 id
   case "$c" in
     jobs)
-      # one build makes both images (tests and gates first); tagged with the build id, as the
+      # one build makes both images (gates first; tests ran on GitHub, _TESTS=false); tagged with the build id, as the
       # Cloud Build deploy step and atlas-fresh-go.sh expect. A re-run reuses this commit's build.
       id=$(ledger_cat "builds/jobs-$HEAD.txt")
       if [ -n "$id" ] && image_exists "$AR/jobs:$id" && image_exists "$AR/monitor:$id"; then
         say "jobs: reusing build $id of ${TAG}"
       else
-        id=$(submit autopilot/build/cloudbuild.yaml --substitutions "_REGION=$REGION,_DEPLOY=false,_RELEASE=false") || return 1
+        id=$(submit autopilot/build/cloudbuild.yaml --substitutions "_REGION=$REGION,_DEPLOY=false,_RELEASE=false,_TESTS=false") || return 1
         [ "$DRY" = 1 ] || wait_build "$id" || return 1
         [ "$DRY" = 1 ] || printf '%s' "$id" | ledger_put "builds/jobs-$HEAD.txt"
       fi
