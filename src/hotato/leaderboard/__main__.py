@@ -44,8 +44,22 @@ def register(sub, epilog_factory) -> None:
         epilog=epilog_factory("leaderboard"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         add_help=False)
+    # add_help=False so `leaderboard page --help` reaches the inner parser; but a
+    # REMAINDER positional never takes a leading option, so `leaderboard --help`
+    # and `-h` need a help action of their own or argparse refuses them as
+    # unrecognized. It prints the inner parser's help, the same as bare
+    # `hotato leaderboard`.
+    lp.add_argument("-h", "--help", action=_InnerHelp)
     lp.add_argument("leaderboard_args", nargs=argparse.REMAINDER)
     lp.set_defaults(func=lambda a: main(a.leaderboard_args or ["--help"]))
+
+
+class _InnerHelp(argparse._HelpAction):
+    """``hotato leaderboard -h/--help``: the subcommand listing, exit 0."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        _parser().print_help()
+        parser.exit()
 
 
 def _parser() -> argparse.ArgumentParser:

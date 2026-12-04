@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Fixed
+- `hotato leaderboard --help` and `-h` print the leaderboard subcommands and exit 0; they exited 2 with "unrecognized arguments". A test now runs `--help` and `-h` on every subcommand, nested ones included, and requires exit 0.
+
 ## [1.25.1] - 2026-12-03
 
 ### Changed
