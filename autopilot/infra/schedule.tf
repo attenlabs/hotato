@@ -21,11 +21,14 @@ locals {
     simulate        = { cron = "0 5 * * *", jobs = ["simulate"] }
     scorecard       = { cron = "0 6 * * 1", jobs = ["scorecard"] }
     bench           = { cron = "20 7 * * *", jobs = ["bench"] }
+    # growth engine: after Search Console's daily refresh; the panel once a week
+    growth-sense-daily = { cron = "10 9 * * *", jobs = ["growth-sense-daily"] }
+    growth-aeo-weekly  = { cron = "30 15 * * 2", jobs = ["growth-aeo-weekly"] }
   }
 
   # Schedules that did not exist before this release are created paused, so they start only
   # when the owner resumes them (RUNBOOK: Atlas). Terraform never flips paused afterwards.
-  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly", "bench"])
+  paused_at_create = toset(["atlas-recheck", "atlas-audit", "atlas-watch", "atlas-wheel", "insights-daily", "insights-weekly", "bench", "growth-sense-daily", "growth-aeo-weekly"])
 
   # Interval of each schedule in hours, read from its cron: "M * * * *" hourly, "M H1,H2,.. * * *"
   # every 24/n hours, "M H * * *" daily, anything with a day field set counts as weekly. Used by
