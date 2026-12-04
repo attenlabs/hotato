@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato"
-version = "1.25.1"
+version = "1.25.2"
 description = "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
