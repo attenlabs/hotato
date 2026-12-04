@@ -17,6 +17,11 @@ import growth_ledger as ledger
 import growth_lib as gl
 import growth_sense as sense
 
+
+def _host(url):
+    from urllib.parse import urlparse
+    return urlparse(url).hostname or ""
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -184,9 +189,9 @@ def router(granted=True, fail=()):
 
         def out(doc):
             return 200, {}, json.dumps(doc).encode()
-        if "pypistats.org" in url:
+        if _host(url) == "pypistats.org":
             return out(PYPI[url.rsplit("/", 1)[1].split("?")[0]])
-        if "api.github.com" in url:
+        if _host(url) == "api.github.com":
             path = url.split("api.github.com", 1)[1]
             if "/traffic/" in path:
                 if not granted:
@@ -217,11 +222,11 @@ def router(granted=True, fail=()):
                 return out({"rows": [GSC_PAGE_ROW]})
             return out({"rows": [{"keys": ["voice agent testing"] + (["https://hotato.dev/"] if len(dims) == 2 else []),
                                   "clicks": 1, "impressions": 20, "ctr": 0.05, "position": 11}]})
-        if "ssl.bing.com" in url:
+        if _host(url) == "ssl.bing.com":
             if "GetRankAndTrafficStats" in url:
                 return out({"d": [{"Date": "/Date(1796083200000)/", "Clicks": 4, "Impressions": 70}]})
             return out({"d": [{"Query": "barge-in test", "Clicks": 1, "Impressions": 9}]})
-        if "api.cloudflare.com" in url:
+        if _host(url) == "api.cloudflare.com":
             if "/zones?" in url:
                 return out({"result": [{"id": "zone123456"}]})
             q = json.loads(data)["query"]
@@ -304,7 +309,7 @@ def test_sense_gsc_forbidden_names_the_service_account(store):
     ctx.http = deny
     sense.job(store, {}, ctx=ctx)
     reason = store.get_json(gl.METRICS)["sources"]["gsc"]["reason"]
-    assert "hotato-job-growth-sense-daily@" in reason and "searchconsole.googleapis.com" in reason
+    assert "hotato-job-growth-sense-daily@" in reason and re.search(r"\bsearchconsole\.googleapis\.com\b", reason)
 
 
 def test_a_failing_source_alerts_and_the_rest_still_land(store, capsys):
@@ -343,7 +348,7 @@ def test_secrets_never_reach_records(store):
     http = ctx.http
 
     def boom(url, *a, **k):
-        if "ssl.bing.com" in url:
+        if _host(url) == "ssl.bing.com":
             raise urllib.error.URLError(f"timed out fetching {url}")
         return http(url, *a, **k)
     ctx.http = boom
