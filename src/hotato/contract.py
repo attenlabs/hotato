@@ -63,6 +63,7 @@ from . import replay as _replay
 from . import report as _report
 from . import trust as _trust
 from ._engine.score import ScoreConfig
+from .attribution import footer_html as _attribution_footer
 from .core import dump_frames_for_input, run_single
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
@@ -570,7 +571,7 @@ def _after_report_placeholder(contract_id: str) -> str:
         "reports/initial.html-equivalent-run.json --after after-run.json</code> "
         "or <code>hotato contract verify</code> once the recording is "
         "replaced, and overwrite this file with the result.</p>"
-        f"<p>{_NOT_PROVED}</p></body></html>\n"
+        f"<p>{_NOT_PROVED}</p>{_attribution_footer()}</body></html>\n"
     )
 
 
@@ -686,7 +687,7 @@ def _render_timeline_html(model: dict, *, contract_id: str, expect: str) -> str:
         f'<div class="tl">{svg}</div>'
         f'<div class="stats">{stat_html}</div>'
         f'<p class="note">{esc(_NOT_PROVED)}</p>'
-        "</div></body></html>\n"
+        f"</div>{_attribution_footer()}</body></html>\n"
     )
 
 
@@ -709,7 +710,7 @@ def _render_mono_timeline_placeholder(contract_id: str, trust_rep: dict) -> str:
         f"tier this contract was scored at (<b>{esc(tier)}</b>) instead of a "
         "fabricated timeline."
         f"</p><p class=\"note\">{esc(_NOT_PROVED)}</p>"
-        "</div></body></html>\n"
+        f"</div>{_attribution_footer()}</body></html>\n"
     )
 
 
@@ -2201,7 +2202,7 @@ def render_verify_html(v: dict) -> str:
         + "</tbody></table>"
         f'<p style="color:{_C["muted"]};font-size:12.5px;margin-top:18px">'
         f"{esc(_NOT_PROVED)} Hotato reports coincidence, not causation."
-        "</p></div></body></html>\n"
+        f"</p></div>{_attribution_footer()}</body></html>\n"
     )
 
 

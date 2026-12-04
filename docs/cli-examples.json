@@ -47,6 +47,10 @@
   "card": [
     "hotato card result.json --out card.svg"
   ],
+  "badge": [
+    "hotato badge contract-verify.json",
+    "hotato badge suite-run.json --out docs/hotato-badge.json"
+  ],
   "diagnose": [
     "hotato diagnose result.json"
   ],

@@ -45,6 +45,7 @@ from . import compare as _compare
 from . import evidence as _evidence
 from ._stats import dist_summary
 from .aggregate import is_envelope
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 SCHEMA_ID = "hotato.verify.v1"
@@ -856,7 +857,7 @@ def render_html(v: dict) -> str:
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<title>{esc(title)}</title>"
         f"<meta name=\"description\" content=\"{esc(desc)}\">"
-        f"<style>{css}</style></head><body>{body}</body></html>\n"
+        f"<style>{css}</style></head><body>{body}{_attribution_footer()}</body></html>\n"
     )
 
 

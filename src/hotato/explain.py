@@ -56,6 +56,7 @@ from . import fixture as _fixture
 from . import report as _report
 from . import trace as _trace
 from . import trust as _trust
+from .attribution import footer_html as _attribution_footer
 from .diagnose import OPPOSITE_RISK
 from .errors import open_regular as _open_regular
 from .fixplan import ENGAGEMENT_CONTROL_FIX
@@ -774,5 +775,5 @@ def render_html(explanation: dict) -> str:
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{title}</title>"
-        f"<style>{_report._CSS}</style></head><body>{body}</body></html>\n"
+        f"<style>{_report._CSS}</style></head><body>{body}{_attribution_footer()}</body></html>\n"
     )

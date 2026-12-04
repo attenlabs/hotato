@@ -39,6 +39,7 @@ import os
 from typing import Optional
 
 from ._stats import corpus_percentiles, dist_summary, latency_sla
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .report import _C, _esc
 
@@ -454,5 +455,5 @@ def build_team_page_html(agg: dict) -> str:
         "<meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<title>hotato team</title>"
-        f"<style>{_TEAM_CSS}</style></head><body>{body}</body></html>\n"
+        f"<style>{_TEAM_CSS}</style></head><body>{body}{_attribution_footer()}</body></html>\n"
     )

@@ -73,6 +73,7 @@ from typing import Optional
 from . import capture as _capture
 from . import errors as _errors
 from . import scan as _scan
+from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -493,7 +494,7 @@ def render_candidates_html(scan: dict, *, top: int = 0) -> str:
         f"table.cand th{{color:{_report._C['muted']};font-weight:600}}"
         "</style></head><body>"
         + "".join(body)
-        + "</body></html>"
+        + f"{_attribution_footer()}</body></html>"
     )
 
 
