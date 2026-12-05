@@ -40,13 +40,15 @@ Content stays out by default: transcription and TTS text are recorded only
 with ``include_content=True``, and function-call arguments never are.
 
 Read the result after the run with ``observer.report`` (or ``await
-observer.finish()``, which returns the same report on every call once it has succeeded). ``on_report(report, run_dir)`` (sync or async) is called after the
+observer.finish()``, which returns the same report on every call once it has
+succeeded). ``on_report(report, run_dir)`` (sync or async) is called after the
 files are written. A scoring failure (no audio from one side, for example) is
 logged and kept on ``observer.error``; it never breaks the pipeline.
 ``finish()`` called directly raises it.
 
 Run end to end on a real pipeline (tests/test_pipecat_observer_real_pipeline.py)
-with pipecat-ai 1.17.0 and 1.18.0. API shapes read from 1.17.0 (``pipecat.observers.base_observer``
+with pipecat-ai 1.18.0; the failure this fixed was also seen on 1.17.0. API
+shapes read from 1.17.0 (``pipecat.observers.base_observer``
 ``BaseObserver`` / ``FramePushed``; ``pipecat.transports.base_output``
 ``BaseOutputTransport`` pushing each written audio frame downstream;
 ``pipecat.pipeline.worker_observer`` calling ``cleanup()`` on shutdown).

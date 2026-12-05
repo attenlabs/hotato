@@ -21,7 +21,11 @@ import pytest
 pytest.importorskip("pipecat")
 
 from pipecat.frames.frames import (  # noqa: E402
-    EndFrame, InputAudioRawFrame, StartFrame, TTSAudioRawFrame)
+    EndFrame,
+    InputAudioRawFrame,
+    StartFrame,
+    TTSAudioRawFrame,
+)
 from pipecat.pipeline.pipeline import Pipeline  # noqa: E402
 from pipecat.pipeline.runner import PipelineRunner  # noqa: E402
 from pipecat.pipeline.task import PipelineTask  # noqa: E402

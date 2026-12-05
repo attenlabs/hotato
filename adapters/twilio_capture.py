@@ -27,11 +27,12 @@ message (the recording is mono and cannot attribute talk-over) unless you opt
 into the degraded mono path with ``--allow-mono``. The download is validated to
 have exactly 2 channels.
 
-Channel order (per Twilio's dual-channel docs): two-party calls put the
-customer/caller on the first (left) channel and the agent on the second (right)
-channel -- Hotato's default caller=ch0, agent=ch1 matches. Conference recordings
-put the FIRST participant to join on the first channel; if caller/agent look
-swapped, pass different --caller-channel/--agent-channel.
+Channel order: Twilio documents that a two-party dual-channel file keeps each
+call leg on its own channel, but states the order only for conferences (the
+FIRST participant to join on the first channel; twilio.com/docs/voice/api/recording).
+For two-party calls Hotato assumes caller=ch0, agent=ch1, which Twilio does not
+document; check one call and, if caller/agent look swapped, pass
+--caller-channel/--agent-channel.
 
 What this measures, and does not
 --------------------------------
