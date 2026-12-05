@@ -32,19 +32,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WINDOW_SEC = 2.0
 CLUSTER_SEC = 1.5
-# Operator-noted problems on the real calls: (call, [(t0, t1), ...]); found when
-# any flag falls inside any window.
+# Operator-noted problems on the real calls: (call, [(t, ...)]) -- the true
+# moment of each, in seconds, from the operator's notes and
+# corpus/vapi-defaults/RESULTS.md (not from any scan output). A problem is
+# found when a flag falls within +-PROBLEM_SLACK_SEC of a true moment.
+PROBLEM_SLACK_SEC = 1.5
 PROBLEMS = {
-    "02 Stop ignored": ("02-one-word-stop", [(46.0, 51.0)]),
-    "03 agent stalled after mm-hm": ("03-backchannel-single", [(25.0, 33.0)]),
-    "04 over-yield to Right": ("04-backchannel-repeated", [(19.0, 22.0), (35.0, 38.0)]),
-    "05 over-yield to Yeah": ("05-backchannel-then-real-interrupt", [(16.5, 19.0)]),
-    "07 dead air after correction": ("07-correction", [(22.0, 36.0)]),
-    "07 talk-on after No no": ("07-correction", [(20.0, 23.0)]),
-    "09 jump-in on a pause": ("09-long-mid-sentence-pause", [(8.5, 10.5)]),
-    "10 quiet interruption ignored": ("10-quiet-interruption", [(12.0, 21.0)]),
+    "02 Stop ignored": ("02-one-word-stop", [47.60]),
+    "03 agent stalled after mm-hm": ("03-backchannel-single", [26.93]),
+    "04 over-yield to Right": ("04-backchannel-repeated", [20.57, 36.49]),
+    "05 over-yield to Yeah": ("05-backchannel-then-real-interrupt", [17.64]),
+    "07 dead air after correction": ("07-correction", [23.25]),
+    "07 talk-on after No no": ("07-correction", [21.32]),
+    "09 jump-in on a pause": ("09-long-mid-sentence-pause", [9.30]),
+    "10 quiet interruption ignored": ("10-quiet-interruption", [13.18]),
 }
 PLANT_SLACK = 2.0
+
+
+_OVERRIDES = {}
+
+
+def _scan_kwargs():
+    """ScanConfig overrides for an ablation (--set key=value); nothing by default."""
+    if not _OVERRIDES:
+        return {}
+    from hotato.scan import ScanConfig
+    return {"scan_cfg": ScanConfig(**_OVERRIDES)}
 
 
 def scan_all(real_dir, gen_dir):
@@ -56,7 +70,7 @@ def scan_all(real_dir, gen_dir):
         out[os.path.basename(p)[:-4]] = (p, 0, 1)
     res = {}
     for name, (p, c, a) in out.items():
-        s = scan_recording(p, caller_channel=c, agent_channel=a)
+        s = scan_recording(p, caller_channel=c, agent_channel=a, **_scan_kwargs())
         res[name] = {"duration": s["duration_sec"],
                      "flags": [{"t": x["t_sec"], "kind": x["kind"]} for x in s["candidates"]]}
     return res
@@ -64,6 +78,9 @@ def scan_all(real_dir, gen_dir):
 
 def child(args):
     sys.path.insert(0, args.src)
+    for kv in args.set or []:
+        k, v = kv.split("=")
+        _OVERRIDES[k] = None if v == "None" else float(v)
     json.dump(scan_all(args.real, args.generated), sys.stdout)
 
 
@@ -112,10 +129,13 @@ def evaluate(res, rows, labels):
         if any(abs(f["t"] - p["t"]) <= PLANT_SLACK + 1.0 for f in res.get(call, {"flags": []})["flags"]):
             found += 1
     pf = 0
-    for _, (call, wins) in PROBLEMS.items():
+    problem_hits = {}
+    for name, (call, moments) in PROBLEMS.items():
         fl = res.get(call, {"flags": []})["flags"]
-        if any(a <= f["t"] <= b for f in fl for a, b in wins):
-            pf += 1
+        # a problem with several moments is found only when EVERY moment is
+        hit = all(any(abs(f["t"] - m) <= PROBLEM_SLACK_SEC for f in fl) for m in moments)
+        problem_hits[name] = hit
+        pf += hit
     return {
         "flags": tot["flags"], "true_flags": tot["true"],
         "precision_raw": tot["true"] / max(1, tot["flags"]),
@@ -127,6 +147,7 @@ def evaluate(res, rows, labels):
         "planted_found": found, "planted_total": len(planted),
         "problems_found": pf, "problems_total": len(PROBLEMS) + 2,
         "per_call": per_call,
+        "problem_hits": problem_hits,
     }
 
 
@@ -147,6 +168,8 @@ def main():
     ap.add_argument("--baseline-ref", default=None, help="git ref to compare against, e.g. origin/main")
     ap.add_argument("--src", default=os.path.join(ROOT, "src"))
     ap.add_argument("--child", action="store_true")
+    ap.add_argument("--set", action="append", help="ScanConfig override KEY=VALUE (ablation; after-run only)")
+    ap.add_argument("--problems", action="store_true", help="print the per-problem table")
     ap.add_argument("--per-call", action="store_true")
     ap.add_argument("--list", action="store_true", help="list every remaining false flag")
     a = ap.parse_args()
@@ -164,7 +187,8 @@ def main():
                                  check=True, capture_output=True, text=True).stdout
         runs.append(("before", json.loads(out)))
     out = subprocess.run([sys.executable, __file__, "--child", "--src", a.src,
-                          "--real", a.real, "--generated", a.generated],
+                          "--real", a.real, "--generated", a.generated]
+                         + [x for kv in (a.set or []) for x in ("--set", kv)],
                          check=True, capture_output=True, text=True).stdout
     runs.append(("after", json.loads(out)))
     for tag, res in runs:
@@ -179,6 +203,9 @@ def main():
                 for f in d["flags"]:
                     if not any(abs(t - f["t"]) <= WINDOW_SEC for t in tb.get(c, [])):
                         print(f"   FALSE {c:32} {f['t']:8.2f} {f['kind']}")
+        if a.problems:
+            for name, hit in m["problem_hits"].items():
+                print(f"   {tag:7} {'found' if hit else 'LOST ':5}  {name}")
         if a.per_call:
             for c, v in m["per_call"].items():
                 print(f"   {c:36} flags {v[0]:2d} true {v[1]:2d} false {v[2]:2d} false-events {v[3]}")
