@@ -93,7 +93,7 @@ hotato investigate [run 1]: fdx-02-barge-in-talk-over.example.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
-    [1] t=1.99s overlap_while_agent_talking  overlap_sec=2.76
+    [1] t=2.01s overlap_while_agent_talking  overlap=2.59s  agent went silent after 2.74s
   next: label it (use --expect hold instead if the agent was right to keep talking):
     hotato investigate label '.hotato/investigate-state.json#1' --expect yield
   state remembered at: .hotato/investigate-state.json

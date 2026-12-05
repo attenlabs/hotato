@@ -53,7 +53,8 @@ recording:
 $ hotato scan --stereo corpus/suites/gold-defects/audio/gld-echo-phantom-fast.example.wav
 hotato scan: gld-echo-phantom-fast.example.wav  (6.0s, 3 candidate moments)
   ...
-  [ 2] t=0.31s  overlap_while_agent_talking  overlap=2.44s  agent went silent after 2.44s
+  [ 1] t=2.87s  long_response_gap            gap=3.13s  no agent onset before the end of the recording
+  [ 2] t=0.31s  overlap_while_agent_talking  overlap=2.29s  agent went silent after 2.44s
   [ 3] t=0.31s  echo_correlated_activity     WARNING likely agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
 ```
 

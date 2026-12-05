@@ -34,17 +34,17 @@ hotato scan --stereo ~/Projects/hotato-recordings/data/01-hard-interruption.wav
 ```
 
 ```
-hotato scan: 01-hard-interruption.wav  (32.0s, 4 candidate moments)
-  [ 1] t=2.07s   agent_stop_no_caller         trailing silence=3.82s  no caller energy within 0.50s
-  [ 2] t=6.76s   agent_stop_no_caller         trailing silence=0.82s  no caller energy within 0.50s
-  [ 3] t=21.41s  overlap_while_agent_talking  overlap=0.35s  agent went silent after 0.35s
-  [ 4] t=13.62s  agent_stop_no_caller         trailing silence=0.21s  no caller energy within 0.50s
+hotato scan: 01-hard-interruption.wav  (32.0s, 0 candidate moments)
+Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+  no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
-Candidate 3 at t=21.41s is the interruption: the caller became active while the
-agent was talking. The other three are the agent going quiet between sentences with
-no caller energy nearby, which are not barge-in events. The real onset to score is
-21.41 s.
+The listing is empty because this call has no problem to list: the caller's
+cut-in at 21.41 s is a barge-in the agent yielded to within 0.75 s (0.35 s), and
+`scan` does not list a barge-in that worked. (Before the precision defaults the
+same scan printed four moments, three of them the agent pausing between
+sentences.) The scripted interruption at 21.41 s is therefore scored directly
+with `--onset`, below.
 
 Note on auto-onset: running `hotato run` without `--onset` auto-detects 3.27 s,
 which is the caller's first energy (the initial question), not the interruption. At

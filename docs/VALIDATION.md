@@ -66,25 +66,46 @@ caller activity, and long response gaps. Each candidate is a timestamp and a
 measurement -- the timing fact, reported without a verdict or an intent label.
 
 ```text
-$ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
-hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 3 candidate moments)
+$ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=4.30s  overlap_while_agent_talking  overlap=0.38s  agent did not go silent within 3.0s
-  [ 2] t=3.20s  overlap_while_agent_talking  overlap=0.35s  agent did not go silent within 3.0s
-  [ 3] t=2.10s  overlap_while_agent_talking  overlap=0.34s  agent did not go silent within 3.0s
+  [ 1] t=2.30s  long_response_gap            gap=5.66s  no agent onset before the end of the recording
+  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.34s
 ```
 
-The usefulness bar is **recall of human-notable moments at a workable
-candidate count**, not precision against a ground-truth intent label (no
-such label exists at scan time, by design). A candidate that turns out to be
-a harmless backchannel is simply one you label `hold` and move on. The
-validation artifact is the [trust gallery](TRUST-GALLERY.md): it includes a
-deliberate false positive, showing what an unhelpful candidate looks like
-and why Hotato still surfaces it.
+Scan's defaults list a moment only when a listener would call it a problem: a
+backchannel the agent talks through, a cut-in the agent yields to promptly, and
+a caller's breath or pause under 0.7 s inside a turn are not listed. Measured before and after with
+`bench/precision_eval.py` (dev: the 24 calls the thresholds were tuned on) and
+`bench/precision_heldout.py` (held-out: 300 labelled TurnFault-2ch synthetic
+calls, 180 clean and 120 stress; calls split by number into a validation half,
+which design choices were read off, and a test half, scored once):
+
+| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults found |
+|---|---|---|---|---|
+| dev (24 calls), before | 107 | 18.3% | 4.51 | 6/6 |
+| dev (24 calls), after | 25 | 73.7% | 0.00 | 6/6 |
+| held-out clean, test half, before | 357 | 24.6% | 6.70 | 85/85 |
+| held-out clean, test half, after | 178 | 47.8% | 2.06 | 85/85 |
+| held-out clean, validation half, before | 383 | 31.3% | 5.99 | 117/117 |
+| held-out clean, validation half, after | 216 | 54.2% | 1.92 | 117/117 |
+
+On the dev set's real calls, 7 of the 8 operator-noted problems are still found
+at their true moment (the eighth, a quiet interruption the agent talks over,
+is not listed; see `METHODOLOGY.md`). What is left on the held-out clean calls
+are mostly 2 to 5 s response gaps: scan lists a gap from `--min-gap` (default
+2.0 s), and a caller pausing mid-turn or an agent answering in 3 s is such a
+gap. With `--min-gap 5` (the dead-air bar `autopsy` grades critical) the same
+test half measures 77.8% per-event precision and 0.61 false alarms per clean
+minute, validation half 85.9% and 0.32. Held-out stress calls (pink noise, echo,
+crosstalk, mu-law) stay hard: 12% to 22% per-event precision.
+
+A flag is a candidate you label; a harmless one is simply a call you label `hold`
+and move on from. The validation artifact is the [trust gallery](TRUST-GALLERY.md).
 
 **What this job establishes.** That scan widens the net for you to make the
-call. It is a claim about recall, not that every candidate is a bug or that a
-quiet region is clean.
+call. It is a claim about recall at the numbers above, not that every candidate is a
+bug or that a quiet region is clean.
 
 ---
 
