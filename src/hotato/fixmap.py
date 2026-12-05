@@ -60,7 +60,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "turn_handling: interruption.min_words + interruption.false_interruption_timeout / interruption.mode",
             "direction": "raise interruption.min_words so a lone 'mhm'/'okay' leaves the agent holding the floor; set interruption.false_interruption_timeout so a false trigger resumes the agent",
-            "note": "HONEST TRADE-OFF: raising this also delays or drops genuine one-word interruptions ('stop', 'no'). One dial cannot win both cases.",
+            "note": "Trade-off: raising this also delays or drops genuine one-word interruptions ('stop', 'no'). One dial cannot win both cases.",
         },
         "echo": {
             "parameter": "input echo cancellation / track routing",
@@ -87,7 +87,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "PipelineTask(turn_start_strategies=[MinWordsUserTurnStartStrategy(min_words=N)]) (replaces MinWordsInterruptionStrategy, deprecated since Pipecat 0.0.99)",
             "direction": "require N words before a turn start counts, so backchannels leave the agent speaking",
-            "note": "HONEST TRADE-OFF: a higher min_words also swallows short but real interruptions. One threshold cannot separate 'mhm' from 'stop'.",
+            "note": "Trade-off: a higher min_words also swallows short but real interruptions. One threshold cannot separate 'mhm' from 'stop'.",
         },
         "echo": {
             "parameter": "input/output track separation + AEC",
@@ -114,7 +114,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "stopSpeakingPlan.numWords (raise) / acknowledgementPhrases",
             "direction": "raise numWords and/or list backchannel words as acknowledgementPhrases so they do not interrupt",
-            "note": "HONEST TRADE-OFF: a hand-maintained phrase list and a higher word count also miss genuine short interruptions and never generalise to new phrasings.",
+            "note": "Trade-off: a hand-maintained phrase list and a higher word count also miss genuine short interruptions and never generalise to new phrasings.",
         },
         "echo": {
             "parameter": "backgroundDenoisingEnabled / stopSpeakingPlan",
@@ -135,13 +135,13 @@ _KNOBS = {
         },
         "less_talk_over": {
             "parameter": "minimum interruption duration / overlap debounce (how long both must talk before the agent stops)",
-            "direction": "lower it so sustained overlap cuts the agent turn faster",
+            "direction": "the agent decided too early that the caller had finished: raise the end-of-turn delay (or use a turn-detection model that hears an unfinished sentence), and lower the minimum interruption duration so that, when overlap still happens, the agent stops sooner",
             "note": "too low clips the agent on ordinary listener noise.",
         },
         "suppress_false_trigger": {
             "parameter": "minimum words before an interruption counts / backchannel filter (ignores 'mhm' and 'okay')",
             "direction": "raise the words-to-interrupt threshold so short acknowledgements do not take the floor",
-            "note": "HONEST TRADE-OFF: the same threshold that ignores 'mhm' also ignores 'stop'. A single dial cannot separate a backchannel from a one-word interruption.",
+            "note": "Trade-off: the same threshold that ignores 'mhm' also ignores 'stop'. A single dial cannot separate a backchannel from a one-word interruption.",
         },
         "echo": {
             "parameter": "echo cancellation / channel isolation",
@@ -526,7 +526,7 @@ def downgrade_lone_engagement_fix(event: dict, stack: Optional[str] = None) -> N
         "agent stopped mid-thought. On a battery that does NOT also miss a real "
         "interruption, this is config-tunable: raise the words-to-interrupt "
         "threshold one step so a lone backchannel no longer takes the floor. "
-        "HONEST TRADE-OFF: the same threshold that ignores 'mhm' can also delay a "
+        "Trade-off: the same threshold that ignores 'mhm' can also delay a "
         "one-word 'stop', so add an opposite-risk real-interruption fixture and "
         "re-run. Only a battery that fails on BOTH axes at once (a missed real "
         "interruption AND a backchannel false-stop) is beyond any single "
