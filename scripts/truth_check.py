@@ -269,6 +269,10 @@ def safe_relative(path):
 
 
 def expected_exits(name):
+    # prove is fail-closed: 0 pass, 1 fail, 2 could not tell (inconclusive or refused, for example
+    # a contracts folder the run does not have), documented in docs/CLI.md.
+    if name == "prove":
+        return {0, 1, 2}
     return {0, 1} if any(name == v or name.startswith(v + " ") for v in VERDICT) else {0}
 
 

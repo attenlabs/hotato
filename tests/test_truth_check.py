@@ -77,6 +77,7 @@ def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
     assert tc.classify("check", ["call.wav"], w) == ("run", None)  # an earlier step made it
     assert tc.classify("check", ["--agent", "chat:http://127.0.0.1:8080/chat"], w)[0] == "skip"
     assert tc.expected_exits("contract verify") == {0, 1} and tc.expected_exits("metrics") == {0}
+    assert tc.expected_exits("prove") == {0, 1, 2}
     assert tc.MISSING_INPUT_RE.search("error: 'contracts' is not a directory")
     assert not tc.MISSING_INPUT_RE.search("error: preset not found")  # a CLI mismatch stays a FAIL
     assert tc.classify("check", ["--target", "a/b", "--format", "JSON"], w) == ("run", None)
