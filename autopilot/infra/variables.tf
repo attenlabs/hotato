@@ -119,3 +119,27 @@ variable "insights_enabled" {
   default     = true
   description = "The insights jobs (jobs/insights.py) score Atlas changes daily and may publish one note a week. false makes both exit at once; notes already published stay on the site."
 }
+
+variable "growth_enabled" {
+  type        = bool
+  default     = true
+  description = "The growth engine jobs (jobs/growth_sense.py, jobs/growth_aeo.py). false makes them exit at once; stored data stays. Their schedules are created paused."
+}
+
+variable "growth_gsc_site" {
+  type        = string
+  default     = "sc-domain:hotato.dev"
+  description = "Search Console property growth-sense-daily reads (a Domain property; use https://hotato.dev/ for a URL-prefix property)."
+}
+
+variable "growth_cloudflare_zone_id" {
+  type        = string
+  default     = ""
+  description = "Cloudflare zone id of the site for the analytics pull. Empty: looked up by name, which needs Zone: Read on the cloudflare-analytics-token."
+}
+
+variable "growth_aeo_providers" {
+  type        = string
+  default     = "vertex-gemini"
+  description = "Comma-separated answer-engine providers growth-aeo-weekly asks (jobs/growth_aeo.py PROVIDERS). Key-based ones run only once their secret has a version."
+}

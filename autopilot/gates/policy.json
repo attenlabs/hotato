@@ -25,6 +25,7 @@
     "atlas": {"publisher": "google", "env": "ATLAS_GEMINI_MODEL", "use": ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"]},
     "simulate": {"publisher": "google", "env": "SIM_MODEL", "use": ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"]},
     "builder": {"publisher": "google", "env": "BUILDER_MODEL", "use": ["gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-3.5-flash"]},
-    "reviewer": {"publisher": "google", "env": "REVIEWER_MODEL", "use": ["gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-3.5-flash"]}
+    "reviewer": {"publisher": "google", "env": "REVIEWER_MODEL", "use": ["gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-3.5-flash"]},
+    "growth-aeo": {"publisher": "google", "env": "AEO_MODEL", "use": ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-2.5-flash"]}
   }
 }
