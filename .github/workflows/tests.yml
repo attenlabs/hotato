@@ -8,7 +8,8 @@ on:
 # instead of piling a queue of stale full matrices.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull-request runs are cancelled; a run on main is never cancelled by a later merge.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Least privilege: every job only reads the checkout.
 permissions:
   contents: read
