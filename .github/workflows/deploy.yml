@@ -13,6 +13,18 @@ name: deploy
 on:
   push:
     branches: [main]
+    # Only what a component builds from (pipeline.sh paths()); a docs- or tests-only merge starts no
+    # deploy and records no "production" deployment. A component that failed earlier is retried by
+    # the next code merge or by workflow_dispatch with force.
+    paths:
+      - "autopilot/**"
+      - "src/**"
+      - "pyproject.toml"
+      - "bench/**"
+      - "atlas/**"
+      - "deploy/**"
+      - "Dockerfile.cloud"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
       force:
