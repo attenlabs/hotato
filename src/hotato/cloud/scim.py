@@ -639,7 +639,7 @@ def service_provider_config(ctx: Ctx = Depends(scim_ctx)):
     no = {"supported": False}
     return _out({
         "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
-        "documentationUri": "https://github.com/attenlabs/hotato/blob/main/docs/CLOUD.md",
+        "documentationUri": "https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md",
         "patch": {"supported": True}, "bulk": dict(no, maxOperations=0, maxPayloadSize=0),
         "filter": {"supported": True, "maxResults": MAX_COUNT}, "changePassword": no,
         "sort": no, "etag": no,

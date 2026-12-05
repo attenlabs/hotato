@@ -139,7 +139,6 @@ Windows.
 
 ## From laptop to team
 
-The local console is the same application as the team console in
-[CLOUD.md](CLOUD.md). When a team needs shared accounts, Postgres and a public
+The local console is the same application as the team console. When a team needs shared accounts, Postgres and a public
 address, self-host it with [SELF-HOST.md](SELF-HOST.md) and send the same
 reports with `hotato cloud push`.

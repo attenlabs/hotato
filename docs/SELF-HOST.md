@@ -6,8 +6,8 @@ hotato ships two things you can run on infrastructure you control:
   runs, scored production calls with their two-channel timelines and incident
   markers, alert rules and connections. `docker compose up` starts it with
   Postgres and a seeded demo workspace. One-click configs cover Render,
-  Railway and Fly, and a Helm chart covers Kubernetes. See [`CLOUD.md`](CLOUD.md)
-  for what the console does.
+  Railway and Fly, and a Helm chart covers Kubernetes. The sections
+  below cover what the console does and how to run it.
 - **The evidence workspace** (`hotato serve`): the read-only, token-authenticated
   view over the registry and content-addressed evidence store, offline by
   default. It runs from the same compose file behind the `workspace` profile;
@@ -104,8 +104,8 @@ docker compose up -d
 | `HOTATO_CLOUD_TRUST_PROXY`, `HOTATO_CLOUD_PUBLIC_URL` | off, unset | Behind a TLS-terminating proxy: trust its headers, and the URL alerts link to |
 | `HOTATO_CLOUD_IMAGE` | `hotato-cloud:local` | `ghcr.io/attenlabs/hotato:cloud` runs the published image instead of a local build |
 
-Every other console variable in [`CLOUD.md`](CLOUD.md#environment-variables)
-(SMTP, plans, body limit) passes through from `.env` as well.
+Every other console variable (SMTP, plans, body limit) passes through from
+`.env` as well.
 
 Add teammates from Settings with an invite link, or create an account inside
 the container. `hotato-console exec` runs a command with the same settled
@@ -126,8 +126,7 @@ restart loses none of them. One pull and one test-set run can be in flight per
 project, each member can start 6 of them in 10 minutes, and the test set keeps
 its newest 200 runs. A webhook call whose recording is not ready is tried
 again over 30 minutes, then stored unscored. With plans on, a scheduled
-scenario run at the plan limit is skipped and listed on the Tests page. Details:
-[`CLOUD.md`](CLOUD.md#background-jobs-and-limits).
+scenario run at the plan limit is skipped and listed on the Tests page.
 
 Schedule `python -m hotato.cloud monitor-tick` every 5 minutes (cron, a
 Kubernetes CronJob, a Cloud Run job) for the scheduled monitor; the same tick

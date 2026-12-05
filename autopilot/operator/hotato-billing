@@ -1,9 +1,0 @@
-#!/bin/sh
-# Operator commands for proof sprint orders (see autopilot/billing/cli.py).
-#   autopilot/operator/hotato-billing sprint list --status review
-#   autopilot/operator/hotato-billing sprint show <order> --out ./review
-#   autopilot/operator/hotato-billing sprint release <order> --reviewer "David"
-# Needs: python3 with google-cloud-storage, and gcloud application-default credentials.
-set -eu
-here=$(cd "$(dirname "$0")/.." && pwd)
-PYTHONPATH="$here:$here/jobs${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m billing.cli "$@"

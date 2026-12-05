@@ -13,7 +13,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 ### 1. Add the missing pages to the docs index
 
 - **Where:** `docs/README.md`
-- **What:** `CLOUD.md`, `MONITOR.md` and `PR-COMMENT.md` exist in `docs/` and are
+- **What:** `MONITOR.md` and `PR-COMMENT.md` exist in `docs/` and are
   not listed in the index.
 - **Done when:** each page has a one-line entry under the section where it fits,
   and every `docs/*.md` file appears in `docs/README.md`.

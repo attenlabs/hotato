@@ -121,23 +121,6 @@ def test_crawl_fails_on_a_dead_page_a_dead_link_and_a_stale_version():
     assert any(d.startswith("note: pins hotato==1.22.0") for d in r.details)
 
 
-def test_deploy_reads_the_last_finished_run(monkeypatch):
-    runs = {"workflow_runs": [
-        {"id": 3, "status": "in_progress", "conclusion": None, "head_sha": "c" * 40},
-        {"id": 2, "status": "completed", "conclusion": "failure", "head_sha": "b" * 40,
-         "event": "push", "created_at": "t", "html_url": "https://x/2"},
-        {"id": 1, "status": "completed", "conclusion": "success", "head_sha": "a" * 40}]}
-    monkeypatch.setattr(tc, "github_get", lambda path: (200, json.dumps(runs).encode()))
-    r = tc.check_deploy()
-    assert r.status == "FAIL" and "run 2" in r.reason and r.details == ["https://x/2"]
-    runs["workflow_runs"].pop(1)
-    assert tc.check_deploy().status == "PASS"
-    runs["workflow_runs"].insert(0, {"id": 4, "status": "completed", "conclusion": "cancelled"})
-    assert tc.check_deploy().status == "PASS"  # superseded by concurrency: not a verdict
-    monkeypatch.setattr(tc, "github_get", lambda path: (403, b""))
-    assert tc.check_deploy().status == "FAIL"
-
-
 def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
     monkeypatch.delenv("TRUTH_SITE_REPO_DIR", raising=False)
     monkeypatch.delenv("HOTATO_SITE_TOKEN", raising=False)
@@ -150,7 +133,7 @@ def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
 
 def test_a_crashing_check_is_its_own_fail(monkeypatch):
     monkeypatch.setattr(tc, "pypi_latest", lambda: "1.24.0")
-    monkeypatch.setattr(tc, "check_deploy", lambda: 1 / 0)
-    res = tc.run(("deploy",))
-    assert [(r.name, r.status) for r in res] == [("deploy", "FAIL")]
+    monkeypatch.setattr(tc, "Crawl", lambda: 1 / 0)
+    res = tc.run(("crawl",))
+    assert [(r.name, r.status) for r in res] == [("crawl", "FAIL")]
     assert "ZeroDivisionError" in res[0].reason
