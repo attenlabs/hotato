@@ -280,7 +280,7 @@ def went_well(card: dict, problems: List[dict], duration: float) -> Optional[str
     """One line on what the call did right, from measured values only."""
     bits = []
     rt = card.get("reply_time")
-    if rt and rt["within_threshold"] > 0:
+    if rt and rt["within_threshold"] * 4 >= rt["replies"] * 3:
         bits.append(f'{rt["within_threshold"]} of {rt["replies"]} agent replies '
                     f'started within {rt["threshold_sec"]:g} s')
     # longest stretch with no problem in it, if it is long enough to mention
@@ -510,13 +510,18 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
         fix = _fixmap.classify_event(expected_yield=False, did_yield=True,
                                      reasons=["phantom yield"],
                                      echo_suspected=True, **kw)
+    elif sk == "long_response_gap":
+        fix = _fixmap.gap_fix("slow_reply", stack)
+    elif sk == "agent_stop_no_caller":
+        fix = _fixmap.gap_fix("agent_silence", stack)
     else:
         return None
     if not fix or not fix.get("knob"):
         return None
     k = fix["knob"]
     text = f'{k["direction"][0].upper()}{k["direction"][1:]}. Setting: {k["parameter"]}.'
-    return text, k["trade_off"], (k["stack"] == "generic")
+    stack_specific_exists = sk not in ("long_response_gap", "agent_stop_no_caller")
+    return text, k["trade_off"], (k["stack"] == "generic" and stack_specific_exists)
 
 
 # --- feedback link --------------------------------------------------------------

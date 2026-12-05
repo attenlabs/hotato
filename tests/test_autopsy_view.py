@@ -113,7 +113,10 @@ def test_scorecard_values():
                                      "agent_stopped": 1, "severity": "critical"}
     assert card["talk_over"] == {"times": 1, "severity": "warning"}
     assert card["silence"]["gaps"] == 1 and card["silence"]["longest_sec"] == 2.4
-    assert V.went_well(card, ps, 60.0).startswith("2 of 3 agent replies started within 2 s")
+    # 2 of 3 replies is under 75%: no reply line, only the clean stretch
+    assert "agent replies" not in V.went_well(card, ps, 60.0)
+    good = dict(card, reply_time=dict(card["reply_time"], within_threshold=3, replies=4))
+    assert V.went_well(good, ps, 60.0).startswith("3 of 4 agent replies started within 2 s")
 
 
 def test_scorecard_leaves_out_what_cannot_be_measured():
@@ -219,3 +222,14 @@ def test_report_embeds_decodable_audio_and_no_audio_flag(faulty, monkeypatch, tm
             assert w.getnframes() / 16000 <= V.CLIP_MAX_SEC + 0.01
     _r, html2 = A.run_autopsy(faulty, embed_audio=False)
     assert "data:audio" not in html2 and "Play the moment" not in html2
+
+
+def test_fix_map_covers_slow_reply_and_agent_silence():
+    from hotato import fixmap
+    for intent in ("slow_reply", "agent_silence"):
+        fx = fixmap.gap_fix(intent, "vapi")
+        assert fx["knob"]["parameter"] and fx["knob"]["direction"]
+    ps = V.merge_problems([wait(5.0, 3.0, 1), quiet(30.0, 2.5, 2)])
+    for p in ps:
+        text, trade, generic = V._fix(p, None)
+        assert text and generic is False

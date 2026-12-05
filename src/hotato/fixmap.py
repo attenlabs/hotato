@@ -152,6 +152,46 @@ _KNOBS = {
 }
 
 
+# Slow replies and agent silences. The cause is on the response side (when the
+# agent decides the caller is done, and how long the model and the speech
+# output take to produce audio), so the advice is the same on every stack and
+# names no platform setting. No stack-specific setting name is listed here
+# because none is tied to a platform docs page in this file; add one only with
+# the platform's own docs URL in a comment next to it.
+_GAP_KNOBS = {
+    "slow_reply": {
+        "parameter": "end-of-turn silence timeout (endpointing delay) and time to the first audio byte",
+        "direction": "shorten the end-of-turn silence timeout; if replies are still slow, stream the model and speech output, open with a short first sentence, and play a brief acknowledgement while the answer is prepared",
+        "note": "a shorter timeout can cut the caller off when they pause mid-thought.",
+    },
+    "agent_silence": {
+        "parameter": "model, tool-call and speech-output streaming mid-answer",
+        "direction": "look for a stalled speech stream or a slow tool or model call part-way through the answer; stream the output and say a short filler line while a tool runs",
+        "note": "filler lines add words to every call that triggers them.",
+    },
+}
+
+
+def gap_fix(intent: str, stack: Optional[str] = None) -> Optional[dict]:
+    """The fix for a slow reply (``slow_reply``) or a mid-answer agent silence
+    (``agent_silence``): the generic advice above, whatever the stack."""
+    knob = _GAP_KNOBS.get(intent)
+    if knob is None:
+        return None
+    return {
+        "fix_class": "config",
+        "title": "Slow reply" if intent == "slow_reply" else "Agent went quiet",
+        "detail": knob["direction"],
+        "knob": {
+            "stack": "generic",
+            "parameter": knob["parameter"],
+            "direction": knob["direction"],
+            "trade_off": knob["note"],
+        },
+        "pointer": None,
+    }
+
+
 # High-level, numbers-free, VENDOR-NEUTRAL pointer for the engagement-control
 # fix class. This text ships in the machine output, so it names the PROBLEM CLASS
 # (discriminating a genuine floor-bid from a backchannel / speech not addressed
