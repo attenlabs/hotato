@@ -120,6 +120,21 @@ jobs:
       - run: ruff --version
       - run: ruff check src tests
 
+  # The Pipecat observer runs against the real framework (the unit tests use
+  # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.
+  pipecat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install -e ".[dev,pipecat]"
+      - run: python -c "import pipecat"
+      - run: python -m pytest -q tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
+
   # MCP-server contract exercised WITH the optional MCP SDK installed. The
   # default `pytest` job installs only ".[dev]", so the MCP tool-registration
   # and initialize/version checks in test_mcp_parity.py SKIP there (they guard

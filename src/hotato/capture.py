@@ -1186,11 +1186,12 @@ def capture_twilio(
       your explicit ``allow_mono=True``. We validate the download has exactly
       2 channels.
 
-    Channel order (per Twilio's dual-channel recording docs): for a two-party
-    call the first (left) channel is the customer/caller and the second (right)
-    channel is the agent -- Hotato's default of caller on channel 0, agent on
-    channel 1 matches. Conference recordings differ (first channel = the first
-    participant to join, second channel = everyone else); if caller and agent
+    Channel order: Twilio's recording page (twilio.com/docs/voice/api/recording)
+    says a two-party dual-channel file holds each call leg in a separate
+    channel; it states the order only for conferences (first channel = the
+    first participant to join with recording enabled, second = everyone else).
+    Hotato assumes caller on channel 0, agent on channel 1 for two-party calls,
+    which Twilio does not document: check one call, and if caller and agent
     look swapped, pass different --caller-channel/--agent-channel.
 
     Two-party recordings are stored dual-channel by default; the create-time
@@ -1401,10 +1402,12 @@ dual-channel format is not available Twilio returns 400 Bad Request; Hotato then
 stops with a clear message (the recording is mono and cannot attribute talk-over)
 unless you opt into the degraded mono path with --allow-mono / HOTATO_ALLOW_MONO=1.
 
-Channel order (two-party calls): first/left channel = customer/caller, second/
-right channel = agent -- Hotato's default caller=ch0, agent=ch1 matches. In
-CONFERENCE recordings the first channel is the first participant to join; if
-caller/agent look swapped, add --caller-channel / --agent-channel.
+Channel order: Twilio documents that a two-party dual-channel file keeps each
+call leg on its own channel, but states the order only for CONFERENCE recordings
+(first channel = the first participant to join with recording enabled, second =
+everyone else; twilio.com/docs/voice/api/recording). For two-party calls Hotato
+assumes caller=ch0, agent=ch1, which Twilio does not document. Check one call;
+if caller/agent look swapped, add --caller-channel / --agent-channel.
 API basis verified against twilio.com/docs/voice/api/recording, 2026-07-06.
 '''
 

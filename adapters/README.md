@@ -73,11 +73,11 @@ hotato capture --stack twilio --recording-sid RE... --expect yield
 auth); appending `?RequestedChannels=2` is Twilio's documented way to request the
 dual-channel media. If dual-channel is unavailable Twilio returns `400 Bad
 Request` and Hotato stops with a clear message (mono cannot attribute talk-over)
-unless you pass `--allow-mono`. Channel order for two-party calls: first/left
-channel = customer/caller, second/right = agent, which matches Hotato's default
-caller=ch0 agent=ch1. Conference recordings put the first participant to join on
-the first channel; if caller and agent look swapped, add `--caller-channel` /
-`--agent-channel`.
+unless you pass `--allow-mono`. Twilio documents the channel order only for
+conferences (first participant to join on the first channel;
+twilio.com/docs/voice/api/recording). For two-party calls Hotato assumes
+caller=ch0, agent=ch1, which Twilio does not document; if caller and agent look
+swapped, add `--caller-channel` / `--agent-channel`.
 
 ### LiveKit: capture two tracks, then score
 
