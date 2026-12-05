@@ -21,8 +21,9 @@
 # REGISTRY PUBLISH ON EVERY RELEASE TAG
 # ============================================================================
 # `publish-mcp-registry` runs after `sanity` passes, on every version tag push
-# (v*.*.*), and still on a manual dispatch with confirm_registry_publish=true
-# (re-publish without a new tag). The name io.github.attenlabs/hotato was
+# (v*.*.*), and on a manual dispatch with confirm_registry_publish=true. It
+# publishes only when PyPI already serves the version; otherwise it skips, and
+# .github/workflows/mcp-registry.yml publishes after the PyPI publish succeeds. The name io.github.attenlabs/hotato was
 # claimed on 2026-07-09, so the old first-claim gate is retired. `sanity`
 # refuses the run when server.json's version differs from pyproject.toml, so a
 # tag can never publish a stale entry. The job authenticates by GitHub OIDC.
@@ -135,7 +136,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The registry resolves the PyPI package named in server.json, so the tag's
-      # version must be on PyPI first (PyPI publish is a separate manual step).
+      # version must be on PyPI first (PyPI publish is a separate manual step,
+      # usually after this run; mcp-registry.yml covers that case).
       - name: Wait for PyPI to serve this version
         id: pypi
         run: |
