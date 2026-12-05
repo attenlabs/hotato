@@ -5,7 +5,7 @@
 #   docker compose -f docker-compose.cloud.yml up -d --build
 #
 # Then open http://127.0.0.1:8080 and create the first account. Keep the secret:
-# it decrypts the stored voice-platform API keys.
+# it decrypts the stored voice-platform API keys. See docs/CLOUD.md.
 services:
   app:
     build:

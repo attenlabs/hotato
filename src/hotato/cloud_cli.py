@@ -203,7 +203,7 @@ def register(sub, epilog_factory: Callable[[str], str]) -> None:
     cl = sub.add_parser(
         "cloud", help="the team web app: serve it, push artifacts to it, create accounts",
         description="The team web app (optional extra: pip install 'hotato[cloud]'). One docker "
-                    "compose command self-hosts it.",
+                    "compose command self-hosts it. See docs/CLOUD.md.",
         epilog=epilog_factory("cloud"), formatter_class=fmt)
     csub = cl.add_subparsers(dest="cloud_command", required=True, metavar="serve|push|admin")
 

@@ -223,7 +223,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
   editor served at `GET /api/v1/projects/{id}/rules`) and Settings. Ingest through
   `POST /api/v1/projects/{id}/testruns` and `/events` with strict schema validation.
   `hotato cloud serve`, `hotato cloud admin create-user` and `hotato cloud push` (stdlib
-  only). Self-host with `docker compose -f docker-compose.cloud.yml up`; see `docs/SELF-HOST.md`.
+  only). Self-host with `docker compose -f docker-compose.cloud.yml up`; see `docs/CLOUD.md`.
   The core stays stdlib-only and never imports the app.
 - `hotato test run <cases dir or file> --agent <target> [--repeat N] [--out DIR]`
   runs persona-driven simulated conversations: an LLM plays a caller toward a

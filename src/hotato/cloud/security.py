@@ -246,7 +246,7 @@ def sign_webhook(body: bytes, secrets_: list, now: float) -> str:
 
 def verify_webhook(body: bytes, header: str, secret: str, now: float,
                    tolerance: int = 300) -> bool:
-    """The receiver's check (documented in docs/SELF-HOST.md)."""
+    """The receiver's check (documented in docs/CLOUD.md)."""
     parts = [p.split("=", 1) for p in (header or "").split(",") if "=" in p]
     t = next((v for k, v in parts if k.strip() == "t"), "")
     if not t.isdigit() or abs(now - int(t)) > tolerance:
