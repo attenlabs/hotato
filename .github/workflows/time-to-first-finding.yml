@@ -9,6 +9,13 @@ name: time to first finding
 on:
   push:
     branches: [main]
+    # Only what the quickstart measures: the package, its build, the README and the script.
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "README.md"
+      - "scripts/time_to_first_finding.py"
+      - ".github/workflows/time-to-first-finding.yml"
   workflow_dispatch:
 
 permissions:

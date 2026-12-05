@@ -137,18 +137,23 @@ jobs:
       # The registry resolves the PyPI package named in server.json, so the tag's
       # version must be on PyPI first (PyPI publish is a separate manual step).
       - name: Wait for PyPI to serve this version
+        id: pypi
         run: |
           ver=$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')
-          for i in $(seq 1 60); do
+          for i in $(seq 1 20); do
             if curl -fsS "https://pypi.org/pypi/hotato/${ver}/json" > /dev/null; then
-              echo "hotato ${ver} is on PyPI"; exit 0
+              echo "hotato ${ver} is on PyPI"; echo "on_pypi=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
-            echo "waiting for hotato ${ver} on PyPI (${i}/60)"; sleep 30
+            echo "waiting for hotato ${ver} on PyPI (${i}/20)"; sleep 30
           done
-          echo "::error::hotato ${ver} did not appear on PyPI within 30 minutes; not publishing to the MCP registry. Publish to PyPI, then re-run this workflow with confirm_registry_publish=true."
-          exit 1
+          # PyPI publish is a separate manual step, so a tag run usually ends before it.
+          # Not a failure: skip the registry publish and say how to do it.
+          echo "on_pypi=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::hotato ${ver} is not on PyPI yet; MCP registry publish skipped. After the PyPI publish, re-run this workflow with confirm_registry_publish=true."
+          echo "MCP registry publish skipped: hotato ${ver} is not on PyPI yet. Re-run with confirm_registry_publish=true after the PyPI publish." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install mcp-publisher (pinned release, sha256 verified)
+        if: steps.pypi.outputs.on_pypi == 'true'
         env:
           MCP_PUBLISHER_VERSION: v1.8.21
           MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
@@ -159,9 +164,11 @@ jobs:
           tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Authenticate to the MCP registry (GitHub OIDC)
+        if: steps.pypi.outputs.on_pypi == 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish server.json to the MCP registry
+        if: steps.pypi.outputs.on_pypi == 'true'
         run: ./mcp-publisher publish
 
   # The GitHub Release for the tag: notes from CHANGELOG.md, the sanity job's
