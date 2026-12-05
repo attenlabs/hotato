@@ -34,7 +34,7 @@ separated turn-taking without `--allow-mono`.
 - **Twilio**
   - List recent calls: `GET .../Accounts/{Sid}/Recordings.json` (params `PageSize`, `DateCreated>`/`DateCreated<`, `CallSid`) → `recordings[].sid`
   - Fetch recording: `GET .../Recordings/{RE...}.wav?RequestedChannels=2` (HTTP Basic)
-  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (ch0 = caller, ch1 = agent); the download format with the parameter omitted follows what was requested at creation. 400 → clean stop or `--allow-mono` → `RequestedChannels=1`. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
+  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (each call leg on its own channel; Twilio's recording page, twilio.com/docs/voice/api/recording, gives the channel order only for conferences, so caller = ch0, agent = ch1 is Hotato's assumption for two-party calls, remapped with `--caller-channel` / `--agent-channel`); the download format with the parameter omitted follows what was requested at creation. 400 → clean stop or `--allow-mono` → `RequestedChannels=1`. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
 - **Retell**
   - List recent calls: Retell documents `POST https://api.retellai.com/v3/list-calls` (Bearer, body `limit`/`pagination_key`/`filter_criteria`, items carry `call_id`); hotato lists through it with cursor paging (`pagination_key`/`has_more`); `get-call` stays on v2
   - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; plain mono `recording_url` rejected unless `--allow-mono`
@@ -110,6 +110,13 @@ described in [`MONITOR.md`](MONITOR.md).
 
 ## No vendor recording to pull
 
+- **OpenAI Realtime** -- a live WebSocket with no stored recording. Hand each
+  client and server message to `hotato.realtime_hooks.RealtimeRecorder(
+  "openai-realtime")`; it records caller and agent audio from the messages
+  your client already handles and scores the session. The xAI Grok Voice Agent
+  API uses the same events (`xai-realtime`), and Gemini Live has its own
+  (`gemini-live`). See [`INTEGRATIONS.md`](INTEGRATIONS.md).
+
 - **Deepgram Voice Agent API** (2026-07-07, confirmed absent) -- real-time
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
@@ -154,7 +161,7 @@ All of it is listed here so the supported set stays exact.
   a live account.
 
 Also researched, login-gated or SPA-only docs or transcript-only APIs: Daily,
-Ultravox, Hume EVI, Infobip, OpenAI Realtime, Amazon Connect, Parloa,
+Ultravox, Hume EVI, Infobip, Amazon Connect, Parloa,
 Sierra, Decagon, PolyAI, Voiceflow, Cognigy, Dialogflow CX, Genesys Cloud,
 NICE CXone. The integration spec carries the per-platform facts and gaps.
 
