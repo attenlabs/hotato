@@ -22,6 +22,7 @@ import wave
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
 
+from . import errors as _errors
 from . import fixmap as _fixmap
 from . import scan as _scan
 
@@ -330,7 +331,7 @@ def extract_clip(path: str, t0: float, t1: float,
     """A 16 kHz 16-bit WAV of ``path`` from ``t0`` to ``t1`` seconds: stereo
     (channel 0 left, channel 1 right) for a two-channel source, mono for a
     one-channel one. Returns ``(wav_bytes, channels)``."""
-    with wave.open(path, "rb") as wf:
+    with _errors.wav_read(path) as wf:
         nch = wf.getnchannels()
         sw = wf.getsampwidth()
         sr = wf.getframerate()
