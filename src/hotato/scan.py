@@ -45,7 +45,8 @@ import wave
 from typing import List, Optional, Tuple
 
 from ._engine.score import ScoreConfig
-from ._engine.vad import energy_vad
+from ._engine.vad import _percentile, energy_vad
+from ._engine.audio import to_dbfs
 from .errors import ChannelRangeError
 
 # numpy is an optional acceleration only, mirroring the engine. It is
@@ -67,7 +68,7 @@ def _resolve_np():
             _np = numpy
     return _np
 
-__all__ = ["scan_recording", "scan_tracks", "activity_tracks", "render_text",
+__all__ = ["ScanConfig", "scan_recording", "scan_tracks", "activity_tracks", "render_text",
            "KINDS", "SCAN_NOTE", "DEFAULT_TOP", "DEFAULT_MIN_GAP_SEC",
            "candidate_detail", "candidate_plain_english"]
 
@@ -89,6 +90,97 @@ SCAN_NOTE = (
 
 DEFAULT_TOP = 20
 DEFAULT_MIN_GAP_SEC = 2.0
+
+
+@dataclasses.dataclass
+class ScanConfig:
+    """Everything ``hotato scan`` decides ABOVE the scorer's own configuration.
+
+    ``hotato check`` / ``run`` / ``--expect`` and the goldens use the engine's
+    ``ScoreConfig`` / ``VADParams`` only and never read this. The scan listing is
+    a separate, tunable thing: which of the onsets the walk finds are worth a
+    person's time. ``ScanConfig.legacy()`` is the listing as it was before these
+    precision rules (every onset, a 0.20 s turn end, no adaptive gate).
+
+    Provenance of each value is stated beside it. A value with no published
+    source of its own says "tuned on the dev set (bench/precision)": it was
+    chosen on the 24 calls in ``bench/precision`` and is checked on a separate
+    labelled set (``bench/precision_heldout.py``), not on those 24.
+    """
+
+    # A caller's turn ends after this much silence in the scan walk. The scorer's
+    # 0.20 s ends it on every breath. Voice stacks end a turn at: LiveKit
+    # min_endpointing_delay 0.5 s, Pipecat VAD stop_secs 0.8 s, Vapi
+    # startSpeakingPlan wait 0.4-0.8 s. 0.70 s is inside that range; the value is
+    # tuned on the dev set (bench/precision).
+    turn_end_silence_sec: float = 0.70
+    # Adaptive activity gate: a frame more than this many dB below the channel's
+    # own speech peak (99.5th percentile level) is not speech. Keeps a faint blip
+    # on a digitally silent channel from counting. Only raises the threshold.
+    # None = the fixed -60 dBFS gate alone. Tuned on the dev set (bench/precision).
+    speech_range_db: Optional[float] = 30.0
+    # Overlap shorter than this is not a talk-over. Brackets: Vapi voiceSeconds
+    # 0.2 s, LiveKit min_interruption_duration 0.5 s (Heldner & Edlund 2010,
+    # J. Phonetics 38, report most overlaps in human dialogue are very brief).
+    # The value 0.25 s is tuned on the dev set (bench/precision).
+    min_overlap_sec: float = 0.25
+    # A caller burst up to this long that the agent talks through is a
+    # backchannel ("mm-hm", "okay"): backchannels are short, mostly under a
+    # second (Ward & Tsukahara 2000, J. Pragmatics 32; Gravano & Hirschberg 2011,
+    # Computer Speech & Language 25).
+    backchannel_max_sec: float = 1.0
+    # The agent stopping for a burst this short (one word) is an over-yield to a
+    # backchannel. Tuned on the dev set (bench/precision).
+    overyield_max_sec: float = 0.5
+    # A caller burst shorter than this is a click, not speech: the engine's own
+    # shortest activity run (ScoreConfig.onset_min_run_sec).
+    min_burst_sec: float = 0.05
+    # Overlap-kind candidates closer than this are one event (the larger wins).
+    # Tuned on the dev set (bench/precision).
+    merge_sec: float = 1.0
+    # Silence that runs to the end of the tape and is shorter than this is the
+    # recorder still rolling, not an agent that died. Vapi's silenceTimeoutSeconds
+    # defaults to 30 s, which does NOT give 15 s: 15 s is tuned on the dev set
+    # (bench/precision) and is not a platform figure.
+    unbounded_tail_min_sec: float = 15.0
+    # Caller fragments closer than this are one burst when measuring its length.
+    # Tuned on the dev set (bench/precision).
+    burst_bridge_sec: float = 0.25
+    # An agent that goes quiet within this long of a caller burst longer than
+    # overyield_max_sec yielded promptly; slower is a SLOW YIELD and is listed
+    # whatever the burst length (an agent stopping is evidence the caller tried
+    # to interrupt). Tuned on the dev set (bench/precision).
+    yield_ok_sec: float = 0.75
+    # ... but an agent that goes quiet later than this after a short burst is
+    # finishing its own sentence, not yielding. Tuned on the dev set
+    # (bench/precision).
+    slow_yield_max_sec: float = 1.5
+    # ... and it counts as stopping only if it then stays quiet at least this
+    # long: a TTS sentence boundary is a shorter pause. Tuned on the dev set
+    # (bench/precision).
+    slow_yield_min_quiet_sec: float = 0.5
+
+    @classmethod
+    def legacy(cls) -> "ScanConfig":
+        """The listing before the precision rules: every onset over agent speech,
+        every response gap, every tail; 0.20 s turn end; no adaptive gate."""
+        return cls(turn_end_silence_sec=0.20, speech_range_db=None,
+                   min_overlap_sec=0.0, backchannel_max_sec=0.0,
+                   overyield_max_sec=0.0, yield_ok_sec=0.0, min_burst_sec=0.0,
+                   merge_sec=0.0, unbounded_tail_min_sec=0.0,
+                   slow_yield_max_sec=0.0, slow_yield_min_quiet_sec=0.0)
+
+
+def _scan_vad(rms, hop, vp, sc):
+    """The scan walk's VAD: the engine's ``energy_vad`` with the scan layer's
+    adaptive gate. The gate is expressed as a raised ``abs_gate_db`` (never
+    below the caller's own), so the engine is untouched."""
+    if sc.speech_range_db is not None and rms:
+        peak = _percentile(sorted(to_dbfs(rms)), 0.995)
+        gate = max(vp.abs_gate_db, peak - sc.speech_range_db)
+        if gate > vp.abs_gate_db:
+            vp = dataclasses.replace(vp, abs_gate_db=gate)
+    return energy_vad(rms, hop, vp)
 
 # Samples decoded per read while walking the file (per pass, all channels).
 _CHUNK_FRAMES = 262144
@@ -312,20 +404,13 @@ def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
     return None
 
 
-def _scan_vad_params(vp, cfg):
-    """The scan walk's VAD parameters: the caller's own ``VADParams`` plus the
-    adaptive speech-relative gate, unless the caller set one explicitly."""
-    if vp.speech_range_db is None and cfg.scan_speech_range_db is not None:
-        return dataclasses.replace(vp, speech_range_db=cfg.scan_speech_range_db)
-    return vp
-
-
 def scan_recording(
     path: str,
     *,
     caller_channel: int = 0,
     agent_channel: int = 1,
     cfg: Optional[ScoreConfig] = None,
+    scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
@@ -333,6 +418,8 @@ def scan_recording(
     first). No intent is claimed anywhere: see ``SCAN_NOTE``."""
     if cfg is None:
         cfg = ScoreConfig()
+    if scan_cfg is None:
+        scan_cfg = ScanConfig()
     if min_gap_sec <= 0:
         raise ValueError(f"--min-gap must be > 0 seconds; got {min_gap_sec}.")
     if caller_channel == agent_channel:
@@ -344,14 +431,14 @@ def scan_recording(
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    c_vad = energy_vad(rms_c, hop, _scan_vad_params(cfg.caller_vad, cfg))
-    a_vad = energy_vad(rms_a, hop, _scan_vad_params(cfg.agent_vad, cfg))
+    c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
+    a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller, agent = c_vad.active, a_vad.active
     return scan_tracks(
         caller, agent, hop,
         caller_trimmed=c_vad.active_trimmed, agent_trimmed=a_vad.active_trimmed,
         sample_rate=sample_rate, duration_sec=duration,
-        source=os.path.basename(path), cfg=cfg,
+        source=os.path.basename(path), cfg=cfg, scan_cfg=scan_cfg,
         min_gap_sec=min_gap_sec, overlap_derivable=True,
         rms_c=rms_c, rms_a=rms_a,
     )
@@ -366,6 +453,7 @@ def scan_tracks(
     duration_sec: float,
     source: str,
     cfg: Optional[ScoreConfig] = None,
+    scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
     overlap_derivable: bool = True,
     rms_c: Optional[List[float]] = None,
@@ -393,6 +481,8 @@ def scan_tracks(
     derivable (echo is suppressed there anyway)."""
     if cfg is None:
         cfg = ScoreConfig()
+    if scan_cfg is None:
+        scan_cfg = ScanConfig()
     if min_gap_sec <= 0:
         raise ValueError(f"--min-gap must be > 0 seconds; got {min_gap_sec}.")
     n = min(len(caller), len(agent))
@@ -415,11 +505,17 @@ def scan_tracks(
     quiet_frames = max(1, int(round(cfg.yield_hangover_sec / hop)))
     # The reportable-gap floor, distinct from the yield hangover above.
     gap_frames = max(1, int(round(min_gap_sec / hop)))
-    silence_frames = max(1, int(round(cfg.scan_turn_end_silence_sec / hop)))
+    silence_frames = max(1, int(round(scan_cfg.turn_end_silence_sec / hop)))
     search_frames = int(round(cfg.max_search_sec / hop))
     proximity_frames = max(1, int(round(cfg.caller_proximity_sec / hop)))
 
     caller_runs = _runs(caller, min_run)
+    # A run the VAD only kept alive with its hangover (a click or a noise spike
+    # under the engine's own minimum sustained run, onset_min_run_sec, once the
+    # tail pad is trimmed) is not caller speech: it neither starts a talk-over nor
+    # makes a caller "resume" and cut a response gap short.
+    caller_runs = [(cs, ce) for cs, ce in caller_runs
+                   if sum(caller_ov[cs:ce]) >= min_run]
     agent_runs = _runs(agent, min_run)
     candidates = []
 
@@ -432,7 +528,7 @@ def scan_tracks(
     overlap_agent_runs = agent_runs if overlap_derivable else []
 
     # 1. caller became active while the agent was active.
-    bridge_frames = max(1, int(round(cfg.burst_bridge_sec / hop)))
+    bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
     pending = []
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
@@ -469,8 +565,13 @@ def scan_tracks(
                 if gap > bridge_frames:
                     break
         burst = (last + 1 - first) * hop
+        quiet_len = 0
+        if q is not None:
+            while q + quiet_len < n and not agent[q + quiet_len]:
+                quiet_len += 1
         pending.append({
             "cs": cs, "overlap": overlap, "burst": burst, "q": q,
+            "quiet": quiet_len * hop,
             "cand": {
                 "t_sec": round(cs * hop, 3),
                 "kind": "overlap_while_agent_talking",
@@ -484,29 +585,37 @@ def scan_tracks(
                 "_salience": overlap,
             },
         })
-    # Keep only the onsets a listener would call a problem. A short burst the
-    # agent talks on through is a backchannel; a real cut-in the agent yields
-    # to quickly is the barge-in working; a short burst the agent STOPPED for
-    # is an over-yield and stays; overlap under min_overlap_sec is not
-    # talk-over. A short burst repeated within backchannel_repeat_sec is the
-    # caller trying again,.
+    # Keep only the onsets a listener would call a problem:
+    #  * a blip under min_burst_sec is not speech;
+    #  * a short burst (up to overyield_max_sec) the agent STOPPED for within
+    #    yield_ok_sec is an over-yield and stays;
+    #  * a burst the agent stops for, but slower than yield_ok_sec (up to
+    #    slow_yield_max_sec), is a SLOW YIELD and stays whatever its length: an
+    #    agent stopping is evidence the caller tried to interrupt;
+    #  * overlap under min_overlap_sec is not a talk-over;
+    #  * a short burst the agent talks on through is a backchannel and is not
+    #    listed. A brief burst the agent never yields to can also be a quiet
+    #    interruption; no cue tried separates the two (see METHODOLOGY.md,
+    #    "what scan misses"), so it stays a miss;
+    #  * a longer cut-in the agent yields to within yield_ok_sec is the barge-in
+    #    working.
     for i, p in enumerate(pending):
-        short = p["burst"] <= cfg.backchannel_max_sec
+        short = p["burst"] <= scan_cfg.backchannel_max_sec
         after = None if p["q"] is None else (p["q"] - p["cs"]) * hop
-        fast = after is not None and after <= cfg.yield_ok_sec
-        repeated = any(
-            j != i and pending[j]["burst"] <= cfg.backchannel_max_sec
-            and abs(pending[j]["cs"] - p["cs"]) * hop <= cfg.backchannel_repeat_sec
-            for j in range(len(pending))
-        )
-        if p["burst"] < cfg.min_burst_sec - 1e-9:
+        fast = after is not None and after <= scan_cfg.yield_ok_sec
+        slow = (after is not None and scan_cfg.yield_ok_sec < after
+                <= scan_cfg.slow_yield_max_sec
+                and p["quiet"] >= scan_cfg.slow_yield_min_quiet_sec)
+        if p["burst"] < scan_cfg.min_burst_sec - 1e-9:
             keep = False                     # a blip, not speech
-        elif p["burst"] <= cfg.overyield_max_sec and fast and p["overlap"] >= cfg.min_burst_sec - 1e-9:
+        elif p["burst"] <= scan_cfg.overyield_max_sec and fast and p["overlap"] >= scan_cfg.min_burst_sec - 1e-9:
             keep = True                      # agent over-yielded to a short burst
-        elif p["overlap"] < cfg.min_overlap_sec - 1e-9:
+        elif slow:
+            keep = True                      # slow yield, whatever the burst length
+        elif p["overlap"] < scan_cfg.min_overlap_sec - 1e-9:
             keep = False
         elif short:
-            keep = repeated                  # else a backchannel
+            keep = False                     # a backchannel
         else:
             keep = not fast                  # a real cut-in the agent yielded to is fine
         if keep:
@@ -520,7 +629,7 @@ def scan_tracks(
         while k < n and caller_ov[k] and agent_ov[k]:
             k += 1
         overlap = (k - a_start) * hop
-        if overlap < cfg.min_overlap_sec - 1e-9:
+        if overlap < scan_cfg.min_overlap_sec - 1e-9:
             continue
         # A short caller burst the agent started over is a backchannel, not a
         # caller holding the floor.
@@ -536,7 +645,7 @@ def scan_tracks(
                         gap_f += 1
                         if gap_f > bridge_frames:
                             break
-                if (b_end + 1 - cs) * hop <= cfg.backchannel_max_sec:
+                if (b_end + 1 - cs) * hop <= scan_cfg.backchannel_max_sec:
                     overlap = -1.0
                 break
         if overlap < 0:
@@ -649,7 +758,7 @@ def scan_tracks(
             # reportable-gap minimum now -- the same bar long_response_gap
             # already uses, and the bar the mono path always used.
             continue
-        if not bounded and trailing * hop < cfg.unbounded_tail_min_sec:
+        if not bounded and trailing * hop < scan_cfg.unbounded_tail_min_sec:
             continue  # recorders keep rolling after a call ends; not dead air
         lo = max(0, a_end - proximity_frames)
         hi = min(n, a_end + proximity_frames)
@@ -705,7 +814,7 @@ def scan_tracks(
                 key=lambda c: -c["_salience"])
     kept_ov = []
     for c in ov:
-        if all(abs(c["t_sec"] - k["t_sec"]) > cfg.merge_sec for k in kept_ov):
+        if all(abs(c["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in kept_ov):
             kept_ov.append(c)
     drop = {id(c) for c in ov} - {id(c) for c in kept_ov}
     candidates = [c for c in candidates if id(c) not in drop]
@@ -755,6 +864,7 @@ def activity_tracks(
     caller_channel: int = 0,
     agent_channel: int = 1,
     cfg: Optional[ScoreConfig] = None,
+    scan_cfg: Optional[ScanConfig] = None,
     trimmed: bool = False,
 ) -> Tuple[List[bool], List[bool], float, int, float]:
     """The exact per-frame caller/agent VAD activity tracks ``scan_recording``
@@ -772,11 +882,13 @@ def activity_tracks(
     """
     if cfg is None:
         cfg = ScoreConfig()
+    if scan_cfg is None:
+        scan_cfg = ScanConfig()
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    c_vad = energy_vad(rms_c, hop, _scan_vad_params(cfg.caller_vad, cfg))
-    a_vad = energy_vad(rms_a, hop, _scan_vad_params(cfg.agent_vad, cfg))
+    c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
+    a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller = c_vad.active_trimmed if trimmed else c_vad.active
     agent = a_vad.active_trimmed if trimmed else a_vad.active
     n = min(len(caller), len(agent))

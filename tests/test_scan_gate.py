@@ -21,10 +21,12 @@ AUDIO = os.path.join(
 )
 BARGE = os.path.join(AUDIO, "autopsy-01-barge-in-say-do.example.wav")  # critical 1.80s
 DEAD = os.path.join(AUDIO, "autopsy-02-latency-dead-air.example.wav")  # critical 5.15s
-# a barge-in that is only a WARNING (0.36 s overlap): the warning-only call
+# a barge-in that is only a WARNING (the agent yielded; overlap under the
+# critical bar): the warning-only call. 01-hard-interruption was the pre-precision
+# choice; its prompt yield is no longer listed by default, 06-double-talk's is.
 WARN = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "src", "hotato", "data", "audio", "02-backchannel-mhm.example.wav")
+    "src", "hotato", "data", "audio", "06-double-talk.example.wav")
 
 
 def _folder(root, name, files):

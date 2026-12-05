@@ -437,7 +437,7 @@ def _fake_pull_with(files):
 
 
 def test_pull_score_all_pass_exits_0(tmp_path, monkeypatch, capsys):
-    # 06-double-talk yields within the default bounds -> PASS, exit 0.
+    # 06-double-talk yields after 0.91 s, inside the default bounds -> PASS, exit 0.
     monkeypatch.setattr(cap, "pull",
                         _fake_pull_with([("vapi__a.wav", _bundled_stereo())]))
     rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",

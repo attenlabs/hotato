@@ -406,21 +406,19 @@ def test_investigate_label_talk_over_catch_is_red_gate_matching_docs(tmp_path):
             == bound)
 
 
-def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path, monkeypatch):
+def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path):
     """M2 guardrail: a genuinely PROMPT yield (overlap within the ceiling)
     labeled ``--expect yield`` is never turned red -- no bound is fabricated and
     the contract passes (exit_code 0). The gate fires only on a real over-long
     talk-over, so an eligible good-yield catch stays green."""
-    # A prompt yield is not a candidate under the default precision settings;
-    # list it with the pre-precision walk so the label path can be exercised.
-    from hotato._engine.score import ScoreConfig
-    monkeypatch.setattr(_investigate, "ScoreConfig", lambda: ScoreConfig(
-        scan_turn_end_silence_sec=0.20, scan_speech_range_db=None,
-        min_overlap_sec=0.0, backchannel_max_sec=0.0, overyield_max_sec=0.0,
-        yield_ok_sec=0.0, min_burst_sec=0.0, merge_sec=0.0,
-        unbounded_tail_min_sec=0.0))
-    call = _bundled_wav(str(tmp_path / "call.wav"),
-                        "01-hard-interruption.example.wav")  # 0.51s yield
+    # A clean cut-in the agent yields to is not a candidate under the default
+    # scan listing, so the prompt yield here is a one-word burst (0.45 s) the
+    # agent stops for 0.4 s in: an over-yield the scan lists.
+    sr = 16000
+    call = str(tmp_path / "call.wav")
+    caller = _silence(sr, 2.0) + _tone(sr, 0.45, 300.0) + _silence(sr, 5.0)
+    agent = _tone(sr, 2.4, 180.0) + _silence(sr, 1.0) + _tone(sr, 3.0, 180.0) + _silence(sr, 1.05)
+    _write_stereo(call, sr, caller, agent)
     state = str(tmp_path / "state.json")
     result, _ = _investigate.run_investigate(call, state_path=state)
     top = result["next"][0]

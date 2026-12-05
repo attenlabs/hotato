@@ -72,7 +72,6 @@ Framing and VAD (`VADParams`, applied per channel):
 | `noise_percentile` | 0.10 | quietest 10% of frames estimates the noise floor |
 | `rel_db` | 15.0 dB | a frame is active this many dB above the floor |
 | `abs_gate_db` | -60.0 dBFS| nothing below this absolute level is ever active |
-| `speech_range_db` | 30.0 dB | nothing more than this far below the channel's own speech peak (99.5th percentile frame) is active; only ever raises the threshold, `None` turns it off |
 | `dyn_margin_db` | 22.0 dB | on a rarely-silent channel, hold the threshold at least this far below the loudest frames |
 | `hangover_sec` | 0.15 s | stay "active" this long after energy drops |
 
@@ -83,28 +82,10 @@ Signal windows (`ScoreConfig`):
 | `yield_hangover_sec` | 0.20 s | agent must stay quiet this long to count as yielded |
 | `max_search_sec` | 3.0 s | how long after onset a yield is searched for |
 | `caller_proximity_sec` | 0.5 s | a yield only counts if the caller held the floor within this window of it |
-| `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended (LiveKit endpointing delay 0.5 s, Pipecat VAD stop 0.8 s) |
+| `turn_end_silence_sec` | 0.20 s | caller must stay quiet this long for the turn to count as ended |
 | `premature_tolerance_sec` | 0.05 s | agent may lead the caller's turn end by up to this before it counts as premature |
 | `onset_min_run_sec` | 0.05 s | minimum sustained active run for the caller onset to count |
 | `agent_onset_lookback_sec`| 0.10 s | window before onset checked for whether the agent was already talking |
-
-`hotato scan` (and `investigate`) also read these `ScoreConfig` fields, which
-decide which candidate moments it lists:
-
-| Parameter | Default | Meaning |
-|---------------------------|---------|---------|
-| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed |
-| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed |
-| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short (one word) is listed as an over-yield |
-| `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer caller burst is a barge-in working, not listed |
-| `backchannel_repeat_sec` | 3.0 s | short bursts this close together are the caller trying again, so listed |
-| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst |
-| `min_burst_sec` | 0.10 s | a caller burst shorter than this is a click, not speech |
-| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event |
-| `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the tape and is shorter than this is not listed as an agent that stopped |
-
-A response gap ends when the caller speaks again, not only when the agent
-replies. Sources are cited beside each default in `src/hotato/_engine/score.py`.
 
 Both onset-detection windows are exposed on `ScoreConfig` as well:
 `onset_min_run_sec` (the `0.05 s` sustained active run a caller onset must
@@ -136,10 +117,7 @@ For each channel independently (`energy_vad`, `vad.py`):
 1. Sort the frame dBFS values and take the `noise_percentile` (10th percentile)
  as the **noise floor**.
 2. The base **threshold** is `max(noise_floor + rel_db, abs_gate_db)`, i.e.
- 15 dB above the floor, but never below the -60 dBFS absolute gate, and never
- more than `speech_range_db` (30 dB) below the channel's own speech peak (the
- 99.5th percentile frame), so a faint blip on an otherwise silent channel is
- not speech.
+ 15 dB above the floor, but never below the -60 dBFS absolute gate.
 3. **Dynamic-margin guard:** if a channel is almost never silent (e.g. an agent
  talking the whole clip), the 10th-percentile floor lands *inside* speech and
  would push the threshold above the speech itself. So compute
@@ -499,8 +477,8 @@ reference-agent suite above. Reliability aggregates repeated runs as
 
 1. Run `--dump-frames out.json` on the recording. Read the per-channel
  `*_threshold_db` and `*_noise_floor_db` from the header, and confirm
- `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, the -60 dBFS
- gate, or speech peak minus 30 dB) matches your levels.
+ `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, or the -60 dBFS
+ gate) matches your levels.
 2. Scan the `*_dbfs` and `*_active` columns around the reported onset, yield,
  and gap indices and confirm each `active` flag is just `dbfs >= threshold`
  carried forward by the 150 ms hangover. Re-derive the signal by hand as above.

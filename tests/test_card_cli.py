@@ -135,13 +135,12 @@ def _assert_is_card_svg(svg):
 
 def test_card_from_demo_candidate_talk_over(tmp_path):
     sweep, agg = _demo_sweep(tmp_path)
-    n = _rank_of(agg, _TALK_OVER)
+    n = _rank_of(agg, ("overlap_while_agent_talking",))
     rc, svg = _card_cli(tmp_path, f"{sweep}#{n}")
     assert rc == 0
     _assert_is_card_svg(svg)
     assert "TALK-OVER CANDIDATE" in svg  # the kind tag
-    assert ("of overlap while the agent was talking" in svg
-            or "the agent came in while the caller had the floor" in svg)
+    assert "of overlap while the agent was talking" in svg
     assert "Hotato reports timing candidates, not intent." in svg
 
 

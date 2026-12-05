@@ -251,14 +251,14 @@ def test_echo_candidate_ranks_below_a_short_real_overlap(tmp_path):
     folder = tmp_path / "mixed"
     folder.mkdir()
 
-    # short_overlap.wav: agent talks 0..6s; caller has a single ~0.15s burst at
-    # 2.0s that overlaps the agent -> a genuine, SHORT overlap candidate.
-    # (the caller speaks 1.2 s and the agent goes quiet 0.9 s in: a cut-in the
-    # agent was slow to yield to, which the default precision settings list)
-    agent = tone(2.9, 180, 0.35, 1) + [0.0] * int(3.1 * sr)
+    # short_overlap.wav: agent talks 0..2.3s; caller has a single 0.4s burst at
+    # 2.0s that overlaps the agent for 0.3s and the agent stops for it -> a
+    # genuine, SHORT overlap candidate (a one-word over-yield, which the default
+    # scan listing keeps; a 0.15 s blip the agent talks through is not listed).
+    agent = tone(2.3, 180, 0.35, 1) + [0.0] * int(3.7 * sr)
     caller = [0.0] * len(agent)
-    b0, blen = int(2.0 * sr), int(1.2 * sr)
-    burst = tone(1.2, 300, 0.35, 2)
+    b0, blen = int(2.0 * sr), int(0.4 * sr)
+    burst = tone(0.4, 300, 0.35, 2)
     for i in range(blen):
         caller[b0 + i] = burst[i]
     _write_float_wav(folder / "short_overlap.wav", [caller, agent])

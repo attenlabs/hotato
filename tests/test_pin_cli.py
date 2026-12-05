@@ -133,8 +133,10 @@ def test_envelope_carries_no_cost_figures_even_under_cost_config(
 def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "yielding-call.wav"
-    # the bundled yielding call: a BARGE-IN warning where the agent yielded
-    # promptly, so the pinned yield expectation holds under re-scoring
+    # the bundled 06-double-talk: a BARGE-IN warning where the agent yielded
+    # (0.91 s, slower than a prompt yield but inside the default bounds), so the
+    # pinned yield expectation holds under re-scoring (01-hard-interruption's
+    # 0.36 s yield is a clean barge-in and is not listed by the default scan)
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", f"{apx}#1"]) == 0
@@ -288,7 +290,7 @@ def test_bare_ref_with_no_critical_incidents_is_refused(
         tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "call.wav"
-    # the yielding call: one WARNING barge-in, zero criticals
+    # 06-double-talk (yielded after 0.91 s): one WARNING barge-in, zero criticals
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", apx]) == 2
