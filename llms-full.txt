@@ -111,7 +111,7 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 
 ## More
 
-[Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
+[Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
 
 ## License
 
@@ -11882,8 +11882,7 @@ FILE: docs/INCIDENT-RESPONSE.md
 
 # Incident response
 
-How Attention Labs handles a security or availability incident in the hosted
-team console and in what we publish (the `hotato` package, its container
+How Attention Labs handles a security or availability incident in what we publish (the `hotato` package, its container
 images and this repository). It is our process: who does what, how fast, who
 we tell, and how we learn from it. Vulnerability reports from outside start in
 [`SECURITY.md`](../SECURITY.md) and enter this process once confirmed.
@@ -11891,17 +11890,16 @@ we tell, and how we learn from it. Vulnerability reports from outside start in
 ## What counts as an incident
 
 Any event that harms, or credibly threatens, the confidentiality, integrity or
-availability of customer data or of the hosted console, or the integrity of a
-release. Examples: unauthorised access to a workspace, a leaked credential or
-signing identity, a tampered release artifact, data exposed across tenants,
-lost recordings, or the hosted console down for customers.
+availability of customer data, or the integrity of a release. Examples: a
+leaked credential or signing identity, a tampered release artifact, or data
+exposed in a deployment we operate.
 
 ## Severity levels
 
 | Level | Meaning | Examples | Response starts |
 |---|---|---|---|
 | SEV1 | Customer data exposed or altered, or a release compromised | cross-tenant read, leaked database credentials, a malicious package or image published | immediately, any hour |
-| SEV2 | Credible threat to customer data, or the hosted console unusable for most customers | exploitable vulnerability with no evidence of use, full outage, failed backups | within 4 hours |
+| SEV2 | Credible threat to customer data, or a service we operate unusable for most customers | exploitable vulnerability with no evidence of use, full outage, failed backups | within 4 hours |
 | SEV3 | Limited impact, workaround exists | one feature down, degraded latency, a low-severity vulnerability | next business day |
 
 When unsure, pick the higher level; it can be lowered later, with the reason
@@ -14659,7 +14657,7 @@ or LangSmith over OTLP, see [`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
 
 ## The console's OTLP/HTTP receiver (`POST /v1/traces`)
 
-The hosted and self-hosted console accepts OpenTelemetry traces at
+The self-hosted console accepts OpenTelemetry traces at
 `/v1/traces`, the path every OTLP/HTTP exporter posts to. Point your voice
 agent's exporter at the console with a project API token (Settings > API
 tokens):
@@ -21186,7 +21184,6 @@ Each prints `PASS`, `FAIL` or `SKIP` with a one-line reason, then its details. T
 | `claims` | the site repository's own `tools/check_claims.py --online`, with the live `atlas/feed.json` and the source of the release on PyPI (tag `v<latest>`) as the package | the claims check fails |
 | `crawl` | every URL in the sitemaps answers 200, every internal link on those pages resolves, `/VERSION` and every page's `softwareVersion` equal PyPI's latest | any of those does not hold; pinned `hotato==X` examples on older versions are listed as notes |
 | `deploy` | the last finished run of `.github/workflows/deploy.yml` on `main` succeeded | it did not |
-| `app` | `app.hotato.dev/health` answers `{"ok": true}` and its TLS certificate has more than 14 days left | either does not hold. `SKIP` while the name does not resolve |
 
 Commands are run in the order a page prints them, in one working directory per page, so a
 page's own flow (`hotato check --demo`, then `hotato pin <id>`, then `hotato prove`) is exercised
@@ -21213,7 +21210,7 @@ python3 scripts/truth_check.py --only crawl,deploy   # some
 python3 scripts/truth_check.py --out truth.json      # also as JSON
 ```
 
-`TRUTH_SITE_URL`, `TRUTH_APP_URL` and `TRUTH_PRODUCT_REPO` point it elsewhere.
+`TRUTH_SITE_URL` and `TRUTH_PRODUCT_REPO` point it elsewhere.
 
 
 ================================================================================
@@ -21393,7 +21390,7 @@ FILE: docs/VERSIONING.md
 
 How Hotato versions what it ships, what counts as a breaking change, and how
 long something deprecated keeps working. It covers the package (CLI, Python API,
-JSON outputs, MCP server) and the hosted console's machine API.
+JSON outputs, MCP server) and the console's machine API.
 
 ## The package
 

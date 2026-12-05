@@ -1,8 +1,7 @@
 # Truth check: nightly, does the live product do what hotato.dev says it does?
 # scripts/truth_check.py installs the release on PyPI in a fresh virtualenv, runs the
 # commands the site prints, runs the site's claims check against the live Atlas feed,
-# crawls hotato.dev, reads the last deploy run and, once app.hotato.dev resolves, its
-# health and certificate. Read-only: no cloud credentials. A FAIL fails this run and
+# crawls hotato.dev, reads the last deploy run. Read-only: no cloud credentials. A FAIL fails this run and
 # opens (or comments on) one issue labelled truth-check. docs/TRUTH-CHECK.md.
 
 name: truth check

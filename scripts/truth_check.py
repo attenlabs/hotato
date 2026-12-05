@@ -23,9 +23,6 @@ This one compares the LIVE site with the LIVE product, nightly, read-only:
                the pages' ``softwareVersion``) is PyPI's latest.
   4. deploy    the last finished run of the ``deploy`` workflow on main of the
                product repository succeeded (GitHub API, read-only).
-  5. app       when app.hotato.dev resolves: ``/health`` answers ``{"ok": true}``
-               and its TLS certificate has more than 14 days left. SKIP when the
-               name does not resolve (the hosted app is not live yet).
 
 Each check prints PASS / FAIL / SKIP with a one-line reason, then its details.
 Exit 1 when any check FAILs, else 0. Stdlib only; writes nothing outside a
@@ -45,8 +42,6 @@ import os
 import re
 import shlex
 import shutil
-import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -56,14 +51,12 @@ import urllib.parse
 import urllib.request
 
 SITE = os.environ.get("TRUTH_SITE_URL", "https://hotato.dev").rstrip("/")
-APP = os.environ.get("TRUTH_APP_URL", "https://app.hotato.dev").rstrip("/")
 REPO = os.environ.get("TRUTH_PRODUCT_REPO") or os.environ.get("GITHUB_REPOSITORY") or "attenlabs/hotato"
 SITE_REPO = os.environ.get("TRUTH_SITE_REPO", "quantumCF/hotato-site")
 DEPLOY_WORKFLOW = "deploy.yml"
 UA = "hotato-truth-check/1 (+https://github.com/attenlabs/hotato)"
-CERT_MIN_DAYS = 14
 CMD_TIMEOUT_S = 300
-CHECKS = ("install", "claims", "crawl", "deploy", "app")
+CHECKS = ("install", "claims", "crawl", "deploy")
 
 
 class Result:
@@ -568,41 +561,6 @@ def check_deploy():
     return Result("deploy", "PASS", f"the last deploy on main succeeded: {line}")
 
 
-def cert_days_left(host, port=443, timeout=20, at=None):
-    ctx = ssl.create_default_context()
-    with socket.create_connection((host, port), timeout=timeout) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as tls:
-            cert = tls.getpeercert()
-    end = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
-    return (end - (at or dt.datetime.now(dt.timezone.utc))).total_seconds() / 86400
-
-
-def check_app(app=APP):
-    host = urllib.parse.urlparse(app).hostname
-    try:
-        socket.getaddrinfo(host, 443)
-    except (socket.gaierror, UnicodeError):
-        return Result("app", "SKIP", f"{host} does not resolve (the hosted app is not live)")
-    problems = []
-    status, body = fetch(f"{app}/health")
-    try:
-        ok = status == 200 and json.loads(body).get("ok") is True
-    except (ValueError, AttributeError):
-        ok = False
-    if not ok:
-        problems.append(f"/health answered {status} {body[:80]!r}")
-    try:
-        days = cert_days_left(host)
-        if days <= CERT_MIN_DAYS:
-            problems.append(f"the TLS certificate expires in {days:.1f} days (limit {CERT_MIN_DAYS})")
-    except (OSError, ssl.SSLError, KeyError, ValueError) as e:
-        days = None
-        problems.append(f"TLS: {type(e).__name__}: {e}")
-    if problems:
-        return Result("app", "FAIL", "; ".join(problems))
-    return Result("app", "PASS", f"{host}/health ok; certificate valid {days:.0f} more days")
-
-
 # ---- main --------------------------------------------------------------------------
 
 def run(only=CHECKS, keep=None):
@@ -638,8 +596,6 @@ def run(only=CHECKS, keep=None):
             results.append(guarded("crawl", lambda: check_crawl(crawl, latest)))
         if "deploy" in only:
             results.append(guarded("deploy", check_deploy))
-        if "app" in only:
-            results.append(guarded("app", check_app))
     finally:
         if own_tmp:
             shutil.rmtree(keep, ignore_errors=True)

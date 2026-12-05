@@ -2,7 +2,6 @@
 import importlib.util
 import json
 import os
-import socket
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPT = os.path.join(_REPO_ROOT, "scripts", "truth_check.py")
@@ -139,20 +138,6 @@ def test_deploy_reads_the_last_finished_run(monkeypatch):
     assert tc.check_deploy().status == "FAIL"
 
 
-def test_app_is_skipped_until_its_name_resolves(monkeypatch):
-    def nope(*a, **k):
-        raise socket.gaierror("no such host")
-    monkeypatch.setattr(tc.socket, "getaddrinfo", nope)
-    assert tc.check_app("https://app.example.invalid").status == "SKIP"
-    monkeypatch.setattr(tc.socket, "getaddrinfo", lambda *a, **k: [()])
-    monkeypatch.setattr(tc, "fetch", lambda url, **k: (200, b'{"ok": true}'))
-    monkeypatch.setattr(tc, "cert_days_left", lambda host: 10.0)
-    r = tc.check_app("https://app.example.invalid")
-    assert r.status == "FAIL" and "expires in 10.0 days" in r.reason
-    monkeypatch.setattr(tc, "cert_days_left", lambda host: 60.0)
-    assert tc.check_app("https://app.example.invalid").status == "PASS"
-
-
 def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
     monkeypatch.delenv("TRUTH_SITE_REPO_DIR", raising=False)
     monkeypatch.delenv("HOTATO_SITE_TOKEN", raising=False)
@@ -166,7 +151,6 @@ def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
 def test_a_crashing_check_is_its_own_fail(monkeypatch):
     monkeypatch.setattr(tc, "pypi_latest", lambda: "1.24.0")
     monkeypatch.setattr(tc, "check_deploy", lambda: 1 / 0)
-    monkeypatch.setattr(tc, "check_app", lambda: tc.Result("app", "SKIP", "x"))
-    res = tc.run(("deploy", "app"))
-    assert [(r.name, r.status) for r in res] == [("deploy", "FAIL"), ("app", "SKIP")]
+    res = tc.run(("deploy",))
+    assert [(r.name, r.status) for r in res] == [("deploy", "FAIL")]
     assert "ZeroDivisionError" in res[0].reason
