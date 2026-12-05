@@ -292,7 +292,8 @@ def run_scan_folder(
             continue
         try:
             call_result, call_html = _autopsy.run_autopsy(
-                ap, cost_config=cost_config, min_gap_sec=min_gap_sec)
+                ap, cost_config=cost_config, min_gap_sec=min_gap_sec,
+                embed_audio=False)
         except (ValueError, OSError) as exc:
             refused.append({"file": rel, "reason": str(exc)})
             continue

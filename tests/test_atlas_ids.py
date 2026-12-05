@@ -52,7 +52,7 @@ def test_autopsy_output_carries_atlas_ids(tmp_path):
 def test_html_report_links_the_atlas_id(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     res, html = autopsy.run_autopsy(_wav())
-    assert 'atlas: VFA-2026-0004 https://hotato.dev/atlas/agent-interrupts-caller/' in html
+    assert 'href="https://hotato.dev/atlas/agent-interrupts-caller/"' in html
 
 
 def test_synthetic_incident_renders_everywhere():

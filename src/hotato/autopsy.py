@@ -513,6 +513,8 @@ def run_autopsy(
     cost_config: Optional[dict] = None,
     min_gap_sec: float = 2.0,
     trace: Optional[dict] = None,
+    embed_audio: bool = True,
+    stack: Optional[str] = None,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
@@ -525,7 +527,12 @@ def run_autopsy(
     (:func:`hotato.autopsy_trace.load_trace`): it adds the additive ``trace``
     block, a per-incident ``trace_evidence`` string where spans fall near the
     incident, and a trace row in the report. Without it the output is
-    unchanged."""
+    unchanged.
+
+    ``embed_audio`` puts one short clip per problem into the report (capped
+    at 2 MB in all); ``stack`` names the voice platform so the suggested
+    setting is that platform's own."""
+    from . import autopsy_view as _view
     from . import scan as _scan
     from . import trust as _trust
 
@@ -565,6 +572,10 @@ def run_autopsy(
                 wav_path, 0, 1, cfg.frame_ms, cfg.hop_ms)
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = _scan.SCAN_NOTE
+            turns = _view.turn_data(
+                energy_vad(rms_c, _hop, cfg.caller_vad).active,
+                energy_vad(rms_a, _hop, cfg.agent_vad).active, _hop,
+                cfg.onset_min_run_sec)
         else:
             mode = "mono"
             rms, hop, _sr, duration = _mono_frame_rms(
@@ -573,16 +584,34 @@ def run_autopsy(
             incidents = _mono_findings(rms, hop, cfg, min_gap_sec)
             tracks = [("audio", rms)]
             scope_note = MONO_SCOPE_NOTE
+            turns = None
+
+        for rank, inc in enumerate(incidents, 1):
+            inc["rank"] = rank
+            inc["id"] = f"{apx}#{rank}"
+            inc["kind"] = _KIND_LABELS[inc["kind_key"]]
+            atlas = atlas_for_kind(inc["kind_key"])
+            if atlas:
+                inc["atlas"] = atlas
+        # The presentation layer over the incidents above: merged problems,
+        # the scorecard, and one clip per problem (read while the decoded
+        # WAV still exists). Detection is untouched.
+        problems = _view.merge_problems(
+            incidents, (turns or {}).get("caller_turns"))
+        scorecard = _view.build_scorecard(problems, turns, mode, min_gap_sec)
+        clips, left_out = {}, 0
+        if embed_audio and problems:
+            import base64
+
+            plan, left_out = _view.plan_clips(problems, duration, channels
+                                              if mode == "stereo" else 1)
+            for c in plan:
+                wav_bytes, _nch = _view.extract_clip(
+                    wav_path, c["start"], c["end"])
+                clips[c["number"]] = base64.b64encode(wav_bytes).decode("ascii")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
-    for rank, inc in enumerate(incidents, 1):
-        inc["rank"] = rank
-        inc["id"] = f"{apx}#{rank}"
-        inc["kind"] = _KIND_LABELS[inc["kind_key"]]
-        atlas = atlas_for_kind(inc["kind_key"])
-        if atlas:
-            inc["atlas"] = atlas
     cost_summary = _apply_costs(incidents, cost_config)
 
     n_crit = sum(1 for i in incidents if i["severity"] == "CRITICAL")
@@ -607,6 +636,14 @@ def run_autopsy(
         "total_incidents": len(incidents),
         "summary": {"critical": n_crit, "warning": n_warn},
         "incidents": incidents,
+        "problems": [{
+            "number": p["number"], "family": p["family"],
+            "severity": p["severity"], "t_sec": p["t_sec"],
+            "end_sec": p["end_sec"], "size_sec": p["size_sec"],
+            "count": p["count"], "kinds": p["kinds"],
+            "incident_ids": p["incident_ids"],
+        } for p in problems],
+        "scorecard": scorecard,
         "cost": cost_summary,
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
@@ -616,7 +653,9 @@ def run_autopsy(
 
         _at.attach_evidence(incidents, trace)
         result["trace"] = _at.trace_block(trace)
-    html_str = build_report_html(result, tracks, trace=trace)
+    html_str = build_report_html(
+        result, tracks, trace=trace, problems=problems, scorecard=scorecard,
+        clips=clips, left_out=left_out, stack=stack)
     return result, html_str
 
 
@@ -971,182 +1010,25 @@ def _waveform_svg(tracks, duration: float, incidents: List[dict],
     return "".join(parts)
 
 
-def build_report_html(result: dict, tracks, trace: Optional[dict] = None) -> str:
-    """ONE self-contained HTML file, in the report/analyze house style: the
-    verdict, the waveform with incident markers, the next command, then a
-    card per incident with the same measured numbers the CLI printed; the
-    recording facts and the method fold away at the foot. Zero external
-    requests: every style is inline and no src/href leaves the file. No wall
-    clock anywhere, so the same recording renders the same bytes on every
-    run."""
-    from . import report as _report
+def build_report_html(result: dict, tracks, trace: Optional[dict] = None, *,
+                      problems: Optional[list] = None,
+                      scorecard: Optional[dict] = None,
+                      clips: Optional[dict] = None, left_out: int = 0,
+                      stack: Optional[str] = None) -> str:
+    """ONE self-contained HTML file: the verdict, a four-tile scorecard, the
+    two-channel timeline with one numbered pin per problem, one card per
+    problem (a clip to play, why it matters, what to change from the fix
+    map), what went well, and a feedback link. Every style and script is
+    inline and nothing is requested from outside the file. No wall clock
+    anywhere, so the same recording renders the same bytes on every run."""
+    from . import __version__
+    from . import autopsy_view as _view
 
-    esc = _report._esc
-    C = _report._C
-    css = _report._CSS % C + _EXTRA_CSS % C
-    if trace is not None:
-        css += _TRACE_CSS % C
-    total = result["total_incidents"]
-    s = result["summary"]
-    incidents = result["incidents"]
-    ch = result["channels"]
-
-    body = [
-        '<main class="wrap">',
-        '<div class="eyebrow"><div class="logo"></div>'
-        '<span><b>hotato autopsy</b></span>'
-        f'<span>{esc(result["source"])}</span>'
-        f'<span>{result["duration_sec"]:.1f}s</span></div>',
-    ]
-
-    # 1. The verdict.
-    if incidents:
-        top = incidents[0]
-        sev_class = ("sev-critical" if top["severity"] == "CRITICAL"
-                     else "sev-warning")
-        body.append(
-            '<div class="verdict">'
-            f'<span class="sev {sev_class}">{esc(top["severity"])}</span>'
-            f'<h1 class="h1">{esc(_headline(top))}</h1></div>'
-        )
-        sub = (f'<b>{total}</b> incident{"" if total == 1 else "s"}: '
-               f'<b>{s["critical"]}</b> critical, '
-               f'<b>{s["warning"]}</b> warning')
-    else:
-        body.append(
-            '<div class="verdict"><span class="sev sev-clear">0 INCIDENTS</span>'
-            f'<h1 class="h1">No incidents in this {result["duration_sec"]:.1f} s '
-            'call</h1></div>'
-        )
-        sub = ('No overlap onsets and no silence gaps over 2.0s crossed the '
-               'bar.')
-    body.append(f'<div class="vsub">{sub}</div>')
-    if result["mode"] == "mono":
-        body.append(f'<div class="scopenote">{esc(MONO_SCOPE_NOTE)}</div>')
-
-    # 2. The timeline, the worst moment shaded.
-    if result["mode"] == "mono":
-        legend = (f'<span><span class="sw" style="background:{C["caller"]}">'
-                  '</span>mixed audio</span>')
-    else:
-        legend = (f'<span><span class="sw" style="background:{C["caller"]}">'
-                  '</span>caller</span>'
-                  f'<span><span class="sw" style="background:{C["agent"]}">'
-                  '</span>agent</span>')
-    body.append('<section class="card tlcard">'
-                f'<div class="tlhead"><span class="legend">{legend}</span></div>')
-    body.append('<div class="wavewrap">'
-                + _waveform_svg(tracks, result["duration_sec"],
-                                incidents, C)
-                + '</div>')
-    if trace is not None:
-        from . import autopsy_trace as _at
-
-        body.append('<div class="wavewrap">'
-                    + _at.trace_row_svg(trace.get("spans") or [],
-                                        result["duration_sec"], C,
-                                        _WAVE_GUT, _WAVE_W)
-                    + '</div>')
-    body.append('</section>')
-
-    # 3. The one next step.
-    nxt = _next_step(result)
-    if nxt is not None:
-        label, text, note = nxt
-        body.append(
-            '<div class="next">'
-            f'<span class="nk">{esc(label)}</span>'
-            f'<code>{esc(text)}</code>'
-            f'<span class="nd">{esc(note)}</span></div>'
-        )
-
-    # 4. One short card per incident.
-    if incidents:
-        body.append(f'<div class="sechead">{total} incident'
-                    f'{"" if total == 1 else "s"}, worst first</div>')
-    for inc in incidents:
-        sev_class = "sev-critical" if inc["severity"] == "CRITICAL" else "sev-warning"
-        parts = [
-            '<section class="card icard">',
-            '<div class="ihead">'
-            f'<span class="sev {sev_class}">{esc(inc["severity"])}</span>'
-            f'<span class="ikind">#{inc["rank"]} {esc(inc["kind"])} &middot; '
-            f't={inc["t_sec"]:.2f}s</span>'
-            f'<span class="iid">{esc(inc["id"])}</span>'
-            '</div>',
-            f'<div class="iplain">{esc(inc["plain_english"])}</div>',
-            f'<div class="idetail">{esc(inc["detail"])}</div>',
-        ]
-        if inc.get("atlas"):
-            a = inc["atlas"]
-            parts.append(
-                '<div class="iatlas">atlas: '
-                f'{esc(a["id"])} {esc(a["url"])}</div>'
-            )
-        if inc.get("trace_evidence"):
-            parts.append(
-                f'<div class="itrace">trace: {esc(inc["trace_evidence"])}</div>')
-        if "confidence" in inc:
-            parts.append(
-                f'<div class="iconf">confidence {inc["confidence"]:.2f} '
-                f'({esc(inc["confidence_basis"])})</div>'
-            )
-        cost = inc.get("est_cost")
-        if cost:
-            parts.append(
-                '<div class="icost">est. cost: '
-                f'{esc(_money(cost["amount"], cost["currency"]))} '
-                f'(your figure for {esc(inc["kind_key"])})</div>'
-            )
-        parts.append('</section>')
-        body.append("".join(parts))
-
-    cost = result.get("cost")
-    if cost and cost["priced_incidents"]:
-        body.append(
-            '<section class="card"><div class="ctitle">est. cost total: '
-            f'{esc(_money(cost["total"], cost["currency"]))}</div>'
-            f'<div class="scopenote">{cost["priced_incidents"]} priced '
-            f'incident{"" if cost["priced_incidents"] == 1 else "s"}, your '
-            f'figures from {esc(cost["source"])}; with no cost config no '
-            'figure renders.</div></section>'
-        )
-
-    # 5. Folded: the recording facts and the method.
-    facts = [
-        ("autopsy id", result["id"]),
-        ("file", result["source"]),
-        ("duration", f'{result["duration_sec"]:.1f}s'),
-        ("channels", f'{ch} ({result["mode"]})'),
-        ("incidents", f'{total} ({s["critical"]} critical, '
-                      f'{s["warning"]} warning)'),
-        ("offline", "yes"),
-    ]
-    rows = "".join(f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>'
-                   for k, v in facts)
-    body.append(
-        '<details class="more"><summary>Recording and method</summary>'
-        f'<table class="facts">{rows}</table>'
-        '<div class="scopenote">The envelope is the same measured '
-        'per-frame energy the analysis walked; each marker is one '
-        'incident above.</div>'
-        '<div class="scopenote"><b>Method.</b> '
-        'Deterministic energy measurement over time: per-frame RMS, a '
-        'transparent activity threshold, and the timing walk between the two '
-        'tracks. Timing and floor-holding, not intent or transcription; a '
-        'two-channel recording attributes talk-over, a mono recording '
-        'measures silence timing with a stated confidence. Offline; nothing '
-        'leaves this file.</div></details>'
-    )
-    body.append('</main>')
-
-    title = (f"hotato autopsy: {result['source']}, {total} incident"
-             f"{'' if total == 1 else 's'}")
-    return (
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>{esc(title)}</title>"
-        f"<style>{css}</style></head><body>"
-        + "".join(body)
-        + f"{_attribution_footer()}</body></html>\n"
-    )
+    if problems is None:
+        problems = _view.merge_problems(result["incidents"])
+    if scorecard is None:
+        scorecard = _view.build_scorecard(problems, None, result["mode"])
+    return _view.render_page(
+        result, tracks, problems, scorecard, clips or {}, left_out,
+        version=__version__, stack=stack, trace=trace,
+        attribution=_attribution_footer(), money=_money)

@@ -142,7 +142,7 @@ def sample_paths() -> List[str]:
 @lru_cache(maxsize=None)
 def _autopsy(path: str) -> dict:
     from .. import autopsy
-    result, _html = autopsy.run_autopsy(path)
+    result, _html = autopsy.run_autopsy(path, embed_audio=False)
     return result
 
 
