@@ -80,6 +80,8 @@ A scoring failure, such as no bot audio reaching the observer, is logged and
 kept on `observer.error`. It never breaks the pipeline. A direct `finish()`
 raises it.
 
-Verified against pipecat-ai 1.17.0. Frames and processors are recognised by
+Run end to end on a real Pipecat pipeline (real input and output transports,
+`PipelineTask`, audio at real time) with pipecat-ai 1.17.0 and 1.18.0; the
+test is `tests/test_pipecat_observer_real_pipeline.py`. Frames and processors are recognised by
 class name, and Pipecat is imported only when `HotatoObserver` is first
 called, so `import hotato` and this module work without it.
