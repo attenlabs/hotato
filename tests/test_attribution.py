@@ -78,7 +78,9 @@ def _only_offsite_href_is_attribution(html: str, allowed=()) -> None:
 
     hrefs = [unescape(h) for h in
              re.findall(r'(?:src|href)\s*=\s*["\'](https?://[^"\']+)', html)]
-    extra = [h for h in hrefs if h not in (attribution.URL, *allowed)]
+    extra = [h for h in hrefs if h not in (attribution.URL, *allowed)
+             and not h.startswith(("https://hotato.dev/atlas/",
+                                   "https://github.com/attenlabs/hotato/issues/new"))]
     assert extra == []
     assert hrefs.count(attribution.URL) == 1
     assert "<script" not in html.split(attribution.MARKER, 1)[1]

@@ -956,7 +956,7 @@ Analyze ONE call recording with zero config. A two-channel recording (caller on 
 
 Arguments: `recording`.
 
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--format`.
+Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
 
 Exit codes:
 
@@ -977,7 +977,7 @@ Analyze ONE call recording with zero config. A two-channel recording (caller on 
 
 Arguments: `recording`.
 
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--format`.
+Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
 
 Exit codes:
 
