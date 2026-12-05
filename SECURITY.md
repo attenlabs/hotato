@@ -1,16 +1,12 @@
 # Security Policy
 
 This page covers what Hotato sends where, how to report a vulnerability, what
-we do with a report and which versions get fixes. It applies to two things
-that share one codebase:
+we do with a report and which versions get fixes. It applies to:
 
 - **The open-source package**: the `hotato` CLI, the Python API, the MCP
   server, the pytest plugin, the GitHub Action and the container images built
   from this repository (`ghcr.io/attenlabs/hotato`), including the team console
   you run yourself (`hotato cloud serve`, `Dockerfile.cloud`).
-- **The hosted team console**, where Attention Labs offers it: the same console
-  code, operated by us. What it stores and its API are in
-  [`docs/CLOUD.md`](docs/CLOUD.md) and [`docs/CLOUD-API.md`](docs/CLOUD-API.md).
 
 ## Posture: the open-source package
 
@@ -111,7 +107,7 @@ only once that is not enough.
 
 Report privately. Do not open a public GitHub issue, discussion or pull request for:
 
-- a vulnerability in Hotato, its packaging, its images or the hosted console;
+- a vulnerability in Hotato, its packaging or its images;
 - anything involving call recordings, consent, PII, PHI or private audio.
 
 Two private routes:
@@ -138,7 +134,7 @@ We keep you updated until the fix ships, credit you in the advisory and the
 CHANGELOG unless you ask us not to, and publish a GitHub Security Advisory
 (with a CVE where one applies) for every accepted vulnerability in a released
 version. If a fix needs longer, we tell you why and agree a new date with you.
-Incidents in the hosted console follow
+Incidents in what we publish follow
 [`docs/INCIDENT-RESPONSE.md`](docs/INCIDENT-RESPONSE.md).
 
 ## Safe harbour
@@ -151,7 +147,7 @@ who researches and reports in good faith under this policy. Good faith means:
 - you stop and report as soon as you reach data that is not yours, and do not
   keep, share or use it;
 - you avoid degrading the service for others (no volumetric denial of service,
-  no spam, no automated scanning that floods the hosted console);
+  no spam, no automated scanning that floods a shared service);
 - you give us reasonable time to fix the issue before you disclose it.
 
 If a third party brings a claim over research that followed this policy, we will
@@ -183,7 +179,6 @@ Out of scope:
 |---|---|
 | 1.25.x (latest minor) | Yes |
 | older than 1.25 | No: upgrade to the latest release |
-| Hosted console | Always the current deployment; fixes are deployed by us |
 
 Fixes ship as a new patch release of the latest minor version. Confirm an issue
 reproduces on the latest release before reporting. How releases are built,
