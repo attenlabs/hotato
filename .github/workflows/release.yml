@@ -149,8 +149,8 @@ jobs:
           # PyPI publish is a separate manual step, so a tag run usually ends before it.
           # Not a failure: skip the registry publish and say how to do it.
           echo "on_pypi=false" >> "$GITHUB_OUTPUT"
-          echo "::warning::hotato ${ver} is not on PyPI yet; MCP registry publish skipped. After the PyPI publish, re-run this workflow with confirm_registry_publish=true."
-          echo "MCP registry publish skipped: hotato ${ver} is not on PyPI yet. Re-run with confirm_registry_publish=true after the PyPI publish." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::hotato ${ver} is not on PyPI yet; skipped here; the mcp-registry workflow publishes it when the PyPI publish succeeds."
+          echo "MCP registry: hotato ${ver} is not on PyPI yet; the mcp-registry workflow publishes it when the PyPI publish succeeds." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install mcp-publisher (pinned release, sha256 verified)
         if: steps.pypi.outputs.on_pypi == 'true'
