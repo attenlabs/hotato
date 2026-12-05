@@ -14,6 +14,9 @@ on:
       - "src/**"
       - "pyproject.toml"
       - "README.md"
+      - "README.pypi.md"
+      - "MANIFEST.in"
+      - "LICENSE"
       - "scripts/time_to_first_finding.py"
       - ".github/workflows/time-to-first-finding.yml"
   workflow_dispatch:
