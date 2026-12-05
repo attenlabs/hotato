@@ -9,8 +9,14 @@ locals {
   # OPTIONAL read-only token for the private site and collector repositories (contents: read).
   # Empty is fine while the GitHub App or the bot token can read them (jobs/atlas_site.py).
   atlas_repo_secrets = ["atlas-repos-token"]
+  # OPTIONAL keys for the growth engine (jobs/growth_sense.py, jobs/growth_aeo.py). Empty containers
+  # are fine: each source without its key records "not_granted" and the run goes on.
+  growth_key_secrets = ["bing-webmaster-api-key", "cloudflare-analytics-token", "perplexity-api-key"]
+  # growth-sense-daily reads the GitHub credential for repository traffic (public reads work without).
+  growth_sense_secrets = concat(["github-bot-token"], local.gh_app_secrets, ["bing-webmaster-api-key", "cloudflare-analytics-token"])
+  growth_aeo_secrets   = ["perplexity-api-key"]
   # Secret containers Terraform creates (values are added by the owner).
-  created_secrets = concat(local.sim_secrets, local.gh_app_secrets, local.atlas_repo_secrets)
+  created_secrets = concat(local.sim_secrets, local.gh_app_secrets, local.atlas_repo_secrets, local.growth_key_secrets)
   # What the Atlas jobs read at run time (never as env refs, so a missing version breaks nothing):
   # the hourly job (site checkout) and atlas-wheel (collector checkout) read the private
   # repositories; recheck clones nothing but reads github-bot-token for its API rate limit; audit gets
@@ -59,6 +65,11 @@ locals {
     # per day by the job's own ledger (BENCH_DAILY_CAP_USD). Shadow until promoted (auto_promote_jobs);
     # live it writes only the bench-data branch of the repository.
     bench = { script = "bench.py", timeout = 3600, vertex = true, secrets = [], optional_secrets = concat(["github-bot-token"], local.gh_app_secrets), cpu = "4", memory = "8Gi" }
+    # Growth engine, phase 1 (jobs/growth_lib.py): read-only pulls into growth/ of the state bucket.
+    # Neither writes outside this project in any mode; both stay in shadow (DRY_RUN=1) until listed
+    # in auto_promote_jobs. growth-aeo-weekly calls Gemini with Google Search grounding (credits).
+    growth-sense-daily = { script = "growth_sense.py", timeout = 900, vertex = false, secrets = [], optional_secrets = local.growth_sense_secrets }
+    growth-aeo-weekly  = { script = "growth_aeo.py", timeout = 1800, vertex = true, secrets = [], optional_secrets = local.growth_aeo_secrets }
   }
   job_defaults = { args = [], cpu = "1", memory = "2Gi", live = false, cache = false }
   jobs         = { for k, v in local.job_specs : k => merge(local.job_defaults, v) }
@@ -76,6 +87,16 @@ locals {
     ATLAS_IMPROVE_LIMIT    = "150"
     ATLAS_LOCK_TTL_S       = "6000"
     INSIGHTS_ENABLED       = var.insights_enabled ? "1" : "0"
+  }
+
+  # Settings shared by the growth jobs. The Cloudflare zone id comes from tfvars (empty: looked up by name).
+  growth_env = {
+    GROWTH_ENABLED     = var.growth_enabled ? "1" : "0"
+    GSC_SITE           = var.growth_gsc_site
+    BING_SITE_URL      = "${var.site_url}/"
+    GROWTH_ZONE_NAME   = trimprefix(var.site_url, "https://")
+    CLOUDFLARE_ZONE_ID = var.growth_cloudflare_zone_id
+    AEO_PROVIDERS      = var.growth_aeo_providers
   }
 }
 

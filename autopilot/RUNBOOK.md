@@ -8,7 +8,7 @@
 printf stop | gcloud storage cp - gs://hotato-autopilot-state/flags/kill
 ```
 
-Every job reads that flag first and exits. The budget function writes the same flag at the cap. To resume, delete the object: `gcloud storage rm gs://hotato-autopilot-state/flags/kill`. To also stop the schedules: `for s in atlas atlas-recheck atlas-audit atlas-watch atlas-wheel insights-daily insights-weekly upkeep freshness builder simulate scorecard weekly-rebuild; do gcloud scheduler jobs pause hotato-$s --location us-central1; done`.
+Every job reads that flag first and exits. The budget function writes the same flag at the cap. To resume, delete the object: `gcloud storage rm gs://hotato-autopilot-state/flags/kill`. To also stop the schedules: `for s in atlas atlas-recheck atlas-audit atlas-watch atlas-wheel insights-daily insights-weekly upkeep freshness builder simulate scorecard weekly-rebuild bench growth-sense-daily growth-aeo-weekly; do gcloud scheduler jobs pause hotato-$s --location us-central1; done`.
 
 ## Owner's one-time steps, in order
 
@@ -71,6 +71,20 @@ When an alert names an Atlas kind (the live pages keep the last good render mean
 | `atlas_collector_rolled_back` | a new collector version failed in its own code, made a render the guard refused, or ran 3 times without settling; runs use the previous one | `atlas/collector.json` `bad_why` says which; fix the collector and bump its version |
 
 Owner commands against the cloud store (withdraw, merge, dispute): `gcloud run jobs execute hotato-atlas-audit --region us-central1 --args=cli,withdraw,<id>,--reason,<why>`. The next hourly run publishes the change.
+
+## Growth engine, phase 1: sense and the answer-engine panel
+
+What runs (state bucket only; neither job writes anywhere else, in shadow or live):
+
+- `hotato-growth-sense-daily` (09:10 UTC): read-only pulls from PyPI (pypistats: installs with a Python version kept apart from the mirror and CI rows), the GitHub repository (stars with timestamps, forks, issues, external and bot pull requests; traffic, referrers and paths), Search Console, Bing Webmaster Tools and Cloudflare analytics (daily totals and AI-crawler hits by user agent). Each pull lands in `growth/raw/<day>/<source>.json`; `growth/metrics.json` holds the latest values, each source's status and the daily series. The first day a source answers, its numbers are frozen in `growth/baseline/<source>.json`.
+- `hotato-growth-aeo-weekly` (Tuesday 15:30 UTC): asks the versioned question panel `growth/aeo_panel.json` (in this directory) to Gemini on Vertex AI with Google Search grounding (credits; model in `gates/policy.json` `models.growth-aeo`). It records whether each answer mentions or cites hotato and which sources it cites: `growth/aeo/runs/<day>/`, `growth/aeo/latest.json`, `growth/aeo/history.jsonl`. The run debits its worst case against the agents ledger first and stops above `AEO_RUN_MAX_USD` (6).
+- The experiment ledger `growth/experiments.jsonl` (`jobs/growth_ledger.py`): every later growth change opens an experiment with its baseline frozen, a hold (28 days for search, 14 for answer engines), then keep or revert.
+
+A source that is not set up records `not_granted` with the reason, and the run goes on; a source that fails raises `growth_source_error` (WARNING). Neither fails the job.
+
+Switching on: `autopilot/operator/growth-go-live.sh --check` reports every step; without `--check` it does what it can (Search Console API, kill flags, schedules, both created paused). The one person step is Search Console: add the sense job's service account (the script prints it) as a Restricted user of the property. Optional keys: `autopilot/operator/growth-go-live.sh --add-secret bing-webmaster-api-key` (and `cloudflare-analytics-token` with Zone Analytics: Read, plus Zone: Read unless `growth_cloudflare_zone_id` is set in `hotato.tfvars`). Repository traffic needs Administration: read on the GitHub App or the bot token.
+
+Stop: `printf stop | gcloud storage cp - gs://hotato-autopilot-state/flags/kill-growth` (both jobs), `flags/kill-growth-sense-daily` or `flags/kill-growth-aeo-weekly` (one), `growth_enabled = false` in `hotato.tfvars`, or `autopilot/operator/growth-go-live.sh --undo`.
 
 ## Billing: proof sprint and hosted metering
 
