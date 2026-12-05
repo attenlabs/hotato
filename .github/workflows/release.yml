@@ -21,8 +21,9 @@
 # REGISTRY PUBLISH ON EVERY RELEASE TAG
 # ============================================================================
 # `publish-mcp-registry` runs after `sanity` passes, on every version tag push
-# (v*.*.*), and still on a manual dispatch with confirm_registry_publish=true
-# (re-publish without a new tag). The name io.github.attenlabs/hotato was
+# (v*.*.*), and on a manual dispatch with confirm_registry_publish=true. It
+# publishes only when PyPI already serves the version; otherwise it skips, and
+# .github/workflows/mcp-registry.yml publishes after the PyPI publish succeeds. The name io.github.attenlabs/hotato was
 # claimed on 2026-07-09, so the old first-claim gate is retired. `sanity`
 # refuses the run when server.json's version differs from pyproject.toml, so a
 # tag can never publish a stale entry. The job authenticates by GitHub OIDC.
@@ -135,20 +136,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The registry resolves the PyPI package named in server.json, so the tag's
-      # version must be on PyPI first (PyPI publish is a separate manual step).
+      # version must be on PyPI first (PyPI publish is a separate manual step,
+      # usually after this run; mcp-registry.yml covers that case).
       - name: Wait for PyPI to serve this version
+        id: pypi
         run: |
           ver=$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')
-          for i in $(seq 1 60); do
+          for i in $(seq 1 20); do
             if curl -fsS "https://pypi.org/pypi/hotato/${ver}/json" > /dev/null; then
-              echo "hotato ${ver} is on PyPI"; exit 0
+              echo "hotato ${ver} is on PyPI"; echo "on_pypi=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
-            echo "waiting for hotato ${ver} on PyPI (${i}/60)"; sleep 30
+            echo "waiting for hotato ${ver} on PyPI (${i}/20)"; sleep 30
           done
-          echo "::error::hotato ${ver} did not appear on PyPI within 30 minutes; not publishing to the MCP registry. Publish to PyPI, then re-run this workflow with confirm_registry_publish=true."
-          exit 1
+          # PyPI publish is a separate manual step, so a tag run usually ends before it.
+          # Not a failure: skip the registry publish and say how to do it.
+          echo "on_pypi=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::hotato ${ver} is not on PyPI yet; skipped here; the mcp-registry workflow publishes it when the PyPI publish succeeds."
+          echo "MCP registry: hotato ${ver} is not on PyPI yet; the mcp-registry workflow publishes it when the PyPI publish succeeds." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install mcp-publisher (pinned release, sha256 verified)
+        if: steps.pypi.outputs.on_pypi == 'true'
         env:
           MCP_PUBLISHER_VERSION: v1.8.21
           MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
@@ -159,9 +166,11 @@ jobs:
           tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Authenticate to the MCP registry (GitHub OIDC)
+        if: steps.pypi.outputs.on_pypi == 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish server.json to the MCP registry
+        if: steps.pypi.outputs.on_pypi == 'true'
         run: ./mcp-publisher publish
 
   # The GitHub Release for the tag: notes from CHANGELOG.md, the sanity job's

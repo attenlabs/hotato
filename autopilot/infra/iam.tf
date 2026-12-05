@@ -164,6 +164,18 @@ resource "google_service_account_iam_member" "build_acts_as" {
   member             = "serviceAccount:${google_service_account.build.email}"
 }
 
+# The merge-to-main deploy (hotato-gha-deploy, created by operator/install-deploy-pipeline.sh, not by
+# this module) rolls out every job, so it must act as each job's runtime account. The installer grants
+# this only for the jobs that existed when it ran; a job added later (growth-aeo-weekly,
+# growth-sense-daily) failed with iam.serviceaccounts.actAs denied. Granting it here covers every job
+# in local.jobs, now and later. Additive: it never removes a binding the installer made.
+resource "google_service_account_iam_member" "gha_deploy_acts_as_job" {
+  for_each           = google_service_account.job
+  service_account_id = each.value.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:hotato-gha-deploy@${var.project_id}.iam.gserviceaccount.com"
+}
+
 # Workload identity federation for GitHub: no keys. A token is accepted only from this repository
 # (matched by its numeric id, so a renamed or re-created repository of the same name gets nothing),
 # from branch main, from a push, manual or scheduled run (never pull_request_target, which runs
