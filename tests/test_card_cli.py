@@ -140,7 +140,8 @@ def test_card_from_demo_candidate_talk_over(tmp_path):
     assert rc == 0
     _assert_is_card_svg(svg)
     assert "TALK-OVER CANDIDATE" in svg  # the kind tag
-    assert "of overlap while the agent was talking" in svg
+    assert ("of overlap while the agent was talking" in svg
+            or "the agent came in while the caller had the floor" in svg)
     assert "Hotato reports timing candidates, not intent." in svg
 
 

@@ -61,7 +61,7 @@ _KEY = "test-pin-signing-key-abc123"
 def _stereo_fixture() -> str:
     return str(
         resources.files("hotato").joinpath(
-            "data", "audio", "01-hard-interruption.example.wav"
+            "data", "audio", "06-double-talk.example.wav"
         )
     )
 

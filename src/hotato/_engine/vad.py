@@ -12,7 +12,7 @@ your own recordings.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
+from typing import List, Optional
 
 from .audio import to_dbfs
 
@@ -21,6 +21,24 @@ from .audio import to_dbfs
 class VADParams:
     rel_db: float = 15.0          # threshold this many dB above the noise floor
     abs_gate_db: float = -60.0    # never treat anything below this as active
+    speech_range_db: Optional[float] = None
+                                  # adaptive gate: also never treat anything more than
+                                  # this many dB below the channel's own speech peak
+                                  # (99.5th percentile frame level: robust to a stray click,
+                                  # yet still inside speech on a channel that is silent
+                                  # most of the call) as active. A fixed
+                                  # -60 dBFS gate lets a faint blip on a digitally
+                                  # silent channel (no noise floor to be relative to)
+                                  # count as speech; speech peak minus ~30 dB sits
+                                  # above such blips and below quiet speech. Same idea
+                                  # as the activity threshold of ITU-T P.56 (a fixed
+                                  # offset below the active speech level, 15.9 dB on
+                                  # the long-term level; 30 dB below the PEAK is the
+                                  # looser frame-level equivalent). Only ever RAISES
+                                  # the threshold. None (the default here, so every
+                                  # scored number and golden stays byte-identical)
+                                  # uses the fixed gate alone; hotato scan turns it
+                                  # on through ScoreConfig.scan_speech_range_db.
     hangover_sec: float = 0.15    # keep "active" this long after energy drops
     trim_tail_to_raw: bool = True  # after the hangover has bridged intra-word gaps,
                                   # pull each run's END back to its last frame of
@@ -94,6 +112,9 @@ def energy_vad(rms: List[float], hop_sec: float, params: VADParams = None) -> VA
     db = to_dbfs(rms)
     noise_floor = _percentile(sorted(db), params.noise_percentile)
     threshold = max(noise_floor + params.rel_db, params.abs_gate_db)
+    if params.speech_range_db is not None and db:
+        peak = _percentile(sorted(db), 0.995)
+        threshold = max(threshold, peak - params.speech_range_db)
 
     # Robustness for channels that are almost never silent (for example an
     # agent that talks the whole clip): the percentile lands inside speech and
@@ -284,6 +305,9 @@ def neural_vad(samples, sample_rate, rms, hop_sec, params: VADParams = None) -> 
     db = to_dbfs(rms)
     noise_floor = _percentile(sorted(db), params.noise_percentile)
     threshold = max(noise_floor + params.rel_db, params.abs_gate_db)
+    if params.speech_range_db is not None and db:
+        peak = _percentile(sorted(db), 0.995)
+        threshold = max(threshold, peak - params.speech_range_db)
     max_db = max(db) if db else params.abs_gate_db
     cap = max_db - params.dyn_margin_db
     if cap > params.abs_gate_db:

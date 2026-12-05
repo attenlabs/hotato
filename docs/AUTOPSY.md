@@ -12,8 +12,8 @@ hotato autopsy call.wav
 hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
   [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
       the agent went quiet for 1.94 s with no caller energy nearby
-  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.81s  agent did not go silent within 3.0s
-      the caller took the floor and the agent kept talking over them for 1.81 s without going quiet within 3.0 s
+  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
+      the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
   2 incidents: 1 critical, 1 warning
   report: hotato-output/autopsy-apx-cc33f46fad58.html
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
@@ -173,7 +173,7 @@ exit 2 and nothing is written.
   is stated against the onset alone.
 * **Dead air and latency spikes.** Inside the gap: each `tool_call` span
   with the seconds of it that fall in the gap ("a tool call (lookup_order)
-  took 2.00s of the 5.14s gap"), the `llm_first_token` time as an offset
+  took 2.00s of the 5.15s gap"), the `llm_first_token` time as an offset
   into the gap, and any `tool_timeout` or `tool_retry` span.
 
 Only what the spans show is stated; no cause is named. Without `--trace`
@@ -226,7 +226,7 @@ hotato scan: calls  (5 recordings: 4 analyzed, 1 refused)
     refused: 1 file -- unreadable as call audio; every file listed with its reason, never scored
   ...
   worst calls (critical count, then worst measured magnitude):
-     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.14s gap
+     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.15s gap
   ...
   report:   hotato-output/scan-scn-46a5af300d6b.html
   envelope: hotato-output/scan-scn-46a5af300d6b.json
@@ -338,7 +338,7 @@ calls that changed (every matched call is in the JSON):
 ```
   build gate vs build-a (folder): 1 worse, 0 better, 2 same of 3 matched calls; 0 with warning changes (reported, never gating); 1 unmatched; tolerance 0.15s
   CALL      VERDICT  KIND          PREVIOUS -> CURRENT
-  call.wav  worse    barge-in      critical 0 -> 1 (worst 1.81s)
+  call.wav  worse    barge-in      critical 0 -> 1 (worst 1.80s)
   unmatched, only in this run: new.wav
   gate: WORSE
 ```

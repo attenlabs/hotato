@@ -52,10 +52,12 @@ _TOKEN = "tok_calls_TEST_0123456789_xyz"
 # =========================================================================
 
 def _stereo_fixture() -> str:
-    return str(
-        resources.files("hotato").joinpath(
-            "data", "audio", "01-hard-interruption.example.wav"
-        )
+    # A caller cut-in the agent talks over for 1.8 s: a finding under the
+    # precision defaults (a barge-in the agent yields to is not listed).
+    import os
+    return os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "examples", "autopsy", "audio", "autopsy-01-barge-in-say-do.example.wav",
     )
 
 
@@ -399,7 +401,7 @@ def test_call_detail_renders_observations_moments_and_provenance(live):
     # evidence lanes + the local audio path, shown as recorded (no new
     # file-serving route: the page carries no audio element)
     assert "participant_audio" in body
-    assert "01-hard-interruption.example.wav" in body
+    assert "autopsy-01-barge-in-say-do.example.wav" in body
     assert "<audio" not in body.lower()
     # drill-through to the raw session surface
     assert "/health" in body

@@ -45,7 +45,7 @@ from hotato import contract as _contract
 from hotato import fixture as _fixture
 from hotato import investigate as _investigate
 
-_HARD_INTERRUPTION = "01-hard-interruption.example.wav"
+_HARD_INTERRUPTION = "06-double-talk.example.wav"
 
 
 def _bundled_wav(dst_path: str, name: str = _HARD_INTERRUPTION) -> str:
@@ -85,7 +85,7 @@ def _swapped_channel_wav(path: str) -> str:
     K6 verdict."""
     sr = 16000
     caller = _tone(sr, 8.0, 220.0)
-    agent = _tone(sr, 0.5, 440.0) + _silence(sr, 7.5)
+    agent = _tone(sr, 1.5, 440.0) + _silence(sr, 6.5)
     _write_stereo(path, sr, caller, agent)
     return path
 
@@ -406,12 +406,21 @@ def test_investigate_label_talk_over_catch_is_red_gate_matching_docs(tmp_path):
             == bound)
 
 
-def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path):
+def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path, monkeypatch):
     """M2 guardrail: a genuinely PROMPT yield (overlap within the ceiling)
     labeled ``--expect yield`` is never turned red -- no bound is fabricated and
     the contract passes (exit_code 0). The gate fires only on a real over-long
     talk-over, so an eligible good-yield catch stays green."""
-    call = _bundled_wav(str(tmp_path / "call.wav"))  # 01-hard-interruption, 0.51s
+    # A prompt yield is not a candidate under the default precision settings;
+    # list it with the pre-precision walk so the label path can be exercised.
+    from hotato._engine.score import ScoreConfig
+    monkeypatch.setattr(_investigate, "ScoreConfig", lambda: ScoreConfig(
+        scan_turn_end_silence_sec=0.20, scan_speech_range_db=None,
+        min_overlap_sec=0.0, backchannel_max_sec=0.0, overyield_max_sec=0.0,
+        yield_ok_sec=0.0, min_burst_sec=0.0, merge_sec=0.0,
+        unbounded_tail_min_sec=0.0))
+    call = _bundled_wav(str(tmp_path / "call.wav"),
+                        "01-hard-interruption.example.wav")  # 0.51s yield
     state = str(tmp_path / "state.json")
     result, _ = _investigate.run_investigate(call, state_path=state)
     top = result["next"][0]

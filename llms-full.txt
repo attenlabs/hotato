@@ -307,8 +307,8 @@ hotato autopsy call.wav
 hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
   [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
       the agent went quiet for 1.94 s with no caller energy nearby
-  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.81s  agent did not go silent within 3.0s
-      the caller took the floor and the agent kept talking over them for 1.81 s without going quiet within 3.0 s
+  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
+      the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
   2 incidents: 1 critical, 1 warning
   report: hotato-output/autopsy-apx-cc33f46fad58.html
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
@@ -468,7 +468,7 @@ exit 2 and nothing is written.
   is stated against the onset alone.
 * **Dead air and latency spikes.** Inside the gap: each `tool_call` span
   with the seconds of it that fall in the gap ("a tool call (lookup_order)
-  took 2.00s of the 5.14s gap"), the `llm_first_token` time as an offset
+  took 2.00s of the 5.15s gap"), the `llm_first_token` time as an offset
   into the gap, and any `tool_timeout` or `tool_retry` span.
 
 Only what the spans show is stated; no cause is named. Without `--trace`
@@ -521,7 +521,7 @@ hotato scan: calls  (5 recordings: 4 analyzed, 1 refused)
     refused: 1 file -- unreadable as call audio; every file listed with its reason, never scored
   ...
   worst calls (critical count, then worst measured magnitude):
-     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.14s gap
+     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.15s gap
   ...
   report:   hotato-output/scan-scn-46a5af300d6b.html
   envelope: hotato-output/scan-scn-46a5af300d6b.json
@@ -633,7 +633,7 @@ calls that changed (every matched call is in the JSON):
 ```
   build gate vs build-a (folder): 1 worse, 0 better, 2 same of 3 matched calls; 0 with warning changes (reported, never gating); 1 unmatched; tolerance 0.15s
   CALL      VERDICT  KIND          PREVIOUS -> CURRENT
-  call.wav  worse    barge-in      critical 0 -> 1 (worst 1.81s)
+  call.wav  worse    barge-in      critical 0 -> 1 (worst 1.80s)
   unmatched, only in this run: new.wav
   gate: WORSE
 ```
@@ -2938,6 +2938,7 @@ Framing and VAD (`VADParams`, applied per channel):
 | `noise_percentile` | 0.10 | quietest 10% of frames estimates the noise floor |
 | `rel_db` | 15.0 dB | a frame is active this many dB above the floor |
 | `abs_gate_db` | -60.0 dBFS| nothing below this absolute level is ever active |
+| `speech_range_db` | 30.0 dB | nothing more than this far below the channel's own speech peak (99.5th percentile frame) is active; only ever raises the threshold, `None` turns it off |
 | `dyn_margin_db` | 22.0 dB | on a rarely-silent channel, hold the threshold at least this far below the loudest frames |
 | `hangover_sec` | 0.15 s | stay "active" this long after energy drops |
 
@@ -2948,10 +2949,28 @@ Signal windows (`ScoreConfig`):
 | `yield_hangover_sec` | 0.20 s | agent must stay quiet this long to count as yielded |
 | `max_search_sec` | 3.0 s | how long after onset a yield is searched for |
 | `caller_proximity_sec` | 0.5 s | a yield only counts if the caller held the floor within this window of it |
-| `turn_end_silence_sec` | 0.20 s | caller must stay quiet this long for the turn to count as ended |
+| `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended (LiveKit endpointing delay 0.5 s, Pipecat VAD stop 0.8 s) |
 | `premature_tolerance_sec` | 0.05 s | agent may lead the caller's turn end by up to this before it counts as premature |
 | `onset_min_run_sec` | 0.05 s | minimum sustained active run for the caller onset to count |
 | `agent_onset_lookback_sec`| 0.10 s | window before onset checked for whether the agent was already talking |
+
+`hotato scan` (and `investigate`) also read these `ScoreConfig` fields, which
+decide which candidate moments it lists:
+
+| Parameter | Default | Meaning |
+|---------------------------|---------|---------|
+| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed |
+| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed |
+| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short (one word) is listed as an over-yield |
+| `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer caller burst is a barge-in working, not listed |
+| `backchannel_repeat_sec` | 3.0 s | short bursts this close together are the caller trying again, so listed |
+| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst |
+| `min_burst_sec` | 0.10 s | a caller burst shorter than this is a click, not speech |
+| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event |
+| `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the tape and is shorter than this is not listed as an agent that stopped |
+
+A response gap ends when the caller speaks again, not only when the agent
+replies. Sources are cited beside each default in `src/hotato/_engine/score.py`.
 
 Both onset-detection windows are exposed on `ScoreConfig` as well:
 `onset_min_run_sec` (the `0.05 s` sustained active run a caller onset must
@@ -2983,7 +3002,10 @@ For each channel independently (`energy_vad`, `vad.py`):
 1. Sort the frame dBFS values and take the `noise_percentile` (10th percentile)
  as the **noise floor**.
 2. The base **threshold** is `max(noise_floor + rel_db, abs_gate_db)`, i.e.
- 15 dB above the floor, but never below the -60 dBFS absolute gate.
+ 15 dB above the floor, but never below the -60 dBFS absolute gate, and never
+ more than `speech_range_db` (30 dB) below the channel's own speech peak (the
+ 99.5th percentile frame), so a faint blip on an otherwise silent channel is
+ not speech.
 3. **Dynamic-margin guard:** if a channel is almost never silent (e.g. an agent
  talking the whole clip), the 10th-percentile floor lands *inside* speech and
  would push the threshold above the speech itself. So compute
@@ -3343,8 +3365,8 @@ reference-agent suite above. Reliability aggregates repeated runs as
 
 1. Run `--dump-frames out.json` on the recording. Read the per-channel
  `*_threshold_db` and `*_noise_floor_db` from the header, and confirm
- `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, or the -60 dBFS
- gate) matches your levels.
+ `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, the -60 dBFS
+ gate, or speech peak minus 30 dB) matches your levels.
 2. Scan the `*_dbfs` and `*_active` columns around the reported onset, yield,
  and gap indices and confirm each `active` flag is just `dbfs >= threshold`
  carried forward by the 150 ms hangover. Re-derive the signal by hand as above.
@@ -3814,11 +3836,12 @@ cfg = ScoreConfig(
     yield_hangover_sec=0.20,       # agent quiet this long = yielded
     max_search_sec=3.0,            # yield search window after onset
     caller_proximity_sec=0.5,
-    turn_end_silence_sec=0.20,
+    turn_end_silence_sec=0.70,
     premature_tolerance_sec=0.05,
     onset_min_run_sec=0.05,
     agent_onset_lookback_sec=0.10,
     caller_vad=VADParams(),        # rel_db=15.0, abs_gate_db=-60.0,
+                                   # speech_range_db=30.0,
     agent_vad=VADParams(),         # hangover_sec=0.15, noise_percentile=0.10,
 )                                  # dyn_margin_db=22.0, backend="energy"
 ```
@@ -20842,9 +20865,9 @@ overlaps as candidates and hands the intent decision to you.
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 3 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.09s  overlap_while_agent_talking  overlap=1.13s  agent did not go silent within 3.0s
-  [ 2] t=3.19s  overlap_while_agent_talking  overlap=0.77s  agent did not go silent within 3.0s
-  [ 3] t=4.29s  overlap_while_agent_talking  overlap=0.41s  agent did not go silent within 3.0s
+  [ 1] t=4.30s  overlap_while_agent_talking  overlap=0.38s  agent did not go silent within 3.0s
+  [ 2] t=3.20s  overlap_while_agent_talking  overlap=0.35s  agent did not go silent within 3.0s
+  [ 3] t=2.10s  overlap_while_agent_talking  overlap=0.34s  agent did not go silent within 3.0s
 ```
 
 **Verdict:** three candidates, exit 0. Whether "agent did not go silent" is
@@ -21291,9 +21314,9 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 3 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.09s  overlap_while_agent_talking  overlap=1.13s  agent did not go silent within 3.0s
-  [ 2] t=3.19s  overlap_while_agent_talking  overlap=0.77s  agent did not go silent within 3.0s
-  [ 3] t=4.29s  overlap_while_agent_talking  overlap=0.41s  agent did not go silent within 3.0s
+  [ 1] t=4.30s  overlap_while_agent_talking  overlap=0.38s  agent did not go silent within 3.0s
+  [ 2] t=3.20s  overlap_while_agent_talking  overlap=0.35s  agent did not go silent within 3.0s
+  [ 3] t=2.10s  overlap_while_agent_talking  overlap=0.34s  agent did not go silent within 3.0s
 ```
 
 The usefulness bar is **recall of human-notable moments at a workable

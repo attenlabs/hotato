@@ -430,7 +430,7 @@ def contract_bundle(tmp_path, monkeypatch):
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     src = resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav")
+        "data", "audio", "06-double-talk.example.wav")
     with resources.as_file(src) as p:
         shutil.copyfile(str(p), str(tmp_path / "call.wav"))
     state = str(tmp_path / "state.json")

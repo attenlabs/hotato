@@ -56,6 +56,47 @@ class ScoreConfig:
     premature_tolerance_sec: float = 0.05  # agent may lead the caller's turn end by up to this before it counts as a premature start
     onset_min_run_sec: float = 0.05    # minimum sustained active run for the caller onset to count
     agent_onset_lookback_sec: float = 0.10  # window before onset checked for whether the agent was already talking
+    # Scan-only (hotato scan / investigate); the scorer never reads these, so
+    # every scored number and golden is unchanged.
+    # A caller's turn ends after this much silence in the scan walk. 0.20 s ended
+    # it on every breath and mid-sentence pause; 0.7 s sits inside the
+    # end-of-turn silence the voice stacks ship: LiveKit min_endpointing_delay
+    # 0.5 s, Pipecat VAD stop_secs 0.8 s, Vapi startSpeakingPlan wait 0.4-0.8 s.
+    scan_turn_end_silence_sec: float = 0.70
+    # Adaptive activity gate used by the scan VADs (VADParams.speech_range_db).
+    scan_speech_range_db: Optional[float] = 30.0
+    # Overlap shorter than this is not a talk-over: Heldner & Edlund 2010
+    # (J. Phonetics 38) find most overlaps in human dialogue are very brief, and
+    # LiveKit's min_interruption_duration is 0.5 s, Vapi's voiceSeconds 0.2 s.
+    min_overlap_sec: float = 0.25
+    # A caller burst up to this long, with the caller not continuing, is a
+    # backchannel ("mm-hm", "okay", "right"), not an interruption: backchannels
+    # are short, mostly under a second (Ward & Tsukahara 2000, J.
+    # Pragmatics 32; Gravano & Hirschberg 2011, Computer Speech & Language 25).
+    backchannel_max_sec: float = 1.0
+    # The agent stopping for a burst this short (one word: "right", "yeah") is
+    # an over-yield to a backchannel; stopping for anything longer is a cut-in
+    # being honoured.
+    overyield_max_sec: float = 0.5
+    # A caller burst shorter than this is not speech (a click or a faint blip).
+    min_burst_sec: float = 0.10
+    # Candidates of the overlap kinds closer than this are one event, reported
+    # once (the larger overlap wins).
+    merge_sec: float = 1.0
+    # Silence that runs to the end of the tape and is shorter than this is the
+    # recorder still rolling after the call ended, not an agent that died (the
+    # voice platforms end a silent call on their own timeout, Vapi's
+    # silenceTimeoutSeconds defaults to 30 s).
+    unbounded_tail_min_sec: float = 15.0
+    # Caller fragments closer than this are one burst when measuring its length.
+    burst_bridge_sec: float = 0.25
+    # Two short bursts closer than this are the caller trying again over an
+    # agent that did not respond (a repeat, not a backchannel; Schegloff 2000,
+    # "Overlapping talk and the organization of turn-taking").
+    backchannel_repeat_sec: float = 3.0
+    # An agent that goes quiet within this long of a real (longer) caller burst
+    # yielded properly; slower is a missed barge-in.
+    yield_ok_sec: float = 0.75
     caller_vad: VADParams = None
     agent_vad: VADParams = None
 

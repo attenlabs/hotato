@@ -135,7 +135,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     src = tmp_path / "yielding-call.wav"
     # the bundled yielding call: a BARGE-IN warning where the agent yielded
     # promptly, so the pinned yield expectation holds under re-scoring
-    shutil.copy(_bundled("01-hard-interruption"), src)
+    shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", f"{apx}#1"]) == 0
     out = capsys.readouterr().out
@@ -180,7 +180,7 @@ def test_bare_ref_pins_the_top_critical_incident(tmp_path, monkeypatch, capsys):
 def test_expect_hold_override_is_the_humans_call(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "call.wav"
-    shutil.copy(_bundled("01-hard-interruption"), src)
+    shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", f"{apx}#1", "--expect", "hold",
                      "--id", "mhm-was-fine-001", "--format", "json"]) == 0
@@ -194,7 +194,7 @@ def test_pin_resolves_from_a_custom_store_with_from(tmp_path, monkeypatch,
                                                     capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "call.wav"
-    shutil.copy(_bundled("01-hard-interruption"), src)
+    shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     os.rename("hotato-output", "elsewhere")
     assert cli.main(["pin", f"{apx}#1", "--from", "elsewhere"]) == 0
@@ -289,7 +289,7 @@ def test_bare_ref_with_no_critical_incidents_is_refused(
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "call.wav"
     # the yielding call: one WARNING barge-in, zero criticals
-    shutil.copy(_bundled("01-hard-interruption"), src)
+    shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", apx]) == 2
     err = capsys.readouterr().err

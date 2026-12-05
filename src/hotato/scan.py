@@ -37,6 +37,7 @@ Everything runs offline; no audio leaves the machine.
 from __future__ import annotations
 
 import array
+import dataclasses
 import os
 import struct
 import sys
@@ -311,6 +312,14 @@ def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
     return None
 
 
+def _scan_vad_params(vp, cfg):
+    """The scan walk's VAD parameters: the caller's own ``VADParams`` plus the
+    adaptive speech-relative gate, unless the caller set one explicitly."""
+    if vp.speech_range_db is None and cfg.scan_speech_range_db is not None:
+        return dataclasses.replace(vp, speech_range_db=cfg.scan_speech_range_db)
+    return vp
+
+
 def scan_recording(
     path: str,
     *,
@@ -335,8 +344,8 @@ def scan_recording(
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    c_vad = energy_vad(rms_c, hop, cfg.caller_vad)
-    a_vad = energy_vad(rms_a, hop, cfg.agent_vad)
+    c_vad = energy_vad(rms_c, hop, _scan_vad_params(cfg.caller_vad, cfg))
+    a_vad = energy_vad(rms_a, hop, _scan_vad_params(cfg.agent_vad, cfg))
     caller, agent = c_vad.active, a_vad.active
     return scan_tracks(
         caller, agent, hop,
@@ -406,7 +415,7 @@ def scan_tracks(
     quiet_frames = max(1, int(round(cfg.yield_hangover_sec / hop)))
     # The reportable-gap floor, distinct from the yield hangover above.
     gap_frames = max(1, int(round(min_gap_sec / hop)))
-    silence_frames = max(1, int(round(cfg.turn_end_silence_sec / hop)))
+    silence_frames = max(1, int(round(cfg.scan_turn_end_silence_sec / hop)))
     search_frames = int(round(cfg.max_search_sec / hop))
     proximity_frames = max(1, int(round(cfg.caller_proximity_sec / hop)))
 
@@ -423,6 +432,8 @@ def scan_tracks(
     overlap_agent_runs = agent_runs if overlap_derivable else []
 
     # 1. caller became active while the agent was active.
+    bridge_frames = max(1, int(round(cfg.burst_bridge_sec / hop)))
+    pending = []
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
             agent[j] for j in range(max(0, cs - lookback), min(cs + 1, n))
@@ -432,21 +443,74 @@ def scan_tracks(
         search_end = min(n, cs + search_frames)
         q = _agent_quiet_point(agent, cs, search_end, quiet_frames, n)
         overlap_end = q if q is not None else search_end
-        overlap = sum(
-            1 for k in range(cs, overlap_end) if caller_ov[k] and agent_ov[k]
-        ) * hop
-        candidates.append({
-            "t_sec": round(cs * hop, 3),
-            "kind": "overlap_while_agent_talking",
-            "durations": {"overlap_sec": round(overlap, 3)},
-            "agent_reaction": {
-                "went_silent_within_search": q is not None,
-                "after_sec": round((q - cs) * hop, 3) if q is not None
-                             else None,
-                "search_window_sec": cfg.max_search_sec,
+        # Overlap is the CONTINUOUS stretch from the onset where both talk (a
+        # short caller blip that recurs later in the window is a second
+        # event, not more overlap on this one).
+        k = cs
+        while k < overlap_end and caller_ov[k] and agent_ov[k]:
+            k += 1
+        overlap = (k - cs) * hop
+        # Length of the caller's burst: the run from the onset, bridging
+        # fragments closer than burst_bridge_sec, measured on the trimmed track.
+        last, gap = cs, 0
+        for k in range(cs, n):
+            if caller_ov[k]:
+                last, gap = k, 0
+            else:
+                gap += 1
+                if gap > bridge_frames:
+                    break
+        first, gap = cs, 0
+        for k in range(cs - 1, -1, -1):
+            if caller_ov[k]:
+                first, gap = k, 0
+            else:
+                gap += 1
+                if gap > bridge_frames:
+                    break
+        burst = (last + 1 - first) * hop
+        pending.append({
+            "cs": cs, "overlap": overlap, "burst": burst, "q": q,
+            "cand": {
+                "t_sec": round(cs * hop, 3),
+                "kind": "overlap_while_agent_talking",
+                "durations": {"overlap_sec": round(overlap, 3)},
+                "agent_reaction": {
+                    "went_silent_within_search": q is not None,
+                    "after_sec": round((q - cs) * hop, 3) if q is not None
+                                 else None,
+                    "search_window_sec": cfg.max_search_sec,
+                },
+                "_salience": overlap,
             },
-            "_salience": overlap,
         })
+    # Keep only the onsets a listener would call a problem. A short burst the
+    # agent talks on through is a backchannel; a real cut-in the agent yields
+    # to quickly is the barge-in working; a short burst the agent STOPPED for
+    # is an over-yield and stays; overlap under min_overlap_sec is not
+    # talk-over. A short burst repeated within backchannel_repeat_sec is the
+    # caller trying again,.
+    for i, p in enumerate(pending):
+        short = p["burst"] <= cfg.backchannel_max_sec
+        after = None if p["q"] is None else (p["q"] - p["cs"]) * hop
+        fast = after is not None and after <= cfg.yield_ok_sec
+        repeated = any(
+            j != i and pending[j]["burst"] <= cfg.backchannel_max_sec
+            and abs(pending[j]["cs"] - p["cs"]) * hop <= cfg.backchannel_repeat_sec
+            for j in range(len(pending))
+        )
+        if p["burst"] < cfg.min_burst_sec - 1e-9:
+            keep = False                     # a blip, not speech
+        elif p["burst"] <= cfg.overyield_max_sec and fast and p["overlap"] >= cfg.min_burst_sec - 1e-9:
+            keep = True                      # agent over-yielded to a short burst
+        elif p["overlap"] < cfg.min_overlap_sec - 1e-9:
+            keep = False
+        elif short:
+            keep = repeated                  # else a backchannel
+        else:
+            keep = not fast                  # a real cut-in the agent yielded to is fine
+        if keep:
+            candidates.append(p["cand"])
 
     # 2. the agent started a fresh utterance while the caller was active.
     for a_start, a_end in overlap_agent_runs:
@@ -456,6 +520,27 @@ def scan_tracks(
         while k < n and caller_ov[k] and agent_ov[k]:
             k += 1
         overlap = (k - a_start) * hop
+        if overlap < cfg.min_overlap_sec - 1e-9:
+            continue
+        # A short caller burst the agent started over is a backchannel, not a
+        # caller holding the floor.
+        for cs, ce in caller_runs:
+            if cs <= a_start < ce:
+                if not any(agent[j] for j in range(max(0, cs - lookback), cs + 1)):
+                    break  # the caller opened the turn: not an interjection
+                b_end, gap_f = a_start, 0
+                for q_ in range(cs, n):
+                    if caller_ov[q_]:
+                        b_end, gap_f = q_, 0
+                    else:
+                        gap_f += 1
+                        if gap_f > bridge_frames:
+                            break
+                if (b_end + 1 - cs) * hop <= cfg.backchannel_max_sec:
+                    overlap = -1.0
+                break
+        if overlap < 0:
+            continue
         # How much longer the caller kept the floor after the agent came in.
         te = None
         for cs, ce in caller_runs:
@@ -501,7 +586,13 @@ def scan_tracks(
                 continue  # the agent kept the floor; block 4 owns any later stop
             start = a_end
         next_agent = next((s for s, _ in agent_runs if s >= start), None)
-        gap = ((next_agent - start) if next_agent is not None else (n - start)) * hop
+        # The wait ends when the agent speaks OR when the caller takes the floor
+        # again: a caller who pauses and resumes before the agent answers has not
+        # been left waiting for the whole stretch to the agent's eventual reply.
+        end_wait = next_agent
+        if nxt_caller is not None and (end_wait is None or nxt_caller < end_wait):
+            end_wait = nxt_caller
+        gap = ((end_wait - start) if end_wait is not None else (n - start)) * hop
         if gap < min_gap_sec:
             continue
         candidates.append({
@@ -558,6 +649,8 @@ def scan_tracks(
             # reportable-gap minimum now -- the same bar long_response_gap
             # already uses, and the bar the mono path always used.
             continue
+        if not bounded and trailing * hop < cfg.unbounded_tail_min_sec:
+            continue  # recorders keep rolling after a call ends; not dead air
         lo = max(0, a_end - proximity_frames)
         hi = min(n, a_end + proximity_frames)
         caller_nearby = any(caller[k] for k in range(lo, hi))
@@ -603,6 +696,19 @@ def scan_tracks(
                     },
                     "_salience": coh,
                 })
+
+    # One incident per event: a talk-over onset and the agent restarting over the
+    # same caller burst are the same moment, so overlap-kind candidates within
+    # merge_sec of a stronger one are dropped.
+    ov_kinds = ("overlap_while_agent_talking", "agent_start_during_caller")
+    ov = sorted((c for c in candidates if c["kind"] in ov_kinds),
+                key=lambda c: -c["_salience"])
+    kept_ov = []
+    for c in ov:
+        if all(abs(c["t_sec"] - k["t_sec"]) > cfg.merge_sec for k in kept_ov):
+            kept_ov.append(c)
+    drop = {id(c) for c in ov} - {id(c) for c in kept_ov}
+    candidates = [c for c in candidates if id(c) not in drop]
 
     # Two-level ranking, identical to analyze.py's ``_sort_key``: every non-echo
     # talk-over/gap candidate first (by descending salience), then all echo
@@ -669,8 +775,8 @@ def activity_tracks(
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    c_vad = energy_vad(rms_c, hop, cfg.caller_vad)
-    a_vad = energy_vad(rms_a, hop, cfg.agent_vad)
+    c_vad = energy_vad(rms_c, hop, _scan_vad_params(cfg.caller_vad, cfg))
+    a_vad = energy_vad(rms_a, hop, _scan_vad_params(cfg.agent_vad, cfg))
     caller = c_vad.active_trimmed if trimmed else c_vad.active
     agent = a_vad.active_trimmed if trimmed else a_vad.active
     n = min(len(caller), len(agent))

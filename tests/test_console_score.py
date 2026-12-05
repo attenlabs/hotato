@@ -34,10 +34,12 @@ from hotato.production import ProductionStore
 
 
 def _stereo_fixture() -> str:
-    return str(
-        resources.files("hotato").joinpath(
-            "data", "audio", "01-hard-interruption.example.wav"
-        )
+    # A caller cut-in the agent talks over for 1.8 s: a finding under the
+    # precision defaults (a barge-in the agent yields to is not listed).
+    import os
+    return os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "examples", "autopsy", "audio", "autopsy-01-barge-in-say-do.example.wav",
     )
 
 

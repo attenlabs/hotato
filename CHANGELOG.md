@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Changed
+- `hotato scan` / `investigate` list fewer non-problems. A caller's turn ends after 0.7 s of silence (was 0.20 s; LiveKit endpointing 0.5 s, Pipecat 0.8 s), and a response gap ends when the caller speaks again; overlap is the continuous run from the caller's onset and under 0.25 s is not listed; a short caller burst the agent talks through (backchannel, up to 1.0 s) and a longer cut-in the agent yields to within 0.75 s are not listed, while an agent that stops for a one-word burst, or talks on past 0.75 s, still is; one incident per event; silence that runs to the end of a recording and is under 15 s is not listed as an agent that stopped; the scan VAD also ignores anything more than 30 dB below the channel's own speech peak. All are `ScoreConfig` / `VADParams` fields (`scan_turn_end_silence_sec`, `min_overlap_sec`, `backchannel_max_sec`, `overyield_max_sec`, `yield_ok_sec`, `unbounded_tail_min_sec`, `scan_speech_range_db`, ...); scored numbers, goldens and the corpus are unchanged. `bench/precision_eval.py` prints before and after on a 24-call dev set.
+
 ## [1.25.2] - 2026-12-04
 
 ### Added

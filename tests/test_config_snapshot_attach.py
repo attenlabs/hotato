@@ -32,7 +32,7 @@ from hotato import investigate as _investigate
 
 def _hard_wav(dst: str) -> str:
     src = resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav")
+        "data", "audio", "06-double-talk.example.wav")
     with resources.as_file(src) as p:
         shutil.copyfile(str(p), dst)
     return dst

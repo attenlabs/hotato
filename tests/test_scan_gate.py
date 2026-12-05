@@ -19,12 +19,12 @@ AUDIO = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "examples", "autopsy", "audio",
 )
-BARGE = os.path.join(AUDIO, "autopsy-01-barge-in-say-do.example.wav")  # critical 1.81s
-DEAD = os.path.join(AUDIO, "autopsy-02-latency-dead-air.example.wav")  # critical 5.14s
+BARGE = os.path.join(AUDIO, "autopsy-01-barge-in-say-do.example.wav")  # critical 1.80s
+DEAD = os.path.join(AUDIO, "autopsy-02-latency-dead-air.example.wav")  # critical 5.15s
 # a barge-in that is only a WARNING (0.36 s overlap): the warning-only call
 WARN = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "src", "hotato", "data", "audio", "01-hard-interruption.example.wav")
+    "src", "hotato", "data", "audio", "02-backchannel-mhm.example.wav")
 
 
 def _folder(root, name, files):
@@ -59,7 +59,7 @@ def test_worse_exits_1_only_with_fail_on_worse(tmp_path, monkeypatch, capsys):
     rc, out = _run(["scan", b, "--against", a], capsys)
     assert rc == 0
     assert "1 worse, 0 better, 0 same of 1 matched calls" in out
-    assert "gate: WORSE" in out and "critical 0 -> 1 (worst 1.81s)" in out
+    assert "gate: WORSE" in out and "critical 0 -> 1 (worst 1.80s)" in out
     rc, _ = _run(["scan", b, "--against", a, "--fail-on-worse"], capsys)
     assert rc == 1
 
@@ -93,7 +93,7 @@ def test_warning_only_change_never_fails(tmp_path, monkeypatch, capsys):
 
 def test_magnitude_rise_beyond_tolerance_is_worse(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    cur = _folder(tmp_path, "cur", {"call.wav": BARGE})   # 1.81 s now
+    cur = _folder(tmp_path, "cur", {"call.wav": BARGE})   # 1.80 s now
     prev = _envelope(tmp_path / "prev.json",
                      [{"source": "call.wav",
                        "kind_stats": {"barge-in": _stats(1, 1.5)}}])

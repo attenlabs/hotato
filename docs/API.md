@@ -183,11 +183,12 @@ cfg = ScoreConfig(
     yield_hangover_sec=0.20,       # agent quiet this long = yielded
     max_search_sec=3.0,            # yield search window after onset
     caller_proximity_sec=0.5,
-    turn_end_silence_sec=0.20,
+    turn_end_silence_sec=0.70,
     premature_tolerance_sec=0.05,
     onset_min_run_sec=0.05,
     agent_onset_lookback_sec=0.10,
     caller_vad=VADParams(),        # rel_db=15.0, abs_gate_db=-60.0,
+                                   # speech_range_db=30.0,
     agent_vad=VADParams(),         # hangover_sec=0.15, noise_percentile=0.10,
 )                                  # dyn_margin_db=22.0, backend="energy"
 ```

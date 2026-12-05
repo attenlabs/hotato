@@ -36,11 +36,10 @@ from hotato import fixture as fixture_mod
 
 
 def _bundled_dual_channel_wav():
-    d = resources.files("hotato").joinpath("data", "audio")
-    for p in sorted(d.iterdir(), key=lambda x: x.name):
-        if p.name.endswith(".example.wav"):
-            return str(p)
-    raise RuntimeError("no bundled .example.wav fixture found")
+    # A clip whose scan lists a candidate under the default precision settings
+    # (the caller talks over a stretch of agent speech and the agent goes on).
+    return str(resources.files("hotato").joinpath(
+        "data", "audio", "06-double-talk.example.wav"))
 
 
 @pytest.fixture()

@@ -69,9 +69,9 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 3 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.09s  overlap_while_agent_talking  overlap=1.13s  agent did not go silent within 3.0s
-  [ 2] t=3.19s  overlap_while_agent_talking  overlap=0.77s  agent did not go silent within 3.0s
-  [ 3] t=4.29s  overlap_while_agent_talking  overlap=0.41s  agent did not go silent within 3.0s
+  [ 1] t=4.30s  overlap_while_agent_talking  overlap=0.38s  agent did not go silent within 3.0s
+  [ 2] t=3.20s  overlap_while_agent_talking  overlap=0.35s  agent did not go silent within 3.0s
+  [ 3] t=2.10s  overlap_while_agent_talking  overlap=0.34s  agent did not go silent within 3.0s
 ```
 
 The usefulness bar is **recall of human-notable moments at a workable

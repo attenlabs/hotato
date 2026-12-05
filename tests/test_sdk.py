@@ -72,7 +72,7 @@ def test_run_suite_is_faithful_to_the_internal_envelope():
 
 def test_run_single_happy_path():
     result = sdk.run_single(
-        stereo=_bundled_audio("01-hard-interruption"), expect="yield", onset_sec=0.3
+        stereo=_bundled_audio("06-double-talk"), expect="yield", onset_sec=0.3
     )
     assert isinstance(result, sdk.SuiteResult)
     assert result.mode == "single"
@@ -123,7 +123,7 @@ def test_suite_result_fields_match_json_keys():
 def _create_contract(out_dir, cid, *extra):
     rc = cli.main(
         [
-            "contract", "create", "--stereo", _bundled_audio("01-hard-interruption"),
+            "contract", "create", "--stereo", _bundled_audio("06-double-talk"),
             "--id", cid, "--onset", "2.40", "--expect", "yield",
             "--out", str(out_dir), *extra,
         ]
@@ -183,7 +183,7 @@ def test_contract_result_fields_match_json_keys(tmp_path):
 
 def test_investigate_offline_on_bundled_call(tmp_path):
     call = tmp_path / "call.wav"
-    shutil.copyfile(_bundled_audio("01-hard-interruption"), call)
+    shutil.copyfile(_bundled_audio("06-double-talk"), call)
     state = tmp_path / "state.json"
     result = sdk.investigate(call, state_path=state)
     assert isinstance(result, sdk.InvestigateResult)
@@ -195,7 +195,7 @@ def test_investigate_offline_on_bundled_call(tmp_path):
 
 def test_investigate_result_fields_match_json_keys(tmp_path):
     call = tmp_path / "call.wav"
-    shutil.copyfile(_bundled_audio("01-hard-interruption"), call)
+    shutil.copyfile(_bundled_audio("06-double-talk"), call)
     state = tmp_path / "state.json"
     raw, _code = _investigate.run_investigate(str(call), state_path=str(state))
     result = sdk.InvestigateResult.from_json(raw)
