@@ -1,7 +1,7 @@
 # hotato cloud: the team web app
 
 A web app for a team: scored production calls, persona test runs, alert rules, and the
-connections that feed them, in one place. The same app runs self-hosted or hosted.
+connections that feed them, in one place. The app runs self-hosted.
 It is an optional extra (`pip install 'hotato[cloud]'`); the hotato core stays
 stdlib-only and never imports it.
 

@@ -1787,7 +1787,7 @@ hotato production status session-1
 
 ## hotato cloud
 
-The team web app (optional extra: pip install 'hotato[cloud]'). One docker compose command self-hosts it; the same app runs hosted. See docs/CLOUD.md.
+The team web app (optional extra: pip install 'hotato[cloud]'). One docker compose command self-hosts it. See docs/CLOUD.md.
 
 Subcommands: `cloud serve`, `cloud push`, `cloud admin`.
 

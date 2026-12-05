@@ -163,7 +163,7 @@ In scope:
 
 - the `hotato` package from PyPI and this repository, at a supported version;
 - the container images `ghcr.io/attenlabs/hotato` (workspace and `-cloud`);
-- the team console, self-hosted or hosted by us when offered, including its
+- the team console, self-hosted, including its
   `/api/v1` machine API, sign-in, SSO and tenant isolation;
 - the release and build pipeline in this repository (workflows, signing,
   provenance).
