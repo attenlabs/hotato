@@ -17,9 +17,7 @@ Fix suggestions come from ``hotato.fixmap`` and nowhere else.
 
 from __future__ import annotations
 
-import base64
 import io
-import json
 import wave
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
@@ -230,22 +228,14 @@ def build_scorecard(problems: List[dict], turns: Optional[dict],
                 "threshold_sec": flag_sec,
                 "severity": _tile_sev(problems, lambda p: p["family"] == "wait"),
             }
-        barge = [p for p in problems
-                 if any(m.get("scan_kind") == "overlap_while_agent_talking"
-                        for m in p["members"])]
-        stopped = 0
-        for p in barge:
-            bm = [m for m in p["members"]
-                  if m.get("scan_kind") == "overlap_while_agent_talking"]
-            react = [(m.get("agent_reaction") or {}).get("went_silent_within_search")
-                     for m in bm]
-            if all(react):
-                stopped += 1
+        members = [m for p in problems for m in p["members"]]
+        barge = [m for m in members
+                 if m.get("scan_kind") == "overlap_while_agent_talking"]
+        stopped = sum(1 for m in barge
+                      if (m.get("agent_reaction") or {}).get("went_silent_within_search"))
         bsev = "ok"
-        for p in barge:
-            bm = [m for m in p["members"]
-                  if m.get("scan_kind") == "overlap_while_agent_talking"]
-            if any(_crit(m) for m in bm):
+        for m in barge:
+            if _crit(m):
                 bsev = "critical"
                 break
             bsev = "warning"
@@ -254,23 +244,20 @@ def build_scorecard(problems: List[dict], turns: Optional[dict],
             "agent_stopped": stopped,
             "severity": bsev,
         }
-        talk = [p for p in problems
-                if any(m.get("scan_kind") == "agent_start_during_caller"
-                       for m in p["members"])]
+        talk = [m for m in members
+                if m.get("scan_kind") == "agent_start_during_caller"]
         tsev = "ok"
-        for p in talk:
-            tm = [m for m in p["members"]
-                  if m.get("scan_kind") == "agent_start_during_caller"]
-            if any(_crit(m) for m in tm):
+        for m in talk:
+            if _crit(m):
                 tsev = "critical"
                 break
             tsev = "warning"
         card["talk_over"] = {"times": len(talk), "severity": tsev}
-    quiet = [p for p in problems if p["family"] == "quiet"]
+    quiet = [m for p in problems if p["family"] == "quiet" for m in p["members"]]
     card["silence"] = {
         "gaps": len(quiet),
         "threshold_sec": flag_sec,
-        "longest_sec": round(max((p["size_sec"] for p in quiet), default=0.0), 2),
+        "longest_sec": round(max((_size(m) for m in quiet), default=0.0), 2),
         "severity": _tile_sev(problems, lambda p: p["family"] == "quiet"),
     }
     return card
@@ -430,31 +417,47 @@ def _title(p: dict) -> str:
     return f'Nobody spoke for {_sec(float(m.get("silence_sec") or 0))}'
 
 
-def _smallprint(p: dict) -> str:
+_GLOSS = {
+    "barge-in": "barge-in (the caller speaks while the agent is talking)",
+    "talk-over": "talk-over (the agent starts while the caller is talking)",
+    "response gap": "response gap (silence between the caller finishing and the agent answering)",
+    "agent silence": "agent silence (the agent stops and nobody speaks)",
+    "echo": "echo (the agent's own voice comes back on the caller channel)",
+}
+
+
+def _smallprint(p: dict, seen: Optional[set] = None) -> str:
     bits = []
+
+    def term(name: str) -> str:
+        if seen is None or name in seen:
+            return name
+        seen.add(name)
+        return _GLOSS[name]
+
     for m in p["members"]:
         d = m.get("measurements") or {}
         sk = m.get("scan_kind")
         t = clock(m["t_sec"])
         if sk == "overlap_while_agent_talking":
             r = m.get("agent_reaction") or {}
-            s = f'barge-in at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
+            s = f'{term("barge-in")} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
             if r.get("went_silent_within_search"):
                 s += f', agent stopped after {r.get("after_sec", 0):.2f} s'
             else:
                 s += ", agent did not stop within 3 s"
             bits.append(s)
         elif sk == "agent_start_during_caller":
-            s = f'talk-over at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
+            s = f'{term("talk-over")} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
             if d.get("caller_kept_talking_sec") is not None:
                 s += f', caller kept talking {d["caller_kept_talking_sec"]:.2f} s'
             bits.append(s)
         elif sk == "long_response_gap":
-            bits.append(f'response gap at {t}: {d.get("gap_sec", 0):.2f} s')
+            bits.append(f'{term("response gap")} at {t}: {d.get("gap_sec", 0):.2f} s')
         elif sk == "agent_stop_no_caller":
-            bits.append(f'agent silence at {t}: {d.get("trailing_silence_sec", 0):.2f} s')
+            bits.append(f'{term("agent silence")} at {t}: {d.get("trailing_silence_sec", 0):.2f} s')
         elif sk == "echo_correlated_activity":
-            bits.append(f'echo at {t}: caller-channel activity '
+            bits.append(f'{term("echo")} at {t}: caller-channel activity '
                         f'{d.get("activity_sec", 0):.2f} s')
         else:
             s = f'silence at {t}: {d.get("silence_sec", 0):.2f} s'
@@ -798,17 +801,18 @@ def _tiles(card: dict) -> str:
     it = card.get("interruptions")
     if it:
         if it["caller_interruptions"]:
-            val = f'{it["agent_stopped"]} of {it["caller_interruptions"]}'
-            note = "caller interruptions the agent stopped for"
+            out.append(_tile("interruptions", it["severity"], "Agent stopped for",
+                             f'{it["agent_stopped"]} of {it["caller_interruptions"]}',
+                             "caller interruptions"))
         else:
-            val, note = "none", "caller interruptions"
-        out.append(_tile("interruptions", it["severity"], "Interruptions", val, note))
+            out.append(_tile("interruptions", it["severity"], "Interruptions",
+                             "none", "the caller did not interrupt"))
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Talk-over",
+        out.append(_tile("talk_over", to["severity"], "Agent talked over the caller",
                          f'{n} time{"" if n == 1 else "s"}',
-                         "agent started over the caller"))
+                         "started before the caller finished"))
     sl = card.get("silence")
     if sl:
         n = sl["gaps"]
@@ -819,7 +823,8 @@ def _tiles(card: dict) -> str:
 
 
 def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
-                  tracks, hop_by_track, duration: float, cost_text: str) -> str:
+                  tracks, hop_by_track, duration: float, cost_text: str,
+                  seen: set) -> str:
     sev = "critical" if _crit(p) else "warning"
     inc = p["representative"]
     head = (f'<div class="phead"><span class="num">{p["number"]}</span><div>'
@@ -847,9 +852,9 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         text, trade, generic = fx
         parts.append(f'<div class="row"><b>What to change.</b> {_esc(text)} {_esc(trade[0].upper() + trade[1:])}</div>')
         if generic:
-            parts.append('<div class="small">Using LiveKit, Pipecat, Vapi, Retell or Twilio? '
-                         'Add <code>--stack</code> with its name for the exact setting.</div>')
-    small = _smallprint(p)
+            parts.append('<div class="small">Running on LiveKit, Pipecat, Vapi, Retell or Twilio? '
+                         'Re-run with <code>--stack</code> and your platform\'s name for its exact setting name.</div>')
+    small = _smallprint(p, seen)
     if inc.get("trace_evidence"):
         parts.append(f'<div class="small itrace">Trace: {_esc(inc["trace_evidence"])}</div>')
     if cost_text:
@@ -887,8 +892,9 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         body.append(f'<p class="sub">Checked {clock(dur)} of the call for slow replies, '
                     'interruptions, talk-over and silence.</p>')
     if result["mode"] == "mono":
-        from .autopsy import MONO_SCOPE_NOTE
-        body.append(f'<p class="note">{_esc(MONO_SCOPE_NOTE)}</p>')
+        body.append('<p class="note">One mixed channel can measure silence only. '
+                    'Telling who talked over whom needs a two-channel recording '
+                    '(caller and agent on separate channels).</p>')
     body.append(_tiles(scorecard))
     # timeline
     legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
@@ -905,7 +911,8 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                     + "</section>")
     if left_out:
         body.append(f'<p class="note">{left_out} audio clip{"" if left_out == 1 else "s"} '
-                    'left out to keep this file under 2 MB; the largest problems have theirs.</p>')
+                    'left out to keep the embedded audio under 2 MB; the largest problems have theirs.</p>')
+    seen: set = set()
     for p in problems:
         cost = ""
         if money:
@@ -913,7 +920,7 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
             if amts:
                 cost = "est. cost " + money(sum(a["amount"] for a in amts), amts[0]["currency"])
         body.append(_problem_card(p, stack, clips.get(p["number"]) and {"b64": clips[p["number"]]},
-                                  tracks, hop_by_track, dur, cost))
+                                  tracks, hop_by_track, dur, cost, seen))
     cost = result.get("cost")
     if cost and cost["priced_incidents"] and money:
         body.append(f'<section class="card"><b>est. cost total: '

@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from hotato import autopsy_view as V
 from hotato import autopsy as A
+from hotato import autopsy_view as V
 
 
 def inc(t, scan_kind, kind_key, severity="WARNING", rank=0, **m):
@@ -111,6 +111,8 @@ def test_scorecard_values():
         "within_threshold": 2, "threshold_sec": 2.0, "severity": "warning"}
     assert card["interruptions"] == {"caller_interruptions": 2,
                                      "agent_stopped": 1, "severity": "critical"}
+    html_tiles = V._tiles(card)
+    assert "Agent stopped for" in html_tiles and ">1 of 2<" in html_tiles
     assert card["talk_over"] == {"times": 1, "severity": "warning"}
     assert card["silence"]["gaps"] == 1 and card["silence"]["longest_sec"] == 2.4
     # 2 of 3 replies is under 75%: no reply line, only the clean stretch
@@ -233,3 +235,26 @@ def test_fix_map_covers_slow_reply_and_agent_silence():
     for p in ps:
         text, trade, generic = V._fix(p, None)
         assert text and generic is False
+
+
+def test_tiles_count_the_events_the_cards_list():
+    incs = [talk(10.0, 0.6, 1), talk(11.3, 0.7, 2), talk(40.0, 0.4, 3),
+            barge(20.0, 1.0, rank=4), barge(21.0, 0.5, rank=5, stopped=True),
+            quiet(50.0, 2.5, 6), quiet(50.5, 2.1, 7)]
+    ps = V.merge_problems(incs)
+    card = V.build_scorecard(ps, None, "stereo", 2.0)
+    assert card["talk_over"]["times"] == 3          # not 2 merged problems
+    assert card["interruptions"]["caller_interruptions"] == 2
+    assert card["interruptions"]["agent_stopped"] == 1
+    assert card["silence"]["gaps"] == 2
+    listed = sum(len(p["members"]) for p in ps)
+    assert listed == len(incs)
+
+
+def test_small_print_glosses_each_technical_term_once():
+    ps = V.merge_problems([barge(5.0, 1.0, rank=1), barge(30.0, 1.0, rank=2)])
+    seen = set()
+    first = V._smallprint(ps[0], seen)
+    second = V._smallprint(ps[1], seen)
+    assert "barge-in (the caller speaks while the agent is talking)" in first
+    assert "(the caller speaks" not in second and "barge-in at" in second

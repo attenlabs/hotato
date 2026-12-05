@@ -71,7 +71,7 @@ _KNOBS = {
     "pipecat": {
         "more_sensitive": {
             "parameter": "PipelineTask(turn_start_strategies=[VADUserTurnStartStrategy(...)]) + VADParams(start_secs, stop_secs, confidence)",
-            "direction": "lower stop_secs / start_secs and the VAD confidence so speech is detected sooner",
+            "direction": "lower stop_secs / start_secs and the voice detection (VAD) confidence so speech is detected sooner",
             "note": "lower confidence catches more real interruptions but also more noise-triggered ones.",
         },
         "faster_yield": {
@@ -124,22 +124,22 @@ _KNOBS = {
     },
     "generic": {
         "more_sensitive": {
-            "parameter": "interruption sensitivity (VAD min-silence, min-interruption-duration, min-words-to-interrupt)",
-            "direction": "lower the min-silence and min-duration thresholds so a real interruption registers sooner",
+            "parameter": "interruption sensitivity (voice detection (VAD) minimum silence, minimum interruption duration, minimum words before an interruption counts)",
+            "direction": "lower the minimum silence and minimum duration thresholds so a real interruption registers sooner",
             "note": "sliding sensitivity up catches more real interruptions and more false ones together.",
         },
         "faster_yield": {
-            "parameter": "endpointing / VAD min-silence-duration",
-            "direction": "lower the min-silence and hangover so the agent goes quiet sooner after the caller takes the floor",
+            "parameter": "end-of-turn delay (endpointing) / voice detection (VAD) minimum silence duration",
+            "direction": "lower the minimum silence and hangover (the extra wait before speech counts as over) so the agent goes quiet sooner after the caller takes the floor",
             "note": "reducing latency here trades against stability on noisy audio.",
         },
         "less_talk_over": {
-            "parameter": "min-interruption-duration / overlap debounce",
+            "parameter": "minimum interruption duration / overlap debounce (how long both must talk before the agent stops)",
             "direction": "lower it so sustained overlap cuts the agent turn faster",
             "note": "too low clips the agent on ordinary listener noise.",
         },
         "suppress_false_trigger": {
-            "parameter": "min-words-to-interrupt / backchannel filter",
+            "parameter": "minimum words before an interruption counts / backchannel filter (ignores 'mhm' and 'okay')",
             "direction": "raise the words-to-interrupt threshold so short acknowledgements do not take the floor",
             "note": "HONEST TRADE-OFF: the same threshold that ignores 'mhm' also ignores 'stop'. A single dial cannot separate a backchannel from a one-word interruption.",
         },
@@ -160,8 +160,8 @@ _KNOBS = {
 # the platform's own docs URL in a comment next to it.
 _GAP_KNOBS = {
     "slow_reply": {
-        "parameter": "end-of-turn silence timeout (endpointing delay) and time to the first audio byte",
-        "direction": "shorten the end-of-turn silence timeout; if replies are still slow, stream the model and speech output, open with a short first sentence, and play a brief acknowledgement while the answer is prepared",
+        "parameter": "end-of-turn delay (endpointing) and time to the first audio byte",
+        "direction": "shorten the end-of-turn delay (how long the agent waits in silence before it decides the caller is done); if replies are still slow, stream the model and speech output, open with a short first sentence, and play a brief acknowledgement while the answer is prepared",
         "note": "a shorter timeout can cut the caller off when they pause mid-thought.",
     },
     "agent_silence": {
