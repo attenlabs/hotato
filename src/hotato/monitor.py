@@ -945,7 +945,7 @@ class Monitor:
         try:
             from . import autopsy as _autopsy
 
-            result, html = _autopsy.run_autopsy(wav)
+            result, html = _autopsy.run_autopsy(wav, embed_audio=False)
         except ValueError as exc:
             _log(f"{cid}: not scorable: {exc}")
             return self._finish(it, st, None, None, None)

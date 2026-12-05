@@ -60,7 +60,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "turn_handling: interruption.min_words + interruption.false_interruption_timeout / interruption.mode",
             "direction": "raise interruption.min_words so a lone 'mhm'/'okay' leaves the agent holding the floor; set interruption.false_interruption_timeout so a false trigger resumes the agent",
-            "note": "HONEST TRADE-OFF: raising this also delays or drops genuine one-word interruptions ('stop', 'no'). One dial cannot win both cases.",
+            "note": "Trade-off: raising this also delays or drops genuine one-word interruptions ('stop', 'no'). One dial cannot win both cases.",
         },
         "echo": {
             "parameter": "input echo cancellation / track routing",
@@ -71,7 +71,7 @@ _KNOBS = {
     "pipecat": {
         "more_sensitive": {
             "parameter": "PipelineTask(turn_start_strategies=[VADUserTurnStartStrategy(...)]) + VADParams(start_secs, stop_secs, confidence)",
-            "direction": "lower stop_secs / start_secs and the VAD confidence so speech is detected sooner",
+            "direction": "lower stop_secs / start_secs and the voice detection (VAD) confidence so speech is detected sooner",
             "note": "lower confidence catches more real interruptions but also more noise-triggered ones.",
         },
         "faster_yield": {
@@ -87,7 +87,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "PipelineTask(turn_start_strategies=[MinWordsUserTurnStartStrategy(min_words=N)]) (replaces MinWordsInterruptionStrategy, deprecated since Pipecat 0.0.99)",
             "direction": "require N words before a turn start counts, so backchannels leave the agent speaking",
-            "note": "HONEST TRADE-OFF: a higher min_words also swallows short but real interruptions. One threshold cannot separate 'mhm' from 'stop'.",
+            "note": "Trade-off: a higher min_words also swallows short but real interruptions. One threshold cannot separate 'mhm' from 'stop'.",
         },
         "echo": {
             "parameter": "input/output track separation + AEC",
@@ -114,7 +114,7 @@ _KNOBS = {
         "suppress_false_trigger": {
             "parameter": "stopSpeakingPlan.numWords (raise) / acknowledgementPhrases",
             "direction": "raise numWords and/or list backchannel words as acknowledgementPhrases so they do not interrupt",
-            "note": "HONEST TRADE-OFF: a hand-maintained phrase list and a higher word count also miss genuine short interruptions and never generalise to new phrasings.",
+            "note": "Trade-off: a hand-maintained phrase list and a higher word count also miss genuine short interruptions and never generalise to new phrasings.",
         },
         "echo": {
             "parameter": "backgroundDenoisingEnabled / stopSpeakingPlan",
@@ -124,24 +124,24 @@ _KNOBS = {
     },
     "generic": {
         "more_sensitive": {
-            "parameter": "interruption sensitivity (VAD min-silence, min-interruption-duration, min-words-to-interrupt)",
-            "direction": "lower the min-silence and min-duration thresholds so a real interruption registers sooner",
+            "parameter": "interruption sensitivity (voice detection (VAD) minimum silence, minimum interruption duration, minimum words before an interruption counts)",
+            "direction": "lower the minimum silence and minimum duration thresholds so a real interruption registers sooner",
             "note": "sliding sensitivity up catches more real interruptions and more false ones together.",
         },
         "faster_yield": {
-            "parameter": "endpointing / VAD min-silence-duration",
-            "direction": "lower the min-silence and hangover so the agent goes quiet sooner after the caller takes the floor",
+            "parameter": "end-of-turn delay (endpointing) / voice detection (VAD) minimum silence duration",
+            "direction": "lower the minimum silence and hangover (the extra wait before speech counts as over) so the agent goes quiet sooner after the caller takes the floor",
             "note": "reducing latency here trades against stability on noisy audio.",
         },
         "less_talk_over": {
-            "parameter": "min-interruption-duration / overlap debounce",
-            "direction": "lower it so sustained overlap cuts the agent turn faster",
+            "parameter": "minimum interruption duration / overlap debounce (how long both must talk before the agent stops)",
+            "direction": "the agent decided too early that the caller had finished: raise the end-of-turn delay (or use a turn-detection model that hears an unfinished sentence), and lower the minimum interruption duration so that, when overlap still happens, the agent stops sooner",
             "note": "too low clips the agent on ordinary listener noise.",
         },
         "suppress_false_trigger": {
-            "parameter": "min-words-to-interrupt / backchannel filter",
+            "parameter": "minimum words before an interruption counts / backchannel filter (ignores 'mhm' and 'okay')",
             "direction": "raise the words-to-interrupt threshold so short acknowledgements do not take the floor",
-            "note": "HONEST TRADE-OFF: the same threshold that ignores 'mhm' also ignores 'stop'. A single dial cannot separate a backchannel from a one-word interruption.",
+            "note": "Trade-off: the same threshold that ignores 'mhm' also ignores 'stop'. A single dial cannot separate a backchannel from a one-word interruption.",
         },
         "echo": {
             "parameter": "echo cancellation / channel isolation",
@@ -150,6 +150,46 @@ _KNOBS = {
         },
     },
 }
+
+
+# Slow replies and agent silences. The cause is on the response side (when the
+# agent decides the caller is done, and how long the model and the speech
+# output take to produce audio), so the advice is the same on every stack and
+# names no platform setting. No stack-specific setting name is listed here
+# because none is tied to a platform docs page in this file; add one only with
+# the platform's own docs URL in a comment next to it.
+_GAP_KNOBS = {
+    "slow_reply": {
+        "parameter": "end-of-turn delay (endpointing) and time to the first audio byte",
+        "direction": "shorten the end-of-turn delay (how long the agent waits in silence before it decides the caller is done); if replies are still slow, stream the model and speech output, open with a short first sentence, and play a brief acknowledgement while the answer is prepared",
+        "note": "a shorter timeout can cut the caller off when they pause mid-thought.",
+    },
+    "agent_silence": {
+        "parameter": "model, tool-call and speech-output streaming mid-answer",
+        "direction": "look for a stalled speech stream or a slow tool or model call part-way through the answer; stream the output and say a short filler line while a tool runs",
+        "note": "filler lines add words to every call that triggers them.",
+    },
+}
+
+
+def gap_fix(intent: str, stack: Optional[str] = None) -> Optional[dict]:
+    """The fix for a slow reply (``slow_reply``) or a mid-answer agent silence
+    (``agent_silence``): the generic advice above, whatever the stack."""
+    knob = _GAP_KNOBS.get(intent)
+    if knob is None:
+        return None
+    return {
+        "fix_class": "config",
+        "title": "Slow reply" if intent == "slow_reply" else "Agent went quiet",
+        "detail": knob["direction"],
+        "knob": {
+            "stack": "generic",
+            "parameter": knob["parameter"],
+            "direction": knob["direction"],
+            "trade_off": knob["note"],
+        },
+        "pointer": None,
+    }
 
 
 # High-level, numbers-free, VENDOR-NEUTRAL pointer for the engagement-control
@@ -486,7 +526,7 @@ def downgrade_lone_engagement_fix(event: dict, stack: Optional[str] = None) -> N
         "agent stopped mid-thought. On a battery that does NOT also miss a real "
         "interruption, this is config-tunable: raise the words-to-interrupt "
         "threshold one step so a lone backchannel no longer takes the floor. "
-        "HONEST TRADE-OFF: the same threshold that ignores 'mhm' can also delay a "
+        "Trade-off: the same threshold that ignores 'mhm' can also delay a "
         "one-word 'stop', so add an opposite-risk real-interruption fixture and "
         "re-run. Only a battery that fails on BOTH axes at once (a missed real "
         "interruption AND a backchannel false-stop) is beyond any single "

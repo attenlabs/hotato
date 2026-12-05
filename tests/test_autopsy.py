@@ -281,12 +281,13 @@ def test_report_html_is_self_contained(example, tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     report = re.search(r"report: (\S+\.html)", out).group(1)
     html = open(report, encoding="utf-8").read()
-    # zero external requests: no src/href pointing off this file
-    assert re.search(r'(src|href)\s*=\s*["\']https?://', html) is None
-    assert "<script" not in html
+    # zero external requests: nothing is loaded from off this file. Anchors
+    # (learn more, tell us) are links the reader may follow, not requests.
+    assert re.search(r'src\s*=\s*["\']https?://', html) is None
+    assert re.search(r'<link\b|@import|<script[^>]*\bsrc=', html) is None
     # the same measured numbers the CLI printed are on the page
-    assert "hotato autopsy" in html
-    assert re.search(r"apx-[0-9a-f]{12}#1", html)
+    assert "<h1>" in html
+    assert re.search(r'data-incidents="apx-[0-9a-f]{12}#', html)
 
 
 def test_report_json_shape_and_incident_ids(tmp_path, monkeypatch, capsys):
@@ -316,33 +317,29 @@ def _section_order(html: str, *needles: str):
     assert idx == sorted(idx), list(zip(needles, idx))
 
 
-def test_report_leads_with_the_verdict_timeline_and_next_command(
+def test_report_leads_with_the_verdict_scorecard_and_timeline(
         tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result, html = autopsy_mod.run_autopsy(
         _example("autopsy-01-barge-in-say-do"))
-    top = result["incidents"][0]
-    assert top["kind_key"] == "barge-in"
-    over = top["measurements"]["overlap_sec"]
-    # The verdict names the incident, its measured magnitude and its onset,
-    # at the CLI's precision.
-    headline = (f'Agent talked over the caller for {over:.2f} s at '
-                f'{top["t_sec"]:.2f} s')
-    assert f'<h1 class="h1">{headline}</h1>' in html
-    # The timeline marks #1 with its onset second and shades its span.
-    assert f'#1 {top["t_sec"]:.2f}s</text>' in html
-    assert 'fill-opacity="0.16"' in html
-    # The one next command pins the worst incident.
-    assert f'<code>hotato pin {top["id"]}</code>' in html
-    _section_order(html, 'class="verdict"', 'class="card tlcard"',
-                   'class="next"', 'class="card icard"', 'class="more"')
+    n = len(result["problems"])
+    assert f'<h1>{n} problem{"" if n == 1 else "s"} a caller would notice</h1>' in html
+    # The worst problem is card 1 and its title names the second it began.
+    assert result["problems"][0]["severity"] == "CRITICAL"
+    assert 'id="p1"' in html
+    # Internal ids ride in data attributes only, never as visible text.
+    visible = re.sub(r"<[^>]*>", " ", html.split("<script>")[0])
+    assert "apx-" not in visible and "VFA-" not in visible
+    assert f'data-incidents="{result["id"]}#' in html
+    _section_order(html, "<h1>", 'class="tiles"', 'class="card tl"',
+                   'class="card pcard', 'Wrong verdict?', 'class="more"')
     # Method and recording facts are folded away (a closed <details>).
     assert '<details class="more"><summary>' in html
     assert "<details open" not in html
     assert html.index("<b>Method.</b>") > html.index('<details class="more">')
 
 
-def test_report_next_step_for_dead_air_is_the_atlas_entry(
+def test_report_dead_air_card_uses_plain_words_and_the_atlas_link(
         tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result, html = autopsy_mod.run_autopsy(
@@ -350,15 +347,14 @@ def test_report_next_step_for_dead_air_is_the_atlas_entry(
     top = result["incidents"][0]
     assert top["kind_key"] == "dead-air"
     gap = top["measurements"]["gap_sec"]
-    assert (f'Caller waited {gap:.2f} s of dead air at '
-            f'{top["t_sec"]:.2f} s</h1>') in html
-    # hotato pin refuses a dead-air incident, so it is never offered here.
+    assert f'The caller waited {gap:.1f}\u00a0s for an answer' in html
     assert "hotato pin" not in html
-    a = top["atlas"]
-    assert f'<code>{a["id"]} {a["url"]}</code>' in html
+    assert f'href="{top["atlas"]["url"]}"' in html
+    for banned in ("incident", "onset", "floor", "apx", "VFA"):
+        assert banned not in re.sub(r"<[^>]*>", " ", html.split("<script>")[0])
 
 
-def test_report_with_zero_incidents_says_so_and_offers_no_command():
+def test_report_with_zero_incidents_says_so():
     result = {
         "id": "apx-000000000000", "source": "clean.wav",
         "duration_sec": 9.0, "channels": 2, "mode": "stereo",
@@ -367,7 +363,5 @@ def test_report_with_zero_incidents_says_so_and_offers_no_command():
     }
     html = autopsy_mod.build_report_html(
         result, [("caller", [0.1] * 50), ("agent", [0.1] * 50)])
-    assert '<h1 class="h1">No incidents in this 9.0 s call</h1>' in html
-    assert "no silence gaps over 2.0s crossed the bar" in html
-    assert 'class="next"' not in html
-    assert 'class="card icard"' not in html
+    assert '<h1>No turn-taking problems found</h1>' in html
+    assert 'class="card pcard' not in html

@@ -103,7 +103,7 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 - **Team console:** `hotato ui --demo` after `pip install "hotato[cloud]"`, or self-host it ([docs/LOCAL-UI.md](docs/LOCAL-UI.md), [docs/SELF-HOST.md](docs/SELF-HOST.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
 
-**Integrations:** Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit, Pipecat, OpenTelemetry, pytest, GitHub Actions ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
+**Integrations:** Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit, Pipecat, OpenAI Realtime, Gemini Live, Grok Voice, Deepgram, OpenTelemetry, pytest, GitHub Actions ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 
 ## More
 

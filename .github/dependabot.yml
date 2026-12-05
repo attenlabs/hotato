@@ -15,6 +15,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # One pull request a week for all action bumps (minor and patch); a major bump stays its own PR.
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: docker
     directory: /

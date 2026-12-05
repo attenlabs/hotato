@@ -40,13 +40,15 @@ Content stays out by default: transcription and TTS text are recorded only
 with ``include_content=True``, and function-call arguments never are.
 
 Read the result after the run with ``observer.report`` (or ``await
-observer.finish()``, which runs once and returns the same report on every
-call). ``on_report(report, run_dir)`` (sync or async) is called after the
+observer.finish()``, which returns the same report on every call once it has
+succeeded). ``on_report(report, run_dir)`` (sync or async) is called after the
 files are written. A scoring failure (no audio from one side, for example) is
 logged and kept on ``observer.error``; it never breaks the pipeline.
 ``finish()`` called directly raises it.
 
-Verified against pipecat-ai 1.17.0 (``pipecat.observers.base_observer``
+Run end to end on a real pipeline (tests/test_pipecat_observer_real_pipeline.py)
+with pipecat-ai 1.18.0; the failure this fixed was also seen on 1.17.0. API
+shapes read from 1.17.0 (``pipecat.observers.base_observer``
 ``BaseObserver`` / ``FramePushed``; ``pipecat.transports.base_output``
 ``BaseOutputTransport`` pushing each written audio frame downstream;
 ``pipecat.pipeline.worker_observer`` calling ``cleanup()`` on shutdown).
@@ -269,18 +271,22 @@ class _HotatoObserverMixin:
 
     async def finish(self) -> TurnTakingReport:
         """Write the recording and events, score the recording and return the
-        report. Runs once; later calls return the first result (or raise the
-        first error)."""
+        report. A successful run is final and later calls return its report. A
+        failed run (including one cancelled at shutdown) is retried by the next
+        call, for example ``cleanup()``."""
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
             if not self._done:
-                self._done = True
                 try:
                     self.report = await self._finish_once()
                 except BaseException as exc:
+                    # not done: cleanup() may retry (a cancelled first attempt
+                    # at shutdown must not be the final answer)
                     self.error = exc
                     raise
+                self.error = None
+                self._done = True
         if self.error is not None:
             raise self.error
         assert self.report is not None
@@ -301,7 +307,11 @@ class _HotatoObserverMixin:
                 "on the PipelineWorker that runs this pipeline, with audio in and out?")
         wav = os.path.join(run_dir, "session.wav")
         write_stereo_wav(wav, self._user.pcm(), self._bot.pcm(), self.sample_rate)
-        report = await asyncio.to_thread(check_recording, wav, label=self.label, **self.limits)
+        # Inline, not asyncio.to_thread: this runs on the EndFrame/CancelFrame push,
+        # inside Pipecat's observer proxy task, which Pipecat cancels as the
+        # pipeline shuts down. An awaited thread hop is cancelled with it and no
+        # report is written. The scan is CPU work on a finished recording.
+        report = check_recording(wav, label=self.label, **self.limits)
         with open(os.path.join(run_dir, "turn-taking.json"), "w", encoding="utf-8") as fh:
             json.dump(report.to_dict(), fh, indent=2, sort_keys=True)
             fh.write("\n")
