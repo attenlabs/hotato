@@ -584,8 +584,92 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         webhook_signed=bool(saved.get("webhook_secret")), new_webhook_secret=None,
         channels=schemas.CHANNELS)
     c.update(rule_form_ctx())
+    c.update(_alert_history_ctx(db, ctx, mon))
     c.update(extra)
     return c
+
+
+# ---- alerts: history, fired count, test alert, metric names (field E, gap 10/17)
+
+FAULT_NAMES = {"any": "any fault", "barge-in": "missed interruption", "talk-over": "talk-over",
+               "dead-air": "dead air", "latency-spike": "slow reply",
+               "echo-suspected": "echo suspected"}
+METRIC_LABELS = {
+    "score": "Call score", "incident_count": "Faults found", "critical_count": "Critical faults",
+    "warning_count": "Warning faults", "duration_s": "Call length (s)",
+    "dead_air_s": "Longest dead air (s)", "latency_gap_s": "Longest silence before a reply (s)",
+    "talk_over_s": "Longest talk-over (s)",
+    # the timing metrics (cloud/timing.py, spec "Shared design decisions"); a rule can pick
+    # one once the core monitor evaluates it (monitor.METRICS lists it)
+    "reply_p50_s": "Reply time P50 (s)", "reply_p95_s": "Reply time P95 (s)",
+    "reply_max_s": "Slowest reply (s)", "talk_over_rate": "Talk-over per call minute (s)",
+}
+TEST_ALERT_KEEP = 5
+HISTORY_ROWS = 30
+
+
+def metric_label(name: str) -> str:
+    return METRIC_LABELS.get(name, name.replace("_", " "))
+
+
+def _alert_history_ctx(db, ctx, mon) -> dict:
+    """What monitoring recorded: every fired alert is a rule id on its call row
+    (Call.alerts_fired), so the history and the fired count both read the calls. A
+    delivery failure or a resolve is not recorded per alert yet (see REPORT.md)."""
+    rows = db.execute(select(m.Call.id, m.Call.call_id, m.Call.agent_id, m.Call.stack,
+                             m.Call.scored_at, m.Call.alerts_fired)
+                      .where(m.Call.project_id == ctx.project.id)
+                      .order_by(m.Call.scored_at.desc())).all()
+    history, total = [], 0
+    for pk, call_id, agent, stack, at, fired in rows:
+        rules = [str(r) for r in (fired if isinstance(fired, list) else [])]
+        total += len(rules)
+        if rules and len(history) < HISTORY_ROWS:
+            history.append({"pk": pk, "call_id": call_id, "agent": agent, "stack": stack,
+                            "at": at, "rules": rules})
+    st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
+    return {"history": history, "fired_total": total,
+            "test_alerts": list(reversed(st.get("alert_tests") or [])),
+            "metric_label": metric_label, "fault_names": FAULT_NAMES}
+
+
+@router.post("/p/{pid}/alerts/test", dependencies=[Depends(csrf_guard)])
+def alert_test(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
+               user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Send one clearly marked test alert to every channel the project has saved
+    (not PagerDuty, which pages a person), so a destination is proven before a
+    real fault needs it. The outcome per channel is recorded on the page."""
+    if throttled(db, f"alert-test:{ctx.project.id}", 6, 10):
+        raise HTTPException(429, "Six test alerts in ten minutes is the most; wait a little.")
+    note_attempt(db, f"alert-test:{ctx.project.id}")
+    from .. import monitor as _mon
+    row = _monitor_row(db, ctx.project.id)
+    dest, _refused = monitoring.build_destinations(request.app.state.settings,
+                                                   monitoring.load_destinations(
+                                                       request.app.state.vault, row))
+    channels = [c for c in schemas.CHANNELS if c != "pagerduty" and dest.configured(c)]
+    rule = {"id": "test-alert", "when": {"metric": "score", "op": "<", "value": 50.0},
+            "window": None, "channels": channels, "cooldown_min": 0.0}
+    event = {"call_id": "test-call", "stack": "hotato", "agent_id": "Test agent", "score": 0.0,
+             "started_at": None, "duration_s": 60.0, "alerts_fired": [], "scored_at": None,
+             "incidents": [{"type": "talk-over", "severity": "critical", "at_s": 12.4,
+                            "detail": "This is a test alert from hotato; no call was scored."}]}
+    link = f"{_public_base(request)}/p/{ctx.project.id}/alerts"
+    sent, failed = [], []
+    for ch in channels:
+        try:
+            ok = _mon._send_channel(dest, ch, rule, event, link, prefix="[TEST] ")
+        except Exception:  # noqa: BLE001 - one broken channel never hides the others
+            ok = False
+        (sent if ok else failed).append(ch)
+    st = dict(row.state) if isinstance(row.state, dict) else {}
+    st["alert_tests"] = (list(st.get("alert_tests") or []) + [{
+        "at": m.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "sent": sent, "failed": failed,
+        "none": not channels}])[-TEST_ALERT_KEEP:]
+    row.state = json.loads(json.dumps(st))
+    row.updated_at, row.updated_by = m.utcnow(), user.id
+    db.commit()
+    return redirect(f"/p/{ctx.project.id}/alerts?tested=1#history")
 
 
 @router.get("/p/{pid}/alerts")
@@ -1122,6 +1206,7 @@ def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict
               demo_href="/demo" if request.app.state.settings.demo_org else None,
               key_error=None, pull_result=None, sample_error=None)
     c.update(_pull_view(request, db, ctx))
+    c.update(_landing(request))
     c.update(extra)
     return c
 
@@ -1263,10 +1348,11 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
 # ---- upload: recordings scored like any call (field E, gap 8)
 
 def _upload_page(request, ctx, user, db, status=200, **extra):
-    return render(request, "upload.html", status, **_base(
-        request, ctx, user, db, "overview", results=None, upload_error=None,
-        max_files=upload.MAX_FILES, max_mb=upload.MAX_BYTES // (1024 * 1024),
-        extensions=upload.EXTENSIONS, **extra))
+    c = _base(request, ctx, user, db, "overview", results=None, upload_error=None,
+              max_files=upload.MAX_FILES, max_mb=upload.MAX_BYTES // (1024 * 1024),
+              extensions=upload.EXTENSIONS)
+    c.update(extra)
+    return render(request, "upload.html", status, **c)
 
 
 @router.get("/p/{pid}/upload")

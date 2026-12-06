@@ -2,7 +2,7 @@
 {% block title %}Alerts - {{ project.name }} - hotato{% endblock %}
 {% block body %}
 <h1>Alerts</h1>
-<p class="sub">The scheduled monitor pulls this project's new calls, scores them and applies these rules to each one. The same rules are served to a self-run monitor.</p>
+<p class="sub">Every call is scored when it ends, and these rules run on each one. A rule can watch a reply-time or talk-over figure, or a fault such as a missed interruption or dead air, and sends to Slack, email or a webhook with the call linked.</p>
 <p class="muted"><a href="/p/{{ project.id }}/evaluators">Evaluators</a> &middot; <a href="/p/{{ project.id }}/review">Review</a></p>
 {% if saved %}<p class="ok" role="status">Rules saved. The monitor applies them from its next run.</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
@@ -11,12 +11,13 @@
 {% if monitor_saved %}<p class="ok" role="status">Monitor settings saved.</p>{% endif %}
 {% if monitor_error %}<p class="err" role="alert">{{ monitor_error }}</p>{% endif %}
 <dl class="kv">
+  <dt>Alerts fired, all calls</dt><dd>{{ fired_total }}</dd>
   <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
   {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ mon.provider|capitalize }}</dd>{% endif %}
   {% if mon and mon.last_run_at %}
   <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
   <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
-  <dt>Alerts fired</dt><dd>{{ mon.last_alerts }}</dd>
+  <dt>Alerts fired in the last run</dt><dd>{{ mon.last_alerts }}</dd>
   {% if mon.last_error %}<dt>{{ 'Error' if mon.last_status == 'error' else 'Detail' }}</dt><dd>{{ mon.last_error }}</dd>{% endif %}
   {% endif %}
   {% if mon and mon.next_run_at and mon.schedule != 'off' %}<dt>Next run</dt><dd>{{ fmt_ts(mon.next_run_at) }} or later</dd>{% endif %}
@@ -25,12 +26,37 @@
 <p class="muted">The schedule and the connection it pulls from are set under <a href="/p/{{ project.id }}/settings#monitor">Settings &gt; Connections</a>.</p>
 </section>
 
+<section class="card" aria-labelledby="history" id="history"><h2 id="history-h">Alert history</h2>
+{% if request.query_params.get('tested') %}<p class="ok" role="status">Test alert sent. The result is below.</p>{% endif %}
+{% if history %}
+<div class="tablewrap"><table><thead><tr><th>When</th><th>Rule</th><th>Call</th><th>Agent</th></tr></thead><tbody>
+{% for h in history %}{% for rid in h.rules %}
+<tr><td>{{ fmt_ts(h.at) }}</td><td class="mono">{{ rid }}</td>
+<td><a href="/p/{{ project.id }}/calls/{{ h.pk }}">Open the call</a></td>
+<td>{{ h.agent or '-' }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
+{% endfor %}{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted">No alert has fired yet. Each one lists here with the call that caused it.</p>{% endif %}
+{% if test_alerts %}
+<h3 class="h3">Test alerts</h3>
+<ul>{% for t in test_alerts %}<li>{{ t.at }}:
+{% if t.none %}no destination is saved yet, so nothing was sent
+{% else %}{% if t.sent %}<span class="chip pass">sent</span> {{ t.sent|join(', ') }}{% endif %}{% if t.failed %} <span class="chip fail">not delivered</span> {{ t.failed|join(', ') }}{% endif %}{% endif %}</li>{% endfor %}</ul>
+{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/alerts/test" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p><button type="submit" class="secondary">Send a test alert</button> <span class="muted">One marked test message to every saved destination.</span></p>
+</form>
+{% endif %}
+</section>
+
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
 <div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
 {% for r in rules %}
 <tr><td class="mono">{{ r.id }}</td>
-<td>{% if r.when.metric is defined %}{{ r.when.metric }} {{ r.when.op }} {{ r.when.value }}{% else %}{{ r.when.incident_type }} at {{ r.when.severity_at_least }} or worse{% endif %}</td>
+<td>{% if r.when.metric is defined %}{{ metric_label(r.when.metric) }} {{ r.when.op }} {{ r.when.value }}{% elif r.when.incident_type is defined %}{{ fault_names.get(r.when.incident_type, r.when.incident_type) }} at {{ r.when.severity_at_least }} or worse{% else %}{{ r.when }}{% endif %}</td>
 <td>{% if r.window %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
 <td>{{ r.channels|join(', ') or '-' }}</td><td class="num">{{ r.cooldown_min }} min</td>
 {% if ctx.can_run %}<td><form method="post" action="/p/{{ project.id }}/alerts/rules/{{ r.id|urlencode }}/delete" class="nm">
@@ -40,20 +66,21 @@
 {% if ctx.can_run %}
 <section class="card" aria-labelledby="nr"><h2 id="nr">New rule</h2>
 {% if rule_error %}<p class="err" role="alert">{{ rule_error }}</p>{% endif %}
-<form method="post" action="/p/{{ project.id }}/alerts/rules">
+<style>.rule-form:has(input[name=kind][value=metric]:checked) .f-incident,.rule-form:has(input[name=kind][value=incident]:checked) .f-metric{display:none}</style>
+<form method="post" action="/p/{{ project.id }}/alerts/rules" class="rule-form">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <fieldset><legend class="muted">Alert when</legend>
   <div class="checks">
   <label><input type="radio" name="kind" value="metric" {% if rule_v.kind != 'incident' %}checked{% endif %}><span>A call metric crosses a threshold</span></label>
   <label><input type="radio" name="kind" value="incident" {% if rule_v.kind == 'incident' %}checked{% endif %}><span>A call has an incident at a severity</span></label>
   </div></fieldset>
-  <div class="inline">
-    <div><label for="r-metric">Metric</label><select id="r-metric" name="metric">{% for x in rule_metrics %}<option value="{{ x }}" {% if rule_v.metric == x %}selected{% endif %}>{{ x|replace('_', ' ') }}</option>{% endfor %}</select></div>
+  <div class="inline f-metric">
+    <div><label for="r-metric">Metric</label><select id="r-metric" name="metric">{% for x in rule_metrics %}<option value="{{ x }}" {% if rule_v.metric == x %}selected{% endif %}>{{ metric_label(x) }}</option>{% endfor %}</select></div>
     <div class="fit"><label for="r-op">Operator</label><select id="r-op" name="op">{% for x in rule_ops %}<option value="{{ x }}" {% if rule_v.op == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
     <div><label for="r-value">Threshold</label><input id="r-value" name="value" inputmode="decimal" value="{{ rule_v.value or '' }}"></div>
   </div>
-  <div class="inline">
-    <div><label for="r-itype">Incident type</label><select id="r-itype" name="incident_type">{% for x in rule_incidents %}<option value="{{ x }}" {% if rule_v.incident_type == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+  <div class="inline f-incident">
+    <div><label for="r-itype">Fault</label><select id="r-itype" name="incident_type">{% for x in rule_incidents %}<option value="{{ x }}" {% if rule_v.incident_type == x %}selected{% endif %}>{{ fault_names.get(x, x) }}</option>{% endfor %}</select></div>
     <div><label for="r-sev">At least</label><select id="r-sev" name="severity">{% for x in rule_severities %}<option value="{{ x }}" {% if rule_v.severity == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
   </div>
   <div class="inline">
