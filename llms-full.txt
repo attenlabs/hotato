@@ -27,7 +27,7 @@ The first two commands need no account and run offline:
 
 ```bash
 pip install hotato
-hotato check --demo        # bundled call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
+hotato check --demo        # bundled call: the caller cuts in at 2.00 s, the agent talks over them for 2.48 s
 hotato check ./call.wav    # your own recording
 hotato vapi health         # your Vapi account's recent calls (export VAPI_API_KEY first)
 ```
@@ -1120,7 +1120,7 @@ renders it per non-passing unit (its `records` output). The demo prints the
 headline, the Markdown and SVG share paths, and the verifier:
 
 ```
-Conversation failed: Agent did not yield; measured talk-over was 2.51 s.
+Conversation failed: Agent did not yield; measured talk-over was 2.5 s.
 
   Share in a PR:      hotato-failure-record/failure-record.md
   Share as an image:  hotato-failure-record/failure-record.svg
@@ -2975,26 +2975,36 @@ these rules (every onset, every gap, every tail).
 | `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended in the scan walk | inside LiveKit 0.5 s, Pipecat 0.8 s, Vapi 0.4-0.8 s; value tuned on the dev set |
 | `speech_range_db` | 30 dB | a frame further than this below the channel's own speech peak (99.5th percentile) is not speech; `None` turns it off | tuned on the dev set |
 | `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
-| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
+| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
 | `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
-| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst | tuned on the dev set |
+| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
 
-A response gap ends when the caller speaks again, not only when the agent
-replies.
+A response gap ends when the caller speaks again for longer than
+`backchannel_max_sec`, not only when the agent replies. Gap, yield and stop
+times are read from the last frame of energy, without the detector's tail pad
+(about 0.15 s), so a reported gap or time-to-yield is not inflated by it.
 
-"Tuned on the dev set" means chosen on the 24 calls in `bench/precision` (12
-real Vapi calls, 12 generated calls), which `bench/precision_eval.py` scores.
-`bench/precision_heldout.py` scores the same walk on calls the thresholds were
-not tuned on (the labelled TurnFault-2ch synthetic sets), split by call number
-into a validation half, which design choices were read off, and a test half,
-scored once; the test half is the figure to quote. Both sets are reported side
-by side in the changelog and in `docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
+Moments the walk finds but does not list (a cut-in the agent yielded to
+promptly, a backchannel it talked through) are returned in the scan result
+under `unlisted`, each marked `"listed": false` and not counted in
+`total_candidates`: the evidence a did-it-yield or did-it-hold check reads.
+
+"Tuned on the dev set" means chosen on the development data: the 24 calls in
+`bench/precision` (12 real Vapi calls, 12 generated calls), which
+`bench/precision_eval.py` scores, and the development half of the labelled
+TurnFault-2ch synthetic sets that `bench/precision_heldout.py` scores (even call
+numbers, `--part validation`). Every figure quoted is read on the held-out half
+(odd call numbers, `--part test`), which no value was chosen on. One exception
+is stated in `docs/VALIDATION.md`: between two versions of the rule that keeps
+a caller's resumed sentence one talk-over, the one kept was picked after both
+halves were read. Both sets are reported side by side in the changelog and in
+`docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
@@ -20700,8 +20710,8 @@ lists that stop:
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.30s  long_response_gap            gap=5.66s  no agent onset before the end of the recording
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.34s
+  [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
+  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 
 **Verdict:** zero candidates on the first call, two on the second, exit 0
@@ -21144,30 +21154,32 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.30s  long_response_gap            gap=5.66s  no agent onset before the end of the recording
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.34s
+  [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
+  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 
 Scan's defaults list a moment only when a listener would call it a problem: a
 backchannel the agent talks through, a cut-in the agent yields to promptly, and
 a caller's breath or pause under 0.7 s inside a turn are not listed. Measured before and after with
 `bench/precision_eval.py` (dev: the 24 calls the thresholds were tuned on) and
-`bench/precision_heldout.py` (held-out: 300 labelled TurnFault-2ch synthetic
-calls, 180 clean and 120 stress; calls split by number into a validation half,
-which design choices were read off, and a test half, scored once):
+`bench/precision_heldout.py` (300 labelled TurnFault-2ch synthetic calls, 180
+clean and 120 stress, split by call number into a development half, even
+numbers, which design choices were read off, and a held-out half, odd numbers,
+which no value was chosen on and every quoted figure is read from). Before is
+the listing on `main`; after is this release:
 
 | Set | Flags | Per-event precision | False alarms per clean minute | Planted faults flagged within 2 s |
 |---|---|---|---|---|
 | dev (24 calls), before | 107 | 18.3% | 4.51 | 6/6 |
-| dev (24 calls), after | 25 | 73.7% | 0.00 | 6/6 |
-| held-out clean, test half, before | 357 | 24.6% | 6.70 | 85/85 |
-| held-out clean, test half, after | 178 | 47.8% | 2.06 | 85/85 |
-| held-out clean, validation half, before | 383 | 31.3% | 5.99 | 117/117 |
-| held-out clean, validation half, after | 216 | 54.2% | 1.92 | 117/117 |
+| dev (24 calls), after | 24 | 73.7% | 0.00 | 6/6 |
+| clean, held-out half, before | 357 | 24.6% | 6.70 | 85/85 |
+| clean, held-out half, after | 178 | 47.8% | 2.06 | 85/85 |
+| clean, development half, before | 383 | 31.3% | 5.99 | 117/117 |
+| clean, development half, after | 214 | 54.7% | 1.92 | 117/117 |
 
-By the benchmark's tighter per-type onset tolerances the validation half after
-the change finds 116 of 117 (one talk-over lands just outside); the test half
-finds 85 of 85 either way.
+By the benchmark's tighter per-type onset tolerances (the right kind, within
+0.25 s of a talk-over or barge-in, 0.5 s of a gap) both halves find every
+planted fault before and after: 117 of 117 and 85 of 85.
 
 On the dev set's real calls, 7 of the 8 operator-noted problems are still found
 at their true moment (the eighth, a quiet interruption the agent talks over,
@@ -21175,12 +21187,25 @@ is not listed; see `METHODOLOGY.md`). What is left on the held-out clean calls
 are mostly 2 to 5 s response gaps: scan lists a gap from `--min-gap` (default
 2.0 s), and a caller pausing mid-turn or an agent answering in 3 s is such a
 gap. With `--min-gap 5` (the dead-air bar `autopsy` grades critical) the same
-test half measures 77.8% per-event precision and 0.61 false alarms per clean
-minute, validation half 85.9% and 0.32. Held-out stress calls (pink noise, echo,
-crosstalk, mu-law) stay hard: 12% to 22% per-event precision. On their test half
-the change finds more talk-overs (8 to 11 of 20) and missed barge-ins (3 to 7 of
-21), and no longer finds one planted dead-air fault (18/18 to 17/18) and one
-unanswered turn (15/15 to 14/15).
+held-out half measures 78.0% per-event precision and 0.61 false alarms per clean
+minute (development half 86.0% and 0.32). Stress calls (pink noise, echo,
+crosstalk, mu-law) stay hard: 11.6% per-event precision on the held-out half
+(26.2% on the development half), with 16.1 false alarms per clean minute where
+`main` gives 27.4. On their held-out half the change finds more talk-overs (8 to
+9 of 20) and missed barge-ins (3 to 7 of 21), and no longer finds one planted
+dead-air fault (18/18 to 17/18); unanswered turns stay 15/15.
+
+One talk-over stays one incident across a pause of up to 0.25 s in either voice,
+and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
+(2.50 s planted). A caller sound of 1.0 s or less inside a wait does not split
+it. Gap, yield and stop times are read from the last frame of energy, about
+0.15 s earlier than the detector's padded edge: an agent that stops 0.36 s after
+the caller's onset reads 0.36 s (it read 0.51 s). How these rules were chosen:
+the 0.25 s and 1.0 s values are existing fields (`burst_bridge_sec`,
+`backchannel_max_sec`) with the sources in `METHODOLOGY.md`; between two
+versions of the rule that keeps a caller's resumed sentence one talk-over, the
+one kept was picked after both halves were read (the other lost missed
+barge-ins on stress calls), so for that rule the held-out half is not unseen.
 
 A flag is a candidate you label; a harmless one is simply a call you label `hold`
 and move on from. The validation artifact is the [trust gallery](TRUST-GALLERY.md).

@@ -109,26 +109,36 @@ these rules (every onset, every gap, every tail).
 | `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended in the scan walk | inside LiveKit 0.5 s, Pipecat 0.8 s, Vapi 0.4-0.8 s; value tuned on the dev set |
 | `speech_range_db` | 30 dB | a frame further than this below the channel's own speech peak (99.5th percentile) is not speech; `None` turns it off | tuned on the dev set |
 | `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
-| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
+| `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
 | `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
-| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst | tuned on the dev set |
+| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
 
-A response gap ends when the caller speaks again, not only when the agent
-replies.
+A response gap ends when the caller speaks again for longer than
+`backchannel_max_sec`, not only when the agent replies. Gap, yield and stop
+times are read from the last frame of energy, without the detector's tail pad
+(about 0.15 s), so a reported gap or time-to-yield is not inflated by it.
 
-"Tuned on the dev set" means chosen on the 24 calls in `bench/precision` (12
-real Vapi calls, 12 generated calls), which `bench/precision_eval.py` scores.
-`bench/precision_heldout.py` scores the same walk on calls the thresholds were
-not tuned on (the labelled TurnFault-2ch synthetic sets), split by call number
-into a validation half, which design choices were read off, and a test half,
-scored once; the test half is the figure to quote. Both sets are reported side
-by side in the changelog and in `docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
+Moments the walk finds but does not list (a cut-in the agent yielded to
+promptly, a backchannel it talked through) are returned in the scan result
+under `unlisted`, each marked `"listed": false` and not counted in
+`total_candidates`: the evidence a did-it-yield or did-it-hold check reads.
+
+"Tuned on the dev set" means chosen on the development data: the 24 calls in
+`bench/precision` (12 real Vapi calls, 12 generated calls), which
+`bench/precision_eval.py` scores, and the development half of the labelled
+TurnFault-2ch synthetic sets that `bench/precision_heldout.py` scores (even call
+numbers, `--part validation`). Every figure quoted is read on the held-out half
+(odd call numbers, `--part test`), which no value was chosen on. One exception
+is stated in `docs/VALIDATION.md`: between two versions of the rule that keeps
+a caller's resumed sentence one talk-over, the one kept was picked after both
+halves were read. Both sets are reported side by side in the changelog and in
+`docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 

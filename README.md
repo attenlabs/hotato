@@ -23,7 +23,7 @@ The first two commands need no account and run offline:
 
 ```bash
 pip install hotato
-hotato check --demo        # bundled call: the caller cuts in at 1.99 s, the agent talks over them for 2.51 s
+hotato check --demo        # bundled call: the caller cuts in at 2.00 s, the agent talks over them for 2.48 s
 hotato check ./call.wav    # your own recording
 hotato vapi health         # your Vapi account's recent calls (export VAPI_API_KEY first)
 ```
