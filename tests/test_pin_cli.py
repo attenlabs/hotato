@@ -219,7 +219,7 @@ def test_unknown_id_is_refused(tmp_path, monkeypatch, capsys):
     assert cli.main(["pin", "apx-000000000000"]) == 2
     err = capsys.readouterr().err
     assert "unknown autopsy id apx-000000000000" in err
-    assert "hotato autopsy" in err
+    assert "hotato check" in err
     assert _no_bundles()
 
 
