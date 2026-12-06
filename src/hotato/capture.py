@@ -1016,7 +1016,9 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
     """Download the customer and assistant recordings and write them as one
     stereo WAV (customer = channel 0, assistant = channel 1). False when the
     pair cannot be merged (a URL is refused, the files are not one-channel PCM
-    at one sample rate), so the caller falls back to the vendor's stereo file."""
+    at one sample rate), so the caller falls back to the vendor's stereo file;
+    the fallback and its reason go to stderr as one line (query strings, which
+    carry the presigned credentials, are left out)."""
     import shutil
 
     from . import audioin as _audioin
@@ -1032,7 +1034,13 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
         _audioin.interleave_mono_pair(paths[0], paths[1], dest)
         _require_two_channels(dest, "Vapi (customer + assistant recordings)")
         return True
-    except (ValueError, OSError):
+    except (ValueError, OSError) as exc:
+        why = " ".join(str(exc).split()) or type(exc).__name__
+        why = re.sub(r"\?[^\s'\"]*", "?...", why)
+        print("hotato: could not build stereo from Vapi's separate customer "
+              f"and assistant recordings ({why}); using Vapi's stereo file "
+              "instead, whose channel order is not documented",
+              file=sys.stderr)
         return False
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

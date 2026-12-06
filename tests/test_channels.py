@@ -264,7 +264,8 @@ def test_vapi_presigned_pair_is_the_fallback_for_the_pair(tmp_path, monkeypatch)
     assert (a[0], a[1]) == (7, 9)
 
 
-def test_vapi_falls_back_to_the_stereo_file_when_the_pair_cannot_merge(tmp_path, monkeypatch):
+def test_vapi_falls_back_to_the_stereo_file_when_the_pair_cannot_merge(
+        tmp_path, monkeypatch, capsys):
     cust = _mono_wav(tmp_path, "c.wav", [1] * 400, rate=8000)
     asst = _mono_wav(tmp_path, "a.wav", [1] * 400, rate=16000)  # rates differ
     from .test_capture_vendor_shapes import _silent_wav_bytes
@@ -280,6 +281,27 @@ def test_vapi_falls_back_to_the_stereo_file_when_the_pair_cannot_merge(tmp_path,
     out = cap.capture_vapi(call_id="v1", api_key="k", out_path=str(tmp_path / "o.wav"))
     assert any("pre-stereo.wav" in u for u in _urls(seen))
     assert audioin.open_audio(out).getnchannels() == 2
+    # The fallback is never silent: one stderr line saying so, and why.
+    lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert "could not build stereo" in lines[0]
+    assert "using Vapi's stereo file instead" in lines[0]
+
+
+def test_vapi_fallback_line_leaves_presigned_query_strings_out(tmp_path, capsys,
+                                                                monkeypatch):
+    def refuse(url, dest, timeout):
+        raise ValueError(f"download refused: {url} (HTTP 403)")
+
+    monkeypatch.setattr(cap, "_download", refuse)
+    ok = cap._vapi_build_stereo(
+        ("https://media.test/c.wav?X-Amz-Signature=SECRET1",
+         "https://media.test/a.wav?X-Amz-Signature=SECRET2"),
+        str(tmp_path / "o.wav"), timeout=5)
+    err = capsys.readouterr().err
+    assert ok is False
+    assert "HTTP 403" in err and "https://media.test/c.wav?..." in err
+    assert "SECRET" not in err
 
 
 def test_interleave_rejects_stereo_inputs(tmp_path):
