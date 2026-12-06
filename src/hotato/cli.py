@@ -755,7 +755,7 @@ _EXIT_CODES: dict = {
         (0, "the recording was analyzed (incidents listed, possibly zero, and "
             "the report written), or the no-argument quick start was printed"),
         (2, "usage error or unusable input (an unreadable file, a bad "
-            "--cost-config, an mp3/m4a with no ffmpeg on PATH, or a "
+            "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
             "identical channels or a silent channel, the same gate, reason "
             "and next step hotato trust applies)"),
@@ -10484,7 +10484,9 @@ def build_parser() -> argparse.ArgumentParser:
             "analyzed best-effort: silence timing (dead air, latency gaps) "
             "with a measured confidence per finding; talk-over and barge-in "
             "attribution comes from a two-channel export. WAV reads "
-            "natively; mp3/m4a convert through ffmpeg when it is on PATH. "
+            "natively (PCM, mu-law, A-law, 24-bit and float included); "
+            "FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it "
+            "is on PATH. "
             "Writes one self-contained HTML report (waveform + incident "
             "markers + per-incident cards) under hotato-output/, named by "
             "the content-derived autopsy id. est. cost lines render only "
@@ -10513,7 +10515,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     au.add_argument("recording", nargs="?", default=None, metavar="RECORDING",
                     help="the call recording to analyze (WAV natively; "
-                         "mp3/m4a through ffmpeg). With no RECORDING the "
+                         "FLAC/Ogg/Opus/mp3/m4a through ffmpeg). With no RECORDING the "
                          "quick start is printed.")
     au.add_argument("--demo", action="store_true",
                     help="analyze the stereo call bundled in this "

@@ -19,7 +19,7 @@ hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 
-WAV reads natively; mp3/m4a convert through `ffmpeg` when it is on PATH
+WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
 Everything runs offline; no audio leaves the machine. `hotato autopsy`
 with no recording prints the quick start on the bundled rendered example.

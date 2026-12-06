@@ -735,7 +735,24 @@ def _load_signal(path: str):
     if _np is None:
         # Pure-stdlib decode path; also the path tests pin with _np = None so the
         # numpy-vs-stdlib parity check stays honest.
-        return _engine.read_wav(path)
+        wf = _wav_read(path)
+        if isinstance(wf, wave.Wave_read):
+            wf.close()
+            return _engine.read_wav(path)
+        # A codec the stdlib ``wave`` module cannot open (mu-law, A-law,
+        # 24-bit, float, or an ffmpeg-decoded container): same float math as
+        # the engine's read_wav, over the 16-bit view hotato.audioin gives.
+        with wf:
+            n_channels = max(1, wf.getnchannels())
+            rate = wf.getframerate()
+            a = array.array("h")
+            a.frombytes(wf.readframes(wf.getnframes()))
+        if sys.byteorder == "big":
+            a.byteswap()
+        samples = [x / 32768.0 for x in a]
+        return _audio.Signal(
+            sample_rate=rate,
+            channels=[samples[ch::n_channels] for ch in range(n_channels)])
 
     with _wav_read(path) as wf:
         n_channels = wf.getnchannels()

@@ -230,15 +230,41 @@ def _rms(seg: List[float]) -> float:
     return (acc / len(seg)) ** 0.5
 
 
+def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
+    """Fold one decoded chunk of the two selected channels into ``stats``."""
+    lin = stats["clip_lin"]
+    for tag, ch in (("caller", cs), ("agent", as_)):
+        if not ch:
+            continue
+        hi, lo = max(ch), min(ch)
+        peak = hi if hi >= -lo else -lo
+        if peak > stats.get("peak_" + tag, 0.0):
+            stats["peak_" + tag] = peak
+        stats["peak_" + tag] = stats.get("peak_" + tag, peak)
+        if peak >= lin:
+            stats["clipped_" + tag] = stats.get("clipped_" + tag, 0) + sum(
+                1 for x in ch if x >= lin or x <= -lin)
+        else:
+            stats.setdefault("clipped_" + tag, 0)
+    stats["identical"] = stats.get("identical", True) and cs == as_
+
+
 def windowed_frame_rms(
     path: str,
     caller_channel: int = 0,
     agent_channel: int = 1,
     frame_ms: float = 20.0,
     hop_ms: float = 10.0,
+    stats: Optional[dict] = None,
 ) -> Tuple[List[float], List[float], float, int, float]:
     """One windowed pass over a WAV: per-frame RMS for the two selected
     channels without holding the decoded audio in memory.
+
+    ``stats`` (optional dict with ``clip_lin``) is filled in the same pass with
+    per-channel ``peak_caller``/``peak_agent``, ``clipped_caller``/
+    ``clipped_agent`` (sample counts at or above ``clip_lin`` in magnitude) and
+    ``identical`` (the two channels carry exactly the same samples), so input
+    health needs no second read.
 
     Returns ``(caller_rms, agent_rms, hop_sec, sample_rate, duration_sec)``.
     The frame values equal the reference ``frame_rms`` over the whole file
@@ -248,10 +274,10 @@ def windowed_frame_rms(
     # on a writer-less pipe). Covers scan/analyze/loop, which open WAVs here and
     # bypass core._read_wav's guard.
     from .errors import require_regular_file as _require_regular_file
+    from .errors import wav_read as _wav_read
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards a few lines above
-        wf = wave.open(path, "rb")
+        wf = _wav_read(path)
     except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
         # stdlib ``wave`` raises a bare ``RuntimeError`` from Chunk.skip()/seek()
         # when the outer RIFF/WAVE header is well-formed but an inner sub-chunk is
@@ -339,8 +365,12 @@ def windowed_frame_rms(
             if whole == 0:
                 break
             samples = _decode(raw[:whole], sampwidth)
-            buf_c.extend(samples[caller_channel::n_channels])
-            buf_a.extend(samples[agent_channel::n_channels])
+            cs = samples[caller_channel::n_channels]
+            as_ = samples[agent_channel::n_channels]
+            if stats is not None:
+                _update_stats(stats, cs, as_)
+            buf_c.extend(cs)
+            buf_a.extend(as_)
             _emit_full_frames()
 
         n_total = buf_offset + len(buf_c)

@@ -49,7 +49,7 @@ import math
 import os
 from typing import List, Optional, Tuple
 
-from ._engine.audio import frame_rms, to_dbfs
+from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import VADParams, energy_vad, first_active_sec
 from .echo import DEFAULT_COHERENCE_THRESHOLD, echo_signal
@@ -278,6 +278,7 @@ WAVEFORM_LEAKAGE_MIN_CORR = 0.5
 # margin; only the exact value differs, never the copy-vs-independent verdict.
 _WF_LAG_PAD_HOPS = 1
 _WF_MAX_SPAN_SEC = 0.75
+_WF_NUMPY_MAX_SEC = 600.0
 
 # The reason a verdict-ineligible consumer emits in place of a real
 # did_yield/seconds_to_yield/talk_over_sec/verdict. Stable wording: consumers
@@ -369,6 +370,76 @@ def crosstalk_verdict_suspected(coherence: float, leakage: dict, *, mode: str,
     return db is not None and db >= VERDICT_LEAKAGE_DB[mode]
 
 
+def _wav_header(path: str) -> Tuple[int, int]:
+    """``(channels, sample_rate)`` from the header alone, with the same clean
+    errors an unreadable file gets everywhere else (exit 2)."""
+    import struct as _struct
+    import wave as _wave
+
+    from .errors import wav_read as _wav_read
+
+    try:
+        with _wav_read(path) as wf:
+            return max(1, wf.getnchannels()), wf.getframerate()
+    except (_wave.Error, EOFError, _struct.error, RuntimeError) as exc:
+        raise ValueError(
+            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
+        ) from exc
+
+
+class _LazyChannels:
+    """Two channels of a recording read on demand, a slice at a time, so the
+    sample-level leakage check (the only step that needs raw samples, and only
+    when the envelope coherence is already high) never holds a long call in
+    memory. ``view(role)`` returns a sequence over one channel."""
+
+    def __init__(self, path: str, caller_channel: int, agent_channel: int,
+                 n_samples: int):
+        self._path = path
+        self._idx = {"caller": caller_channel, "agent": agent_channel}
+        self._n = n_samples
+
+    def view(self, role: str):
+        return _ChannelView(self, self._idx[role])
+
+    def read(self, channel: int, start: int, stop: int) -> List[float]:
+        from .errors import wav_read as _wav_read
+        from .scan import _decode
+
+        start = max(0, start)
+        stop = min(self._n, stop)
+        if stop <= start:
+            return []
+        with _wav_read(self._path) as wf:
+            nch = wf.getnchannels()
+            width = wf.getsampwidth()
+            wf.setpos(start)
+            raw = wf.readframes(stop - start)
+        whole = len(raw) - (len(raw) % (width * nch))
+        return _decode(raw[:whole], width)[channel::nch]
+
+
+class _ChannelView:
+    def __init__(self, owner: "_LazyChannels", channel: int):
+        self._o = owner
+        self._c = channel
+
+    def __len__(self) -> int:
+        return self._o._n
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            start, stop, step = key.indices(self._o._n)
+            out = self._o.read(self._c, start, stop)
+            return out[::step] if step != 1 else out
+        i = key if key >= 0 else key + self._o._n
+        got = self._o.read(self._c, i, i + 1)
+        if not got:
+            raise IndexError(key)
+        return got[0]
+
+
 def _waveform_copy_corr(caller, agent, sample_rate: int, env_lag_sec: float,
                         hop_sec: float, caller_active: List[bool],
                         agent_active: List[bool],
@@ -395,7 +466,9 @@ def _waveform_copy_corr(caller, agent, sample_rate: int, env_lag_sec: float,
     max_lag = min(int(round(max_lag_sec * sample_rate)), n - 1)
     if max_lag < 0:
         return 0.0
-    if _np is not None:
+    # numpy correlates the whole signal; beyond ten minutes that is a memory
+    # spike, so a long call takes the bounded windowed path below instead.
+    if _np is not None and n <= int(_WF_NUMPY_MAX_SEC * sample_rate):
         c = _np.asarray(caller[:n], dtype=float)
         a = _np.asarray(agent[:n], dtype=float)
         nc = float(_np.sqrt(_np.dot(c, c)))
@@ -823,9 +896,20 @@ def trust_report(
     if cfg is None:
         cfg = ScoreConfig()
 
-    signal = _read_wav(path)
     source = os.path.basename(path)
-    duration = round(signal.num_samples / signal.sample_rate, 3)
+    # A two-channel recording is read in ONE bounded streaming pass further
+    # down (frame energy, peak, clipping and identity together), so a long call
+    # never sits in memory; only the header is read here. A single channel
+    # keeps the whole-signal read (the opt-in diarizer needs the samples).
+    n_channels, header_rate = _wav_header(path)
+    if n_channels < 2:
+        signal = _read_wav(path)
+        sample_rate = signal.sample_rate
+        duration = round(signal.num_samples / signal.sample_rate, 3)
+    else:
+        signal = None
+        sample_rate = header_rate
+        duration = None
 
     base = {
         "tool": "hotato",
@@ -834,9 +918,9 @@ def trust_report(
         "source": source,
         "note": NOTE,
         "recording": {
-            "sample_rate": signal.sample_rate,
+            "sample_rate": sample_rate,
             "duration_sec": duration,
-            "channels": signal.num_channels,
+            "channels": n_channels,
         },
     }
 
@@ -846,7 +930,7 @@ def trust_report(
     # confidently SEPARABLE (a tier), still WITHOUT emitting any turn-taking
     # verdict -- trust only answers "is this scorable?", now including "is this
     # mono file confidently separable?" and hands the tier to run/scan.
-    if signal.num_channels < 2:
+    if n_channels < 2:
         if diarize:
             return _diarize_trust(
                 base, signal, diarizer=diarizer, egress_opt_in=egress_opt_in, cfg=cfg,
@@ -876,11 +960,11 @@ def trust_report(
     # A real two-channel file: bad channel flags are a usage error (exit 2),
     # exactly as core/scan treat them.
     for role, idx in (("caller", caller_channel), ("agent", agent_channel)):
-        if idx < 0 or idx >= signal.num_channels:
+        if idx < 0 or idx >= n_channels:
             raise ChannelRangeError(
                 f"--{role}-channel {idx} is out of range for a "
-                f"{signal.num_channels}-channel recording "
-                f"(valid channels: 0..{signal.num_channels - 1})."
+                f"{n_channels}-channel recording "
+                f"(valid channels: 0..{n_channels - 1})."
             )
     if caller_channel == agent_channel:
         raise ValueError(
@@ -889,13 +973,20 @@ def trust_report(
             "(the caller and the agent are on separate channels)."
         )
 
-    caller_samples = signal.get(caller_channel)
-    agent_samples = signal.get(agent_channel)
-
     # Reference framing + VAD: identical to scan/core, so the activity numbers
-    # match what the scorer would measure on the same file.
-    rms_c, hop = frame_rms(caller_samples, signal.sample_rate, cfg.frame_ms, cfg.hop_ms)
-    rms_a, _ = frame_rms(agent_samples, signal.sample_rate, cfg.frame_ms, cfg.hop_ms)
+    # match what the scorer would measure on the same file. One streaming pass
+    # (scan.windowed_frame_rms) yields the same frame values as the reference
+    # frame_rms over the whole signal, plus peak / clipping / identity.
+    from . import scan as _scan
+
+    stats = {"clip_lin": CLIP_PEAK_LIN}
+    rms_c, rms_a, hop, _sr, duration = _scan.windowed_frame_rms(
+        path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms,
+        stats=stats)
+    n_samples = int(round(duration * sample_rate))
+    duration = round(duration, 3)
+    base["recording"]["duration_sec"] = duration
+    lazy = _LazyChannels(path, caller_channel, agent_channel, n_samples)
     caller_vad = energy_vad(rms_c, hop, cfg.caller_vad)
     agent_vad = energy_vad(rms_a, hop, cfg.agent_vad)
     caller_active = caller_vad.active
@@ -907,8 +998,10 @@ def trust_report(
     agent = _channel_block(agent_channel, agent_active, hop)
 
     # Clipping, per channel (peak level + full-scale fraction).
-    c_peak, c_clip = _peak_and_clip(caller_samples, CLIP_PEAK_LIN)
-    a_peak, a_clip = _peak_and_clip(agent_samples, CLIP_PEAK_LIN)
+    c_peak = stats.get("peak_caller", 0.0)
+    a_peak = stats.get("peak_agent", 0.0)
+    c_clip = stats.get("clipped_caller", 0) / n_samples if n_samples else 0.0
+    a_clip = stats.get("clipped_agent", 0) / n_samples if n_samples else 0.0
     base["recording"]["clipping"] = {
         "caller": _clip_block(c_peak, c_clip),
         "agent": _clip_block(a_peak, a_clip),
@@ -976,15 +1069,15 @@ def trust_report(
     waveform_corr = None
     if crosstalk["coherence"] >= VERDICT_COHERENCE_THRESHOLD[mode]:
         waveform_corr = _waveform_copy_corr(
-            caller_samples, agent_samples, signal.sample_rate,
-            crosstalk["lag_sec"], hop, caller_active, agent_active,
+            lazy.view("caller"), lazy.view("agent"),
+            sample_rate, crosstalk["lag_sec"], hop, caller_active, agent_active,
         )
     crosstalk_verdict_hit = crosstalk_verdict_suspected(
         crosstalk["coherence"], leakage, mode=mode, waveform_corr=waveform_corr,
     )
 
     # Scorability: the three things a real score needs.
-    separated = not _channels_identical(caller_samples, agent_samples)
+    separated = not stats.get("identical", False)
     scorability = {
         "separated_tracks": separated,
         "enough_caller_activity": caller["enough_activity"],

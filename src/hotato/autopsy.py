@@ -77,7 +77,6 @@ import json
 import os
 import shutil
 import struct
-import subprocess
 import tempfile
 import wave
 from typing import List, Optional, Tuple
@@ -89,6 +88,7 @@ from .atlas_ids import atlas_for_kind
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
+from .errors import wav_read as _wav_read
 
 __all__ = [
     "OUT_DIR",
@@ -144,7 +144,6 @@ _KIND_LABELS = {
 }
 COST_KIND_KEYS = tuple(_KIND_LABELS)
 
-_FFMPEG_EXTS = (".mp3", ".m4a")
 
 # Samples decoded per read while hashing / walking the mono file.
 _CHUNK_BYTES = 1 << 20
@@ -174,44 +173,14 @@ def _resolve_input(path: str, workdir: str) -> str:
         raise ValueError(
             f"{path!r}: no such file. No recording yet? The call "
             "bundled in this install runs with:  hotato autopsy --demo")
-    ext = os.path.splitext(path)[1].lower()
-    if ext not in _FFMPEG_EXTS:
+    from . import audioin as _audioin
+
+    with open(path, "rb") as fh:  # open-ok: isfile checked above, never a FIFO
+        head = fh.read(16)
+    kind = _audioin.sniff_kind(head, os.path.splitext(path)[1].lower())
+    if kind is None:
         return path
-    if shutil.which("ffmpeg") is None:
-        raise ValueError(
-            f"{path!r} is {ext[1:]} audio and converting it needs ffmpeg on "
-            "PATH: install ffmpeg (apt install ffmpeg / brew install ffmpeg) "
-            "and re-run, or export a PCM WAV yourself and pass that: "
-            f"ffmpeg -i {os.path.basename(path)} call.wav"
-        )
-    converted = os.path.join(workdir, "autopsy-input.wav")
-    # A pathological or truncated container can make ffmpeg spin forever; the
-    # ceiling scales with the file so long recordings still convert, and a
-    # timeout lands in the same refusal shape as a decode failure (exit 2).
-    try:
-        size_mb = os.path.getsize(path) / (1024 * 1024)
-    except OSError:
-        size_mb = 0.0
-    ffmpeg_timeout = min(900.0, max(60.0, size_mb * 10.0))
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-             "-i", path, "-acodec", "pcm_s16le", converted],
-            capture_output=True, text=True, timeout=ffmpeg_timeout,
-        )
-    except subprocess.TimeoutExpired:
-        raise ValueError(
-            f"ffmpeg did not finish decoding {path!r} within "
-            f"{int(ffmpeg_timeout)}s. Export a PCM WAV and pass that instead."
-        ) from None
-    if proc.returncode != 0 or not os.path.isfile(converted):
-        detail = (proc.stderr or "").strip().splitlines()
-        raise ValueError(
-            f"ffmpeg could not decode {path!r}"
-            + (f" ({detail[-1]})" if detail else "")
-            + ". Export a PCM WAV and pass that instead."
-        )
-    return converted
+    return _audioin.ffmpeg_to_wav(path, kind, workdir, "autopsy-input.wav")
 
 
 def _probe_channels(path: str) -> int:
@@ -220,8 +189,7 @@ def _probe_channels(path: str) -> int:
     non-audio blob all land here with the reason; exit 2 at the CLI)."""
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards the line above
-        with wave.open(path, "rb") as wf:
+        with _wav_read(path) as wf:
             return wf.getnchannels()
     except (wave.Error, EOFError, struct.error, OSError, RuntimeError) as exc:
         raise ValueError(
@@ -243,8 +211,7 @@ def _mono_frame_rms(
 
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards the line above
-        wf = wave.open(path, "rb")
+        wf = _wav_read(path)
     except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
         raise ValueError(
             f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
