@@ -127,7 +127,7 @@ def test_cost_config_on_stereo_mode_is_a_usage_error(tmp_path, capsys):
     cfg.write_text(json.dumps({"per_incident": {"dead-air": 1.0}}))
     assert cli.main(["scan", "--stereo", _example("autopsy-03-talk-over"),
                      "--cost-config", str(cfg)]) == 2
-    assert "hotato autopsy" in capsys.readouterr().err
+    assert "hotato check" in capsys.readouterr().err
 
 
 # --- the aggregate mode -------------------------------------------------------
