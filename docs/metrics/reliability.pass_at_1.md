@@ -23,5 +23,5 @@ A deterministic check over the trace, the backend state or the scored timing; it
 ## Related
 
 - [Assertions](../ASSERTIONS.md)
-- [Reliability rates](../SIMULATE.md#reliability-pass1--passk--passk)
+- [Reliability rates](../retired/SIMULATE.md#reliability-pass1--passk--passk)
 - [All metrics](index.md)

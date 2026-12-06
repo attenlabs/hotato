@@ -61,7 +61,7 @@ FAMILY_LINKS = {
     "Custom": ("Custom metrics", "../CUSTOM-METRICS.md"),
 }
 ID_LINKS = {
-    "reliability.": ("Reliability rates", "../SIMULATE.md#reliability-pass1--passk--passk"),
+    "reliability.": ("Reliability rates", "../retired/SIMULATE.md#reliability-pass1--passk--passk"),
 }
 
 

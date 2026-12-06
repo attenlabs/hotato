@@ -13,16 +13,13 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
-import sys
 from importlib import resources
 
 import pytest
 
 from hotato import capture as cap
-from hotato import cli
-from hotato import retire
+from hotato import cli, retire
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(ROOT, "examples", "autopsy", "audio")

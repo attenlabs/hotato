@@ -307,12 +307,12 @@ def test_fix_trial_honest_sentence_is_in_the_doc():
         _read("docs", "retired", "FIX-TRIAL.md"))
 
 
-def test_fix_trial_honest_sentence_survives_into_llms_full_txt():
-    # llms-full.txt is the single-fetch agent context dump (built by
-    # scripts/build_llms_full.py from README + docs/*.md); an agent that only
-    # ever reads that one file must still see the same honest boundary a
-    # human reading docs/FIX-TRIAL.md directly would see.
-    assert FIX_TRIAL_HONEST_SENTENCE in _collapse_ws(_read("llms-full.txt"))
+def test_fix_trial_honest_sentence_stays_with_the_retired_page_and_out_of_llms_full_txt():
+    # fix trial is retired: its page moved to docs/retired/, which the agent
+    # context dump (built from README + the top-level docs/*.md) leaves out. The
+    # boundary sentence stays on the page itself.
+    assert FIX_TRIAL_HONEST_SENTENCE in _collapse_ws(_read("docs", "retired", "FIX-TRIAL.md"))
+    assert FIX_TRIAL_HONEST_SENTENCE not in _collapse_ws(_read("llms-full.txt"))
 
 
 def test_fix_trial_and_recapture_docs_both_name_the_same_residual_limits():

@@ -45,7 +45,7 @@ def test_readme_has_three_offline_commands_and_a_live_section(stack):
     readme = EXAMPLES / STACKS[stack] / "README.md"
     cmds = _offline_commands(readme)
     assert len(cmds) == 3
-    assert cmds[0] == f"hotato setup --stack {stack}"
+    assert cmds[0] == f"hotato connect --setup {stack}"
     text = readme.read_text(encoding="utf-8")
     assert "## With your" in text
     assert "export " in text.split("## With your", 1)[1] or stack == "pipecat"

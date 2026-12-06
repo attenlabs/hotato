@@ -351,7 +351,7 @@ def _doc(name):
 
 
 def test_port_hint_sits_next_to_the_docker_command():
-    selfhost = _doc("docs/SELF-HOST.md")
+    selfhost = _doc("docs/retired/SELF-HOST.md")
     cmd = selfhost.index("docker compose up\n```")
     assert "Port 8080 taken? `HOTATO_PORT=8081 docker compose up`." in selfhost[cmd:cmd + 200]
     header = _doc("docker-compose.yml").split("\nname:", 1)[0]
