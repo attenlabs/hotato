@@ -124,8 +124,9 @@ def test_readme_leads_with_the_find_pin_prove_loop():
     for verb in ("Find", "Pin", "Prove"):
         assert f"**{verb}.**" in text[loop:], f"README loop lost the {verb!r} step"
     # the rest of the platform sits under the loop, not beside it
-    for area in ("Scores calls", "Simulates and red-teams callers", "Monitors production",
-                 "Team console", "MCP for coding agents"):
+    # (the simulation row and the cloud team console are retired; the local viewer replaces the console)
+    for area in ("Scores calls", "Monitors production",
+                 "Local viewer", "MCP for coding agents"):
         row = text.find(f"- **{area}")
         assert row > loop, f"README lost the {area!r} row, or moved it above the loop"
 
