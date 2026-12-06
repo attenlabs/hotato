@@ -13,7 +13,7 @@ An HTTP span returned the expected status.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: http_result)` |
+| Produced by | `hotato test run --assert FILE (kind: http_result)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

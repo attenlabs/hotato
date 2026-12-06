@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # The closed loop: find -> fix -> prove it's fixed
 
 `hotato check --diagnose` / `inspect` / `plan` (see [FIX-PLANS.md](FIX-PLANS.md))

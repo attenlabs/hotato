@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Benchmarking voice stacks with hotato
 
 `hotato benchmark` runs one fixed scenario battery through your configured

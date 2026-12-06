@@ -13,7 +13,7 @@ When the evidence can't support picking ONE root cause, explain states
 the reason plainly.
 
 ```bash
-hotato run --suite barge-in --format json > result.json
+hotato check call.wav --onset 3 --expect yield --format json > result.json
 hotato check --explain result.json
 ```
 
@@ -83,8 +83,8 @@ root cause:
   a `contract.json` carries a narrower signal set than a run envelope's
   `diagnose`, so a false stop on `hold` could be a
   backchannel-discrimination miss, ambient noise, or echo bleed. Explain
-  names the ambiguity and points at `hotato run --dump-frames` / `hotato
-  diagnose` on the original envelope for a definitive read.
+  names the ambiguity and points at `hotato check --diagnose` on the
+  original envelope for a definitive read.
 
 ```
 {"event_id":         the refused event, or null,
@@ -141,5 +141,5 @@ Every attribution here is evidence-based: a measurement scoped to root
 cause, with its `evidence_against` and `unknowns` stated on every record.
 `explain` is read-only, like `diagnose` and `plan` -- applying a change
 stays a human decision in your own stack. See
-[`FIX-PLANS.md`](FIX-PLANS.md) and [`FIX-LOOP.md`](FIX-LOOP.md) for the
+[`FIX-PLANS.md`](retired/FIX-PLANS.md) and [`FIX-LOOP.md`](retired/FIX-LOOP.md) for the
 guarded ladder from a plan to a proven fix.

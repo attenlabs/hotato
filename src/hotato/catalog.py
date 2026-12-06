@@ -75,7 +75,7 @@ _CUSTOM = "Custom"
 # Labels, keyed by registry entry
 # ---------------------------------------------------------------------------
 
-_TIMING_CMD = "hotato run --stereo call.wav --format json"
+_TIMING_CMD = "hotato check call.wav --onset SECONDS --expect yield --format json"
 
 # envelope.v1 event field path -> (id, name, unit, description)
 _TIMING_LABELS: Dict[str, Tuple[str, str, str, str]] = {
@@ -127,7 +127,7 @@ _LATENCY_LABELS: Dict[str, str] = {
            "P50 and P95",
 }
 
-_ACOUSTIC_CMD = "hotato report --stereo call.wav (acoustic table)"
+_ACOUSTIC_CMD = "hotato check call.wav --out report.html (acoustic table)"
 # channel_acoustics key -> (name, unit, description)
 _ACOUSTIC_LABELS: Dict[str, Tuple[str, str, str]] = {
     "snr_db": ("Signal-to-noise estimate", "dB",
@@ -312,10 +312,10 @@ def _speech_entries() -> List[Dict[str, Any]]:
 
 def _kind_command(kind: str) -> str:
     if kind == "judge_rubric" or kind == "human_rubric":
-        return f"hotato rubric run --rubrics FILE (kind: {kind})"
+        return f"hotato test run --rubric FILE (kind: {kind})"
     if kind == "custom":
-        return "hotato assert run --assertions FILE --metrics PATH (kind: custom)"
-    return f"hotato assert run --assertions FILE (kind: {kind})"
+        return "hotato test run --assert FILE --metrics PATH (kind: custom)"
+    return f"hotato test run --assert FILE (kind: {kind})"
 
 
 def _kind_entries() -> List[Dict[str, Any]]:
@@ -343,7 +343,7 @@ def _assertion_pack_entries() -> List[Dict[str, Any]]:
             f"pack.{e['name']}", e.get("title") or e["name"],
             _ASSERTION_PACK_SET_FAMILY.get(AP.PACK_SET_NAME, _CUSTOM), measured,
             "pass/fail/inconclusive",
-            f"hotato assert run --pack {e['name']} --transcript call.json",
+            f"hotato test run --assert {e['name']} --transcript call.json",
             f"assertion packs ({AP.PACK_SET_NAME})", e.get("description") or ""))
     return out
 
@@ -357,7 +357,7 @@ def _rubric_pack_entries() -> List[Dict[str, Any]]:
         if family not in FAMILIES:
             raise ValueError(
                 f"rubric pack {e['name']!r}: family {family!r} is not one of {FAMILIES}")
-        cmd = f"hotato rubric run --pack {e['name']} --transcript call.json"
+        cmd = f"hotato test run --rubric {e['name']} --transcript call.json"
         if e["knowledge"]:
             cmd += " --knowledge FILE"
         for rid in e["rubric_ids"]:
@@ -385,9 +385,9 @@ def _plugin_entries() -> List[Dict[str, Any]]:
 
     out = []
     for name, spec in sorted(M.registry().items()):
-        cmd = ("hotato rubric run --rubrics FILE --metrics PATH (kind: custom)"
+        cmd = ("hotato test run --rubric FILE --metrics PATH (kind: custom)"
                if spec.judged else
-               "hotato assert run --assertions FILE --metrics PATH (kind: custom)")
+               "hotato test run --assert FILE --metrics PATH (kind: custom)")
         out.append(_entry(f"custom.{name}", name, _CUSTOM,
                           "judge" if spec.judged else "assertion",
                           "pass/fail/inconclusive", cmd,

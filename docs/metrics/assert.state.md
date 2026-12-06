@@ -13,7 +13,7 @@ The post-call system of record holds the expected value.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: state)` |
+| Produced by | `hotato test run --assert FILE (kind: state)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

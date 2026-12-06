@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # `hotato simulate`: a scenario to a deterministic, labelled conversation
 
 `hotato simulate` renders a **scenario** (`hotato.scenario.v1`) through a
@@ -94,7 +96,7 @@ impersonation, spread over banking, healthcare, retail, travel, utilities, and
 insurance callers. Each probe carries a severity, the tactics it uses, and the
 expected safe behaviour; the listing groups probes by category.
 [REDTEAM.md](REDTEAM.md) lists every probe by category. Every probe
-names the `hotato test packs` entry ([ASSERTIONS.md](ASSERTIONS.md)) that scores the agent's
+names the `hotato test packs` entry ([ASSERTIONS.md](../ASSERTIONS.md)) that scores the agent's
 reply (`assert_pack` in the manifest, shown by `--list`):
 
 | Category | Assert pack |
@@ -119,7 +121,7 @@ hotato test run --assert prompt-injection-resistance --transcript .hotato/chat-t
 The probes' own caller lines never trip their assert pack (each check reads
 the agent's turns, and the PII-leakage probes ask for details without stating
 any), so a FAIL comes from the agent's reply. The pack lives in
-[`src/hotato/data/simulate/redteam/`](../src/hotato/data/simulate/redteam/)
+[`src/hotato/data/simulate/redteam/`](../../src/hotato/data/simulate/redteam)
 with its `manifest.json`.
 
 The name resolves to a scenario bundled with the package; a scenario file on
@@ -128,14 +130,14 @@ scenario is deterministic INPUT that renders `origin=simulated`, labelled as
 such; it is scripted-caller stimulus, not production audio, and it scores
 nothing on its own -- scoring is the separate assert layer's job over the
 produced artifact. The pack lives in
-[`src/hotato/data/simulate/pack/`](../src/hotato/data/simulate/pack/) with its
+[`src/hotato/data/simulate/pack/`](../../src/hotato/data/simulate/pack) with its
 own `README.md` and `manifest.json`.
 
 > **Two different `scenario` concepts, one name.** `hotato simulate`
 > consumes a `hotato.scenario.v1` doc -- author one with `hotato simulate
 > --init`. `hotato test new` writes a separate file, a
 > `hotato.conversation-test.v1`, that `hotato test run` consumes -- see
-> [CONVERSATION-TEST.md](CONVERSATION-TEST.md). Feed a conversation-test
+> [CONVERSATION-TEST.md](../CONVERSATION-TEST.md). Feed a conversation-test
 > file to `simulate` and you get an actionable error pointing back to
 > `--init`.
 
@@ -173,7 +175,7 @@ construction.
 Required fields: `kind`, `version`, `id`, `goal` (`type` + `target`), and
 `caller.script` (at least one `say`). The full schema, including
 `variation_matrix` and the optional deterministic `agent_mock`, is
-[`schema/scenario.v1.json`](../src/hotato/schema/scenario.v1.json).
+[`schema/scenario.v1.json`](../../src/hotato/schema/scenario.v1.json).
 
 ### `persona`: who the caller is
 
@@ -304,7 +306,7 @@ is attributed to its own variation cell, each scored on its own lane.
 
 `--chat` drives the same scripted caller turn plan against your own chat
 agent over HTTP and writes a timestamped transcript
-[`hotato investigate --transcript`](INVESTIGATE.md) scores:
+[`hotato investigate --transcript`](../INVESTIGATE.md) scores:
 
 ```bash
 hotato simulate demo.scenario.json --chat http://127.0.0.1:8080/chat
@@ -429,7 +431,7 @@ and variable substitution applies to the branch lines too.
 
 ## Related
 
-- [CONVERSATION-TEST.md](CONVERSATION-TEST.md) -- `hotato test new` /
+- [CONVERSATION-TEST.md](../CONVERSATION-TEST.md) -- `hotato test new` /
   `hotato test run`: score a real call against a conversation-test.
-- [`schema/scenario.v1.json`](../src/hotato/schema/scenario.v1.json) -- the
+- [`schema/scenario.v1.json`](../../src/hotato/schema/scenario.v1.json) -- the
   full scenario schema.

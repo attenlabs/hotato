@@ -5,7 +5,7 @@ registry and reports what moved between them -- `BASELINE` first, `CANDIDATE`
 second. It reports movement only; gating a release on that movement is a
 separate step (a `required_for_release` suite).
 
-Each release is a snapshot recorded by [`hotato suite run`](SUITE-RUN.md).
+Each release is a snapshot recorded by [`hotato prove --suite`](SUITE-RUN.md).
 Run the same suite twice under two stable `--release` ids in the same
 workspace and registry, then diff them.
 

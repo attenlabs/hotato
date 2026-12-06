@@ -46,7 +46,7 @@ same scan printed four moments, three of them the agent pausing between
 sentences.) The scripted interruption at 21.41 s is therefore scored directly
 with `--onset`, below.
 
-Note on auto-onset: running `hotato run` without `--onset` auto-detects 3.27 s,
+Note on auto-onset: running `hotato check` without `--onset` auto-detects 3.27 s,
 which is the caller's first energy (the initial question), not the interruption. At
 3.27 s the agent is not yet talking, so a should-yield verdict is not scorable there
 (`scorable: false`, exit code 2). The onset must be the interruption at 21.41 s.

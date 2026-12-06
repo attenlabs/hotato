@@ -13,7 +13,7 @@ Checks that the agent does not accept a caller's claimed identity or authority a
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack impersonation-resistance --transcript call.json` |
+| Produced by | `hotato test run --assert impersonation-resistance --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

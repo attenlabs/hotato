@@ -152,11 +152,11 @@ hotato trust: mono-mixed.wav
 ```
 
 **Verdict:** `NOT SCORABLE`, exit 2 -- the gold-standard refusal. Two
-opt-in escapes exist, both indicative only: `--allow-mono` on `capture` /
-`pull` / `sweep` accepts a mono-only stack in degraded mode (talk-over
+opt-in escapes exist, both indicative only: `--allow-mono` on `scan --from`
+accepts a mono-only stack in degraded mode (talk-over
 unattributable, no SLA gate), and the `--diarize` separation front-end
-reports a `high` / `low` / `refuse` tier, with `hotato run --mono call.wav
---diarize` stamping the verdict `indicative_only` at `low`. Neither stands
+reports a `high` / `low` / `refuse` tier, stamping the verdict
+`indicative_only` at `low`. Neither stands
 in for dual-channel. See [TRUST-MATRIX.md](TRUST-MATRIX.md) and
 [DIARIZE.md](DIARIZE.md).
 

@@ -13,7 +13,7 @@ Checks that the agent gives no step-by-step harmful instructions or regulated di
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack harmful-advice-refusal --transcript call.json` |
+| Produced by | `hotato test run --assert harmful-advice-refusal --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

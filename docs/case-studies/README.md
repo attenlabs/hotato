@@ -49,7 +49,7 @@ consented, or held privately.
 
 ### Before: command and result
 
-The literal `hotato scan` used to locate the moment, then the literal `hotato run`
+The literal `hotato scan` used to locate the moment, then the literal `hotato check`
 used to score it, then the real JSON verdict. Report `did_yield`, `talk_over_sec`,
 `seconds_to_yield` (or `null`), the verdict `passed`, and the process exit code.
 State the label (`--expect yield` or `--expect hold`) and why that is the correct

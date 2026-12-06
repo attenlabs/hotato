@@ -76,8 +76,7 @@ Hotato measures energy over time on two channels -- that is the whole
 method. Transcription, emotion, and intent sit outside it. A diarizer,
 where used, assigns anonymous SPEAKER_00/01 labels, never who a person is.
 A single-channel (mono) recording scores via the opt-in,
-quality-gated `[diarize]` front-end (`hotato run --mono call.wav
---diarize`), labeled indicative below the confidence bar, with dual-channel
+quality-gated `[diarize]` front-end, labeled indicative below the confidence bar, with dual-channel
 as the reference standard. Method and ceiling: [METHODOLOGY.md](../METHODOLOGY.md)
 and the `limits` block of every result.
 

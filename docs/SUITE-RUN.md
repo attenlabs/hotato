@@ -1,6 +1,6 @@
-# `hotato suite run`: execute a suite of conversation-tests
+# `hotato prove --suite`: execute a suite of conversation-tests
 
-`hotato suite run` loads a `hotato.suite` file (a named set of
+`hotato prove --suite` loads a `hotato.suite` file (a named set of
 conversation-test refs, each scored on its own), resolves each ref relative
 to the suite file, executes every test, and emits a per-dimension +
 reliability report, also recording the run into the fleet registry so
@@ -132,6 +132,6 @@ reliability distinct from production reliability.
 
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md): the conversation-test file each suite ref points at.
 - [STATE-ADAPTERS.md](STATE-ADAPTERS.md): Authority 2 state grounding for `state` / `state_change` checks.
-- [RELEASE-COMPARE.md](RELEASE-COMPARE.md): diff two releases recorded by `suite run`.
+- [RELEASE-COMPARE.md](RELEASE-COMPARE.md): diff two releases recorded by `prove --suite`.
 - [WORKSPACE.md](WORKSPACE.md): browse the recorded runs with `hotato ui`.
-- [SUITES.md](SUITES.md): the `corpus/suites/` scenario-audio suites for the `hotato run` scoring path (a distinct mechanism).
+- [SUITES.md](SUITES.md): the `corpus/suites/` scenario-audio suites scored by `hotato bench run` (a distinct mechanism).

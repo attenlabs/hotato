@@ -13,7 +13,7 @@ One phrase is said before another.
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: order)` |
+| Produced by | `hotato test run --assert FILE (kind: order)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

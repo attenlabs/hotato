@@ -5,7 +5,7 @@ jobs**, each with its own question and its own reported output. Judge each
 on its own terms when you decide whether to trust it.
 
 Everything below runs offline against recordings you control. Every threshold
-is exposed and every frame is inspectable (`hotato run --dump-frames`).
+is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --dump-frames frames.csv`).
 
 ---
 
@@ -138,7 +138,7 @@ bug or that a quiet region is clean.
 does Hotato's PASS/FAIL verdict agree with that label on the audio, against an
 explicit, portable, CI-enforced policy?
 
-Today this job runs on a fixture (`hotato pin` / `hotato run`): a
+Today this job runs on a fixture (`hotato pin` / `hotato prove`): a
 labelled recording plus an explicit threshold policy, scored the same way on
 every CI machine. Scoring the same input twice produces the same digest on
 each OS that runs the check (job `determinism`, macOS and Windows), and job

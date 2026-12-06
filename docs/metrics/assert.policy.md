@@ -13,7 +13,7 @@ Banned and required phrasing from a policy pack.
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: policy)` |
+| Produced by | `hotato test run --assert FILE (kind: policy)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

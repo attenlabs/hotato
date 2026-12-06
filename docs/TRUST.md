@@ -53,7 +53,7 @@ By convention the caller is channel 0 and the agent channel 1 (override with
 stops there: no `yield`/`hold`, no `pass`/`fail`, no `did_yield`, no
 talk-over number, no intent label, no turn-taking verdict. Eligible for scan
 means the input is clean, not that the agent behaved well; finding agent
-bugs is [`hotato scan`](../src/hotato/scan.py)'s and `hotato run`'s job.
+bugs is [`hotato scan`](../src/hotato/scan.py)'s and `hotato check`'s job.
 
 ## Not scorable
 
@@ -84,10 +84,10 @@ no turn-taking verdict. It runs the selected diarizer (`--diarizer
 pyannote|sortformer|pyannoteai`, default local `pyannote`), then reports a
 `scorability.separation` sub-block and a confidence **tier**:
 
-- **high**: confidently separable -- score it with `hotato run --mono
-  call.wav --diarize` for a diarized-mono verdict. Exit `0`.
+- **high**: confidently separable -- score it through the `--diarize`
+  front-end for a diarized-mono verdict. Exit `0`.
 - **low**: separable but only indicative -- voices close, overlap elevated,
-  or the mapping balanced. `hotato run --mono ... --diarize` still scores
+  or the mapping balanced. The `--diarize` front-end still scores
   it, but the verdict is stamped `indicative_only` and no SLA gate fires.
   Exit `0`.
 - **refuse**: not confidently separable (not two clean parties, a

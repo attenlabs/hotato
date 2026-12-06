@@ -47,10 +47,11 @@ def _walk_paths(parser, prefix=()):
 
 
 def _run(argv, env=None):
-    """cli.main in-process -> (rc, stdout, stderr)."""
+    """cli.main in-process -> (rc, stdout, stderr). The notice is ON unless env says otherwise."""
     out, err = io.StringIO(), io.StringIO()
     old_env = {}
-    for k, v in (env or {}).items():
+    env = dict({retire.ENV_SILENCE: None}, **(env or {}))
+    for k, v in env.items():
         old_env[k] = os.environ.get(k)
         if v is None:
             os.environ.pop(k, None)
@@ -374,6 +375,7 @@ PROBES = {
                  "test new --from-prompt {PROMPT} --out gen --name g1", "same"),
     "conversation": ("conversation verify {ART}", "test verify {ART}", "same"),
     "ingest": ("ingest --stack vapi --call-id x", "monitor run --webhook --stack vapi --call-id x", "refusal"),
+    "setup": ("setup --stack livekit", "connect --setup livekit", "same"),
     "serve": ("serve --no-open", "ui --no-open", "runs"),
     "console": ("console --production-db prod.sqlite3 --no-open",
                 "ui --production-db prod.sqlite3 --score-production --no-open", "runs"),
@@ -447,8 +449,10 @@ DOC_ALLOW = {"docs/RETIRED.md", "CHANGELOG.md"}
 
 def _tracked_docs():
     names = subprocess.run(["git", "ls-files", "README.md", "README.pypi.md", "AGENTS.md",
-                            "docs", "llms.txt"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-    return [n for n in names if n.endswith((".md", ".txt")) and n not in DOC_ALLOW
+                            "CONTRIBUTING.md", "METHODOLOGY.md", "SECURITY.md", "docs", "llms.txt",
+                            "skills", "plugins", "examples"],
+                           cwd=ROOT, capture_output=True, text=True).stdout.split()
+    return [n for n in names if n.endswith((".md", ".txt", ".sh")) and n not in DOC_ALLOW
             and not n.startswith("docs/retired/")]
 
 

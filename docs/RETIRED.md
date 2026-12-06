@@ -18,6 +18,7 @@ Not retired in this release (the proof-sprint kit runs the first four, monitorin
 - `hotato init starter`: run by the proof-sprint kit.
 - `hotato contract create`: run by the proof-sprint kit; replaced by pin once the kit moves.
 - `hotato contract verify`: run by the proof-sprint kit and the pytest example it ships.
+- `hotato metrics`: prints the metric catalog the metric pages are generated from; kept with it.
 - `hotato monitor`: kept in this release; monitoring stays until its place in the one job is settled.
 
 ## Wave 1: nothing depends on them
@@ -106,7 +107,7 @@ Fourteen ways to look at one call are now `check`. The nine vendor commands and 
 | `hotato ingest` | `hotato monitor run --webhook --stack STACK`. Monitor run takes the webhook |
 | `hotato serve` | `hotato ui`. Ui is the one local viewer |
 | `hotato console` | `hotato ui --production-db PATH --score-production`. Ui is the one local viewer |
-| `hotato setup` | No replacement: vendor setup text is in hotato connect --help |
+| `hotato setup` | `hotato connect --setup STACK`. Connect prints the capture setup |
 | `hotato team` | No replacement: scan shows the trend across runs |
 | `hotato benchmark` | No replacement: hotato bench scores the frozen set |
 | `hotato card` | No replacement: the share card is retired |
@@ -118,7 +119,6 @@ Fourteen ways to look at one call are now `check`. The nine vendor commands and 
 | `hotato apply` | No replacement: writing to a vendor's config is an outward write; edit it yourself |
 | `hotato fix` | No replacement: the fix ladder is retired; run check, pin, then prove |
 | `hotato loop` | No replacement: run check, then pin, then prove |
-| `hotato metrics` | No replacement: the speech-quality metrics family is retired |
 | `hotato production` | No replacement: the production store is internal; hotato monitor writes it and hotato ui shows it |
 
 ## Wave 3: outside the one job

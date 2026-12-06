@@ -56,8 +56,7 @@ the CI gate, one command per step, each printing the next.
 A committed contract pins a known failure, so it stays exit 1 until you fix the
 agent and recapture the call (the way a snapshot test stays red until you update
 the snapshot). That still-red state is a review checkpoint, not a broken test.
-Path to green: `hotato drive <bundle>` (vapi/twilio) or the manual path in
-`docs/RECAPTURE.md`.
+Path to green: fix the agent, recapture the call, follow `docs/RECAPTURE.md`.
 
 ## What it is
 
@@ -79,8 +78,8 @@ whether it wrongly stops for a backchannel it should have talked through.
 
 Scoring needs two separate channels. A mono or mixed export is marked NOT
 SCORABLE (exit 2), not scored. If your provider only exports mono, that is the
-one real blocker; `hotato setup --stack <name>` prints the dual-channel capture
-config. Confirm a file is scorable before scoring it:
+one real blocker; the stack's dual-channel capture setting is in
+`docs/STARTER.md`. Confirm a file is scorable before scoring it:
 
 ```bash
 hotato check call.wav --trust-only        # per-channel activity, swap flag, scorability
@@ -263,7 +262,6 @@ attenlabs/hotato`). Details: `docs/AGENT-NATIVE.md`.
 | `test-my-voice-agent` | testing a deployed agent on its recent calls: connect, pull, check, pin |
 | `turn-taking-debug` | mapping an incident to the platform setting to change, from the fix map and fix plan |
 | `add-voice-ci` | adding the GitHub Actions or GitLab CI (Jenkins, Azure, CircleCI) gate |
-| `red-team-my-agent` | running the bundled adversarial caller probes and scoring the replies |
 | `generate-scenarios` | writing scenario files from an agent's system prompt |
 
 ## How an agent works in a repo with hotato
@@ -286,7 +284,6 @@ attenlabs/hotato`). Details: `docs/AGENT-NATIVE.md`.
   every yield/hold label. Do not write code, comments, or PR text that states
   what the agent "meant" or "tried to do."
 - Read-only over recordings: it never changes a live agent's settings and never
-  auto-applies a fix. `hotato apply` is clone-only (a new staging assistant),
-  never a production write.
-- Never upload or pull customer audio without explicit human consent. The demo,
-  investigate, benchmark, and contract paths need none of it.
+  auto-applies a fix.
+- Never upload or pull customer audio without explicit human consent. The demo
+  and contract paths need none of it.

@@ -65,7 +65,7 @@ was read from. Pipecat emits no turn-detection span, so that row reads
 
 Per stage, over the turns that measured that stage: the values sorted ascending,
 n of them, rank = ceil(q x n), and the percentile is the value at that rank
-(nearest-rank, the same definition `hotato observe percentiles` uses). Every
+(nearest-rank). Every
 percentile is one of the measured values, never an interpolation.
 
 - A stage measured on fewer than 5 turns reads `INCONCLUSIVE` with its n
@@ -140,7 +140,7 @@ A file that is not valid OTel JSON or bridge JSONL is also exit 2 with an
 
 ## In the HTML report
 
-`hotato report` adds a "Per-stage latency" table (stage, P50, P95, n) to its
+`hotato check WAV --out report.html` adds a "Per-stage latency" table (stage, P50, P95, n) to its
 forensic analysis section when the attached trace carries recognized stage
 spans. Attach the trace either way:
 
@@ -162,5 +162,4 @@ change with it. A trace without stage spans gets no table.
   turn spans
 
 Related: [`docs/latency-waterfall.md`](latency-waterfall.md) (per-hop waterfall
-for one scored call), [`docs/OBSERVE.md`](OBSERVE.md) (percentiles across a
-folder of traces), [`docs/integrations-pipecat-livekit.md`](integrations-pipecat-livekit.md).
+for one scored call), [`docs/integrations-pipecat-livekit.md`](integrations-pipecat-livekit.md).

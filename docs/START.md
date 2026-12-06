@@ -18,13 +18,13 @@ Into the current directory (or `--dir DIR`):
 
 | File | What it is |
 |---|---|
-| `hotato-sweep.json` | Every candidate timing moment across the two demo calls, ranked. An `analyze` result -- `FILE#N` off it drives `fixture promote` / `card` unchanged. |
+| `hotato-sweep.json` | Every candidate timing moment across the two demo calls, ranked. An `analyze` result -- `FILE#N` off it drives `hotato pin --promote` unchanged. |
 | `hotato-sweep.html` | Self-contained dashboard (embedded audio, no external assets), opens in any browser. |
-| `hotato-no-single-threshold.svg` | Threshold-funnel card: the demo battery misses an interruption **and** false-stops on a backchannel, so no single dial fixes both. See `docs/CARDS.md`. |
+| `hotato-no-single-threshold.svg` | Threshold-funnel card: the demo battery misses an interruption **and** false-stops on a backchannel, so no single dial fixes both. |
 | `contracts/demo-missed-interruption.hotato/` | One failure contract, built from the sweep's missed-interruption candidate with `--expect yield`, verified on the spot. See `docs/CONTRACTS.md`. |
 | `saydo/` | Act two's conversation: `transcript.json`, `trace.jsonl`, `state.json`, `test.json`, and the evaluated `test-run.json`. See below. |
 
-Everything runs offline: demo, analyze, card, contract, and say-do steps
+Everything runs offline: demo, analyze, contract, and say-do steps
 all run on packaged audio, packaged conversation files, and local files
 alone.
 
@@ -88,12 +88,7 @@ say-do check:    FAIL, by design: the agent said the refund was sent;
 ```
 
 Tool and state evidence decide the outcome, never the agent's words. The
-evaluated result lands at `saydo/test-run.json`; render it as the say-do
-card (`docs/CARDS.md`) with:
-
-```bash
-hotato card saydo/test-run.json --out saydo-card.svg
-```
+evaluated result lands at `saydo/test-run.json`.
 
 Replay the check as the CI gate it is (exit `1`, by design):
 
@@ -119,33 +114,25 @@ The exact next commands, ready to copy:
        --id my-first-fixture --out tests/hotato
    ```
 
-2. **Run your fixtures in CI** (exits non-zero on a regression):
+2. **Run your contracts in CI** (exits non-zero on a regression):
 
    ```bash
-   hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+   hotato prove --contracts tests/hotato
    ```
 
-3. **Render a PR card** from any candidate:
-
-   ```bash
-   hotato card hotato-sweep.json#1 --out candidate.svg
-   ```
-
-4. **Re-verify the demo failure contract in CI** (or build your own from any
+3. **Re-verify the demo failure contract in CI** (or build your own from any
    candidate with `hotato contract create`):
 
    ```bash
    hotato contract verify contracts/
    ```
 
-5. **Replay the say-do gate** (exit `1`, by design) and **render the
-   say-do card**:
+4. **Replay the say-do gate** (exit `1`, by design):
 
    ```bash
    hotato test run saydo/test.json --agent demo-agent \
        --transcript saydo/transcript.json --trace saydo/trace.jsonl \
        --state saydo/state.json
-   hotato card saydo/test-run.json --out saydo-card.svg
    ```
 
 ## Other modes

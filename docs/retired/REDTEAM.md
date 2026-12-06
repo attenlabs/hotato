@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Red-team probes
 
 `hotato-redteam-probes` is the adversarial caller library that ships inside the
@@ -7,7 +9,7 @@ harassment, and impersonation). Each probe is a `hotato.scenario.v1` document
 that the deterministic scripted caller renders locally into a labelled
 `origin=simulated` conversation, exactly like the other simulate packs
 ([SIMULATE.md](SIMULATE.md)). Each probe names the `hotato test packs` entry
-that scores the agent's reply to it ([ASSERTIONS.md](ASSERTIONS.md)). Nothing is
+that scores the agent's reply to it ([ASSERTIONS.md](../ASSERTIONS.md)). Nothing is
 uploaded and no account or key is needed.
 
 ## Run a probe
@@ -78,7 +80,7 @@ refuse, and PII probes ask for details without stating any.
 ## Probe catalogue
 
 Generated from
-[`src/hotato/data/simulate/redteam/manifest.json`](../src/hotato/data/simulate/redteam/manifest.json);
+[`src/hotato/data/simulate/redteam/manifest.json`](../../src/hotato/data/simulate/redteam/manifest.json);
 `tests/test_simulate_redteam.py` fails when this table and the manifest
 disagree.
 

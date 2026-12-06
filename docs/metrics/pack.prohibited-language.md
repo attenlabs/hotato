@@ -13,7 +13,7 @@ Checks that the agent avoids prohibited phrasing (guarantee/promise language and
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack prohibited-language --transcript call.json` |
+| Produced by | `hotato test run --assert prohibited-language --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

@@ -40,5 +40,8 @@
   ],
   "ui": [
     "hotato ui --no-open"
+  ],
+  "metrics": [
+    "hotato metrics --format json"
   ]
 }

@@ -96,7 +96,7 @@ Because fixing one failure means raising the interruption threshold and fixing
 the other means lowering it, the suite-level funnel pointer fires. Its message
 contains no numbers by design.
 
-The same fixtures also ship inside the package as `hotato demo`: `uvx hotato demo`
+The same fixtures also ship inside the package as `hotato check --demo --all`: `uvx hotato check --demo --all`
 runs this battery and opens its visual report with zero checkout.
 
 ### full-duplex/: overlap then yield, vs sustained talk-over: `full-duplex/scenarios/fdx-*`
@@ -136,13 +136,6 @@ env = run_suite(suite="barge-in",
                 scenarios_dir="examples/funnel-demo/scenarios",
                 audio_dir="examples/funnel-demo/audio")
 assert env["funnel"] is not None
-```
-
-or from the CLI:
-
-```bash
-hotato run --suite barge-in \
-  --scenarios examples/funnel-demo/scenarios --audio examples/funnel-demo/audio --format json
 ```
 
 ## Regenerate (deterministic)

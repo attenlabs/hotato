@@ -63,7 +63,7 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--format text\|json` | output format (default text) |
 
-Credentials resolve exactly as `hotato pull` does -- an explicit flag,
+Credentials resolve exactly as `hotato scan --from` does -- an explicit flag,
 then the `hotato connect` store, then the stack's env var (`VAPI_API_KEY`
 / `RETELL_API_KEY` / `BLAND_API_KEY` / `SYNTHFLOW_API_KEY` /
 `MILLIS_API_KEY`) -- and a missing key is one actionable line. Vapi and
@@ -131,7 +131,7 @@ An unreadable input -- a text file, a truncated header, a non-audio blob
 recording the input-health gate refuses: identical channels (a mono export
 duplicated into two), a silent channel, or too little speech to attribute a
 turn. That is the SAME gate, the same reason and the same next step
-`hotato trust` gives, so the front door and the input-health check never
+`hotato check --trust-only` gives, so the front door and the input-health check never
 disagree about one file. Genuine mono -- one physical channel -- is
 unchanged: it still runs the best-effort silence-timing pass with its scope
 note.
@@ -139,7 +139,7 @@ note.
 ## The report
 
 One self-contained HTML file under `./hotato-output/`, in the
-[`hotato report`](REPORTS.md) house style: the per-channel energy
+[report](REPORTS.md) house style: the per-channel energy
 waveform with one labeled marker per incident, then a card per incident
 with the same measured numbers the CLI printed. Zero external requests
 and zero scripts; the page renders the same bytes for the same recording
@@ -427,11 +427,11 @@ hotato pin apx-cc33f46fad58#2                # incident -> portable contract
 hotato prove --contracts contracts           # the CI gate
 ```
 
-The labeled-review path does the same through `hotato investigate`:
+The labeled-review path does the same through `hotato check --rank`:
 
 ```bash
 hotato check call.wav --rank                  # ranked candidates + the label command
-hotato pin .hotato/investigate-state.json#1 --expect yield
+hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 hotato contract verify contracts/ --junit hotato.xml   # the CI gate
 ```
 

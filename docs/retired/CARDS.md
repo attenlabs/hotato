@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Cards: one measured moment, rendered for the pull request
 
 `hotato card` turns a machine result into a self-contained SVG for a pull
@@ -140,7 +142,7 @@ hotato card hotato-sweep.json#1 --out card.svg --include-identifiers
 
 A card is one moment's image you attach yourself. The **Failure Record**
 is the PR-native trust artifact: the shipped GitHub Action renders one per
-non-passing unit ([`docs/CI.md`](CI.md)), so it arrives in the pull
+non-passing unit ([`docs/CI.md`](../CI.md)), so it arrives in the pull
 request with the run that produced it. Each record is a lane-structured
 projection of one failed, inconclusive, or errored result:
 

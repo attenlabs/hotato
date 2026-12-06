@@ -33,7 +33,7 @@ first when deciding how much to trust any single piece below.
   and a scope section on exactly what that run proved.
   [`case-studies/`](case-studies/README.md)
 - **PR cards** -- self-contained SVGs of a candidate, a
-  threshold-funnel finding, or a verify result. [CARDS.md](CARDS.md) ·
+  threshold-funnel finding, or a verify result. [CARDS.md](retired/CARDS.md) ·
   [`assets/cards/`](assets/cards/)
 - **Launch-bar status** -- the checklist scoring where each launch item
   stands. [evidence/validation-plan.md](evidence/validation-plan.md)

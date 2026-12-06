@@ -146,7 +146,7 @@ RETIRED: tuple = (
     _r("serve", 2, "ui", "ui is the one local viewer"),
     _r("console", 2, "ui --production-db PATH --score-production", "ui is the one local viewer"),
     # ---- wave 2: cut, nothing replaces them ------------------------------
-    _r("setup", 2, None, "vendor setup text is in hotato connect --help"),
+    _r("setup", 2, "connect --setup STACK", "connect prints the capture setup"),
     _r("team", 2, None, "scan shows the trend across runs"),
     _r("benchmark", 2, None, "hotato bench scores the frozen set"),
     _r("card", 2, None, "the share card is retired"),
@@ -158,7 +158,6 @@ RETIRED: tuple = (
     _r("apply", 2, None, "writing to a vendor's config is an outward write; edit it yourself"),
     _r("fix", 2, None, "the fix ladder is retired; run check, pin, then prove"),
     _r("loop", 2, None, "run check, then pin, then prove"),
-    _r("metrics", 2, None, "the speech-quality metrics family is retired"),
     _r("production", 2, None, "the production store is internal; hotato monitor writes it and hotato ui shows it"),
     # ---- wave 3: outside the one job (turn-taking regression tests) -------
     _r("simulate", 3, None, "persona simulation is a separate product"),
@@ -177,6 +176,7 @@ EXEMPT = {
     "init starter": "run by the proof-sprint kit",
     "contract create": "run by the proof-sprint kit; replaced by pin once the kit moves",
     "contract verify": "run by the proof-sprint kit and the pytest example it ships",
+    "metrics": "prints the metric catalog the metric pages are generated from; kept with it",
     "monitor": "kept in this release; monitoring stays until its place in the one job is settled",
 }
 
@@ -399,6 +399,9 @@ def fold(parser, argv):
         return _fold_prove(rest)
     if head == "test":
         return _fold_test(rest)
+    if head == "connect" and _has(rest, "--setup"):
+        v, r = _take(rest, "--setup")
+        return ["setup", "--stack"] + (v or []) + r
     if head == "monitor" and rest[:1] == ["run"] and _has(rest, "--webhook"):
         _, r = _take(rest[1:], "--webhook", 0)
         return ["ingest"] + r
@@ -550,7 +553,7 @@ def add_fold_epilogs(parser) -> None:
         return
     by_head: dict = {}
     for r in RETIRED:
-        if r.new and not r.when:
+        if r.new and not r.when and r.new != r.new.split()[0]:
             by_head.setdefault(r.new.split()[0], []).append(r)
     for head, rows in by_head.items():
         sp = top.choices.get(head)
@@ -562,3 +565,148 @@ def add_fold_epilogs(parser) -> None:
         sp.epilog = (sp.epilog or "") + "\n".join(lines)
         if sp.formatter_class is _ap.HelpFormatter:
             sp.formatter_class = _ap.RawDescriptionHelpFormatter
+
+
+# ---------------------------------------------------------------------------
+# the replacement's flags, registered so --help, describe and the parser know them
+# ---------------------------------------------------------------------------
+
+# head command -> (flag, argparse kwargs). Each is a form fold() hands to the existing
+# code; registering it here makes the parser accept it and --help list it. Default is
+# SUPPRESS, so the parsed namespace never carries it (the delegated command reads its
+# own flags). A flag the command already has is left alone.
+_FOLDED_FLAGS = {
+    "check": [
+        ("--onset", dict(metavar="SECONDS", help="score the moment at SECONDS (with --expect)")),
+        ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
+        ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
+        ("--max-time-to-yield", dict(metavar="SECONDS", help="with --onset: the time-to-yield budget")),
+        ("--out", dict(metavar="PATH", help="write the HTML report here (a folder: the folder dashboard; "
+                                           "with --format csv: the CSV directory)")),
+        ("--trust-only", dict(action="store_true", help="only run the input-health gate (channels, swap, scorability)")),
+        ("--rank", dict(action="store_true", help="rank the candidate moments of a call")),
+        ("--all", dict(action="store_true", help="with --demo: run the whole demo battery")),
+        ("--explain", dict(metavar="RESULT", help="explain a saved result")),
+        ("--diagnose", dict(metavar="RESULT", help="diagnose a saved result")),
+        ("--fix-plan", dict(metavar="RESULT", help="write the fix plan for a saved result")),
+        ("--assistant-id", dict(metavar="ID", help="with --fix-plan: read this assistant's current setting first")),
+        ("--agent-id", dict(metavar="ID", help="with --fix-plan: read this agent's current setting first")),
+        ("--config", dict(metavar="FILE", help="with --fix-plan: read the setting from this config file")),
+    ],
+    "scan": [
+        ("--from", dict(metavar="STACK", help="pull recent calls from a voice stack and write the health report "
+                                            "(vapi, retell, bland, synthflow, millis, twilio, telnyx, "
+                                            "elevenlabs, cartesia, ...)")),
+        ("--since", dict(metavar="WINDOW", help="with --from: how far back to pull (7d, 12h, 2w)")),
+        ("--limit", dict(metavar="N", help="with --from: the most calls to pull")),
+        ("--dir", dict(metavar="DIR", help="with --from: where the recordings are downloaded")),
+        ("--call-id", dict(metavar="ID", help="with --from: check this call id (repeatable)")),
+        ("--demo", dict(action="store_true", help="with --from: use the bundled demo calls, no credentials")),
+        ("--api-key", dict(metavar="KEY", help="with --from: the vendor API key (else the connection store)")),
+        ("--account-sid", dict(metavar="SID", help="with --from twilio")),
+        ("--auth-token", dict(metavar="TOKEN", help="with --from twilio")),
+    ],
+    "pin": [
+        ("--stereo", dict(metavar="WAV", help="pin a moment of a two-channel recording (with --onset, --expect, --id, --out)")),
+        ("--caller", dict(metavar="WAV", help="mono caller channel (with --agent)")),
+        ("--agent", dict(metavar="WAV", help="mono agent channel (with --caller)")),
+        ("--onset", dict(metavar="SECONDS", help="when the caller took the floor")),
+        ("--promote", dict(metavar="FILE#N", help="pin candidate N from a scan or analyze --format json file")),
+        ("--inspect", dict(metavar="PATH", help="show a saved check")),
+        ("--pack", dict(metavar="DIR", help="pack saved checks into one archive")),
+        ("--unpack", dict(metavar="ARCHIVE", help="unpack an archive of saved checks (with --out)")),
+    ],
+    "prove": [
+        ("--badge", dict(metavar="RESULT", help="write the README badge JSON for a result (with --url)")),
+        ("--url", dict(metavar="URL", help="with --badge: the public raw URL of the badge file")),
+        ("--candidate", dict(metavar="hash|verify", help="hash or verify the candidate's identity")),
+        ("--release", dict(nargs=2, metavar=("BASELINE", "CANDIDATE"), help="compare two recorded releases")),
+        ("--tolerances", dict(metavar="FILE", help="with --before and --after: the tolerance file")),
+    ],
+}
+
+_FOLDED_SUBCOMMANDS = {
+    # new name -> (help, the retired command whose exit codes it carries)
+    "packs": ("list the bundled assertion packs (--rubric: the rubric packs)", "assert packs"),
+    "verify": ("verify a conversation artifact folder", "conversation verify"),
+    "validate": ("validate a scenario file or folder", "scenario validate"),
+    "generate": ("generate scenarios from an agent's prompt, docs or calls", "scenario generate"),
+    "calibrate": ("calibrate a judge rubric against labelled calls", "rubric calibrate"),
+}
+
+
+def _find(top, path):
+    """The registered parser for a command path (top-level subparsers action first)."""
+    import argparse as _ap
+
+    cur = top.choices[path[0]]
+    for tok in path[1:]:
+        nxt = next(a for a in cur._actions if isinstance(a, _ap._SubParsersAction))
+        cur = nxt.choices[tok]
+    return cur
+
+
+def _copy_arguments(src, dst) -> None:
+    """Give ``dst`` the arguments of ``src`` (so a replacement documents the same
+    flags and positionals as the retired command it delegates to)."""
+    import argparse as _ap
+    import copy
+
+    have = {o for a in dst._actions for o in a.option_strings}
+    for act in src._actions:
+        if isinstance(act, (_ap._HelpAction, _ap._SubParsersAction)):
+            continue
+        if any(o in have for o in act.option_strings):
+            continue
+        clone = copy.copy(act)
+        if act.option_strings:
+            clone.default = _ap.SUPPRESS
+            clone.required = False
+        dst._add_action(clone)
+
+
+def add_fold_flags(parser, epilog_factory) -> None:
+    """Register the replacement forms fold() accepts on check, scan, pin, prove,
+    test and monitor, so the parser, --help and `hotato describe` know them."""
+    import argparse as _ap
+
+    top = next((a for a in parser._actions if isinstance(a, _ap._SubParsersAction)), None)
+    if top is None:
+        return
+    for head, flags in _FOLDED_FLAGS.items():
+        sp = top.choices.get(head)
+        if sp is None:
+            continue
+        have = {o for a in sp._actions for o in a.option_strings}
+        for flag, kw in flags:
+            if flag in have:
+                continue
+            sp.add_argument(flag, default=_ap.SUPPRESS, **kw)
+    test = top.choices.get("test")
+    if test is not None:
+        sub = next((a for a in test._actions if isinstance(a, _ap._SubParsersAction)), None)
+        if sub is not None:
+            for name, (help_text, codes_from) in _FOLDED_SUBCOMMANDS.items():
+                if name in sub.choices:
+                    continue
+                sp = sub.add_parser(
+                    name, help=help_text, description=help_text + ". Same arguments as the command it "
+                    f"replaces (hotato {codes_from}).",
+                    epilog=epilog_factory(f"test {name}"),
+                    formatter_class=_ap.RawDescriptionHelpFormatter)
+                _copy_arguments(_find(top, codes_from.split()), sp)
+        run = next((sp for n, sp in sub.choices.items() if n == "run"), None) if sub is not None else None
+        if run is not None:
+            have = {o for a in run._actions for o in a.option_strings}
+            for flag, kw in (("--assert", dict(metavar="FILE|PACK", help="run an assertions file or a bundled pack "
+                                                                         "(with --transcript, --stereo, --trace)")),
+                             ("--rubric", dict(metavar="FILE|PACK", help="run a judge rubrics file or a bundled pack"))):
+                if flag not in have:
+                    run.add_argument(flag, default=_ap.SUPPRESS, **kw)
+    mon = top.choices.get("monitor")
+    if mon is not None:
+        msub = next((a for a in mon._actions if isinstance(a, _ap._SubParsersAction)), None)
+        run = msub.choices.get("run") if msub is not None else None
+        if run is not None and "--webhook" not in {o for a in run._actions for o in a.option_strings}:
+            run.add_argument("--webhook", action="store_true", default=_ap.SUPPRESS,
+                             help="take one call-ended webhook payload instead of watching (with --stack, --event)")

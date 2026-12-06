@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # hotato apply: the guarded, clone-only staged apply
 
 `hotato apply` turns a `hotato patch` artifact into a staging assistant

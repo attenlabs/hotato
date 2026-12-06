@@ -9,12 +9,12 @@ regressions; validity on your system comes from your own labelled calls
 
 ## The four suites
 
-| Suite | Scenarios | Conditions | Expected exit |
+| Suite | Scenarios | Conditions | Expected verdict |
 | --- | --- | --- | --- |
-| `silver` | 40 | clean, 16 kHz, default noise floor | `0` |
-| `silver-defects` | 16 | clean conditions, deliberate defect renders | `1` |
-| `gold` | 40 | hard conditions: noise floors, 8 kHz, gain extremes, echo, edge timings, endurance | `0` |
-| `gold-defects` | 16 | hard-condition defect renders, plus two labelled capture-defect cases | `1` |
+| `silver` | 40 | clean, 16 kHz, default noise floor | pass |
+| `silver-defects` | 16 | clean conditions, deliberate defect renders | fail |
+| `gold` | 40 | hard conditions: noise floors, 8 kHz, gain extremes, echo, edge timings, endurance | pass |
+| `gold-defects` | 16 | hard-condition defect renders, plus two labelled capture-defect cases | fail |
 
 Scenario families: hard interruptions (onset, speed, duration, resume),
 backchannels, short acknowledgements like "mhm" the agent should talk
@@ -22,31 +22,30 @@ through (position, density, repeats, length), double-talk, one-word
 interruptions, stutter onsets, multi-turn exchanges, resume-then-reinterrupt,
 and latency prompts.
 `corpus/suites/manifest.json` is the machine-readable inventory: per suite,
-family and category breakdown, sample rates, and expected exit code.
+family and category breakdown, sample rates, and expected verdict.
 
 ## Defect suites fail by design
 
 Every `silver-defects` / `gold-defects` scenario is rendered to fail on its
 labelled axis: an agent that keeps talking through a true interruption,
 stops for a backchannel, or misses its latency budget. A defect suite that
-exits `1` is the scorer catching what it claims to; one that exits `0`
+fails is the scorer catching what it claims to; one that passes
 would be a bug: the negative control the positive suites need to mean
 anything.
 
 ## Run a suite
 
-A suite is a scenarios directory plus an audio directory:
+From a source checkout, `hotato bench run` scores one suite end to end and
+writes the result (pass counts, per-signal ms-error distributions,
+confusion cells); it measures and exits `0`:
 
 ```bash
-hotato run --suite barge-in \
-  --scenarios corpus/suites/gold/scenarios \
-  --audio corpus/suites/gold/audio
+hotato bench run --suite gold --out bench-gold.json
 ```
 
-The same directories plug into every other surface: `hotato report ... --out
-report.html` for the visual report, `hotato export ... --out research/` for
-CSVs, and `pytest --hotato-suite --hotato-suite-scenarios ... --hotato-suite-audio ...`
-for the session gate ([`docs/PYTEST.md`](PYTEST.md)).
+The same directories plug into `pytest --hotato-suite
+--hotato-suite-scenarios ... --hotato-suite-audio ...` for the session gate
+([`docs/PYTEST.md`](PYTEST.md)).
 
 ## Deterministic builder
 
@@ -87,7 +86,7 @@ detail: `corpus/classes/README.md`.
 ## Against a live stack
 
 Running scenario audio through a live voice stack and scoring what comes
-back: [`docs/BENCHMARK-STACKS.md`](BENCHMARK-STACKS.md). Measurement-error
+back: [`docs/BENCHMARK-STACKS.md`](retired/BENCHMARK-STACKS.md). Measurement-error
 methodology for the scorer itself: [`docs/BENCHMARK.md`](BENCHMARK.md).
 
 ## Contribute scenarios

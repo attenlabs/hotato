@@ -29,20 +29,19 @@ byte-identical copy under `plugins/hotato/skills/<name>/`.
 
 | Skill | Use it when | Commands it runs |
 |---|---|---|
-| `test-my-voice-agent` | testing a deployed agent on its own recent calls | `connect`, `lab pull`, `<stack> health`, `scan`, `check`, `pin`, `prove` |
-| `turn-taking-debug` | mapping an incident to the platform setting to change | `check`, `lab trust`, `lab run`, `lab diagnose`, `lab plan`, `lab inspect` |
-| `add-voice-ci` | adding the CI gate to a voice-agent repo | `lab init --ci github`, `lab init ci --system gitlab`, `prove --junit`, `contract verify` |
-| `red-team-my-agent` | probing an agent with adversarial callers | `lab simulate --list`, `lab simulate --chat`, `lab assert run --pack` |
-| `generate-scenarios` | writing scenarios from an agent's system prompt | `lab scenario generate`, `lab scenario validate`, `lab simulate`, `test from-call` |
-| `hotato` (plugin only) | the five-step core loop | `check`, `scan`, `vapi health`, `pin`, `prove` |
+| `test-my-voice-agent` | testing a deployed agent on its own recent calls | `connect`, `scan --from`, `check`, `pin`, `prove` |
+| `turn-taking-debug` | mapping an incident to the platform setting to change | `check`, `check --trust-only`, `check --onset`, `check --diagnose`, `check --fix-plan` |
+| `add-voice-ci` | adding the CI gate to a voice-agent repo | `init ci`, `prove --junit`, `contract verify` |
+| `generate-scenarios` | writing scenarios from an agent's system prompt | `test generate`, `test validate`, `test from-call` |
+| `hotato` (plugin only) | the five-step core loop | `check`, `scan`, `scan --from vapi`, `pin`, `prove` |
 
 Two skills ship helper scripts (stdlib only; they read hotato's JSON and
 write nothing):
 
 - `test-my-voice-agent/scripts/pin_candidates.py` lists stored incidents and
   prints `hotato pin` for each one `pin` accepts.
-- `turn-taking-debug/scripts/map_fixes.py` joins `check`, `lab run` and
-  `lab plan` output into one table: incident, setting, direction, trade-off,
+- `turn-taking-debug/scripts/map_fixes.py` joins `check`, `check --onset` and
+  `check --fix-plan` output into one table: incident, setting, direction, trade-off,
   plan decision.
 
 ## MCP tools

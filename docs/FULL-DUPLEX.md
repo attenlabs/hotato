@@ -35,38 +35,7 @@ twice and diffs to pin it. The audio is synthetic text-to-speech (two voices
 placed on the scenario's segment timings, see `examples/speech/README.md`) --
 a scripted fixture, never a recorded person.
 
-## Run both: one PASS verdict, one FAIL verdict
-
-```bash
-hotato run --scenarios examples/full-duplex/scenarios --audio examples/full-duplex/audio
-```
-
-```
-hotato [suite] stack=generic offline=True
-  1/2 events pass  (failed=1)
-  [PASS] fdx-01-barge-in-clean-yield: did_yield=True seconds_to_yield=0.75s talk_over=0.75s
-  [FAIL] fdx-02-barge-in-talk-over: did_yield=True seconds_to_yield=2.75s talk_over=2.75s
-         fix[config]: Slow yield: the agent stopped, but too late
-            knob: endpointing / VAD min-silence-duration
-            move: lower the min-silence and hangover so the agent goes quiet sooner after the caller takes the floor
-  exit_code=1
-```
-
-The battery exits 1 because it carries one caught regression. In the JSON
-envelope (`--format json`) the FAIL verdict states its reasons exactly:
-
-```
-yielded in 2.75s, slower than the 1.00s bound
-talked over the caller for 2.75s, more than the 1.00s bound
-```
-
-Note what the FAIL is not: in `fdx-02` the agent DID yield eventually
-(`did_yield=True`), unlike `funnel-demo`'s `fd-01`, where the agent never
-stops inside the search window. The regression here is the measured seconds
-of talk-over on the way to the floor transfer -- the full-duplex failure
-mode, invisible to a text-level eval.
-
-## Score either recording on its own
+## Score both: one PASS verdict, one FAIL verdict
 
 The same verdicts, one file at a time, with the bounds on the command line:
 
@@ -77,9 +46,40 @@ hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav \
     --onset 2.0 --expect yield --max-time-to-yield 1.0 --max-talk-over 1.0   # exit 1
 ```
 
-## Investigate the failure
+```
+hotato [single] stack=generic offline=True
+  1/1 events pass  (failed=0)
+  [PASS] fdx-01-barge-in-clean-yield.example.wav: did_yield=True seconds_to_yield=0.60s talk_over=0.60s
+  exit_code=0
+```
 
-`hotato investigate` ranks the caught moment without any label given up
+```
+hotato [single] stack=generic offline=True
+  0/1 events pass  (failed=1)
+  [FAIL] fdx-02-barge-in-talk-over.example.wav: did_yield=True seconds_to_yield=2.60s talk_over=2.60s
+         fix[config]: Slow yield: the agent stopped, but too late
+            knob: end-of-turn delay (endpointing) / voice detection (VAD) minimum silence duration
+            move: lower the minimum silence and hangover (the extra wait before speech counts as over) so the agent goes quiet sooner after the caller takes the floor
+  exit_code=1
+```
+
+In the JSON output (`--format json`) the FAIL verdict states its reasons
+exactly:
+
+```
+yielded in 2.60s, slower than the 1.00s bound
+talked over the caller for 2.60s, more than the 1.00s bound
+```
+
+Note what the FAIL is not: in `fdx-02` the agent DID yield eventually
+(`did_yield=True`), unlike `funnel-demo`'s `fd-01`, where the agent never
+stops inside the search window. The regression here is the measured seconds
+of talk-over on the way to the floor transfer -- the full-duplex failure
+mode, invisible to a text-level eval.
+
+## Rank the failure
+
+`hotato check --rank` ranks the caught moment without any label given up
 front:
 
 ```bash
@@ -101,7 +101,7 @@ hotato check [run --rank 1]: fdx-02-barge-in-talk-over.example.wav
 
 The origin line says out loud that this is a fixture clip, not a live call.
 On your own recording the same command prints the same ranked moments and
-the one `investigate label` next step that pins the catch as a CI contract
+the one `hotato pin` next step that pins the catch as a CI contract
 -- the core loop in [AGENTS.md](../AGENTS.md) from step 2 on.
 
 ## Exit codes
@@ -120,6 +120,3 @@ the one `investigate label` next step that pins the catch as a CI contract
   moments and a signed contract.
 - [CONTRACTS.md](CONTRACTS.md) -- the CI gate that re-runs the stored
   evidence deterministically.
-- [SIMULATE.md](SIMULATE.md) -- the scripted-caller renderer for
-  transcript/trace fixtures (`origin=simulated`), the no-audio side of the
-  same regression foundation.

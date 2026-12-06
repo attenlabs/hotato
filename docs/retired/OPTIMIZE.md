@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # optimize: improve an agent from its failing cases
 
 `hotato optimize` takes the cases an agent fails and proposes the change that

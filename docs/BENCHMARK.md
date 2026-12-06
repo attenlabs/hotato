@@ -171,7 +171,7 @@ added to both channels): with uniform noise the yield verdict flips between
 20 dB. The hardest shipped pass tier (the gold noise family) bottoms out at
 a 23.8 dB noise floor, about 5 dB above the cliff.
 
-The opt-in scorability gate covers the band below: `hotato run
+The opt-in scorability gate covers the band below: `hotato check WAV --onset T
 --snr-gate-db` (bare flag = 22.0, which equals `dyn_margin_db`, the
 geometric constant of the cliff, not a tuned number) estimates each
 channel's stationary SNR deterministically and refuses to score

@@ -189,8 +189,7 @@ JavaScript off the page is complete as served (reload for the latest).
 
 The feed header shows **"N contracts protecting this agent"** -- a read-only
 `COUNT(*)` over the fleet registry's existing `contracts` table for the serve
-workspace, the same table `hotato fleet` registration and the pin route
-write through.
+workspace, the same table the pin route writes through.
 
 `/calls/<id>` is one call: per-dimension observations (candidate counts and
 worst measured magnitude per scan kind, each on its own), the ranked
@@ -200,9 +199,6 @@ from event-reported values; every hop row with its timestamp, latency, and
 declared authority), scorer version + config hash, the session's evidence
 lanes, a link to the production evidence plane, and the local audio path
 exactly as the evidence recorded it -- the recording stays on this machine.
-Where the session has finalized (`COMPLETE`/`DEGRADED`), the view also shows
-the exact `hotato production export-regression <id> --out DIR --db FILE`
-command that exports it as an offline-verifiable regression candidate.
 
 ### Trends (`/trends`)
 

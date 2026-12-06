@@ -1,6 +1,6 @@
 # Rubric evaluation: the model-judged lane (`rubric.v1`)
 
-`hotato rubric` scores a call against a **user-authored rubric** with a
+`hotato test run --rubric` scores a call against a **user-authored rubric** with a
 pinned **local** model, structurally separate from the deterministic
 `assert.v1` wall: every result carries `deterministic: false` with full
 provenance, on its own report shelf, apart from any overall number.
@@ -94,7 +94,7 @@ hotato test run --rubric rubrics.yaml --transcript call.json \
   --judge openai-compat:http://localhost:8000/v1#Qwen/Qwen3-4B-Instruct-2507
 ```
 
-- `--judge` works on `rubric run`, `rubric calibrate` and `test run` (the
+- `--judge` works on `test run --rubric` and `test calibrate` (the
   rubric lane of a conversation test, and the judge of a simulated
   conversation). It replaces `--judge-provider`, `--judge-model` and
   `--judge-endpoint`: use one form or the other. Any of those three flags

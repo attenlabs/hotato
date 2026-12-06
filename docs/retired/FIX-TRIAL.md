@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # fix trial: one before/after proof, composed, fail-closed
 
 `hotato fix trial` is the fix ladder's last rung: it composes already-shipped,
@@ -116,7 +118,7 @@ itself downgraded): *"Provenance caution: this proves the specific fresh
 capture scored above, at the revision it was captured from. It does not
 certify a later deploy or every future call, and it does not re-run itself;
 recapture again after the next change."* See
-[`docs/RECAPTURE.md`](RECAPTURE.md#claim-language-what-each-kind-of-evidence-lets-you-accurately-say)
+[`docs/RECAPTURE.md`](../RECAPTURE.md#claim-language-what-each-kind-of-evidence-lets-you-accurately-say)
 for the fuller claim-language table this line is drawn from.
 
 ## What this does not stop
@@ -241,5 +243,5 @@ never calls `apply.create_clone`. It does not prove authorization,
 identity, compliance, or policy safety. It reports coincidence, never
 causation -- every underlying `verify` and `contract verify` number keeps
 that rule. See [`FIX-LOOP.md`](FIX-LOOP.md) for the manual steps this
-composes, and [`APPLY.md`](APPLY.md) / [`EXPLAIN.md`](EXPLAIN.md) for the
+composes, and [`APPLY.md`](APPLY.md) / [`EXPLAIN.md`](../EXPLAIN.md) for the
 primitives themselves.

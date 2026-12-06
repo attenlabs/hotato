@@ -21,13 +21,12 @@ Commands and environment variables for each platform are in
   each WebSocket message to `hotato.realtime_hooks.RealtimeRecorder`, which
   builds a two-channel recording on one timeline and scores it at the end.
 - **in your infra**: the agent framework runs on your servers, so hotato
-  records it there (`hotato setup --stack <name>`, the
+  records it there (`hotato connect --setup <name>`, the
   [LiveKit reporter](livekit-reporter.md), the
   [Pipecat observer](pipecat-observer.md)).
 - **phone number**: the platform has no public recording API. Call the
-  agent's phone number from a dual-channel Twilio or Telnyx call
-  (`hotato drive --stack twilio|telnyx`), or record it on a SIP trunk you
-  own, then pull that recording. Exported recordings can also be scored
+  agent's phone number from a dual-channel Twilio or Telnyx call, or record
+  it on a SIP trunk you own, then pull that recording. Exported recordings can also be scored
   directly (`hotato check call.wav`, `hotato monitor run --webhook`).
 
 ## Coverage table

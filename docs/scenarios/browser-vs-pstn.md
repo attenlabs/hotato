@@ -23,29 +23,34 @@ The class ships one PASS pair and one deliberate FAIL pair, so the verdict is
 exercised through the codec in both directions.
 
 From a repo checkout, render the class audio (deterministic, byte-identical on
-any machine), then score the clean gold suite and the degraded class:
+any machine), then score a clean gold clip and the degraded class:
 
 ```console
 $ python3 corpus/classes/build_classes.py
-$ hotato run --scenarios corpus/suites/gold/scenarios --audio corpus/suites/gold/audio
-  ...
-  [PASS] gl-8k-hard-interrupt: did_yield=True seconds_to_yield=0.63s talk_over=0.63s
-  ...
+$ hotato check corpus/suites/gold/audio/gl-8k-hard-interrupt.example.wav --onset 2.0 --expect yield
+hotato [single] stack=generic offline=True
+  1/1 events pass  (failed=0)
+  [PASS] gl-8k-hard-interrupt.example.wav: did_yield=True seconds_to_yield=0.48s talk_over=0.48s
   exit_code=0
 
-$ hotato run --scenarios corpus/classes/telephony-degraded/scenarios --audio corpus/classes/telephony-degraded/audio
-hotato [suite] stack=generic offline=True
-  1/2 events pass  (failed=1)
-  [PASS] td-8k-hard-interrupt-degraded: did_yield=True seconds_to_yield=0.65s talk_over=0.65s
-  [FAIL] td-8k-missed-degraded: did_yield=False seconds_to_yield=n/a talk_over=2.35s
+$ hotato check corpus/classes/telephony-degraded/audio/td-8k-hard-interrupt-degraded.example.wav --onset 2.0 --expect yield
+hotato [single] stack=generic offline=True
+  1/1 events pass  (failed=0)
+  [PASS] td-8k-hard-interrupt-degraded.example.wav: did_yield=True seconds_to_yield=0.50s talk_over=0.50s
+  exit_code=0
+
+$ hotato check corpus/classes/telephony-degraded/audio/td-8k-missed-degraded.example.wav --onset 2.0 --expect yield
+hotato [single] stack=generic offline=True
+  0/1 events pass  (failed=1)
+  [FAIL] td-8k-missed-degraded.example.wav: did_yield=False seconds_to_yield=n/a talk_over=2.20s
          fix[config]: Missed interruption: the agent kept talking over the caller
-            knob: interruption sensitivity (VAD min-silence, min-interruption-duration, min-words-to-interrupt)
-            move: lower the min-silence and min-duration thresholds so a real interruption registers sooner
+            knob: interruption sensitivity (voice detection (VAD) minimum silence, minimum interruption duration, minimum words before an interruption counts)
+            move: lower the minimum silence and minimum duration thresholds so a real interruption registers sooner
   exit_code=1
 ```
 
 Read the pair against the clean run: the same underlying interruption measures
-`seconds_to_yield=0.63s` clean and `0.65s` through the codec, and both
+`seconds_to_yield=0.48s` clean and `0.50s` through the codec, and both
 verdicts hold. The PASS stays a pass, the planted defect stays a fail, and the
 timing shift the line introduces is measured, not guessed. That is the
 property the class pins for your CI gate: verdict stability across codec
@@ -53,7 +58,7 @@ degradation, with the drift in the open.
 
 ## Triage a phone-quality recording
 
-[`hotato investigate`](../INVESTIGATE.md) runs the same discovery path on a
+[`hotato check --rank`](../INVESTIGATE.md) runs the same discovery path on a
 degraded file that it runs on a clean one: capture origin, input health, then
 ranked candidate moments.
 
@@ -71,7 +76,7 @@ hotato check [run --rank 1]: td-8k-missed-degraded.example.wav
 ```
 
 The 8 kHz mu-law file clears the input-health gate on its own merits, and
-[`hotato trust`](../TRUST.md) shows you why:
+[`hotato check --trust-only`](../TRUST.md) shows you why:
 
 ```console
 $ hotato check corpus/classes/telephony-degraded/audio/td-8k-hard-interrupt-degraded.example.wav --trust-only
@@ -88,8 +93,8 @@ hotato trust: td-8k-hard-interrupt-degraded.example.wav
 ## Then score your own phone leg
 
 Your telephony stack already records the phone side dual-channel:
-[`hotato pull`](../CONNECT.md) fetches the separated two-channel recording,
-and the same `investigate`, `trust`, and `run` path scores it. Score a
+[`hotato scan --from <stack>`](../CONNECT.md) fetches the separated two-channel recording,
+and the same `check` path scores it. Score a
 browser-path recording and a phone recording of the same flow, and the timing
 difference between the two is a number in the envelope, not an impression.
 

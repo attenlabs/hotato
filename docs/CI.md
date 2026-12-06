@@ -32,14 +32,13 @@ your agent" or "(FROZEN CLIP)"):
 under `hotato-failure-record/` -- `failure-record.{json,md,html,svg}`: one
 caught failure with its evidence, in four paste-safe shapes. The Action below
 renders it per non-passing unit (its `records` output). The demo prints the
-headline, the Markdown and SVG share paths, and the verifier:
+headline and the Markdown and SVG share paths:
 
 ```
 Conversation failed: Agent did not yield; measured talk-over was 2.5 s.
 
   Share in a PR:      hotato-failure-record/failure-record.md
   Share as an image:  hotato-failure-record/failure-record.svg
-  Verify the record:  uvx --from hotato==1.25.2 hotato record verify hotato-failure-record/failure-record.json
 ```
 
 Preview it locally, then scaffold the durable gate into your own repository
@@ -110,7 +109,7 @@ comment per run (verdict, the cases that did not pass with their evidence,
 the comparison with the base branch, and links to Failure Records and
 evidence cards), set `comment-pr: true`, grant `pull-requests: write`, and
 optionally pass the base branch's result as `baseline`:
-[PR-COMMENT.md](PR-COMMENT.md).
+[PR-COMMENT.md](retired/PR-COMMENT.md).
 
 ### Inputs
 
@@ -126,7 +125,7 @@ Everything else is optional:
 | `transcript` / `trace` / `state` | Evidence files for a test run |
 | `gate-advisory` | Test runs only; passes `--gate-judge` so the model-judged rubric lane gates |
 | `render-records` / `record-limit` | Failure Records for non-passing cases (default on, at most 100) |
-| `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](PR-COMMENT.md)); default `false` reads no token |
+| `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](retired/PR-COMMENT.md)); default `false` reads no token |
 | `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
 | `baseline` | The base branch's result of the same kind, for the report's comparison |
 | `badge` | Workspace-relative path for a README badge JSON, e.g. `.github/badges/hotato.json` ([README badge](#readme-badge)); empty writes nothing |
@@ -317,7 +316,7 @@ grant that scope.
 The bundled suite is a self-test: it scores frozen synthetic fixtures,
 proving the harness works. The strongest gate for your agent is a suite of
 your OWN bad moments, pinned with `hotato pin` and run with
-`hotato run --scenarios DIR --audio DIR`; full loop:
+`hotato prove --contracts contracts/`; full loop:
 [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md). Or replace one step, `Score
 turn-taking (head)`, with your own capture and score:
 
@@ -345,7 +344,7 @@ holds.
 
 ## Gate timing drift against a saved baseline
 
-`hotato baseline check` turns those deltas into a hard gate. Commit a
+`hotato prove --tolerances` turns those deltas into a hard gate. Commit a
 tolerance file naming how much each timing dimension may rise, save a
 baseline run envelope, and the check exits 1 the moment a candidate run
 drifts beyond a tolerance:
@@ -357,8 +356,8 @@ seconds_to_yield: "+0.05"    # absolute seconds
 ```
 
 ```bash
-hotato run --suite barge-in --format json --no-fail > baseline.json   # once, on main
-hotato run --suite barge-in --format json --no-fail > candidate.json  # per PR
+hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail > baseline.json   # once, on main
+hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail > candidate.json  # per PR
 hotato prove --tolerances tolerances.yaml --before baseline.json --after candidate.json --junit drift.xml
 ```
 
@@ -374,8 +373,8 @@ verify --junit`. Exit codes: 0 within tolerance, 1 drift beyond tolerance,
 
 ## Feed the CI test widget: `--junit`
 
-`hotato suite run --junit suite.xml` and `hotato prove --junit proof.xml`
-write the same JUnit XML the contract and baseline gates emit, so one
+`hotato prove --suite SUITE.yaml --agent ID --junit suite.xml` and
+`hotato prove --junit proof.xml` write the same JUnit XML the contract and baseline gates emit, so one
 upload feeds GitLab's `artifacts.reports.junit`, Jenkins `junit`, Azure
 `PublishTestResults@2`, or CircleCI `store_test_results`:
 
@@ -395,16 +394,12 @@ repeat run.
 
 ## Render a comment yourself
 
-`hotato pr comment RESULT --base BASE` renders the same report the Action
-posts, from any suite run, test run, or contract verification result
-([PR-COMMENT.md](PR-COMMENT.md)).
-
-For the self-test envelope this workflow scores,
+For the envelope this workflow scores,
 `scripts/pr_comment.py` is stdlib only and reads the same JSON the CLI
 emits, so you can preview the comment locally:
 
 ```bash
-hotato run --suite barge-in --format json | python3 scripts/pr_comment.py
+hotato check call.wav --onset 3.0 --expect yield --format json --no-fail | python3 scripts/pr_comment.py
 ```
 
 Add `--base base.json` to include deltas against a saved baseline run.
@@ -415,8 +410,8 @@ If your CI already runs pytest, one flag adds the same regression gate:
 `pytest --hotato-suite` scores the battery after your tests and fails the
 session on a regression. Point it at your own labelled sets with
 `--hotato-suite-scenarios` and `--hotato-suite-audio`. Details:
-[`PYTEST.md`](PYTEST.md). For richer artifacts on a gate failure, `hotato
-report` renders the visual report and `hotato team` tracks the trend
+[`PYTEST.md`](PYTEST.md). For richer artifacts on a gate failure,
+`hotato check WAV --out report.html` renders the visual report
 ([`REPORTS.md`](REPORTS.md)).
 
 ## GitLab CI, Jenkins, Azure Pipelines, CircleCI: `hotato init ci`
@@ -432,8 +427,8 @@ hotato init ci --system circleci   # .circleci/config.yml
 ```
 
 Every generated config does the same four things: install the pinned
-hotato release (the version that generated the file), verify `contracts/`
-with `hotato contract verify`, re-score `fixtures/` with `hotato run`, and
+hotato version (the one that generated the file), verify `contracts/`
+with `hotato contract verify`, re-score `fixtures/`, and
 publish the JSON reports plus the JUnit file. A regression exits non-zero
 and fails the pipeline; an empty `contracts/` or `fixtures/` directory is
 a normal starting state, and each gate is a no-op until your first one

@@ -18,7 +18,7 @@ push, so the pull request stays red until the call passes. See
 
 This page is for the deployed agent over its real path: reproducing a
 caller's stimulus against a live agent by placing the call, running a
-scripted test caller, or with `hotato drive` (vapi, twilio, telnyx).
+scripted test caller.
 Hotato's job starts once you hand it the new recording.
 
 ## When you need this
@@ -29,13 +29,6 @@ Hotato's job starts once you hand it the new recording.
 - On a schedule (weekly, before a release), to catch silent regressions
   the frozen-evidence CI gate structurally cannot see.
 - Before telling a customer, a teammate, or a PR reviewer "this is fixed."
-
-If your stack can create a staging clone (`vapi`, `retell`), `hotato fix
-trial` (with `hotato apply --clone --yes`) automates the before/after half
-of this -- source vs. clone, re-captured -- and folds in the
-neighbouring-cases check. Use this manual walkthrough when that path
-isn't available, or the recapture is on a live production agent you can't
-clone.
 
 ## Step 1: read the original contract's stimulus and policy
 
@@ -106,20 +99,20 @@ of the raw file bytes and of the decoded PCM samples, plus sample rate and
 frame count -- the mechanical proof that Step 2/3 happened: a NEW
 recording, not the old one replayed through a looser threshold.
 
-`hotato fix trial` checks this block rather than trusting it: for every
+The before/after trial checks this block rather than trusting it: for every
 guarded fixture it validates the block, recomputes the digests from the
 audio on disk, and compares decoded PCM before vs. after, so a re-score
 can't dress up as a fresh capture. An `improved` verdict is reachable only
 on verifiable evidence; a merely-asserted or unrecomputable identity
 downgrades to `inconclusive`, never `improved`. See
-[`docs/FIX-TRIAL.md`](FIX-TRIAL.md#fresh-capture-provenance-guard-a-re-score-is-never-a-fix)
+[`docs/FIX-TRIAL.md`](retired/FIX-TRIAL.md#fresh-capture-provenance-guard-a-re-score-is-never-a-fix)
 for the full guard, table included.
 
 `hotato contract verify` on a frozen bundle skips this guard by design,
 per the two-lane table above: it re-scores the SAME recording on purpose
 (a CI regression gate on labelled evidence, not a fix claim), so identical
 audio identity there is expected, not a red flag. The guard applies only
-where a "fix" is being claimed: `fix trial`'s before/after.
+where a "fix" is being claimed: the before/after trial.
 
 ## Claim language: what each kind of evidence lets you accurately say
 
@@ -129,7 +122,7 @@ what you have:
 
 **Historical contract only**
 - How you get it: `hotato contract create` ran once; you're reading
-  `contract.json` / `hotato contract inspect`, no `verify` run since.
+  `contract.json` / `hotato pin --inspect`, no `verify` run since.
 - Accurate to say: "On \[created_at], a human labeled this call and hotato
   measured \[timing] against that label; this is the frozen record of that
   one measurement."
@@ -158,12 +151,12 @@ what you have:
   too" (one recapture is one data point, not a rate -- see Limits below).
 
 **Fresh take plus opposite-risk cases**
-- How you get it: `hotato fix trial` `improved` -- the provenance guard
+- How you get it: a before/after trial verdict of `improved` -- the provenance guard
   held on every guarded fixture (target and hold) and the hold/opposite-
   risk fixture still passed.
 - Accurate to say: "This proves the specific fresh capture scored above, at
   the revision it was captured from, including that a paired
-  hold/opposite-risk case did not flip." (The literal caution `fix trial`
+  hold/opposite-risk case did not flip." (The literal caution the trial
   prints -- see below.)
 - Overclaim to avoid: "This fix is now permanently verified" or "it will
   keep holding after future deploys." A later deploy is a new revision this
@@ -187,7 +180,7 @@ just guidance here -- a reader never has to take the caution on faith:
 - **`hotato contract verify`** (the stored-evidence row above) prints, in
   every text, HTML, and rollup render: *"This result re-measures stored
   evidence. It does not test the current agent."*
-- **`hotato fix trial`**, wherever its audio-provenance section renders (an
+- **The before/after trial**, wherever its audio-provenance section renders (an
   `improved` verdict, or a `refused`/`inconclusive` one the guard downgraded)
   prints: *"Provenance caution: this proves the specific fresh capture
   scored above, at the revision it was captured from. It does not certify a
@@ -207,7 +200,7 @@ just guidance here -- a reader never has to take the caution on faith:
 - **One recapture is one data point.** A single fresh pass doesn't
   establish a rate; run it more than once, or fold it into a battery-scale
   check (`hotato prove --before --after`,
-  [`docs/FIX-LOOP.md`](FIX-LOOP.md)) for a distribution instead of a
+  [`docs/FIX-LOOP.md`](retired/FIX-LOOP.md)) for a distribution instead of a
   single yes/no.
 - **A production recapture doesn't run in CI by itself.** Rerunning
   against the deployed agent has no automatic trigger -- wiring one (a
@@ -218,7 +211,7 @@ just guidance here -- a reader never has to take the caution on faith:
 ## What this does not stop
 
 This is an offline tool: a user who controls every input can shape what it
-measures. Nothing on this page, and nothing `hotato fix trial`'s guard
+measures. Nothing on this page, and nothing the trial's guard
 recomputes, overrides that. Specifically:
 
 - **A fresh recording of a fabricated stimulus still passes.** If the "same
@@ -238,7 +231,7 @@ recomputes, overrides that. Specifically:
   difference, and those transforms change the decoded samples of an
   otherwise-identical call. A known residual, not a claim broken.
 
-See [`docs/FIX-TRIAL.md`](FIX-TRIAL.md#what-this-does-not-stop) for the same
+See [`docs/FIX-TRIAL.md`](retired/FIX-TRIAL.md#what-this-does-not-stop) for the same
 note at length, in the context of the automated guard it applies to.
 
 ## Read more
@@ -248,8 +241,8 @@ note at length, in the context of the automated guard it applies to.
 - The two-lane distinction this page exists to close:
   [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs)
 - The automated before/after path for clone-appliable stacks:
-  [`docs/FIX-TRIAL.md`](FIX-TRIAL.md) · [`docs/APPLY.md`](APPLY.md)
+  [`docs/FIX-TRIAL.md`](retired/FIX-TRIAL.md) · [`docs/APPLY.md`](retired/APPLY.md)
 - Battery-scale before/after proof, coincidence not causation:
-  [`docs/FIX-LOOP.md`](FIX-LOOP.md)
+  [`docs/FIX-LOOP.md`](retired/FIX-LOOP.md)
 - What a contract proves, precisely:
   [`docs/CONTRACTS.md`](CONTRACTS.md#what-a-contract-proves-precisely)

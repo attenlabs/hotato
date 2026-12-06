@@ -13,7 +13,7 @@ Judges whether the caller's issue is resolved by the end of the call, or handed 
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack call-resolution --transcript call.json` |
+| Produced by | `hotato test run --rubric call-resolution --transcript call.json` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

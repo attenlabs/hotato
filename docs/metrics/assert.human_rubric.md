@@ -13,7 +13,7 @@ Your own criterion, decided by a person.
 | Method | judged |
 | Measured from | `human` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --rubrics FILE (kind: human_rubric)` |
+| Produced by | `hotato test run --rubric FILE (kind: human_rubric)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

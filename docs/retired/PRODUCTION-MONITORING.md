@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Production monitoring: durable evidence into a regression candidate
 
 Hotato's production plane accepts bounded call events, preserves ambiguity, and
@@ -5,7 +7,7 @@ turns a finalized session into an offline-verifiable regression candidate. It
 is a single-process, self-hosted evidence assembler backed by SQLite WAL. Put a
 durable OpenTelemetry Collector or message queue in front when a deployment
 needs ingress buffering across process restarts. The included
-[`deploy/control-plane`](../deploy/control-plane/README.md) bundle does this
+[`deploy/control-plane`](../../deploy/control-plane/README.md) bundle does this
 with Collector Contrib and a local persistent queue. That queue survives a
 process restart; it does not replicate data across hosts.
 
@@ -117,7 +119,7 @@ secret manager.
 ## Event envelope
 
 Every event conforms to
-[`production-event.v1.json`](../src/hotato/schema/production-event.v1.json).
+[`production-event.v1.json`](../../src/hotato/schema/production-event.v1.json).
 The envelope is CloudEvents-shaped and adds required execution authority:
 
 ```json
@@ -407,7 +409,7 @@ call-01J2Q1N4WQ/
 ```
 
 `candidate.json` conforms to
-[`production-regression-candidate.v1.json`](../src/hotato/schema/production-regression-candidate.v1.json).
+[`production-regression-candidate.v1.json`](../../src/hotato/schema/production-regression-candidate.v1.json).
 Its status is `CANDIDATE`: production evidence alone does not invent an expected
 outcome or become a CI gate. A reviewer authors the assertion and chooses which
 evidence may enter a shareable fixture.

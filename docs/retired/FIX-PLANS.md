@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Fix plans: the guarded ladder
 
 Hotato turns a failing turn-taking measurement into a reviewable, bounded

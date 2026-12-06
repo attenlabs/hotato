@@ -79,8 +79,8 @@ ships transcribes, redacts, or bleeps the audio itself: every word either
 party said is still audible in the bundle exactly as recorded.
 
 **Do not commit a production contract bundle, or a report built with
-`--embed-audio`, to a public repository.** `hotato doctor` on a real
-recording sets `--embed-audio` by default; see `docs/REPORTS.md` for the same
+`--embed-audio`, to a public repository.** A report written for a real
+recording can embed audio; see `docs/REPORTS.md` for the same
 caution scoped to reports. Use sanitized fixtures (synthetic or
 consent-cleared) for anything public, and keep a real-customer bundle or
 embedded-audio report in a private repository or controlled artifact storage.
@@ -98,7 +98,7 @@ audio-free evidence summary**: the contract id, the measured timing values,
 the trust (input-health) result, the human label, the evidence hashes
 (`source.source_audio_sha256` in `contract.json`, or a run envelope's
 `audio_provenance` sha256), the contract schema revision that produced it,
-and the pass/fail outcome. `hotato contract inspect --format json` and
+and the pass/fail outcome. `hotato pin --inspect PATH --format json` and
 `hotato contract verify --format json` already carry every one of those
 fields without the audio; reach for the bundle or an embedded-audio report
 only once that is not enough.

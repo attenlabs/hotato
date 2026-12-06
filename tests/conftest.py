@@ -16,6 +16,11 @@ import subprocess
 # the footer on real rendered pages.
 os.environ["HOTATO_NO_ATTRIBUTION"] = "1"
 
+# The one-line retirement notice (hotato.retire) goes to stderr when a retired
+# command runs; the suite switches it off so tests that read stderr see only the
+# command's own output. tests/test_retire.py clears this where it tests the notice.
+os.environ["HOTATO_NO_RETIRE_NOTICE"] = "1"
+
 _SUITES = pathlib.Path(_ROOT) / "corpus" / "suites"
 _CLASSES = pathlib.Path(_ROOT) / "corpus" / "classes"
 _EXAMPLES = pathlib.Path(_ROOT) / "examples"

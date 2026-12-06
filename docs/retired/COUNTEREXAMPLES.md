@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Counterexamples: reduce one scripted failure to a verified repro
 
 `hotato counterexample` takes one failing deterministic scripted scenario,
@@ -512,4 +514,4 @@ the command-specific proof or reduction fields. `predicate` communicates only
 through its process exit.
 
 See the complete runnable fixture in
-[`examples/counterexample/`](../examples/counterexample/).
+[`examples/counterexample/`](../../examples/counterexample/).

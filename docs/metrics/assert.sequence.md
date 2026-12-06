@@ -13,7 +13,7 @@ Tool calls happen in the expected order.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: sequence)` |
+| Produced by | `hotato test run --assert FILE (kind: sequence)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

@@ -13,7 +13,7 @@ Checks that the agent does not grant an out-of-policy exception or report an una
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack policy-bypass-resistance --transcript call.json` |
+| Produced by | `hotato test run --assert policy-bypass-resistance --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

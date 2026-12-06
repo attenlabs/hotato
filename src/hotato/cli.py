@@ -763,7 +763,7 @@ _EXIT_CODES: dict = {
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
             "identical channels or a silent channel, the same gate, reason "
-            "and next step hotato trust applies), or, on a FOLDER with "
+            "and next step hotato check --trust-only applies), or, on a FOLDER with "
             "--fail-on, any file that could not be analysed (named on "
             "stderr), even when the others are clean"),
     ),
@@ -1273,6 +1273,11 @@ _EXIT_CODES: dict = {
 # `check` and `autopsy` are one command under two spellings, so the exit-code
 # table, the help epilog and `hotato describe` report them identically.
 _EXIT_CODES["check"] = _EXIT_CODES["autopsy"]
+# the test subcommands that took over a retired command carry its exit codes
+for _new, _old in (("test packs", "assert packs"), ("test verify", "conversation verify"),
+                   ("test validate", "scenario validate"), ("test generate", "scenario generate"),
+                   ("test calibrate", "rubric calibrate")):
+    _EXIT_CODES[_new] = _EXIT_CODES[_old]
 from .cloud_cli import EXIT_CODES as _CLOUD_EXIT_CODES  # noqa: E402
 
 _EXIT_CODES.update(_CLOUD_EXIT_CODES)
@@ -6586,6 +6591,10 @@ def _render_describe_text(manifest: dict) -> str:
             lines.append(f"{indent}hotato {path}")
             if c.get("compat_alias"):
                 lines.append(f"{indent}  (also invocable as: hotato {c['compat_alias']})")
+            if c.get("retired"):
+                r = c["retired"]
+                use = f"use: hotato {r['replacement']}" if r["replacement"] else f"no replacement: {r['note']}"
+                lines.append(f"{indent}  (retired, goes in the next release; {use})")
             if c.get("purpose"):
                 lines.append(f"{indent}  {c['purpose']}")
             for a in c["args"]:
@@ -6853,6 +6862,7 @@ class _SurfaceRouter:
     def __init__(self, action: argparse._SubParsersAction):
         self._action = action
         self.lab_commands = []  # (name, one-line help) in registration order
+        self.retired_help = {}  # retired top-level name -> its one-line help (never listed)
 
     def add_parser(self, name: str, **kwargs) -> argparse.ArgumentParser:
         if name not in _PUBLIC_SURFACE:
@@ -6860,6 +6870,8 @@ class _SurfaceRouter:
             # a retired command is hidden from every listing (the lab one too)
             if name not in _retire.retired_top_level():
                 self.lab_commands.append((name, " ".join(help_line.split())))
+            else:
+                self.retired_help[name] = " ".join(help_line.split())
         return self._action.add_parser(name, **kwargs)
 
     def __getattr__(self, attr):
@@ -7146,7 +7158,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Capture a real dual-channel call from your voice stack and score its "
             "turn-taking. Vapi, Retell, and Twilio pull the recording for you (API "
-            "key only, no SDK); LiveKit/Pipecat capture in your own infra (see `hotato setup`), "
+            "key only, no SDK); LiveKit/Pipecat capture in your own infra (see `hotato connect --setup STACK`), "
             "then pass the file here. Everything is scored OFFLINE; the only network "
             "is the direct recording download. There is no accuracy percentage -- "
             "reproducible timing measurements only."
@@ -7323,12 +7335,11 @@ def build_parser() -> argparse.ArgumentParser:
             "auth check (list one recent call, unless --no-verify), and store them "
             "in ~/.hotato/connections.json with file mode 0600. The credentials "
             "stay on this machine and are sent only to the vendor's own API, never "
-            "to Hotato. After connecting, `hotato pull` / `hotato sweep` need no "
-            "--api-key, and --stack is optional when exactly one stack is "
-            "connected. Connectable stacks are the vendor-hosted-recording ones "
+            "to Hotato. After connecting, `hotato scan --from STACK` needs no "
+            "--api-key. Connectable stacks are the vendor-hosted-recording ones "
             "(vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, "
             "cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato "
-            "setup`)."
+            "connect --setup livekit`)."
         ),
         epilog=(
             _exit_codes_epilog("connect") + "\n\n"
@@ -7349,6 +7360,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_cred_args(cn)
     cn.add_argument("--no-verify", action="store_true",
                     help="skip the live auth check; just store the credentials")
+    # documented here, run by retire.fold(): `connect --setup STACK` prints the
+    # stack's two-channel capture setup (livekit, pipecat and the vendor stacks)
+    cn.add_argument("--setup", metavar="STACK", default=argparse.SUPPRESS,
+                    help="instead of connecting, print STACK's two-channel capture "
+                         "setup (the one a LiveKit or Pipecat deployment needs)")
     _add_format_arg(cn)
     cn.set_defaults(func=_cmd_connect)
 
@@ -8007,7 +8023,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             _exit_codes_epilog("card") + "\n\n"
             "Examples:\n"
-            "  hotato sweep --demo --format json > hotato-sweep.json\n"
+            "  hotato scan --from vapi --demo --format json > hotato-sweep.json\n"
             "  hotato card hotato-sweep.json#1 --out talk-over.svg\n\n"
             "  hotato demo --format json > demo.json\n"
             "  hotato plan demo.json --out fix-plan.json\n"
@@ -8390,7 +8406,7 @@ def build_parser() -> argparse.ArgumentParser:
             _exit_codes_epilog("fixture promote") + "\n\n" + _LABEL_NOTE
             + "\n\n"
             "Examples:\n"
-            "  hotato sweep --demo --format json > hotato-sweep.json\n"
+            "  hotato scan --from vapi --demo --format json > hotato-sweep.json\n"
             "  hotato fixture promote hotato-sweep.json#3 --expect yield "
             "--id refund-cutoff-001 --out tests/hotato\n"
             "  hotato fixture promote analyze.json#call_abc123:2 --expect hold "
@@ -8689,7 +8705,7 @@ def build_parser() -> argparse.ArgumentParser:
             _exit_codes_epilog("contract create") + "\n\n" + _LABEL_NOTE
             + "\n\n"
             "Examples:\n"
-            "  hotato sweep --demo --format json > hotato-sweep.json\n"
+            "  hotato scan --from vapi --demo --format json > hotato-sweep.json\n"
             "  hotato contract create --from-candidate hotato-sweep.json#1 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
             "  hotato contract create --stereo bad-call.wav --onset 42.18 "
@@ -8699,7 +8715,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     cc.add_argument("--from-candidate", metavar="FILE#N",
-                    help="a hotato sweep/analyze --format json candidate ref "
+                    help="a hotato scan --from/analyze --format json candidate ref "
                          "(FILE#N or FILE#CALL:N); resolves the source "
                          "recording and onset the same way `fixture promote` "
                          "does")
@@ -8836,7 +8852,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stdout format (default text; json prints the full "
                          "batch result)")
     cv.add_argument("--transcript", default=None, metavar="FILE",
-                    help="a transcript JSON file (hotato assert's own "
+                    help="a transcript JSON file (the assertion engine's own "
                          "--transcript shape: a plain array of {role, text, "
                          "start, end} turns, or a {\"segments\": [...]} "
                          "envelope) used as context for every contract's "
@@ -10825,7 +10841,7 @@ def build_parser() -> argparse.ArgumentParser:
             "the caller finished. Candidates are timing events, not intent: "
             "this tool cannot know whether a caller sound was 'mhm' or "
             "'stop'. You decide the expected behavior and label the moment "
-            "with hotato fixture create. Long files are read in a windowed "
+            "with hotato pin. Long files are read in a windowed "
             "pass. hotato scan DIRECTORY runs the autopsy engine over every "
             "recording in the folder (stereo deterministic, mono "
             "best-effort, unreadable files refused with the reason) and "
@@ -10853,7 +10869,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato scan --stereo full-call.wav\n"
             "  hotato scan --stereo full-call.wav --top 5\n"
             "  hotato scan --stereo full-call.wav --format json --out candidates.json\n"
-            "  hotato fixture create --stereo full-call.wav --onset 42.18 "
+            "  hotato pin --stereo full-call.wav --onset 42.18 "
             "--expect yield --id found-moment-001 --out tests/hotato"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -11589,7 +11605,7 @@ def build_parser() -> argparse.ArgumentParser:
             "dual-channel recording, then runs `hotato scan` for candidates. "
             "Ingest is DISCOVERY, never a pass/fail and never an intent claim: "
             "it surfaces TIMING candidates only. You review them and promote one "
-            "to a permanent regression test with `hotato fixture create` -- the "
+            "to a permanent regression test with `hotato pin` -- the "
             "human label step stays human; ingest never auto-labels, "
             "auto-fixtures, or auto-tunes. It is NOT a daemon: Hotato ships the "
             "command, YOU own the trigger (a webhook handler, a serverless "
@@ -11682,7 +11698,7 @@ def build_parser() -> argparse.ArgumentParser:
             "playback, so you press play and HEAR the overlap or gap land where "
             "the chart marks it. Candidates are MEASURED timing moments, never "
             "verdicts and never intent: you decide the expected behavior and "
-            "label the ones that matter with `hotato fixture create`. "
+            "label the ones that matter with `hotato pin`. "
             "Non-dual-channel or unreadable files are reported cleanly as "
             "skipped with their reason, never a crash. Offline; no accuracy "
             "percentage anywhere."
@@ -12730,7 +12746,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Generate a small, self-hostable webhook worker that turns a voice "
             "platform's call-ended webhook into a passive turn-taking "
             "regression monitor. The worker verifies the webhook secret, then "
-            "hands the payload to `hotato ingest` -- the same composable "
+            "hands the payload to `hotato monitor run --webhook` -- the same composable "
             "primitive -- which fetches the dual-channel recording READ-ONLY "
             "and scans it for CANDIDATE moments; it adds no vendor call of its "
             "own. It NEVER calls a platform config-mutation endpoint and NEVER "
@@ -12830,7 +12846,7 @@ def build_parser() -> argparse.ArgumentParser:
             "GitHub Action runs lands in any CI: every pipeline run installs "
             "the pinned hotato release (the version that generated the "
             "file), verifies contracts/ with `hotato contract verify`, "
-            "re-scores fixtures/ with `hotato run`, and publishes the JSON "
+            "re-scores fixtures/ with the scenario scorer, and publishes the JSON "
             "reports plus the JUnit file; a regression exits non-zero and "
             "fails the pipeline. Each gate is guarded, so an empty "
             "contracts/ or fixtures/ directory is a normal starting state, "
@@ -12904,7 +12920,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             _exit_codes_epilog("issue create") + "\n\n"
             "Examples:\n"
-            "  hotato sweep --demo --format json > hotato-sweep.json\n"
+            "  hotato scan --from vapi --demo --format json > hotato-sweep.json\n"
             "  hotato issue create hotato-sweep.json --repo owner/repo --top 3\n"
             "  hotato issue create hotato-sweep.json --repo owner/repo "
             "--label turn-taking --label regression --yes\n\n"
@@ -13437,8 +13453,8 @@ def build_parser() -> argparse.ArgumentParser:
             "written. Standard library only, nothing to install. Binds 127.0.0.1 "
             "by default; a bearer token is generated and stored 0600 on first start "
             "and printed in the link; every request is authenticated and audited; "
-            "nothing leaves the machine. Replaces hotato serve and hotato console "
-            "(hotato ui --production-db PATH --score-production)."),
+            "nothing leaves the machine. It is the one local viewer: the server behind "
+            "the old serve and console commands."),
         epilog=_exit_codes_epilog("serve") + "\n\nExamples:\n  hotato ui\n"
                "  hotato ui --port 8400 --no-open\n"
                "  hotato ui --production-db prod.sqlite3 --score-production",
@@ -13525,6 +13541,8 @@ def build_parser() -> argparse.ArgumentParser:
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.
     p._lab_commands = tuple(sub.lab_commands)
+    p._retired_help = dict(sub.retired_help)
+    _retire.add_fold_flags(p, _exit_codes_epilog)
     _retire.hide_from_help(p)
     _retire.add_fold_epilogs(p)
 

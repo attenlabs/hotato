@@ -13,7 +13,7 @@ Judges whether the caller's expressed sentiment holds steady or improves from th
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack sentiment-trajectory --transcript call.json` |
+| Produced by | `hotato test run --rubric sentiment-trajectory --transcript call.json` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

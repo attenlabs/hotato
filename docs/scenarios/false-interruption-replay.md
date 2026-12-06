@@ -25,7 +25,7 @@ instead of proposing a knob that trades one failure for the other.
 
 ## Pin it as a replayable contract
 
-[`hotato investigate`](../INVESTIGATE.md) finds the moment; the demo
+[`hotato check --rank`](../INVESTIGATE.md) finds the moment; the demo
 recording ships in the repo:
 
 ```console

@@ -1,6 +1,6 @@
 # Trust matrix: what Hotato does for each input condition
 
-Before Hotato scores a recording, `hotato trust` checks the audio and
+Before Hotato scores a recording, `hotato check --trust-only` checks the audio and
 decides whether a score would mean anything -- catching a bad export before
 it becomes a confident-looking but hollow verdict. This page is the exact
 contract: input condition on the left, Hotato's behavior on the right. It
@@ -21,8 +21,8 @@ rows below implement is stated once in
 | Channel swap risk | `eligible for scan` **plus** `possible channel swap` warning | 0 | Scores -- but confirm the mapping first (`--caller-channel` / `--agent-channel`); a swap silently inverts every yield/hold. |
 | High crosstalk / echo bleed | `eligible for scan` **plus** high `crosstalk: coherence` warning | 0 | Scores at **lower confidence.** `scan` tags the moment `echo_correlated_activity`; a "yield" there may be the agent hearing itself. |
 | Mixed mono (single channel) | `NOT SCORABLE: single channel, caller and agent cannot be told apart` | 2 | **Refused by default.** Export dual-channel, or use one of the two opt-in escapes below. |
-| Mono, opt-in `--allow-mono` | Accepted in **degraded mode**, results **indicative only** | 0 | Used by `capture` / `pull` / `sweep` for a mono-only stack. Talk-over can't be attributed, so no SLA gate fires; dual-channel stays the gold reference. |
-| Mono, opt-in `--diarize` | Separability **tier**: `high` / `low` / `refuse` | 0 (high/low), 2 (refuse) | The separation front-end. `hotato run --mono call.wav --diarize` scores it; `low` stamps the verdict `indicative_only`. Dual-channel stays the gold reference. |
+| Mono, opt-in `--allow-mono` | Accepted in **degraded mode**, results **indicative only** | 0 | Used by `scan --from` for a mono-only stack. Talk-over can't be attributed, so no SLA gate fires; dual-channel stays the gold reference. |
+| Mono, opt-in `--diarize` | Separability **tier**: `high` / `low` / `refuse` | 0 (high/low), 2 (refuse) | The separation front-end. Scoring through `--diarize` scores it; `low` stamps the verdict `indicative_only`. Dual-channel stays the gold reference. |
 | Short backchannel ("mhm") overlap | Outside `trust`'s scope; `scan` lists it as a **candidate** | 0 | **Candidate only, human labels.** `trust`/`scan` report the timing; you always label `yield` vs `hold`. |
 | Noisy / false-positive candidate | `trust` warns (clipping, crosstalk, hot capture); `scan` still lists the candidate | 0 | Surfaced **with** the warning, as a candidate for you to inspect and label `hold`. |
 
@@ -48,7 +48,7 @@ something.
 Mono is refused by default: one channel cannot separate the two parties.
 Two opt-in escapes exist, both indicative only.
 
-**1. `--allow-mono` (degraded mode).** On `capture`, `pull`, and `sweep`,
+**1. `--allow-mono` (degraded mode).** On `scan --from`,
 the `--allow-mono` flag (or `HOTATO_ALLOW_MONO=1`) accepts a mono-only
 recording from a mono stack. Nothing is separated, so talk-over can't be
 attributed to caller or agent: the result is explicitly indicative and no
@@ -59,7 +59,7 @@ signal still beats none.
 (`pip install 'hotato[diarize]'`) runs a local diarizer and reports a
 confidence tier before you score:
 
-- **high**: confidently separable. `hotato run --mono call.wav --diarize`
+- **high**: confidently separable. Scoring the mono file through `--diarize`
   gives a diarized-mono verdict. Exit 0.
 - **low**: separable but only indicative (voices close, overlap elevated).
   The verdict is stamped `indicative_only`; no SLA gate fires. Exit 0.

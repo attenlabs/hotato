@@ -82,13 +82,12 @@ def test_cli_budget_exhaustion_writes_capsule_and_exits_one(tmp_path, capsys):
     assert output.is_dir()
 
 
-def test_lab_listing_promises_explicit_proof_status_not_unconditional_minimality():
-    # counterexample lives on the lab surface (1.17.0 narrowing), so its
-    # one-line description renders in `hotato lab --help` rather than the
-    # top-level listing.
-    help_text = " ".join(cli._render_lab_help(cli.build_parser()).split())
-    assert "offline regression capsule with explicit proof status" in help_text
-    assert "into a minimal, portable regression capsule" not in help_text
+def test_help_line_promises_explicit_proof_status_not_unconditional_minimality():
+    # counterexample is retired: still registered and runnable, but hidden from every
+    # listing, so its one-line description is read from what the parser registered.
+    line = " ".join(cli.build_parser()._retired_help["counterexample"].split())
+    assert "offline regression capsule with explicit proof status" in line
+    assert "into a minimal, portable regression capsule" not in line
 
 
 def test_cli_refusal_is_structured_json_and_leaves_no_partial_output(tmp_path, capsys):

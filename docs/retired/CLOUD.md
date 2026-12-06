@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # hotato cloud: the team web app
 
 A web app for a team: scored production calls, persona test runs, alert rules, and the
@@ -14,7 +16,7 @@ docker compose up
 From a fresh clone this builds the console, starts Postgres, generates the secrets, seeds a
 read-only demo workspace and prints the URL and the first sign-in's password. Open
 `http://localhost:8080`. Everyone else joins through an invite link from Settings. Settings,
-upgrades and the one-click hosts: [`SELF-HOST.md`](SELF-HOST.md).
+upgrades and the one-click hosts: [`SELF-HOST.md`](../SELF-HOST.md).
 
 Advanced: to pass every secret by hand, with no demo seed, use the manual compose file. The
 first visit to `/signup` then creates the first account and its organisation; after that

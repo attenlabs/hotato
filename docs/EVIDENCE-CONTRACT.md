@@ -22,7 +22,7 @@ gate re-run it, and it alone enters the Voice Stability denominator.
 A mixed single channel cannot attribute energy to a speaker by itself, but
 metadata a provider or pipeline supplies alongside it can: a
 speaker-attributed transcript, a voice-pipeline trace, tool-call logs, or a
-diarizer's turn labels (`hotato run --mono call.wav --diarize`,
+diarizer's turn labels (`hotato pin --mono call.wav --diarize`,
 [DIARIZE.md](DIARIZE.md)). A finding here is **attributable**: something
 assigned the speech to a speaker, and the finding names that source. The
 production evidence plane records it, weakest claim first -- `submitted`,
@@ -48,7 +48,7 @@ Stability denominator.
 An input that supports none of the above -- an unreadable file, a silent
 required channel, a mixed export where a deterministic verdict was asked
 for -- is **refused** (exit `2`): hotato scores nothing and prints the reason
-and the next step -- the recording scaffold for your stack (`hotato setup`),
+and the next step -- the recording scaffold for your stack (`hotato connect --setup STACK`),
 the input health check (`hotato check call.wav --trust-only`), or the mono escapes
 above. A refusal leaves no artifact and never becomes a number, so a green or
 red build only ever reports calls that were scored.

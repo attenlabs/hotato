@@ -193,8 +193,8 @@ those projects own their protocols.
 Two optional concrete adapters cover common local paths without changing that
 separation: `LiveKitCallerSession` joins a LiveKit room through the Python RTC
 SDK, and `PiperCallerTTS` invokes a local Piper model with bounded,
-digest-bound provenance. See [Direct LiveKit caller session](LIVEKIT-CALLER-SESSION.md)
-and [Local Piper caller speech](PIPER-CALLER-TTS.md). Neither adapter claims
+digest-bound provenance. See [Direct LiveKit caller session](retired/LIVEKIT-CALLER-SESSION.md)
+and [Local Piper caller speech](retired/PIPER-CALLER-TTS.md). Neither adapter claims
 PSTN delivery, carrier behavior, or speech quality from successful local
 execution.
 

@@ -37,7 +37,7 @@ hotato prove --contracts contracts
 
 1. List calls newer than the stored cursor (the first cycle looks back
    `--since`, default 1h).
-2. Fetch each recording with the same adapters as `hotato pull`, so credentials
+2. Fetch each recording with the same adapters as `hotato scan --from`, so credentials
    resolve identically (flag, then `hotato connect`, then `VAPI_API_KEY` /
    `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
    recording out of its folder (below).

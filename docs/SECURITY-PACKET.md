@@ -64,7 +64,7 @@ system you named, or add a flag that does:
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
 | `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
 | `--diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
-| placing a test call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
+| placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
 turned off. Standard proxy variables are honoured; `HOTATO_NO_PROXY=1` ignores
@@ -141,7 +141,7 @@ The threat model also covers the self-hosted team workspace (`hotato ui`):
 it binds `127.0.0.1` unless you pass `--host`, every request needs a token,
 and its two write routes (pin-to-contract and review labels) are protected
 against cross-site requests. Placing a
-live test call (`hotato drive`) needs an explicit confirmation.
+live test call needs an explicit confirmation.
 
 Recordings themselves carry sensitive content (names, account numbers,
 voices). hotato's redaction hides metadata, not spoken words.

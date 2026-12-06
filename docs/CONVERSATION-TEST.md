@@ -12,7 +12,7 @@ on its own, including in `--format json`.
 This is the single documented end-to-end conversation-QA workflow:
 
 ```
-hotato test new   ->   hotato test run   ->   hotato conversation verify
+hotato test new   ->   hotato test run   ->   hotato test verify
    (author a file)          (evaluate a call)        (digest-check the artifact)
 ```
 

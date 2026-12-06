@@ -30,7 +30,7 @@ Then it emits three things.
 
 ### 1. A ranked dashboard
 
-One card per top moment, in the [`hotato report`](REPORTS.md) house
+One card per top moment, in the [report](REPORTS.md) house
 style: the call file, timestamp, candidate kind, measured number, and a
 to-scale caller/agent timeline (activity spans, the talk-over band, the
 onset marker, and a yield marker where the agent went silent).

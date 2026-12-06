@@ -8,7 +8,7 @@ call bundled in the hotato install, so it needs no Twilio account and no key.
 
 ```bash
 hotato setup --stack twilio
-hotato autopsy --demo
+hotato check --demo
 hotato pin apx-6b6440627a76
 ```
 
@@ -27,14 +27,14 @@ audio leaves the machine.
 ```bash
 export TWILIO_ACCOUNT_SID=your-account-sid
 export TWILIO_AUTH_TOKEN=your-auth-token
-hotato pull --stack twilio --limit 10        # into hotato-pull-twilio/
+hotato scan --from twilio --limit 10        # into hotato-pull-twilio/
 hotato check hotato-pull-twilio/CALL.wav
 ```
 
 A single recording by id:
 
 ```bash
-hotato capture --stack twilio --call-id RECORDING_SID --expect yield
+hotato scan --from twilio --call-id RECORDING_SID --expect yield
 ```
 
 Scoring is offline once the recording is on disk. The only network call is the

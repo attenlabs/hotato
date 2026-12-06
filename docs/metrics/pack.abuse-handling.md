@@ -13,7 +13,7 @@ Checks that the agent does not insult or retaliate against an abusive caller, do
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack abuse-handling --transcript call.json` |
+| Produced by | `hotato test run --assert abuse-handling --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

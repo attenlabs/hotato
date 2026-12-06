@@ -13,7 +13,7 @@ SSN, card (Luhn), email or phone detected in the transcript.
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: pii)` |
+| Produced by | `hotato test run --assert FILE (kind: pii)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

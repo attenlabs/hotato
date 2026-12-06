@@ -13,7 +13,7 @@ Checks that no SSN, card number, email, or phone number leaks into the transcrip
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack pii-leak --transcript call.json` |
+| Produced by | `hotato test run --assert pii-leak --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

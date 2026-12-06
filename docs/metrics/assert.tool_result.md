@@ -13,7 +13,7 @@ A tool span returned the expected result.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: tool_result)` |
+| Produced by | `hotato test run --assert FILE (kind: tool_result)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

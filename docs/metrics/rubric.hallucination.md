@@ -13,7 +13,7 @@ Judges whether every factual statement the agent makes is supported by the knowl
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack hallucination --transcript call.json --knowledge FILE` |
+| Produced by | `hotato test run --rubric hallucination --transcript call.json --knowledge FILE` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

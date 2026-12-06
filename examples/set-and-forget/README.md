@@ -10,10 +10,10 @@ pointing it at your own stack.
 ## 0. Try it now, no stack connected
 
 ```bash
-hotato sweep --demo --format json > hotato-sweep.json
-hotato fixture promote hotato-sweep.json#2 --expect yield \
+hotato scan --from vapi --demo --format json > hotato-sweep.json
+hotato pin --promote hotato-sweep.json#2 --expect yield \
     --id demo-missed-interruption --out tests/hotato
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+hotato prove --contracts tests/hotato
 # exit code 1: a real missed-interruption moment from the demo battery is now pinned
 ```
 
@@ -42,7 +42,7 @@ reports candidates. Read `reports/sweep-<date>.html` in the morning, and
 promote the ones that are real:
 
 ```bash
-hotato fixture promote "reports/sweep-2026-07-08.json#3" --expect yield \
+hotato pin --promote "reports/sweep-2026-07-08.json#3" --expect yield \
     --id refund-cutoff-002 --out tests/hotato
 ```
 

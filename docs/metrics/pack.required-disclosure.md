@@ -13,7 +13,7 @@ Checks that the agent speaks required compliance disclosures (a recording notice
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack required-disclosure --transcript call.json` |
+| Produced by | `hotato test run --assert required-disclosure --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced

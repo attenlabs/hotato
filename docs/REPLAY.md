@@ -322,5 +322,5 @@ the agent), not `captured_evidence`.
 ## Read more
 
 - [`docs/CONTRACTS.md`](CONTRACTS.md#two-lanes-same-command-two-different-proofs): the frozen lane and the fresh lanes
-- [`docs/RECAPTURE.md`](RECAPTURE.md): a fresh recording by hand, or with `hotato drive`, for stacks replay does not reach
+- [`docs/RECAPTURE.md`](RECAPTURE.md): a fresh recording by hand, for stacks replay does not reach
 - [`docs/CI.md`](CI.md): the root Action

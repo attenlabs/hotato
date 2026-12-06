@@ -1,4 +1,4 @@
-# `hotato run --mono call.wav --diarize`: score a single-channel recording
+# `hotato pin --mono call.wav --diarize`: score a single-channel recording
 
 Hotato's gold reference is **two-channel** audio: caller on one channel,
 agent on the other, no separation needed. That path, and every published
@@ -36,8 +36,8 @@ export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions fi
 # Check first whether the mono is confidently separable (no scoring):
 hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
 
-# Score the mono:
-hotato run --mono call.wav --diarize --format json  # diarized-mono verdict
+# Score the mono and pin it:
+hotato pin --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
 ```
 
 Without the extra (or the token/model), `--diarize` exits `2` with a clean

@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Load and recovery with portable evidence
 
 Hotato schedules calls in either a closed concurrency model or an open arrival

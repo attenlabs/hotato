@@ -64,7 +64,7 @@ The minimum evidence pack for launch:
 ## Public PR (target 1)
 
 - **Goal:** one open pull request that adds a promoted fixture to a repository,
-  via `hotato pr create`, so the fixture-to-CI path is visible end to end.
+  so the fixture-to-CI path is visible end to end.
 - **Gap:** depends on at least one consented, publishable fixture landing first.
 
 ## What "done" means

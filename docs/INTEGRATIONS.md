@@ -25,7 +25,7 @@ status, start time and duration, the transcript under `transcript.segments`
 calls, and the provider's own fields. `authority` says where it came from:
 `provider_reported` (the provider's API) or `client_event_log` (your agent's
 log). A turn's `end` stays `null` when the provider reports only its start.
-The record is a transcript file, so `hotato assert run --transcript
+The record is a transcript file, so `hotato test run --assert FILE --transcript
 <audio>.call.json` reads it directly.
 
 ## ElevenLabs Agents
@@ -100,19 +100,6 @@ Record calls with `RecordingChannels=dual` (TeXML) or `record_channels=dual`
 A single-channel recording is refused unless you pass `--allow-mono`. If the
 parties come out swapped, score with `--caller-channel 1 --agent-channel 0`.
 
-Place an outbound test call, next to Twilio:
-
-```bash
-hotato drive caller.scenario.json --stack telnyx --to +15551230000 \
-    --from +15559870000 --connection-id "$TELNYX_CONNECTION_ID" --yes
-```
-
-The scenario's caller script is sent as inline TeXML to
-`POST /v2/texml/calls/{connection_id}`, recorded dual-channel. hotato then
-waits for the call to end, pulls the recording and scores it. Each run bills
-one phone call. `--yes` (or `HOTATO_DRIVE_OPT_IN=1`) is the required
-opt-in. More detail is in [DRIVE-A-CALL.md](DRIVE-A-CALL.md).
-
 ## More platforms pulled from their APIs
 
 Every platform below works the same way. Set the variables (or pass the
@@ -154,7 +141,7 @@ Platform notes:
 - **Daily / Pipecat Cloud**: Pipecat Cloud bots record in Daily rooms, so
   their calls are pulled with the `daily` stack. A raw-tracks recording (one
   file per participant) is refused with the reason. Download its tracks and
-  score them with `hotato capture --caller caller.wav --agent agent.wav`.
+  score them with `hotato check` once you have joined the two tracks into one two-channel WAV.
 - **Plivo**: searches the last 7 days by default. `--since` reaches back at
   most 30 days, the API's limit.
 - **Genesys Cloud**: uses an OAuth client-credentials client. Only `api.`
@@ -174,8 +161,7 @@ Platform notes:
 - **Kore.ai**: downloads the session's `mixed` recording file. Its media
   link carries its own token, so the API key is not sent with it.
 
-The console (`hotato cloud`) saves keys for these platforms on its Settings
-page. A platform that needs several values takes them in one field, joined
+A platform that needs several values takes them in one field, joined
 with colons in the order the field's hint shows: for example
 `AUTH_ID:AUTH_TOKEN` for Plivo, or
 `ACCESS_KEY_ID:SECRET_ACCESS_KEY:REGION:INSTANCE_ID` for Amazon Connect.

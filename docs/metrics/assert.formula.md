@@ -13,7 +13,7 @@ A boolean formula over other assertion results.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: formula)` |
+| Produced by | `hotato test run --assert FILE (kind: formula)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced
