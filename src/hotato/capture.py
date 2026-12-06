@@ -1363,7 +1363,7 @@ Then open the recording and turn a bad moment into a test:
 
     hotato check hotato-output/<session>/session.wav
     hotato pin <id printed by check>
-    hotato prove --contracts contracts --replay-agent 'cmd:<your agent command>'
+    hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'
 
 Guides: docs/livekit-reporter.md, docs/integrations-pipecat-livekit.md.
 '''
@@ -1392,7 +1392,7 @@ Then open the recording and turn a bad moment into a test:
 
     hotato check hotato-output/<session>/session.wav
     hotato pin <id printed by check>
-    hotato prove --contracts contracts --replay-agent 'cmd:<your agent command>'
+    hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'
 
 Guides: docs/pipecat-observer.md, docs/integrations-pipecat-livekit.md.
 '''

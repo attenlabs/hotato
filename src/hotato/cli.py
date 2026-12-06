@@ -10707,7 +10707,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato pin apx-cc33f46fad58\n"
             "  hotato pin apx-cc33f46fad58#1\n"
             "  hotato pin apx-cc33f46fad58#1 --expect hold --id mhm-was-fine-001\n"
-            "  hotato prove --contracts contracts --replay-agent 'cmd:<your agent command>'"
+            "  hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
