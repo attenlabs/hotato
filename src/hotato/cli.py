@@ -22,6 +22,8 @@ from . import capture as _capture
 from . import errors as _errors
 from ._engine.score import ScoreConfig
 from ._engine.vad import VADParams
+from .channels import parse_channel as _channel_arg
+from .channels import settle_agent_channel as _settle_channels
 from .core import (
     SNR_GATE_DEFAULT_DB,
     SUITE_ID,
@@ -5633,7 +5635,9 @@ def _cmd_autopsy(args) -> int:
     result, html_str = _autopsy.run_autopsy(
         args.recording, cost_config=cost_config, trace=trace_vt,
         embed_audio=not getattr(args, "no_audio", False),
-        stack=getattr(args, "stack", None))
+        stack=getattr(args, "stack", None),
+        caller_channel=args.caller_channel, agent_channel=args.agent_channel,
+        channel_explicit=getattr(args, "channel_explicit", False))
     report_dir = os.path.dirname(result["report_path"])
     if report_dir:
         os.makedirs(report_dir, exist_ok=True)
@@ -5811,7 +5815,9 @@ def _cmd_scan_folder(args) -> int:
         previous = _scangate.load_previous(args.against,
                                            min_gap_sec=args.min_gap)
     result, calls_raw = _scanfolder.run_scan_folder(
-        args.directory, cost_config=cost_config, min_gap_sec=args.min_gap)
+        args.directory, cost_config=cost_config, min_gap_sec=args.min_gap,
+        caller_channel=args.caller_channel, agent_channel=args.agent_channel,
+        channel_explicit=getattr(args, "channel_explicit", False))
     gate = None
     if previous is not None:
         gate = _scangate.compare_runs(
@@ -5875,12 +5881,6 @@ def _cmd_scan(args) -> int:
                 "--out names the single-recording candidates file; the "
                 "folder health report writes its content-addressed report "
                 "and envelope under hotato-output/."
-            )
-        if args.caller_channel != 0 or args.agent_channel != 1:
-            raise ValueError(
-                "--caller-channel/--agent-channel apply to hotato scan "
-                "--stereo; the folder health report reads caller on channel "
-                "0 and agent on channel 1 (the autopsy engine's mapping)."
             )
         return _cmd_scan_folder(args)
     if not args.stereo:
@@ -6945,8 +6945,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not read or write the transcript cache at all "
                         "(every --transcribe run transcribes fresh; no drift "
                         "baseline is kept)")
-    r.add_argument("--caller-channel", type=int, default=0)
-    r.add_argument("--agent-channel", type=int, default=1)
+    r.add_argument("--caller-channel", type=_channel_arg, default=0)
+    r.add_argument("--agent-channel", type=_channel_arg, default=1)
     r.add_argument("--confirm-channels", action="store_true",
                    help="confirm the caller/agent channel mapping is correct, "
                         "suppressing the channel-mapping caveat a suspected swap "
@@ -7029,8 +7029,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--onset", type=float, default=None, help="caller onset in seconds (else auto-detected)")
     c.add_argument("--expect", default="yield", choices=["yield", "hold"],
                    help="'yield' (agent should stop for the caller) or 'hold' (caller event is a backchannel)")
-    c.add_argument("--caller-channel", type=int, default=0)
-    c.add_argument("--agent-channel", type=int, default=1)
+    c.add_argument("--caller-channel", type=_channel_arg, default=0)
+    c.add_argument("--agent-channel", type=_channel_arg, default=1)
     c.add_argument("--out", default=None, help="where to write the downloaded recording (else a temp file)")
     _add_format_arg(c)
     c.set_defaults(func=_cmd_capture)
@@ -7307,8 +7307,8 @@ def build_parser() -> argparse.ArgumentParser:
     sw.add_argument("--dir", default=None, metavar="DIR",
                     help="download directory for the pulled recordings "
                          "(default hotato-sweep-<stack>)")
-    sw.add_argument("--caller-channel", type=int, default=0)
-    sw.add_argument("--agent-channel", type=int, default=1)
+    sw.add_argument("--caller-channel", type=_channel_arg, default=0)
+    sw.add_argument("--agent-channel", type=_channel_arg, default=1)
     sw.add_argument("--top", type=int, default=25,
                     help="cap the ranked moments shown (0 shows all; default 25)")
     sw.add_argument("--audio-top", type=int, default=8,
@@ -7376,8 +7376,8 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--stack", default="generic",
                     choices=["generic", "vapi", "twilio", "livekit", "pipecat", "retell"],
                     help="voice stack the recording came from (labels the fix knob only)")
-    rp.add_argument("--caller-channel", type=int, default=0)
-    rp.add_argument("--agent-channel", type=int, default=1)
+    rp.add_argument("--caller-channel", type=_channel_arg, default=0)
+    rp.add_argument("--agent-channel", type=_channel_arg, default=1)
     rp.add_argument("--embed-audio", action="store_true",
                     help="embed the exact scored audio under each timeline as an "
                          "inline base64 WAV with a native player. The report stays "
@@ -7509,8 +7509,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--stack", default="generic",
                    choices=["generic", "vapi", "twilio", "livekit", "pipecat", "retell"],
                    help="voice stack the recording came from (labels the fix knob only)")
-    x.add_argument("--caller-channel", type=int, default=0)
-    x.add_argument("--agent-channel", type=int, default=1)
+    x.add_argument("--caller-channel", type=_channel_arg, default=0)
+    x.add_argument("--agent-channel", type=_channel_arg, default=1)
     x.add_argument("--out", required=True, metavar="DIR",
                    help="output directory (created if missing): events.csv, "
                         "frames.csv, envelope.json")
@@ -7579,8 +7579,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--suffix", default=None,
                    help="recording filename suffix (default: auto-detect among "
                         ".wav, .stereo.wav, .example.wav)")
-    b.add_argument("--caller-channel", type=int, default=0)
-    b.add_argument("--agent-channel", type=int, default=1)
+    b.add_argument("--caller-channel", type=_channel_arg, default=0)
+    b.add_argument("--agent-channel", type=_channel_arg, default=1)
     b.add_argument("--out", default=None, metavar="PATH",
                    help="write the benchmark result JSON here (default: stdout)")
     b.add_argument("--fail-on-regression", action="store_true",
@@ -7706,8 +7706,8 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stack", default="generic",
                    choices=["generic", "vapi", "twilio", "livekit", "pipecat", "retell"],
                    help="voice stack the recording came from (labels the fix knob only)")
-    d.add_argument("--caller-channel", type=int, default=0)
-    d.add_argument("--agent-channel", type=int, default=1)
+    d.add_argument("--caller-channel", type=_channel_arg, default=0)
+    d.add_argument("--agent-channel", type=_channel_arg, default=1)
     d.add_argument("--out", default=None, metavar="PATH",
                    help="where to write the report (default: a temp file)")
     d.add_argument("--format", default="text", choices=["json", "text"],
@@ -7814,9 +7814,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="(--stereo) your human label for the top candidate; creates a contract")
     st.add_argument("--onset", type=float, default=None,
                     help="(--stereo) pin the caller onset in seconds (else the top candidate)")
-    st.add_argument("--caller-channel", type=int, default=0,
+    st.add_argument("--caller-channel", type=_channel_arg, default=0,
                     help="(--stereo) caller channel index")
-    st.add_argument("--agent-channel", type=int, default=1,
+    st.add_argument("--agent-channel", type=_channel_arg, default=1,
                     help="(--stereo) agent channel index")
     st.set_defaults(func=_cmd_start)
 
@@ -8186,8 +8186,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="keep the full recording and the original onset instead of clipping")
     fc.add_argument("--force", action="store_true",
                     help="overwrite an existing fixture with the same id")
-    fc.add_argument("--caller-channel", type=int, default=0)
-    fc.add_argument("--agent-channel", type=int, default=1)
+    fc.add_argument("--caller-channel", type=_channel_arg, default=0)
+    fc.add_argument("--agent-channel", type=_channel_arg, default=1)
     fc.add_argument("--reviewer", default=None, metavar="NAME",
                     help="the accountable human who reviewed this recording and "
                          "chose --expect; bound into the signed label-record. "
@@ -8275,8 +8275,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="keep the full recording and the original onset instead of clipping")
     fp.add_argument("--force", action="store_true",
                     help="overwrite an existing fixture with the same id")
-    fp.add_argument("--caller-channel", type=int, default=0)
-    fp.add_argument("--agent-channel", type=int, default=1)
+    fp.add_argument("--caller-channel", type=_channel_arg, default=0)
+    fp.add_argument("--agent-channel", type=_channel_arg, default=1)
     _add_format_arg(fp, choices=("text", "json"))
     fp.set_defaults(func=_cmd_fixture_promote)
 
@@ -8608,8 +8608,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "instead of clipping")
     cc.add_argument("--force", action="store_true",
                     help="overwrite an existing contract with the same id")
-    cc.add_argument("--caller-channel", type=int, default=0)
-    cc.add_argument("--agent-channel", type=int, default=1)
+    cc.add_argument("--caller-channel", type=_channel_arg, default=0)
+    cc.add_argument("--agent-channel", type=_channel_arg, default=1)
     cc.add_argument("--confirm-channels", action="store_true",
                     help="human confirmation that the caller/agent channel "
                          "mapping is correct despite a suspected swap or "
@@ -10451,8 +10451,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="fail bound applied identically to both takes")
     cp.add_argument("--max-time-to-yield", type=float, default=None,
                     help="fail bound applied identically to both takes")
-    cp.add_argument("--caller-channel", type=int, default=0)
-    cp.add_argument("--agent-channel", type=int, default=1)
+    cp.add_argument("--caller-channel", type=_channel_arg, default=0)
+    cp.add_argument("--agent-channel", type=_channel_arg, default=1)
     _add_format_arg(cp, choices=("text", "json"))
     cp.add_argument("--out", default=None, metavar="PATH",
                     help="also write the self-contained HTML report: the "
@@ -10542,6 +10542,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "block to the JSON, and a trace_evidence sentence "
                          "to each incident the spans fall near. An invalid "
                          "file is refused (exit 2).")
+    au.add_argument("--caller-channel", type=_channel_arg, default=0,
+                    metavar="left|right",
+                    help="which channel of the two-channel recording is the "
+                         "caller: left (channel 0, the default), right "
+                         "(channel 1) or a channel number. No platform "
+                         "documents the order; the report says which one was "
+                         "used and warns when the recording looks swapped.")
+    au.add_argument("--agent-channel", type=_channel_arg, default=1,
+                    metavar="left|right",
+                    help="the agent's channel (default: the one the caller "
+                         "is not on)")
     au.add_argument("--no-audio", action="store_true",
                     help="leave the audio clips out of the HTML report "
                          "(by default each problem carries a short clip, "
@@ -10687,8 +10698,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--tolerance", type=float, default=None, metavar="SEC",
                     help="with --against: seconds the worst magnitude may "
                          "rise or fall before it counts (default 0.15)")
-    sc.add_argument("--caller-channel", type=int, default=0)
-    sc.add_argument("--agent-channel", type=int, default=1)
+    sc.add_argument("--caller-channel", type=_channel_arg, default=0)
+    sc.add_argument("--agent-channel", type=_channel_arg, default=1)
     sc.add_argument("--top", type=int, default=20,
                     help="cap the printed candidates by salience (overlap or "
                          "gap length, longest first); 0 shows all (default 20)")
@@ -11363,8 +11374,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--egress-opt-in", action="store_true",
                     help="permit the HOSTED --diarizer pyannoteai to upload audio "
                          "off this machine")
-    tr.add_argument("--caller-channel", type=int, default=0)
-    tr.add_argument("--agent-channel", type=int, default=1)
+    tr.add_argument("--caller-channel", type=_channel_arg, default=0)
+    tr.add_argument("--agent-channel", type=_channel_arg, default=1)
     tr.add_argument("--format", default="text", choices=["text", "json"],
                     help="output format (default text; json for agents)")
     tr.set_defaults(func=_cmd_trust)
@@ -11432,8 +11443,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="let the fetch pull a mono-only recording (retell/twilio); "
                          "discovery still needs 2 channels to attribute overlap, so "
                          "a mono mix is reported not-scorable (exit 2)")
-    ig.add_argument("--caller-channel", type=int, default=0)
-    ig.add_argument("--agent-channel", type=int, default=1)
+    ig.add_argument("--caller-channel", type=_channel_arg, default=0)
+    ig.add_argument("--agent-channel", type=_channel_arg, default=1)
     ig.add_argument("--top", type=int, default=20,
                     help="cap the listing by salience (longest overlap or gap "
                          "first); 0 shows all (default 20)")
@@ -11499,8 +11510,8 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("folder", metavar="FOLDER",
                     help="a directory of dual-channel call recordings (WAVs); "
                          "walked recursively, label-free")
-    an.add_argument("--caller-channel", type=int, default=0)
-    an.add_argument("--agent-channel", type=int, default=1)
+    an.add_argument("--caller-channel", type=_channel_arg, default=0)
+    an.add_argument("--agent-channel", type=_channel_arg, default=1)
     an.add_argument("--top", type=int, default=25,
                     help="cap the ranked moments shown in the dashboard (and the "
                          "stdout JSON) by salience, longest overlap or gap first; "
@@ -12181,8 +12192,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="allow pulling a mono/mixed stack recording "
                          "(degraded; it will not be candidate-eligible for "
                          "separated scoring)")
-    iv.add_argument("--caller-channel", type=int, default=0)
-    iv.add_argument("--agent-channel", type=int, default=1)
+    iv.add_argument("--caller-channel", type=_channel_arg, default=0)
+    iv.add_argument("--agent-channel", type=_channel_arg, default=1)
     iv.add_argument("--min-gap", type=float, default=2.0,
                     help="minimum response gap in seconds to surface as a "
                          "candidate (default 2.0)")
@@ -12273,8 +12284,8 @@ def build_parser() -> argparse.ArgumentParser:
                           "instead of clipping")
     ivl.add_argument("--force", action="store_true",
                      help="overwrite an existing contract with the same id")
-    ivl.add_argument("--caller-channel", type=int, default=0)
-    ivl.add_argument("--agent-channel", type=int, default=1)
+    ivl.add_argument("--caller-channel", type=_channel_arg, default=0)
+    ivl.add_argument("--agent-channel", type=_channel_arg, default=1)
     ivl.add_argument("--confirm-channels", action="store_true",
                      help="human confirmation that the caller/agent channel "
                           "mapping is correct despite a suspected swap or "
@@ -12375,9 +12386,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     msq.add_argument("recording", metavar="FILE",
                      help="a WAV recording (two-channel: caller and agent)")
-    msq.add_argument("--caller-channel", type=int, default=0, metavar="N",
+    msq.add_argument("--caller-channel", type=_channel_arg, default=0, metavar="N",
                      help="the caller's channel index (default 0)")
-    msq.add_argument("--agent-channel", type=int, default=1, metavar="N",
+    msq.add_argument("--agent-channel", type=_channel_arg, default=1, metavar="N",
                      help="the agent's channel index (default 1)")
     # SUPPRESS: the flag may sit before or after the subcommand; an unset
     # subparser default must not overwrite the value given to `metrics`.
@@ -13082,8 +13093,8 @@ def build_parser() -> argparse.ArgumentParser:
     frun.add_argument("--recordings", nargs="*", default=None, metavar="WAV",
                       help="dual-channel recordings to ingest+discover (offline; live "
                            "pull from a connection needs credentials)")
-    frun.add_argument("--caller-channel", type=int, default=0, metavar="N")
-    frun.add_argument("--agent-channel", type=int, default=1, metavar="N")
+    frun.add_argument("--caller-channel", type=_channel_arg, default=0, metavar="N")
+    frun.add_argument("--agent-channel", type=_channel_arg, default=1, metavar="N")
     frun.add_argument("--notify", action="append", default=None, metavar="URL",
                       help="POST a JSON summary (counts, top candidate timing, "
                            "local artifact paths -- no audio, no credentials, "
@@ -13424,7 +13435,9 @@ def main(argv=None) -> int:
     raw = lab if lab is not None else raw
     raw = _route_investigate_label(raw) or raw
     rerouted = _route_bare_folder(raw, parser)
-    args = parser.parse_args(rerouted if rerouted is not None else raw)
+    parsed_argv = rerouted if rerouted is not None else raw
+    args = parser.parse_args(parsed_argv)
+    _settle_channels(args, parsed_argv)
     # Bare `hotato` (no subcommand): the first-run screen (logo + the one
     # command to try). See hotato/intro.py.
     if getattr(args, "func", None) is None:

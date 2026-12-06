@@ -29,8 +29,8 @@ separated turn-taking without `--allow-mono`.
 
 - **Vapi**
   - List recent calls: `GET https://api.vapi.ai/call` (params `limit`, `createdAtGt/Lt`) → JSON array of Call objects (`id`, `createdAt`)
-  - Fetch recording: `GET /call/{id}` → `artifact.recording.stereoUrl` (current); deprecated fallbacks `artifact.stereoRecordingUrl`, `call.stereoRecordingUrl`
-  - Channel basis: `stereoUrl` is a distinct 2-channel file (customer ch0, assistant ch1)
+  - Fetch recording: `GET /call/{id}` → the separate customer and assistant recordings (`artifact.recording.mono.customerUrl` and `assistantUrl`, else `artifact.presignedCustomerUrl` and `presignedAssistantUrl`) merged with the customer on channel 0; else `artifact.recording.stereoUrl` (then `artifact.presignedStereoUrl`); deprecated fallbacks `artifact.stereoRecordingUrl`, `call.stereoRecordingUrl`
+  - Channel basis: Vapi documents the stereo file as customer and assistant on separate channels and does not name the order. The merged file has a known order; the stereo fallback is checked by the report's swap warning
 - **Twilio**
   - List recent calls: `GET .../Accounts/{Sid}/Recordings.json` (params `PageSize`, `DateCreated>`/`DateCreated<`, `CallSid`) → `recordings[].sid`
   - Fetch recording: `GET .../Recordings/{RE...}.wav?RequestedChannels=2` (HTTP Basic)

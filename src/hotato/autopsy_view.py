@@ -327,10 +327,12 @@ def plan_clips(problems: List[dict], duration: float, channels: int,
 
 
 def extract_clip(path: str, t0: float, t1: float,
-                 rate: int = CLIP_RATE) -> Tuple[bytes, int]:
+                 rate: int = CLIP_RATE,
+                 channels: Tuple[int, int] = (0, 1)) -> Tuple[bytes, int]:
     """A 16 kHz 16-bit WAV of ``path`` from ``t0`` to ``t1`` seconds: stereo
-    (channel 0 left, channel 1 right) for a two-channel source, mono for a
-    one-channel one. Returns ``(wav_bytes, channels)``."""
+    (the caller channel left, the agent channel right; ``channels`` names which
+    source channels those are) for a two-channel source, mono for a one-channel
+    one. Returns ``(wav_bytes, channels)``."""
     with _errors.wav_read(path) as wf:
         nch = wf.getnchannels()
         sw = wf.getsampwidth()
@@ -342,7 +344,8 @@ def extract_clip(path: str, t0: float, t1: float,
         raw = wf.readframes(f1 - f0)
     flat = _scan._decode(raw[: (len(raw) // (sw * nch)) * sw * nch], sw)
     out_ch = 2 if nch >= 2 else 1
-    chans = [flat[c::nch] for c in range(out_ch)]
+    pick = channels if out_ch == 2 else (0,)
+    chans = [flat[c::nch] for c in pick]
     n_out = int(round((f1 - f0) / sr * rate))
     res = [_resample(c, sr, rate, n_out) for c in chans]
     import array
@@ -896,6 +899,12 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         body.append('<p class="note">One mixed channel can measure silence only. '
                     'Telling who talked over whom needs a two-channel recording '
                     '(caller and agent on separate channels).</p>')
+    mapping = result.get("channel_mapping")
+    if mapping and mapping.get("caller_channel") is not None:
+        swap = mapping.get("swap_check") or {}
+        if swap.get("suspected"):
+            body.append('<p class="note"><b>Check the channels.</b> '
+                        f'{_esc(swap["reason"])}.</p>')
     body.append(_tiles(scorecard))
     # timeline
     legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
@@ -938,6 +947,12 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
     facts = [("file", result["source"]), ("duration", f'{dur:.1f}s'),
              ("channels", f'{ch} ({result["mode"]})'),
              ("findings measured", str(result["total_incidents"]))]
+    if mapping and mapping.get("caller_channel") is not None:
+        facts.insert(3, ("channel map",
+                         f'caller = {mapping["caller_side"]} (channel '
+                         f'{mapping["caller_channel"]}), agent = '
+                         f'{mapping["agent_side"]} (channel '
+                         f'{mapping["agent_channel"]}); {mapping["why"]}'))
     rows = "".join(f'<tr><th>{_esc(k)}</th><td>{_esc(v)}</td></tr>' for k, v in facts)
     body.append(
         '<details class="more"><summary>Recording and method</summary>'

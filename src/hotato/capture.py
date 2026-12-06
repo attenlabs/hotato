@@ -996,6 +996,48 @@ def _env_allow_mono() -> bool:
 
 # --- Vapi (flagship): GET /call/{id} -> artifact.recording.stereoUrl -------
 
+def _vapi_party_urls(artifact: dict, recording: dict):
+    """``(customer_url, assistant_url)`` when the call has both separate-party
+    recordings, else None. Documented fields first (``recording.mono``), the
+    presigned fields on the artifact as fallback."""
+    mono = recording.get("mono")
+    mono = mono if isinstance(mono, dict) else {}
+    pairs = (
+        (mono.get("customerUrl"), mono.get("assistantUrl")),
+        (artifact.get("presignedCustomerUrl"), artifact.get("presignedAssistantUrl")),
+    )
+    for cust, asst in pairs:
+        if isinstance(cust, str) and cust and isinstance(asst, str) and asst:
+            return cust, asst
+    return None
+
+
+def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
+    """Download the customer and assistant recordings and write them as one
+    stereo WAV (customer = channel 0, assistant = channel 1). False when the
+    pair cannot be merged (a URL is refused, the files are not one-channel PCM
+    at one sample rate), so the caller falls back to the vendor's stereo file."""
+    import shutil
+
+    from . import audioin as _audioin
+
+    tmpdir = tempfile.mkdtemp(prefix="hotato-vapi-")
+    try:
+        paths = []
+        for i, url in enumerate(pair):
+            url = _require_url_str(url, "Vapi separate-party recording URL")
+            p = os.path.join(tmpdir, f"party{i}.wav")
+            _download(url, p, timeout=max(timeout, 120))
+            paths.append(p)
+        _audioin.interleave_mono_pair(paths[0], paths[1], dest)
+        _require_two_channels(dest, "Vapi (customer + assistant recordings)")
+        return True
+    except (ValueError, OSError):
+        return False
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def capture_vapi(
     *,
     call_id: str,
@@ -1006,14 +1048,20 @@ def capture_vapi(
 ) -> str:
     """Download a Vapi call's TWO-CHANNEL recording and return the local WAV path.
 
-    API basis (verified against docs.vapi.ai, 2026-07-06):
+    API basis (docs.vapi.ai):
       ``GET {base_url}/call/{id}`` with ``Authorization: Bearer <private key>``
-      -> the Call object. Since the 2025-04-29 API update, recordings live on
-      ``artifact.recording``; the stereo (2-channel) file is
-      ``artifact.recording.stereoUrl`` (customer on channel 0, assistant on
-      channel 1). The older ``artifact.stereoRecordingUrl`` and top-level
-      ``call.stereoRecordingUrl`` are deprecated; we still fall back to them so
-      captures keep working against older payloads. No SDK required; the only
+      -> the Call object. Vapi documents the stereo file only as "customer +
+      assistant on separate channels"; the order is NOT documented. So when the
+      call carries the two parties as SEPARATE recordings
+      (``artifact.recording.mono.customerUrl`` and ``assistantUrl``, else
+      ``artifact.presignedCustomerUrl`` and ``presignedAssistantUrl``), hotato
+      downloads both and builds the stereo file itself with the customer
+      (caller) on channel 0 and the assistant (agent) on channel 1, so the
+      order is known, not guessed. Only when a call has no separate recordings
+      does it use the vendor's stereo file (``artifact.recording.stereoUrl``,
+      else ``artifact.presignedStereoUrl``, then the deprecated
+      ``artifact.stereoRecordingUrl`` / ``call.stereoRecordingUrl``), whose
+      order the report's swap check then watches. No SDK required; the only
       egress is Vapi -> your machine.
 
     Live-verification is on your side: recording must be enabled and the call must
@@ -1043,6 +1091,11 @@ def capture_vapi(
         artifact.get("recording") or {},
         f"artifact.recording on Vapi call {call_id!r}",
     )
+    pair = _vapi_party_urls(artifact, recording)
+    if pair is not None:
+        dest = _out_wav(out_path, "hotato-vapi-")
+        if _vapi_build_stereo(pair, dest, timeout=timeout):
+            return dest
     # Defensive: some payload variants nest a {"url": ...} dict under
     # recording.stereo; read it only when it is actually a dict.
     stereo_obj = recording.get("stereo")
@@ -1053,13 +1106,16 @@ def capture_vapi(
         recording.get("stereoUrl")
         or recording.get("stereoRecordingUrl")
         or stereo_obj_url
+        or artifact.get("presignedStereoUrl")
         or artifact.get("stereoRecordingUrl")
         or call.get("stereoRecordingUrl")
     )
     if not url:
         raise ValueError(
-            "no stereo recording on this call: looked for "
-            "artifact.recording.stereoUrl (current), then the deprecated "
+            "no stereo recording on this call: looked for the separate "
+            "customer and assistant recordings, then "
+            "artifact.recording.stereoUrl (current), artifact.presignedStereoUrl, "
+            "then the deprecated "
             "artifact.stereoRecordingUrl and call.stereoRecordingUrl. Ensure "
             "recording is enabled and the call has ended; a stereo (2-channel) "
             f"artifact is what Hotato needs ({_MONO_WHY})."
@@ -1368,19 +1424,23 @@ _VAPI_SETUP_TEMPLATE = '''\
 Vapi -- a stereo (2-channel) recording is produced for recorded calls; you only
 need the call id + your private API key. Near-zero friction: no SDK, no export step.
 
-    1. Enable recording on your assistant/call (the stereo artifact separates
-       customer on channel 0 and assistant on channel 1).
+    1. Enable recording on your assistant/call (the stereo artifact puts the
+       customer and the assistant on separate channels; Vapi does not document
+       which is which, so hotato builds the file from the two separate
+       recordings when the call has them, and reports the mapping it used).
     2. After the call ENDS, grab its call id (dashboard, or the end-of-call webhook).
     3. Score it:
          export VAPI_API_KEY=YOUR_API_KEY
          hotato capture --stack vapi --call-id CALL_ID --expect yield
 
-Under the hood: GET https://api.vapi.ai/call/<id> -> artifact.recording.stereoUrl
-(a 2-channel WAV; the current field since Vapi's 2025-04-29 API update, with
-fallback to the deprecated artifact.stereoRecordingUrl / call.stereoRecordingUrl)
+Under the hood: GET https://api.vapi.ai/call/<id> -> the separate customer and
+assistant recordings (artifact.recording.mono, else the presigned fields), merged
+here with the customer on channel 0; else artifact.recording.stereoUrl (a
+2-channel WAV whose order Vapi does not document), artifact.presignedStereoUrl,
+or the deprecated artifact.stereoRecordingUrl / call.stereoRecordingUrl
 -> scored offline. The only network egress is the direct download from Vapi to
 your machine; your audio is never sent anywhere else.
-API basis verified against docs.vapi.ai, 2026-07-06.
+API basis: docs.vapi.ai.
 '''
 
 _TWILIO_SETUP_TEMPLATE = '''\

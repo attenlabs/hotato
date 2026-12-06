@@ -442,3 +442,11 @@ activity threshold, and the timing walk between the tracks. Timing and
 floor-holding, not intent or transcription -- the scanner cannot know
 whether a caller sound was "mhm" or "stop", so what it reports is measured
 timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
+
+## Which channel is the caller
+
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. No voice platform documents its channel order, so every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+
+Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall. It only warns; it never swaps for you.
+
+Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.

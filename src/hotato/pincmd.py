@@ -213,7 +213,12 @@ def run_pin(
             "envelope is not a file on this machine; restore it (or re-run "
             "hotato autopsy where the recording lives) and pin again"
         )
-    if _autopsy.autopsy_id(source_path) != apx:
+    mapping = doc.get("channel_mapping") or {}
+    caller_ch = mapping.get("caller_channel")
+    caller_ch = 0 if caller_ch is None else int(caller_ch)
+    agent_ch = mapping.get("agent_channel")
+    agent_ch = (0 if caller_ch == 1 else 1) if agent_ch is None else int(agent_ch)
+    if _autopsy.autopsy_id(source_path, caller_ch) != apx:
         raise ValueError(
             f"the recording {source_path!r} changed since the autopsy: its "
             f"bytes no longer hash to {apx}, so this pin would bind a "
@@ -229,7 +234,8 @@ def run_pin(
     # callers hand it short clips), so the full input-health gate belongs
     # here -- on the same bytes the content-derived id was just verified
     # against.
-    trust_rep = _trust.trust_report(source_path)
+    trust_rep = _trust.trust_report(
+        source_path, caller_channel=caller_ch, agent_channel=agent_ch)
     if not trust_rep.get("scorable"):
         raise ValueError(_trust.not_scorable_message(source_path, trust_rep))
 
@@ -250,6 +256,8 @@ def run_pin(
         out_dir=out_dir,
         candidate_ref=f"{apx}#{rank}",
         candidate_kind=scan_kind,
+        caller_channel=caller_ch,
+        agent_channel=agent_ch,
         reviewer_principal=reviewer,
         force=force,
     )

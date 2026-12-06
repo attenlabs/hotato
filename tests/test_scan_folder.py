@@ -112,9 +112,11 @@ def test_folder_mode_refuses_single_mode_only_flags(tmp_path, capsys):
     shutil.copy(_example("autopsy-03-talk-over"), calls / "a.wav")
     assert cli.main(["scan", str(calls), "--out", "x.json"]) == 2
     assert "--out" in capsys.readouterr().err
-    assert cli.main(["scan", str(calls), "--caller-channel", "1",
-                     "--agent-channel", "0"]) == 2
-    assert "--caller-channel" in capsys.readouterr().err
+    # --caller-channel now applies to the folder report too (it states and
+    # uses the mapping), so it is no longer a single-mode-only flag.
+    capsys.readouterr()
+    assert cli.main(["scan", str(calls), "--caller-channel", "right"]) == 0
+    assert "channels: caller = right (channel 1)" in capsys.readouterr().out
     # a bad --min-gap is one usage mistake, never a per-file refusal row
     assert cli.main(["scan", str(calls), "--min-gap", "0"]) == 2
     assert "--min-gap must be > 0" in capsys.readouterr().err

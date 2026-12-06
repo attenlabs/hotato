@@ -357,3 +357,47 @@ def open_audio(path: str):
     if info is not None and not _native_pcm(info):
         return _ConvertedWav(path, info)
     return wave.open(path, "rb")  # open-ok: caller ran require_regular_file
+
+
+def interleave_mono_pair(first_path: str, second_path: str, out_path: str) -> dict:
+    """Write a 16-bit stereo WAV with ``first_path`` on channel 0 and
+    ``second_path`` on channel 1, streamed in bounded chunks (the shorter side
+    is padded with silence). Each input must be a one-channel recording and
+    both must share a sample rate; otherwise ``ValueError``. Returns
+    ``{"sample_rate", "frames"}``."""
+    chunk = 65536
+    with open_audio(first_path) as a, open_audio(second_path) as b:
+        for tag, r in (("first", a), ("second", b)):
+            if r.getnchannels() != 1:
+                raise ValueError(
+                    f"the {tag} recording has {r.getnchannels()} channels; "
+                    "a separate-party recording must be one channel")
+            if r.getsampwidth() != 2:
+                raise ValueError(f"the {tag} recording is not 16-bit PCM")
+        if a.getframerate() != b.getframerate():
+            raise ValueError(
+                f"the two recordings have different sample rates "
+                f"({a.getframerate()} Hz and {b.getframerate()} Hz)")
+        rate = a.getframerate()
+        total = max(a.getnframes(), b.getnframes())
+        with wave.open(out_path, "wb") as out:  # open-ok: our own output file
+            out.setnchannels(2)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            done = 0
+            while done < total:
+                n = min(chunk, total - done)
+                ra = a.readframes(n)
+                rb = b.readframes(n)
+                m = max(len(ra), len(rb)) // 2
+                if m == 0:
+                    break
+                buf = bytearray(4 * m)
+                pa = bytearray(ra) + bytes(2 * m - len(ra))
+                pb = bytearray(rb) + bytes(2 * m - len(rb))
+                for off in (0, 1):
+                    buf[off::4] = pa[off::2]
+                    buf[2 + off::4] = pb[off::2]
+                out.writeframes(bytes(buf))
+                done += n
+    return {"sample_rate": rate, "frames": total}

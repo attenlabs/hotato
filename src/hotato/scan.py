@@ -499,7 +499,7 @@ def scan_recording(
     c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller, agent = c_vad.active, a_vad.active
-    return scan_tracks(
+    result = scan_tracks(
         caller, agent, hop,
         caller_trimmed=c_vad.active_trimmed, agent_trimmed=a_vad.active_trimmed,
         sample_rate=sample_rate, duration_sec=duration,
@@ -507,6 +507,17 @@ def scan_recording(
         min_gap_sec=min_gap_sec, overlap_derivable=True,
         rms_c=rms_c, rms_a=rms_a,
     )
+    from . import channels as _channels
+    from .trust import SPEECH_MIN_RUN_SEC, first_active_sec
+
+    fc = first_active_sec(caller, hop, SPEECH_MIN_RUN_SEC)
+    fa = first_active_sec(agent, hop, SPEECH_MIN_RUN_SEC)
+    result["channel_mapping"] = _channels.mapping_block(
+        caller_channel, agent_channel,
+        (caller_channel, agent_channel) != (0, 1),
+        _channels.swap_check(fc if fc >= 0 else None, fa if fa >= 0 else None,
+                             sum(caller) * hop, sum(agent) * hop))
+    return result
 
 
 def scan_tracks(
@@ -1155,6 +1166,13 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
         f"{total} candidate moment{'s' if total != 1 else ''})",
         scan["note"],
     ]
+    cm = scan.get("channel_mapping")
+    if cm:
+        from . import channels as _channels
+
+        lines.append(_channels.mapping_line(cm))
+        if (cm.get("swap_check") or {}).get("suspected"):
+            lines.append(f"  WARNING: {cm['swap_check']['reason']}")
     if total == 0:
         lines.append("  no candidate moments found (no overlap onsets, no "
                      f"response gaps over {scan['config']['min_gap_sec']:.1f}s)")

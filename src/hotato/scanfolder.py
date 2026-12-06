@@ -77,6 +77,7 @@ import os
 from typing import List, Optional, Tuple
 
 from . import autopsy as _autopsy
+from . import channels as _channels
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 
@@ -175,18 +176,21 @@ def _file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
-def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float) -> str:
+def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float,
+             caller_channel: int = 0) -> str:
     """``scn-`` + 12 hex of the sha256 over the sorted (relpath, sha256)
     manifest plus the analysis flags: the same directory content analyzed
     with the same flags gets the same id -- and the same output paths -- on
     every machine."""
     lines = [f"{rel}\t{digest}" for rel, digest in entries]
     lines.append(f"min_gap_sec={min_gap_sec}")
+    if caller_channel != 0:
+        lines.append(f"caller_channel={caller_channel}")
     h = hashlib.sha256("\n".join(lines).encode("utf-8"))
     return "scn-" + h.hexdigest()[:12]
 
 
-def policy_sha(min_gap_sec: float) -> str:
+def policy_sha(min_gap_sec: float, caller_channel: int = 0) -> str:
     """12 hex chars identifying the analysis policy behind a run: the flags
     plus the severity bars that decide what counts as critical. Printed
     beside the score, stored in the summary envelope, and required to match
@@ -196,6 +200,8 @@ def policy_sha(min_gap_sec: float) -> str:
         "talk_over_critical_sec": _autopsy.TALK_OVER_CRITICAL_SEC,
         "dead_air_critical_sec": _autopsy.DEAD_AIR_CRITICAL_SEC,
     }
+    if caller_channel != 0:
+        doc["caller_channel"] = caller_channel
     return hashlib.sha256(
         json.dumps(doc, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
@@ -243,6 +249,10 @@ def run_scan_folder(
     *,
     cost_config: Optional[dict] = None,
     min_gap_sec: float = 2.0,
+    caller_channel: int = 0,
+    agent_channel: Optional[int] = None,
+    channel_explicit: bool = False,
+    channel_note: Optional[str] = None,
 ) -> Tuple[dict, List[Tuple[dict, str]]]:
     """Run the autopsy engine over every recording under ``folder`` and
     aggregate the incidents into the folder health result.
@@ -293,7 +303,9 @@ def run_scan_folder(
         try:
             call_result, call_html = _autopsy.run_autopsy(
                 ap, cost_config=cost_config, min_gap_sec=min_gap_sec,
-                embed_audio=False)
+                embed_audio=False, caller_channel=caller_channel,
+                agent_channel=agent_channel, channel_explicit=channel_explicit,
+                channel_note=channel_note)
         except (ValueError, OSError) as exc:
             refused.append({"file": rel, "reason": str(exc)})
             continue
@@ -329,6 +341,9 @@ def run_scan_folder(
             "autopsy_id": call_result["id"],
             "mode": call_result["mode"],
             "duration_sec": call_result["duration_sec"],
+            "channel_swap_suspected": bool(
+                ((call_result.get("channel_mapping") or {}).get("swap_check")
+                 or {}).get("suspected")),
             "critical": n_crit,
             "warning": n_warn,
             "incidents": call_result["total_incidents"],
@@ -442,7 +457,14 @@ def run_scan_folder(
             "source": cost_config["source"],
         }
 
-    scan_id = _scan_id(manifest, min_gap_sec)
+    scan_id = _scan_id(manifest, min_gap_sec, caller_channel)
+    used_agent = (0 if caller_channel == 1 else 1) if agent_channel is None \
+        else agent_channel
+    swapped_files = [c["source"] for c in calls if c["channel_swap_suspected"]]
+    channel_mapping = _channels.mapping_block(
+        caller_channel, used_agent, channel_explicit, None, channel_note)
+    channel_mapping["swap_suspected_calls"] = len(swapped_files)
+    channel_mapping["swap_suspected_files"] = sorted(swapped_files)
     result = {
         "tool": "hotato",
         "kind": "scan-folder",
@@ -458,7 +480,8 @@ def run_scan_folder(
             "analyzed": n_analyzed,
             "refused": len(refused),
         },
-        "policy_sha": policy_sha(min_gap_sec),
+        "policy_sha": policy_sha(min_gap_sec, caller_channel),
+        "channel_mapping": channel_mapping,
         "health": {
             "calls_no_critical": n_dual_clean,
             "calls_analyzed": n_dual,
@@ -483,6 +506,22 @@ def run_scan_folder(
 
 # --- the summary envelope + the prior-run store -------------------------------
 
+def _channel_html(result: dict, esc) -> str:
+    cm = result.get("channel_mapping")
+    if not cm:
+        return ""
+    out = (f'<div class="healthnote">Channels: caller = {esc(str(cm["caller_side"]))} '
+           f'(channel {cm["caller_channel"]}), agent = {esc(str(cm["agent_side"]))} '
+           f'(channel {cm["agent_channel"]}); {esc(cm["why"])}.</div>')
+    if cm.get("swap_suspected_calls"):
+        out += ('<div class="healthnote"><b>Check the channels.</b> '
+                f'{cm["swap_suspected_calls"]} call'
+                f'{"s" if cm["swap_suspected_calls"] != 1 else ""} look swapped '
+                'under this mapping: ' + esc(", ".join(cm["swap_suspected_files"][:5]))
+                + ('' if cm["swap_suspected_calls"] <= 5 else ' ...') + '.</div>')
+    return out
+
+
 def build_envelope(result: dict, recorded_at: str) -> dict:
     """The machine-readable scan summary envelope: the measured aggregate
     minus the cost-rendering layer (est. cost figures exist only on surfaces
@@ -499,6 +538,7 @@ def build_envelope(result: dict, recorded_at: str) -> dict:
         "dir_key": result["dir_key"],
         "directory": result["directory"],
         "directory_path": result["directory_path"],
+        "channel_mapping": result.get("channel_mapping"),
         "recorded_at": recorded_at,
         "note": result["note"],
         "config": result["config"],
@@ -758,6 +798,19 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
                 f"{SMALL_SAMPLE_MIN_CALLS}-call bar")
     lines.append(f"  health: {health['headline']}")
     lines.append(f"  {SCAN_FOLDER_NOTE}")
+    cm = result.get("channel_mapping")
+    if cm:
+        lines.append(_channels.mapping_line(cm))
+        if cm.get("swap_suspected_calls"):
+            lines.append(
+                f"  WARNING: {cm['swap_suspected_calls']} call"
+                f"{'s' if cm['swap_suspected_calls'] != 1 else ''} look "
+                "swapped under this mapping (the caller channel speaks first "
+                "and holds the floor longer): "
+                + ", ".join(cm["swap_suspected_files"][:5])
+                + (" ..." if cm["swap_suspected_calls"] > 5 else "")
+                + ". Check which side is the caller and re-run with "
+                "--caller-channel left|right.")
     mono = result.get("mono")
     if mono:
         n_mono = mono["calls_analyzed"]
@@ -925,7 +978,8 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
         health_bits.append(
             f'<div class="healthnote">{esc(SCORE_HOW_NOTE)}</div>')
     health_bits.append(
-        f'<div class="healthnote">{esc(SCAN_FOLDER_NOTE)}</div></section>')
+        f'<div class="healthnote">{esc(SCAN_FOLDER_NOTE)}</div>'
+        + _channel_html(result, esc) + '</section>')
     body.append("".join(health_bits))
 
     mono = result.get("mono")
