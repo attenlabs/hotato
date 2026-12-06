@@ -830,8 +830,11 @@ def _create_from_fixture_path(
     # satisfy the mint, so a non-interactive `hotato contract create` (no
     # --reviewer) can never launder a machine-chosen --expect as human /
     # human-shared authority; it degrades honestly to "asserted".
+    # A committed contract must not carry the OS login: without an explicit
+    # reviewer (or HOTATO_REVIEWER) the display name is "unsigned".
     resolved_reviewer = (reviewer_principal
-                         or _fixture._default_reviewer_principal())
+                         or os.environ.get("HOTATO_REVIEWER")
+                         or "unsigned")
 
     with tempfile.TemporaryDirectory(prefix="hotato-contract-fx-") as fx_root:
         fx_result = _fixture.create_fixture(

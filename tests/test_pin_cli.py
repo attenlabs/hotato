@@ -314,3 +314,27 @@ def test_talk_over_pins_and_stays_red_until_fixed(tmp_path, monkeypatch,
     assert result["contract"]["measurement"]["passed"] is False
     assert cli.main(["contract", "verify", "contracts"]) == 1
     capsys.readouterr()
+
+
+def test_pin_does_not_write_the_os_login_into_the_contract(
+        tmp_path, monkeypatch, capsys):
+    """A contract is committed by teams: without --reviewer it must say
+    ``unsigned``, never the unix login; --reviewer still names the person."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("USER", "someones-login")
+    monkeypatch.delenv("HOTATO_REVIEWER", raising=False)
+    src = tmp_path / "yielding-call.wav"
+    shutil.copy(_bundled("01-hard-interruption"), src)
+    apx = _autopsy(src, capsys)
+    assert cli.main(["pin", f"{apx}#1"]) == 0
+    capsys.readouterr()
+    blobs = [open(os.path.join(d, f)).read()
+             for d, _, fs in os.walk("contracts") for f in fs
+             if f.endswith(".json")]
+    assert blobs and not any("someones-login" in b for b in blobs)
+    assert any('"reviewer": "unsigned"' in b for b in blobs)
+    assert cli.main(["pin", f"{apx}#1", "--reviewer", "Ada", "--force"]) == 0
+    capsys.readouterr()
+    assert any('"reviewer": "Ada"' in open(os.path.join(d, f)).read()
+               for d, _, fs in os.walk("contracts") for f in fs
+               if f.endswith(".json"))
