@@ -515,8 +515,46 @@ _WHY = {
 }
 
 
+# A barge-in the agent stopped for: within the scanner's yield_ok_sec it
+# stopped promptly, so the problem is that it stopped for a short sound (the
+# scanner lists a prompt stop only for a burst of one word or less); later
+# than that it stopped, but slowly.
+_WHY_STOPPED_FAST = (
+    "The agent stopped for a short caller sound. If it was \"mhm\" or "
+    "\"okay\", the agent cut its own answer off and the caller has to wait "
+    "for it to start again.")
+_WHY_STOPPED_LATE = (
+    "The agent did stop, but late: until it did, the caller was talking over "
+    "it and may repeat themselves.")
+
+
+def _worst_barge(p: dict) -> Optional[dict]:
+    bm = [x for x in p["members"]
+          if x.get("scan_kind") == "overlap_while_agent_talking"]
+    return max(bm, key=lambda x: (_crit(x), _size(x))) if bm else None
+
+
+def _stopped(w: Optional[dict]) -> Optional[str]:
+    """``"fast"`` / ``"late"`` for a barge-in the agent stopped for, by the
+    scanner's own yield_ok_sec; None when it did not stop."""
+    r = (w or {}).get("agent_reaction") or {}
+    if not r.get("went_silent_within_search"):
+        return None
+    after = r.get("after_sec")
+    if after is not None and float(after) <= _scan.ScanConfig().yield_ok_sec:
+        return "fast"
+    return "late"
+
+
 def _why(p: dict) -> str:
-    return _WHY.get(p["representative"].get("scan_kind"), _WHY[None])
+    sk = p["representative"].get("scan_kind")
+    if sk == "overlap_while_agent_talking":
+        how = _stopped(_worst_barge(p))
+        if how == "fast":
+            return _WHY_STOPPED_FAST
+        if how == "late":
+            return _WHY_STOPPED_LATE
+    return _WHY.get(sk, _WHY[None])
 
 
 _STACK_NAMES = "livekit, pipecat, vapi, retell or twilio"
@@ -530,9 +568,15 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
     sk = inc.get("scan_kind")
     kw = dict(stack=stack)
     if sk == "overlap_while_agent_talking":
-        bm = [x for x in p["members"] if x.get("scan_kind") == sk]
-        w = max(bm, key=lambda x: (_crit(x), _size(x)))
-        if (w.get("agent_reaction") or {}).get("went_silent_within_search"):
+        how = _stopped(_worst_barge(p))
+        if how == "fast":
+            # Stopping for "mhm" is a discrimination problem with no setting
+            # that fixes it (the threshold that ignores "mhm" also ignores
+            # "stop"), so no setting is suggested.
+            fix = _fixmap.classify_event(
+                expected_yield=False, did_yield=True,
+                reasons=["backchannel treated as a bid for the floor"], **kw)
+        elif how == "late":
             fix = _fixmap.classify_event(expected_yield=True, did_yield=True,
                                          reasons=["yielded in too slowly"], **kw)
         else:

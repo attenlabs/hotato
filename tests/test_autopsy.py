@@ -449,3 +449,23 @@ def test_agent_stopped_is_counted_when_the_agent_yields(tmp_path, monkeypatch):
     it = result["scorecard"]["interruptions"]
     assert it["caller_interruptions"] == 1 and it["agent_stopped"] == 1
     assert ">1 of 1<" in html and "before stopping" in html
+
+
+def test_a_prompt_yield_is_not_described_as_an_agent_that_will_not_stop(
+        tmp_path, monkeypatch):
+    """fd-02: the agent stopped for a short caller sound within the scanner's
+    yield_ok_sec. The card says so, not "will not stop", and suggests no
+    slow-yield setting."""
+    from importlib import resources
+
+    monkeypatch.chdir(tmp_path)
+    path = str(resources.files("hotato").joinpath(
+        "data", "demo", "failing", "audio",
+        "fd-02-backchannel-yielded.example.wav"))
+    result, html = autopsy_mod.run_autopsy(path, embed_audio=False)
+    barge = [i for i in result["incidents"]
+             if i["scan_kind"] == "overlap_while_agent_talking"]
+    assert barge and barge[0]["agent_reaction"]["went_silent_within_search"]
+    assert "will not stop" not in html
+    assert "The agent stopped for a short caller sound" in html
+    assert "too slowly" not in html.lower()
