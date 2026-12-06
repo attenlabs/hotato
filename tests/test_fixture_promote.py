@@ -223,7 +223,7 @@ def analyze_json(tmp_path):
     one call named the canon way (call_abc123.wav)."""
     calls = tmp_path / "calls"
     calls.mkdir()
-    shutil.copy(_bundled("01-hard-interruption"), calls / "call_abc123.wav")
+    shutil.copy(_bundled("06-double-talk"), calls / "call_abc123.wav")
     out = tmp_path / "analyze.json"
     assert cli.main(["analyze", str(calls), "--format", "json",
                      "--out", str(out)]) == 0
@@ -403,13 +403,13 @@ def test_result_with_no_candidates_is_stated_plainly(tmp_path, capsys):
 
 def test_not_scorable_candidate_refused_with_reason_and_cleaned_up(tmp_path,
                                                                    capsys):
-    # At 5.5 s in 01-hard-interruption the agent is long silent: a
+    # At 5.5 s in 06-double-talk the agent is long silent: a
     # should-yield label there has no meaning, so the promote is refused by
     # the same immediate-scoring validation `fixture create` runs, and the
     # partial outputs are removed.
     calls = tmp_path / "calls"
     calls.mkdir()
-    shutil.copy(_bundled("01-hard-interruption"), calls / "call_abc123.wav")
+    shutil.copy(_bundled("06-double-talk"), calls / "call_abc123.wav")
     doc = {
         "tool": "hotato", "kind": "analyze", "schema_version": "1",
         "folder": "calls", "folder_path": str(calls),
@@ -463,7 +463,7 @@ def test_candidate_missing_t_sec_is_a_clean_usage_error(tmp_path, capsys):
     KeyError from ``float(cand['t_sec'])``."""
     calls = tmp_path / "calls"
     calls.mkdir()
-    shutil.copy(_bundled("01-hard-interruption"), calls / "call_abc123.wav")
+    shutil.copy(_bundled("06-double-talk"), calls / "call_abc123.wav")
     doc = {
         "tool": "hotato", "kind": "analyze", "schema_version": "1",
         "folder": "calls", "folder_path": str(calls),

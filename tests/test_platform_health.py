@@ -142,7 +142,7 @@ def _mixed_fleet():
         "v1": _example_bytes("autopsy-01-barge-in-say-do"),
         "v2": _example_bytes("autopsy-02-latency-dead-air"),
         "v3": _example_bytes("autopsy-03-talk-over"),
-        "v4": _bundled_bytes("01-hard-interruption"),
+        "v4": _bundled_bytes("06-double-talk"),
     }
 
 
@@ -193,7 +193,7 @@ def test_vapi_health_pull_scan_score_composition(monkeypatch, capsys):
 
 def test_retell_health_with_call_ids_composes(monkeypatch, capsys):
     monkeypatch.setenv("RETELL_API_KEY", "k")
-    stereo = _bundled_bytes("01-hard-interruption")
+    stereo = _bundled_bytes("06-double-talk")
     routes = {
         "api.retellai.com/v2/get-call/c1": json.dumps(
             {"scrubbed_recording_multi_channel_url":
@@ -216,7 +216,7 @@ def test_bland_health_mono_best_effort(monkeypatch, tmp_path, capsys):
     from hotato._engine.audio import read_wav, write_wav
 
     src = str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav"))
+        "data", "audio", "06-double-talk.example.wav"))
     sig = read_wav(src)
     mono_path = tmp_path / "mono-src.wav"
     write_wav(str(mono_path), sig.sample_rate, [sig.get(0)])
@@ -254,7 +254,7 @@ def test_bland_health_text_states_the_mono_scope_once(monkeypatch, tmp_path,
     from hotato._engine.audio import read_wav, write_wav
 
     sig = read_wav(str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav")))
+        "data", "audio", "06-double-talk.example.wav")))
     mono_path = tmp_path / "mono-src.wav"
     write_wav(str(mono_path), sig.sample_rate, [sig.get(0)])
     routes = {
@@ -293,14 +293,14 @@ def _mono_bytes(tmp_path) -> bytes:
     from hotato._engine.audio import read_wav, write_wav
 
     sig = read_wav(str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav")))
+        "data", "audio", "06-double-talk.example.wav")))
     p = tmp_path / "mono-src.wav"
     write_wav(str(p), sig.sample_rate, [sig.get(0)])
     return p.read_bytes()
 
 
 def test_score_all_clean_is_100(tmp_path, capsys):
-    clean = _bundled_bytes("01-hard-interruption")
+    clean = _bundled_bytes("06-double-talk")
     d = _scan_dir(tmp_path, [("a.wav", clean), ("b.wav", clean)])
     assert cli.main(["scan", str(d)]) == 0
     out = capsys.readouterr().out
@@ -322,7 +322,7 @@ def test_mixed_dir_score_counts_only_dual_channel(tmp_path, capsys):
     # over a 1-call dual-channel denominator -- the mono call NEVER enters
     # the rate; it reports into the observations block with its own counts
     d = _scan_dir(tmp_path, [
-        ("dual.wav", _bundled_bytes("01-hard-interruption")),
+        ("dual.wav", _bundled_bytes("06-double-talk")),
         ("mono.wav", _mono_bytes(tmp_path)),
     ])
     assert cli.main(["scan", str(d), "--format", "json"]) == 0
@@ -346,7 +346,7 @@ def test_coverage_block_reports_only_lanes_the_run_had(tmp_path, capsys):
     # lane and nothing else -- no mono lane, no transcript lane, no
     # tool-trace lane (that evidence was absent from the run, so nothing
     # renders as assessed on it)
-    d = _scan_dir(tmp_path, [("a.wav", _bundled_bytes("01-hard-interruption"))])
+    d = _scan_dir(tmp_path, [("a.wav", _bundled_bytes("06-double-talk"))])
     assert cli.main(["scan", str(d), "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert [c["lane"] for c in result["coverage"]] == ["dual-channel timing"]
@@ -362,7 +362,7 @@ def test_coverage_block_reports_only_lanes_the_run_had(tmp_path, capsys):
 
 def test_coverage_block_counts_mixed_and_refused_lanes(tmp_path, capsys):
     d = _scan_dir(tmp_path, [
-        ("dual.wav", _bundled_bytes("01-hard-interruption")),
+        ("dual.wav", _bundled_bytes("06-double-talk")),
         ("mono.wav", _mono_bytes(tmp_path)),
         ("broken.wav", b"this is not a wav"),
     ])
@@ -485,7 +485,7 @@ def _seed_prior(envelope_path, *, categories=None, recorded_at):
 def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
     d = _scan_dir(tmp_path, [
         ("a.wav", _example_bytes("autopsy-01-barge-in-say-do")),
-        ("b.wav", _bundled_bytes("01-hard-interruption")),
+        ("b.wav", _bundled_bytes("06-double-talk")),
     ])
     assert cli.main(["scan", str(d)]) == 0
     out1 = capsys.readouterr().out
@@ -549,7 +549,7 @@ def test_recurrence_line_in_the_health_command_output(monkeypatch, tmp_path,
     # a second run over CHANGED content (one more call) of the same dir:
     # 2 calls with BARGE-IN this run + 1 in the stored prior run = 3 in
     # the window, and 2 eligible dual-channel calls is under 20
-    fleet["v2"] = _bundled_bytes("01-hard-interruption")
+    fleet["v2"] = _bundled_bytes("06-double-talk")
     _install(monkeypatch, _vapi_routes(fleet))
     assert cli.main(["vapi", "health"]) == 0
     out2 = capsys.readouterr().out
@@ -733,7 +733,7 @@ def test_flags_reach_pull_and_output_writes_report(monkeypatch, tmp_path,
         os.makedirs(out_dir, exist_ok=True)
         p = os.path.join(out_dir, "vapi__a.wav")
         with open(p, "wb") as fh:
-            fh.write(_bundled_bytes("01-hard-interruption"))
+            fh.write(_bundled_bytes("06-double-talk"))
         return {"stack": stack, "out_dir": out_dir, "listed": 1,
                 "pulled": [{"id": "a", "path": p}], "skipped": []}
 
@@ -758,7 +758,7 @@ def test_flags_reach_pull_and_output_writes_report(monkeypatch, tmp_path,
 
 def test_call_id_flag_skips_the_list_step_for_vapi(monkeypatch, capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
-    stereo = _bundled_bytes("01-hard-interruption")
+    stereo = _bundled_bytes("06-double-talk")
     # no list route installed: --call-id must not hit the list endpoint
     routes = {
         "api.vapi.ai/call/v9": json.dumps(

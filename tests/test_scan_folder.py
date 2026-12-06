@@ -247,10 +247,11 @@ def test_cost_totals_render_only_under_cost_config(
     monkeypatch.chdir(tmp_path)
     assert cli.main(["scan", str(calls), "--cost-config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    # 2 barge-ins (incl. the yielding call's warning) + 1 talk-over at $2
-    assert "est. cost total: $6.00 (3 priced incidents" in out
+    # 1 barge-in + 1 talk-over at $2 (the yielding call's warning is no longer
+    # listed: a barge-in the agent yields to quickly is not a candidate)
+    assert "est. cost total: $4.00 (2 priced incidents" in out
     report = re.search(r"report:\s+(\S+\.html)", out).group(1)
-    assert "est. cost total: $6.00" in open(report, encoding="utf-8").read()
+    assert "est. cost total: $4.00" in open(report, encoding="utf-8").read()
     # the stored envelopes stay cost-free: measured facts only
     envelope = re.search(r"envelope:\s+(\S+\.json)", out).group(1)
     env_text = open(envelope, encoding="utf-8").read()

@@ -87,7 +87,7 @@ def _mono_bytes(tmp_path, name="m.wav"):
 
 def _bundled_stereo():
     return (resources.files("hotato")
-            .joinpath("data", "audio", "01-hard-interruption.example.wav")
+            .joinpath("data", "audio", "06-double-talk.example.wav")
             .read_bytes())
 
 
@@ -401,7 +401,7 @@ def test_cli_capture_mono_stack_needs_allow_mono(tmp_path, monkeypatch):
 def test_cli_capture_mono_stack_scores_degraded_with_allow_mono(tmp_path, monkeypatch, capsys):
     # a bundled mono track stands in for the vendor's combined recording
     sig = read_wav(str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav")))
+        "data", "audio", "06-double-talk.example.wav")))
     mono_path = tmp_path / "mono.wav"
     write_wav(str(mono_path), sig.sample_rate, [sig.get(0)])
     mono = mono_path.read_bytes()
@@ -437,7 +437,7 @@ def _fake_pull_with(files):
 
 
 def test_pull_score_all_pass_exits_0(tmp_path, monkeypatch, capsys):
-    # 01-hard-interruption yields within the default bounds -> PASS, exit 0.
+    # 06-double-talk yields after 0.91 s, inside the default bounds -> PASS, exit 0.
     monkeypatch.setattr(cap, "pull",
                         _fake_pull_with([("vapi__a.wav", _bundled_stereo())]))
     rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",

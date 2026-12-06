@@ -71,8 +71,8 @@ def test_dead_air_gets_tool_call_and_first_token(tmp_path, monkeypatch, capsys):
     assert cli.main(["autopsy", _example("autopsy-02-latency-dead-air"),
                      "--trace", tr]) == 0
     out = capsys.readouterr().out
-    assert "trace: A tool call (lookup_order) took 2.00s of the 5.14s gap." in out
-    assert "first LLM token arrived 3.65s into the 5.14s gap" in out
+    assert "trace: A tool call (lookup_order) took 2.00s of the 5.30s gap." in out
+    assert "first LLM token arrived 3.81s into the 5.30s gap" in out
 
 
 def test_spans_far_from_any_incident_add_no_evidence(tmp_path, monkeypatch,

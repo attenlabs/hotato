@@ -66,25 +66,68 @@ caller activity, and long response gaps. Each candidate is a timestamp and a
 measurement -- the timing fact, reported without a verdict or an intent label.
 
 ```text
-$ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
-hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 3 candidate moments)
+$ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=2.09s  overlap_while_agent_talking  overlap=1.13s  agent did not go silent within 3.0s
-  [ 2] t=3.19s  overlap_while_agent_talking  overlap=0.77s  agent did not go silent within 3.0s
-  [ 3] t=4.29s  overlap_while_agent_talking  overlap=0.41s  agent did not go silent within 3.0s
+  [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
+  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 
-The usefulness bar is **recall of human-notable moments at a workable
-candidate count**, not precision against a ground-truth intent label (no
-such label exists at scan time, by design). A candidate that turns out to be
-a harmless backchannel is simply one you label `hold` and move on. The
-validation artifact is the [trust gallery](TRUST-GALLERY.md): it includes a
-deliberate false positive, showing what an unhelpful candidate looks like
-and why Hotato still surfaces it.
+Scan's defaults list a moment only when a listener would call it a problem: a
+backchannel the agent talks through, a cut-in the agent yields to promptly, and
+a caller's breath or pause under 0.7 s inside a turn are not listed. Measured before and after with
+`bench/precision_eval.py` (dev: the 24 calls the thresholds were tuned on) and
+`bench/precision_heldout.py` (300 labelled TurnFault-2ch synthetic calls, 180
+clean and 120 stress, split by call number into a development half, even
+numbers, which design choices were read off, and a held-out half, odd numbers,
+which no value was chosen on and every quoted figure is read from). Before is
+the listing on `main`; after is this release:
+
+| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults flagged within 2 s |
+|---|---|---|---|---|
+| dev (24 calls), before | 107 | 18.3% | 4.51 | 6/6 |
+| dev (24 calls), after | 24 | 73.7% | 0.00 | 6/6 |
+| clean, held-out half, before | 357 | 24.6% | 6.70 | 85/85 |
+| clean, held-out half, after | 178 | 47.8% | 2.06 | 85/85 |
+| clean, development half, before | 383 | 31.3% | 5.99 | 117/117 |
+| clean, development half, after | 214 | 54.7% | 1.92 | 117/117 |
+
+By the benchmark's tighter per-type onset tolerances (the right kind, within
+0.25 s of a talk-over or barge-in, 0.5 s of a gap) both halves find every
+planted fault before and after: 117 of 117 and 85 of 85.
+
+On the dev set's real calls, 7 of the 8 operator-noted problems are still found
+at their true moment (the eighth, a quiet interruption the agent talks over,
+is not listed; see `METHODOLOGY.md`). What is left on the held-out clean calls
+are mostly 2 to 5 s response gaps: scan lists a gap from `--min-gap` (default
+2.0 s), and a caller pausing mid-turn or an agent answering in 3 s is such a
+gap. With `--min-gap 5` (the dead-air bar `autopsy` grades critical) the same
+held-out half measures 78.0% per-event precision and 0.61 false alarms per clean
+minute (development half 86.0% and 0.32). Stress calls (pink noise, echo,
+crosstalk, mu-law) stay hard: 11.6% per-event precision on the held-out half
+(26.2% on the development half), with 16.1 false alarms per clean minute where
+`main` gives 27.4. On their held-out half the change finds more talk-overs (8 to
+9 of 20) and missed barge-ins (3 to 7 of 21), and no longer finds one planted
+dead-air fault (18/18 to 17/18); unanswered turns stay 15/15.
+
+One talk-over stays one incident across a pause of up to 0.25 s in either voice,
+and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
+(2.50 s planted). A caller sound of 1.0 s or less inside a wait does not split
+it. Gap, yield and stop times are read from the last frame of energy, about
+0.15 s earlier than the detector's padded edge: an agent that stops 0.36 s after
+the caller's onset reads 0.36 s (it read 0.51 s). How these rules were chosen:
+the 0.25 s and 1.0 s values are existing fields (`burst_bridge_sec`,
+`backchannel_max_sec`) with the sources in `METHODOLOGY.md`; between two
+versions of the rule that keeps a caller's resumed sentence one talk-over, the
+one kept was picked after both halves were read (the other lost missed
+barge-ins on stress calls), so for that rule the held-out half is not unseen.
+
+A flag is a candidate you label; a harmless one is simply a call you label `hold`
+and move on from. The validation artifact is the [trust gallery](TRUST-GALLERY.md).
 
 **What this job establishes.** That scan widens the net for you to make the
-call. It is a claim about recall, not that every candidate is a bug or that a
-quiet region is clean.
+call. It is a claim about recall at the numbers above, not that every candidate is a
+bug or that a quiet region is clean.
 
 ---
 

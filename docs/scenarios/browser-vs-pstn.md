@@ -65,7 +65,7 @@ hotato investigate [run 1]: td-8k-missed-degraded.example.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
-    [1] t=1.99s overlap_while_agent_talking  overlap_sec=2.36
+    [1] t=1.99s overlap_while_agent_talking  overlap=2.21s  agent did not go silent within 3.0s
   next: label it (use --expect hold instead if the agent was right to keep talking):
     hotato investigate label '.hotato/investigate-state.json#1' --expect yield
 ```

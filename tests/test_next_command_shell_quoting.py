@@ -22,7 +22,7 @@ from hotato import cli, loop
 # A bundled dual-channel example: caller interrupts at 2.40s, agent should yield.
 HARD = str(
     resources.files("hotato").joinpath("data", "audio",
-                                        "01-hard-interruption.example.wav")
+                                        "06-double-talk.example.wav")
 )
 
 

@@ -135,7 +135,7 @@ def _assert_is_card_svg(svg):
 
 def test_card_from_demo_candidate_talk_over(tmp_path):
     sweep, agg = _demo_sweep(tmp_path)
-    n = _rank_of(agg, _TALK_OVER)
+    n = _rank_of(agg, ("overlap_while_agent_talking",))
     rc, svg = _card_cli(tmp_path, f"{sweep}#{n}")
     assert rc == 0
     _assert_is_card_svg(svg)

@@ -45,7 +45,7 @@ from hotato import contract as _contract
 from hotato import fixture as _fixture
 from hotato import investigate as _investigate
 
-_HARD_INTERRUPTION = "01-hard-interruption.example.wav"
+_HARD_INTERRUPTION = "06-double-talk.example.wav"
 
 
 def _bundled_wav(dst_path: str, name: str = _HARD_INTERRUPTION) -> str:
@@ -85,7 +85,7 @@ def _swapped_channel_wav(path: str) -> str:
     K6 verdict."""
     sr = 16000
     caller = _tone(sr, 8.0, 220.0)
-    agent = _tone(sr, 0.5, 440.0) + _silence(sr, 7.5)
+    agent = _tone(sr, 1.5, 440.0) + _silence(sr, 6.5)
     _write_stereo(path, sr, caller, agent)
     return path
 
@@ -411,7 +411,14 @@ def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path
     labeled ``--expect yield`` is never turned red -- no bound is fabricated and
     the contract passes (exit_code 0). The gate fires only on a real over-long
     talk-over, so an eligible good-yield catch stays green."""
-    call = _bundled_wav(str(tmp_path / "call.wav"))  # 01-hard-interruption, 0.51s
+    # A clean cut-in the agent yields to is not a candidate under the default
+    # scan listing, so the prompt yield here is a one-word burst (0.45 s) the
+    # agent stops for 0.4 s in: an over-yield the scan lists.
+    sr = 16000
+    call = str(tmp_path / "call.wav")
+    caller = _silence(sr, 2.0) + _tone(sr, 0.45, 300.0) + _silence(sr, 5.0)
+    agent = _tone(sr, 2.4, 180.0) + _silence(sr, 1.0) + _tone(sr, 3.0, 180.0) + _silence(sr, 1.05)
+    _write_stereo(call, sr, caller, agent)
     state = str(tmp_path / "state.json")
     result, _ = _investigate.run_investigate(call, state_path=state)
     top = result["next"][0]

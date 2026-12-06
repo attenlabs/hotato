@@ -20,7 +20,13 @@ import pytest
 from hotato import cli
 from hotato import scan as scan_mod
 from hotato._engine.audio import frame_rms, read_wav, write_wav
-from hotato.scan import KINDS, scan_recording, windowed_frame_rms
+from hotato.scan import KINDS, ScanConfig, scan_recording, windowed_frame_rms
+
+# The listing as it was before the precision defaults: every caller onset over
+# agent speech, every response gap, every tail, with a 0.20 s turn end and no
+# adaptive gate. These tests pin the walk itself; the precision defaults are
+# pinned in test_scan_precision.py.
+LEGACY = ScanConfig.legacy()
 
 
 def _bundled(sid):
@@ -63,6 +69,20 @@ def long_call(tmp_path_factory):
     return str(path), offsets
 
 
+@pytest.fixture(scope="module")
+def problem_call(tmp_path_factory):
+    """Four moments a listener would call problems under the default listing:
+    the caller talks 2.5 s over an agent that never stops (twice), the agent
+    talks over the caller for 1.2 s, and a caller left waiting 7 s."""
+    path = tmp_path_factory.mktemp("scan") / "problem-call.wav"
+    _write_stereo_segments(
+        path,
+        caller_segments=[(3.0, 5.5), (8.0, 10.5), (15.0, 16.5), (23.5, 25.0)],
+        agent_segments=[(0.5, 13.0), (15.3, 17.5), (32.0, 34.0)],
+        duration_sec=36.0)
+    return str(path)
+
+
 def _overlap_times(result):
     return [c["t_sec"] for c in result["candidates"]
             if c["kind"] == "overlap_while_agent_talking"]
@@ -72,7 +92,7 @@ def _overlap_times(result):
 
 def test_finds_the_known_overlap_onsets(long_call):
     path, offsets = long_call
-    result = scan_recording(path)
+    result = scan_recording(path, scan_cfg=LEGACY)
     times = _overlap_times(result)
     for expected in (offsets[0] + 2.40, offsets[1] + 2.10,
                      offsets[1] + 3.20, offsets[1] + 4.30):
@@ -87,9 +107,10 @@ def test_finds_the_long_response_gap(long_call):
             if c["kind"] == "long_response_gap"]
     assert gaps, "the 3 s silence between the parts must surface as a gap"
     g = gaps[0]
-    # Caller turn ends near 4.70 (+ hangover); the next agent onset is the
-    # second part's agent start near offsets[1] + 0.20.
-    assert g["t_sec"] == pytest.approx(4.85, abs=0.2)
+    # Caller turn ends near 4.64 (its last frame of energy, without the
+    # detector's hangover tail); the next agent onset is the second part's
+    # agent start near offsets[1] + 0.20.
+    assert g["t_sec"] == pytest.approx(4.64, abs=0.2)
     assert g["durations"]["gap_sec"] > 2.0
     assert g["agent_reaction"]["next_agent_onset_sec"] == pytest.approx(
         offsets[1] + 0.20, abs=0.2)
@@ -97,15 +118,16 @@ def test_finds_the_long_response_gap(long_call):
 
 def test_overlap_candidates_report_the_agent_reaction(long_call):
     path, offsets = long_call
-    result = scan_recording(path)
+    result = scan_recording(path, scan_cfg=LEGACY)
     near = [c for c in result["candidates"]
             if c["kind"] == "overlap_while_agent_talking"
             and abs(c["t_sec"] - (offsets[0] + 2.40)) <= 0.15]
     (c,) = near
     r = c["agent_reaction"]
     assert r["went_silent_within_search"] is True
-    # 01-hard: the agent yields ~0.5 s after the caller onset.
-    assert r["after_sec"] == pytest.approx(0.5, abs=0.1)
+    # 01-hard: the agent yields ~0.36 s after the caller onset (read from the
+    # trimmed stop, without the detector's ~0.15 s hangover tail).
+    assert r["after_sec"] == pytest.approx(0.36, abs=0.1)
     assert c["durations"]["overlap_sec"] > 0.2
 
 
@@ -180,7 +202,7 @@ def test_agent_stops_mid_run_with_silent_caller_is_flagged(tmp_path):
     path = _write_stereo_segments(
         tmp_path / "mid-run-stop.wav", [], [(0.5, 3.0)], duration_sec=5.5
     )
-    result = scan_recording(path)
+    result = scan_recording(path, scan_cfg=LEGACY)
     assert result["total_candidates"] == 1
     (c,) = result["candidates"]
     assert c["kind"] == "agent_stop_no_caller"
@@ -221,8 +243,8 @@ def test_normal_end_of_turn_is_not_flagged(tmp_path):
 
 # --- caps, counts, exits -------------------------------------------------------
 
-def test_top_caps_the_listing_and_reports_the_total(long_call, capsys):
-    path, _ = long_call
+def test_top_caps_the_listing_and_reports_the_total(problem_call, long_call, capsys):
+    path = problem_call
     assert cli.main(["scan", "--stereo", path, "--top", "2"]) == 0
     out = capsys.readouterr().out
     assert "[ 1]" in out and "[ 2]" in out and "[ 3]" not in out
@@ -236,7 +258,8 @@ def test_top_caps_the_listing_and_reports_the_total(long_call, capsys):
     assert data["total_candidates"] >= 4
 
     # --top still works when the mixed candidate set includes the new kind.
-    full = scan_recording(path)
+    long_path, _ = long_call
+    full = scan_recording(long_path, scan_cfg=LEGACY)
     assert full["total_candidates"] >= 6
     assert {c["kind"] for c in full["candidates"]} >= {
         "overlap_while_agent_talking", "long_response_gap",
@@ -254,7 +277,7 @@ def _salience_value(c):
 
 def test_candidates_are_sorted_by_salience(long_call):
     path, _ = long_call
-    result = scan_recording(path)
+    result = scan_recording(path, scan_cfg=LEGACY)
     assert any(c["kind"] == "agent_stop_no_caller" for c in result["candidates"])
     saliences = [_salience_value(c) for c in result["candidates"]]
     assert saliences == sorted(saliences, reverse=True)
@@ -308,7 +331,7 @@ def test_echo_candidate_ranks_below_a_short_real_overlap(tmp_path):
     path = tmp_path / "single_file_echo_vs_real.wav"
     write_wav(str(path), sr, [caller, agent])
 
-    result = scan_recording(str(path), min_gap_sec=0.5)
+    result = scan_recording(str(path), min_gap_sec=0.5, scan_cfg=LEGACY)
     cands = result["candidates"]
     kinds = [c["kind"] for c in cands]
     assert "echo_correlated_activity" in kinds, "fixture must surface an echo caveat"
@@ -337,10 +360,10 @@ def test_echo_candidate_ranks_below_a_short_real_overlap(tmp_path):
     assert "overlap_while_agent_talking" in top_kinds
 
 
-def test_out_writes_every_candidate_even_when_top_caps_stdout(long_call,
+def test_out_writes_every_candidate_even_when_top_caps_stdout(problem_call,
                                                               tmp_path,
                                                               capsys):
-    path, _ = long_call
+    path = problem_call
     out_file = tmp_path / "candidates.json"
     assert cli.main(["scan", "--stereo", path, "--top", "1",
                      "--out", str(out_file)]) == 0
@@ -474,18 +497,18 @@ def test_numpy_and_stdlib_analyze_agree_on_fuzzed_random_wavs(tmp_path):
 
 
 def test_silence_after_both_parties_stop_together_is_a_response_gap():
-    """Regression (console dead-air case): fd-02's caller stops at 2.32 s, the
-    agent 0.02 s later, and nobody speaks for the 5.66 s to the end. The agent
+    """Regression (console dead-air case): fd-02's caller stops at 2.17 s, the
+    agent 0.02 s later, and nobody speaks for the 5.81 s to the end. The agent
     was still talking at the caller's turn end, so block 3 skipped the moment,
     and the caller was within the proximity window of the agent's stop, so
     block 4 skipped it too: the silence produced no candidate at all. It is
     now measured from the agent's stop."""
     path = str(resources.files("hotato").joinpath(
         "data", "demo", "failing", "audio", "fd-02-backchannel-yielded.example.wav"))
-    gaps = [c for c in scan_recording(path)["candidates"] if c["kind"] == "long_response_gap"]
+    gaps = [c for c in scan_recording(path, scan_cfg=LEGACY)["candidates"] if c["kind"] == "long_response_gap"]
     assert len(gaps) == 1
-    assert gaps[0]["t_sec"] == pytest.approx(2.32, abs=0.02)
-    assert gaps[0]["durations"]["gap_sec"] == pytest.approx(5.66, abs=0.05)
+    assert gaps[0]["t_sec"] == pytest.approx(2.17, abs=0.02)
+    assert gaps[0]["durations"]["gap_sec"] == pytest.approx(5.81, abs=0.05)
     assert gaps[0]["agent_reaction"]["next_agent_onset_sec"] is None
 
 

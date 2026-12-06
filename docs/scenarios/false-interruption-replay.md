@@ -34,7 +34,7 @@ hotato investigate [run 1]: fd-02-backchannel-yielded.example.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
-    [1] t=2.19s overlap_while_agent_talking  overlap_sec=0.26
+    [1] t=2.21s overlap_while_agent_talking  overlap=0.09s  agent went silent after 0.24s
   next: label it (use --expect hold instead if the agent was right to keep talking):
     hotato investigate label '.hotato/investigate-state.json#1' --expect yield
 ```

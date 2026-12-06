@@ -48,7 +48,7 @@ from hotato.fixplan import build_plan  # noqa: E402
 _OUT = os.path.join(_ROOT, "docs", "assets", "cards")
 _FONTS_JSON = os.path.join(_OUT, "_fonts.json")
 
-_TALK_OVER = ("overlap_while_agent_talking", "agent_start_during_caller")
+_TALK_OVER = ("overlap_while_agent_talking",)
 _FALSE_STOP = ("agent_stop_no_caller",)
 
 # Brand faces, subset to Basic Latin and embedded so the illustrative cards
