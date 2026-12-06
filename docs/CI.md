@@ -147,6 +147,13 @@ step:
 | 1 | a deterministic check or a `success.required` condition failed |
 | 2 | the verdict was withheld (refuse policy), or a usage/validation error |
 
+Gating a folder of recordings with `hotato check FOLDER --fail-on critical`
+(or `warning`): exit 1 when any incident is at or above that level, and exit 2
+when any file could not be analysed (refused or corrupt), with a line naming
+it, even if every other file is clean. A folder where nothing was analysed
+never passes the gate. Without `--fail-on` the exit stays 0 once the folder
+was checked.
+
 The machine JSON stays primary:
 
 | Output | Meaning |

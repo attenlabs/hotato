@@ -1,4 +1,4 @@
-"""``hotato autopsy RECORDING --trace voice_trace.jsonl``: trace evidence.
+"""``hotato check RECORDING --trace voice_trace.jsonl``: trace evidence.
 
 A ``hotato.voice_trace.v1`` JSONL (the file ``hotato trace attach`` takes) is
 read with the same loader, then checked span by span. Each incident whose

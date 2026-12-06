@@ -101,7 +101,6 @@ def pin_candidate(
     Returns the pin-result model (the same dict the JSON mirror returns).
     Raises :class:`PinRefused` (-> HTTP 4xx, no artifact) on every refusal.
     """
-    from ..fixture import _default_reviewer_principal
     from . import data as _data
 
     if str(expect or "").strip().lower() not in _EXPECTS:
@@ -193,7 +192,8 @@ def pin_candidate(
         try:
             minted = api.contract_from_candidate(
                 workspace, fleet_cand["candidate_id"],
-                reviewer=(reviewer or "").strip() or _default_reviewer_principal(),
+                reviewer=((reviewer or "").strip()
+                          or os.environ.get("HOTATO_REVIEWER") or "unsigned"),
                 decision=expect, rationale=(rationale or "").strip() or None)
         except ValueError as exc:
             raise _refuse(409, str(exc)) from exc

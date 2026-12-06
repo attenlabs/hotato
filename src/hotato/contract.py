@@ -318,8 +318,8 @@ def create_contract(
     ``--caller``+``--agent`` paths only): the accountable human reviewer's name
     to bind into the signed label-record :func:`hotato.fixture.create_fixture`
     mints for this event. R-09: an EXPLICIT reviewer is required to mint a
-    signed record -- when omitted, the ``HOTATO_REVIEWER``/``USER``/``USERNAME``
-    env fallback still populates the DISPLAY ``identity.reviewer`` name, but the
+    signed record -- when omitted, the ``HOTATO_REVIEWER``
+    env var (else ``"unsigned"``; never the OS login) still populates the DISPLAY ``identity.reviewer`` name, but the
     signing path is NOT auto-filled from it, so the label honestly degrades to
     ``"asserted"`` rather than a falsely-signed ``"human"``/``"human-shared"``.
 

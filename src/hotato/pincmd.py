@@ -12,7 +12,7 @@ Ref forms:
   apx-<12hex>#<rank>   one specific incident (the rank the autopsy printed)
   apx-<12hex>          the call's top critical incident
 
-Resolution is offline, from the autopsy envelope ``hotato autopsy`` /
+Resolution is offline, from the autopsy envelope ``hotato check`` /
 ``hotato scan`` persisted (``autopsy-<id>.json`` under ``./hotato-output/``,
 or ``--from DIR``). Fail-closed identity check before delegating: the
 envelope names the source recording, and the CURRENT file's bytes must
@@ -108,7 +108,7 @@ def parse_pin_ref(ref: str):
         raise ValueError(
             f"{ref!r} is not an autopsy ref; use apx-<12hex>#<rank> for one "
             "incident or apx-<12hex> for the call's top critical incident "
-            "(the ids hotato autopsy prints on its pin: line)"
+            "(the ids hotato check prints on its pin: line)"
         )
     rank = int(m.group(2)) if m.group(2) else None
     if rank is not None and rank < 1:
@@ -124,7 +124,7 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     if not os.path.isfile(env_path):
         raise ValueError(
             f"unknown autopsy id {apx}: no stored envelope at {env_path!r}. "
-            "Run hotato autopsy RECORDING (or hotato scan DIR) first, or "
+            "Run hotato check RECORDING (or hotato scan DIR) first, or "
             "pass --from DIR pointing at the output directory that holds "
             "its autopsy-<id>.json"
         )
@@ -134,14 +134,14 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     except (OSError, ValueError) as exc:
         raise ValueError(
             f"the autopsy envelope {env_path!r} is not readable JSON "
-            f"({exc}); re-run hotato autopsy on the recording to rewrite it"
+            f"({exc}); re-run hotato check on the recording to rewrite it"
         ) from exc
     if (not isinstance(doc, dict) or doc.get("kind") != "autopsy"
             or doc.get("id") != apx
             or not isinstance(doc.get("incidents"), list)):
         raise ValueError(
             f"{env_path!r} is not the autopsy envelope for {apx}; re-run "
-            "hotato autopsy on the recording to rewrite it"
+            "hotato check on the recording to rewrite it"
         )
     return doc
 
@@ -197,7 +197,7 @@ def run_pin(
             f"{apx}#{rank} was measured best-effort on a mono (one-channel) "
             "recording; a contract requires the two-channel deterministic "
             "path (caller and agent on separate channels). Export a "
-            "two-channel recording, re-run hotato autopsy, and pin from "
+            "two-channel recording, re-run hotato check, and pin from "
             "that output."
         )
 
@@ -205,13 +205,13 @@ def run_pin(
     if not source_path:
         raise ValueError(
             f"the envelope for {apx} carries no source path; re-run "
-            "hotato autopsy on the recording to rewrite it, then pin again"
+            "hotato check on the recording to rewrite it, then pin again"
         )
     if not os.path.isfile(source_path):
         raise ValueError(
             f"the source recording {source_path!r} named by the {apx} "
             "envelope is not a file on this machine; restore it (or re-run "
-            "hotato autopsy where the recording lives) and pin again"
+            "hotato check where the recording lives) and pin again"
         )
     mapping = doc.get("channel_mapping") or {}
     caller_ch = mapping.get("caller_channel")
@@ -222,7 +222,7 @@ def run_pin(
         raise ValueError(
             f"the recording {source_path!r} changed since the autopsy: its "
             f"bytes no longer hash to {apx}, so this pin would bind a "
-            "different call. Re-run hotato autopsy on the recording and pin "
+            "different call. Re-run hotato check on the recording and pin "
             "from the fresh output."
         )
     # Re-derive input health from the recording itself, not from the stored

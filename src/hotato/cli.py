@@ -762,7 +762,9 @@ _EXIT_CODES: dict = {
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
             "identical channels or a silent channel, the same gate, reason "
-            "and next step hotato trust applies)"),
+            "and next step hotato trust applies), or, on a FOLDER with "
+            "--fail-on, any file that could not be analysed (named on "
+            "stderr), even when the others are clean"),
     ),
     "scan": (
         (0, "scanned: one recording's candidate moments were listed (with or "
@@ -5708,6 +5710,13 @@ def _cmd_check_folder(args) -> int:
               f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
               f"{clean} clean, {crit} critical and {warn} warning incidents")
         print(f"  report: {result['report_path']}")
+    if getattr(args, "fail_on", None) and result["refused"]:
+        # A gate that could not analyse a file must not pass: exit 2 (unusable
+        # input), naming each file, even when the others are clean.
+        for r in result["refused"]:
+            print(f"hotato check: --fail-on {args.fail_on}: could not analyse "
+                  f"{r['file']} ({r['reason']})", file=sys.stderr)
+        return 2
     return _fail_on_exit(args, result["incidents"])
 
 
@@ -5953,7 +5962,7 @@ def _cmd_scan(args) -> int:
         raise ValueError(
             "--cost-config applies to the folder health report "
             "(hotato scan DIR); for one recording's est. cost lines use "
-            "hotato autopsy RECORDING --cost-config FILE."
+            "hotato check RECORDING --cost-config FILE."
         )
     result = _scan.scan_recording(
         args.stereo,
@@ -10642,7 +10651,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Turn one autopsy incident into a portable .hotato failure "
             "contract through the existing contract machinery. The ref is "
-            "the id hotato autopsy prints: apx-<12hex>#<rank> for one "
+            "the id hotato check prints: apx-<12hex>#<rank> for one "
             "incident, or apx-<12hex> for the call's top critical incident. "
             "Resolution is offline, from the persisted autopsy envelope "
             "(autopsy-<id>.json under ./hotato-output/, or --from DIR), and "
@@ -10669,7 +10678,7 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("ref", metavar="AUTOPSY_REF",
                     help="apx-<12hex>#<rank> for one incident, or apx-<12hex> "
                          "for the call's top critical incident (the ids "
-                         "hotato autopsy prints on its pin: line)")
+                         "hotato check prints on its pin: line)")
     pn.add_argument("--from", dest="from_dir", default="hotato-output",
                     metavar="DIR",
                     help="directory holding the autopsy-<id>.json envelopes "
@@ -10686,8 +10695,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="contract id (default: pin-<hex>-<rank>-<kind>)")
     pn.add_argument("--reviewer", default=None,
                     help="the accountable human reviewer's name, bound into "
-                         "the contract identity (falls back to "
-                         "HOTATO_REVIEWER/USER)")
+                         "the contract identity (default: HOTATO_REVIEWER, "
+                         "else \"unsigned\"; the OS login is never used)")
     pn.add_argument("--force", action="store_true",
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(pn, choices=("text", "json"))
@@ -12349,8 +12358,8 @@ def build_parser() -> argparse.ArgumentParser:
     ivl.add_argument("--reviewer", default=None, metavar="NAME",
                      help="your name/identity, bound into the signed "
                           "label-record and the contract's identity.reviewer "
-                          "(default: HOTATO_REVIEWER env var, then USER/"
-                          "USERNAME)")
+                          "(default: HOTATO_REVIEWER env var, else "
+                          "\"unsigned\"; the OS login is never used)")
     ivl.add_argument("--pre", type=float, default=2.0,
                      help="seconds of audio kept BEFORE the onset when "
                           "clipping (default 2.0)")

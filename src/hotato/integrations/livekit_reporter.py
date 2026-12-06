@@ -22,7 +22,7 @@ Per session, under ``out_dir/<label>/``:
                     each with ``at`` (Unix time) and ``t_sec`` (seconds on
                     the recording's timeline, so an event lines up with an
                     incident in the report)
-  livekit-<sha>.wav the decoded recording; ``hotato autopsy`` opens it
+  livekit-<sha>.wav the decoded recording; ``hotato check`` opens it
   summary.txt       the one-screen PASS/FAIL summary
 
 What it reads. The audio is LiveKit's own session recording (``RecorderIO``,

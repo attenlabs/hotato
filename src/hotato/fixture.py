@@ -112,18 +112,6 @@ def _parse_tags(tags: Optional[str]) -> list:
     return [t.strip() for t in tags.split(",") if t.strip()]
 
 
-def _default_reviewer_principal() -> str:
-    """The reviewer identity to DISPLAY (``identity.reviewer`` on a contract)
-    when the caller does not name one: whoever this machine's shell says ran
-    the command. This is a name string for provenance ONLY -- it is NEVER used
-    to satisfy the signing decision (see :func:`_mint_fixture_label_record`),
-    so an env-derived identity can never stand in as a signed human authority."""
-    return (os.environ.get("HOTATO_REVIEWER")
-            or os.environ.get("USER")
-            or os.environ.get("USERNAME")
-            or "unknown-reviewer")
-
-
 def _stdin_is_tty() -> bool:
     """True only when a human is at an interactive terminal on stdin, i.e. NOT
     a scripted/CI pipe. Defensive against a stdin that has been closed or
@@ -145,8 +133,7 @@ def _mint_fixture_label_record(*, audio_path: str, want_yield: bool,
 
     1. an EXPLICIT, non-empty ``reviewer_principal`` -- the named human who
        reviewed this recording. The machine's shell identity
-       (``HOTATO_REVIEWER``/``USER``/``USERNAME`` via
-       :func:`_default_reviewer_principal`) is NEVER auto-filled into the
+       (``HOTATO_REVIEWER``) is NEVER auto-filled into the
        signing path, so no env-derived name can stand in for a human.
     2. a human-review CONFIRMATION -- an interactive terminal on stdin
        (:func:`_stdin_is_tty`) OR an explicit ``human_review_attested``

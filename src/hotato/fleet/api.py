@@ -356,6 +356,9 @@ class FleetAPI:
         failure while minting leaves the candidate 'new' and unlabeled -- never a
         labeled candidate with no contract. Pass ``contract_id`` to recover from a
         prior collision; a taken id collides loudly (create_contract refuses it)."""
+        # Same rule as the CLI pin: --reviewer / HOTATO_REVIEWER, else "unsigned";
+        # the OS login is never read.
+        reviewer = (reviewer or "").strip() or os.environ.get("HOTATO_REVIEWER") or "unsigned"
         if decision not in ("yield", "hold"):
             raise ValueError("contract_from_candidate decision must be 'yield' or 'hold'")
         cand = self.registry._one(

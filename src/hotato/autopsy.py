@@ -1,4 +1,4 @@
-"""``hotato autopsy <recording>``: the zero-config forensics front door.
+"""``hotato check <recording>``: the zero-config forensics front door.
 
 Drop one call recording in; get the incidents out. No scenarios, no labels,
 no flags required: a WAV reads natively, an mp3/m4a converts through ffmpeg

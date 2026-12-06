@@ -28,7 +28,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "reviewer": { "type": ["string", "null"], "description": "The human reviewer's name (--reviewer, or the HOTATO_REVIEWER/USER/USERNAME env fallback); bound into the attestation digest." }
+        "reviewer": { "type": ["string", "null"], "description": "The human reviewer's name (--reviewer, or HOTATO_REVIEWER, else \"unsigned\"); bound into the attestation digest." }
       }
     },
     "source": {
