@@ -8,15 +8,15 @@ Score a REAL Vapi call's turn-taking with one command and only an API key:
     # or, installed:  hotato capture --stack vapi --call-id <call-id>
 
 No SDK, no export step. Vapi produces a two-channel (stereo) recording for
-recorded calls -- customer on channel 0, assistant on channel 1 -- and this
-adapter downloads it and scores it OFFLINE.
+recorded calls (customer and assistant on separate channels; Vapi does not
+document which is which) and this adapter downloads it and scores it OFFLINE.
 
 API basis (verified against docs.vapi.ai, 2026-07-06)
 ------------------------------------------------------
 ``GET https://api.vapi.ai/call/{id}`` with ``Authorization: Bearer <private key>``
 returns the Call object. Since Vapi's 2025-04-29 API update the recording lives
 on ``artifact.recording``; the stereo file is ``artifact.recording.stereoUrl``
-(a pre-signed 2-channel WAV, customer on channel 0, assistant on channel 1).
+(a pre-signed 2-channel WAV; the channel order is not documented by Vapi).
 The older ``artifact.stereoRecordingUrl`` and top-level ``call.stereoRecordingUrl``
 are deprecated; Hotato tries the current field first, then falls back to both
 legacy fields so older payloads keep working. The only network egress is the

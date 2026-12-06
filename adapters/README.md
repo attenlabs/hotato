@@ -38,12 +38,14 @@ export VAPI_API_KEY=<your private key>
 hotato capture --stack vapi --call-id <call-id> --expect yield
 ```
 
-Under the hood: `GET https://api.vapi.ai/call/<id>` returns
-`artifact.recording.stereoUrl` (a 2-channel WAV, customer on channel 0, assistant
-on channel 1; the current field since Vapi's 2025-04-29 API update), scored
-offline. Hotato falls back to the deprecated `artifact.stereoRecordingUrl` and
-`call.stereoRecordingUrl` for older payloads. The only network is the direct
-download from Vapi to your machine.
+Under the hood: `GET https://api.vapi.ai/call/<id>` returns the call's separate
+customer and assistant recordings (`artifact.recording.mono`, else the presigned
+fields); Hotato merges them with the customer on channel 0, so the order is known.
+A call without them uses `artifact.recording.stereoUrl` (a 2-channel WAV; Vapi does
+not document which party is on which channel, so the report states the mapping it
+used and warns when the recording looks swapped), then `artifact.presignedStereoUrl`,
+then the deprecated `artifact.stereoRecordingUrl` and `call.stereoRecordingUrl`.
+The only network is the direct download from Vapi to your machine.
 
 ### Retell: near-zero friction
 

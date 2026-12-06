@@ -77,11 +77,11 @@ import json
 import os
 import shutil
 import struct
-import subprocess
 import tempfile
 import wave
 from typing import List, Optional, Tuple
 
+from . import channels as _channels
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import energy_vad
@@ -89,6 +89,7 @@ from .atlas_ids import atlas_for_kind
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .errors import require_regular_file as _require_regular_file
+from .errors import wav_read as _wav_read
 
 __all__ = [
     "OUT_DIR",
@@ -144,7 +145,6 @@ _KIND_LABELS = {
 }
 COST_KIND_KEYS = tuple(_KIND_LABELS)
 
-_FFMPEG_EXTS = (".mp3", ".m4a")
 
 # Samples decoded per read while hashing / walking the mono file.
 _CHUNK_BYTES = 1 << 20
@@ -152,14 +152,19 @@ _CHUNK_BYTES = 1 << 20
 
 # --- the content-derived id --------------------------------------------------
 
-def autopsy_id(path: str) -> str:
+def autopsy_id(path: str, caller_channel: int = 0) -> str:
     """``apx-`` + the first 12 hex chars of sha256(input file bytes): the same
     recording hashes to the same id on any machine, so an incident ref
-    (``<id>#<rank>``) and the report path are stable across runs."""
+    (``<id>#<rank>``) and the report path are stable across runs. The default
+    mapping (caller on channel 0) hashes the bytes alone, so existing ids are
+    unchanged; a recording read with the caller on another channel is a
+    different measurement and gets its own id."""
     h = hashlib.sha256()
     with _open_regular(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(_CHUNK_BYTES), b""):
             h.update(chunk)
+    if caller_channel != 0:
+        h.update(f"\0caller-channel={caller_channel}".encode("ascii"))
     return "apx-" + h.hexdigest()[:12]
 
 
@@ -174,44 +179,14 @@ def _resolve_input(path: str, workdir: str) -> str:
         raise ValueError(
             f"{path!r}: no such file. No recording yet? The call "
             "bundled in this install runs with:  hotato autopsy --demo")
-    ext = os.path.splitext(path)[1].lower()
-    if ext not in _FFMPEG_EXTS:
+    from . import audioin as _audioin
+
+    with open(path, "rb") as fh:  # open-ok: isfile checked above, never a FIFO
+        head = fh.read(16)
+    kind = _audioin.sniff_kind(head, os.path.splitext(path)[1].lower())
+    if kind is None:
         return path
-    if shutil.which("ffmpeg") is None:
-        raise ValueError(
-            f"{path!r} is {ext[1:]} audio and converting it needs ffmpeg on "
-            "PATH: install ffmpeg (apt install ffmpeg / brew install ffmpeg) "
-            "and re-run, or export a PCM WAV yourself and pass that: "
-            f"ffmpeg -i {os.path.basename(path)} call.wav"
-        )
-    converted = os.path.join(workdir, "autopsy-input.wav")
-    # A pathological or truncated container can make ffmpeg spin forever; the
-    # ceiling scales with the file so long recordings still convert, and a
-    # timeout lands in the same refusal shape as a decode failure (exit 2).
-    try:
-        size_mb = os.path.getsize(path) / (1024 * 1024)
-    except OSError:
-        size_mb = 0.0
-    ffmpeg_timeout = min(900.0, max(60.0, size_mb * 10.0))
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-             "-i", path, "-acodec", "pcm_s16le", converted],
-            capture_output=True, text=True, timeout=ffmpeg_timeout,
-        )
-    except subprocess.TimeoutExpired:
-        raise ValueError(
-            f"ffmpeg did not finish decoding {path!r} within "
-            f"{int(ffmpeg_timeout)}s. Export a PCM WAV and pass that instead."
-        ) from None
-    if proc.returncode != 0 or not os.path.isfile(converted):
-        detail = (proc.stderr or "").strip().splitlines()
-        raise ValueError(
-            f"ffmpeg could not decode {path!r}"
-            + (f" ({detail[-1]})" if detail else "")
-            + ". Export a PCM WAV and pass that instead."
-        )
-    return converted
+    return _audioin.ffmpeg_to_wav(path, kind, workdir, "autopsy-input.wav")
 
 
 def _probe_channels(path: str) -> int:
@@ -220,8 +195,7 @@ def _probe_channels(path: str) -> int:
     non-audio blob all land here with the reason; exit 2 at the CLI)."""
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards the line above
-        with wave.open(path, "rb") as wf:
+        with _wav_read(path) as wf:
             return wf.getnchannels()
     except (wave.Error, EOFError, struct.error, OSError, RuntimeError) as exc:
         raise ValueError(
@@ -243,8 +217,7 @@ def _mono_frame_rms(
 
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards the line above
-        wf = wave.open(path, "rb")
+        wf = _wav_read(path)
     except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
         raise ValueError(
             f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
@@ -515,6 +488,10 @@ def run_autopsy(
     trace: Optional[dict] = None,
     embed_audio: bool = True,
     stack: Optional[str] = None,
+    caller_channel: int = 0,
+    agent_channel: Optional[int] = None,
+    channel_explicit: bool = False,
+    channel_note: Optional[str] = None,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
@@ -540,7 +517,14 @@ def run_autopsy(
         raise ValueError(
             f"{path!r}: no such file. No recording yet? The call "
             "bundled in this install runs with:  hotato autopsy --demo")
-    apx = autopsy_id(path)
+    if agent_channel is None:
+        agent_channel = 0 if caller_channel == 1 else 1
+    if caller_channel == agent_channel:
+        raise ValueError(
+            f"--caller-channel and --agent-channel must be different (both "
+            f"are {caller_channel}); the caller and the agent are on "
+            "separate channels.")
+    apx = autopsy_id(path, caller_channel)
     cfg = ScoreConfig()
     workdir = tempfile.mkdtemp(prefix="hotato-autopsy-")
     try:
@@ -559,23 +543,43 @@ def run_autopsy(
             # giving two answers about one file -- and, because no envelope is
             # written, it is also what stops `hotato pin` minting a contract
             # from a recording that cannot carry one.
-            trust_rep = _trust.trust_report(wav_path, cfg=cfg)
+            # One streaming decode serves all three readers: the health
+            # gate's frame pass is handed to the scan and reused below, so
+            # a long call is decoded once, not three times.
+            shared: dict = {}
+            trust_rep = _trust.trust_report(
+                wav_path, cfg=cfg, caller_channel=caller_channel,
+                agent_channel=agent_channel, frames_out=shared)
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))
+            frames = shared.get("frames") or _scan.windowed_frame_rms(
+                wav_path, caller_channel, agent_channel, cfg.frame_ms,
+                cfg.hop_ms)
             scan_result = _scan.scan_recording(
-                wav_path, cfg=cfg, min_gap_sec=min_gap_sec)
+                wav_path, cfg=cfg, min_gap_sec=min_gap_sec,
+                caller_channel=caller_channel, agent_channel=agent_channel,
+                frames=frames)
             duration = scan_result["duration_sec"]
             incidents = [_incident_from_candidate(c)
                          for c in scan_result["candidates"]]
-            rms_c, rms_a, _hop, _sr, _dur = _scan.windowed_frame_rms(
-                wav_path, 0, 1, cfg.frame_ms, cfg.hop_ms)
+            rms_c, rms_a, _hop, _sr, _dur = frames
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = _scan.SCAN_NOTE
-            turns = _view.turn_data(
-                energy_vad(rms_c, _hop, cfg.caller_vad).active,
-                energy_vad(rms_a, _hop, cfg.agent_vad).active, _hop,
-                cfg.onset_min_run_sec)
+            act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
+            act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
+            turns = _view.turn_data(act_c, act_a, _hop, cfg.onset_min_run_sec)
+            first_c = _trust.first_active_sec(act_c, _hop,
+                                              _trust.SPEECH_MIN_RUN_SEC)
+            first_a = _trust.first_active_sec(act_a, _hop,
+                                              _trust.SPEECH_MIN_RUN_SEC)
+            mapping = _channels.mapping_block(
+                caller_channel, agent_channel, channel_explicit,
+                _channels.swap_check(
+                    first_c if first_c >= 0 else None,
+                    first_a if first_a >= 0 else None,
+                    sum(act_c) * _hop, sum(act_a) * _hop),
+                channel_note)
         else:
             mode = "mono"
             rms, hop, _sr, duration = _mono_frame_rms(
@@ -585,6 +589,7 @@ def run_autopsy(
             tracks = [("audio", rms)]
             scope_note = MONO_SCOPE_NOTE
             turns = None
+            mapping = _channels.mapping_block(None, None, False)
 
         for rank, inc in enumerate(incidents, 1):
             inc["rank"] = rank
@@ -607,7 +612,8 @@ def run_autopsy(
                                               if mode == "stereo" else 1)
             for c in plan:
                 wav_bytes, _nch = _view.extract_clip(
-                    wav_path, c["start"], c["end"])
+                    wav_path, c["start"], c["end"],
+                    channels=(caller_channel, agent_channel))
                 clips[c["number"]] = base64.b64encode(wav_bytes).decode("ascii")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -631,6 +637,7 @@ def run_autopsy(
         "source_path": os.path.abspath(path),
         "duration_sec": duration,
         "channels": channels,
+        "channel_mapping": mapping,
         "mode": mode,
         "note": scope_note,
         "total_incidents": len(incidents),
@@ -685,6 +692,12 @@ def render_text(result: dict) -> str:
     ]
     if result["mode"] == "mono":
         lines.append(f"  {MONO_SCOPE_NOTE}")
+    mapping = result.get("channel_mapping")
+    if mapping and mapping["caller_channel"] is not None:
+        lines.append(_channels.mapping_line(mapping))
+        swap = mapping.get("swap_check") or {}
+        if swap.get("suspected"):
+            lines.append(f"  WARNING: {swap['reason']}")
     for inc in result["incidents"]:
         lines.append(
             f"  {'[' + inc['severity'] + ']':<10} {inc['kind']:<14} "

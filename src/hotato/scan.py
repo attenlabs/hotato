@@ -230,15 +230,41 @@ def _rms(seg: List[float]) -> float:
     return (acc / len(seg)) ** 0.5
 
 
+def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
+    """Fold one decoded chunk of the two selected channels into ``stats``."""
+    lin = stats["clip_lin"]
+    for tag, ch in (("caller", cs), ("agent", as_)):
+        if not ch:
+            continue
+        hi, lo = max(ch), min(ch)
+        peak = hi if hi >= -lo else -lo
+        if peak > stats.get("peak_" + tag, 0.0):
+            stats["peak_" + tag] = peak
+        stats["peak_" + tag] = stats.get("peak_" + tag, peak)
+        if peak >= lin:
+            stats["clipped_" + tag] = stats.get("clipped_" + tag, 0) + sum(
+                1 for x in ch if x >= lin or x <= -lin)
+        else:
+            stats.setdefault("clipped_" + tag, 0)
+    stats["identical"] = stats.get("identical", True) and cs == as_
+
+
 def windowed_frame_rms(
     path: str,
     caller_channel: int = 0,
     agent_channel: int = 1,
     frame_ms: float = 20.0,
     hop_ms: float = 10.0,
+    stats: Optional[dict] = None,
 ) -> Tuple[List[float], List[float], float, int, float]:
     """One windowed pass over a WAV: per-frame RMS for the two selected
     channels without holding the decoded audio in memory.
+
+    ``stats`` (optional dict with ``clip_lin``) is filled in the same pass with
+    per-channel ``peak_caller``/``peak_agent``, ``clipped_caller``/
+    ``clipped_agent`` (sample counts at or above ``clip_lin`` in magnitude) and
+    ``identical`` (the two channels carry exactly the same samples), so input
+    health needs no second read.
 
     Returns ``(caller_rms, agent_rms, hop_sec, sample_rate, duration_sec)``.
     The frame values equal the reference ``frame_rms`` over the whole file
@@ -248,10 +274,10 @@ def windowed_frame_rms(
     # on a writer-less pipe). Covers scan/analyze/loop, which open WAVs here and
     # bypass core._read_wav's guard.
     from .errors import require_regular_file as _require_regular_file
+    from .errors import wav_read as _wav_read
     _require_regular_file(path)
     try:
-        # open-ok: _require_regular_file(path) guards a few lines above
-        wf = wave.open(path, "rb")
+        wf = _wav_read(path)
     except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
         # stdlib ``wave`` raises a bare ``RuntimeError`` from Chunk.skip()/seek()
         # when the outer RIFF/WAVE header is well-formed but an inner sub-chunk is
@@ -339,8 +365,12 @@ def windowed_frame_rms(
             if whole == 0:
                 break
             samples = _decode(raw[:whole], sampwidth)
-            buf_c.extend(samples[caller_channel::n_channels])
-            buf_a.extend(samples[agent_channel::n_channels])
+            cs = samples[caller_channel::n_channels]
+            as_ = samples[agent_channel::n_channels]
+            if stats is not None:
+                _update_stats(stats, cs, as_)
+            buf_c.extend(cs)
+            buf_a.extend(as_)
             _emit_full_frames()
 
         n_total = buf_offset + len(buf_c)
@@ -447,10 +477,15 @@ def scan_recording(
     cfg: Optional[ScoreConfig] = None,
     scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
+    frames: Optional[tuple] = None,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
-    first). No intent is claimed anywhere: see ``SCAN_NOTE``."""
+    first). No intent is claimed anywhere: see ``SCAN_NOTE``.
+
+    ``frames`` is an already-computed :func:`windowed_frame_rms` result for
+    the SAME path, channels and ``cfg`` framing (``trust.trust_report``'s
+    ``frames_out``); given, the file is not decoded a second time."""
     if cfg is None:
         cfg = ScoreConfig()
     if scan_cfg is None:
@@ -463,13 +498,15 @@ def scan_recording(
             f"{caller_channel}); pass distinct channels for a 2-channel "
             "recording (the caller and the agent are on separate channels)."
         )
-    rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
-        path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
-    )
+    if frames is None:
+        frames = windowed_frame_rms(
+            path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
+        )
+    rms_c, rms_a, hop, sample_rate, duration = frames
     c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller, agent = c_vad.active, a_vad.active
-    return scan_tracks(
+    result = scan_tracks(
         caller, agent, hop,
         caller_trimmed=c_vad.active_trimmed, agent_trimmed=a_vad.active_trimmed,
         sample_rate=sample_rate, duration_sec=duration,
@@ -477,6 +514,17 @@ def scan_recording(
         min_gap_sec=min_gap_sec, overlap_derivable=True,
         rms_c=rms_c, rms_a=rms_a,
     )
+    from . import channels as _channels
+    from .trust import SPEECH_MIN_RUN_SEC, first_active_sec
+
+    fc = first_active_sec(caller, hop, SPEECH_MIN_RUN_SEC)
+    fa = first_active_sec(agent, hop, SPEECH_MIN_RUN_SEC)
+    result["channel_mapping"] = _channels.mapping_block(
+        caller_channel, agent_channel,
+        (caller_channel, agent_channel) != (0, 1),
+        _channels.swap_check(fc if fc >= 0 else None, fa if fa >= 0 else None,
+                             sum(caller) * hop, sum(agent) * hop))
+    return result
 
 
 def scan_tracks(
@@ -1125,6 +1173,13 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
         f"{total} candidate moment{'s' if total != 1 else ''})",
         scan["note"],
     ]
+    cm = scan.get("channel_mapping")
+    if cm:
+        from . import channels as _channels
+
+        lines.append(_channels.mapping_line(cm))
+        if (cm.get("swap_check") or {}).get("suspected"):
+            lines.append(f"  WARNING: {cm['swap_check']['reason']}")
     if total == 0:
         lines.append("  no candidate moments found (no overlap onsets, no "
                      f"response gaps over {scan['config']['min_gap_sec']:.1f}s)")

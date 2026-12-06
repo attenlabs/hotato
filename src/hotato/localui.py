@@ -342,7 +342,8 @@ def _recording(env: dict, json_path: Path) -> Optional[Path]:
         candidates += [json_path.parent / name, json_path.parent.parent / name]
     for c in candidates:
         try:
-            if c.is_file() and _autopsy.autopsy_id(str(c)) == env.get("id"):
+            cc = ((env.get("channel_mapping") or {}).get("caller_channel")) or 0
+            if c.is_file() and _autopsy.autopsy_id(str(c), int(cc)) == env.get("id"):
                 return c
         except (OSError, ValueError):
             continue

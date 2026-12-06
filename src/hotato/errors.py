@@ -184,14 +184,15 @@ def require_regular_file(path) -> None:
 
 
 def wav_read(path):
-    """``wave.open(path, "rb")`` with :func:`require_regular_file` applied first,
-    so no read-mode WAV open anywhere can block forever on a writer-less FIFO.
-    Returns the same ``Wave_read`` object (usable as a context manager)."""
+    """Open a recording for reading with :func:`require_regular_file` applied
+    first, so no read-mode open anywhere can block forever on a writer-less FIFO.
+    Returns a ``wave.Wave_read``-shaped object (usable as a context manager):
+    PCM WAV natively, other WAV codecs and ffmpeg-readable containers through
+    ``hotato.audioin``."""
     require_regular_file(path)
-    import wave as _wave
+    from .audioin import open_audio
 
-    # open-ok: require_regular_file(path) ran above; this IS the guarded helper
-    return _wave.open(path, "rb")
+    return open_audio(path)
 
 
 def open_regular(path, mode: str = "rb", **kwargs):

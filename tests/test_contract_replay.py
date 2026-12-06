@@ -204,6 +204,17 @@ def test_agent_that_dies_mid_call_is_red_not_a_usage_error(pinned, tmp_path, cap
     assert "fake agent crashed" in r["not_scorable_reason"]
 
 
+def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsys):
+    """The write hits a broken pipe before the exit is noticed; the reason
+    must still carry the agent's own stderr."""
+    rc, doc = _verify_json(capsys, str(pinned), "--replay", "--agent",
+                           _agent("--die-early"), "--replay-out", str(tmp_path))
+    assert rc == 1
+    reason = doc["results"][0]["not_scorable_reason"]
+    assert reason.startswith("replay failed:")
+    assert "fake agent died early" in reason
+
+
 def test_replay_never_passes_a_swapped_stimulus(pinned, tmp_path, capsys):
     bundle = tmp_path / "c" / "barge-001.hotato"
     shutil.copytree(pinned / "barge-001.hotato", bundle)

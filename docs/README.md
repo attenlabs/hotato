@@ -53,6 +53,7 @@ command): **[INIT.md](INIT.md)**.
 - [TRUST.md](TRUST.md) - is this recording even scorable?
 - [TRUST-MATRIX.md](TRUST-MATRIX.md) - the input-condition-to-behaviour contract for the trust check
 - [TRUST-GALLERY.md](TRUST-GALLERY.md) - eight recordings, eight verdicts, verbatim output
+- [CHANNELS.md](CHANNELS.md) - which channel is the caller, `--caller-channel`, and the swap warning
 - [DIARIZE.md](DIARIZE.md) - diarize a mono recording to make it scorable
 - [TRANSCRIBE.md](TRANSCRIBE.md) - attach a transcript beside the timing score
 - [FULL-DUPLEX.md](FULL-DUPLEX.md) - score the moment both sides speak at once

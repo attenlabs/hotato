@@ -112,6 +112,27 @@ def test_stereo_is_deterministic_byte_for_byte(tmp_path, monkeypatch, capsys):
     assert html1 == html2
 
 
+def test_stereo_decodes_the_recording_once(tmp_path, monkeypatch, capsys):
+    """The health gate, the scan and the waveform share ONE streaming frame
+    pass: a long call is decoded once, not three times (the 65-minute
+    regression of 6 Dec 2026)."""
+    from hotato import scan as scan_mod
+
+    calls = []
+    real = scan_mod.windowed_frame_rms
+
+    def counting(*a, **k):
+        calls.append(a[0])
+        return real(*a, **k)
+
+    monkeypatch.setattr(scan_mod, "windowed_frame_rms", counting)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do"),
+                     "--format", "json"]) == 0
+    capsys.readouterr()
+    assert len(calls) == 1
+
+
 def test_autopsy_id_is_content_derived(tmp_path):
     src = _example("autopsy-03-talk-over")
     copy = tmp_path / "renamed-call.wav"

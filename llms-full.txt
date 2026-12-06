@@ -314,7 +314,7 @@ hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 
-WAV reads natively; mp3/m4a convert through `ffmpeg` when it is on PATH
+WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
 Everything runs offline; no audio leaves the machine. `hotato autopsy`
 with no recording prints the quick start on the bundled rendered example.
@@ -737,6 +737,14 @@ activity threshold, and the timing walk between the tracks. Timing and
 floor-holding, not intent or transcription -- the scanner cannot know
 whether a caller sound was "mhm" or "stop", so what it reports is measured
 timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
+
+## Which channel is the caller
+
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. No voice platform documents its channel order, so every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+
+Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall. It only warns; it never swaps for you.
+
+Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.
 
 
 ================================================================================
@@ -2712,8 +2720,8 @@ separated turn-taking without `--allow-mono`.
 
 - **Vapi**
   - List recent calls: `GET https://api.vapi.ai/call` (params `limit`, `createdAtGt/Lt`) → JSON array of Call objects (`id`, `createdAt`)
-  - Fetch recording: `GET /call/{id}` → `artifact.recording.stereoUrl` (current); deprecated fallbacks `artifact.stereoRecordingUrl`, `call.stereoRecordingUrl`
-  - Channel basis: `stereoUrl` is a distinct 2-channel file (customer ch0, assistant ch1)
+  - Fetch recording: `GET /call/{id}` → the separate customer and assistant recordings (`artifact.recording.mono.customerUrl` and `assistantUrl`, else `artifact.presignedCustomerUrl` and `presignedAssistantUrl`) merged with the customer on channel 0; else `artifact.recording.stereoUrl` (then `artifact.presignedStereoUrl`); deprecated fallbacks `artifact.stereoRecordingUrl`, `call.stereoRecordingUrl`
+  - Channel basis: Vapi documents the stereo file as customer and assistant on separate channels and does not name the order. The merged file has a known order; the stereo fallback is checked by the report's swap warning
 - **Twilio**
   - List recent calls: `GET .../Accounts/{Sid}/Recordings.json` (params `PageSize`, `DateCreated>`/`DateCreated<`, `CallSid`) → `recordings[].sid`
   - Fetch recording: `GET .../Recordings/{RE...}.wav?RequestedChannels=2` (HTTP Basic)
@@ -5820,6 +5828,101 @@ PYTHONPATH=src python3 scripts/render_card_assets.py
 
 
 ================================================================================
+FILE: docs/CHANNELS.md
+================================================================================
+
+# Which channel is the caller
+
+A two-channel call recording has the caller on one channel and the agent on the
+other. No voice platform documents which is which, and a swapped recording
+gives wrong answers without any error: a missed interruption reads as a
+talk-over, and a warning becomes a critical. This page says how hotato picks the
+caller channel, how to change it, and when it warns that a recording looks
+swapped.
+
+## The default and the flag
+
+- By default the caller is the **left** channel (channel 0) and the agent the
+  **right** channel (channel 1).
+- `--caller-channel left|right` changes it (a channel number such as `0` or `1`
+  also works). It is taken by `hotato check`, `hotato scan` (a folder and
+  `--stereo`) and every other command that reads a two-channel recording.
+- `--caller-channel right` puts the agent on the left channel unless
+  `--agent-channel` says otherwise.
+- A report made with a non-default mapping gets its own report id, and
+  `hotato pin` follows it.
+
+Every `hotato check` report, folder `hotato scan` report and `hotato scan
+--stereo` result states the mapping it used and why: a terminal line such as
+
+    channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
+
+a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
+`caller_side`, `agent_side`, `source` = `default` or `flag`, `why`,
+`swap_check`), and a row in the HTML report. A one-channel recording reports
+`caller_channel: null`: the caller and the agent are not separated.
+
+## The swap warning
+
+hotato warns, and never swaps on its own, when both of these hold under the
+mapping used:
+
+1. the channel mapped as the caller starts speaking first, at least 1.0 s before
+   the channel mapped as the agent (or the agent channel never speaks), and
+2. the channel mapped as the caller speaks for longer overall.
+
+In most calls the agent greets first and holds the floor longer, so a recording
+where the "caller" does both is likely reversed. The warning names both
+measurements and the flag to re-run with. The result is in
+`channel_mapping.swap_check` (`suspected`, `rule`, `first_speech_sec`,
+`active_sec`, `reason`).
+
+Measured on 196 two-channel recordings, each scored in its correct order and
+again with the channels swapped:
+
+| Set | Recordings | False warnings (correct order) | Warned when swapped |
+|---|---:|---:|---:|
+| Bundled demo and `examples/` calls | 21 | 0 | 17 (81%) |
+| `corpus/suites/gold` | 40 | 0 | 31 (78%) |
+| `corpus/suites/silver` | 40 | 0 | 32 (80%) |
+| `corpus/suites/*-defects` | 32 | 0 | 28 (88%) |
+| `corpus/classes` | 22 | 0 | 17 (77%) |
+| `corpus/vapi-defaults` | 16 | 0 | 15 (94%) |
+| `corpus/real` (real meeting clips) | 13 | 0 | 9 (69%) |
+| Real Vapi test calls (not in the repository) | 12 | 0 | 12 (100%) |
+| **All** | **196** | **0 (0.0%)** | **161 (82.1%)** |
+
+Limits: all but the 12 Vapi test calls are this repository's fixtures, which
+put the agent first by design. An outbound call where the person answers and
+speaks first is not covered by these numbers; there the warning can fire on a
+correctly mapped recording, so read its reason before re-running.
+
+## Vapi
+
+Vapi documents its stereo recording only as the customer and the assistant on
+separate channels; it does not document which channel is which. So when a call
+carries the two parties as separate one-channel recordings, `hotato capture`
+and `hotato vapi health` download both and build the stereo file themselves,
+customer (caller) on the left, assistant (agent) on the right. The fields read,
+in order:
+
+1. `artifact.recording.mono.customerUrl` and `artifact.recording.mono.assistantUrl`
+2. else `artifact.presignedCustomerUrl` and `artifact.presignedAssistantUrl`
+
+If the shorter recording ends first it is padded with silence; the two files
+are taken to start together. When the two files cannot be merged (a download is
+refused, a file is not a one-channel recording, the sample rates differ),
+hotato prints one line on stderr with the reason and uses Vapi's stereo file
+instead: `artifact.recording.stereoUrl`, then `artifact.presignedStereoUrl`,
+then the deprecated `artifact.stereoRecordingUrl` and `call.stereoRecordingUrl`.
+Its channel order is the default above, and the swap warning watches it.
+
+For other platforms hotato uses the platform's stereo file as delivered, with
+the default mapping; check one call per platform with the swap warning, and set
+`--caller-channel` if it fires.
+
+
+================================================================================
 FILE: docs/CLI.md
 ================================================================================
 
@@ -6777,16 +6880,16 @@ hotato compare --before bad-call.wav --after new-take.wav --onset 42.18 --expect
 
 ## hotato autopsy
 
-Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively; mp3/m4a convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
+Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
 
 Arguments: `recording`.
 
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
+Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
 
 Example:
 
@@ -6798,16 +6901,16 @@ hotato autopsy call.wav
 
 ## hotato check
 
-Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively; mp3/m4a convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
+Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
 
 Arguments: `recording`.
 
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
+Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
 
 Example:
 
@@ -15455,6 +15558,7 @@ command): **[INIT.md](INIT.md)**.
 - [TRUST.md](TRUST.md) - is this recording even scorable?
 - [TRUST-MATRIX.md](TRUST-MATRIX.md) - the input-condition-to-behaviour contract for the trust check
 - [TRUST-GALLERY.md](TRUST-GALLERY.md) - eight recordings, eight verdicts, verbatim output
+- [CHANNELS.md](CHANNELS.md) - which channel is the caller, `--caller-channel`, and the swap warning
 - [DIARIZE.md](DIARIZE.md) - diarize a mono recording to make it scorable
 - [TRANSCRIBE.md](TRANSCRIBE.md) - attach a transcript beside the timing score
 - [FULL-DUPLEX.md](FULL-DUPLEX.md) - score the moment both sides speak at once
