@@ -11,7 +11,7 @@
 {% for key, label in providers.items() %}
 <a class="stat" role="listitem" href="/p/{{ project.id }}/onboarding?provider={{ key }}#key" {% if key == provider %}aria-current="true"{% endif %}>
   <div class="v sm">{{ label }}</div>
-  <div class="k">{% if conns.get(key) %}<span class="chip pass">key saved</span>{% elif key == provider %}<span class="chip">selected</span>{% else %}{{ key_hints[key] }}{% endif %}</div>
+  <div class="k">{% if conns.get(key) %}<span class="chip pass">key saved</span>{% elif key == provider %}<span class="chip">selected</span>{% endif %}</div>
 </a>
 {% endfor %}
 </div>

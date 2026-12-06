@@ -383,8 +383,9 @@ def test_rule_form_uses_plain_names_and_percentile_metrics_appear_when_the_core_
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
     page = b.c.get(f"{p}/alerts").text
-    assert "Longest dead air (s)" in page and "missed interruption" in page
-    assert "slow reply" in page and "Reply time P95" not in page   # only what the monitor evaluates
+    assert "Longest dead air (s)" in page and "Reply time P95" not in page   # only what the monitor evaluates
+    faults = b.c.get(f"{p}/alerts?kind=incident").text
+    assert "missed interruption" in faults and "slow reply" in faults and "dead air" in faults
     monkeypatch.setattr(_mon, "METRICS", _mon.METRICS + ("reply_p95_s", "talk_over_rate"))
     assert "Reply time P95 (s)" in b.c.get(f"{p}/alerts").text
     r = b.post(f"{p}/alerts/rules", {"kind": "metric", "metric": "reply_p95_s", "op": ">",
@@ -405,3 +406,14 @@ def test_token_creation_still_works_after_connect(tmp_path):
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "k"},
            form_page=f"{p}/settings")
     assert make_token(b).startswith("hto_")
+
+
+def test_the_rule_form_shows_only_the_fields_of_the_chosen_kind():
+    app = make()
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    metric = b.c.get(f"{p}/alerts").text
+    assert 'id="r-metric"' in metric and 'id="r-itype"' not in metric
+    fault = b.c.get(f"{p}/alerts?kind=incident").text
+    assert 'id="r-itype"' in fault and 'id="r-metric"' not in fault
+    assert 'name="kind" value="incident"' in fault

@@ -66,23 +66,24 @@
 {% if ctx.can_run %}
 <section class="card" aria-labelledby="nr"><h2 id="nr">New rule</h2>
 {% if rule_error %}<p class="err" role="alert">{{ rule_error }}</p>{% endif %}
-<style>.rule-form:has(input[name=kind][value=metric]:checked) .f-incident,.rule-form:has(input[name=kind][value=incident]:checked) .f-metric{display:none}</style>
-<form method="post" action="/p/{{ project.id }}/alerts/rules" class="rule-form">
+<form method="post" action="/p/{{ project.id }}/alerts/rules">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <fieldset><legend class="muted">Alert when</legend>
-  <div class="checks">
-  <label><input type="radio" name="kind" value="metric" {% if rule_v.kind != 'incident' %}checked{% endif %}><span>A call metric crosses a threshold</span></label>
-  <label><input type="radio" name="kind" value="incident" {% if rule_v.kind == 'incident' %}checked{% endif %}><span>A call has an incident at a severity</span></label>
-  </div></fieldset>
-  <div class="inline f-metric">
+  <input type="hidden" name="kind" value="{{ rule_kind }}">
+  <p class="actions nm">Alert when
+    <a class="btn {{ '' if rule_kind == 'metric' else 'secondary' }}" href="/p/{{ project.id }}/alerts?kind=metric#nr">a call metric crosses a threshold</a>
+    <a class="btn {{ '' if rule_kind == 'incident' else 'secondary' }}" href="/p/{{ project.id }}/alerts?kind=incident#nr">a fault is found</a></p>
+  {% if rule_kind == 'metric' %}
+  <div class="inline">
     <div><label for="r-metric">Metric</label><select id="r-metric" name="metric">{% for x in rule_metrics %}<option value="{{ x }}" {% if rule_v.metric == x %}selected{% endif %}>{{ metric_label(x) }}</option>{% endfor %}</select></div>
     <div class="fit"><label for="r-op">Operator</label><select id="r-op" name="op">{% for x in rule_ops %}<option value="{{ x }}" {% if rule_v.op == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
     <div><label for="r-value">Threshold</label><input id="r-value" name="value" inputmode="decimal" value="{{ rule_v.value or '' }}"></div>
   </div>
-  <div class="inline f-incident">
+  {% else %}
+  <div class="inline">
     <div><label for="r-itype">Fault</label><select id="r-itype" name="incident_type">{% for x in rule_incidents %}<option value="{{ x }}" {% if rule_v.incident_type == x %}selected{% endif %}>{{ fault_names.get(x, x) }}</option>{% endfor %}</select></div>
     <div><label for="r-sev">At least</label><select id="r-sev" name="severity">{% for x in rule_severities %}<option value="{{ x }}" {% if rule_v.severity == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
   </div>
+  {% endif %}
   <div class="inline">
     <div><label for="r-wc">Window: over the last N calls (blank = every call)</label><input id="r-wc" name="window_calls" type="number" min="1" value="{{ rule_v.window_calls or '' }}"></div>
     <div><label for="r-wh">Fire when at least this many match</label><input id="r-wh" name="window_hits" type="number" min="1" value="{{ rule_v.window_hits or '' }}"></div>

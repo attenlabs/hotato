@@ -584,6 +584,8 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         webhook_signed=bool(saved.get("webhook_secret")), new_webhook_secret=None,
         channels=schemas.CHANNELS)
     c.update(rule_form_ctx())
+    kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
+    c["rule_kind"] = kind if kind in ("metric", "incident") else "metric"
     c.update(_alert_history_ctx(db, ctx, mon))
     c.update(extra)
     return c
@@ -664,7 +666,7 @@ def alert_test(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
         (sent if ok else failed).append(ch)
     st = dict(row.state) if isinstance(row.state, dict) else {}
     st["alert_tests"] = (list(st.get("alert_tests") or []) + [{
-        "at": m.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "sent": sent, "failed": failed,
+        "at": m.utcnow().strftime("%Y-%m-%d %H:%M UTC"), "sent": sent, "failed": failed,
         "none": not channels}])[-TEST_ALERT_KEEP:]
     row.state = json.loads(json.dumps(st))
     row.updated_at, row.updated_by = m.utcnow(), user.id
