@@ -605,3 +605,67 @@ def test_ensure_marks_a_recording_it_cannot_measure(tmp_path):
     timing.store(call, good)
     assert timing.failed(call) is None and call.timeline["timing"] is good
 
+
+def _event(cid, incidents=(), **kw):
+    return dict({"schema": schemas.EVENT_SCHEMA, "call_id": cid, "stack": "vapi",
+                 "agent_id": None, "started_at": None, "duration_s": 14.0, "score": None,
+                 "incidents": list(incidents), "alerts_fired": [], "report_path": None,
+                 "scored_at": "2026-12-06T10:00:00Z"}, **kw)
+
+
+def test_upsert_call_stores_the_event_timing_block():
+    m, sessions = _db()
+    from hotato import autopsy
+    from hotato import monitor as core_monitor
+    from hotato.cloud import monitoring
+
+    result, _html = autopsy.run_autopsy(str(FILES["autopsy-02"]), embed_audio=False)
+    stored, _x = core_monitor._event_incidents(result)
+    event = monitoring.attach_timing(_event("c1", stored), result, str(FILES["autopsy-02"]))
+    assert event["timing"]["reply_p50_s"] == 5.14
+    with sessions() as db:
+        p = _project(db, m)
+        monitoring.upsert_call(db, p, schemas.validate_event(event))
+        monitoring.upsert_call(db, p, schemas.validate_event(_event("c2", stored)))
+        db.commit()
+        from sqlalchemy import select
+        by = {c.call_id: c for c in db.scalars(select(m.Call))}
+        got = timing.call_timing(by["c1"])
+        assert got["source"] == "recording" and got["reply_p50_s"] == 5.14
+        assert got["slowest_reply_s"] == got["dead_air_longest_s"] == 5.3
+        assert timing.call_timing(by["c2"])["source"] == "incidents"
+    # the hook never raises: no recording, or one it cannot read, is no block
+    assert monitoring.timing_for_scored(result, None) is None
+    assert monitoring.timing_for_scored(None, str(FILES["autopsy-02"])) is None
+    assert "timing" not in monitoring.attach_timing(_event("c3"), result, "/nonexistent.wav")
+
+
+def test_the_cloud_monitor_measures_timing_when_it_scores_a_call(tmp_path):
+    m, sessions = _db()
+    from hotato import monitor as core_monitor
+    from hotato.cloud import monitoring
+
+    def lister(stack, creds, since=None, limit=50):
+        return [{"id": "call-1", "created": 1765000000.0, "agent_id": "a1"}]
+
+    def fetcher(stack, cid, creds, dest, allow_mono=False):
+        shutil.copy(FILES["autopsy-02"], dest)
+        return dest
+
+    with sessions() as db:
+        p = _project(db, m)
+        row = m.ProjectMonitor(project_id=p.id, provider="vapi")
+        db.add(row)
+        db.flush()
+        now = dt.datetime(2026, 12, 6, 12, 0, 0)
+        store = monitoring.DbStore(db, p, row, str(tmp_path / "work"), 0.0, now)
+        mon = monitoring.CloudMonitor("vapi", store, [], core_monitor.Destinations(use_env=False),
+                                      lister=lister, fetcher=fetcher,
+                                      clock=lambda: 1765000100.0, link_for=lambda cid: "")
+        summary = mon.run_cycle()
+        assert summary["scored"] == 1
+        from sqlalchemy import select
+        call = db.scalars(select(m.Call).where(m.Call.call_id == "call-1")).one()
+        t = timing.call_timing(call)
+        assert t["source"] == "recording" and t["reply_p50_s"] == 5.14
+        assert t["slowest_reply_s"] == 5.3 and store.timing_by_call == {}

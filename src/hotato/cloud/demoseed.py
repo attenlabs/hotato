@@ -383,6 +383,9 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
             call = db.get(m.Call, store.pks[cid])
             if call is not None:
                 tl = copy.deepcopy(_phone_outcome(src, samples[src]).timeline)
+                old = call.timeline if isinstance(call.timeline, dict) else {}
+                if old.get("timing") is not None:  # measured when the monitor scored it
+                    tl["timing"] = old["timing"]
                 call.timeline = tl
                 call.audio_path = os.path.relpath(os.path.realpath(samples[src]), root)
             last = started
