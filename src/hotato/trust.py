@@ -860,6 +860,7 @@ def trust_report(
     egress_opt_in: bool = False,
     mode: str = VERDICT_MODE_SCAN,
     channel_map_confirmed: bool = False,
+    frames_out: Optional[dict] = None,
 ) -> dict:
     """Inspect one recording and return the input-health report.
 
@@ -888,6 +889,12 @@ def trust_report(
     provider metadata) that the caller/agent channel mapping is correct despite
     the heuristic flag; it flips ``verdict_eligible`` back on (never overrides
     the not-scorable gate -- an unusable input still cannot carry a verdict).
+
+    ``frames_out`` (optional dict): on a two-channel recording, the one
+    streaming frame pass this report makes is stored under ``"frames"``
+    (the ``scan.windowed_frame_rms`` tuple), so a caller that scans the same
+    file next (``scan.scan_recording(..., frames=...)``) does not decode it
+    again. Left untouched for a mono recording.
     """
     from .core import _read_wav  # hardened WAV reader; reused, never reimplemented
 
@@ -980,9 +987,12 @@ def trust_report(
     from . import scan as _scan
 
     stats = {"clip_lin": CLIP_PEAK_LIN}
-    rms_c, rms_a, hop, _sr, duration = _scan.windowed_frame_rms(
+    frames = _scan.windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms,
         stats=stats)
+    if frames_out is not None:
+        frames_out["frames"] = frames
+    rms_c, rms_a, hop, _sr, duration = frames
     n_samples = int(round(duration * sample_rate))
     duration = round(duration, 3)
     base["recording"]["duration_sec"] = duration

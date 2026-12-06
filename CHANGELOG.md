@@ -20,7 +20,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - Measured by `bench/precision_eval.py` (dev: 24 calls the values were tuned on) and `bench/precision_heldout.py` (300 labelled TurnFault-2ch synthetic calls, split by call number into a development half and a held-out half): on the held-out clean calls per-event precision 24.6% -> 47.8% and false alarms per clean minute 6.70 -> 2.06, with all 85 planted faults found before and after; dev planted faults 6/6 before and after. See `docs/VALIDATION.md`.
 
 ### Fixed
-- Long calls: input health (`hotato check`, `hotato trust`) reads a two-channel file in one bounded pass instead of decoding the whole call into memory. A generated 65-minute 16 kHz stereo call went from 6.4 GB to 0.15 GB peak (same JSON). The sample-level leakage check on a recording over ten minutes uses a bounded window instead of the whole signal.
+- Long calls: input health (`hotato check`, `hotato trust`) reads a two-channel file in one bounded pass instead of decoding the whole call into memory, and `hotato check` (and `investigate`) decode the file once for the health gate, the scan and the report instead of three times. On a generated 65-minute 16 kHz stereo call, `hotato check --format json` went from 6.4 GB to 0.14 GB peak memory and from 72 s to 61 s (71 s to 61 s of CPU), measured back to back twice on one machine; the JSON is the same apart from the new `channel_mapping` block. The sample-level leakage check on a recording over ten minutes uses a bounded window instead of the whole signal.
 
 ## [1.25.2] - 2026-12-04
 

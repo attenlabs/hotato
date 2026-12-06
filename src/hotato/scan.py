@@ -477,10 +477,15 @@ def scan_recording(
     cfg: Optional[ScoreConfig] = None,
     scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
+    frames: Optional[tuple] = None,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
-    first). No intent is claimed anywhere: see ``SCAN_NOTE``."""
+    first). No intent is claimed anywhere: see ``SCAN_NOTE``.
+
+    ``frames`` is an already-computed :func:`windowed_frame_rms` result for
+    the SAME path, channels and ``cfg`` framing (``trust.trust_report``'s
+    ``frames_out``); given, the file is not decoded a second time."""
     if cfg is None:
         cfg = ScoreConfig()
     if scan_cfg is None:
@@ -493,9 +498,11 @@ def scan_recording(
             f"{caller_channel}); pass distinct channels for a 2-channel "
             "recording (the caller and the agent are on separate channels)."
         )
-    rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
-        path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
-    )
+    if frames is None:
+        frames = windowed_frame_rms(
+            path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
+        )
+    rms_c, rms_a, hop, sample_rate, duration = frames
     c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller, agent = c_vad.active, a_vad.active

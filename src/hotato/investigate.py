@@ -495,10 +495,11 @@ def run_investigate(
     # `contract create` itself checks, since this discovery is aimed at
     # producing a contract -- a false-confident pass here would ship as a
     # false-confident pass there too.
+    shared: dict = {}  # trust's one frame pass, reused by the scan below
     trust_rep = _trust.trust_report(
         path, caller_channel=caller_channel, agent_channel=agent_channel,
         cfg=cfg, mode=_trust.VERDICT_MODE_CONTRACT,
-        channel_map_confirmed=channel_map_confirmed,
+        channel_map_confirmed=channel_map_confirmed, frames_out=shared,
     )
 
     # Acoustic health: per-channel signal measures (SNR estimate, percent
@@ -521,7 +522,7 @@ def run_investigate(
         # covers more gracefully -- so a not-scorable input never reaches it.
         scan_result = _scan.scan_recording(
             path, caller_channel=caller_channel, agent_channel=agent_channel,
-            cfg=cfg, min_gap_sec=min_gap,
+            cfg=cfg, min_gap_sec=min_gap, frames=shared.get("frames"),
         )
         candidates = scan_result["candidates"]
         scan_note = scan_result["note"]

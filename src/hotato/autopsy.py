@@ -543,21 +543,27 @@ def run_autopsy(
             # giving two answers about one file -- and, because no envelope is
             # written, it is also what stops `hotato pin` minting a contract
             # from a recording that cannot carry one.
+            # One streaming decode serves all three readers: the health
+            # gate's frame pass is handed to the scan and reused below, so
+            # a long call is decoded once, not three times.
+            shared: dict = {}
             trust_rep = _trust.trust_report(
                 wav_path, cfg=cfg, caller_channel=caller_channel,
-                agent_channel=agent_channel)
+                agent_channel=agent_channel, frames_out=shared)
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))
+            frames = shared.get("frames") or _scan.windowed_frame_rms(
+                wav_path, caller_channel, agent_channel, cfg.frame_ms,
+                cfg.hop_ms)
             scan_result = _scan.scan_recording(
                 wav_path, cfg=cfg, min_gap_sec=min_gap_sec,
-                caller_channel=caller_channel, agent_channel=agent_channel)
+                caller_channel=caller_channel, agent_channel=agent_channel,
+                frames=frames)
             duration = scan_result["duration_sec"]
             incidents = [_incident_from_candidate(c)
                          for c in scan_result["candidates"]]
-            rms_c, rms_a, _hop, _sr, _dur = _scan.windowed_frame_rms(
-                wav_path, caller_channel, agent_channel, cfg.frame_ms,
-                cfg.hop_ms)
+            rms_c, rms_a, _hop, _sr, _dur = frames
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = _scan.SCAN_NOTE
             act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
