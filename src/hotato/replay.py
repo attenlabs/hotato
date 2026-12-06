@@ -297,11 +297,22 @@ class _PipeAgent:
         tail = bytes(self._stderr[-_STDERR_TAIL_BYTES:]).decode("utf-8", "replace").strip()
         return what + (f"; agent stderr: {tail}" if tail else "")
 
+    def _settle(self) -> None:
+        """Give a dying agent a moment to exit and its stderr to drain, so the
+        failure reason can say why it died (a write can fail before the exit
+        and the last stderr lines are noticed)."""
+        try:
+            self._proc.wait(timeout=min(self._timeout, 2.0))
+        except subprocess.TimeoutExpired:
+            return
+        self._err_reader.join(timeout=1.0)
+
     def exchange(self, frame: bytes) -> bytes:
         try:
             self._proc.stdin.write(frame)
             self._proc.stdin.flush()
         except (BrokenPipeError, OSError, ValueError) as exc:
+            self._settle()
             raise ReplayError(self._why(f"the agent process stopped reading audio ({exc})")) from exc
         need = len(frame)
         deadline = time.monotonic() + self._timeout
@@ -316,6 +327,7 @@ class _PipeAgent:
                 continue
             if chunk is None:
                 self._q.put(None)
+                self._settle()
                 raise ReplayError(self._why(
                     "the agent process closed its output before the call ended "
                     f"(exit code {self._proc.poll()})"))
