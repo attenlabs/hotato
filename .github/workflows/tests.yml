@@ -23,8 +23,10 @@ jobs:
         # have long claimed "3.10, 3.11, and 3.12" for the determinism guarantee;
         # 3.11 was missing here (only present in hotato.yml's lighter single-score
         # PR gate, which does not run the determinism-asserting test suite).
-        # Added 2026-07-10 so the claim matches what actually runs.
-        python-version: ["3.10", "3.11", "3.12"]
+        # Added 2026-07-10 so the claim matches what actually runs. 3.9 (the
+        # requires-python floor) and 3.13 (the newest classifier) added 2026-12-06
+        # so every supported version in pyproject is exercised.
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
