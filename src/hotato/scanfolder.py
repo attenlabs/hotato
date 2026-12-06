@@ -282,7 +282,7 @@ def run_scan_folder(
             f"{folder!r} has no call recordings "
             f"({', '.join('*' + e for e in AUDIO_EXTS)}). Point hotato scan "
             "at a folder of recordings, or analyze one file with "
-            "hotato autopsy RECORDING."
+            "hotato check RECORDING."
         )
 
     manifest: List[Tuple[str, str]] = []

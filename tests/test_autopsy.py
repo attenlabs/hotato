@@ -218,8 +218,8 @@ def test_no_args_prints_usage_and_quick_start(capsys):
     time. It names a command that works from a bare pip install now."""
     assert cli.main(["autopsy"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("usage: hotato autopsy")
-    assert "hotato autopsy --demo" in out
+    assert out.startswith("usage: hotato check")
+    assert "hotato check --demo" in out
     assert "examples/" not in out
 
 
@@ -243,7 +243,7 @@ def test_a_missing_recording_names_a_command_that_works(tmp_path, monkeypatch,
     assert cli.main(["autopsy", "./call.wav"]) == 2
     err = capsys.readouterr().err
     assert "no such file" in err
-    assert "hotato autopsy --demo" in err
+    assert "hotato check --demo" in err
 
 
 # --- est. cost: only with a config, never a default -------------------------

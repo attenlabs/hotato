@@ -756,6 +756,8 @@ _EXIT_CODES: dict = {
     "autopsy": (
         (0, "the recording was analyzed (incidents listed, possibly zero, and "
             "the report written), or the no-argument quick start was printed"),
+        (1, "with --fail-on LEVEL, an incident at or above that level "
+            "(critical, or warning) was found"),
         (2, "usage error or unusable input (an unreadable file, a bad "
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
@@ -5615,13 +5617,15 @@ def _cmd_autopsy(args) -> int:
         from . import investigate as _investigate
 
         args.recording = _investigate.demo_recording_path()
-        print(f"autopsy --demo: the call bundled in this install\n"
+        print(f"check --demo: the call bundled in this install\n"
               f"  {args.recording}", file=sys.stderr)
     if not args.recording:
         # The zero-config greeting, not an error: the usage line plus the one
         # command to try on the bundled rendered example call.
         print(_autopsy.quick_start_text())
         return 0
+    if os.path.isdir(args.recording):
+        return _cmd_check_folder(args)
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
     otel_export = _otel_export_requested(args)
@@ -5652,7 +5656,59 @@ def _cmd_autopsy(args) -> int:
         print(_autopsy.render_text(result))
     if otel_export:
         _otel_export_result(result, args)
+    return _fail_on_exit(args, result["summary"])
+
+
+def _fail_on_exit(args, summary: dict) -> int:
+    """``check --fail-on LEVEL``: 1 when an incident at or above LEVEL was
+    found, else 0 (the default, 0 = analysed, is unchanged without it)."""
+    level = getattr(args, "fail_on", None)
+    if level == "critical" and summary["critical"] > 0:
+        return 1
+    if level == "warning" and (summary["critical"] + summary["warning"]) > 0:
+        return 1
     return 0
+
+
+def _cmd_check_folder(args) -> int:
+    """``hotato check DIR``: every recording the folder commands accept, one
+    verdict line per call, a one-line summary, and the folder report the
+    ``scan DIR`` command writes (reused, not a second viewer)."""
+    from . import autopsy as _autopsy
+    from . import scanfolder as _scanfolder
+
+    cost_config = (_autopsy.load_cost_config(args.cost_config)
+                   if args.cost_config else None)
+    result, calls_raw = _scanfolder.run_scan_folder(
+        args.recording, cost_config=cost_config)
+    prior_runs = _scanfolder.persist_run(result, calls_raw)
+    result["prior_runs"] = prior_runs
+    if args.format == "json":
+        print(_errors.safe_json_dumps(result, indent=2))
+    else:
+        for c in sorted(result["calls"], key=lambda c: c["source"]):
+            if c["critical"]:
+                verdict = "CRITICAL"
+            elif c["warning"]:
+                verdict = "WARNING"
+            else:
+                verdict = "clean"
+            n = c["incidents"]
+            print(f"  {'[' + verdict + ']':<10} {c['source']}  "
+                  f"{c['critical']} critical, {c['warning']} warning "
+                  f"({n} incident{'s' if n != 1 else ''})")
+        for r in result["refused"]:
+            print(f"  {'[refused]':<10} {r['file']}  {r['reason']}")
+        counts = result["counts"]
+        crit = result["incidents"]["critical"]
+        warn = result["incidents"]["warning"]
+        clean = sum(1 for c in result["calls"]
+                    if not c["critical"] and not c["warning"])
+        print(f"hotato check: {counts['scanned']} calls, "
+              f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
+              f"{clean} clean, {crit} critical and {warn} warning incidents")
+        print(f"  report: {result['report_path']}")
+    return _fail_on_exit(args, result["incidents"])
 
 
 def _otel_export_requested(args) -> bool:
@@ -6803,7 +6859,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Start here (one recording to a CI gate):\n"
-            "  autopsy      drop one call recording in, get the incidents out\n"
+            "  check        drop one call recording in, get the incidents out\n"
             "  scan         the folder health report over a directory of recordings\n"
             "  vapi health  pull recent Vapi calls and write the health report\n"
             "               (same shape: retell, bland, synthflow, millis)\n"
@@ -10465,18 +10521,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     # --- autopsy: the zero-config forensics front door ----------------------
     au = sub.add_parser(
-        "autopsy",
+        "check",
         # `check` is the front door: the verb a developer reaches for when they
         # want to know whether the thing they just built is alright. `autopsy`
         # is what the command has always been called and every existing script,
         # doc and habit keeps working, exactly as the pre-1.17 spellings did
         # when the lab surface landed.
-        aliases=["check"],
-        help="drop one call recording in, get the incidents out: barge-in, "
-             "talk-over, dead air, latency spikes, plus a self-contained "
-             "HTML report",
+        aliases=["autopsy"],
+        help="drop one call recording (or a folder of them) in, get the "
+             "incidents out: barge-in, talk-over, dead air, latency spikes, "
+             "plus a self-contained HTML report",
         description=(
-            "Analyze ONE call recording with zero config. A two-channel "
+            "Check one call recording, or every recording in a folder, with "
+            "zero config. A folder prints one verdict line per call and a "
+            "one-line summary, and writes the same folder report as hotato "
+            "scan DIRECTORY. A two-channel "
             "recording (caller on one channel, agent on the other) runs the "
             "deterministic whole-call scanner: barge-in, talk-over, dead "
             "air, and latency incidents with timestamps and measured "
@@ -10501,22 +10560,31 @@ def build_parser() -> argparse.ArgumentParser:
             "Offline; no audio leaves the machine."
         ),
         epilog=(
-            _exit_codes_epilog("autopsy") + "\n\n"
+            _exit_codes_epilog("check") + "\n\n"
             "Examples (--demo needs no recording; it reads the call "
             "bundled in this install):\n"
-            "  hotato autopsy call.wav\n"
-            "  hotato autopsy call.mp3\n"
-            "  hotato autopsy call.wav --cost-config costs.json\n"
-            "  hotato autopsy call.wav --otel\n"
-            "  hotato autopsy call.wav --trace voice_trace.jsonl\n"
-            "  hotato autopsy --demo"
+            "  hotato check call.wav\n"
+            "  hotato check calls/\n"
+            "  hotato check call.wav --fail-on critical\n"
+            "  hotato check call.mp3\n"
+            "  hotato check call.wav --cost-config costs.json\n"
+            "  hotato check call.wav --otel\n"
+            "  hotato check call.wav --trace voice_trace.jsonl\n"
+            "  hotato check --demo"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     au.add_argument("recording", nargs="?", default=None, metavar="RECORDING",
                     help="the call recording to analyze (WAV natively; "
-                         "FLAC/Ogg/Opus/mp3/m4a through ffmpeg). With no RECORDING the "
-                         "quick start is printed.")
+                         "FLAC/Ogg/Opus/mp3/m4a through ffmpeg), or a folder of "
+                         "recordings. With no RECORDING the quick start is "
+                         "printed.")
+    au.add_argument("--fail-on", choices=("critical", "warning"),
+                    default=None, metavar="LEVEL",
+                    help="exit 1 when any incident is at or above LEVEL "
+                         "(critical, or warning meaning warning and "
+                         "critical). Without it the exit code is 0 whenever "
+                         "the recording was analyzed.")
     au.add_argument("--demo", action="store_true",
                     help="analyze the stereo call bundled in this "
                          "install, so the command works before you have "

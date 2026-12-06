@@ -55,8 +55,8 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`conversation`](#hotato-conversation) | Operate on hotato.conversation.v1 artifacts. |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 | [`compare`](#hotato-compare) | Score two recordings of the SAME scenario (the bad take and the take after your change) with the identical expectation, bounds, and reference config, and rep... |
-| [`autopsy`](#hotato-autopsy) | Analyze ONE call recording with zero config. |
-| [`check`](#hotato-check) | Analyze ONE call recording with zero config. |
+| [`check`](#hotato-check) | Check one call recording, or every recording in a folder, with zero config. |
+| [`autopsy`](#hotato-autopsy) | Check one call recording, or every recording in a folder, with zero config. |
 | [`pin`](#hotato-pin) | Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. |
 | [`scan`](#hotato-scan) | Two modes. |
 | [`vapi`](#hotato-vapi) | Vapi platform commands. |
@@ -948,46 +948,48 @@ Example:
 hotato compare --before bad-call.wav --after new-take.wav --onset 42.18 --expect yield
 ```
 
-<a id="hotato-autopsy"></a>
-
-## hotato autopsy
-
-Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
-
-Arguments: `recording`.
-
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`.
-
-Exit codes:
-
-- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
-
-Example:
-
-```bash
-hotato autopsy call.wav
-```
-
 <a id="hotato-check"></a>
 
 ## hotato check
 
-Analyze ONE call recording with zero config. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
+Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively; mp3/m4a convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
 
 Arguments: `recording`.
 
-Flags: `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
 
 Example:
 
 ```bash
 hotato check --demo
+```
+
+<a id="hotato-autopsy"></a>
+
+## hotato autopsy
+
+Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively; mp3/m4a convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
+
+Arguments: `recording`.
+
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--no-audio`, `--stack`, `--format`.
+
+Exit codes:
+
+- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+
+Example:
+
+```bash
+hotato autopsy call.wav
 ```
 
 <a id="hotato-pin"></a>

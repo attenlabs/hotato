@@ -45,7 +45,7 @@ def _lab_names(parser):
 #: second spelling of it, not a second command. argparse gives an alias its own
 #: entry in ``choices`` but no line of its own in ``--help``, which is what we
 #: want: one command, one line, either spelling accepted.
-_PUBLIC_ALIASES = {"check": "autopsy"}
+_PUBLIC_ALIASES = {"autopsy": "check"}
 
 
 def test_top_level_help_lists_exactly_the_public_surface():
@@ -158,6 +158,6 @@ def test_unknown_lab_command_refuses_with_exit_2(capsys):
 
 def test_public_commands_keep_their_top_level_help(capsys):
     with pytest.raises(SystemExit) as exc:
-        cli.main(["autopsy", "--help"])
+        cli.main(["check", "--help"])
     assert exc.value.code in (0, None)
-    assert "autopsy" in capsys.readouterr().out
+    assert "check" in capsys.readouterr().out
