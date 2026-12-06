@@ -131,7 +131,7 @@ assertions:
 ```bash
 cd examples/custom-metrics
 hotato assert metrics                       # list what hotato found
-hotato assert run --assertions assertions.yaml \
+hotato test run --assert assertions.yaml \
   --transcript call.transcript.json --trace voice_trace.jsonl
 ```
 

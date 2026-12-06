@@ -56,7 +56,7 @@ refund-cutoff-001.hotato/
   source/
     call_metadata.json               # redacted-by-default: stack, category, expect
     stack_config_snapshot.json       # placeholder until populated by hand
-  policy/verify.yaml                 # the SAME subset `hotato verify --policy` reads
+  policy/verify.yaml                 # the SAME subset `hotato prove --policy` reads
   reports/
     initial.html                     # the full scored report at creation time
     after.html                       # placeholder until a fix is re-captured and verified
@@ -87,7 +87,7 @@ hotato contract create --stereo bad-call.wav --onset 42.18 \
     --max-talk-over 0.6 --max-time-to-yield 1.0
 ```
 
-Both forms wrap the SAME round-trip guarantee `hotato fixture create`
+Both forms wrap the SAME round-trip guarantee `hotato pin`
 gives: the moment is scored immediately, and a not-scorable input (the
 agent silent at the onset, an unreadable file, a bad channel map) is
 refused with a clear reason and exit code 2 -- no bundle is written. A
@@ -182,8 +182,8 @@ result shape and `hotato.assert_` for the five deterministic kinds.
 ## Inspect
 
 ```bash
-hotato contract inspect contracts/refund-cutoff-001.hotato
-hotato contract inspect contracts/refund-cutoff-001.hotato/contract.json --format json
+hotato pin --inspect contracts/refund-cutoff-001.hotato
+hotato pin --inspect contracts/refund-cutoff-001.hotato/contract.json --format json
 ```
 
 ## Pack / unpack
@@ -191,11 +191,11 @@ hotato contract inspect contracts/refund-cutoff-001.hotato/contract.json --forma
 A bundle directory travels as one file:
 
 ```bash
-hotato contract pack contracts/refund-cutoff-001.hotato
+hotato pin --pack contracts/refund-cutoff-001.hotato
 # -> contracts/refund-cutoff-001.hotato.pack (deterministic; a MANIFEST.sha256.json
 #    of every member travels inside it)
 
-hotato contract unpack contracts/refund-cutoff-001.hotato.pack \
+hotato pin --unpack contracts/refund-cutoff-001.hotato.pack \
     --out contracts/refund-cutoff-001.hotato
 # every member is verified against the packed sha256 manifest; any mismatch
 # (a corrupt or tampered archive) is refused (exit 2) and nothing partial is

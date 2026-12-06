@@ -6479,10 +6479,18 @@ def _describe_subcommand(name: str, parser: argparse.ArgumentParser, prefix: str
             out["surface"] = "public"
             out["canonical"] = name
             out["compat_alias"] = None
+        elif name in _retire.retired_top_level():
+            # retired: still runs, prints its replacement, leaves the next release
+            out["surface"] = "retired"
+            out["canonical"] = name
+            out["compat_alias"] = None
         else:
             out["surface"] = "lab"
             out["canonical"] = f"lab {name}"
             out["compat_alias"] = name
+    row = _retire.lookup(full_name)
+    if row is not None and not _retire._has_exempt_child(full_name.split()):
+        out["retired"] = {"wave": row.wave, "replacement": row.new, "note": row.why}
     if full_name in _EXIT_CODES:
         out["exit_codes"] = [
             {"code": code, "meaning": meaning}
@@ -13628,7 +13636,8 @@ def main(argv=None) -> int:
         # no retirement notice, because the user already typed the new form
         raw = folded
     else:
-        _retire.emit_notice(_retire.resolve_path(parser, raw))
+        _path = _retire.resolve_path(parser, raw)
+        _retire.emit_notice(_path, raw[len(_path):])
     rerouted = _route_bare_folder(raw, parser)
     parsed_argv = rerouted if rerouted is not None else raw
     args = parser.parse_args(parsed_argv)

@@ -21,7 +21,7 @@ check, and `prove` re-measures that stored evidence on every push, holding the
 build red until a fresh recording of the same moment clears it. This index maps
 every doc to the step it belongs to.
 
-New here? Run `hotato autopsy ./call.wav` on one recording
+New here? Run `hotato check ./call.wav` on one recording
 (**[AUTOPSY.md](AUTOPSY.md)**), or start with
 **[GETTING-STARTED.md](GETTING-STARTED.md)**. The whole loop on one page:
 **[LIFECYCLE.md](LIFECYCLE.md)**. Wiring hotato into your own agent repo
@@ -45,7 +45,7 @@ command): **[INIT.md](INIT.md)**.
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
 - [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [PRODUCTION-MONITORING.md](PRODUCTION-MONITORING.md) - turn production call events into offline regression candidates
-- [WORKSPACE.md](WORKSPACE.md) - `hotato serve` and `hotato console`: the self-hosted team web workspace and the live call console
+- [WORKSPACE.md](WORKSPACE.md) - `hotato ui` and `hotato ui --score-production`: the self-hosted team web workspace and the live call console
 - [SELF-HOST.md](SELF-HOST.md) - run the full workspace in your own VPC
 
 ## Working with audio

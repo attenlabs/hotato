@@ -10,13 +10,13 @@ change holds. No new scoring engine, no new networked path:
   `apply.create_clone` or `apply._http_json` -- no clone, no network call --
   so it carries apply's own clone-only, production-unmutatable guarantee by
   construction.
-* **`hotato verify`'s battery-scale rollup**: scores the BEFORE run (the
+* **`hotato prove`'s battery-scale rollup**: scores the BEFORE run (the
   original failure evidence) against the AFTER run (re-captured through the
   clone you made with `hotato apply --clone --yes`) -- every paired
   fixture, not just the target failure. The "neighbouring cases" check.
 * **`hotato contract verify`**, when `--contracts DIR` is given: another
   neighbouring-cases check, against labelled moments outside the battery.
-* **`hotato explain`**, folded in as the report's attribution section: root
+* **`hotato check --explain`**, folded in as the report's attribution section: root
   cause of the original failure, reused exactly.
 
 ```
@@ -60,7 +60,7 @@ Recommended: enable or add engagement-control / backchannel-aware turn detection
 
 ## Fresh-capture provenance guard: a re-score is never a fix
 
-`hotato apply`'s clone-only gate and `hotato verify`'s battery-scale rollup
+`hotato apply`'s clone-only gate and `hotato prove`'s battery-scale rollup
 answer "did the numbers move." Neither asks whether the AFTER evidence was
 re-captured, or is the SAME recording the BEFORE run scored, just re-scored
 under a looser threshold. That gap is exploitable: run the same fixture
@@ -202,7 +202,7 @@ proves what the before/after evidence shows once that's already happened.
 
 * **text** (default): the apply receipt, the verdict, verify's own
   rendered proof, the contract verify rollup when `--contracts` was given,
-  and the attribution section (one `hotato explain` render per file under
+  and the attribution section (one `hotato check --explain` render per file under
   `--before`). When the trial's own verdict is not `improved` (a
   provenance, completeness, contract, or policy issue downgraded it),
   verify's nested `CLAIM` line is tagged `CLAIM (SUPERSEDED BY {VERDICT})`
@@ -228,7 +228,7 @@ proves what the before/after evidence shows once that's already happened.
 - **1** -- fail-closed: `regressed` or `inconclusive`.
 - **2** -- usage error: the same gates `hotato apply` enforces (no
   `--name`, no opposite-risk battery, a stack with no clone target, a
-  patch with no concrete change) or `hotato verify` / `contract verify`
+  patch with no concrete change) or `hotato prove` / `contract verify`
   already enforce (no fixtures pair, an invalid `--policy`, a `--contracts`
   dir with no contracts, unreadable input).
 - **3** -- principled refusal: the both-axes threshold funnel. Shared with

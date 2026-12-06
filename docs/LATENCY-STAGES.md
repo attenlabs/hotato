@@ -145,8 +145,8 @@ forensic analysis section when the attached trace carries recognized stage
 spans. Attach the trace either way:
 
 ```bash
-hotato report --stereo call.wav --otel trace.json            # raw OTel file
-hotato report --stereo call.wav --trace voice_trace.jsonl    # ingested trace
+hotato check call.wav --otel trace.json            # raw OTel file
+hotato check call.wav --trace voice_trace.jsonl    # ingested trace
 ```
 
 `--otel` parses the file in memory with the same redaction defaults as

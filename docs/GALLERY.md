@@ -28,7 +28,7 @@ font, image, and script inlined. Full spec: [CARDS.md](CARDS.md).
 
 ## The bundled demo, rendered
 
-`hotato demo` writes a self-contained dashboard with embedded audio and a
+`hotato check --demo --all` writes a self-contained dashboard with embedded audio and a
 hear-the-bug playhead. The report and the terminal walkthrough that produced
 it:
 

@@ -1,4 +1,4 @@
-# `hotato trust --stereo call.wav`: is this recording even scorable?
+# `hotato check call.wav --trust-only`: is this recording even scorable?
 
 The input-health check: inspect one recording and learn whether the audio is
 good enough to score, before you scan or run it. `trust` catches a bad
@@ -8,7 +8,7 @@ downstream. What each input tier supports downstream is the four-tier
 policy in [EVIDENCE-CONTRACT.md](EVIDENCE-CONTRACT.md).
 
 ```bash
-hotato trust --stereo your-call.wav
+hotato check your-call.wav --trust-only
 ```
 
 ```text
@@ -26,7 +26,7 @@ Exit `0` means eligible for scan; exit `2` means NOT SCORABLE (or a usage
 error, or an unreadable file). `trust` composes straight into a shell gate:
 
 ```bash
-hotato trust --stereo call.wav && hotato scan --stereo call.wav
+hotato check call.wav --trust-only && hotato scan --stereo call.wav
 ```
 
 ## What it checks
@@ -78,7 +78,7 @@ signal and discloses limits; the not-scorable boundary stays fixed.
 ## Mono via `--diarize`: is this mono file confidently separable?
 
 A mono file is not scorable by default (above). The opt-in `[diarize]`
-front-end changes the question: `hotato trust --stereo call.wav --diarize`
+front-end changes the question: `hotato check call.wav --trust-only --diarize`
 reports whether the mono is confidently SEPARABLE into caller/agent -- still
 no turn-taking verdict. It runs the selected diarizer (`--diarizer
 pyannote|sortformer|pyannoteai`, default local `pyannote`), then reports a
@@ -108,7 +108,7 @@ a defect, read `not_scorable_reason` and `next_step`. `exit_code` mirrors
 the process exit.
 
 ```bash
-hotato trust --stereo call.wav --format json
+hotato check call.wav --trust-only --format json
 ```
 
 ```json

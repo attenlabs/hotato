@@ -35,10 +35,18 @@ class Row:
     new: Optional[str]  # replacement command words after "hotato"; None = no replacement
     why: str  # plain words: what the replacement is, or why there is none
     display: Optional[str] = None  # how the old form is written in the notice
+    when: tuple = ()  # flags that select this variant of the same command (else the base row)
 
 
-def _r(old, wave, new, why, display=None):
-    return Row(old, wave, new, why, display)
+def _r(old, wave, new, why, display=None, when=()):
+    return Row(old, wave, new, why, display, when)
+
+
+_BATTERY = ("--suite", "--scenarios")
+_SPLIT = ("--caller", "--agent")
+_BATTERY_WHY = ("scoring a scenario folder or the self-test battery is retired; "
+                "hotato bench run scores the frozen batteries")
+_SPLIT_WHY = "join the two mono files into one two-channel WAV first, then use hotato check"
 
 
 _GONE_CLOUD = "the hosted team app is retired; hotato ui is the local viewer"
@@ -63,8 +71,14 @@ RETIRED: tuple = (
     # ---- wave 2: fourteen ways to look at a call become check ------------
     _r("run", 2, "check WAV --onset SECONDS --expect yield",
        "check scores one moment of a call"),
+    _r("run", 2, None, _BATTERY_WHY, when=_BATTERY),
+    _r("run", 2, None, _SPLIT_WHY, when=_SPLIT),
     _r("report", 2, "check WAV --out report.html", "check writes the report"),
+    _r("report", 2, None, _BATTERY_WHY, when=_BATTERY),
+    _r("report", 2, None, _SPLIT_WHY, when=_SPLIT),
     _r("export", 2, "check WAV --format csv --out DIR", "check writes the event and frame CSV"),
+    _r("export", 2, None, _BATTERY_WHY, when=_BATTERY),
+    _r("export", 2, None, _SPLIT_WHY, when=_SPLIT),
     _r("doctor", 2, "check WAV", "check is the one front door"),
     _r("demo", 2, "check --demo --all", "check runs the demo calls"),
     _r("start", 2, "check --demo", "check --demo is the first run"),
@@ -91,6 +105,7 @@ RETIRED: tuple = (
     _r("elevenlabs", 2, "scan --from elevenlabs", "--last is now --since, --output is now --out"),
     _r("cartesia", 2, "scan --from cartesia", "--last is now --since, --output is now --out"),
     # ---- wave 2: save and re-check families become pin and prove ---------
+    _r("fixture", 2, None, "hotato pin saves a moment as a check"),
     _r("fixture create", 2, "pin --stereo WAV --onset SECONDS --expect yield --id ID --out DIR",
        "pin saves the moment"),
     _r("fixture promote", 2, "pin --promote CANDIDATE_REF --expect yield --id ID --out DIR",
@@ -111,13 +126,16 @@ RETIRED: tuple = (
     _r("regression", 2, None, "pin saves a moment; regression prepare was one step around it"),
     _r("record", 2, None, "a label record is internal to pin"),
     # ---- wave 2: test families fold into test -----------------------------
-    _r("assert run", 2, "test run --assert FILE", "test runs assertions"),
+    _r("assert", 2, None, "hotato test runs assertions"),
+    _r("assert run", 2, "test run --assert FILE|PACK", "test runs assertions"),
     _r("assert packs", 2, "test packs", "test lists the packs"),
     _r("assert init", 2, None, "write the assertion file by hand; hotato test new scaffolds a test"),
     _r("assert metrics", 2, None, "metric listing is retired"),
-    _r("rubric run", 2, "test run --rubric FILE", "test runs a rubric"),
+    _r("rubric", 2, None, "hotato test runs rubrics"),
+    _r("rubric run", 2, "test run --rubric FILE|PACK", "test runs a rubric"),
     _r("rubric calibrate", 2, "test calibrate", "test calibrates a rubric"),
     _r("rubric packs", 2, "test packs --rubric", "test lists the rubric packs"),
+    _r("scenario", 2, None, "hotato test holds scenarios"),
     _r("scenario init", 2, "test new NAME", "test new scaffolds a test"),
     _r("scenario generate", 2, "test generate", "test generates scenarios"),
     _r("scenario validate", 2, "test validate PATH", "test validates a scenario file"),
@@ -159,10 +177,17 @@ EXEMPT = {
     "init starter": "run by the proof-sprint kit",
     "contract create": "run by the proof-sprint kit; replaced by pin once the kit moves",
     "contract verify": "run by the proof-sprint kit and the pytest example it ships",
-    "monitor": "the plan and the audit disagree (cut vs keep); kept until David decides",
+    "monitor": "kept in this release; monitoring stays until its place in the one job is settled",
 }
 
-_BY_OLD = {r.old: r for r in RETIRED}
+_BY_OLD = {r.old: r for r in RETIRED if not r.when}
+_VARIANTS: dict = {}
+for _row in RETIRED:
+    if _row.when:
+        _VARIANTS.setdefault(_row.old, []).append(_row)
+
+#: top-level parsers whose registered name contains a space (main() merges the two words)
+_LITERAL_TOP = frozenset({"investigate label"})
 
 
 def _wording(row: Row) -> str:
@@ -173,13 +198,18 @@ def _wording(row: Row) -> str:
             f"no replacement: {row.why}")
 
 
-def lookup(path) -> Optional[Row]:
+def lookup(path, argv=()) -> Optional[Row]:
     """The row retiring this command path (a tuple or a space-joined string), or None.
-    The longest matching row wins; a path under a retired row is retired too."""
+    The longest matching row wins; a path under a retired row is retired too. ``argv``
+    (the tokens after the path) selects a variant row when it carries one of its flags."""
     toks = path.split() if isinstance(path, str) else list(path)
     for n in range(len(toks), 0, -1):
-        row = _BY_OLD.get(" ".join(toks[:n]))
+        key = " ".join(toks[:n])
+        row = _BY_OLD.get(key)
         if row is not None:
+            for var in _VARIANTS.get(key, ()):
+                if any(t == f or t.startswith(f + "=") for f in var.when for t in argv):
+                    return var
             return row
     return None
 
@@ -190,20 +220,20 @@ def is_retired(path) -> bool:
 
 def retired_top_level() -> frozenset:
     """Top-level names every path beneath which is retired (hidden from every listing)."""
-    return frozenset(r.old for r in RETIRED if " " not in r.old
+    return frozenset(r.old for r in RETIRED if (" " not in r.old or r.old in _LITERAL_TOP)
                      and not any(e.startswith(r.old + " ") for e in EXEMPT))
 
 
-def notice(path) -> Optional[str]:
-    row = lookup(path)
+def notice(path, argv=()) -> Optional[str]:
+    row = lookup(path, argv)
     return _wording(row) if row else None
 
 
-def emit_notice(path) -> None:
+def emit_notice(path, argv=()) -> None:
     """Print the one-line notice to stderr unless HOTATO_NO_RETIRE_NOTICE=1."""
     if os.environ.get(ENV_SILENCE) == "1":
         return
-    line = notice(path)
+    line = notice(path, argv)
     if line:
         print(line, file=sys.stderr)
 
@@ -473,6 +503,15 @@ def _peek(a, flag):
     return None
 
 
+def _file_or_pack(v, file_flag):
+    """``--assert NAME|FILE``: a bare word is a bundled pack, anything with a path
+    separator or a file extension is a file."""
+    name = (v or [""])[0]
+    if name and os.sep not in name and "/" not in name and "." not in name:
+        return ["--pack", name]
+    return [file_flag] + list(v or [])
+
+
 def _fold_test(a):
     if a[:1] == ["verify"]:
         return ["conversation", "verify"] + a[1:]
@@ -491,10 +530,10 @@ def _fold_test(a):
         r = a[1:]
         if _has(r, "--assert"):
             v, r = _take(r, "--assert")
-            return ["assert", "run", "--assertions"] + (v or []) + r
+            return ["assert", "run"] + _file_or_pack(v, "--assertions") + r
         if _has(r, "--rubric"):
             v, r = _take(r, "--rubric")
-            return ["rubric", "run", "--rubrics"] + (v or []) + r
+            return ["rubric", "run"] + _file_or_pack(v, "--rubrics") + r
     if a[:1] == ["new"] and _has(a, "--from-prompt"):
         v, r = _take(a[1:], "--from-prompt")
         return ["generate", "--from-prompt"] + (v or []) + r
@@ -511,7 +550,7 @@ def add_fold_epilogs(parser) -> None:
         return
     by_head: dict = {}
     for r in RETIRED:
-        if r.new:
+        if r.new and not r.when:
             by_head.setdefault(r.new.split()[0], []).append(r)
     for head, rows in by_head.items():
         sp = top.choices.get(head)

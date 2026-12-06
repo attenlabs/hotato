@@ -32,13 +32,13 @@ are deterministic, so the numbers are byte-stable.
 **How to check it.** Score the same file twice and diff the output.
 
 ```text
-$ hotato run --stereo 01-hard-interruption.example.wav --expect yield
+$ hotato check 01-hard-interruption.example.wav --expect yield
 hotato [single] stack=generic offline=True
   1/1 events pass  (failed=0)
   [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
   exit_code=0
 
-$ hotato run --stereo 01-hard-interruption.example.wav --expect yield
+$ hotato check 01-hard-interruption.example.wav --expect yield
   [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
 ```
 
@@ -68,7 +68,7 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
@@ -138,7 +138,7 @@ bug or that a quiet region is clean.
 does Hotato's PASS/FAIL verdict agree with that label on the audio, against an
 explicit, portable, CI-enforced policy?
 
-Today this job runs on a fixture (`hotato fixture create` / `hotato run`): a
+Today this job runs on a fixture (`hotato pin` / `hotato run`): a
 labelled recording plus an explicit threshold policy, scored the same way on
 every CI machine. Scoring the same input twice produces the same digest on
 each OS that runs the check (job `determinism`, macOS and Windows), and job
@@ -155,8 +155,8 @@ config family. Agreement is checked against **your** label, not against an
 opaque key.
 
 ```text
-$ hotato demo --no-open --format text
-hotato demo: bundled calls an agent fails
+$ hotato check --demo --all --no-open --format text
+hotato check --demo --all : bundled calls an agent fails
 hotato [suite] stack=generic offline=True
   0/2 events pass  (failed=2)
   [FAIL] fd-01-missed-interruption: did_yield=False seconds_to_yield=n/a talk_over=2.65s

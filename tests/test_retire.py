@@ -98,8 +98,8 @@ def test_exempt_commands_are_not_retired_and_have_a_reason():
 
 
 def test_no_row_is_listed_twice():
-    olds = [r.old for r in retire.RETIRED]
-    assert len(olds) == len(set(olds))
+    keys = [(r.old, r.when) for r in retire.RETIRED]
+    assert len(keys) == len(set(keys))
 
 
 def test_waves_cover_the_plan():
@@ -161,6 +161,12 @@ def test_notice_wording_with_a_replacement():
 def test_notice_wording_without_a_replacement():
     line = retire.notice("leaderboard")
     assert line.startswith("hotato leaderboard is retired and goes in the next release; no replacement: ")
+
+
+def test_a_flag_selects_the_variant_notice():
+    assert "check WAV" in retire.notice("run", ["--stereo", "w.wav", "--onset", "3"])
+    assert "bench run" in retire.notice("run", ["--suite", "barge-in"])
+    assert "two-channel WAV" in retire.notice("run", ["--caller", "c.wav", "--agent", "a.wav"])
 
 
 def test_a_path_under_a_retired_row_is_retired_longest_row_wins():
@@ -379,7 +385,7 @@ for _v, _extra in VENDOR_ARGS.items():
 
 
 def _rows_with_replacement():
-    return sorted(r.old for r in retire.RETIRED if r.new)
+    return sorted(r.old for r in retire.RETIRED if r.new and not r.when)
 
 
 def test_every_row_with_a_replacement_has_a_probe_and_no_probe_is_orphaned():

@@ -14,7 +14,7 @@ Commands and environment variables for each platform are in
 
 ## How a call gets in
 
-- **pull**: `hotato connect <stack>`, then `hotato pull --stack <stack>`.
+- **pull**: `hotato connect <stack>`, then `hotato scan --from <stack>`.
   hotato lists recent calls through the platform's API and downloads each
   recording (plus a call record where the platform returns a transcript).
 - **live hook**: realtime speech APIs keep no recording. Your client passes
@@ -28,7 +28,7 @@ Commands and environment variables for each platform are in
   agent's phone number from a dual-channel Twilio or Telnyx call
   (`hotato drive --stack twilio|telnyx`), or record it on a SIP trunk you
   own, then pull that recording. Exported recordings can also be scored
-  directly (`hotato check call.wav`, `hotato ingest`).
+  directly (`hotato check call.wav`, `hotato monitor run --webhook`).
 
 ## Coverage table
 

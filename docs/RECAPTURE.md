@@ -40,7 +40,7 @@ clone.
 ## Step 1: read the original contract's stimulus and policy
 
 ```bash
-hotato contract inspect contracts/refund-cutoff-001.hotato
+hotato pin --inspect contracts/refund-cutoff-001.hotato
 ```
 
 Read from the printed fields (or `contract.json` directly with `--format
@@ -206,7 +206,7 @@ just guidance here -- a reader never has to take the caution on faith:
   call, like the original label.
 - **One recapture is one data point.** A single fresh pass doesn't
   establish a rate; run it more than once, or fold it into a battery-scale
-  check (`hotato verify --before --after`,
+  check (`hotato prove --before --after`,
   [`docs/FIX-LOOP.md`](FIX-LOOP.md)) for a distribution instead of a
   single yes/no.
 - **A production recapture doesn't run in CI by itself.** Rerunning

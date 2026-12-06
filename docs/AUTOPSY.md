@@ -1,15 +1,15 @@
-# `hotato autopsy <recording>`: one call in, the incidents out
+# `hotato check <recording>`: one call in, the incidents out
 
 Drop one call recording in with zero config and get the incident list:
 each moment -- barge-in, talk-over, dead air, a latency spike -- with its
 timestamp and magnitude, one HTML report, and an `apx-` id from its bytes.
 
 ```bash
-hotato autopsy call.wav
+hotato check call .wav
 ```
 
 ```
-hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
+hotato check : call.wav  (12.0s, 2 channels, stereo)
   [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
       the agent went quiet for 1.94 s with no caller energy nearby
   [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
@@ -21,7 +21,7 @@ hotato autopsy: call.wav  (12.0s, 2 channels, stereo)
 
 WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
-Everything runs offline; no audio leaves the machine. `hotato autopsy`
+Everything runs offline; no audio leaves the machine. `hotato check`
 with no recording prints the quick start on the bundled rendered example.
 
 ## Quick start from your platform (Vapi, Retell, Bland, Synthflow, Millis)
@@ -32,11 +32,11 @@ Stability Score: your dual-channel calls' critical-free share x 100.
 
 ```bash
 export VAPI_API_KEY=YOUR_KEY          # or: hotato connect vapi
-hotato vapi health
+hotato scan --from vapi
 ```
 
 ```
-hotato vapi health: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
+hotato scan --from vapi : pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
@@ -46,11 +46,11 @@ hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
 The entries share one implementation and the exact same flags:
 
 ```bash
-hotato vapi health                    # VAPI_API_KEY / hotato connect vapi
-hotato retell health --call-id ID     # RETELL_API_KEY / hotato connect retell
-hotato bland health                   # BLAND_API_KEY / hotato connect bland
-hotato synthflow health               # SYNTHFLOW_API_KEY / hotato connect synthflow
-hotato millis health                  # MILLIS_API_KEY / hotato connect millis
+hotato scan --from vapi                    # VAPI_API_KEY / hotato connect vapi
+hotato scan --from retell --call-id ID     # RETELL_API_KEY / hotato connect retell
+hotato scan --from bland                   # BLAND_API_KEY / hotato connect bland
+hotato scan --from synthflow               # SYNTHFLOW_API_KEY / hotato connect synthflow
+hotato scan --from millis                  # MILLIS_API_KEY / hotato connect millis
 ```
 
 | Flag | Meaning |
@@ -148,7 +148,7 @@ on every run.
 ## With a voice trace: `--trace voice_trace.jsonl`
 
 ```bash
-hotato autopsy call.wav --trace voice_trace.jsonl
+hotato check call .wav --trace voice_trace.jsonl
 ```
 
 The file is the `hotato.voice_trace.v1` JSONL that
@@ -290,7 +290,7 @@ date is a measured aggregate or a stored envelope's `recorded_at`
 provenance -- never extrapolation -- so the same directory and the same
 prior-run store always print the same lines. The platform health
 commands run the same aggregate over their download directory, so
-re-running `hotato vapi health` week over week builds the store the
+re-running `hotato scan --from vapi` week over week builds the store the
 recurrence lines read from.
 
 `--cost-config` renders est. cost totals across the analyzed calls, from
@@ -393,7 +393,7 @@ Cost lines render only when you supply your own per-incident figures;
 hotato ships no default dollar amount:
 
 ```bash
-hotato autopsy call.wav --cost-config costs.json
+hotato check call .wav --cost-config costs.json
 ```
 
 ```json
@@ -413,9 +413,9 @@ Three deterministic rendered example calls live in `examples/autopsy/`
 rendered demonstrations of the failure patterns, one each:
 
 ```bash
-hotato autopsy examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
-hotato autopsy examples/autopsy/audio/autopsy-02-latency-dead-air.example.wav
-hotato autopsy examples/autopsy/audio/autopsy-03-talk-over.example.wav
+hotato check examples /autopsy/audio/autopsy-01-barge-in-say-do.example.wav
+hotato check examples /autopsy/audio/autopsy-02-latency-dead-air.example.wav
+hotato check examples /autopsy/audio/autopsy-03-talk-over.example.wav
 ```
 
 ## From an incident to a regression gate
@@ -430,8 +430,8 @@ hotato prove --contracts contracts           # the CI gate
 The labeled-review path does the same through `hotato investigate`:
 
 ```bash
-hotato investigate call.wav                  # ranked candidates + the label command
-hotato investigate label .hotato/investigate-state.json#1 --expect yield
+hotato check call.wav --rank                  # ranked candidates + the label command
+hotato pin .hotato/investigate-state.json#1 --expect yield
 hotato contract verify contracts/ --junit hotato.xml   # the CI gate
 ```
 

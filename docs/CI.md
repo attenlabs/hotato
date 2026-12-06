@@ -28,7 +28,7 @@ your agent" or "(FROZEN CLIP)"):
 
 ## One command writes the record CI renders
 
-`hotato start --demo` runs the whole loop offline and writes a Failure Record
+`hotato check --demo` runs the whole loop offline and writes a Failure Record
 under `hotato-failure-record/` -- `failure-record.{json,md,html,svg}`: one
 caught failure with its evidence, in four paste-safe shapes. The Action below
 renders it per non-passing unit (its `records` output). The demo prints the
@@ -201,14 +201,14 @@ local checkout on every pull request (job `action-smoke`).
 
 ## README badge
 
-`hotato badge` turns a result hotato already wrote (`hotato contract verify
+`hotato prove --badge` turns a result hotato already wrote (`hotato contract verify
 --format json`, a suite run, or a test run; the Action's `suite-result`) into
 a [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON in your
 own repository, and prints the README Markdown for it:
 
 ```bash
 hotato contract verify contracts/ --format json > contract-verify.json
-hotato badge contract-verify.json        # writes .github/badges/hotato.json
+hotato prove --badge contract-verify.json        # writes .github/badges/hotato.json
 ```
 
 ```markdown
@@ -245,7 +245,7 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add .github/badges/hotato.json
-          git diff --cached --quiet || git commit -m "Update hotato badge"
+          git diff --cached --quiet || git commit -m "Update hotato prove --badge "
           git push
 ```
 
@@ -316,7 +316,7 @@ grant that scope.
 
 The bundled suite is a self-test: it scores frozen synthetic fixtures,
 proving the harness works. The strongest gate for your agent is a suite of
-your OWN bad moments, pinned with `hotato fixture create` and run with
+your OWN bad moments, pinned with `hotato pin` and run with
 `hotato run --scenarios DIR --audio DIR`; full loop:
 [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md). Or replace one step, `Score
 turn-taking (head)`, with your own capture and score:
@@ -326,7 +326,7 @@ turn-taking (head)`, with your own capture and score:
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato run --stereo your_call.wav --expect yield --format json --no-fail > head.json
+hotato check your_call.wav --expect yield --format json --no-fail > head.json
 ```
 
 The envelope shape and exit codes are identical, so render, comment, and
@@ -359,7 +359,7 @@ seconds_to_yield: "+0.05"    # absolute seconds
 ```bash
 hotato run --suite barge-in --format json --no-fail > baseline.json   # once, on main
 hotato run --suite barge-in --format json --no-fail > candidate.json  # per PR
-hotato baseline check tolerances.yaml baseline.json candidate.json --junit drift.xml
+hotato prove --tolerances tolerances.yaml --before baseline.json --after candidate.json --junit drift.xml
 ```
 
 Dimensions: `seconds_to_yield`, `talk_over_sec`, `response_gap_sec`,
@@ -380,7 +380,7 @@ upload feeds GitLab's `artifacts.reports.junit`, Jenkins `junit`, Azure
 `PublishTestResults@2`, or CircleCI `store_test_results`:
 
 ```bash
-hotato suite run ci.suite.yaml --agent support-v3 --junit suite.xml
+hotato prove --suite ci.suite.yaml --agent support-v3 --junit suite.xml
 hotato prove --contracts contracts/ --gauntlet --junit proof.xml
 ```
 

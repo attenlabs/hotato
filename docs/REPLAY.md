@@ -312,7 +312,7 @@ the agent), not `captured_evidence`.
   through the stack's own transport, so that transport's latency is in the
   recording; the telephone carrier is not.
 - **One replay is one data point** for a non-deterministic agent. Run it more
-  than once, or fold it into `hotato verify --before --after` for a rate.
+  than once, or fold it into `hotato prove --before --after` for a rate.
 - **Diarized-mono contracts cannot be replayed**: there is no separate caller
   channel. They report not scorable under `--replay`.
 - **The stimulus is still media-bound.** If the bundle's audio was replaced

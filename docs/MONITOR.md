@@ -124,7 +124,7 @@ when unknown. `type` is the autopsy kind: `barge-in`, `talk-over`, `dead-air`,
 
 `score` is the Voice Stability Score for one call: 100 when the call has no
 critical incident, 0 when it has at least one. The Voice Stability Score that
-`hotato vapi health`, `hotato scan` reports and the site show is the share of
+`hotato scan --from vapi`, `hotato scan` reports and the site show is the share of
 dual-channel calls with no critical incident, times 100, so the mean of the
 monitored per-call scores is that same number. It is `null` for mono
 recordings, where the score is not defined.
@@ -244,8 +244,8 @@ newest first, and the rules that are firing now. The log holds rule, agent,
 call, score and whether the send was delivered; never a destination, a
 credential, audio or transcript text.
 
-Both are also pages in the local workspace: `hotato serve --monitor-store DIR`
-(or `hotato console --monitor-store DIR`) adds `/monitor` (trends and drift)
+Both are also pages in the local workspace: `hotato ui --monitor-store DIR`
+(or `hotato ui --score-production --monitor-store DIR`) adds `/monitor` (trends and drift)
 and `/alerts` (the monitor's alert log, next to the production alert
 transitions when `--production-db` is set), each with a `?format=json` mirror.
 

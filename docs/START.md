@@ -1,15 +1,15 @@
 # Start here: the guided first run
 
-`hotato start --demo` runs the whole hotato loop on bundled data, in two
+`hotato check --demo` runs the whole hotato loop on bundled data, in two
 acts. Act one (timing): it sweeps the two demo recordings (the same calls
-`hotato demo` scores) and builds and verifies one failure contract from
+`hotato check --demo --all` scores) and builds and verifies one failure contract from
 them. Act two (say-do): it runs one conversation check over a bundled
 scripted conversation -- the agent says the refund was sent; the trace and
 the post-call state show it was not issued. It writes every artifact you
 need to see both flows and prints the exact next commands.
 
 ```bash
-hotato start --demo
+hotato check --demo
 ```
 
 ## What it writes
@@ -115,7 +115,7 @@ The exact next commands, ready to copy:
    label, hotato leaves that judgment to you:
 
    ```bash
-   hotato fixture promote hotato-sweep.json#1 --expect <yield|hold> \
+   hotato pin --promote hotato-sweep.json#1 --expect <yield|hold> \
        --id my-first-fixture --out tests/hotato
    ```
 
@@ -155,9 +155,9 @@ for the job:
 
 | Flag | Command | Does |
 |---|---|---|
-| `--stack` | `hotato sweep --stack <stack>` | Connect once, sweep your own calls |
+| `--stack` | `hotato scan --from <stack>` | Connect once, sweep your own calls |
 | `--folder` | `hotato analyze <folder>` | Scan a directory of recordings |
-| `--stereo` | `hotato run --stereo <call.wav>` | Score one dual-channel call |
+| `--stereo` | `hotato check <call.wav>` | Score one dual-channel call |
 
 ## Output and exit codes
 

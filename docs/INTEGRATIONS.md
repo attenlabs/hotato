@@ -37,7 +37,7 @@ The record is a transcript file, so `hotato assert run --transcript
 
 ```bash
 hotato connect elevenlabs --api-key "$ELEVENLABS_API_KEY" --agent-id AGENT_ID
-hotato pull --stack elevenlabs --since 7d --allow-mono
+hotato scan --from elevenlabs --since 7d --allow-mono
 ```
 
 `pull` lists conversations (following `next_cursor` across pages), downloads
@@ -72,7 +72,7 @@ agent process itself recorded:
 No variables are needed.
 
 ```bash
-hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+hotato monitor run --webhook --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
 ```
 
 This writes `calls/deepgram__<request_id>.wav` and its call record, which
@@ -92,7 +92,7 @@ Pull recordings you already have:
 
 ```bash
 hotato connect telnyx --api-key "$TELNYX_API_KEY"
-hotato pull --stack telnyx --since 1d
+hotato scan --from telnyx --since 1d
 ```
 
 Record calls with `RecordingChannels=dual` (TeXML) or `record_channels=dual`
@@ -118,7 +118,7 @@ opt-in. More detail is in [DRIVE-A-CALL.md](DRIVE-A-CALL.md).
 Every platform below works the same way. Set the variables (or pass the
 flags where the CLI has them), then run `hotato connect <stack>`, which checks
 the credentials and saves them in `~/.hotato/connections.json` (mode 0600).
-Then run `hotato pull --stack <stack>`. To fetch one call by its id, add
+Then run `hotato scan --from <stack>`. To fetch one call by its id, add
 `--call-id ID`.
 
 Most of these platforms do not document which party is on which channel, so
@@ -141,12 +141,12 @@ dual.
 ```bash
 export ULTRAVOX_API_KEY=...
 hotato connect ultravox
-hotato pull --stack ultravox --since 7d --allow-mono
+hotato scan --from ultravox --since 7d --allow-mono
 
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=us-east-1
 export AMAZON_CONNECT_INSTANCE_ID=...
 hotato connect amazon-connect
-hotato pull --stack amazon-connect --since 1d
+hotato scan --from amazon-connect --since 1d
 ```
 
 Platform notes:

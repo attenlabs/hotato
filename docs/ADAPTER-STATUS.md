@@ -121,7 +121,7 @@ described in [`MONITOR.md`](MONITOR.md).
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
   is never stored vendor-side. Record it in the agent process instead and
-  import it with `hotato ingest --stack deepgram --event events.jsonl
+  import it with `hotato monitor run --webhook --stack deepgram --event events.jsonl
   --stereo call.wav`: the agent's own two-channel recording plus its log of
   Deepgram server messages becomes a WAV and a `hotato.call-record.v1`
   record (see [`INTEGRATIONS.md`](INTEGRATIONS.md)).

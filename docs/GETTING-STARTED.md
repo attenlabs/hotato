@@ -14,7 +14,7 @@ of a recording, freezes one caught moment as a contract, and re-runs it in CI.
 Zero install, run it now:
 
 ```bash
-uvx hotato start --demo
+uvx hotato check --demo
 ```
 
 Keep it around for daily use:
@@ -25,14 +25,14 @@ pipx install hotato        # or: uv tool install hotato, or: pip install hotato
 
 Scoring needs two separate channels (caller on one, agent on the other). A mono
 or mixed export is refused: marked NOT SCORABLE, exit 2. Check a file before
-you score it with `hotato trust --stereo call.wav`.
+you score it with `hotato check call.wav --trust-only`.
 
 ## The five steps
 
 ### 1. See it catch a failure
 
 ```bash
-hotato start --demo
+hotato check --demo
 ```
 
 Sweeps the two bundled demo calls, builds one failure contract, and runs one
@@ -42,17 +42,17 @@ because setup finished; `hotato contract verify contracts/` exits 1 by design.
 ### 2. Score your own recording
 
 ```bash
-hotato investigate ./call.wav
+hotato check ./call.wav --rank
 ```
 
 ```console
-hotato investigate [run 1]: call.wav
+hotato check [run --rank 1]: call.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a yield/hold verdict)
   most likely failure (top-ranked candidate):
     [1] t=7.63s agent_stop_no_caller  trailing_silence_sec=0.37, caller_proximity_sec=0.5
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato investigate label '.hotato/investigate-state.json#1' --expect yield
+    hotato pin '.hotato/investigate-state.json#1' --expect yield
 ```
 
 Hotato ranks the timing moments, marks the top one `most likely failure`, and
@@ -67,7 +67,7 @@ right to keep talking through a backchannel or noise. The label is yours;
 hotato measures whether the timing matched it.
 
 ```bash
-hotato investigate label '.hotato/investigate-state.json#1' --expect yield
+hotato pin '.hotato/investigate-state.json#1' --expect yield
 ```
 
 ```console

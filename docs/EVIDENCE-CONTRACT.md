@@ -35,7 +35,7 @@ the finding and this tier never merges into Tier 1's deterministic counts.
 ## Tier 3 -- raw mixed mono: symptom detection, with measured confidence
 
 One mixed channel with no metadata still measures what silence shows:
-dead air and latency gaps. `hotato autopsy` (one recording in, the incident
+dead air and latency gaps. `hotato check` (one recording in, the incident
 list out) and the mono-stack health reports run this path best-effort, and
 every finding carries a **measured confidence** with its derivation printed
 beside it. A mono gap says everything stopped, not who stopped -- talk-over
@@ -49,7 +49,7 @@ An input that supports none of the above -- an unreadable file, a silent
 required channel, a mixed export where a deterministic verdict was asked
 for -- is **refused** (exit `2`): hotato scores nothing and prints the reason
 and the next step -- the recording scaffold for your stack (`hotato setup`),
-the input health check (`hotato trust --stereo call.wav`), or the mono escapes
+the input health check (`hotato check call.wav --trust-only`), or the mono escapes
 above. A refusal leaves no artifact and never becomes a number, so a green or
 red build only ever reports calls that were scored.
 

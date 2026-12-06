@@ -18,7 +18,7 @@ The minimum evidence pack for launch:
 | Consented real-call fixtures | 5 | in progress |
 | Before/after verify (real fix, real re-record) | 1 | blocked on a genuine failing moment plus its fixed re-recording |
 | Public PR adding a promoted fixture | 1 | not started |
-| Bundled demo, runnable offline | ships in 0.5.0 | done (`hotato demo`) |
+| Bundled demo, runnable offline | ships in 0.5.0 | done (`hotato check --demo --all`) |
 | Real provider-default battery | ships in 0.5.0 | done (`corpus/vapi-defaults/`) |
 | Not-scorable gallery | ships in 0.5.0 | done ([TRUST-GALLERY.md](../TRUST-GALLERY.md)) |
 | Determinism check | ships in 0.5.0 | done ([VALIDATION.md](../VALIDATION.md) Job 1) |
@@ -54,7 +54,7 @@ The minimum evidence pack for launch:
 
 ## Before/after verify (target 1)
 
-- **Goal:** one end-to-end `hotato verify` proof: previously-failing fixtures now
+- **Goal:** one end-to-end `hotato prove` proof: previously-failing fixtures now
   pass, hold fixtures still pass, reported as coincidence not causation.
 - **Gap:** requires a real failing moment AND its fixed re-recording on the same
   scenario. This is the hardest artifact and the most valuable; it cannot be

@@ -58,8 +58,8 @@ degraded file that it runs on a clean one: capture origin, input health, then
 ranked candidate moments.
 
 ```console
-$ hotato investigate corpus/classes/telephony-degraded/audio/td-8k-missed-degraded.example.wav
-hotato investigate [run 1]: td-8k-missed-degraded.example.wav
+$ hotato check corpus/classes/telephony-degraded/audio/td-8k-missed-degraded.example.wav --rank
+hotato check [run --rank 1]: td-8k-missed-degraded.example.wav
   capture origin: frozen regression clip (corpus/classes/telephony-degraded/scenarios/td-8k-missed-degraded.json)
     this recording is a previously-created hotato fixture clip (td-8k-missed-degraded.json), not a live call: a pinned regression, not fresh evidence
   input health: eligible for scan
@@ -67,14 +67,14 @@ hotato investigate [run 1]: td-8k-missed-degraded.example.wav
   most likely failure (top-ranked candidate):
     [1] t=1.99s overlap_while_agent_talking  overlap=2.21s  agent did not go silent within 3.0s
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato investigate label '.hotato/investigate-state.json#1' --expect yield
+    hotato pin '.hotato/investigate-state.json#1' --expect yield
 ```
 
 The 8 kHz mu-law file clears the input-health gate on its own merits, and
 [`hotato trust`](../TRUST.md) shows you why:
 
 ```console
-$ hotato trust --stereo corpus/classes/telephony-degraded/audio/td-8k-hard-interrupt-degraded.example.wav
+$ hotato check corpus/classes/telephony-degraded/audio/td-8k-hard-interrupt-degraded.example.wav --trust-only
 hotato trust: td-8k-hard-interrupt-degraded.example.wav
   recording: 5.0s, 8000 Hz, 2 channels
   caller (ch0): 2.36s speech, first at 1.99s, peak -4.6 dBFS

@@ -348,7 +348,7 @@ assertions:
 or override the document's key from the CLI (the flag wins):
 
 ```bash
-hotato assert run --assertions assertions.yaml --transcript call.json \
+hotato test run --assert assertions.yaml --transcript call.json \
     --inconclusive-policy refuse
 ```
 
@@ -387,7 +387,7 @@ PY
 ```
 
 A gate on `assert.v1` and a gate on the timing scorer's `exit_code`
-(`hotato run` / `hotato verify`, [`docs/CI.md`](CI.md)) are two different,
+(`hotato run` / `hotato prove`, [`docs/CI.md`](CI.md)) are two different,
 composable guarantees: one gates turn-taking timing, the other gates
 transcript/trace content. Run both; neither exit code substitutes for the
 other's.

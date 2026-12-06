@@ -274,7 +274,7 @@ output with the CLI's, key for key.
 | `prove` | `hotato prove` | the CI gate: re-measure pinned contracts and any other activated check into one proof |
 | `run_scenarios` | `hotato lab simulate` | run a scenario file or bundled scenario with the deterministic scripted caller |
 | `list_scenarios` | `hotato lab simulate --list` | the bundled scenario packs, red-team probes included |
-| `generate_scenarios` | `hotato lab scenario generate` | a scenario suite from an agent's system prompt file |
+| `generate_scenarios` | `hotato test generate` | a scenario suite from an agent's system prompt file |
 | `describe_metrics` | `hotato lab metrics` | the metric catalog |
 | `describe` | `hotato describe` | the CLI's generated capability manifest |
 | `list_incidents` | reads `check` output | stored incidents, each as `check` returned it plus its call and whether `pin` accepts it |

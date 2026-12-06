@@ -23,7 +23,7 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .github/workflows/hotato-contracts.yml   # the CI gate
 fixtures/
   README.md
-  scenarios/.gitkeep                     # -> hotato fixture create --out fixtures
+  scenarios/.gitkeep                     # -> hotato pin --out fixtures
   audio/.gitkeep
 contracts/
   README.md
@@ -79,7 +79,8 @@ capture through CI.
    `hotato inspect --stack livekit --config agent.py`.
 3. **Score it.**
    `hotato check hotato-output/livekit-*/livekit-*.wav`, or for two egress
-   files `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
+   files join them into one two-channel WAV first, then
+   `hotato check call.wav --onset <sec> --expect yield`
    (convert the egress output to WAV first: `ffmpeg -i caller.ogg caller.wav`).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
    bad call into a contract" below.
@@ -101,7 +102,7 @@ capture through CI.
    favor of `MinWordsUserTurnStartStrategy`. Check what a bot file runs,
    statically: `hotato inspect --stack pipecat --config bot.py`.
 3. **Score it.**
-   `hotato capture --stack pipecat --stereo captured.wav --expect yield`
+   `hotato scan --from pipecat --stereo captured.wav --expect yield`
    (write the WAV from `AudioBufferProcessor`'s `on_audio_data` handler
    first).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
@@ -127,7 +128,7 @@ The JUnit file publishes as a build artifact on every run (`always()`),
 whether the gate passed, failed, or had nothing to check yet.
 
 The three auto-pull stacks also get a `weekly-sweep` job: a passive,
-candidate-only sweep of recent calls (`hotato sweep --stack <stack>`),
+candidate-only sweep of recent calls (`hotato scan --from <stack>`),
 ranked by salience for you to review and label. It ships disabled (`if:
 false`) -- flip it to `true` once the stack's credential env var(s) are
 repo secrets (Settings -> Secrets and variables -> Actions). A live pull
@@ -140,7 +141,7 @@ deployment.
 ```bash
 # auto-pull stacks
 hotato connect vapi --api-key <key>
-hotato sweep --stack vapi --out hotato-sweep.html
+hotato scan --from vapi --out hotato-sweep.html
 # open hotato-sweep.html, pick a candidate moment, then:
 hotato contract create --from-candidate hotato-sweep.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts

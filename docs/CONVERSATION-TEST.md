@@ -12,14 +12,14 @@ on its own, including in `--format json`.
 This is the single documented end-to-end conversation-QA workflow:
 
 ```
-hotato scenario init   ->   hotato test run   ->   hotato conversation verify
+hotato test new   ->   hotato test run   ->   hotato conversation verify
    (author a file)          (evaluate a call)        (digest-check the artifact)
 ```
 
 ## 1. Author a conversation test
 
 ```bash
-hotato scenario init refund-flow --agent support-v3 --out refund.yaml
+hotato test new refund-flow --agent support-v3 --out refund.yaml
 ```
 
 The starter carries two lanes, tagged checks across the five report
@@ -72,8 +72,8 @@ success:
 Validate one file or a whole directory (exit 2 on any malformed file):
 
 ```bash
-hotato scenario validate refund.yaml
-hotato scenario validate ./scenarios --format json
+hotato test validate refund.yaml
+hotato test validate ./scenarios --format json
 ```
 
 The closed vocabularies are enforced structurally
@@ -174,11 +174,11 @@ conv-artifact/
   report.html            # the unified report + per-dimension scorecard
 ```
 
-`hotato conversation verify` re-hashes every bound child and REFUSES
+`hotato test verify` re-hashes every bound child and REFUSES
 (exit 2) on any digest mismatch or missing file:
 
 ```bash
-hotato conversation verify ./conv-artifact
+hotato test verify ./conv-artifact
 # conversation refund-flow: VERIFIED
 #   verified: assertions, audio, timing, trace, transcript
 #   all 5 bound artifact(s) re-hashed to their recorded digest

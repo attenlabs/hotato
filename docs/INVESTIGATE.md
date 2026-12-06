@@ -6,7 +6,7 @@ scans for candidate turn-taking moments, and prints the exact command to
 turn each one into a signed, CI-ready contract.
 
 ```bash
-hotato investigate label <candidate_ref> --expect yield|hold
+hotato pin <candidate_ref> --expect yield|hold
 ```
 
 The one decision that stays with you: which candidate is a bug, and whether
@@ -17,7 +17,7 @@ energy, so the label is yours.
 ## Scan one recording
 
 ```bash
-hotato investigate call.wav                        # a local WAV
+hotato check call.wav --rank                        # a local WAV
 hotato investigate --stack vapi --call-id abc123    # or pull live
 ```
 
@@ -35,13 +35,13 @@ Flags: `--min-gap` (min. gap in seconds to surface, default `2.0`), `--top`
 ### What it reports
 
 ```
-hotato investigate [run 1]: call.wav
+hotato check [run --rank 1]: call.wav
   capture origin: operator-asserted local file (call.wav)
   input health: <trust recommendation>
   verdict path: eligible (a labeled event here can carry a yield/hold verdict)
   N candidate moment(s) (showing N):
     [1] t=42.18s <kind>  <durations>
-        label: hotato investigate label .hotato/investigate-state.json#1 --expect yield|hold
+        label: hotato pin .hotato/investigate-state.json#1 --expect yield|hold
   state remembered at: .hotato/investigate-state.json
 ```
 
@@ -83,7 +83,7 @@ signing key is configured. Without one, `label_authority` floors at
 `asserted`.
 
 ```bash
-hotato investigate label .hotato/investigate-state.json#1 \
+hotato pin .hotato/investigate-state.json#1 \
     --expect yield \
     --max-talk-over 0.6 --max-time-to-yield 1.0 \
     --reviewer "$USER" --out contracts
@@ -115,7 +115,7 @@ machine unless you pull it from your own stack
   bad flag, a missing credential, an unreadable state file), or NOT
   SCORABLE.
 
-`hotato investigate label`:
+`hotato pin`:
 
 - **`0`** -- a signed, CI-ready contract was written.
 - **`2`** -- usage error (a bad `--expect`, a bad candidate ref, an

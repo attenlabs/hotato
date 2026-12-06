@@ -8,7 +8,7 @@ hotato ships two things you can run on infrastructure you control:
   Postgres and a seeded demo workspace. One-click configs cover Render,
   Railway and Fly, and a Helm chart covers Kubernetes. See [`CLOUD.md`](CLOUD.md)
   for what the console does.
-- **The evidence workspace** (`hotato serve`): the read-only, token-authenticated
+- **The evidence workspace** (`hotato ui`): the read-only, token-authenticated
   view over the registry and content-addressed evidence store, offline by
   default. It runs from the same compose file behind the `workspace` profile;
   see [Evidence workspace](#evidence-workspace-hotato-serve).
@@ -31,7 +31,7 @@ Compose builds the console image from this checkout (`Dockerfile.cloud`),
 starts Postgres, seeds the demo workspace, and prints where to go:
 
 ```text
-hotato console
+hotato ui --score-production
   Open:     http://localhost:8080
   Demo:     http://localhost:8080/demo  (read-only, no sign-in)
   Sign in:  admin@hotato.local
@@ -324,7 +324,7 @@ of `HOTATO_CLOUD_SECRET` with them.
 
 ---
 
-# Evidence workspace (`hotato serve`)
+# Evidence workspace (`hotato ui`)
 
 Run the conversation-QA evidence workspace on infrastructure you control.
 Call audio, transcripts, traces, and evaluations stay on your machine; the
@@ -339,7 +339,7 @@ The stack is small on purpose:
 - **hotato**: the `pip`-installable package. A stdlib-only core, runtime
   dependency list empty, so the default image needs no network and no
   third-party package to run it.
-- **`hotato serve`**: the token-authenticated workspace (calls, trends, the
+- **`hotato ui`**: the token-authenticated workspace (calls, trends, the
   review queue, suite health, failure clusters, failure records, release
   readiness, plus scenario-matrix and conversation-inspector drill-ins; two
   write routes, pinning a call to a contract and recording a review label). See [`docs/WORKSPACE.md`](WORKSPACE.md).
@@ -447,7 +447,7 @@ above runs it directly. This data is labeled and scoped to itself -- it says not
 about any agent you run. Each conversation's `origin` (direct vs
 simulated) is tracked separately, so the two never mix.
 
-> `hotato start --demo` writes a separate *sweep report* (`hotato-sweep.json`
+> `hotato check --demo` writes a separate *sweep report* (`hotato-sweep.json`
 > + HTML dashboard); this seeder instead populates the workspace itself,
 > through the same public API the CLI uses.
 

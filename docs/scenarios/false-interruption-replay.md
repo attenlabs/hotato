@@ -11,7 +11,7 @@ the agent holds the floor through it.
 The bundled demo battery ships this exact defect as one of its two calls:
 
 ```console
-$ hotato demo --fail --no-open
+$ hotato check --demo --all --fail --no-open
   ...
   [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.34s talk_over=0.32s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
@@ -29,21 +29,21 @@ instead of proposing a knob that trades one failure for the other.
 recording ships in the repo:
 
 ```console
-$ hotato investigate examples/funnel-demo/audio/fd-02-backchannel-yielded.example.wav
-hotato investigate [run 1]: fd-02-backchannel-yielded.example.wav
+$ hotato check examples/funnel-demo/audio/fd-02-backchannel-yielded.example.wav --rank
+hotato check [run --rank 1]: fd-02-backchannel-yielded.example.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
     [1] t=2.21s overlap_while_agent_talking  overlap=0.09s  agent went silent after 0.24s
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato investigate label '.hotato/investigate-state.json#1' --expect yield
+    hotato pin '.hotato/investigate-state.json#1' --expect yield
 ```
 
 The label is your policy call, and here the agent was wrong to stop, so the
 expectation is `hold`:
 
 ```console
-$ hotato investigate label '.hotato/investigate-state.json#1' --expect hold \
+$ hotato pin '.hotato/investigate-state.json#1' --expect hold \
     --id demo-false-stop-backchannel-001 --out contracts \
     --rationale "caller only said mhm; the agent should have held the floor"
 created hotato contract: demo-false-stop-backchannel-001

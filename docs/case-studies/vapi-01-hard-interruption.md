@@ -54,7 +54,7 @@ which is the caller's first energy (the initial question), not the interruption.
 ## Step 2, score the moment (real run output)
 
 ```bash
-hotato run --stereo ~/Projects/hotato-recordings/data/01-hard-interruption.wav \
+hotato check ~/Projects/hotato-recordings/data/01-hard-interruption.wav \
     --onset 21.41 --expect yield --format json
 ```
 

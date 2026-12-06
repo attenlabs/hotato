@@ -4,7 +4,7 @@
 conversation-test refs, each scored on its own), resolves each ref relative
 to the suite file, executes every test, and emits a per-dimension +
 reliability report, also recording the run into the fleet registry so
-`hotato serve` can browse it.
+`hotato ui` can browse it.
 
 A conversation-test is one file defining one testable conversation; see
 [CONVERSATION-TEST.md](CONVERSATION-TEST.md). A suite (JSON or YAML) groups
@@ -50,7 +50,7 @@ The suite exit code is the **worst** test outcome under that policy
 ## Run it
 
 ```bash
-hotato suite run examples/reference-agent/suite.json \
+hotato prove --suite examples/reference-agent/suite.json \
     --agent reference-agent-v1 \
     --release reference-agent-v1 \
     --out ./suite-out
@@ -59,7 +59,7 @@ hotato suite run examples/reference-agent/suite.json \
 `--agent ID` (required) is recorded on every conversation and the release.
 `--release ID` names the release runs are recorded under (default
 `<agent>@<suite_id>`) -- keep it stable per release for
-[`hotato release compare`](RELEASE-COMPARE.md). `--out DIR`
+[`hotato prove --release`](RELEASE-COMPARE.md). `--out DIR`
 writes the per-test simulated conversation artifacts plus
 `suite-report.md`, `suite-report.html`, and `suite-run.json`. `--parallel N`
 caps worker threads per scenario's matrix; the worker count never changes
@@ -71,7 +71,7 @@ a silent pass); see [CI.md](CI.md).
 
 Runs are recorded into the fleet registry (`--registry`, default
 `~/.hotato/fleet`; `--workspace`/`-w`, default `default`) as Release / Suite
-/ Scenario / Run / Conversation / Evaluation rows, so `hotato serve -w
+/ Scenario / Run / Conversation / Evaluation rows, so `hotato ui -w
 <workspace>` renders them (see [WORKSPACE.md](WORKSPACE.md));
 `--no-registry` reports only.
 
@@ -90,13 +90,13 @@ records a browsable workspace:
 cd examples/reference-agent
 make reference
 # then browse:
-hotato serve --workspace reference --registry ./.workspace
+hotato ui --workspace reference --registry ./.workspace
 ```
 
 The summary printed to stdout (counts here are schematic):
 
 ```
-hotato suite run: reference-agent-suite (...) -- agent reference-agent-v1, release reference-agent-v1 -- exit_code=0
+hotato prove --suite : reference-agent-suite (...) -- agent reference-agent-v1, release reference-agent-v1 -- exit_code=0
 inconclusive_policy: fail  required_for_release: True
 tests: 25  (25 pass, 0 fail, 0 refuse)
 runs: 375 (375 valid, 0 SIMULATOR_INVALID -- broken fixtures, never an agent PASS/FAIL), origin=simulated
@@ -133,5 +133,5 @@ reliability distinct from production reliability.
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md): the conversation-test file each suite ref points at.
 - [STATE-ADAPTERS.md](STATE-ADAPTERS.md): Authority 2 state grounding for `state` / `state_change` checks.
 - [RELEASE-COMPARE.md](RELEASE-COMPARE.md): diff two releases recorded by `suite run`.
-- [WORKSPACE.md](WORKSPACE.md): browse the recorded runs with `hotato serve`.
+- [WORKSPACE.md](WORKSPACE.md): browse the recorded runs with `hotato ui`.
 - [SUITES.md](SUITES.md): the `corpus/suites/` scenario-audio suites for the `hotato run` scoring path (a distinct mechanism).

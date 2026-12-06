@@ -137,7 +137,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
 
-The threat model also covers the self-hosted team workspace (`hotato serve`):
+The threat model also covers the self-hosted team workspace (`hotato ui`):
 it binds `127.0.0.1` unless you pass `--host`, every request needs a token,
 and its two write routes (pin-to-contract and review labels) are protected
 against cross-site requests. Placing a

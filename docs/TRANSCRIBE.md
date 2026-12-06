@@ -1,4 +1,4 @@
-# `hotato run --stereo call.wav --transcribe`: read a transcript next to the score
+# `hotato check call.wav --transcribe`: read a transcript next to the score
 
 Hotato's gold reference is a deterministic **energy VAD**: `did_yield`,
 `talk_over_sec`, and `seconds_to_yield` come from frame energy alone, and
@@ -32,7 +32,7 @@ into it.
 pip install 'hotato[transcribe]'
 
 # Score a call and attach a transcript next to the verdict:
-hotato run --stereo call.wav --transcribe --format json
+hotato check call.wav --transcribe --format json
 ```
 
 With the extra absent, `--transcribe` fails loud: a clean error, exit `2`,
@@ -42,10 +42,10 @@ never a silent skip.
 
 ```bash
 # base.en, device auto-detected:
-hotato run --stereo call.wav --transcribe
+hotato check call.wav --transcribe
 
 # pick a model + device:
-hotato run --stereo call.wav --transcribe --transcribe-model small.en \
+hotato check call.wav --transcribe --transcribe-model small.en \
   --transcribe-device cpu
 
 # also works on the diarized-mono path:

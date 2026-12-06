@@ -11,7 +11,7 @@ first when deciding how much to trust any single piece below.
 
 - **Bundled demo** -- two bundled calls an agent fails (a synthesized
   talk-over and a recorded provider-default call), scored offline in under a
-  minute, one command. `hotato demo` ·
+  minute, one command. `hotato check --demo --all` ·
   [START.md](START.md)
 - **Recorded provider-default battery** -- 12 scripted calls against a
   live voice agent on default settings; a missed interruption and a false
@@ -43,9 +43,9 @@ first when deciding how much to trust any single piece below.
 Every artifact above is re-derivable from a command:
 
 ```bash
-hotato demo --no-open --format text          # the two bundled failures
-hotato run --stereo FILE.wav --expect yield  # diff two runs, get nothing
-hotato trust --stereo FILE.wav               # the refusal contract, live
+hotato check --demo --all --no-open --format text          # the two bundled failures
+hotato check FILE.wav --expect yield  # diff two runs, get nothing
+hotato check FILE.wav --trust-only               # the refusal contract, live
 ```
 
 Every command runs offline, on your machine -- reproduce it yourself

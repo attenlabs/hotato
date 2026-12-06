@@ -64,7 +64,7 @@ number, not a verdict on intent. Energy sounds the same whether a caller
 said "mhm" or "stop," so you decide and label the moments that matter:
 
 ```bash
-hotato fixture create --stereo <call>.wav --onset <t> \
+hotato pin --stereo <call>.wav --onset <t> \
     --expect yield|hold --id found-moment-001 --out tests/hotato
 ```
 

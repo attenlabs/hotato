@@ -16,7 +16,7 @@ connect (once) -> sweep (on a schedule) -> read the dashboard
 ```
 
 Sweeping only reads: it lists candidate timing moments for you to judge
-and label. `hotato fixture create` / `hotato fixture promote` turn a
+and label. `hotato pin` / `hotato fixture promote` turn a
 candidate into a permanent test.
 
 ## 1. Connect once
@@ -41,8 +41,8 @@ Once connected, `--stack` and credential flags are optional on `pull` /
 Run the same command your terminal runs interactively, from cron or CI:
 
 ```bash
-hotato sweep --stack vapi --since 7d --format json > hotato-sweep.json
-hotato sweep --stack vapi --since 7d --out hotato-sweep.html --no-open
+hotato scan --from vapi --since 7d --format json > hotato-sweep.json
+hotato scan --from vapi --since 7d --out hotato-sweep.html --no-open
 ```
 
 | Flag | Does |
@@ -54,7 +54,7 @@ hotato sweep --stack vapi --since 7d --out hotato-sweep.html --no-open
 A crontab entry, 03:00 daily:
 
 ```
-0 3 * * * cd /path/to/repo && hotato sweep --stack vapi --since 1d --format json > "reports/sweep-$(date +\%F).json" && hotato sweep --stack vapi --since 1d --out "reports/sweep-$(date +\%F).html" --no-open
+0 3 * * * cd /path/to/repo && hotato scan --from vapi --since 1d --format json > "reports/sweep-$(date +\%F).json" && hotato sweep --stack vapi --since 1d --out "reports/sweep-$(date +\%F).html" --no-open
 ```
 
 A runnable version of this, plus the CI half of the loop:
@@ -83,7 +83,7 @@ Once you've listened to a candidate and decided what should have happened,
 recording and the moment:
 
 ```bash
-hotato fixture promote hotato-sweep.json#3 --expect yield \
+hotato pin --promote hotato-sweep.json#3 --expect yield \
     --id refund-cutoff-001 --out tests/hotato
 ```
 
@@ -124,7 +124,7 @@ failure get pinned before wiring anything to your own stack:
 
 ```bash
 hotato sweep --demo --format json > hotato-sweep.json
-hotato fixture promote hotato-sweep.json#2 --expect yield \
+hotato pin --promote hotato-sweep.json#2 --expect yield \
     --id demo-missed-interruption --out tests/hotato
 hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
 # exit code 1: the demo agent never yielded for an interruption -- pinned

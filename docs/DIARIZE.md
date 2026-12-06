@@ -34,7 +34,7 @@ pip install 'hotato[diarize]'
 export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions first
 
 # Check first whether the mono is confidently separable (no scoring):
-hotato trust --stereo call.wav --diarize            # -> high / low / refuse tier
+hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
 
 # Score the mono:
 hotato run --mono call.wav --diarize --format json  # diarized-mono verdict

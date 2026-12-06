@@ -8,14 +8,14 @@ three read only; the fourth touches a clone.
 
 | Level | Command | Does | Writes to your stack |
 |---|---|---|---|
-| **0** | `hotato diagnose result.json` | Per-failure diagnosis + a battery decision, with the advisory and the tradeoff stated | Never |
+| **0** | `hotato check --diagnose result.json` | Per-failure diagnosis + a battery decision, with the advisory and the tradeoff stated | Never |
 | **1** | `hotato inspect --stack ...` | Reads the CURRENT turn-taking config (GET or static parse) and normalizes it | Never |
-| **2** | `hotato plan result.json [target]` | Combines diagnosis + inspected config into a fix-plan JSON (`hotato.fixplan.v1`) | Never |
-| **3** | `hotato apply` / `hotato fix trial` / `hotato verify` | Applies a plan to a CLONE and re-scores the battery under a pinned manifest | Cloned assistant / branch only, never production |
+| **2** | `hotato check --fix-plan result.json [target]` | Combines diagnosis + inspected config into a fix-plan JSON (`hotato.fixplan.v1`) | Never |
+| **3** | `hotato apply` / `hotato fix trial` / `hotato prove` | Applies a plan to a CLONE and re-scores the battery under a pinned manifest | Cloned assistant / branch only, never production |
 
 Level 3 keeps the same guard throughout: `hotato apply` targets a CLONED
 assistant (or a branch config) only, `hotato fix trial` re-scores the
-battery on that clone under a pinned manifest, and `hotato verify` gates
+battery on that clone under a pinned manifest, and `hotato prove` gates
 the before/after. Production is a human call: every plan pins
 `"approval": {"default": "manual", "production_apply": false}`, so it
 waits on a human go-ahead. See [APPLY.md](APPLY.md),
@@ -25,7 +25,7 @@ waits on a human go-ahead. See [APPLY.md](APPLY.md),
 
 ```
 hotato run --suite barge-in --format json > result.json
-hotato diagnose result.json
+hotato check --diagnose result.json
 ```
 
 One diagnosis per failing event:
@@ -71,8 +71,8 @@ credentials exit 2 cleanly.
 ## Level 2: plan
 
 ```
-hotato plan result.json --stack vapi --assistant-id <id> --out hotato-fixplan.json
-hotato plan result.json                              # stack from the envelope, else generic
+hotato check --fix-plan result.json --stack vapi --assistant-id <id> --out hotato-fixplan.json
+hotato check --fix-plan result.json                              # stack from the envelope, else generic
 ```
 
 (`--run result.json` is the equivalent flag form.) The input must be a run
@@ -84,9 +84,9 @@ The plan is `hotato.fixplan.v1` (shipped schema:
 more changes, the verification gate, and the approval block. It also
 carries `kind: "fix-plan"`, the measured `evidence` behind it, the stated
 `risks`, `next_commands` (apply the step manually, verify with
-`hotato compare`, re-run the battery), not-scorable events as
+`hotato prove`, re-run the battery), not-scorable events as
 `input_issues` (input problems, kept separate from fixes), and a
-`platform_mutation` block whose `performed` is always false: `hotato plan`
+`platform_mutation` block whose `performed` is always false: `hotato check --fix-plan`
 reads, it never writes.
 
 Twilio rule: Twilio carries the audio; the upstream voice-agent stack
@@ -170,7 +170,7 @@ the inspected config or a documented bound.
 
 ### Worked example: the refusal
 
-Battery: the packaged demo (`hotato demo --format json`), which misses a
+Battery: the packaged demo (`hotato check --demo --all --format json`), which misses a
 real interruption AND yields to a bare backchannel.
 
 ```json

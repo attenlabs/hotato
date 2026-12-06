@@ -76,9 +76,9 @@ Because `trust` exits `2` on any unscorable input, it drops straight into a
 shell gate ahead of a scan or a scheduled sweep:
 
 ```bash
-hotato trust --stereo call.wav && hotato scan --stereo call.wav
+hotato check call.wav --trust-only && hotato scan --stereo call.wav
 ```
 
-For agents, `hotato trust --stereo call.wav --format json` emits one
+For agents, `hotato check call.wav --trust-only --format json` emits one
 machine-parseable report. Branch on `scorable`; on a defect, read
 `not_scorable_reason` and `next_step`. Details: [TRUST.md](TRUST.md).

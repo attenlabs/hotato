@@ -71,9 +71,9 @@ mode, invisible to a text-level eval.
 The same verdicts, one file at a time, with the bounds on the command line:
 
 ```bash
-hotato run --stereo examples/full-duplex/audio/fdx-01-barge-in-clean-yield.example.wav \
+hotato check examples/full-duplex/audio/fdx-01-barge-in-clean-yield.example.wav \
     --onset 2.0 --expect yield --max-time-to-yield 1.0 --max-talk-over 1.0   # exit 0
-hotato run --stereo examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav \
+hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav \
     --onset 2.0 --expect yield --max-time-to-yield 1.0 --max-talk-over 1.0   # exit 1
 ```
 
@@ -83,11 +83,11 @@ hotato run --stereo examples/full-duplex/audio/fdx-02-barge-in-talk-over.example
 front:
 
 ```bash
-hotato investigate examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav
+hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav --rank
 ```
 
 ```
-hotato investigate [run 1]: fdx-02-barge-in-talk-over.example.wav
+hotato check [run --rank 1]: fdx-02-barge-in-talk-over.example.wav
   capture origin: frozen regression clip (examples/full-duplex/scenarios/fdx-02-barge-in-talk-over.json)
     this recording is a previously-created hotato fixture clip (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
   input health: eligible for scan
@@ -95,7 +95,7 @@ hotato investigate [run 1]: fdx-02-barge-in-talk-over.example.wav
   most likely failure (top-ranked candidate):
     [1] t=2.01s overlap_while_agent_talking  overlap=2.59s  agent went silent after 2.74s
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato investigate label '.hotato/investigate-state.json#1' --expect yield
+    hotato pin '.hotato/investigate-state.json#1' --expect yield
   state remembered at: .hotato/investigate-state.json
 ```
 

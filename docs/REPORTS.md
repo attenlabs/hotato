@@ -11,9 +11,9 @@ report and opens it in your browser -- on a headless box, it prints the
 path instead.
 
 ```bash
-uvx hotato doctor --stereo call.wav     # score your call, open the report
+uvx hotato check call.wav     # score your call, open the report
 uvx hotato doctor                       # self-test fallback, same flow
-uvx hotato doctor --demo --no-open --out report.html
+uvx hotato check --demo --no-open --out report.html
 ```
 
 Wraps the scorer and report, runs offline end to end. Exit codes match
@@ -35,10 +35,10 @@ One self-contained file -- inline CSS, inline SVG, zero external requests
 -- that opens by double-click and survives being mailed around.
 
 ```bash
-uvx hotato report --stereo call.wav --out report.html
+uvx hotato check call.wav --out report.html
 uvx hotato report --suite barge-in --out selftest.html
-uvx hotato report --stereo call.wav --format md --out report.md
-uvx hotato report --stereo call.wav --embed-audio --out report.html  # opt-in: embed the audio too
+uvx hotato check call.wav --format md --out report.md
+uvx hotato check call.wav --embed-audio --out report.html  # opt-in: embed the audio too
 ```
 
 `--embed-audio` embeds the exact scored audio (base64, under a size cap)
@@ -76,7 +76,7 @@ next to the timing:
 
 ```bash
 hotato trace ingest --otel spans.otel.jsonl --out voice_trace.jsonl
-hotato report --stereo call.wav --trace voice_trace.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl --out report.html
 ```
 
 The report gains one collapsed "Trace (context, not a score)" section:

@@ -1,6 +1,6 @@
 # hotato ui: the console on your laptop
 
-`hotato ui` runs the hotato console on your own machine: calls, the turn
+`hotato ui` runs the hotato ui --score-production on your own machine: calls, the turn
 timeline with incident markers, tests, alerts and settings, on a SQLite file.
 No Docker, no account, no environment variables.
 
@@ -53,7 +53,7 @@ again; `hotato ui` prints a fresh one on every start.
 
 Every report under the watched folders appears on the Calls page within a few
 seconds of being written. `./hotato-output` (where `hotato check` and
-`hotato autopsy` write) is always watched; add more with `--watch`, as many
+`hotato check` write) is always watched; add more with `--watch`, as many
 times as you need:
 
 ```bash
@@ -63,7 +63,7 @@ hotato ui --watch ./monitor-store/events
 
 Two kinds of file are imported, and every other JSON file is passed over:
 
-- the `hotato check` / `hotato autopsy` envelope (`autopsy-<id>.json`);
+- the `hotato check` / `hotato check` envelope (`autopsy-<id>.json`);
 - a `hotato.monitorevent.v1` document, the file `hotato monitor` writes per
   call and `hotato cloud push` sends.
 

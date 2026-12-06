@@ -52,7 +52,7 @@ Once connected, `--stack` and credential flags are optional for `pull` and
 ## 2. Pull recent recordings
 
 ```
-hotato pull --stack vapi --since 7d --limit 50
+hotato scan --from vapi --since 7d --limit 50
 hotato pull                                   # the only connected stack
 ```
 
@@ -67,7 +67,7 @@ a cron or CI wrapper reading only the exit code sees it red.
 instead:
 
 ```
-hotato pull --stack retell --call-id c1 --call-id c2
+hotato scan --from retell --call-id c1 --call-id c2
 ```
 
 For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
@@ -78,19 +78,19 @@ produce one combined recording with no per-party channel; attributing
 talk-over needs `--allow-mono`, and results stay indicative only:
 
 ```
-hotato pull --stack bland --allow-mono --limit 20
+hotato scan --from bland --allow-mono --limit 20
 ```
 
 An ElevenLabs pull also writes each conversation's transcript and metadata
 as `<audio>.call.json` (a `hotato.call-record.v1` file) beside the audio.
 Deepgram Voice Agent keeps no call history to pull; import a session with
-`hotato ingest --stack deepgram` instead. Per-provider setup:
+`hotato monitor run --webhook --stack deepgram` instead. Per-provider setup:
 [`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
 
 ## 3. Sweep = pull + analyze
 
 ```
-hotato sweep --stack vapi --since 7d
+hotato scan --from vapi --since 7d
 hotato sweep                                  # the only connected stack
 ```
 

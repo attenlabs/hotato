@@ -25,8 +25,8 @@ pip install 'hotato[livekit]'
 | `dead_air` | a silence on both channels that the caller sat through, at or over the limit | 5.0 s |
 | `response_latency` | the longest gap from the end of a caller turn to the agent's next onset, over the limit | off (reported, not gated) |
 
-The defaults are the bars `hotato autopsy` grades CRITICAL against, so a test
-that passes here shows no CRITICAL incident in `hotato autopsy` on the same
+The defaults are the bars `hotato check` grades CRITICAL against, so a test
+that passes here shows no CRITICAL incident in `hotato check` on the same
 recording, except an unanswered last caller turn (below), which autopsy grades
 CRITICAL from 5 s. Pass a number to tighten or loosen a limit, `None` to report a
 check without gating on it, and `max_response_latency_sec=` to gate latency.
@@ -37,13 +37,13 @@ got no answer before the recording stopped) is reported in
 stopped.
 
 A failed check raises `AssertionError` with the measured numbers and the
-`hotato autopsy` command that opens the same recording as an HTML report:
+`hotato check` command that opens the same recording as an HTML report:
 
 ```
 hotato turn-taking: 2 check(s) failed in greeting-and-question (run.hotato.wav, 20.00s)
   talk_over: 1.810s over the 0.815s limit at 1.19s -- overlap=1.81s  caller kept talking 1.96s
   dead_air: 6.140s over the 4.000s limit at 6.65s -- gap=6.14s  next agent onset 12.79s
-  inspect: hotato autopsy run.hotato.wav
+  inspect: hotato check run .hotato.wav
 ```
 
 ## Pipecat Evals: one line around the run
@@ -131,7 +131,7 @@ with fake_job_context(room=room):
   because LiveKit finishes the file on close. Call it inside the
   `fake_job_context` block: the job's session directory is temporary.
 - The decoded WAV is kept under `hotato-output/` (`keep_dir=` to move it), so
-  a failure opens with `hotato autopsy`.
+  a failure opens with `hotato check`.
 - A text-only test (`session.run(user_input=...)` with no room) has no audio.
   `assert_turn_taking` says so and fails rather than passing.
 - Decoding uses PyAV, which `livekit-agents` already installs, and falls back
@@ -198,7 +198,7 @@ tracks. Send any report to Langfuse, Phoenix or LangSmith with
 ## What is measured
 
 The checks run hotato's deterministic whole-call scanner, the same walk
-`hotato autopsy` runs, on speech energy over time. They read the timeline the
+`hotato check` runs, on speech energy over time. They read the timeline the
 framework's recorder produced:
 
 - Pipecat Evals' recorder places each side's audio from when it was produced

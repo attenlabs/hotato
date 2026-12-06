@@ -27,12 +27,12 @@ Your calls and traces, on your machine. Nothing leaves it.
 | What | Command |
 | :-- | :-- |
 | Store a stack credential once | `hotato connect --stack vapi` |
-| Pull recent recordings in bulk | `hotato pull --stack vapi --since 7d` |
-| Fetch and score one call | `hotato capture --stack vapi --call-id ID` |
+| Pull recent recordings in bulk | `hotato scan --from vapi --since 7d` |
+| Fetch and score one call | `hotato scan --from vapi --call-id ID` |
 | Capture OTel spans from any process | `hotato observe capture -- <command>` |
 | Ingest an OTel export as a voice trace | `hotato trace ingest --otel spans.json` |
 | Run the durable production evidence store | `hotato production serve` |
-| Score a webhook's completed call | `hotato ingest --stack vapi --event call.json` |
+| Score a webhook's completed call | `hotato monitor run --webhook --stack vapi --event call.json` |
 
 Cost, latency percentiles, and a self-contained dashboard come straight off the
 captured traces: `hotato observe cost`, `hotato observe percentiles`,
@@ -47,13 +47,13 @@ reproduces byte for byte.
 
 | What | Command |
 | :-- | :-- |
-| One recording, zero config, the incident list | `hotato autopsy call.wav` |
-| One recording, ranked candidate moments | `hotato investigate call.wav` |
-| Every recent call on a stack, one sweep | `hotato sweep --stack vapi --since 7d` |
+| One recording, zero config, the incident list | `hotato check call .wav` |
+| One recording, ranked candidate moments | `hotato check call.wav --rank` |
+| Every recent call on a stack, one sweep | `hotato scan --from vapi --since 7d` |
 | A folder of recordings, ranked dashboard | `hotato analyze recordings/` |
-| Is this recording scorable at all | `hotato trust --stereo call.wav` |
-| Why a failing event failed, by layer | `hotato explain result.json` |
-| Cluster failures across many runs | `hotato diagnose --fleet runs/` |
+| Is this recording scorable at all | `hotato check call.wav --trust-only` |
+| Why a failing event failed, by layer | `hotato check --explain result.json` |
+| Cluster failures across many runs | `hotato check --diagnose --fleet runs/` |
 
 A transcript works when there is no audio (`hotato investigate --transcript
 t.json`), and a chat agent is driven directly (`hotato simulate scenario.json
@@ -69,8 +69,8 @@ portable. It re-verifies on any machine, with or without hotato's help.
 
 | What | Command |
 | :-- | :-- |
-| Label a candidate, mint the contract | `hotato investigate label STATE#1 --expect yield` |
-| Pin a moment from a sweep | `hotato fixture promote SWEEP.json#2 --expect hold` |
+| Label a candidate, mint the contract | `hotato pin STATE#1 --expect yield` |
+| Pin a moment from a sweep | `hotato pin --promote SWEEP.json#2 --expect hold` |
 | File the confirm-or-ignore decision as a GitHub issue | `hotato issue create sweep.json` |
 | Build a contract directly from a moment | `hotato contract create call.wav --onset 2.0 --expect yield` |
 | Review and label at fleet scale | `hotato fleet review` / `hotato fleet label` |
@@ -86,9 +86,9 @@ deterministic: the same scenario and seed render the same bytes on every run.
 | Render a scenario into a scored conversation | `hotato simulate scenario.json --out ./sim` |
 | Drive a live call at a candidate agent | `hotato drive contracts/ID.hotato --stack vapi` |
 | Stress one recording across noise and loss | `hotato battery robustness call.wav` |
-| The bundled turn-taking stress suite | `hotato gauntlet` |
-| A suite of conversation tests, per-dimension | `hotato suite run suite.json` |
-| Before/after across a whole battery | `hotato verify --before old/ --after new/` |
+| The bundled turn-taking stress suite | `hotato prove --gauntlet` |
+| A suite of conversation tests, per-dimension | `hotato prove --suite suite.json` |
+| Before/after across a whole battery | `hotato prove --before old/ --after new/` |
 
 ## 5. Prove
 
@@ -109,18 +109,18 @@ hotato prove --contracts contracts/ --before before/ --after after/ --out .hotat
 not support its claim is `inconclusive`, and CI never reads "could not tell" as
 green.
 
-The Candidate Revision binding is measured, not asserted. `hotato candidate
+The Candidate Revision binding is measured, not asserted. `hotato prove --candidate 
 hash --provider vapi --assistant <id>` fetches the candidate's configuration,
 canonicalizes it (dropping volatile fields like timestamps and ids), and prints
-its content hash. Re-run `hotato candidate verify --provider vapi --assistant
+its content hash. Re-run `hotato prove --candidate verify --provider vapi --assistant
 <id> --expect <hash>` after the before/after calls: it refuses (exit 1) if the
 configuration drifted mid-run, so a Candidate Revision proof cannot survive a
 swapped candidate. The end to end flow:
 
 ```bash
-hotato candidate hash --provider vapi --assistant asst_123    # -> sha256:...
+hotato prove --candidate hash --provider vapi --assistant asst_123    # -> sha256:...
 hotato drive contracts/ID.hotato --stack vapi --assistant asst_123 --out after/
-hotato candidate verify --provider vapi --assistant asst_123 --expect sha256:...  # exit 1 = drifted, void
+hotato prove --candidate verify --provider vapi --assistant asst_123 --expect sha256:...  # exit 1 = drifted, void
 hotato prove --before before/ --after after/ --candidate-config-hash sha256:... --provider vapi
 ```
 
@@ -142,12 +142,12 @@ back in step 2.
 | Alert transitions on session evidence | `hotato production alerts` |
 | A session back into the loop as a test | `hotato production export-regression SESSION` |
 | Canary a config change, roll it back | `hotato fleet canary start` / `rollback` |
-| Team trends over releases | `hotato team` / `hotato release compare` |
+| Team trends over releases | `hotato team` / `hotato prove --release` |
 
 ## Where the other commands sit
 
 `hotato start`, `demo`, `doctor`, and `init --auto` are onboarding: they walk
 the loop on bundled calls before you spend a minute of your own. `hotato bench`
-and `hotato gauntlet badge` prove the scorer itself. `hotato describe` emits
+and `hotato prove --gauntlet --badge` prove the scorer itself. `hotato describe` emits
 the machine-readable manifest a coding agent drives the loop with, and the MCP
 server (`hotato-mcp`) exposes the same loop over stdio.

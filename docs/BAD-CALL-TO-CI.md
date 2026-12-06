@@ -10,7 +10,7 @@ request in three commands:
 
 ```bash
 hotato investigate --stack vapi --call-id <id>
-hotato investigate label .hotato/investigate-state.json#<n> --expect yield --reviewer you
+hotato pin .hotato/investigate-state.json#<n> --expect yield --reviewer you
 hotato pr create --fixtures contracts/<contract-id>.hotato --repo you/your-repo --title "Add hotato contract <contract-id>"
 ```
 
@@ -28,7 +28,7 @@ labeled moment lands as one through the alternate sequence, and the
 `hotato run` CI gate below applies to it:
 
 ```bash
-hotato fixture promote .hotato/investigate-state.json#<n> --expect yield --out tests/hotato
+hotato pin --promote .hotato/investigate-state.json#<n> --expect yield --out tests/hotato
 hotato pr create --fixtures tests/hotato --repo you/your-repo --title "Add turn-taking regression fixtures"
 ```
 
@@ -50,7 +50,7 @@ mono WAVs, enough to attribute talk-over reliably.
 Say the agent talked over a caller at 42.18 seconds. Label it:
 
 ```bash
-hotato fixture create --stereo bad-call.wav \
+hotato pin --stereo bad-call.wav \
     --id refund-interruption-001 \
     --onset 42.18 --expect yield \
     --max-talk-over 0.6 --max-time-to-yield 1.0 \
@@ -87,12 +87,12 @@ codes are the contract: 0 all pass, 1 a regression, 2 unusable input.
 Change the setting, re-capture the same scenario, let the numbers speak:
 
 ```bash
-hotato compare --before bad-call.wav --after new-take.wav \
+hotato prove --before bad-call.wav --after new-take.wav \
     --onset 42.18 --expect yield
 ```
 
 ```
-hotato compare: bad-call.wav -> new-take.wav
+hotato prove : bad-call.wav -> new-take.wav
   verdict:           FAIL -> PASS
   did_yield:         false -> true
   seconds_to_yield:  - -> 0.42s
@@ -137,7 +137,7 @@ results comment is in [CI.md](CI.md).
 ```bash
 hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio \
     --format json > result.json
-hotato plan result.json --stack vapi --assistant-id <id>
+hotato check --fix-plan result.json --stack vapi --assistant-id <id>
 ```
 
 `plan` is read-only and guarded: one bounded step on one setting at most,
