@@ -107,7 +107,7 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https
 
 ## More
 
-[Docs](https://hotato.dev/docs/) &#183; [Every command](https://github.com/attenlabs/hotato/blob/main/docs/CLI.md) &#183; [Replay](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md) &#183; [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](https://github.com/attenlabs/hotato/blob/main/CONTRIBUTING.md) &#183; [Security](https://github.com/attenlabs/hotato/blob/main/SECURITY.md) &#183; [Changelog](https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md)
+[Docs](https://hotato.dev/docs/) &#183; [Every command](https://github.com/attenlabs/hotato/blob/main/docs/CLI.md) &#183; [Replay](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md) &#183; [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Pricing](https://hotato.dev/pricing) &#183; [Contributing](https://github.com/attenlabs/hotato/blob/main/CONTRIBUTING.md) &#183; [Security](https://github.com/attenlabs/hotato/blob/main/SECURITY.md) &#183; [Changelog](https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md)
 
 ## License
 

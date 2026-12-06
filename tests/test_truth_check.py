@@ -1,8 +1,6 @@
 """scripts/truth_check.py: the pure parts (no network, no install)."""
 import importlib.util
-import json
 import os
-import socket
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPT = os.path.join(_REPO_ROOT, "scripts", "truth_check.py")
@@ -122,37 +120,6 @@ def test_crawl_fails_on_a_dead_page_a_dead_link_and_a_stale_version():
     assert any(d.startswith("note: pins hotato==1.22.0") for d in r.details)
 
 
-def test_deploy_reads_the_last_finished_run(monkeypatch):
-    runs = {"workflow_runs": [
-        {"id": 3, "status": "in_progress", "conclusion": None, "head_sha": "c" * 40},
-        {"id": 2, "status": "completed", "conclusion": "failure", "head_sha": "b" * 40,
-         "event": "push", "created_at": "t", "html_url": "https://x/2"},
-        {"id": 1, "status": "completed", "conclusion": "success", "head_sha": "a" * 40}]}
-    monkeypatch.setattr(tc, "github_get", lambda path: (200, json.dumps(runs).encode()))
-    r = tc.check_deploy()
-    assert r.status == "FAIL" and "run 2" in r.reason and r.details == ["https://x/2"]
-    runs["workflow_runs"].pop(1)
-    assert tc.check_deploy().status == "PASS"
-    runs["workflow_runs"].insert(0, {"id": 4, "status": "completed", "conclusion": "cancelled"})
-    assert tc.check_deploy().status == "PASS"  # superseded by concurrency: not a verdict
-    monkeypatch.setattr(tc, "github_get", lambda path: (403, b""))
-    assert tc.check_deploy().status == "FAIL"
-
-
-def test_app_is_skipped_until_its_name_resolves(monkeypatch):
-    def nope(*a, **k):
-        raise socket.gaierror("no such host")
-    monkeypatch.setattr(tc.socket, "getaddrinfo", nope)
-    assert tc.check_app("https://app.example.invalid").status == "SKIP"
-    monkeypatch.setattr(tc.socket, "getaddrinfo", lambda *a, **k: [()])
-    monkeypatch.setattr(tc, "fetch", lambda url, **k: (200, b'{"ok": true}'))
-    monkeypatch.setattr(tc, "cert_days_left", lambda host: 10.0)
-    r = tc.check_app("https://app.example.invalid")
-    assert r.status == "FAIL" and "expires in 10.0 days" in r.reason
-    monkeypatch.setattr(tc, "cert_days_left", lambda host: 60.0)
-    assert tc.check_app("https://app.example.invalid").status == "PASS"
-
-
 def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
     monkeypatch.delenv("TRUTH_SITE_REPO_DIR", raising=False)
     monkeypatch.delenv("HOTATO_SITE_TOKEN", raising=False)
@@ -165,8 +132,7 @@ def test_claims_skip_without_site_access_and_summary(monkeypatch, tmp_path):
 
 def test_a_crashing_check_is_its_own_fail(monkeypatch):
     monkeypatch.setattr(tc, "pypi_latest", lambda: "1.24.0")
-    monkeypatch.setattr(tc, "check_deploy", lambda: 1 / 0)
-    monkeypatch.setattr(tc, "check_app", lambda: tc.Result("app", "SKIP", "x"))
-    res = tc.run(("deploy", "app"))
-    assert [(r.name, r.status) for r in res] == [("deploy", "FAIL"), ("app", "SKIP")]
+    monkeypatch.setattr(tc, "Crawl", lambda: 1 / 0)
+    res = tc.run(("crawl",))
+    assert [(r.name, r.status) for r in res] == [("crawl", "FAIL")]
     assert "ZeroDivisionError" in res[0].reason

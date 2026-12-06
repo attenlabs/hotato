@@ -1,8 +1,7 @@
 """The periodic worker: everything the app expects to happen without a request.
 
 ``python -m hotato.cloud worker`` runs, once, each phase below, then exits. A
-cron entry, or a Cloud Run job started by Cloud Scheduler (the hosted app,
-autopilot/infra/hosted.tf), runs it every minute or so:
+cron entry, or a Cloud Run job started by Cloud Scheduler, runs it every minute or so:
 
 1. ``monitor``: every project monitor that is due (monitoring.run_due_monitors);
 2. ``jobs``: queued background jobs whose time has come: pulls, test-set runs,

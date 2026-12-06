@@ -16,7 +16,6 @@ and the commands to check it yourself. The security policy is in
 | Image scan | Trivy over the built `Dockerfile.cloud` image on every pull request; a fixed CRITICAL or HIGH finding fails the check |
 | Image signing | images pushed to `ghcr.io/attenlabs/hotato` are signed with Sigstore keyless signing (cosign) by the workflow's GitHub identity |
 | Image provenance and SBOM | BuildKit provenance (`mode=max`) and an SPDX SBOM stored with each pushed image, plus a GitHub build-provenance attestation |
-| Hosted build | Cloud Build (`autopilot/build/cloudbuild-hosted.yaml`) runs with `requestedVerifyOption: VERIFIED`, which records SLSA provenance for the image in Artifact Registry |
 | Package SBOM | CycloneDX SBOMs for the whole package and per extra (`scripts/gen_sbom.py`), attached to each GitHub Release |
 | GitHub Releases | created for every version tag by `.github/workflows/release.yml`, notes from CHANGELOG.md, with the wheel, sdist and SBOMs attached |
 
