@@ -10698,8 +10698,18 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--tolerance", type=float, default=None, metavar="SEC",
                     help="with --against: seconds the worst magnitude may "
                          "rise or fall before it counts (default 0.15)")
-    sc.add_argument("--caller-channel", type=_channel_arg, default=0)
-    sc.add_argument("--agent-channel", type=_channel_arg, default=1)
+    sc.add_argument("--caller-channel", type=_channel_arg, default=0,
+                    metavar="left|right",
+                    help="which channel of each two-channel recording is the "
+                         "caller: left (channel 0, the default), right "
+                         "(channel 1) or a channel number. No platform "
+                         "documents the order; the report says which one was "
+                         "used and warns when a recording looks swapped. "
+                         "Applies to --stereo and to every file in a folder.")
+    sc.add_argument("--agent-channel", type=_channel_arg, default=1,
+                    metavar="left|right",
+                    help="the agent's channel (default: the one the caller "
+                         "is not on)")
     sc.add_argument("--top", type=int, default=20,
                     help="cap the printed candidates by salience (overlap or "
                          "gap length, longest first); 0 shows all (default 20)")
