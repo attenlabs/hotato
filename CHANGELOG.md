@@ -22,6 +22,17 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Fixed
 - `hotato contract verify --replay` against a `cmd:` agent that dies mid-call now always says why: when the write to the agent fails with a broken pipe, the replay waits briefly for the process to exit and adds the tail of its stderr to the reason, and does the same when the agent's output closes. On a fast or loaded machine the reason used to read only "stopped reading audio". A test with an agent that exits before reading pins it.
 - Long calls: input health (`hotato check`, `hotato trust`) reads a two-channel file in one bounded pass instead of decoding the whole call into memory, `hotato check` decodes the file once for the health gate, the scan and the report instead of three times, and `investigate` shares its health-gate pass with the scan. On a generated 65-minute 16 kHz stereo call, `hotato check --format json` went from 6.4 GB to 0.14 GB peak memory and from 72 s to 61 s (71 s to 61 s of CPU), measured back to back twice on one machine; the JSON is the same apart from the new `channel_mapping` block. The sample-level leakage check on a recording over ten minutes uses a bounded window instead of the whole signal.
+- `hotato check FOLDER` checks every recording in the folder: one verdict line per call, a one-line summary, and the same folder report `hotato scan FOLDER` writes. It used to refuse a folder with "no such file".
+- `hotato check --fail-on critical|warning` exits 1 when any incident is at or above that level; without it the exit code is unchanged (0 = analysed).
+- CI runs the test suite on Python 3.9 and 3.13 as well as 3.10 to 3.12, and type-checks the public API (`mypy` over the modules `hotato/__init__.py` imports).
+
+### Changed
+- `hotato check --help`, its banners and its errors say `check`; `autopsy` stays a working spelling.
+- README: the Atlas is described without hand-typed counts, the 20 ms claim carries the full benchmark command (`--scenarios corpus/real/scenarios --audio corpus/real/audio`), and the integrations are grouped by what they can do (pull both channels, run inside your pipeline, mono only, no stored recording).
+
+### Fixed
+- `hotato pin` (and `contract create`) wrote the operating-system login as `identity.reviewer` into contract files teams commit; it now writes `unsigned` unless `--reviewer` or `HOTATO_REVIEWER` names a reviewer.
+- Type errors in `hotato.core`, `hotato.neural` and `hotato.diarize` that `py.typed` should not have shipped with (annotations only, no behaviour change).
 
 ## [1.25.2] - 2026-12-04
 
