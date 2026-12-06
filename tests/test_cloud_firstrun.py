@@ -71,6 +71,16 @@ def save_key(b, provider="vapi", key="vk-1"):
     return r
 
 
+def seed_key(b, provider="vapi", key="vk-1"):
+    """A saved connection without the save route's test and backfill pull, for tests of
+    what happens when no pull has run yet (webhook-only projects, retry queues)."""
+    from hotato.cloud import db as _m
+    with b.app.state.sessions() as db:
+        db.add(_m.Connection(project_id=b.pid, provider=provider,
+                             secret_enc=b.app.state.vault.encrypt(key)))
+        db.commit()
+
+
 def stored(app, pid):
     with app.state.sessions() as db:
         return {c.call_id: c for c in db.scalars(select(m.Call).where(m.Call.project_id == pid))}
@@ -150,14 +160,15 @@ def test_save_and_test_the_key_from_the_setup_steps():
                form_page=f"{p}/onboarding")
     assert r.status_code == 400 and "A Twilio key is ACCOUNT_SID:AUTH_TOKEN" in r.text
     r = save_key(b, "vapi", "vk-secret-1")
-    assert r.headers["location"] == f"{p}/onboarding?provider=vapi#pull"
+    loc = r.headers["location"]       # the backfill pull started at once: the page follows it
+    assert loc.startswith(f"{p}/onboarding?provider=vapi&job=") and loc.endswith("#pull")
     with app.state.sessions() as db:
         conn = db.scalar(select(m.Connection).where(m.Connection.project_id == b.pid))
         assert conn.provider == "vapi" and app.state.vault.decrypt(conn.secret_enc) == "vk-secret-1"
     page = b.c.get(f"{p}/onboarding?provider=vapi").text
     assert "vk-secret-1" not in page and "key saved" in page and "Pull calls now" in page
     assert "/ingest/vapi</pre>" in page and "Authorization: Bearer YOUR_API_TOKEN" in page
-    assert "?token=" not in page and "X-Retell-Signature" in page
+    assert "?token=" not in page and "Set up the webhook for me" in page   # Retell's page names its signature
     r = b.post(f"{p}/onboarding/vapi/test", {}, form_page=f"{p}/onboarding")
     assert r.status_code == 303 and r.headers["location"] == f"{p}/onboarding?provider=vapi#key"
     assert "connected" in b.c.get(f"{p}/onboarding?provider=vapi").text
@@ -190,9 +201,7 @@ def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
     app = make_app(vendor=v)
     b = owner(app)
     p = f"/p/{b.pid}"
-    save_key(b)
-    r = b.post(f"{p}/settings/connections/vapi/pull", {"back": "onboarding"},
-               form_page=f"{p}/onboarding")
+    r = save_key(b)                     # saving the key started the backfill pull
     assert r.status_code == 303 and "/onboarding?provider=vapi&job=" in r.headers["location"]
     r = b.c.get(r.headers["location"])
     assert r.status_code == 200, r.text
@@ -205,9 +214,9 @@ def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
     assert set(rows) == {"c1", "c2"} and rows["c1"].agent_id == "asst-1"
     assert "barge-in" in rows["c1"].incident_types
     assert f'href="{p}/calls/{rows["c2"].id}"' in r.text   # newest first
-    # the first pull makes this connection the monitor's; its schedule stays off
+    # the first pull makes this connection the monitor's, and scoring new calls is ON by default
     row = monitor_row(app, b.pid)
-    assert (row.provider, row.schedule, row.last_status, row.last_calls) == ("vapi", "off", "ok", 2)
+    assert (row.provider, row.schedule, row.last_status, row.last_calls) == ("vapi", "hourly", "ok", 2)
     assert row.cursor == pytest.approx(now - 600)
     # a second pull starts from the cursor: nothing new
     r = b.post(f"{p}/settings/connections/vapi/pull", {"back": "settings"},
@@ -230,8 +239,8 @@ def test_pull_from_another_connection_leaves_the_monitor_cursor(tmp_path):
     app = make_app(vendor=v)
     b = owner(app)
     p = f"/p/{b.pid}"
-    save_key(b, "vapi")
-    save_key(b, "retell", "rk-1")
+    seed_key(b, "vapi")
+    seed_key(b, "retell", "rk-1")
     with app.state.sessions() as db:
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=123.0, state={"pending": {"x": {"attempts": 1}}}))
@@ -428,8 +437,8 @@ def test_webhook_queues_the_call_through_the_pull_path(tmp_path):
     assert hook.post(f"{p}/ingest/twilio", headers={"Authorization": f"Bearer {tok}"}, json={}).status_code == 404
     r = hook.post(f"{p}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END)
     assert r.status_code == 409 and "save the Vapi key" in r.json()["error"]
-    save_key(b, "vapi")
-    save_key(b, "retell", "rk-1")
+    seed_key(b, "vapi")
+    seed_key(b, "retell", "rk-1")
     with app.state.sessions() as db:
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))
@@ -471,7 +480,7 @@ def test_webhook_call_without_a_recording_joins_the_monitor_retry_queue(tmp_path
     b = owner(app)
     p = f"/p/{b.pid}"
     tok = make_token(b)
-    save_key(b, "vapi")
+    seed_key(b, "vapi")
     with app.state.sessions() as db:
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))

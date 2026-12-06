@@ -1,0 +1,31 @@
+{# Webhook set-up for one platform (provider, conn, ctx, base_url, webhook_result, back). #}
+{% set wh_back = wh_back|default('onboarding') %}
+{% set wh_url = base_url ~ '/p/' ~ project.id ~ '/ingest/' ~ provider %}
+<div class="conn" id="webhook">
+<h3 class="h3">Score each call as it ends</h3>
+{% if webhook_result and webhook_result.provider == provider %}
+{% if webhook_result.error %}<p class="err" role="alert">{{ webhook_result.error }}</p>{% endif %}
+{% if webhook_result.updated %}<p class="ok" role="status">Webhook set on {{ webhook_result.updated|length }} agent{{ '' if webhook_result.updated|length == 1 else 's' }}: {{ webhook_result.updated|join(', ') }}.</p>{% endif %}
+{% for name, why in webhook_result.skipped %}<p class="muted">Left alone: {{ name }} ({{ why }}).</p>{% endfor %}
+{% for name, why in webhook_result.failed %}<p class="err" role="alert">{{ name }}: {{ why }}.</p>{% endfor %}
+{% endif %}
+{% if ctx.is_owner and provider in ('vapi', 'retell') %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/{{ provider }}/webhook/register" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="{{ wh_back }}">
+  <p><button type="submit">Set up the webhook for me</button> <span class="muted">Points your {{ providers[provider] }} agents at hotato through {{ providers[provider] }}'s API. An agent that already has a webhook is not changed.</span></p>
+</form>
+{% endif %}
+<details><summary>Or set it up by hand</summary>
+<p>In {{ providers[provider] }}, set the end-of-call webhook (server URL) to:</p>
+<pre id="wh-url-{{ provider }}">{{ wh_url }}</pre>
+<p class="actions nm"><button type="button" class="secondary" data-copy="wh-url-{{ provider }}">Copy URL</button></p>
+{% if provider == 'vapi' %}
+<p>and send this header, with a project API token from <a href="/p/{{ project.id }}/settings#tok">Settings</a>:</p>
+<pre id="wh-hdr-{{ provider }}">Authorization: Bearer YOUR_API_TOKEN</pre>
+<p class="actions nm"><button type="button" class="secondary" data-copy="wh-hdr-{{ provider }}">Copy header</button></p>
+{% else %}
+<p class="muted">No token is needed: hotato checks Retell's own <code>X-Retell-Signature</code> with the saved Retell key.</p>
+{% endif %}
+{% if request.app.state.settings.query_tokens %}<p class="muted">A platform that cannot set a header can add <code>?token=YOUR_API_TOKEN</code> to the URL; this is deprecated.</p>{% endif %}
+</details>
+</div>

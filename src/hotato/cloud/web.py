@@ -8,12 +8,13 @@ import hmac
 import json
 import logging
 import math
+import os
 import re
 import time
 from typing import Optional
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
@@ -31,6 +32,7 @@ from . import (
     simrun,
     testset,
     turns,
+    upload,
     usage,
 )
 from . import db as m
@@ -128,12 +130,19 @@ def _users_exist(db: DbSession) -> bool:
     return (db.scalar(select(func.count()).select_from(m.User)) or 0) > 0
 
 
+def _landing(request: Request) -> dict:
+    """The one line the sign-in and sign-up pages say about hotato, and the
+    free allowance when plans are on (plans.py is the one source of the number)."""
+    free = plans.PLANS[plans.DEFAULT_PLAN].scored_calls if request.app.state.settings.plans else None
+    return {"free_calls": free}
+
+
 @router.get("/login")
 def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db)):
     if session_user(request, db):
         resp = redirect(safe_next(next))
     else:
-        resp = render(request, "login.html", next=safe_next(next), error=None)
+        resp = render(request, "login.html", next=safe_next(next), error=None, **_landing(request))
     end_demo(request, resp)
     return resp
 
@@ -144,13 +153,13 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
     email = email.strip().lower()[:320]
     ip_key, em_key = f"login-ip:{client_ip(request)}", "login-em:" + sha256_hex(email)[:40]
     if throttled(db, ip_key, 20, 15) or throttled(db, em_key, 8, 15):
-        return render(request, "login.html", 429, next=safe_next(next),
+        return render(request, "login.html", 429, **_landing(request), next=safe_next(next),
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
     u = db.scalar(select(m.User).where(m.User.email == email))
     now = m.utcnow()
     if u is not None and u.locked_until is not None and u.locked_until > now:
         note_attempt(db, ip_key)
-        return render(request, "login.html", 429, next=safe_next(next),
+        return render(request, "login.html", 429, **_landing(request), next=safe_next(next),
                       error="Too many sign-in attempts. Wait a few minutes and try again.")
     ok = verify_password(u.pw_hash if u else None, password)
     if not (u and ok):
@@ -159,7 +168,7 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
         if u is not None:
             lock_after_failure(u, now)
             db.commit()
-        return render(request, "login.html", 401, next=safe_next(next),
+        return render(request, "login.html", 401, **_landing(request), next=safe_next(next),
                       error="Email or password is wrong.")
     u.failed_logins, u.locked_until = 0, None
     db.commit()
@@ -238,7 +247,7 @@ def signup_page(request: Request, db: DbSession, status: int = 200, **extra):
     from . import emailauth
     ctx = dict(open=signup_open(request, db), error=None, first=not _users_exist(db),
                email_links=emailauth.links_ready(request.app.state.settings),
-               password_form=password_signup_open(request, db))
+               password_form=password_signup_open(request, db), **_landing(request))
     ctx.update(extra)
     return render(request, "signup.html", status, **ctx)
 
@@ -815,27 +824,77 @@ def token_revoke(tok_id: str, ctx: ProjectCtx = Depends(owner_ctx), db: DbSessio
     return redirect(f"/p/{ctx.project.id}/settings")
 
 
-@router.post("/p/{pid}/settings/connections", dependencies=[Depends(csrf_guard)])
-def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
-                    ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+# ---- connect: save a key only after the vendor accepts it (field E, gap 6/7)
+
+class KeyRefused(Exception):
+    """The key was not saved; ``args[0]`` is the sentence to show."""
+
+
+def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider: str,
+                api_key: str):
+    """Test ``api_key`` against the platform through the app's connection test and
+    save it only when the platform accepts it (KeyRefused otherwise: nothing is
+    stored, so a rejected key never shows as saved). On success, a platform the
+    monitor can pull from also gets the scheduled monitor ON (when nobody set one)
+    and a backfill pull of its recent calls queued at once. Returns the pull job
+    id or None."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "unknown provider")
     api_key = api_key.strip()
     if not api_key or len(api_key) > 500:
-        raise HTTPException(400, "paste the API key")
+        raise KeyRefused(f"Paste the {connections.KEY_HINTS[provider]}.")
     if provider == "twilio":
         try:
             connections.twilio_pair(api_key)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            text = str(exc)
+            raise KeyRefused(f"{text[:1].upper()}{text[1:]}.") from None
+    try:
+        ok, detail = request.app.state.probe(provider, api_key)
+    except ValueError as exc:
+        ok, detail = False, str(exc)
+    if not ok:
+        text = (detail or "the platform did not accept the key")[:300]
+        raise KeyRefused(f"{connections.PROVIDERS[provider]} did not accept this key, so it "
+                         f"was not saved: {text}.")
     enc = request.app.state.vault.encrypt(api_key)
     row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
                                                m.Connection.provider == provider))
     if row is None:
         row = m.Connection(project_id=ctx.project.id, provider=provider, secret_enc=enc)
         db.add(row)
-    row.secret_enc, row.last_test_at, row.last_test_ok, row.last_test_detail = enc, None, None, None
+    row.secret_enc, row.last_test_at, row.last_test_ok = enc, m.utcnow(), True
+    row.last_test_detail = (detail or "")[:300]
+    job_id = None
+    if provider in monitoring.PROVIDERS:
+        mon = _monitor_row(db, ctx.project.id)
+        if mon.schedule == "off" and mon.provider in (None, provider):
+            mon.provider, mon.schedule, mon.next_run_at = provider, "hourly", None
+            mon.updated_at, mon.updated_by = m.utcnow(), user.id
     db.commit()
+    if provider in monitoring.PROVIDERS and ctx.can_run:
+        try:
+            job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL,
+                                      {"provider": provider})
+            if created:
+                jobs.submit(request.app.state, job.id)
+            job_id = job.id
+        except jobs.RateLimited:
+            job_id = None
+    return job_id
+
+
+@router.post("/p/{pid}/settings/connections", dependencies=[Depends(csrf_guard)])
+def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
+                    ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                    db: DbSession = Depends(get_db)):
+    try:
+        job_id = connect_key(request, ctx, user, db, provider, api_key)
+    except KeyRefused as exc:
+        return render(request, "settings.html", 400, **_settings_ctx(
+            request, ctx, user, db, key_error=str(exc), key_error_provider=provider))
+    if job_id:
+        return redirect(f"/p/{ctx.project.id}/settings?{urlencode({'job': job_id})}#con")
     return redirect(f"/p/{ctx.project.id}/settings")
 
 
@@ -1077,22 +1136,17 @@ def onboarding(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 def onboarding_connection(request: Request, provider: str = Form(""), api_key: str = Form(""),
                           ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
                           db: DbSession = Depends(get_db)):
-    """Step 2: save the platform key through the Settings save, then come back."""
+    """Step 2: test the key against the platform and save it only when accepted;
+    the backfill pull starts at once and the page follows it."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "pick a platform")
-    key, err = api_key.strip(), None
-    if not key or len(key) > 500:
-        err = f"Paste the {connections.KEY_HINTS[provider]}."
-    elif provider == "twilio":
-        try:
-            connections.twilio_pair(key)
-        except ValueError as exc:
-            err = f"{str(exc)[:1].upper()}{str(exc)[1:]}."
-    if err:
+    try:
+        job_id = connect_key(request, ctx, user, db, provider, api_key)
+    except KeyRefused as exc:
         return render(request, "onboarding.html", 400, **_onboarding_ctx(
-            request, ctx, user, db, provider, key_error=err))
-    connection_save(request, provider=provider, api_key=key, ctx=ctx, db=db)
-    return redirect(f"/p/{ctx.project.id}/onboarding?provider={provider}#pull")
+            request, ctx, user, db, provider, key_error=str(exc)))
+    q = {"provider": provider, **({"job": job_id} if job_id else {})}
+    return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(q)}#pull")
 
 
 @router.post("/p/{pid}/onboarding/{provider}/test", dependencies=[Depends(csrf_guard)])
@@ -1151,6 +1205,114 @@ def onboarding_sample_run(request: Request, provider: str = Form(""), agent_id: 
     db.commit()
     st.executor.submit(st, tr.id)
     return redirect(f"/p/{ctx.project.id}/tests/{tr.id}")
+
+
+# ---- connect: set up the platform's webhook for the user (field E, gap 7)
+
+def _public_base(request: Request) -> str:
+    st = request.app.state.settings
+    return (st.public_url or str(request.base_url)).rstrip("/")
+
+
+@router.post("/p/{pid}/settings/connections/{provider}/webhook/register",
+             dependencies=[Depends(csrf_guard)])
+def webhook_register(provider: str, request: Request, back: str = Form("onboarding"),
+                     ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                     db: DbSession = Depends(get_db)):
+    """"Set up the webhook for me": with the owner's click, point the platform's
+    agents at this project's ingest URL through the platform's API. An agent that
+    already sends to another URL is left alone and named. Where the vendor cannot
+    be asked (or this server is not reachable from the internet) the page shows
+    the URL and header to copy."""
+    row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
+                                               m.Connection.provider == provider))
+    if row is None or provider not in connections.WEBHOOK_REGISTER:
+        raise HTTPException(404, "no saved connection for that platform")
+    base = _public_base(request)
+    url = f"{base}/p/{ctx.project.id}/ingest/{provider}"
+    result = {"provider": provider, "url": url, "updated": [], "skipped": [], "failed": [],
+              "error": None}
+    token_row = None
+    if not connections.public_webhook_base(base):
+        result["error"] = ("This server's address is not reachable from the internet, so "
+                           f"{connections.PROVIDERS[provider]} cannot send calls here. "
+                           "Use the URL below once the server has a public address.")
+    else:
+        try:
+            token = None
+            if provider == "vapi":  # Retell signs its calls; Vapi needs a header
+                token, token_row = _new_token(db, ctx.project.id, "vapi webhook", ["ingest"],
+                                              None, user.id)
+            key = request.app.state.vault.decrypt(row.secret_enc)
+            registrar = getattr(request.app.state, "webhook_registrar", None) \
+                or connections.register_webhook
+            got = registrar(provider, key, url, token)
+            result.update({k: list(got.get(k) or []) for k in ("updated", "skipped", "failed")})
+        except ValueError as exc:
+            result["error"] = str(exc)
+        if token_row is not None and not result["updated"]:
+            token_row.revoked_at = m.utcnow()  # nothing uses it
+    db.commit()
+    if back == "settings":
+        return render(request, "settings.html", **_settings_ctx(
+            request, ctx, user, db, webhook_result=result))
+    return render(request, "onboarding.html", **_onboarding_ctx(
+        request, ctx, user, db, provider, webhook_result=result))
+
+
+# ---- upload: recordings scored like any call (field E, gap 8)
+
+def _upload_page(request, ctx, user, db, status=200, **extra):
+    return render(request, "upload.html", status, **_base(
+        request, ctx, user, db, "overview", results=None, upload_error=None,
+        max_files=upload.MAX_FILES, max_mb=upload.MAX_BYTES // (1024 * 1024),
+        extensions=upload.EXTENSIONS, **extra))
+
+
+@router.get("/p/{pid}/upload")
+def upload_form(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                user=Depends(require_user), db: DbSession = Depends(get_db)):
+    return _upload_page(request, ctx, user, db)
+
+
+@router.post("/p/{pid}/upload", dependencies=[Depends(csrf_guard)])
+async def upload_recordings(request: Request, files: list[UploadFile] = File(default=[]),
+                            ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                            db: DbSession = Depends(get_db)):
+    """Score each uploaded recording with the monitor's own engine. A call that
+    cannot be read is named, not stored; the same file twice is one call."""
+    import tempfile as _tf
+    files = [f for f in files if f is not None and f.filename]
+    if not files:
+        return _upload_page(request, ctx, user, db, 400,
+                            upload_error="Choose at least one recording.")
+    if len(files) > upload.MAX_FILES:
+        return _upload_page(request, ctx, user, db, 400, upload_error=(
+            f"Upload at most {upload.MAX_FILES} recordings at a time."))
+    results = []
+    with _tf.TemporaryDirectory(prefix="hotato-up-") as work:
+        for i, f in enumerate(files):
+            name = upload.safe_name(f.filename)
+            if not upload.extension_ok(name):
+                results.append({"name": name, "status": "unsupported", "pk": None})
+                continue
+            dest, size = os.path.join(work, f"{i}-{name}"), 0
+            with open(dest, "wb") as out:
+                while True:
+                    chunk = await f.read(1 << 20)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > upload.MAX_BYTES:
+                        break
+                    out.write(chunk)
+            if size > upload.MAX_BYTES:
+                results.append({"name": name, "status": "too_big", "pk": None})
+                continue
+            usage.enforce(request, db, ctx.org.id, "scored_calls", 1)
+            got = upload.score_file(request.app.state, db, ctx.project, dest, name)
+            results.append({"name": name, **got})
+    return _upload_page(request, ctx, user, db, results=results)
 
 
 @router.get("/p/{pid}/alerts/monitor")

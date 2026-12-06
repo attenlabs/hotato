@@ -30,7 +30,7 @@ from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.web import TokenRedactFilter, redact_token_query  # noqa: E402
 from tests.test_cloud_callpage import event, keep_recording  # noqa: E402
-from tests.test_cloud_firstrun import VAPI_END, make_token, save_key, stored  # noqa: E402
+from tests.test_cloud_firstrun import VAPI_END, make_token, save_key, seed_key, stored  # noqa: E402
 from tests.test_cloud_monitor import Browser, Recording  # noqa: E402
 from tests.test_cloud_scenarios import CUSTOM_CASE  # noqa: E402
 from tests.test_monitor import BARGE, DEAD  # noqa: E402
@@ -209,7 +209,7 @@ def test_pin_while_a_run_is_in_flight_keeps_the_pin_and_says_so(tmp_path):
 def test_per_member_rate_limit_answers_with_a_plain_message(tmp_path):
     app = make_app(tmp_path, vendor=Recording(tmp_path))
     b = Browser(app).signup("owner@example.com")
-    save_key(b)
+    seed_key(b)
     p = f"/p/{b.pid}"
     uid = user_id(app)
     now = m.utcnow()
@@ -417,7 +417,7 @@ def test_webhook_url_is_documented_with_the_header_form(tmp_path):
     b = Browser(app).signup("owner@example.com")
     save_key(b)
     page = b.c.get(f"/p/{b.pid}/settings").text
-    assert f"/p/{b.pid}/ingest/vapi</code> with the header" in page
+    assert f"/p/{b.pid}/ingest/vapi</pre>" in page and 'data-copy="wh-url-vapi"' in page
     assert "Authorization: Bearer YOUR_API_TOKEN" in page
     r = b.c.post(f"/p/{b.pid}/ingest/vapi", json=VAPI_END)
     assert r.status_code == 401 and "Authorization: Bearer" in r.json()["error"]
@@ -432,7 +432,7 @@ def test_webhook_call_without_a_recording_is_retried_then_scored(tmp_path):
     b = Browser(app).signup("owner@example.com")
     p = f"/p/{b.pid}"
     tok = make_token(b)
-    save_key(b)
+    seed_key(b)
     before = m.utcnow()
     r = b.c.post(f"{p}/ingest/vapi", json=VAPI_END, headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 202 and stored(app, b.pid) == {}
@@ -456,7 +456,7 @@ def test_webhook_retries_are_bounded_and_the_call_is_stored_unscored(tmp_path):
     app = make_app(tmp_path, vendor=v)
     b = Browser(app).signup("owner@example.com")
     tok = make_token(b)
-    save_key(b)
+    seed_key(b)
     assert b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"}, json=VAPI_END).status_code == 202
     for _ in range(10):
         if not jobs.run_due(app.state, now=m.utcnow() + dt.timedelta(hours=1)):
@@ -527,7 +527,7 @@ def test_a_monitored_connection_keeps_the_monitor_retry_queue(tmp_path):
     app = make_app(tmp_path, vendor=v)
     b = Browser(app).signup("owner@example.com")
     tok = make_token(b)
-    save_key(b)
+    seed_key(b)
     with app.state.sessions() as db:
         db.add(m.ProjectMonitor(project_id=b.pid, schedule="hourly", provider="vapi",
                                 cursor=99.0, state={}))
