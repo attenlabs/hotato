@@ -134,16 +134,20 @@ def test_cli_setup_exits_zero_and_prints(stack, capsys):
     assert len(out.strip()) > 0
 
 
-def test_setup_livekit_uses_two_track_egress_not_mix():
+def test_setup_livekit_prints_the_one_line_integration_not_egress():
     text = cap.setup_text("livekit")
-    assert "TrackEgress" in text
-    assert "RoomComposite" in text  # names the mix path it warns against
+    assert "HotatoReporter(out_dir=" in text and ".attach(session, ctx)" in text
+    assert "assert_turn_taking(session" in text
+    assert "--replay-agent" in text
+    assert "TrackEgress" not in text and "ffmpeg" not in text
 
 
-def test_setup_pipecat_two_channel_audiobufferprocessor():
+def test_setup_pipecat_prints_the_observer_not_a_buffer_processor():
     text = cap.setup_text("pipecat")
-    assert "AudioBufferProcessor" in text
-    assert "num_channels=2" in text
+    assert "HotatoObserver(out_dir=" in text
+    assert "turn_taking(" in text
+    assert "--replay-agent" in text
+    assert "AudioBufferProcessor" not in text
 
 
 def test_setup_retell_names_multichannel_fields():

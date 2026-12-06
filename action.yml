@@ -19,6 +19,12 @@
 #   - artifact upload stays a consumer step (actions/upload-artifact pinned
 #     by full commit SHA); this Action never uploads or notifies, and by
 #     default posts no comment.
+#   - a contracts run executes `hotato prove --contracts` (proof.json in the
+#     output folder; `replay-agent` becomes `--replay-agent`), says in its
+#     first line whether the agent was tested or only the frozen clip was
+#     re-scored, and prints one `::error file=<bundle>/contract.json,line=1`
+#     annotation per failing contract so it shows on the pull request. An
+#     exact older hotato pin without prove's outputs runs `contract verify`.
 #   - a contracts run also appends hotato's own tight verify Markdown
 #     (verdict line, pass/fail counts, top failing contracts with measured
 #     timing; `hotato contract verify --step-summary`) to the job summary,
