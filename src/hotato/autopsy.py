@@ -568,7 +568,16 @@ def run_autopsy(
             scope_note = _scan.SCAN_NOTE
             act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
             act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
-            turns = _view.turn_data(act_c, act_a, _hop, cfg.onset_min_run_sec)
+            # Reply times read the scanner's own tracks (its adaptive gate)
+            # and its trimmed run ends, so a reply time and a listed
+            # long_response_gap over the same silence are one number.
+            scan_cfg = _scan.ScanConfig()
+            sv_c = _scan._scan_vad(rms_c, _hop, cfg.caller_vad, scan_cfg)
+            sv_a = _scan._scan_vad(rms_a, _hop, cfg.agent_vad, scan_cfg)
+            turns = _view.turn_data(
+                sv_c.active, sv_a.active, _hop, cfg.onset_min_run_sec,
+                caller_trimmed=sv_c.active_trimmed,
+                agent_trimmed=sv_a.active_trimmed, cfg=cfg, scan_cfg=scan_cfg)
             first_c = _trust.first_active_sec(act_c, _hop,
                                               _trust.SPEECH_MIN_RUN_SEC)
             first_a = _trust.first_active_sec(act_a, _hop,
