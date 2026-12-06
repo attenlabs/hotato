@@ -117,6 +117,20 @@ jobs:
       - run: ruff --version
       - run: ruff check src tests
 
+  # py.typed ships in the wheel, so the public API (the modules re-exported from
+  # hotato/__init__.py, listed under [tool.mypy] in pyproject) must type-check.
+  mypy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install mypy==2.4.1
+      - run: mypy
+
   # The Pipecat observer runs against the real framework (the unit tests use
   # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.
   pipecat:

@@ -62,7 +62,7 @@ measured in this repo (see METHODOLOGY.md, "Optional neural cross-check
 from __future__ import annotations
 
 import hashlib
-from typing import Callable, List
+from typing import Callable, List, Optional
 
 from ._engine.vad import BackendUnavailable
 
@@ -167,7 +167,7 @@ def _speech_timestamps_from_probs(
     max_speech_duration_s: float = _MAX_SPEECH_DURATION_S,
     min_silence_duration_ms: int = _MIN_SILENCE_DURATION_MS,
     speech_pad_ms: int = _SPEECH_PAD_MS,
-    neg_threshold: float = None,
+    neg_threshold: Optional[float] = None,
     min_silence_at_max_speech: int = _MIN_SILENCE_AT_MAX_SPEECH_MS,
     use_max_poss_sil_at_max_speech: bool = _USE_MAX_POSS_SIL_AT_MAX_SPEECH,
 ):

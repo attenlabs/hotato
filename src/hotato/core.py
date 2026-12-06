@@ -24,7 +24,7 @@ import re
 import struct
 import sys
 import wave
-from typing import Optional
+from typing import Any, Dict, Optional, cast
 
 from . import _engine
 from ._engine.audio import frame_rms as _frame_rms
@@ -567,8 +567,9 @@ def _event_from_result(
         # fix routing, the funnel, and the envelope exit_code.
         event["scorable"] = False
         event["not_scorable_reason"] = reason
-        event["verdict"]["passed"] = False
-        event["verdict"]["reasons"] = [reason]
+        _verdict = cast(Dict[str, Any], event["verdict"])
+        _verdict["passed"] = False
+        _verdict["reasons"] = [reason]
         return event
     # K6: a NON-FATAL channel-mapping caveat (a suspected caller/agent SWAP, which
     # is NOT reliably detectable from timing -- addressee detection, not speaker-ID)
@@ -1095,7 +1096,7 @@ def _run_diarized_mono(
     echo = echo_na_block()
     resume = _resume_block(dm.agent_track, sample_rate, result, cfg)
 
-    expected = {"yield": want_yield}
+    expected: Dict[str, Any] = {"yield": want_yield}
     # On the low (indicative) tier, no pass/fail SLA gate may fire (spec 7): drop
     # the max-talk-over / max-time-to-yield bounds so an indicative verdict is
     # never presented as a confident SLA failure.
@@ -1325,7 +1326,7 @@ def run_single(
         )
         if transcribe:
             env = _attach_transcript_context(
-                env, mono, transcribe_model, transcribe_device,
+                env, cast(str, mono), transcribe_model, transcribe_device,
                 transcript_cache=transcribe_cache,
                 transcribe_no_cache=transcribe_no_cache,
             )
@@ -1459,7 +1460,7 @@ def run_single(
         )
 
     want_yield = str(expect).strip().lower() not in ("hold", "no", "false", "hold-floor")
-    expected = {"yield": want_yield}
+    expected: Dict[str, Any] = {"yield": want_yield}
     if max_talk_over_sec is not None:
         expected["max_talk_over_sec"] = max_talk_over_sec
     if max_time_to_yield_sec is not None:
@@ -1487,7 +1488,7 @@ def run_single(
         event["snr_estimate"] = {
             "gate_db": round(float(snr_gate_db), 3),
             "caller_snr_db": round(snr_caller_est, 3),
-            "agent_snr_db": round(snr_agent_est, 3),
+            "agent_snr_db": round(cast(float, snr_agent_est), 3),
             "estimator": (
                 "per-channel frame dBFS (frame_ms/hop_ms from config): "
                 "noise floor = noise_percentile frame; speech level = p95 of "
@@ -1721,7 +1722,7 @@ def run_suite(
             # must stay inside --audio (the same commonpath containment check
             # used for HOTATO_INGEST_DIR / HOTATO_MCP_REPORT_DIR).
             wav_real = os.path.realpath(wav_path)
-            if os.path.commonpath([audio_base_real, wav_real]) != audio_base_real:
+            if os.path.commonpath([cast(str, audio_base_real), wav_real]) != audio_base_real:
                 raise ValueError(
                     f"scenario id {sc['id']!r} resolves to {wav_real!r}, outside "
                     f"the --audio directory {audio_dir!r}; refusing to read it."
