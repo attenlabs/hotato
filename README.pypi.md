@@ -92,8 +92,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https
 
 - **Measured from the audio, one channel per party.** No LLM judge in the loop; the same recording gives the same verdict, byte for byte.
 - **Free, MIT, offline.** It runs in your repo and your CI; no call leaves your machine.
-- **The public [Failure Atlas](https://hotato.dev/atlas/):** 90 voice-agent failure modes, 198 linked public reports, 32 stacks.
-- **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md), [the method](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md)).
+- **The public [Failure Atlas](https://hotato.dev/atlas/):** voice-agent failure modes, each linked to public reports and the stack it was seen on.
+- **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md), [the method](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md)). Reproduce it: `PYTHONPATH=src python3 -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio` (the same command with no arguments scores the 16 synthetic fixtures instead).
 
 ## Also in the box, under the same loop
 
@@ -103,7 +103,13 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https
 - **Team console:** `hotato ui --demo` after `pip install "hotato[cloud]"`, or self-host it ([docs/LOCAL-UI.md](https://github.com/attenlabs/hotato/blob/main/docs/LOCAL-UI.md), [docs/SELF-HOST.md](https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](https://github.com/attenlabs/hotato/blob/main/docs/MCP.md)).
 
-**Integrations:** Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit, Pipecat, OpenAI Realtime, Gemini Live, Grok Voice, Deepgram, OpenTelemetry, pytest, GitHub Actions ([docs/INTEGRATIONS.md](https://github.com/attenlabs/hotato/blob/main/docs/INTEGRATIONS.md)).
+**Integrations** ([per-platform detail](https://github.com/attenlabs/hotato/blob/main/docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](https://github.com/attenlabs/hotato/blob/main/docs/INTEGRATIONS.md)):
+
+- **Pull both channels with your API key:** Vapi, Twilio, Retell, Telnyx.
+- **Run inside your pipeline:** LiveKit, Pipecat.
+- **Mono recordings only** (scored indicative-only behind `--allow-mono`): Bland, ElevenLabs, Synthflow, Millis, Cartesia.
+- **No stored recording** (you score the file your deployment writes): OpenAI Realtime, Gemini Live, Grok Voice, Deepgram.
+- **Tooling:** OpenTelemetry, pytest, GitHub Actions.
 
 ## More
 
