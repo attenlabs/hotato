@@ -962,7 +962,7 @@ Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
 - `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies), or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
 
 Example:
 
@@ -984,7 +984,7 @@ Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
 - `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, an mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato trust applies), or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
 
 Example:
 
@@ -996,7 +996,7 @@ hotato autopsy call.wav
 
 ## hotato pin
 
-Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato autopsy prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical incident. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
+Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato check prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical incident. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
 
 Arguments: `ref`.
 

@@ -7,8 +7,6 @@ import re
 import shutil
 from importlib import resources
 
-import pytest
-
 from hotato import cli
 from tests.test_serve_pin import _pin_form, _req, live  # noqa: F401
 
