@@ -134,10 +134,10 @@ def test_recording_summary_says_what_was_measured():
 
 def test_pin_commands_use_the_cli_and_quote_names():
     cmd = turns.pin_commands("apx-0123456789ab#2", "yield")
-    assert cmd.splitlines() == ["hotato autopsy call.wav", "hotato pin apx-0123456789ab#2 --expect yield",
+    assert cmd.splitlines() == ["hotato check call.wav", "hotato pin apx-0123456789ab#2 --expect yield",
                                 "hotato prove --contracts contracts"]
     assert turns.pin_commands(None, "yield") is None
-    assert "hotato autopsy 'a b.wav'" in turns.pin_commands("apx-0#1", None, filename="a b.wav")
+    assert "hotato check 'a b.wav'" in turns.pin_commands("apx-0#1", None, filename="a b.wav")
     assert turns.monitor_pin_command("c 1", "/srv/mon/autopsy/autopsy-apx-1.html").splitlines()[0] \
         == "hotato monitor pin 'c 1' --store /srv/mon"
     assert turns.monitor_pin_command("c1", "https://example.com/r.html") is None

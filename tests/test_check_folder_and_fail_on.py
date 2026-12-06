@@ -16,8 +16,8 @@ def _bundled(sid):
 def _calls(tmp_path):
     d = tmp_path / "calls"
     d.mkdir()
-    shutil.copy(_bundled("01-hard-interruption"), d / "a.wav")
-    shutil.copy(_bundled("02-backchannel-mhm"), d / "b.wav")
+    shutil.copy(_bundled("06-double-talk"), d / "a.wav")
+    shutil.copy(_bundled("07-echo-bleed"), d / "b.wav")
     (d / "broken.wav").write_text("not audio")
     return d
 

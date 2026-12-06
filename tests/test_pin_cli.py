@@ -324,7 +324,7 @@ def test_pin_does_not_write_the_os_login_into_the_contract(
     monkeypatch.setenv("USER", "someones-login")
     monkeypatch.delenv("HOTATO_REVIEWER", raising=False)
     src = tmp_path / "yielding-call.wav"
-    shutil.copy(_bundled("01-hard-interruption"), src)
+    shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     assert cli.main(["pin", f"{apx}#1"]) == 0
     capsys.readouterr()

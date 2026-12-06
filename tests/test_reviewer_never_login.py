@@ -12,7 +12,7 @@ from tests.test_serve_pin import _pin_form, _req, live  # noqa: F401
 
 MARKER = "login-marker-7f3a9c"
 HARD = str(resources.files("hotato").joinpath(
-    "data", "audio", "01-hard-interruption.example.wav"))
+    "data", "audio", "06-double-talk.example.wav"))
 
 
 def _set_login(monkeypatch):

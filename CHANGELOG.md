@@ -18,6 +18,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato scan` / `autopsy` / `check`: one talk-over stays one incident across a pause of up to 0.25 s in either voice (a breath, a comma) and is measured across it; an agent that starts inside a caller's short pause is a talk-over. The demo call reads one 2.48 s talk-over at 2.00 s (2.50 s planted; was 2.51 s at 1.99 s), and `hotato start --demo` re-measures it as 2.5 s. A caller sound of 1.0 s or less inside a wait ("hello?", a cough) no longer splits it in two. Gap, yield and stop times are read from the last frame of energy instead of the detector's padded edge, about 0.15 s earlier: a yield that read 0.51 s reads 0.36 s, a silence that read 5.66 s reads 5.81 s.
 - The scan result carries `unlisted`: the moments the listing leaves out (a cut-in the agent yielded to promptly, a backchannel it talked through), each `"listed": false` and not counted in `total_candidates`. The team app's yield and hold verdicts read them with the listed moments.
 - Measured by `bench/precision_eval.py` (dev: 24 calls the values were tuned on) and `bench/precision_heldout.py` (300 labelled TurnFault-2ch synthetic calls, split by call number into a development half and a held-out half): on the held-out clean calls per-event precision 24.6% -> 47.8% and false alarms per clean minute 6.70 -> 2.06, with all 85 planted faults found before and after; dev planted faults 6/6 before and after. See `docs/VALIDATION.md`.
+- `hotato check --help`, its banners and its errors say `check`; `autopsy` stays a working spelling.
+- README: the Atlas is described without hand-typed counts, the 20 ms claim carries the full benchmark command (`--scenarios corpus/real/scenarios --audio corpus/real/audio`), and the integrations are grouped by what they can do (pull both channels, run inside your pipeline, mono only, no stored recording).
 
 ### Fixed
 - `hotato contract verify --replay` against a `cmd:` agent that dies mid-call now always says why: when the write to the agent fails with a broken pipe, the replay waits briefly for the process to exit and adds the tail of its stderr to the reason, and does the same when the agent's output closes. On a fast or loaded machine the reason used to read only "stopped reading audio". A test with an agent that exits before reading pins it.
@@ -27,12 +29,6 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The reviewer name written into a contract is `--reviewer` or `HOTATO_REVIEWER`, else `unsigned`, on every path (CLI pin, `contract create`, the web pin, the fleet API); the OS login (`USER`, `USERNAME`, `LOGNAME`) is never read. Help text and error messages say `hotato check`.
 - CI runs the test suite on Python 3.9 and 3.13 as well as 3.10 to 3.12, and type-checks the public API (`mypy` over the modules `hotato/__init__.py` imports).
 - Tests pin the call report's audio: one "Play the moment" player per problem on the bundled demo call, none with `--no-audio`, and no network references in the HTML. The report embeds only a short clip around each problem (2 MB in all at most), so size follows the number of problems, not the length of the call.
-
-### Changed
-- `hotato check --help`, its banners and its errors say `check`; `autopsy` stays a working spelling.
-- README: the Atlas is described without hand-typed counts, the 20 ms claim carries the full benchmark command (`--scenarios corpus/real/scenarios --audio corpus/real/audio`), and the integrations are grouped by what they can do (pull both channels, run inside your pipeline, mono only, no stored recording).
-
-### Fixed
 - `hotato pin` (and `contract create`) wrote the operating-system login as `identity.reviewer` into contract files teams commit; it now writes `unsigned` unless `--reviewer` or `HOTATO_REVIEWER` names a reviewer.
 - Type errors in `hotato.core`, `hotato.neural` and `hotato.diarize` that `py.typed` should not have shipped with (annotations only, no behaviour change).
 
