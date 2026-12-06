@@ -12,12 +12,23 @@ Four faults, named the same on every surface of the app:
                         with no yield; the CLI's "barge-in" it did not stop for).
   dead air              a silence on both channels of 5.0 s or more (the CLI's
                         "dead air": the autopsy's critical bar).
-  slow reply            a reply time over 2.0 s, the threshold the CLI's
-                        reply-time tile counts against (``within_threshold``).
+  slow reply            a response gap of 2.0 s up to the dead-air bar: the
+                        scanner's ``long_response_gap`` the CLI lists as a
+                        "latency spike" (2.0 s is the scanner's minimum
+                        reportable gap). A gap of 5.0 s or more is dead air.
+
+The slow-reply count and events are the scanner's latency-spike incidents on
+every path (a call measured on its recording, a call recomputed from stored
+incidents, a producer's block, the alert rules), so a backfill never changes it.
 
 Reply time is measured per caller turn: from the end of the caller's turn to
 the onset of the agent's next speech, on the activity tracks the autopsy walks
-(``autopsy_view.turn_data``). Nothing here detects anything: the incidents are
+(``autopsy_view.turn_data``). Those tracks carry the VAD's tail pad, so a reply
+reads about 0.15-0.25 s shorter than the scanner's gap for the same silence
+(which is measured from the caller's last frame of energy); a reply that
+coincides with a scanner gap carries that gap as ``gap_s``, and the page's
+slowest reply (``slowest_reply_s``) reads it, so one silence shows one number.
+P50/P95 and ``reply_max_s`` stay ``turn_data``'s, equal to the CLI's tile. Nothing here detects anything: the incidents are
 ``hotato.autopsy.run_autopsy``'s, the reply times are ``turn_data``'s, and the
 percentile is ``turn_checks._percentile`` (linear interpolation), so a number in
 the app equals the number ``hotato check --format json`` gives for the same file.
@@ -101,9 +112,11 @@ GLOSSARY: Dict[str, Dict[str, Any]] = {
     },
     "slow_reply": {
         "name": "Slow reply", "unit": "", "fault": True, "threshold_s": SLOW_REPLY_S,
-        "definition": f"A reply time over {SLOW_REPLY_S:g} s.",
-        "how": f"The {SLOW_REPLY_S:g} s threshold `hotato check` counts replies against. "
-               f"A reply of {DEAD_AIR_S:g} s or more is also dead air.",
+        "definition": f"The caller finished and the agent stayed silent for {SLOW_REPLY_S:g} s "
+                      f"up to {DEAD_AIR_S:g} s.",
+        "how": f"The latency-spike incidents of `hotato check` (gaps of {SLOW_REPLY_S:g} s or "
+               f"more, measured from the caller's last sound). A gap of {DEAD_AIR_S:g} s or "
+               "more is dead air instead.",
     },
     "talk_over": {
         "name": "Talk-over", "unit": "s", "fault": True,
@@ -147,8 +160,8 @@ GLOSSARY: Dict[str, Dict[str, Any]] = {
     },
     "slow_reply_rate": {
         "name": "Slow-reply rate", "unit": "%",
-        "definition": f"Share of replies over {SLOW_REPLY_S:g} s.",
-        "how": "Slow replies divided by all replies in the period.",
+        "definition": "Slow replies per measured reply.",
+        "how": "Slow replies on calls whose replies were measured, divided by those replies.",
     },
     "longest_silence": {
         "name": "Longest silence", "unit": "s",
@@ -244,11 +257,36 @@ def _r(x: Optional[float], nd: int = 3) -> Optional[float]:
     return None if x is None else round(float(x), nd)
 
 
+# A reply and a scanner gap are the same silence when the gap ends at the
+# reply's agent onset and starts at most the VAD tail pad (plus frame rounding)
+# before the reply's turn end.
+_SAME_ONSET_S = 0.02
+_MAX_PAD_S = 0.5
+
+
+def _gap_for(r: Dict[str, Any], gaps: Sequence[Dict[str, Any]]) -> Optional[float]:
+    """The scanner gap that is the same silence as reply ``r``, else None."""
+    end, onset = r.get("end_s"), r.get("onset_s")
+    if end is None or onset is None:
+        return None
+    for g in gaps:
+        g_end = g["at_s"] + g["size_s"]
+        if (abs(g_end - float(onset)) <= _SAME_ONSET_S
+                and -_SAME_ONSET_S <= float(end) - g["at_s"] <= _MAX_PAD_S):
+            return g["size_s"]
+    return None
+
+
 def build(*, incidents: Sequence[Dict[str, Any]], duration_s: Optional[float],
           replies: Optional[Sequence[Dict[str, Any]]], mode: str = "stereo",
           source: str = "recording") -> Dict[str, Any]:
     """The timing block of one call from the engine's incidents and the reply
-    list ([{"end_s", "onset_s", "reply_s"}], None when not measured)."""
+    list ([{"end_s", "onset_s", "reply_s"}], None when not measured).
+
+    ``mode`` "stereo" measures talk-over and interruptions; "mono" or
+    "unknown" (a stored call whose channel count was never recorded) leaves
+    them None (unmeasured). The slow-reply count and events are the
+    incidents' latency spikes whatever the replies say."""
     ev = _events(incidents)
     stereo = mode == "stereo"
 
@@ -263,23 +301,37 @@ def build(*, incidents: Sequence[Dict[str, Any]], duration_s: Optional[float],
 
     to, mi, da, sl = of(TALK_OVER), of(MISSED), of(DEAD_AIR), of(SLOW)
     yielded = [e for e in ev if e["yielded"]]
-    vals = [float(r["reply_s"]) for r in replies] if replies is not None else None
+    gap_events = [e for e in ev if e["type"] in ("dead-air", "latency-spike")
+                  and e["size_s"] is not None]
+    rows = None
+    if replies is not None:
+        rows = []
+        for r in replies:
+            row = {k: r.get(k) for k in ("end_s", "onset_s", "reply_s")}
+            g = _gap_for(row, gap_events)
+            if g is not None:
+                row["gap_s"] = g
+            rows.append(row)
+    vals = [float(r["reply_s"]) for r in rows] if rows is not None else None
+    shown = ([float(r.get("gap_s", r["reply_s"])) for r in rows] if rows is not None else None)
     minutes = (float(duration_s) / 60.0) if duration_s else None
-    gaps = [e["size_s"] for e in ev if e["type"] in ("dead-air", "latency-spike")
-            and e["size_s"] is not None]
+    gaps = [e["size_s"] for e in gap_events]
     block: Dict[str, Any] = {
         "schema": SCHEMA, "source": source, "mode": mode,
         "duration_s": _r(duration_s),
         "thresholds": {"slow_reply_s": SLOW_REPLY_S, "dead_air_s": DEAD_AIR_S,
                        "talk_over_critical_s": TALK_OVER_CRITICAL_S},
-        "replies": [dict(r) for r in replies] if replies is not None else None,
+        "replies": rows,
         "reply_count": None if vals is None else len(vals),
         "reply_p50_s": None if not vals else _percentile(vals, 0.5),
         "reply_p95_s": None if not vals else _percentile(vals, 0.95),
         "reply_max_s": None if not vals else round(max(vals), 3),
-        # With the recording: replies over the threshold. Without it (recomputed
-        # from stored incidents): the scanner's 2-5 s response gaps.
-        "slow_reply_count": len(sl) if vals is None else sum(1 for v in vals if v > SLOW_REPLY_S),
+        # The slowest reply as the page shows it: a reply that is the same
+        # silence as a scanner gap reads the gap, so it equals the dead-air or
+        # slow-reply seconds beside it.
+        "slowest_reply_s": None if not shown else round(max(shown), 3),
+        # The scanner's latency spikes, on every path (the CLI's definition).
+        "slow_reply_count": len(sl),
         "talk_over_count": len(to) if stereo else None,
         "talk_over_s": total(to) if stereo else None,
         "talk_over_max_s": longest(to) if stereo else None,
@@ -292,22 +344,29 @@ def build(*, incidents: Sequence[Dict[str, Any]], duration_s: Optional[float],
         "dead_air_count": len(da),
         "dead_air_longest_s": longest(da),
         "longest_silence_s": round(max(gaps, default=0.0), 3),
-        "events": [e for e in ev if e["fault"] and (vals is None or e["fault"] != SLOW)],
+        "events": [e for e in ev if e["fault"] and (stereo or e["fault"] in (DEAD_AIR, SLOW))],
     }
     block["faults"] = {
         TALK_OVER: block["talk_over_count"], MISSED: block["missed_interruption_count"],
         DEAD_AIR: block["dead_air_count"], SLOW: block["slow_reply_count"]}
-    if replies is not None:
-        for r in replies:
-            if r.get("reply_s") is not None and float(r["reply_s"]) > SLOW_REPLY_S:
-                block["events"].append({
-                    "fault": SLOW, "type": "reply", "at_s": _r(r.get("end_s")),
-                    "size_s": _r(r["reply_s"]), "end_s": _r(r.get("onset_s")),
-                    "severity": "critical" if float(r["reply_s"]) >= DEAD_AIR_S else "warning",
-                    "yielded": False,
-                    "detail": f"reply {float(r['reply_s']):.2f}s"})
-        block["events"].sort(key=lambda e: (e["at_s"] is None, e["at_s"] or 0.0))
     return block
+
+
+def from_event(ev_timing: Dict[str, Any], incidents: Sequence[Dict[str, Any]],
+               duration_s: Optional[float]) -> Dict[str, Any]:
+    """A producer's validated timing block (``schemas.validate_timing``) made
+    consistent with the call's own incidents: the faults, events and gaps are
+    rebuilt from the incidents (the same ones the alert rules read), the reply
+    list is the producer's. A producer that sent reply figures without the
+    list keeps its figures."""
+    out = build(incidents=incidents, duration_s=duration_s if duration_s is not None
+                else ev_timing.get("duration_s"), replies=ev_timing.get("replies"),
+                mode=str(ev_timing.get("mode") or "stereo"), source="recording")
+    if ev_timing.get("replies") is None:
+        for k in ("reply_count", "reply_p50_s", "reply_p95_s", "reply_max_s"):
+            out[k] = ev_timing.get(k)
+        out["slowest_reply_s"] = ev_timing.get("reply_max_s")
+    return out
 
 
 def _replies_for(wav_path: str) -> List[Dict[str, Any]]:
@@ -380,6 +439,22 @@ def current(block: Any) -> bool:
     return isinstance(block, dict) and block.get("schema") == SCHEMA
 
 
+# Incident types only the two-channel scanner reports.
+_STEREO_TYPES = ("talk-over", "barge-in")
+
+
+def _stored_mode(call: Any, incs: Sequence[Dict[str, Any]]) -> str:
+    """The channel mode of a stored call with no timing block: "stereo" when
+    the monitor scored it (a call score is given to two-channel calls only) or
+    it has a two-channel incident; else "unknown", so talk-over and
+    interruptions read unmeasured, never "none"."""
+    if getattr(call, "score", None) is not None:
+        return "stereo"
+    if any(str(i.get("type") or i.get("kind_key") or "") in _STEREO_TYPES for i in incs):
+        return "stereo"
+    return "unknown"
+
+
 def call_timing(call: Any) -> Dict[str, Any]:
     """The timing block of a stored call: the one measured on its recording when
     present and current, else recomputed on read from its stored incidents
@@ -390,25 +465,57 @@ def call_timing(call: Any) -> Dict[str, Any]:
         return tl["timing"]
     incs = [i for i in (getattr(call, "incidents", None) or []) if isinstance(i, dict)]
     return build(incidents=incs, duration_s=getattr(call, "duration_s", None), replies=None,
-                 mode="stereo", source="incidents")
+                 mode=_stored_mode(call, incs), source="incidents")
 
 
 def store(call: Any, block: Dict[str, Any]) -> None:
     """Put a timing block on a call (a new dict, so the JSON column is marked
-    changed)."""
+    changed), clearing any earlier failure mark."""
     tl = dict(call.timeline) if isinstance(call.timeline, dict) else {}
     tl["timing"] = block
+    tl.pop("timing_error", None)
     call.timeline = tl
+
+
+def failed(call: Any) -> Optional[str]:
+    """The reason the call's recording could not be measured by this layer's
+    schema, else None (a mark set by :func:`ensure` and :func:`backfill`, so
+    neither retries a recording that cannot be scored)."""
+    tl = call.timeline if isinstance(call.timeline, dict) else {}
+    err = tl.get("timing_error")
+    if isinstance(err, dict) and err.get("schema") == SCHEMA:
+        return str(err.get("reason") or "not measurable")
+    return None
+
+
+def mark_failed(call: Any, reason: str) -> None:
+    tl = dict(call.timeline) if isinstance(call.timeline, dict) else {}
+    tl["timing_error"] = {"schema": SCHEMA, "reason": str(reason)[:300]}
+    call.timeline = tl
+
+
+def _measure_or_reason(wav_path: str, result: Optional[Dict[str, Any]] = None):
+    """(block, None) or (None, reason). Any failure of one recording is a
+    reason, never an exception: a non-WAV, a truncated or unreadable file, a
+    recording the health gate refuses (ValueError), a decoder error."""
+    try:
+        return measure(wav_path, result), None
+    except Exception as exc:  # noqa: BLE001 - one bad recording never stops a page or a run
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 def ensure(call: Any, wav_path: Optional[str]) -> Dict[str, Any]:
     """The call's timing block, measured on ``wav_path`` and stored on the call
     when it has no current one and the recording is there (the call page with
-    audio); else :func:`call_timing`. The caller commits."""
+    audio); else :func:`call_timing`. A recording that cannot be measured is
+    marked (:func:`failed`) and not tried again. The caller commits."""
     tl = call.timeline if isinstance(call.timeline, dict) else {}
-    if current(tl.get("timing")) or not wav_path:
+    if current(tl.get("timing")) or not wav_path or failed(call):
         return call_timing(call)
-    block = measure(wav_path)
+    block, reason = _measure_or_reason(wav_path)
+    if block is None:
+        mark_failed(call, reason)
+        return call_timing(call)
     store(call, block)
     return block
 
@@ -418,8 +525,11 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
     """Measure every stored call that keeps its recording but has no current
     timing block, and store the block. ``resolve(rel)`` returns the absolute
     recording path (default: ``artifact_root``/rel when it exists inside the
-    root). Returns counts {"measured", "skipped", "failed"}. Idempotent: run it
-    again and it does nothing. The caller commits."""
+    root). Returns counts {"measured", "skipped", "failed"}: skipped is a call
+    whose recording is not there or that an earlier run marked as not
+    measurable; failed is a recording that failed on this run (it is marked
+    with the reason, so the next run skips it). Idempotent: run it again and
+    it measures nothing and fails nothing. The caller commits."""
     from sqlalchemy import select
 
     from . import db as m
@@ -436,20 +546,24 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
         q = q.where(m.Call.project_id == project_id)
     counts = {"measured": 0, "skipped": 0, "failed": 0}
     for call in db.scalars(q.order_by(m.Call.ts.desc())):
-        if counts["measured"] >= limit:
+        if counts["measured"] + counts["failed"] >= limit:
             break
         tl = call.timeline if isinstance(call.timeline, dict) else {}
         if current(tl.get("timing")):
+            continue
+        if failed(call):
+            counts["skipped"] += 1
             continue
         path = resolve(call.audio_path)
         if not path:
             counts["skipped"] += 1
             continue
-        try:
-            store(call, measure(path))
-        except (ValueError, OSError):
+        block, reason = _measure_or_reason(path)
+        if block is None:
+            mark_failed(call, reason)
             counts["failed"] += 1
             continue
+        store(call, block)
         counts["measured"] += 1
     db.flush()
     return counts
@@ -474,7 +588,7 @@ def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
             (MISSED, "missed_interruption", "missed_interruption_count",
              "missed_interruption_s", "missed_interruption_max_s"),
             (DEAD_AIR, "dead_air", "dead_air_count", None, "dead_air_longest_s"),
-            (SLOW, "slow_reply", "slow_reply_count", None, "reply_max_s")):
+            (SLOW, "slow_reply", "slow_reply_count", None, None)):
         mine = [e for e in ev if e["fault"] == fault]
         count = block.get(count_key)
         g = GLOSSARY[gkey]
@@ -488,20 +602,31 @@ def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
             parts = [str(count)]
             if secs_key and block.get(secs_key) is not None:
                 parts.append(f"{block[secs_key]:.2f} s in all")
-            if block.get(max_key):
+            if max_key and block.get(max_key):
                 parts.append(f"longest {block[max_key]:.2f} s")
             value = ", ".join(parts)
         if fault == SLOW:
+            # The count is the scanner's response gaps of 2 to 5 s (the CLI's
+            # latency spikes); the reply figures beside it are turn_data's,
+            # with the slowest reply reading the scanner's gap where the two
+            # are the same silence.
+            if count:
+                longest_gap = max((e["size_s"] or 0.0 for e in mine), default=0.0)
+                value = (f"{_plural(count, 'response gap')} of {SLOW_REPLY_S:g} to "
+                         f"{DEAD_AIR_S:g} s, longest {longest_gap:.2f} s")
             n = block.get("reply_count")
             if n:
-                value = (f"{count} of {_plural(n, 'reply', 'replies')}" if count else f"none of {_plural(n, 'reply', 'replies')}") + (
-                    f"; P50 {block['reply_p50_s']:.2f} s, P95 {block['reply_p95_s']:.2f} s, "
-                    f"slowest {block['reply_max_s']:.2f} s")
+                slowest = block.get("slowest_reply_s")
+                if slowest is None:
+                    slowest = block.get("reply_max_s")
+                value += (f"; {_plural(n, 'reply', 'replies')}: "
+                          f"P50 {block['reply_p50_s']:.2f} s, P95 {block['reply_p95_s']:.2f} s, "
+                          f"slowest {slowest:.2f} s")
             elif n == 0:
-                value = "no reply to measure"
+                value += "; no reply to measure"
             elif count:
-                value = f"{_plural(count, 'response gap')} of 2 to 5 s (reply times need the recording)"
-            rule = f"every reply {SLOW_REPLY_S:g} s or faster"
+                value += " (reply times need the recording)"
+            rule = f"no response gap of {SLOW_REPLY_S:g} s or more"
         elif fault == DEAD_AIR:
             rule = f"no silence of {DEAD_AIR_S:g} s or more"
         else:
@@ -518,7 +643,9 @@ def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
 def summarize(blocks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Pooled figures over many calls' timing blocks: reply P50/P95 across all
     turns (not an average of call figures), talk-over seconds per call minute,
-    the share of calls with dead air, the share of slow replies, fault counts."""
+    the share of calls with dead air, the share of slow replies, fault counts.
+    A figure no call measured (no calls at all, or only calls that leave it
+    unmeasured) is None, never 0: an empty day is a gap in a line."""
     replies = [float(r["reply_s"]) for b in blocks for r in (b.get("replies") or [])
                if r.get("reply_s") is not None]
     stereo = [b for b in blocks if b.get("talk_over_s") is not None and b.get("duration_s")]
@@ -526,20 +653,28 @@ def summarize(blocks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     talk = sum(float(b["talk_over_s"]) for b in stereo)
     n = len(blocks)
     with_dead = sum(1 for b in blocks if (b.get("dead_air_count") or 0) > 0)
-    slow = sum(1 for v in replies if v > SLOW_REPLY_S)
+
+    def pooled(values):
+        vals = [v for v in values if v is not None]
+        return sum(vals) if vals else None
+
+    slow = pooled(b.get("slow_reply_count") for b in blocks)
+    # the rate: slow replies on the calls whose replies were measured, per reply
+    slow_measured = pooled(b.get("slow_reply_count") for b in blocks
+                           if b.get("replies") is not None)
     return {
         "calls": n,
-        "calls_with_replies": sum(1 for b in blocks if b.get("replies")),
-        "turns": len(replies),
+        "calls_with_replies": sum(1 for b in blocks if b.get("replies")) if n else None,
+        "turns": len(replies) if n else None,
         "reply_p50_s": _percentile(replies, 0.5),
         "reply_p95_s": _percentile(replies, 0.95),
         "reply_max_s": round(max(replies), 3) if replies else None,
         "slow_reply_count": slow,
-        "slow_reply_rate": round(slow / len(replies), 4) if replies else None,
-        "talk_over_s": round(talk, 3),
-        "call_minutes": round(minutes, 3),
+        "slow_reply_rate": (round((slow_measured or 0) / len(replies), 4) if replies else None),
+        "talk_over_s": round(talk, 3) if stereo else None,
+        "call_minutes": round(minutes, 3) if stereo else None,
         "talk_over_rate": round(talk / minutes, 3) if minutes else None,
-        "dead_air_calls": with_dead,
+        "dead_air_calls": with_dead if n else None,
         "dead_air_rate": round(with_dead / n, 4) if n else None,
-        "faults": {f: sum((b.get("faults") or {}).get(f) or 0 for b in blocks) for f in FAULTS},
+        "faults": {f: pooled((b.get("faults") or {}).get(f) for b in blocks) for f in FAULTS},
     }

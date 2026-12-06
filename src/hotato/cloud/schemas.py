@@ -273,7 +273,8 @@ TIMING_NUMBERS = ("duration_s", "reply_count", "reply_p50_s", "reply_p95_s", "re
                   "slow_reply_count", "talk_over_count", "talk_over_s", "talk_over_max_s",
                   "talk_over_rate", "missed_interruption_count", "missed_interruption_s",
                   "missed_interruption_max_s", "yielded_interruption_count", "overlap_s",
-                  "dead_air_count", "dead_air_longest_s", "longest_silence_s")
+                  "dead_air_count", "dead_air_longest_s", "longest_silence_s",
+                  "slowest_reply_s")
 
 
 def validate_timing(body: Any, path: str = "$") -> dict:
@@ -297,11 +298,14 @@ def validate_timing(body: Any, path: str = "$") -> dict:
         for i, r in enumerate(replies):
             rp = f"{path}.replies[{i}]"
             r = _obj(r, rp)
-            out["replies"].append({"end_s": _num(r, "end_s", rp, nullable=True, lo=0)
-                                   if "end_s" in r else None,
-                                   "onset_s": _num(r, "onset_s", rp, nullable=True, lo=0)
-                                   if "onset_s" in r else None,
-                                   "reply_s": _num(r, "reply_s", rp, lo=0)})
+            reply = {"end_s": _num(r, "end_s", rp, nullable=True, lo=0)
+                     if "end_s" in r else None,
+                     "onset_s": _num(r, "onset_s", rp, nullable=True, lo=0)
+                     if "onset_s" in r else None,
+                     "reply_s": _num(r, "reply_s", rp, lo=0)}
+            if r.get("gap_s") is not None:  # the scanner gap of the same silence
+                reply["gap_s"] = _num(r, "gap_s", rp, lo=0)
+            out["replies"].append(reply)
     else:
         out["replies"] = None
     # counts are integers on the stored shape

@@ -70,7 +70,20 @@ def test_call_numbers_equal_hotato_check_on_the_same_file(name, tmp_path, monkey
         assert round(got["reply_p50_s"], 2) == rt["typical_sec"]
         assert round(got["reply_max_s"], 2) == rt["slowest_sec"]
         assert rt["threshold_sec"] == timing.SLOW_REPLY_S
-        assert got["slow_reply_count"] == rt["replies"] - rt["within_threshold"]
+    # slow reply: the CLI's latency-spike incidents, count, moments and sizes
+    # (one definition; the reply-time tile's within-threshold count is not it)
+    spikes = [i for i in want["incidents"] if i["kind_key"] == "latency-spike"]
+    assert got["slow_reply_count"] == len(spikes)
+    slow_ev = [e for e in got["events"] if e["fault"] == "slow reply"]
+    assert [e["at_s"] for e in slow_ev] == [i["t_sec"] for i in spikes]
+    assert sorted(e["size_s"] for e in slow_ev) == sorted(_cli_sizes(want, "latency-spike"))
+    # a reply that is the same silence as a CLI gap reads that gap on the page
+    cli_gaps = _cli_sizes(want, "latency-spike") + [
+        float(i["measurements"]["gap_sec"]) for i in want["incidents"]
+        if i["kind_key"] == "dead-air" and "gap_sec" in i["measurements"]]
+    for r in got["replies"] or []:
+        if "gap_s" in r:
+            assert r["gap_s"] in cli_gaps and r["gap_s"] >= r["reply_s"]
     # talk-over: the CLI's talk-over tile and the talk-over incidents' overlap
     assert got["talk_over_count"] == card["talk_over"]["times"]
     assert got["talk_over_s"] == pytest.approx(sum(_cli_sizes(want, "talk-over")), abs=1e-6)
@@ -96,9 +109,16 @@ def test_known_demo_calls(tmp_path):
     assert fd1["missed_interruption_s"] == 2.48 and fd1["talk_over_s"] == 0.0
     assert fd1["overlap_s"] == 2.48
     lat = timing.measure(str(FILES["autopsy-02"]))
-    assert lat["replies"] == [{"end_s": 4.35, "onset_s": 9.49, "reply_s": 5.14}]
+    # reply time is turn_data's (the CLI tile), and the one silence it measures
+    # is the CLI's 5.30 s dead air: the page's slowest reply reads 5.30 s
+    assert lat["replies"] == [{"end_s": 4.35, "onset_s": 9.49, "reply_s": 5.14,
+                               "gap_s": 5.3}]
     assert lat["reply_p50_s"] == lat["reply_p95_s"] == lat["reply_max_s"] == 5.14
-    assert lat["slow_reply_count"] == 1 and lat["dead_air_count"] == 1
+    assert lat["slowest_reply_s"] == lat["dead_air_longest_s"] == 5.3
+    # a 5.30 s gap is dead air, not a slow reply: the CLI lists no latency spike
+    assert lat["slow_reply_count"] == 0 and lat["dead_air_count"] == 1
+    [row] = [r for r in timing.fact_rows(lat) if r["fault"] == "slow reply"]
+    assert "slowest 5.30 s" in row["value"] and "slowest 5.14" not in row["value"]
     fd2 = timing.measure(str(FILES["fd-02-backchannel-yielded"]))
     # the 0.15 s cut-in the agent went quiet for is no fault, but it is overlap
     assert fd2["missed_interruption_count"] == 0 and fd2["yielded_interruption_count"] == 1
@@ -144,7 +164,10 @@ def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
     assert got["reply_count"] == want["replies"] == 6
     assert round(got["reply_p50_s"], 2) == want["typical_sec"]
     assert round(got["reply_max_s"], 2) == want["slowest_sec"]
-    assert got["slow_reply_count"] == want["replies"] - want["within_threshold"] == 2
+    assert want["replies"] - want["within_threshold"] == 2
+    cli = check_json(path, tmp_path, monkeypatch)
+    spikes = [i for i in cli["incidents"] if i["kind_key"] == "latency-spike"]
+    assert got["slow_reply_count"] == len(spikes) == 2
     vals = [r["reply_s"] for r in got["replies"]]
     # The engine reads the end of a turn on its VAD track, whose hang-over puts
     # the caller's end a fixed few frames after the last sample; every reply
@@ -157,8 +180,16 @@ def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
         assert r["onset_s"] - r["end_s"] == pytest.approx(r["reply_s"], abs=1e-6)
     slow = [e for e in got["events"] if e["fault"] == "slow reply"]
     assert len(slow) == 2 and all(e["at_s"] is not None for e in slow)
+    # the two slow replies are the same silences as the CLI's two gaps: they
+    # carry the gap, and the page's slowest reply equals the longest gap
+    gapped = [r for r in got["replies"] if "gap_s" in r]
+    assert sorted(r["gap_s"] for r in gapped) == sorted(e["size_s"] for e in slow)
+    assert got["slowest_reply_s"] == max(e["size_s"] for e in slow) > got["reply_max_s"]
     [row] = [r for r in timing.fact_rows(got) if r["fault"] == "slow reply"]
-    assert row["state"] == "warn" and row["value"].startswith("2 of 6 replies")
+    assert row["state"] == "warn"
+    assert row["value"].startswith("2 response gaps of 2 to 5 s, longest "
+                                   f"{got['slowest_reply_s']:.2f} s; 6 replies")
+    assert row["value"].endswith(f"slowest {got['slowest_reply_s']:.2f} s")
 
 
 def test_fault_names_map_every_old_name():
@@ -252,7 +283,9 @@ def test_summarize_pools_turns_not_call_figures():
     b = timing.build(incidents=[{"type": "dead-air", "severity": "critical", "at_s": 3,
                                  "detail": "gap=5.50s  next agent onset 8.50s"},
                                 {"type": "talk-over", "severity": "critical", "at_s": 9,
-                                 "detail": "overlap=1.20s"}],
+                                 "detail": "overlap=1.20s"},
+                                {"type": "latency-spike", "severity": "warning", "at_s": 0.85,
+                                 "detail": "gap=3.15s  next agent onset 4.00s"}],
                      duration_s=120.0, replies=[{"end_s": 1, "onset_s": 4, "reply_s": 3.0}])
     s = timing.summarize([a, b])
     assert s["calls"] == 2 and s["turns"] == 10
@@ -262,8 +295,22 @@ def test_summarize_pools_turns_not_call_figures():
     assert s["talk_over_rate"] == pytest.approx(1.2 / 3.0)
     assert s["dead_air_calls"] == 1 and s["dead_air_rate"] == 0.5
     assert s["faults"]["dead air"] == 1 and s["faults"]["talk-over"] == 1
+    assert b["replies"][0]["gap_s"] == 3.15 and b["slowest_reply_s"] == 3.15
+    # no calls: every sum and count is None (a gap in a line), never 0
     empty = timing.summarize([])
-    assert empty["reply_p50_s"] is None and empty["dead_air_rate"] is None
+    assert empty["calls"] == 0
+    for k, v in empty.items():
+        if k == "calls":
+            continue
+        if k == "faults":
+            assert v == {f: None for f in timing.FAULTS}
+        else:
+            assert v is None, k
+    # only calls that leave talk-over unmeasured: talk-over is None, not 0
+    mono = timing.build(incidents=[], duration_s=30.0, replies=None, mode="mono")
+    s = timing.summarize([mono])
+    assert s["talk_over_s"] is None and s["faults"]["talk-over"] is None
+    assert s["faults"]["dead air"] == 0 and s["slow_reply_count"] == 0
 
 
 # ------------------------------------------------------------------ schemas
@@ -336,7 +383,9 @@ def test_queries_summary_by_agent_series_and_sort():
     slow = timing.build(incidents=[{"type": "dead-air", "severity": "critical", "at_s": 3,
                                     "detail": "gap=6.00s  next agent onset 9.00s"},
                                    {"type": "talk-over", "severity": "critical", "at_s": 9,
-                                    "detail": "overlap=1.50s"}],
+                                    "detail": "overlap=1.50s"},
+                                   {"type": "latency-spike", "severity": "warning", "at_s": 20,
+                                    "detail": "gap=2.60s  next agent onset 22.60s"}],
                         duration_s=120.0,
                         replies=[{"end_s": 1, "onset_s": 3.5, "reply_s": 2.5}] * 2)
     with sessions() as db:
@@ -358,11 +407,11 @@ def test_queries_summary_by_agent_series_and_sort():
         db.flush()
         s = queries.timing_summary(db, p.id, since="7d", now=now)
         assert s["calls"] == 3 and s["turns"] == 6
-        assert s["reply_p50_s"] == 0.4 and s["slow_reply_count"] == 2
+        assert s["reply_p50_s"] == 0.4 and s["slow_reply_count"] == 1
         assert s["dead_air_calls"] == 1 and s["dead_air_rate"] == pytest.approx(1 / 3, abs=1e-4)
         assert s["talk_over_rate"] == pytest.approx(1.5 / 4.0)
         assert s["faults"] == {"talk-over": 1, "missed interruption": 1, "dead air": 1,
-                               "slow reply": 2}
+                               "slow reply": 1}
         assert queries.timing_summary(db, p.id, since="all", now=now)["calls"] == 4
         assert queries.timing_summary(db, p.id, since="7d", agent="a2", now=now)["calls"] == 1
 
@@ -375,6 +424,9 @@ def test_queries_summary_by_agent_series_and_sort():
         assert series[-1]["calls"] == 1 and series[-1]["reply_p50_s"] == 0.4
         assert series[-2]["reply_p50_s"] == 2.5
         assert series[0]["calls"] == 0 and series[0]["reply_p50_s"] is None
+        # an empty day: sums and counts are None too (a gap, never 0)
+        assert series[0]["talk_over_s"] is None and series[0]["slow_reply_count"] is None
+        assert series[0]["faults"] == {f: None for f in timing.FAULTS}
 
         from sqlalchemy import select
         calls = list(db.scalars(select(m.Call).where(m.Call.project_id == p.id)))
@@ -437,3 +489,119 @@ def test_evaluators_read_the_timing_block():
     # the retired score never has a value, so it shows no result even when on
     evals = [dict(e, enabled=True) for e in evaluators.catalogue()]
     assert "score" not in {r["key"] for r in evaluators.evaluate(evals, "call", vals)}
+
+
+# ------------------------------------------- one slow-reply definition (HOLD)
+
+CORPUS = ROOT / "corpus"
+GAP_FILES = {
+    # the caller paused 3.99 s mid-utterance: the CLI's latency spike, no reply
+    "mup-pause-4s": CORPUS / "classes/mid-utterance-pause/audio/mup-pause-4s.example.wav",
+    # 4.65 s with no agent onset before the end: a latency spike, no reply
+    "vapi-default-07": CORPUS / "vapi-defaults/audio/vapi-default-07-correction.example.wav",
+    "autopsy-02": FILES["autopsy-02"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(GAP_FILES))
+def test_slow_reply_is_the_cli_latency_spike_on_every_path(name, tmp_path, monkeypatch):
+    """The page (measured), recompute on read (stored incidents), a producer's
+    block (upsert) and the alert rules count the same slow replies: the CLI's
+    latency-spike incidents."""
+    from hotato import autopsy
+    from hotato import monitor as core_monitor
+
+    path = GAP_FILES[name]
+    cli = check_json(path, tmp_path, monkeypatch)
+    want = sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike")
+    result, _html = autopsy.run_autopsy(str(path), embed_audio=False)
+    measured = timing.measure(str(path), result)
+    stored, _extra = core_monitor._event_incidents(result)
+    call = _Call(stored, duration_s=result["duration_sec"])
+    call.score = core_monitor.call_score(stored)
+    recomputed = timing.call_timing(call)
+    producer = timing.from_event(schemas.validate_timing(json.loads(json.dumps(measured))),
+                                 stored, result["duration_sec"])
+    for block in (measured, recomputed, producer):
+        assert block["slow_reply_count"] == want
+        assert block["faults"]["slow reply"] == want
+        ev = [e for e in block["events"] if e["fault"] == "slow reply"]
+        assert len(ev) == want and all(e["type"] == "latency-spike" for e in ev)
+    # the alert rule a "slow reply" name saves matches the same incidents
+    [rule] = schemas.validate_rules([{"id": "r", "when": {"incident_type": "slow reply",
+                                                         "severity_at_least": "warning"},
+                                      "window": None, "channels": ["slack"],
+                                      "cooldown_min": 0}])
+    hits = [i for i in stored if i["type"] == rule["when"]["incident_type"]]
+    assert len(hits) == want
+    if name != "autopsy-02":
+        assert want == 1
+        [row] = [r for r in timing.fact_rows(measured) if r["fault"] == "slow reply"]
+        assert row["state"] == "warn" and row["value"].startswith("1 response gap of 2 to 5 s")
+
+
+def test_recompute_on_read_of_a_call_with_no_channel_record_is_unmeasured():
+    """A mono call (or one whose mode was never stored) that was never
+    backfilled: talk-over and interruptions read unmeasured, not pass."""
+    quiet = _Call([{"type": "latency-spike", "severity": "warning", "at_s": 2.0,
+                    "detail": "silence=2.50s  from t=2.00s to t=4.50s"}])
+    quiet.score = None  # the monitor scores two-channel calls only
+    t = timing.call_timing(quiet)
+    assert t["mode"] == "unknown" and t["talk_over_count"] is None
+    rows = {r["fault"]: r for r in timing.fact_rows(t)}
+    assert rows["talk-over"]["state"] == "unmeasured"
+    assert rows["missed interruption"]["state"] == "unmeasured"
+    assert rows["slow reply"]["count"] == 1 and rows["dead air"]["state"] == "pass"
+    scored = _Call([])
+    scored.score = 100.0  # a two-channel call the monitor scored clean
+    assert timing.fact_rows(timing.call_timing(scored))[0]["state"] == "pass"
+    mono = timing.measure(str(CORPUS / "classes/mid-utterance-pause/audio/"
+                                       "mup-pause-4s.caller.wav"))
+    assert mono["mode"] == "mono" and mono["talk_over_count"] is None
+
+
+def test_backfill_marks_unmeasurable_recordings_and_skips_them_next_run(tmp_path):
+    m, sessions = _db()
+    root = tmp_path / "artifacts"
+    (root / "calls").mkdir(parents=True)
+    shutil.copy(FILES["autopsy-02"], root / "calls" / "ok.wav")
+    (root / "calls" / "notes.wav").write_text("not a recording")
+    head = (FILES["autopsy-02"]).read_bytes()[:60]
+    (root / "calls" / "cut.wav").write_bytes(head)  # a truncated WAV
+    shutil.copy(FILES["autopsy-02"], root / "calls" / "audio.mp3")
+    (root / "calls" / "audio.mp3").write_bytes(b"ID3" + b"\0" * 400)
+    now = dt.datetime(2026, 12, 6, 12, 0, 0)
+    with sessions() as db:
+        p = _project(db, m)
+        db.add_all([_call(m, p, "ok", now, audio="calls/ok.wav"),
+                    _call(m, p, "notes", now, audio="calls/notes.wav"),
+                    _call(m, p, "cut", now, audio="calls/cut.wav"),
+                    _call(m, p, "mp3", now, audio="calls/audio.mp3"),
+                    _call(m, p, "gone", now, audio="calls/missing.wav")])
+        db.commit()
+        assert timing.backfill(db, str(root)) == {"measured": 1, "skipped": 1, "failed": 3}
+        db.commit()
+        from sqlalchemy import select
+        by = {c.call_id: c for c in db.scalars(select(m.Call))}
+        for cid in ("notes", "cut", "mp3"):
+            assert timing.failed(by[cid]), cid
+            assert "timing" not in by[cid].timeline
+            assert by[cid].timeline["duration"] == 60.0  # the rest is kept
+        assert timing.failed(by["ok"]) is None
+        # a rerun measures nothing and fails nothing
+        assert timing.backfill(db, str(root)) == {"measured": 0, "skipped": 4, "failed": 0}
+        # ensure does not retry a marked recording either
+        assert timing.ensure(by["notes"], str(root / "calls" / "notes.wav"))["source"] == \
+            "incidents"
+
+
+def test_ensure_marks_a_recording_it_cannot_measure(tmp_path):
+    bad = tmp_path / "bad.wav"
+    bad.write_text("nope")
+    call = _Call([], timeline={"duration": 3.0})
+    assert timing.ensure(call, str(bad))["source"] == "incidents"
+    assert timing.failed(call)
+    good = timing.measure(str(FILES["autopsy-02"]))
+    timing.store(call, good)
+    assert timing.failed(call) is None and call.timeline["timing"] is good
+
