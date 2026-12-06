@@ -85,7 +85,7 @@ def test_gates_never_hard_fail_on_a_fresh_repo(tmp_path, system):
     # fixtures/ yet means an echo, exit 0, never a red pipeline.
     text = _generated_text(tmp_path, system)
     assert "if ls contracts/*.hotato > /dev/null 2>&1; then" in text
-    assert "if [ -d fixtures/scenarios ]" in text
+    assert "if ls fixtures/scenarios/*.json > /dev/null 2>&1; then" in text
 
 
 @pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
