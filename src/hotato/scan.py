@@ -700,7 +700,14 @@ def scan_tracks(
 
     # 2. the agent started a fresh utterance while the caller was active.
     for a_start, a_end in overlap_agent_runs:
-        if a_start == 0 or not caller[a_start]:
+        if a_start == 0:
+            continue
+        # An agent that comes in during a caller pause of at most
+        # burst_bridge_sec, inside a turn the caller then resumes, started over
+        # the caller just the same (the mirror of the caller-resume rule in
+        # block 1, which leaves this moment to this block).
+        in_pause = not caller[a_start] and caller_br[a_start]
+        if not caller[a_start] and not in_pause:
             continue
         # A run that starts within burst_bridge_sec of the agent's previous
         # run is the same utterance going on after a pause, not a fresh start.
@@ -710,8 +717,12 @@ def scan_tracks(
         if j >= 0 and a_start - 1 - j <= bridge_frames:
             continue
         k = a_start
-        while k < n and caller_ov[k] and agent_ov[k]:
-            k += 1
+        if in_pause:
+            while k < n and caller_br[k] and agent_br[k]:
+                k += 1
+        else:
+            while k < n and caller_ov[k] and agent_ov[k]:
+                k += 1
         overlap = (k - a_start) * hop
         if overlap < scan_cfg.min_overlap_sec - 1e-9:
             continue
@@ -722,10 +733,15 @@ def scan_tracks(
         while kb < n and caller_br[kb] and agent_br[kb]:
             kb += 1
         measured_ts = (kb - a_start) * hop
+        # The caller run the agent came in on: the one active at a_start, or,
+        # in a pause, the one that paused.
+        ref = a_start
+        while ref > 0 and not caller[ref]:
+            ref -= 1
         # A short caller burst the agent started over is a backchannel, not a
         # caller holding the floor.
         for cs, ce in caller_runs:
-            if cs <= a_start < ce:
+            if cs <= ref < ce:
                 if not any(agent[j] for j in range(max(0, cs - lookback), cs + 1)):
                     break  # the caller opened the turn: not an interjection
                 b_end, gap_f = a_start, 0
@@ -743,8 +759,10 @@ def scan_tracks(
             continue
         # How much longer the caller kept the floor after the agent came in.
         te = None
+        # (in a pause, the turn goes on in the run the caller resumes with)
+        ref_te = next((cs for cs, _ in caller_runs if cs >= a_start), ref) if in_pause else ref
         for cs, ce in caller_runs:
-            if cs <= a_start < ce:
+            if cs <= ref_te < ce:
                 nxt = next((s for s, _ in caller_runs if s >= ce), None)
                 if nxt is None or nxt - ce >= silence_frames:
                     te = ce

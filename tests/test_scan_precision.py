@@ -222,3 +222,22 @@ def test_gap_is_reported_from_the_last_frame_of_energy():
                       caller_trimmed=trimmed, agent_trimmed=agent)
     [g] = [c for c in res["candidates"] if c["kind"] == "long_response_gap"]
     assert g["t_sec"] == 3.0 and g["durations"]["gap_sec"] == 3.0
+
+
+def test_agent_starting_in_a_caller_pause_is_one_talk_over():
+    # The caller pauses 0.2 s at 3.0 s mid-turn; the agent starts at 3.05 s,
+    # inside that pause, and the caller resumes over it until 4.5 s. That is
+    # the agent starting over the caller (one talk-over, measured across the
+    # pause), not a missed moment and not a caller barge-in.
+    caller = _track(10, (1.0, 3.0), (3.2, 4.5))
+    agent = _track(10, (3.05, 8.0))
+    cands = _scan(caller, agent)["candidates"]
+    assert [c["kind"] for c in cands] == ["agent_start_during_caller"]
+    assert cands[0]["t_sec"] == 3.05
+    assert cands[0]["durations"]["overlap_sec"] == 1.45
+    assert cands[0]["durations"]["caller_kept_talking_sec"] == 1.45
+    # a pause longer than burst_bridge_sec ends the caller's turn: an agent
+    # that starts in it is not starting over the caller
+    caller = _track(10, (1.0, 3.0), (3.5, 4.5))
+    agent = _track(10, (3.3, 8.0))
+    assert "agent_start_during_caller" not in _kinds(_scan(caller, agent))
