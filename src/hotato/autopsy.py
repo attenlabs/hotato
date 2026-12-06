@@ -407,6 +407,10 @@ def _incident_from_candidate(c: dict) -> dict:
         "detail": _scan.candidate_detail(c),
         "plain_english": _scan.candidate_plain_english(c),
         "scan_kind": kind,
+        # What the agent did after the moment (did it go quiet within the
+        # search window, and when): the scorecard's "agent stopped" count
+        # and the barge-in title read it from the incident.
+        "agent_reaction": c.get("agent_reaction"),
     }
 
 

@@ -386,3 +386,66 @@ def test_report_with_zero_incidents_says_so():
         result, [("caller", [0.1] * 50), ("agent", [0.1] * 50)])
     assert '<h1>No turn-taking problems found</h1>' in html
     assert 'class="card pcard' not in html
+
+
+# --- reply time is the scanner's gap; a yield is counted ----------------------
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_VAPI = os.path.join(_ROOT, "corpus", "vapi-defaults", "audio")
+
+
+@pytest.mark.parametrize("path", [
+    _example("autopsy-02-latency-dead-air"),
+    # the agent stopped with the caller, then 2.44 s of silence: measured from
+    # the agent's stop, as the scanner's gap is
+    os.path.join(_VAPI, "vapi-default-10-quiet-retry.example.wav"),
+    os.path.join(_VAPI, "vapi-default-08-rapid-1.example.wav"),
+    os.path.join(_VAPI, "vapi-default-09-pause-jump-in.example.wav"),
+    os.path.join(_VAPI, "vapi-default-12-greeting-overlap.example.wav"),
+])
+def test_reply_time_equals_the_listed_gap_for_the_same_silence(
+        path, tmp_path, monkeypatch):
+    """One definition of reply time: end of caller speech (its last frame of
+    energy, not the VAD's padded run end) to agent onset. The reply-time tile
+    and a listed wait over the same silence are the same number."""
+    from hotato import autopsy_view as V
+
+    monkeypatch.chdir(tmp_path)
+    seen = {}
+    orig = V.turn_data
+
+    def spy(*a, **k):
+        seen["td"] = orig(*a, **k)
+        return seen["td"]
+
+    monkeypatch.setattr(V, "turn_data", spy)
+    result, _ = autopsy_mod.run_autopsy(path, embed_audio=False)
+    gaps = [i for i in result["incidents"]
+            if i["scan_kind"] == "long_response_gap"]
+    assert gaps, path
+    spans = seen["td"]["reply_spans_sec"]
+    replies = seen["td"]["reply_times_sec"]
+    for g in gaps:
+        onset = g["t_sec"] + g["measurements"]["gap_sec"]
+        match = [r for (s, e), r in zip(spans, replies) if abs(e - onset) <= 0.02]
+        assert len(match) == 1, (path, g, spans)
+        assert abs(match[0] - g["measurements"]["gap_sec"]) <= 0.02
+    slowest = max(g["measurements"]["gap_sec"] for g in gaps)
+    assert abs(result["scorecard"]["reply_time"]["slowest_sec"] - slowest) <= 0.02
+
+
+def test_agent_stopped_is_counted_when_the_agent_yields(tmp_path, monkeypatch):
+    """The incident carries the scanner's agent_reaction, so the tile counts
+    a barge-in the agent stopped for and the card says it stopped."""
+    from importlib import resources
+
+    monkeypatch.chdir(tmp_path)
+    path = str(resources.files("hotato").joinpath(
+        "data", "audio", "06-double-talk.example.wav"))
+    result, html = autopsy_mod.run_autopsy(path, embed_audio=False)
+    barge = [i for i in result["incidents"]
+             if i["scan_kind"] == "overlap_while_agent_talking"]
+    assert barge and barge[0]["agent_reaction"]["went_silent_within_search"]
+    it = result["scorecard"]["interruptions"]
+    assert it["caller_interruptions"] == 1 and it["agent_stopped"] == 1
+    assert ">1 of 1<" in html and "before stopping" in html
