@@ -5631,7 +5631,9 @@ def _cmd_autopsy(args) -> int:
         # trace is exit 2 before any audio is read.
         trace_vt = _autopsy_trace.load_trace(args.trace)
     result, html_str = _autopsy.run_autopsy(
-        args.recording, cost_config=cost_config, trace=trace_vt)
+        args.recording, cost_config=cost_config, trace=trace_vt,
+        embed_audio=not getattr(args, "no_audio", False),
+        stack=getattr(args, "stack", None))
     report_dir = os.path.dirname(result["report_path"])
     if report_dir:
         os.makedirs(report_dir, exist_ok=True)
@@ -10538,6 +10540,16 @@ def build_parser() -> argparse.ArgumentParser:
                          "block to the JSON, and a trace_evidence sentence "
                          "to each incident the spans fall near. An invalid "
                          "file is refused (exit 2).")
+    au.add_argument("--no-audio", action="store_true",
+                    help="leave the audio clips out of the HTML report "
+                         "(by default each problem carries a short clip, "
+                         "2 MB in all at most).")
+    au.add_argument("--stack", default=None,
+                    choices=["generic", "vapi", "twilio", "livekit",
+                             "pipecat", "retell"],
+                    help="the voice platform the call came from, so the "
+                         "report names that platform's own setting for each "
+                         "fix (default: the generic setting).")
     _add_format_arg(au, choices=("text", "json"))
     au.set_defaults(func=_cmd_autopsy)
 

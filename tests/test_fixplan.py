@@ -329,7 +329,7 @@ def test_generic_plan_references_fixmap_knob_families():
     assert change["field"] == "interrupt_min_words"
     assert change["bounds"] == [None, None]
     # The reason names the generic knob family from fixmap's catalogue.
-    assert "min-words-to-interrupt" in change["reason"]
+    assert "minimum words before an interruption counts" in change["reason"]
 
 
 def test_clean_run_produces_no_change_plan():
