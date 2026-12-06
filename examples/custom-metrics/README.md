@@ -12,7 +12,7 @@ to a built-in `pii` assertion:
 
 ```bash
 cd examples/custom-metrics
-hotato assert metrics
+hotato metrics --metrics PATH
 hotato test run --assert assertions.yaml \
   --transcript call.transcript.json --trace voice_trace.jsonl   # exit 0
 hotato test run --assert assertions.yaml \

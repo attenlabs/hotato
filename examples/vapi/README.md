@@ -7,7 +7,7 @@ call bundled in the hotato install, so it needs no Vapi account and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack vapi
+hotato connect --setup vapi
 hotato check --demo
 hotato pin apx-6b6440627a76
 ```

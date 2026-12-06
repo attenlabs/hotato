@@ -7,7 +7,7 @@ call bundled in the hotato install, so it needs no Twilio account and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack twilio
+hotato connect --setup twilio
 hotato check --demo
 hotato pin apx-6b6440627a76
 ```

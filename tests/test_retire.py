@@ -464,6 +464,8 @@ def _teaching_lines(text):
     pat = re.compile(r"(?:^|[`$>]\s*|\bRun\s+|\brun\s+)hotato (?:lab )?([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
     hits = []
     for i, line in enumerate(text.splitlines(), 1):
+        if re.match(r"\s*hotato [a-z-]+: ", line):  # a sample output header, not a command
+            continue
         for m in pat.finditer(line):
             path = m.group(1) + (" " + m.group(2) if m.group(2) else "")
             row = retire.lookup(path)

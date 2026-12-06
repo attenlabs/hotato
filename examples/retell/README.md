@@ -7,7 +7,7 @@ call bundled in the hotato install, so it needs no Retell account and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack retell
+hotato connect --setup retell
 hotato check --demo
 hotato pin apx-6b6440627a76
 ```

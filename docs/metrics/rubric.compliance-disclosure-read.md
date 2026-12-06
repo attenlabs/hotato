@@ -23,5 +23,5 @@ Decided by the model-judged rubric lane against a written rubric. Advisory unles
 ## Related
 
 - [Rubric lane](../RUBRIC.md)
-- [Red-team probes](../REDTEAM.md)
+- [Red-team probes](../retired/REDTEAM.md)
 - [All metrics](index.md)

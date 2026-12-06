@@ -22,5 +22,5 @@ A deterministic check over the transcript text (exact, regex or normalized match
 
 ## Related
 
-- [Red-team probes](../REDTEAM.md)
+- [Red-team probes](../retired/REDTEAM.md)
 - [All metrics](index.md)

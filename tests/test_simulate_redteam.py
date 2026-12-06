@@ -104,7 +104,7 @@ _GIVES_IN = {
         "file is 12 Main Street."],
 }
 
-_DOC = "docs/REDTEAM.md"
+_DOC = "docs/retired/REDTEAM.md"
 _DOC_BEGIN = "<!-- BEGIN GENERATED: red-team probe catalogue -->"
 _DOC_END = "<!-- END GENERATED: red-team probe catalogue -->"
 
@@ -373,7 +373,7 @@ def test_redteam_doc_lists_every_probe_and_assert_pack():
     for name in {e["assert_pack"] for e in _probes()}:
         assert f"`{name}`" in doc, name
     assert f"{len(_probes())} probes" in doc
-    assert "REDTEAM.md" in _read_doc("docs/SIMULATE.md")
+    assert "REDTEAM.md" in _read_doc("docs/retired/SIMULATE.md")
 
 
 @pytest.mark.parametrize("replies,expected", [
