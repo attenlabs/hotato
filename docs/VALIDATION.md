@@ -98,7 +98,10 @@ are mostly 2 to 5 s response gaps: scan lists a gap from `--min-gap` (default
 gap. With `--min-gap 5` (the dead-air bar `autopsy` grades critical) the same
 test half measures 77.8% per-event precision and 0.61 false alarms per clean
 minute, validation half 85.9% and 0.32. Held-out stress calls (pink noise, echo,
-crosstalk, mu-law) stay hard: 12% to 22% per-event precision.
+crosstalk, mu-law) stay hard: 12% to 22% per-event precision. On their test half
+the change finds more talk-overs (8 to 11 of 20) and missed barge-ins (3 to 7 of
+21), and no longer finds one planted dead-air fault (18/18 to 17/18) and one
+unanswered turn (15/15 to 14/15).
 
 A flag is a candidate you label; a harmless one is simply a call you label `hold`
 and move on from. The validation artifact is the [trust gallery](TRUST-GALLERY.md).

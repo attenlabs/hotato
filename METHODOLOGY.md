@@ -124,9 +124,11 @@ replies.
 
 "Tuned on the dev set" means chosen on the 24 calls in `bench/precision` (12
 real Vapi calls, 12 generated calls), which `bench/precision_eval.py` scores.
-`bench/precision_heldout.py` scores the same walk on calls it was not tuned on
-(the labelled TurnFault-2ch synthetic sets); both are reported side by side in
-the changelog. Results on those sets are measured on speech from one family of
+`bench/precision_heldout.py` scores the same walk on calls the thresholds were
+not tuned on (the labelled TurnFault-2ch synthetic sets), split by call number
+into a validation half, which design choices were read off, and a test half,
+scored once; the test half is the figure to quote. Both sets are reported side
+by side in the changelog and in `docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
