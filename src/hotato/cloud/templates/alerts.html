@@ -30,11 +30,11 @@
 {% if tested %}<p class="ok" role="status">Test alert sent. The result is below.</p>{% endif %}
 {% if history %}
 <div class="tablewrap"><table><thead><tr><th>When</th><th>Rule</th><th>Call</th><th>Agent</th></tr></thead><tbody>
-{% for h in history %}{% for rid in h.rules %}
-<tr><td>{{ fmt_ts(h.at) }}</td><td class="mono">{{ rid }}</td>
+{% for h in history %}
+<tr><td>{{ fmt_ts(h.at) }}</td><td class="mono">{{ h.rule }}</td>
 <td><a href="/p/{{ project.id }}/calls/{{ h.pk }}">Open the call</a></td>
 <td>{{ h.agent or '-' }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
-{% endfor %}{% endfor %}
+{% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No alert has fired yet. Each one lists here with the call that caused it.</p>{% endif %}
 {% if test_alerts %}

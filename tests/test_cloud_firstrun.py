@@ -168,7 +168,9 @@ def test_save_and_test_the_key_from_the_setup_steps():
     page = b.c.get(f"{p}/onboarding?provider=vapi").text
     assert "vk-secret-1" not in page and "key saved" in page and "Pull calls now" in page
     assert "/ingest/vapi</pre>" in page and "Authorization: Bearer YOUR_API_TOKEN" in page
-    assert "?token=" not in page and "Set up the webhook for me" in page   # Retell's page names its signature
+    assert "?token=" not in page and "Set up the webhook for me" in page
+    seed_key(b, "retell", "rk-1")                       # the Retell page names its own signature
+    assert "X-Retell-Signature" in b.c.get(f"{p}/onboarding?provider=retell").text
     r = b.post(f"{p}/onboarding/vapi/test", {}, form_page=f"{p}/onboarding")
     assert r.status_code == 303 and r.headers["location"] == f"{p}/onboarding?provider=vapi#key"
     assert "connected" in b.c.get(f"{p}/onboarding?provider=vapi").text

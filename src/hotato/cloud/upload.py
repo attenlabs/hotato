@@ -24,7 +24,8 @@ from . import monitoring
 
 STACK = "upload"
 MAX_FILES = 10
-MAX_BYTES = 100 * 1024 * 1024
+MAX_BYTES = 100 * 1024 * 1024         # one file
+MAX_BODY_BYTES = 250 * 1024 * 1024    # one request
 # What the CLI reads: WAV directly, the rest through ffmpeg when it is on PATH.
 EXTENSIONS = (".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".opus", ".flac", ".webm", ".aac")
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")

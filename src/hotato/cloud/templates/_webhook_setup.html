@@ -12,7 +12,9 @@
 {% if ctx.is_owner and provider in ('vapi', 'retell') %}
 <form method="post" action="/p/{{ project.id }}/settings/connections/{{ provider }}/webhook/register" class="nm">
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="{{ wh_back }}">
-  <p><button type="submit">Set up the webhook for me</button> <span class="muted">Points your {{ providers[provider] }} agents at hotato through {{ providers[provider] }}'s API. An agent that already has a webhook is not changed.</span></p>
+  <p><label><input type="checkbox" name="confirm_account" value="1" required> No account-wide webhook URL is set in {{ providers[provider] }}'s dashboard</label></p>
+  <p><button type="submit">Set up the webhook for me</button> <span class="muted">Points your {{ providers[provider] }} agents at hotato through {{ providers[provider] }}'s API. An agent that already has a webhook, or that a phone number's own server URL serves, is not changed.</span></p>
+  {% if provider == 'retell' %}<p class="muted">Retell applies the change to each agent's latest draft: publish the agent in Retell for it to take effect.</p>{% endif %}
 </form>
 {% endif %}
 <details><summary>Or set it up by hand</summary>
@@ -24,7 +26,7 @@
 <pre id="wh-hdr-{{ provider }}">Authorization: Bearer YOUR_API_TOKEN</pre>
 <p class="actions nm"><button type="button" class="secondary" data-copy="wh-hdr-{{ provider }}">Copy header</button></p>
 {% else %}
-<p class="muted">No token is needed: hotato checks Retell's own <code>X-Retell-Signature</code> with the saved Retell key.</p>
+<p class="muted">No token is needed: hotato checks Retell's own <code>X-Retell-Signature</code> with the saved Retell key. Publish the agent in Retell after changing its webhook.</p>
 {% endif %}
 {% if request.app.state.settings.query_tokens %}<p class="muted">A platform that cannot set a header can add <code>?token=YOUR_API_TOKEN</code> to the URL; this is deprecated.</p>{% endif %}
 </details>

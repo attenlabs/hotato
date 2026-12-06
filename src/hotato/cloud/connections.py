@@ -94,8 +94,53 @@ def probe(provider: str, api_key: str, timeout: float = 10.0) -> Tuple[bool, str
 # agent object, so its connection stands for one agent of its own.
 AGENT_LISTS = {
     "vapi": ("https://api.vapi.ai/assistant?limit=100", "id", "name"),
-    "retell": ("https://api.retellai.com/list-agents", "agent_id", "agent_name"),
+    # Retell removed GET /list-agents on 31 Jul 2026; the list is POST /v2/list-agents (paged)
+    "retell": ("https://api.retellai.com/v2/list-agents", "agent_id", "agent_name"),
 }
+_RETELL_PAGE = 100
+_RETELL_PAGES = 20
+
+
+def _vendor_json(provider: str, method: str, url: str, api_key: str, body: Any = None,
+                 timeout: float = 5.0) -> Any:
+    """One JSON call to a fixed vendor host. Raises ValueError with a short
+    detail (never the key)."""
+    label = PROVIDERS[provider]
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, method=method, data=data, headers={
+        "Authorization": f"Bearer {api_key}", "Accept": "application/json",
+        "Content-Type": "application/json", "User-Agent": "hotato-cloud"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
+            return json.loads(resp.read(2_000_000).decode("utf-8") or "null")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ValueError(f"{label} rejected the key (HTTP {exc.code})") from None
+        raise ValueError(f"{label} answered HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ValueError(f"could not reach {label}") from None
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError(f"{label} answered with something other than JSON") from None
+
+
+def _retell_agents(api_key: str, timeout: float) -> List[Any]:
+    """Every agent item of POST /v2/list-agents, following pagination_key."""
+    items: List[Any] = []
+    key = None
+    for _ in range(_RETELL_PAGES):
+        url = f"{AGENT_LISTS['retell'][0]}?limit={_RETELL_PAGE}"
+        if key:
+            from urllib.parse import quote
+            url += f"&pagination_key={quote(str(key), safe='')}"
+        page = _vendor_json("retell", "POST", url, api_key, {}, timeout)
+        got = page.get("items") if isinstance(page, dict) else page
+        if not isinstance(got, list):
+            raise ValueError("Retell agent list is not a JSON array")
+        items += got
+        key = page.get("pagination_key") if isinstance(page, dict) else None
+        if not got or not key or (isinstance(page, dict) and page.get("has_more") is False):
+            break
+    return items
 
 
 def list_agents(provider: str, api_key: str, timeout: float = 5.0) -> List[Dict[str, str]]:
@@ -105,22 +150,9 @@ def list_agents(provider: str, api_key: str, timeout: float = 5.0) -> List[Dict[
     spec = AGENT_LISTS.get(provider)
     if spec is None:
         return []
-    url, id_key, name_key = spec
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}",
-                                               "Accept": "application/json",
-                                               "User-Agent": "hotato-cloud"})
-    label = PROVIDERS[provider]
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
-            data = json.loads(resp.read(2_000_000).decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise ValueError(f"{label} rejected the key (HTTP {exc.code})") from None
-        raise ValueError(f"{label} answered HTTP {exc.code}") from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise ValueError(f"could not reach {label}") from None
-    except (UnicodeDecodeError, ValueError):
-        raise ValueError(f"{label} answered with something other than JSON") from None
+    if provider == "retell":
+        return agents_from_payload(provider, _retell_agents(api_key, timeout))
+    data = _vendor_json(provider, "GET", spec[0], api_key, None, timeout)
     return agents_from_payload(provider, data)
 
 
@@ -319,17 +351,26 @@ def _probe_platform(provider: str, api_key: str, timeout: float) -> Tuple[bool, 
 
 # ------------------------------------------------- webhook registration
 # Where the vendor's API allows it, hotato points the platform's end-of-call
-# webhook at the project's ingest URL so every new call arrives without a
-# console visit. Vapi: PATCH /assistant/{id} sets ``server`` (url and headers)
-# and ``serverMessages``. Retell: PATCH /update-agent/{agent_id} sets
-# ``webhook_url`` (Retell signs each delivery, so no header is needed). An
-# agent that already points at another URL is left alone and reported.
+# webhook at the project's ingest URL. Vapi: PATCH /assistant/{id} sets ``server``
+# (url and headers) and ``serverMessages``. Vapi sends each event to ONE server
+# URL, assistant first, then the phone number, then the organization, so an
+# assistant URL would take the events from a phone-number URL or an organization
+# URL: such an assistant is skipped and named (the organization URL has no API
+# field; the owner confirms none is set). Retell: PATCH /update-agent/{id} sets
+# ``webhook_url`` on the agent's latest draft (publish it in Retell to apply it;
+# Retell signs each delivery, so no header is needed). An agent that already
+# sends to another URL is left alone and named.
 WEBHOOK_REGISTER = ("vapi", "retell")
-_REGISTER_LIST = {"vapi": "https://api.vapi.ai/assistant?limit=100",
-                  "retell": "https://api.retellai.com/list-agents"}
-_REGISTER_PATCH = {"vapi": "https://api.vapi.ai/assistant/{id}",
-                   "retell": "https://api.retellai.com/update-agent/{id}"}
+_VAPI_BASE = "https://api.vapi.ai"
+_RETELL_BASE = "https://api.retellai.com"
 _REGISTER_MAX = 50
+# Vapi's documented default serverMessages (assistant create/update reference), used
+# when an assistant has none set, so adding end-of-call-report never narrows the list.
+VAPI_DEFAULT_SERVER_MESSAGES = (
+    "conversation-update", "end-of-call-report", "function-call", "hang", "speech-update",
+    "status-update", "tool-calls", "transfer-destination-request",
+    "handoff-destination-request", "user-interrupted", "assistant.started")
+RETELL_DEFAULT_EVENTS = ("call_started", "call_ended", "call_analyzed")
 
 
 def public_webhook_base(url: str) -> bool:
@@ -348,38 +389,38 @@ def public_webhook_base(url: str) -> bool:
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified)
 
 
-def _json_call(method: str, url: str, api_key: str, body: Any = None, timeout: float = 10.0):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(
-        url, method=method, data=data,
-        headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json",
-                 "Content-Type": "application/json", "User-Agent": "hotato-cloud"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
-        return json.loads(resp.read(2_000_000).decode("utf-8") or "null")
+def _server_url(obj: Any) -> str:
+    srv = obj.get("server") if isinstance(obj, dict) else None
+    return str((srv or {}).get("url") or "") if isinstance(srv, dict) else ""
 
 
 def register_webhook(provider: str, api_key: str, ingest_url: str,
                      token: Optional[str] = None, timeout: float = 10.0) -> Dict[str, Any]:
-    """Point every agent the key can see at ``ingest_url``. Returns
-    {"updated": [names], "skipped": [(name, why)], "failed": [(name, why)]}.
-    Raises ValueError (short detail, never the key) when the agent list cannot be read."""
+    """Point the agents the key can see at ``ingest_url``, leaving alone any that
+    would lose events or already send elsewhere. Returns {"updated": [names],
+    "skipped": [(name, why)], "failed": [(name, why)]}. Raises ValueError (short
+    detail, never the key) when the agent list cannot be read."""
     if provider not in WEBHOOK_REGISTER:
         raise ValueError("this platform has no webhook registration; use the URL below")
     label = PROVIDERS[provider]
-    try:
-        listed = _json_call("GET", _REGISTER_LIST[provider], api_key, timeout=timeout)
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise ValueError(f"{label} rejected the key (HTTP {exc.code})") from None
-        raise ValueError(f"{label} answered HTTP {exc.code}") from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise ValueError(f"could not reach {label}") from None
-    except ValueError:
-        raise ValueError(f"{label} answered with something other than JSON") from None
-    if not isinstance(listed, list):
-        raise ValueError(f"{label} agent list is not a JSON array")
-    id_key, name_key = ("id", "name") if provider == "vapi" else ("agent_id", "agent_name")
     out: Dict[str, Any] = {"updated": [], "skipped": [], "failed": []}
+    if provider == "vapi":
+        listed = _vendor_json("vapi", "GET", f"{_VAPI_BASE}/assistant?limit=100", api_key,
+                              timeout=timeout)
+        if not isinstance(listed, list):
+            raise ValueError(f"{label} agent list is not a JSON array")
+        phones = _vendor_json("vapi", "GET", f"{_VAPI_BASE}/phone-number?limit=100", api_key,
+                              timeout=timeout)
+        phones = phones if isinstance(phones, list) else []
+        served = {str(p.get("assistantId")) for p in phones
+                  if isinstance(p, dict) and _server_url(p) and p.get("assistantId")}
+        phone_server_unlinked = any(isinstance(p, dict) and _server_url(p)
+                                    and not p.get("assistantId") for p in phones)
+        id_key, name_key = "id", "name"
+    else:
+        listed = _retell_agents(api_key, timeout)
+        served, phone_server_unlinked = set(), False
+        id_key, name_key = "agent_id", "agent_name"
     seen = set()
     for a in listed:
         if not isinstance(a, dict) or not a.get(id_key) or a[id_key] in seen:
@@ -388,30 +429,46 @@ def register_webhook(provider: str, api_key: str, ingest_url: str,
         if len(seen) > _REGISTER_MAX:
             out["skipped"].append(("more agents", f"only the first {_REGISTER_MAX} are set up"))
             break
-        name = str(a.get(name_key) or a[id_key])[:100]
-        current = ((a.get("server") or {}).get("url") if provider == "vapi"
-                   else a.get("webhook_url"))
+        aid, name = str(a[id_key]), str(a.get(name_key) or a[id_key])[:100]
+        if provider == "retell":
+            if a.get("channel") not in (None, "voice") or a.get("is_transfer_agent"):
+                continue
+            try:  # the list omits webhook_url: read the agent
+                a = _vendor_json("retell", "GET", f"{_RETELL_BASE}/get-agent/{aid}", api_key,
+                                 timeout=timeout) or a
+            except ValueError as exc:
+                out["failed"].append((name, str(exc)))
+                continue
+            current = str(a.get("webhook_url") or "")
+        else:
+            current = _server_url(a)
+            if aid in served or phone_server_unlinked:
+                out["skipped"].append((name, "a phone number has its own server URL; "
+                                             "an assistant URL would take its events"))
+                continue
         if current and current != ingest_url:
             out["skipped"].append((name, "already sends to another webhook URL"))
             continue
         if provider == "vapi":
-            msgs = list(dict.fromkeys(list(a.get("serverMessages") or []) + ["end-of-call-report"]))
-            server = dict(a.get("server") or {}, url=ingest_url)
+            msgs = list(a.get("serverMessages") or VAPI_DEFAULT_SERVER_MESSAGES)
+            if "end-of-call-report" not in msgs:
+                msgs.append("end-of-call-report")
+            body: Dict[str, Any] = {"serverMessages": msgs}
+            server = dict(a.get("server") or {}, url=ingest_url)   # other server fields stay
             if token:
                 server["headers"] = dict(server.get("headers") or {},
                                          Authorization=f"Bearer {token}")
-            body = {"server": server, "serverMessages": msgs}
+            body["server"] = server
+            path = f"{_VAPI_BASE}/assistant/{aid}"
         else:
-            events = list(dict.fromkeys(list(a.get("webhook_events") or
-                                             ["call_started", "call_ended", "call_analyzed"])
-                                        + ["call_analyzed"]))
+            events = list(a.get("webhook_events") or RETELL_DEFAULT_EVENTS)
+            if "call_analyzed" not in events:
+                events.append("call_analyzed")
             body = {"webhook_url": ingest_url, "webhook_events": events}
+            path = f"{_RETELL_BASE}/update-agent/{aid}"
         try:
-            _json_call("PATCH", _REGISTER_PATCH[provider].format(id=a[id_key]), api_key, body,
-                       timeout=timeout)
+            _vendor_json(provider, "PATCH", path, api_key, body, timeout)
             out["updated"].append(name)
-        except urllib.error.HTTPError as exc:
-            out["failed"].append((name, f"{label} answered HTTP {exc.code}"))
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            out["failed"].append((name, f"could not reach {label}"))
+        except ValueError as exc:
+            out["failed"].append((name, str(exc)))
     return out

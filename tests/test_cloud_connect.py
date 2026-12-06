@@ -156,7 +156,7 @@ def test_set_up_the_webhook_for_me_uses_the_registrar_and_reports_each_agent():
     p = f"/p/{b.pid}"
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
            form_page=f"{p}/settings")
-    r = b.post(f"{p}/settings/connections/vapi/webhook/register", {"back": "onboarding"},
+    r = b.post(f"{p}/settings/connections/vapi/webhook/register", {"back": "onboarding", "confirm_account": "1"},
                form_page=f"{p}/onboarding")
     assert r.status_code == 200
     assert calls == [("vapi", "vk", f"https://app.example.com/p/{b.pid}/ingest/vapi", True)]
@@ -174,7 +174,7 @@ def test_no_agent_updated_revokes_the_token_and_retell_needs_none():
     p = f"/p/{b.pid}"
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
            form_page=f"{p}/settings")
-    b.post(f"{p}/settings/connections/vapi/webhook/register", {"back": "settings"},
+    b.post(f"{p}/settings/connections/vapi/webhook/register", {"back": "settings", "confirm_account": "1"},
            form_page=f"{p}/settings")
     with app.state.sessions() as db:
         (t,) = db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
@@ -184,7 +184,8 @@ def test_no_agent_updated_revokes_the_token_and_retell_needs_none():
         {"updated": ["A"], "skipped": [], "failed": []}
     b.post(f"{p}/settings/connections", {"provider": "retell", "api_key": "rk"},
            form_page=f"{p}/settings")
-    b.post(f"{p}/settings/connections/retell/webhook/register", {"back": "settings"},
+    b.post(f"{p}/settings/connections/retell/webhook/register",
+           {"back": "settings", "confirm_account": "1"},
            form_page=f"{p}/settings")
     assert seen == [("retell", None)]
 
@@ -196,19 +197,24 @@ def test_a_local_server_gets_the_copy_paste_fallback_not_a_vendor_call():
     p = f"/p/{b.pid}"
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
            form_page=f"{p}/settings")
-    r = b.post(f"{p}/settings/connections/vapi/webhook/register", {"back": "onboarding"},
-               form_page=f"{p}/onboarding")
+    r = b.post(f"{p}/settings/connections/vapi/webhook/register",
+               {"back": "onboarding", "confirm_account": "1"}, form_page=f"{p}/onboarding")
     assert called == [] and "not reachable from the internet" in r.text
     assert 'data-copy="wh-url-vapi"' in r.text and f"/p/{b.pid}/ingest/vapi</pre>" in r.text
 
 
 class FakeVendorApi:
-    """Stands in for urllib.request.urlopen: a list response and a PATCH recorder."""
+    """Stands in for urllib.request.urlopen with routes: (method, path) -> body."""
 
-    def __init__(self, listing):
-        self.listing, self.patches = listing, []
+    def __init__(self, routes):
+        self.routes, self.patches, self.seen = routes, [], []
 
     def __call__(self, req, timeout=None):
+        from urllib.parse import urlsplit
+        u = urlsplit(req.full_url)
+        method = req.get_method()
+        self.seen.append((method, u.path + (f"?{u.query}" if u.query else "")))
+
         class R:
             status = 200
 
@@ -223,45 +229,103 @@ class FakeVendorApi:
 
             def __exit__(s, *a):
                 return False
-        if req.get_method() == "GET":
-            return R(self.listing)
-        self.patches.append((req.full_url, json.loads(req.data), dict(req.header_items())))
-        if "boom" in req.full_url:
-            raise urllib.error.HTTPError(req.full_url, 500, "x", {}, None)
-        return R({})
+        if method == "PATCH":
+            self.patches.append((req.full_url, json.loads(req.data), dict(req.header_items())))
+            if "boom" in req.full_url:
+                raise urllib.error.HTTPError(req.full_url, 500, "x", {}, None)
+            return R({})
+        body = self.routes.get((method, u.path))
+        if callable(body):
+            body = body(u.query)
+        if body is None:
+            raise urllib.error.HTTPError(req.full_url, 404, "x", {}, None)
+        return R(body)
 
 
-def test_register_webhook_vapi_sets_server_url_header_and_end_of_call(monkeypatch):
-    api = FakeVendorApi([
-        {"id": "a1", "name": "Front desk"},
-        {"id": "a2", "name": "Other", "server": {"url": "https://elsewhere.test/hook"}},
-        {"id": "boom", "name": "Broken"},
-        {"id": "a1", "name": "dup"}])
+INGEST = "https://x.test/p/1/ingest/vapi"
+
+
+def test_register_webhook_vapi_keeps_other_fields_and_the_default_message_list(monkeypatch):
+    api = FakeVendorApi({
+        ("GET", "/assistant"): [
+            {"id": "a1", "name": "Front desk",
+             "server": {"url": "", "timeoutSeconds": 20, "credentialId": "cred"}},
+            {"id": "a3", "name": "Narrow", "serverMessages": ["transcript"]},
+            {"id": "a2", "name": "Other", "server": {"url": "https://elsewhere.test/hook"}},
+            {"id": "boom", "name": "Broken"},
+            {"id": "a1", "name": "dup"}],
+        ("GET", "/phone-number"): []})
     monkeypatch.setattr("urllib.request.urlopen", api)
-    out = connections.register_webhook("vapi", "vk", "https://x.test/p/1/ingest/vapi",
-                                       token="hto_t")
-    assert out["updated"] == ["Front desk"]
+    out = connections.register_webhook("vapi", "vk", INGEST, token="hto_t")
+    assert out["updated"] == ["Front desk", "Narrow"]
     assert out["skipped"] == [("Other", "already sends to another webhook URL")]
     assert out["failed"] == [("Broken", "Vapi answered HTTP 500")]
     url, body, headers = api.patches[0]
     assert url == "https://api.vapi.ai/assistant/a1"
-    assert body["server"] == {"url": "https://x.test/p/1/ingest/vapi",
+    assert body["server"] == {"url": INGEST, "timeoutSeconds": 20, "credentialId": "cred",
                               "headers": {"Authorization": "Bearer hto_t"}}
-    assert "end-of-call-report" in body["serverMessages"]
+    # unset serverMessages: Vapi's documented default list plus end-of-call-report, never narrowed
+    assert body["serverMessages"] == list(connections.VAPI_DEFAULT_SERVER_MESSAGES)
+    assert "end-of-call-report" in body["serverMessages"] and len(body["serverMessages"]) > 5
+    assert api.patches[1][1]["serverMessages"] == ["transcript", "end-of-call-report"]
     assert "vk" in headers["Authorization"]                      # sent to the vendor only
 
 
-def test_register_webhook_retell_sets_webhook_url_and_keeps_events(monkeypatch):
-    api = FakeVendorApi([
-        {"agent_id": "ag1", "agent_name": "Support", "webhook_events": ["call_ended"]},
-        {"agent_id": "ag2", "agent_name": "Has", "webhook_url": "https://other.test"}])
+def test_register_webhook_vapi_skips_assistants_a_phone_number_server_serves(monkeypatch):
+    api = FakeVendorApi({
+        ("GET", "/assistant"): [{"id": "a1", "name": "Front desk"},
+                                {"id": "a2", "name": "Billing"}],
+        ("GET", "/phone-number"): [{"id": "p1", "assistantId": "a1",
+                                    "server": {"url": "https://other.test/vapi"}}]})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    out = connections.register_webhook("vapi", "vk", INGEST, token="t")
+    assert out["updated"] == ["Billing"]
+    assert [n for n, _ in out["skipped"]] == ["Front desk"]
+    assert "phone number" in out["skipped"][0][1]
+    # a phone-number server URL that names no assistant could serve any of them: none is changed
+    api = FakeVendorApi({("GET", "/assistant"): [{"id": "a1", "name": "A"}],
+                         ("GET", "/phone-number"): [{"id": "p1",
+                                                     "server": {"url": "https://other.test/v"}}]})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    out = connections.register_webhook("vapi", "vk", INGEST, token="t")
+    assert out["updated"] == [] and api.patches == []
+
+
+def _retell_pages(query):
+    if "pagination_key=k2" in query:
+        return {"items": [{"agent_id": "ag2", "agent_name": "Has", "channel": "voice"}],
+                "has_more": False}
+    return {"items": [{"agent_id": "ag1", "agent_name": "Support", "channel": "voice"},
+                      {"agent_id": "chat1", "agent_name": "Chat", "channel": "chat"}],
+            "pagination_key": "k2", "has_more": True}
+
+
+def test_register_webhook_retell_uses_v2_list_with_pagination_and_reads_each_agent(monkeypatch):
+    api = FakeVendorApi({
+        ("POST", "/v2/list-agents"): _retell_pages,
+        ("GET", "/get-agent/ag1"): {"agent_id": "ag1", "webhook_events": ["call_ended"]},
+        ("GET", "/get-agent/ag2"): {"agent_id": "ag2", "webhook_url": "https://other.test"}})
     monkeypatch.setattr("urllib.request.urlopen", api)
     out = connections.register_webhook("retell", "rk", "https://x.test/p/1/ingest/retell")
     assert out["updated"] == ["Support"] and [s[0] for s in out["skipped"]] == ["Has"]
+    assert ("POST", "/v2/list-agents?limit=100") in api.seen
+    assert any("pagination_key=k2" in p for _, p in api.seen)
+    assert not any(p.startswith("/list-agents") for _, p in api.seen)   # the removed endpoint
+    assert not any(p.startswith("/get-agent/chat1") for _, p in api.seen)  # chat agents skipped
     url, body, _ = api.patches[0]
     assert url == "https://api.retellai.com/update-agent/ag1"
     assert body == {"webhook_url": "https://x.test/p/1/ingest/retell",
                     "webhook_events": ["call_ended", "call_analyzed"]}
+
+
+def test_list_agents_for_retell_posts_v2_and_follows_pages(monkeypatch):
+    api = FakeVendorApi({("POST", "/v2/list-agents"): lambda q: (
+        {"items": [{"agent_id": "b", "agent_name": "B"}], "has_more": False} if "kk" in q else
+        {"items": [{"agent_id": "a", "agent_name": "A"}], "pagination_key": "kk",
+         "has_more": True})})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    assert connections.list_agents("retell", "rk") == [{"id": "a", "name": "A"},
+                                                       {"id": "b", "name": "B"}]
 
 
 def test_register_webhook_refuses_a_rejected_key_and_unknown_platform(monkeypatch):
@@ -272,6 +336,33 @@ def test_register_webhook_refuses_a_rejected_key_and_unknown_platform(monkeypatc
         connections.register_webhook("vapi", "bad", "https://x.test/i")
     with pytest.raises(ValueError):
         connections.register_webhook("twilio", "k", "https://x.test/i")
+
+
+def test_set_up_needs_the_account_confirmation_and_reruns_revoke_old_tokens():
+    seen = []
+    app = make(registrar=lambda *a: seen.append(a) or
+               {"updated": ["A"], "skipped": [], "failed": []},
+               public_url="https://app.example.com")
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
+           form_page=f"{p}/settings")
+    url = f"{p}/settings/connections/vapi/webhook/register"
+    r = b.post(url, {"back": "settings"}, form_page=f"{p}/settings")
+    assert "Confirm that no account-wide webhook URL is set" in r.text and seen == []
+    for _ in range(2):
+        b.post(url, {"back": "settings", "confirm_account": "1"}, form_page=f"{p}/settings")
+    with app.state.sessions() as db:
+        toks = list(db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid)))
+    assert len(toks) == 2 and [t.revoked_at is not None for t in toks].count(True) == 1
+    # a re-run where one agent failed keeps the earlier token working
+    app.state.webhook_registrar = lambda *a: {"updated": ["A"], "skipped": [],
+                                              "failed": [("B", "Vapi answered HTTP 500")]}
+    b.post(url, {"back": "settings", "confirm_account": "1"}, form_page=f"{p}/settings")
+    with app.state.sessions() as db:
+        live = [t for t in db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
+                if t.revoked_at is None]
+    assert len(live) == 2
 
 
 def test_public_webhook_base():
@@ -417,3 +508,42 @@ def test_the_rule_form_shows_only_the_fields_of_the_chosen_kind():
     fault = b.c.get(f"{p}/alerts?kind=incident").text
     assert 'id="r-itype"' in fault and 'id="r-metric"' not in fault
     assert 'name="kind" value="incident"' in fault
+
+
+def test_the_json_webhook_test_alert_is_marked_test(monkeypatch):
+    got = []
+    monkeypatch.setattr(_mon._notify, "post_notification",
+                        lambda url, payload, **kw: got.append((url, payload)) or True)
+    app = make()
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    b.post(f"{p}/alerts/destinations", {"webhook_url": "https://hook.example.test/in"},
+           form_page=f"{p}/alerts")
+    b.post(f"{p}/alerts/test", {}, form_page=f"{p}/alerts")
+    ((_, payload),) = [g for g in got if "hook.example.test" in g[0]]
+    assert payload["test"] is True and payload["text"].startswith("[TEST]")
+
+
+def test_upload_is_a_plain_def_and_a_body_over_the_cap_is_refused(monkeypatch):
+    import inspect
+
+    from hotato.cloud import upload as up
+    from hotato.cloud import web
+    assert not inspect.iscoroutinefunction(web.upload_recordings)
+    monkeypatch.setattr(up, "MAX_BODY_BYTES", 1000)
+    app = make()
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    r = b.c.post(f"{p}/upload", data={"csrf_token": b.csrf(f"{p}/upload")},
+                 files=[("files", ("big.wav", b"x" * 5000, "audio/wav"))])
+    assert r.status_code == 413
+    assert stored(app, b.pid) == {}
+
+
+def test_the_trends_nav_link_appears_only_when_the_trends_route_exists():
+    app = make()
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    assert ">Trends</a>" not in b.c.get(f"{p}/alerts").text
+    app.add_api_route("/p/{pid}/trends", lambda pid: "ok", methods=["GET"])
+    assert f'<a href="{p}/trends" >Trends</a>' in b.c.get(f"{p}/alerts").text

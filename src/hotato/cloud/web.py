@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.routing import APIRoute
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
@@ -614,21 +615,30 @@ def metric_label(name: str) -> str:
     return METRIC_LABELS.get(name, name.replace("_", " "))
 
 
-def _alert_history_ctx(db, ctx, mon) -> dict:
-    """What monitoring recorded: every fired alert is a rule id on its call row
-    (Call.alerts_fired), so the history and the fired count both read the calls. A
-    delivery failure or a resolve is not recorded per alert yet (see REPORT.md)."""
+def read_alert_history(db, project_id: str, limit: int = HISTORY_ROWS):
+    """(history rows, fired total) for a project: the ONE place the alert page
+    reads what monitoring recorded. Today that is each call's ``alerts_fired`` rule
+    ids (no delivery status, no resolves). When builder A's monitoring.alert_log() /
+    alerts_fired() (AlertEvent rows with a delivered flag and FIRING/RESOLVED) is
+    merged, replace this function's body with those reads; the template needs only
+    the keys below ("state" and "delivered" are shown when present)."""
     rows = db.execute(select(m.Call.id, m.Call.call_id, m.Call.agent_id, m.Call.stack,
                              m.Call.scored_at, m.Call.alerts_fired)
-                      .where(m.Call.project_id == ctx.project.id)
+                      .where(m.Call.project_id == project_id)
                       .order_by(m.Call.scored_at.desc())).all()
     history, total = [], 0
     for pk, call_id, agent, stack, at, fired in rows:
         rules = [str(r) for r in (fired if isinstance(fired, list) else [])]
         total += len(rules)
-        if rules and len(history) < HISTORY_ROWS:
-            history.append({"pk": pk, "call_id": call_id, "agent": agent, "stack": stack,
-                            "at": at, "rules": rules})
+        for rid in rules:
+            if len(history) < limit:
+                history.append({"pk": pk, "call_id": call_id, "agent": agent, "stack": stack,
+                                "at": at, "rule": rid, "state": "FIRING", "delivered": None})
+    return history, total
+
+
+def _alert_history_ctx(db, ctx, mon) -> dict:
+    history, total = read_alert_history(db, ctx.project.id)
     st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
     return {"history": history, "fired_total": total,
             "test_alerts": list(reversed(st.get("alert_tests") or [])),
@@ -661,7 +671,19 @@ def alert_test(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
     sent, failed = [], []
     for ch in channels:
         try:
-            ok = _mon._send_channel(dest, ch, rule, event, link, prefix="[TEST] ")
+            if ch == "webhook":   # the JSON webhook carries test:true and the marker in its text
+                from .. import notify as _notify
+                payload = _notify.build_payload(
+                    kind="monitor-alert",
+                    text="[TEST] hotato monitor: this is a test alert, no call was scored",
+                    counts={"incidents": 1}, artifacts={"report": link}, rule_id=rule["id"],
+                    call_id=event["call_id"], stack=event["stack"], agent_id=event["agent_id"],
+                    score=event["score"], started_at=None, incidents=event["incidents"],
+                    test=True)
+                ok = _notify.post_notification(dest.webhook_url, payload,
+                                               secrets=dest.webhook_secrets)
+            else:
+                ok = _mon._send_channel(dest, ch, rule, event, link, prefix="[TEST] ")
         except Exception:  # noqa: BLE001 - one broken channel never hides the others
             ok = False
         (sent if ok else failed).append(ch)
@@ -1302,35 +1324,47 @@ def _public_base(request: Request) -> str:
     return (st.public_url or str(request.base_url)).rstrip("/")
 
 
+WEBHOOK_TOKEN_NAMES = {"vapi": "vapi webhook"}
+
+
 @router.post("/p/{pid}/settings/connections/{provider}/webhook/register",
              dependencies=[Depends(csrf_guard)])
 def webhook_register(provider: str, request: Request, back: str = Form("onboarding"),
+                     confirm_account: str = Form(""),
                      ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
                      db: DbSession = Depends(get_db)):
     """"Set up the webhook for me": with the owner's click, point the platform's
-    agents at this project's ingest URL through the platform's API. An agent that
-    already sends to another URL is left alone and named. Where the vendor cannot
-    be asked (or this server is not reachable from the internet) the page shows
-    the URL and header to copy."""
+    agents at this project's ingest URL through the platform's API. The platform's
+    account-wide webhook URL cannot be read through its API, so the owner confirms
+    none is set (it would lose its events). An agent that already sends to another
+    URL, or that a phone number's own server URL serves, is left alone and named.
+    Where the vendor cannot be asked (or this server is not reachable from the
+    internet) the page shows the URL and header to copy. Vapi's header token: a
+    re-run mints a new one and revokes the earlier ones only when every agent took
+    the new one."""
     row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
                                                m.Connection.provider == provider))
     if row is None or provider not in connections.WEBHOOK_REGISTER:
         raise HTTPException(404, "no saved connection for that platform")
     base = _public_base(request)
     url = f"{base}/p/{ctx.project.id}/ingest/{provider}"
+    label = connections.PROVIDERS[provider]
     result = {"provider": provider, "url": url, "updated": [], "skipped": [], "failed": [],
               "error": None}
     token_row = None
-    if not connections.public_webhook_base(base):
+    if not confirm_account:
+        result["error"] = (f"Confirm that no account-wide webhook URL is set in {label}: it "
+                           "would stop receiving its events.")
+    elif not connections.public_webhook_base(base):
         result["error"] = ("This server's address is not reachable from the internet, so "
-                           f"{connections.PROVIDERS[provider]} cannot send calls here. "
+                           f"{label} cannot send calls here. "
                            "Use the URL below once the server has a public address.")
     else:
         try:
             token = None
-            if provider == "vapi":  # Retell signs its calls; Vapi needs a header
-                token, token_row = _new_token(db, ctx.project.id, "vapi webhook", ["ingest"],
-                                              None, user.id)
+            if provider in WEBHOOK_TOKEN_NAMES:  # Retell signs its calls; Vapi needs a header
+                token, token_row = _new_token(db, ctx.project.id, WEBHOOK_TOKEN_NAMES[provider],
+                                              ["ingest"], None, user.id)
             key = request.app.state.vault.decrypt(row.secret_enc)
             registrar = getattr(request.app.state, "webhook_registrar", None) \
                 or connections.register_webhook
@@ -1338,8 +1372,15 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
             result.update({k: list(got.get(k) or []) for k in ("updated", "skipped", "failed")})
         except ValueError as exc:
             result["error"] = str(exc)
-        if token_row is not None and not result["updated"]:
-            token_row.revoked_at = m.utcnow()  # nothing uses it
+        if token_row is not None:
+            if not result["updated"]:
+                token_row.revoked_at = m.utcnow()  # nothing uses it
+            elif not result["failed"]:             # every agent now sends the new token
+                for old in db.scalars(select(m.ApiToken).where(
+                        m.ApiToken.project_id == ctx.project.id,
+                        m.ApiToken.name == WEBHOOK_TOKEN_NAMES[provider],
+                        m.ApiToken.id != token_row.id, m.ApiToken.revoked_at.is_(None))):
+                    old.revoked_at = m.utcnow()
     db.commit()
     if back == "settings":
         return render(request, "settings.html", **_settings_ctx(
@@ -1364,10 +1405,36 @@ def upload_form(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     return _upload_page(request, ctx, user, db)
 
 
-@router.post("/p/{pid}/upload", dependencies=[Depends(csrf_guard)])
-async def upload_recordings(request: Request, files: list[UploadFile] = File(default=[]),
-                            ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
-                            db: DbSession = Depends(get_db)):
+class _CappedRequest(Request):
+    """A request whose body stops at ``upload.MAX_BODY_BYTES`` (HTTP 413), counted
+    as it streams, so an oversized upload never fills the disk."""
+
+    async def stream(self):
+        total = 0
+        async for chunk in super().stream():
+            total += len(chunk)
+            if total > upload.MAX_BODY_BYTES:
+                raise HTTPException(413, "the upload is larger than "
+                                         f"{upload.MAX_BODY_BYTES // (1024 * 1024)} MB")
+            yield chunk
+
+
+class CappedUploadRoute(APIRoute):
+    def get_route_handler(self):
+        inner = super().get_route_handler()
+
+        async def handler(request: Request):
+            declared = request.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > upload.MAX_BODY_BYTES:
+                raise HTTPException(413, "the upload is larger than "
+                                         f"{upload.MAX_BODY_BYTES // (1024 * 1024)} MB")
+            return await inner(_CappedRequest(request.scope, request.receive))
+        return handler
+
+
+def upload_recordings(request: Request, files: list[UploadFile] = File(default=[]),
+                      ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                      db: DbSession = Depends(get_db)):
     """Score each uploaded recording with the monitor's own engine. A call that
     cannot be read is named, not stored; the same file twice is one call."""
     import tempfile as _tf
@@ -1389,7 +1456,7 @@ async def upload_recordings(request: Request, files: list[UploadFile] = File(def
             # open-ok: a path we just made inside our own temp folder
             with open(dest, "wb") as out:
                 while True:
-                    chunk = await f.read(1 << 20)
+                    chunk = f.file.read(1 << 20)
                     if not chunk:
                         break
                     size += len(chunk)
@@ -1403,6 +1470,10 @@ async def upload_recordings(request: Request, files: list[UploadFile] = File(def
             got = upload.score_file(request.app.state, db, ctx.project, dest, name)
             results.append({"name": name, **got})
     return _upload_page(request, ctx, user, db, results=results)
+
+
+router.add_api_route("/p/{pid}/upload", upload_recordings, methods=["POST"],
+                     dependencies=[Depends(csrf_guard)], route_class_override=CappedUploadRoute)
 
 
 @router.get("/p/{pid}/alerts/monitor")
