@@ -50,6 +50,7 @@ from typing import Optional
 
 from . import autopsy as _autopsy
 from . import trust as _trust
+from ._engine.score import ScoreConfig as _ScoreConfig
 from .errors import open_regular as _open_regular
 
 __all__ = [
@@ -63,6 +64,16 @@ __all__ = [
 
 DEFAULT_FROM_DIR = _autopsy.OUT_DIR
 DEFAULT_OUT_DIR = "contracts"
+
+# Timing limits a pin saves into the contract (yield contracts only), so a
+# very late yield fails instead of passing. Derived from the scorer's own
+# policy constant: the scorer looks for a yield for ``max_search_sec`` (3.0 s)
+# after the caller takes the floor, and a pin allows half of that. Override
+# per pin with --max-time-to-yield / --max-talk-over; docs/CONTRACTS.md.
+DEFAULT_MAX_TIME_TO_YIELD_SEC = _ScoreConfig().max_search_sec / 2.0
+DEFAULT_MAX_TALK_OVER_SEC = DEFAULT_MAX_TIME_TO_YIELD_SEC
+
+REPLAY_AGENT_PLACEHOLDER = "cmd:<your agent command>"
 
 # scan candidate kind -> the default expect decision. The two overlap kinds
 # are the floor-holding events the yield/hold contract vocabulary expresses;
@@ -178,6 +189,8 @@ def run_pin(
     contract_id: Optional[str] = None,
     reviewer: Optional[str] = None,
     force: bool = False,
+    max_time_to_yield_sec: Optional[float] = None,
+    max_talk_over_sec: Optional[float] = None,
 ) -> dict:
     """Resolve ``ref`` against the stored autopsy envelope, re-check the
     source recording's bytes against the content-derived id, and delegate
@@ -247,6 +260,19 @@ def run_pin(
     if chosen not in ("yield", "hold"):
         raise ValueError(f"--expect must be 'yield' or 'hold', got {expect!r}")
 
+    if chosen == "yield":
+        if max_time_to_yield_sec is None:
+            max_time_to_yield_sec = DEFAULT_MAX_TIME_TO_YIELD_SEC
+        if max_talk_over_sec is None:
+            max_talk_over_sec = DEFAULT_MAX_TALK_OVER_SEC
+        for flag, val in (("--max-time-to-yield", max_time_to_yield_sec),
+                          ("--max-talk-over", max_talk_over_sec)):
+            if not (val > 0):
+                raise ValueError(f"{flag} must be a positive number of seconds")
+    elif max_time_to_yield_sec is not None or max_talk_over_sec is not None:
+        raise ValueError("--max-time-to-yield and --max-talk-over bound a "
+                         "yield; they do not apply to --expect hold")
+
     cid = contract_id or f"pin-{apx[4:]}-{rank}-{inc['kind_key']}"
     result = _contract.create_contract(
         stereo=source_path,
@@ -258,6 +284,8 @@ def run_pin(
         candidate_kind=scan_kind,
         caller_channel=caller_ch,
         agent_channel=agent_ch,
+        max_time_to_yield_sec=max_time_to_yield_sec,
+        max_talk_over_sec=max_talk_over_sec,
         reviewer_principal=reviewer,
         force=force,
     )
@@ -271,8 +299,13 @@ def run_pin(
         "source": doc.get("source"),
         "expect": chosen,
         "expect_source": "--expect" if expect else "incident kind",
+        "max_time_to_yield_sec": max_time_to_yield_sec,
+        "max_talk_over_sec": max_talk_over_sec,
     }
     result["prove"] = f"hotato prove --contracts {shlex.quote(out_dir)}"
+    result["prove_replay"] = (
+        f"{result['prove']} --replay-agent "
+        f"{shlex.quote(REPLAY_AGENT_PLACEHOLDER)}")
     return result
 
 
@@ -287,10 +320,15 @@ def render_text(result: dict) -> str:
         + ("(your --expect)" if pin["expect_source"] == "--expect"
            else "(from the incident kind; pass --expect yield|hold to "
                 "decide yourself)"),
+        *([f"  limits:   yield within {pin['max_time_to_yield_sec']:g}s, "
+           f"talk-over under {pin['max_talk_over_sec']:g}s "
+           "(--max-time-to-yield / --max-talk-over to change)"]
+          if pin.get("max_time_to_yield_sec") is not None else []),
         _contract.render_create_text(result),
         "",
-        "gate CI on it (this re-measures the stored evidence; a fresh",
-        "recording of the same moment is what clears it -- docs/RECAPTURE.md):",
-        f"  {result['prove']}",
+        "test your current agent against this moment (put your agent's",
+        "command in place of the placeholder; without --replay-agent this",
+        "only re-scores the frozen clip):",
+        f"  {result['prove_replay']}",
     ]
     return "\n".join(lines)

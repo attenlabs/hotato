@@ -2475,7 +2475,9 @@ def _cmd_prove(args) -> int:
 
     # run_prove raises ValueError (exit 2) BEFORE anything runs or is written
     # when zero lanes are activated or a flag pair is incomplete.
+    sink: dict = {}
     proof = _prove.run_prove(
+        sink=sink,
         contracts=args.contracts, suite=args.suite, agent=args.agent,
         before=args.before, after=args.after, min_n=args.min_n,
         gauntlet=args.gauntlet, name=args.name,
@@ -2492,6 +2494,7 @@ def _cmd_prove(args) -> int:
     if args.junit:
         _atomic_write_text(args.junit, _prove.render_junit(proof))
         print(f"wrote {args.junit}", file=sys.stderr)
+    _write_prove_contract_outputs(args, sink.get("contracts"))
     if args.format == "json":
         print(_errors.safe_json_dumps(proof, indent=2))
         print(f"wrote {json_path}", file=sys.stderr)
@@ -2499,6 +2502,37 @@ def _cmd_prove(args) -> int:
     else:
         print(_prove.render_text(proof, proof_path=json_path), end="")
     return proof["exit_code"]
+
+
+def _write_prove_contract_outputs(args, v) -> None:
+    """The contracts lane's own per-contract outputs (the same documents
+    ``contract verify`` writes), for the CI Action: the full verify JSON, a
+    per-contract JUnit file, the job-summary Markdown and the PR-comment
+    block. The two Markdown outputs are presentation and fail-open; the
+    other two are written plainly. Nothing here changes the exit code."""
+    if v is None:
+        return
+    from . import contract as _contract
+
+    if getattr(args, "contracts_result", None):
+        _atomic_write_text(
+            args.contracts_result,
+            _errors.safe_json_dumps(_contract.verify_result_json(v), indent=2)
+            + "\n")
+    if getattr(args, "contracts_junit", None):
+        _atomic_write_text(args.contracts_junit,
+                           _contract.render_verify_junit(v))
+    for flag, render in (("step_summary", _contract.render_verify_step_summary),
+                         ("pr_comment", _contract.render_verify_pr_comment)):
+        dest = getattr(args, flag, None)
+        if not dest:
+            continue
+        try:
+            with open(dest, "a", encoding="utf-8") as fh:
+                fh.write(render(v))
+        except Exception as exc:
+            print(f"note: {flag.replace('_', '-')} not written ({exc}); the "
+                  "proof is unchanged", file=sys.stderr)
 
 
 def _cmd_candidate_hash(args) -> int:
@@ -5763,6 +5797,8 @@ def _cmd_pin(args) -> int:
         contract_id=args.contract_id,
         reviewer=args.reviewer,
         force=args.force,
+        max_time_to_yield_sec=args.max_time_to_yield,
+        max_talk_over_sec=args.max_talk_over,
     )
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
@@ -10671,7 +10707,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato pin apx-cc33f46fad58\n"
             "  hotato pin apx-cc33f46fad58#1\n"
             "  hotato pin apx-cc33f46fad58#1 --expect hold --id mhm-was-fine-001\n"
-            "  hotato prove --contracts contracts"
+            "  hotato prove --contracts contracts --replay-agent 'cmd:<your agent command>'"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -10697,6 +10733,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the accountable human reviewer's name, bound into "
                          "the contract identity (default: HOTATO_REVIEWER, "
                          "else \"unsigned\"; the OS login is never used)")
+    pn.add_argument("--max-time-to-yield", dest="max_time_to_yield", type=float,
+                    default=None, metavar="SEC",
+                    help="how late the agent's yield may be before the "
+                         "contract fails (default 1.5, half the scorer's "
+                         "3.0 s search window)")
+    pn.add_argument("--max-talk-over", dest="max_talk_over", type=float,
+                    default=None, metavar="SEC",
+                    help="how long the agent may talk over the caller "
+                         "before the contract fails (default 1.5)")
     pn.add_argument("--force", action="store_true",
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(pn, choices=("text", "json"))
@@ -12033,6 +12078,19 @@ def build_parser() -> argparse.ArgumentParser:
                          "evidence lane; a refused or inconclusive lane is "
                          "an <error>, never a silent pass) for a CI "
                          "dashboard")
+    pv.add_argument("--contracts-result", default=None, metavar="PATH",
+                    help="also write the contracts lane's full per-contract "
+                         "result (the JSON hotato contract verify --format "
+                         "json prints) to PATH")
+    pv.add_argument("--contracts-junit", default=None, metavar="PATH",
+                    help="also write the contracts lane's per-contract JUnit "
+                         "XML (one testcase per contract) to PATH")
+    pv.add_argument("--step-summary", default=None, metavar="PATH",
+                    help="append the contracts lane's tight Markdown summary "
+                         "to PATH (e.g. $GITHUB_STEP_SUMMARY); fail-open")
+    pv.add_argument("--pr-comment", default=None, metavar="PATH",
+                    help="append the contracts lane's share-safe PR-comment "
+                         "block to PATH; fail-open")
     _add_format_arg(pv)
     pv.set_defaults(func=_cmd_prove)
 

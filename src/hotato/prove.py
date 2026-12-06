@@ -278,7 +278,8 @@ def _lane(lane: str, verdict: str, counts: Dict[str, Any],
     return entry
 
 
-def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
+                    sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from . import contract as _contract
 
     evidence = [_input_evidence(path)]
@@ -292,6 +293,10 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None) -> Dict[
                      refusal="contract verify refused the input: no usable "
                              "contracts (missing, corrupt, or an empty "
                              "directory)")
+    if sink is not None:
+        # The full contract-verify result, for callers (the CI Action) that
+        # also want the per-contract rows. Never part of the proof itself.
+        sink["contracts"] = res
     counts = {
         "contracts": res["count"],
         "passed": res["summary"]["passed"],
@@ -421,6 +426,7 @@ def run_prove(
     provider: Optional[str] = None,
     deployment_id: Optional[str] = None,
     replay: Optional[Dict[str, Any]] = None,
+    sink: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run every activated evidence lane through its existing module function
     and compose the results into one ``hotato.proof.v1`` dict (including
@@ -455,7 +461,7 @@ def run_prove(
 
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
-        lanes.append(_lane_contracts(contracts, replay))
+        lanes.append(_lane_contracts(contracts, replay, sink))
     if suite is not None:
         lanes.append(_lane_suite(suite, agent))
     if before is not None:
@@ -567,22 +573,33 @@ def _contracts_note(proof: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _contracts_headline(proof: Dict[str, Any]) -> Optional[str]:
+    """The one plain sentence that opens a contracts run: did this test the
+    agent, or re-score the frozen clip. ``None`` when no contracts lane ran
+    (the claim-scope title then headlines, as before)."""
+    for entry in proof["lanes"]:
+        if entry["lane"] == "contracts":
+            overall = proof["overall"].upper()
+            if entry.get("mode") == "replay":
+                return (f"{overall}: this tested your agent (the pinned "
+                        "caller was replayed against it and the new "
+                        "recording scored).")
+            return (f"{overall}: this re-scored the frozen recording; it did "
+                    "not test your agent.")
+    return None
+
+
 def render_text(proof: Dict[str, Any],
                 proof_path: Optional[str] = None) -> str:
-    """The claim-scope headline + one-line subhead, then the tight per-lane
-    table + overall verdict + content address (+ where the proof landed, when
-    the caller wrote it). The headline states exactly what the proof
-    establishes -- e.g. ``Captured Evidence: PASS`` for a contracts-only run,
-    never a bare 'release proof'."""
-    title = SCOPE_TITLE[proof["claim_scope"]]
-    lines = [
-        f"{title}: {proof['overall'].upper()}",
-        f"  {_scope_subline(proof)}",
-        f"hotato prove: {proof['name']} -- overall "
-        f"{proof['overall'].upper()} (exit {proof['exit_code']})",
-        f"  claim_scope: {proof['claim_scope']}  "
-        f"evidence_authority: {proof['evidence_authority']}",
-    ]
+    """First line: whether the agent was tested (contracts runs) or the
+    claim-scope headline (``Test Suite: PASS`` ...). Then the per-lane table,
+    the content address and where the proof landed. claim_scope and
+    evidence_authority stay in proof.json / proof.md."""
+    lines = [_contracts_headline(proof)
+             or f"{SCOPE_TITLE[proof['claim_scope']]}: "
+                f"{proof['overall'].upper()}"]
+    if _contracts_headline(proof) is None:
+        lines.append(f"  {_scope_subline(proof)}")
     rows = _table_rows(proof)
     lane_w = max(len("lane"), *(len(r["lane"]) for r in rows))
     verdict_w = max(len("verdict"), *(len(r["verdict"]) for r in rows))
@@ -592,12 +609,14 @@ def render_text(proof: Dict[str, Any],
             f"  {r['lane']:<{lane_w}}  {r['verdict']:<{verdict_w}}  "
             f"{r['counts']}"
         )
-    lines.append(f"content_id: {proof['content_id']}")
     if proof_path:
         lines.append(f"proof: {proof_path}")
-    note = _contracts_note(proof)
-    if note:
-        lines.append(f"  {note}")
+    lines.append(f"content_id: {proof['content_id']}")
+    for entry in proof["lanes"]:
+        if entry["lane"] == "contracts" and entry.get("mode") != "replay":
+            lines.append(
+                "to test the agent itself: add --replay-agent "
+                "'cmd:<your agent command>' (docs/REPLAY.md)")
     return "\n".join(lines) + "\n"
 
 

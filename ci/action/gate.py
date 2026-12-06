@@ -311,6 +311,23 @@ def build_argv(cfg: Dict[str, Any]) -> List[str]:
         if cfg["gate_advisory"]:
             argv.append("--gate-judge")
         return argv
+    if cfg.get("use_prove"):
+        # `hotato prove` is the gate: the same contracts lane as `contract
+        # verify` (one function call), plus proof.json. The per-contract
+        # verify JSON, JUnit, summary and PR-comment documents are written by
+        # prove itself, so everything downstream reads the same files.
+        argv = ["prove", "--contracts", target,
+                "--out", os.path.join(output, "proof"),
+                "--contracts-result", os.path.join(output, _RESULT_NAME["contracts"]),
+                "--contracts-junit", os.path.join(output, "contracts-junit.xml")]
+        if cfg.get("replay_agent"):
+            argv += ["--replay-agent", cfg["replay_agent"],
+                     "--replay-out", os.path.join(output, "replay")]
+        if cfg.get("step_summary"):
+            argv += ["--step-summary", cfg["step_summary"]]
+        if cfg.get("pr_comment"):
+            argv += ["--pr-comment", cfg["pr_comment"]]
+        return argv
     argv = ["contract", "verify", target, "--format", "json",
             "--junit", os.path.join(output, "contracts-junit.xml")]
     if cfg.get("replay_agent"):
@@ -335,6 +352,18 @@ def _verify_flag_supported(flag: str) -> bool:
     try:
         proc = _run([sys.executable, "-m", "hotato", "contract", "verify",
                      "--help"], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and flag in (proc.stdout or "")
+
+
+def _prove_flag_supported(flag: str) -> bool:
+    """True when the INSTALLED hotato's ``prove`` knows ``flag`` (an exact
+    older pin predates the per-contract outputs: the Action then falls back to
+    ``contract verify``, unchanged)."""
+    try:
+        proc = _run([sys.executable, "-m", "hotato", "prove", "--help"],
+                    capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode == 0 and flag in (proc.stdout or "")
@@ -543,6 +572,10 @@ def run_hotato(cfg: Dict[str, Any]) -> Tuple[int, str]:
     cfg["_output_full"] = full_out
     result_name = _RESULT_NAME[cfg["mode"]]
     result_path = os.path.join(cfg["output"], result_name)
+    if cfg.get("use_prove"):
+        # prove writes the machine result itself (--contracts-result); its
+        # own stdout is the text verdict, kept as a separate leaf.
+        result_name = "prove.txt"
     argv = [sys.executable, "-m", "hotato"] + build_argv(cfg)
     proc = _run(argv, cwd=workspace, capture_output=True, text=True)
     if proc.stderr:
@@ -836,6 +869,62 @@ def _emit_warning(message: str) -> None:
     print("::warning::" + " ".join(str(message).split()))
 
 
+def _annot_escape(value: str, *, prop: bool = False) -> str:
+    """GitHub workflow-command escaping for the message (or, with ``prop``, a
+    property value)."""
+    out = str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if prop:
+        out = out.replace(":", "%3A").replace(",", "%2C")
+    return out
+
+
+def _contract_failure_reason(row: Dict[str, Any]) -> str:
+    reason = row.get("not_scorable_reason")
+    if not reason and not row.get("verdict_eligible", True):
+        reason = row.get("verdict_ineligible_reason")
+    if reason:
+        return f"not scorable: {reason}"
+    m = row.get("measurement") or {}
+    if row.get("expect") == "yield":
+        if m.get("did_yield") is False:
+            talk = m.get("talk_over_sec")
+            tail = f" (talked over the caller for {talk:.2f}s)" if isinstance(
+                talk, (int, float)) else ""
+            return "the agent did not yield to the caller" + tail
+        tty = m.get("seconds_to_yield")
+        if isinstance(tty, (int, float)):
+            return (f"the agent yielded too late ({tty:.2f}s), past the "
+                    "contract's limit")
+    return "the measured turn-taking no longer meets the contract's policy"
+
+
+def contract_annotations(doc: Any) -> List[str]:
+    """One ``::error`` workflow command per failing contract of a contracts
+    result, anchored on the bundle's contract.json so GitHub shows it on the
+    pull request. A tampered or refused bundle is a failing row too."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("results"), list):
+        return []
+    lines: List[str] = []
+    for row in doc["results"]:
+        if not isinstance(row, dict) or row.get("passed") is not False:
+            continue
+        bundle = str(row.get("dir") or "")
+        parts = bundle.replace("\\", "/").split("/")
+        if bundle and not bundle.startswith("/") and ".." not in parts:
+            where = f"file={_annot_escape(bundle + '/contract.json', prop=True)},line=1,"
+        else:
+            where = ""
+        title = _annot_escape(f"hotato contract failed: {row.get('id', '?')}",
+                              prop=True)
+        lines.append(f"::error {where}title={title}::"
+                     + _annot_escape(_contract_failure_reason(row)))
+        env = row.get("assertions")
+        if isinstance(env, dict) and env.get("exit_code"):
+            lines.append(f"::error {where}title={title}::"
+                         + _annot_escape("an embedded assertion failed"))
+    return lines
+
+
 def main() -> int:
     meta: Dict[str, Any] = {
         "action_ref": _env("GITHUB_ACTION_REF") or _env("GITHUB_ACTION_PATH")
@@ -863,7 +952,13 @@ def main() -> int:
         version = hotato_version()
         meta["hotato_version"] = version
         outputs["hotato-version"] = version
-        if cfg.get("replay_agent") and not _verify_flag_supported("--replay"):
+        if cfg["mode"] == "contracts" and _prove_flag_supported(
+                "--contracts-result"):
+            cfg["use_prove"] = True
+            meta["reproduce"] = shlex.join(["hotato"] + build_argv(cfg))
+        if cfg.get("replay_agent") and not (
+                _prove_flag_supported("--replay-agent") if cfg.get("use_prove")
+                else _verify_flag_supported("--replay")):
             # Fail closed: silently falling back to the frozen re-score would
             # make a replay gate claim something it never ran.
             raise InputError(
@@ -875,10 +970,14 @@ def main() -> int:
             # reproduce line is recomputed so it stays the exact executed argv.
             # Each leaf is probed independently, so an exact older pin without a
             # given flag keeps its unchanged argv (graceful degradation).
-            if _step_summary_supported():
+            _ss = (_prove_flag_supported("--step-summary") if cfg.get("use_prove")
+                   else _step_summary_supported())
+            _pc = (_prove_flag_supported("--pr-comment") if cfg.get("use_prove")
+                   else _pr_comment_supported())
+            if _ss:
                 cfg["step_summary"] = "/".join((cfg["output"],
                                                 "contract-summary.md"))
-            if _pr_comment_supported():
+            if _pc:
                 cfg["pr_comment"] = "/".join((cfg["output"],
                                               "contract-pr-comment.md"))
             if cfg.get("step_summary") or cfg.get("pr_comment"):
@@ -901,6 +1000,11 @@ def main() -> int:
                 meta["pr_comment_path"] = pr_leaf
         doc, error = summary_mod.load_result(
             os.path.join(cfg["workspace"], result_path))
+        if cfg["mode"] == "contracts":
+            # A failing contract is an error annotation on the pull request
+            # (presentation only; the exit code below is unchanged).
+            for line in contract_annotations(doc):
+                print(line)
         if error is not None and exit_code == 0:
             # A green exit without a readable machine result never passes:
             # the gate is owned by evidence, not by the process code alone.
