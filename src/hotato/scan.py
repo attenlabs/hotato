@@ -384,6 +384,28 @@ def _runs(active: List[bool], min_frames: int) -> List[Tuple[int, int]]:
     return runs
 
 
+def _bridged(track: List[bool], max_gap: int) -> List[bool]:
+    """``track`` with every interior quiet gap of at most ``max_gap`` frames
+    filled: a pause that short (a breath, a TTS comma pause) does not end
+    the speaker's hold on the floor."""
+    out = list(track)
+    n, i = len(out), 0
+    while i < n and not out[i]:
+        i += 1
+    while i < n:
+        if out[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not out[j]:
+            j += 1
+        if j < n and j - i <= max_gap:
+            for k in range(i, j):
+                out[k] = True
+        i = j
+    return out
+
+
 def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
                        quiet_frames: int, n: int) -> Optional[int]:
     """First frame in [start, search_end) where the agent goes quiet and
@@ -529,6 +551,11 @@ def scan_tracks(
 
     # 1. caller became active while the agent was active.
     bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
+    # The tracks a reported overlap DURATION is measured on: the trimmed tracks
+    # with each side's pauses up to burst_bridge_sec filled, so a breath or a
+    # TTS comma pause inside a talk-over does not cut the talk-over short.
+    caller_br = _bridged(caller_ov, bridge_frames)
+    agent_br = _bridged(agent_ov, bridge_frames)
     pending = []
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
@@ -565,6 +592,15 @@ def scan_tracks(
                 if gap > bridge_frames:
                     break
         burst = (last + 1 - first) * hop
+        # The overlap REPORTED is a measurement, not a listing feature: every
+        # frame both hold the floor, from the onset to the agent's stop (or the
+        # window end), over THIS caller burst only. The continuous stretch above
+        # stays the feature the listing rules below read, so which onsets are
+        # listed is unchanged.
+        meas_end = min(overlap_end, last + 1)
+        measured = sum(
+            1 for k in range(cs, meas_end) if caller_br[k] and agent_br[k]
+        ) * hop
         quiet_len = 0
         if q is not None:
             while q + quiet_len < n and not agent[q + quiet_len]:
@@ -575,14 +611,14 @@ def scan_tracks(
             "cand": {
                 "t_sec": round(cs * hop, 3),
                 "kind": "overlap_while_agent_talking",
-                "durations": {"overlap_sec": round(overlap, 3)},
+                "durations": {"overlap_sec": round(measured, 3)},
                 "agent_reaction": {
                     "went_silent_within_search": q is not None,
                     "after_sec": round((q - cs) * hop, 3) if q is not None
                                  else None,
                     "search_window_sec": cfg.max_search_sec,
                 },
-                "_salience": overlap,
+                "_salience": measured,
             },
         })
     # Keep only the onsets a listener would call a problem:
@@ -624,6 +660,13 @@ def scan_tracks(
     # 2. the agent started a fresh utterance while the caller was active.
     for a_start, a_end in overlap_agent_runs:
         if a_start == 0 or not caller[a_start]:
+            continue
+        # A run that starts within burst_bridge_sec of the agent's previous
+        # run is the same utterance going on after a pause, not a fresh start.
+        j = a_start - 1
+        while j >= 0 and not agent_ov[j]:
+            j -= 1
+        if j >= 0 and a_start - 1 - j <= bridge_frames:
             continue
         k = a_start
         while k < n and caller_ov[k] and agent_ov[k]:
