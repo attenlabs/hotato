@@ -44,9 +44,9 @@ import sys
 import wave
 from typing import List, Optional, Tuple
 
+from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import _percentile, energy_vad
-from ._engine.audio import to_dbfs
 from .errors import ChannelRangeError
 
 # numpy is an optional acceleration only, mirroring the engine. It is

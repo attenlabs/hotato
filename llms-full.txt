@@ -2990,9 +2990,11 @@ replies.
 
 "Tuned on the dev set" means chosen on the 24 calls in `bench/precision` (12
 real Vapi calls, 12 generated calls), which `bench/precision_eval.py` scores.
-`bench/precision_heldout.py` scores the same walk on calls it was not tuned on
-(the labelled TurnFault-2ch synthetic sets); both are reported side by side in
-the changelog. Results on those sets are measured on speech from one family of
+`bench/precision_heldout.py` scores the same walk on calls the thresholds were
+not tuned on (the labelled TurnFault-2ch synthetic sets), split by call number
+into a validation half, which design choices were read off, and a test half,
+scored once; the test half is the figure to quote. Both sets are reported side
+by side in the changelog and in `docs/VALIDATION.md`. Results on those sets are measured on speech from one family of
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
@@ -21358,7 +21360,7 @@ a caller's breath or pause under 0.7 s inside a turn are not listed. Measured be
 calls, 180 clean and 120 stress; calls split by number into a validation half,
 which design choices were read off, and a test half, scored once):
 
-| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults found |
+| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults flagged within 2 s |
 |---|---|---|---|---|
 | dev (24 calls), before | 107 | 18.3% | 4.51 | 6/6 |
 | dev (24 calls), after | 25 | 73.7% | 0.00 | 6/6 |
@@ -21366,6 +21368,10 @@ which design choices were read off, and a test half, scored once):
 | held-out clean, test half, after | 178 | 47.8% | 2.06 | 85/85 |
 | held-out clean, validation half, before | 383 | 31.3% | 5.99 | 117/117 |
 | held-out clean, validation half, after | 216 | 54.2% | 1.92 | 117/117 |
+
+By the benchmark's tighter per-type onset tolerances the validation half after
+the change finds 116 of 117 (one talk-over lands just outside); the test half
+finds 85 of 85 either way.
 
 On the dev set's real calls, 7 of the 8 operator-noted problems are still found
 at their true moment (the eighth, a quiet interruption the agent talks over,
@@ -21375,7 +21381,10 @@ are mostly 2 to 5 s response gaps: scan lists a gap from `--min-gap` (default
 gap. With `--min-gap 5` (the dead-air bar `autopsy` grades critical) the same
 test half measures 77.8% per-event precision and 0.61 false alarms per clean
 minute, validation half 85.9% and 0.32. Held-out stress calls (pink noise, echo,
-crosstalk, mu-law) stay hard: 12% to 22% per-event precision.
+crosstalk, mu-law) stay hard: 12% to 22% per-event precision. On their test half
+the change finds more talk-overs (8 to 11 of 20) and missed barge-ins (3 to 7 of
+21), and no longer finds one planted dead-air fault (18/18 to 17/18) and one
+unanswered turn (15/15 to 14/15).
 
 A flag is a candidate you label; a harmless one is simply a call you label `hold`
 and move on from. The validation artifact is the [trust gallery](TRUST-GALLERY.md).

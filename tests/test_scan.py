@@ -22,7 +22,6 @@ from hotato import scan as scan_mod
 from hotato._engine.audio import frame_rms, read_wav, write_wav
 from hotato.scan import KINDS, ScanConfig, scan_recording, windowed_frame_rms
 
-
 # The listing as it was before the precision defaults: every caller onset over
 # agent speech, every response gap, every tail, with a 0.20 s turn end and no
 # adaptive gate. These tests pin the walk itself; the precision defaults are

@@ -81,7 +81,7 @@ a caller's breath or pause under 0.7 s inside a turn are not listed. Measured be
 calls, 180 clean and 120 stress; calls split by number into a validation half,
 which design choices were read off, and a test half, scored once):
 
-| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults found |
+| Set | Flags | Per-event precision | False alarms per clean minute | Planted faults flagged within 2 s |
 |---|---|---|---|---|
 | dev (24 calls), before | 107 | 18.3% | 4.51 | 6/6 |
 | dev (24 calls), after | 25 | 73.7% | 0.00 | 6/6 |
@@ -89,6 +89,10 @@ which design choices were read off, and a test half, scored once):
 | held-out clean, test half, after | 178 | 47.8% | 2.06 | 85/85 |
 | held-out clean, validation half, before | 383 | 31.3% | 5.99 | 117/117 |
 | held-out clean, validation half, after | 216 | 54.2% | 1.92 | 117/117 |
+
+By the benchmark's tighter per-type onset tolerances the validation half after
+the change finds 116 of 117 (one talk-over lands just outside); the test half
+finds 85 of 85 either way.
 
 On the dev set's real calls, 7 of the 8 operator-noted problems are still found
 at their true moment (the eighth, a quiet interruption the agent talks over,

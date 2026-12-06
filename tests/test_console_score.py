@@ -17,7 +17,6 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import wave
-from importlib import resources
 
 import pytest
 

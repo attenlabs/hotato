@@ -29,7 +29,6 @@ import shutil
 import threading
 import urllib.error
 import urllib.request
-from importlib import resources
 from urllib.parse import quote
 
 import pytest
