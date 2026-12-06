@@ -223,6 +223,12 @@ def test_recompute_on_read_from_stored_incidents():
     assert rows["missed interruption"]["value"] == "1, 2.48 s in all, longest 2.48 s"
     assert rows["talk-over"]["state"] == "warn"
     assert rows["slow reply"]["value"].startswith("1 response gap of 2 to 5 s")
+    # ensure measures and stores once when the recording is there
+    fresh = _Call([], duration_s=14.0, timeline={"duration": 14.0})
+    assert timing.ensure(fresh, None)["source"] == "incidents"
+    got = timing.ensure(fresh, str(FILES["autopsy-02"]))
+    assert fresh.timeline["timing"] is got and got["reply_p50_s"] == 5.14
+    assert fresh.timeline["duration"] == 14.0
     # a stored current block wins over the incidents
     m = timing.measure(str(FILES["autopsy-02"]))
     call.timeline = {"duration": 14.0, "timing": m}

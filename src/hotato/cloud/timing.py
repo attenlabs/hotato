@@ -401,6 +401,18 @@ def store(call: Any, block: Dict[str, Any]) -> None:
     call.timeline = tl
 
 
+def ensure(call: Any, wav_path: Optional[str]) -> Dict[str, Any]:
+    """The call's timing block, measured on ``wav_path`` and stored on the call
+    when it has no current one and the recording is there (the call page with
+    audio); else :func:`call_timing`. The caller commits."""
+    tl = call.timeline if isinstance(call.timeline, dict) else {}
+    if current(tl.get("timing")) or not wav_path:
+        return call_timing(call)
+    block = measure(wav_path)
+    store(call, block)
+    return block
+
+
 def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
              limit: int = 500, resolve=None) -> Dict[str, int]:
     """Measure every stored call that keeps its recording but has no current
