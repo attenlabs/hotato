@@ -711,3 +711,43 @@ def test_call_page_panel_gives_the_slow_reply_verdict_of_the_fact_rows(
     slow_verdicts = [r for r in res.values() if "slow" in r["label"].lower()
                      and r["verdict"] in ("pass", "fail")]
     assert len(slow_verdicts) == 1
+
+
+def test_a_saved_call_threshold_on_longest_silence_judges_dead_air():
+    """longest_silence_s is a case metric now; a call threshold a project saved
+    on it carries to dead_air_longest_s unless that has one of its own."""
+    m, sessions = _db()
+    from hotato.cloud import evaluators
+
+    with sessions() as db:
+        p = _project(db, m)
+        row = m.ProjectEvaluators(project_id=p.id, config={
+            "longest_silence_s": {"enabled": True, "op": "<=", "threshold": 3.0}})
+        db.add(row)
+        db.flush()
+        ev = {e["key"]: e for e in evaluators.settings(db, p.id)}
+        assert ev["dead_air_longest_s"]["threshold"] == 3.0
+        assert ev["dead_air_longest_s"]["op"] == "<=" and ev["dead_air_longest_s"]["enabled"]
+        assert ev["longest_silence_s"]["threshold"] == 3.0  # the case metric keeps it
+        row.config = {"longest_silence_s": {"enabled": True, "op": "<=", "threshold": 3.0},
+                      "dead_air_longest_s": {"enabled": True, "op": "<", "threshold": 6.0}}
+        db.flush()
+        ev = {e["key"]: e for e in evaluators.settings(db, p.id)}
+        assert ev["dead_air_longest_s"]["threshold"] == 6.0
+        row.config = {}
+        db.flush()
+        ev = {e["key"]: e for e in evaluators.settings(db, p.id)}
+        assert ev["dead_air_longest_s"]["threshold"] == timing.DEAD_AIR_S
+
+
+def test_slow_reply_detail_names_a_wait_counted_as_dead_air():
+    from hotato.cloud import evaluators
+
+    block = timing.measure(str(FILES["autopsy-02"]))
+    call = _Call([], duration_s=14.0, timeline={"timing": block})
+    call.score = None
+    res = {r["key"]: r for r in evaluators.evaluate(
+        evaluators.catalogue(), "call", evaluators.call_metrics(call))}
+    assert res["slow_reply_count"]["detail"] == \
+        "0 slow replies (5.30 s wait counted as dead air)"
+    assert res["slow_reply_count"]["definition"] == timing.GLOSSARY["slow_reply"]["definition"]

@@ -2,7 +2,7 @@
 {% if panel.results %}
 <div class="tablewrap"><table><thead><tr><th>Evaluator</th><th class="num">Value</th><th>Rule</th><th>Result</th></tr></thead><tbody>
 {% for r in panel.results %}
-<tr><td>{{ r.label }}</td>
+<tr><td{% if r.definition %} title="{{ r.definition }}"{% endif %}>{{ r.label }}{% if r.glossary %} <a href="/p/{{ project.id }}/evaluators#g-{{ r.glossary }}" class="muted" title="{{ r.definition }}" aria-label="What {{ r.label }} means">?</a>{% endif %}</td>
 <td class="num">{% if r.value is not none %}{{ fmt_num(r.value, 2) }}{% if r.unit %} {{ r.unit }}{% endif %}{% else %}-{% endif %}</td>
 <td>{{ r.rule or '-' }}</td>
 <td><span class="chip {{ {'pass': 'pass', 'fail': 'fail', 'unknown': 'unknown'}.get(r.verdict, '') }}">{{ r.verdict }}</span>{% if r.detail %} <span class="muted">{{ r.detail }}</span>{% endif %}</td></tr>

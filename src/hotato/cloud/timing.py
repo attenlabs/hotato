@@ -108,7 +108,9 @@ GLOSSARY: Dict[str, Dict[str, Any]] = {
     },
     "reply_max": {
         "name": "Slowest reply", "unit": "s",
-        "definition": "The longest reply time of the call.", "how": "",
+        "definition": "The longest reply time of the call. A reply that is the same silence "
+                      "as a gap the scanner measured reads that gap, so it matches the dead-air "
+                      "or slow-reply seconds of that moment.", "how": "",
     },
     "slow_reply": {
         "name": "Slow reply", "unit": "", "fault": True, "threshold_s": SLOW_REPLY_S,

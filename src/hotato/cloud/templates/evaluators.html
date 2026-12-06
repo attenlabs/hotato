@@ -33,6 +33,9 @@
 {% if not ro %}<p><button type="submit">Save evaluators</button></p>{% endif %}
 </form>
 <p class="muted">A metric with no threshold shows its measured value without a verdict. Changing a rule never rewrites a stored measurement; it changes the verdict computed from it.</p>
+<section class="card" aria-labelledby="glossary"><h2 id="glossary">Turn-timing definitions</h2>
+<dl>{% for g in glossary %}<dt id="g-{{ g.key }}">{{ g.name }}{% if g.unit %} ({{ g.unit }}){% endif %}</dt>
+<dd>{{ g.definition }}{% if g.how %} {{ g.how }}{% endif %}</dd>{% endfor %}</dl></section>
 {% if cli %}
 <section class="card" aria-labelledby="cli"><h2 id="cli">Run the enabled packs in CI</h2>
 <pre>{% for c in cli %}{{ c }}

@@ -35,7 +35,7 @@ APPLIES_LABELS = {"call": "Calls", "case": "Test runs", "cli": "CLI"}
 
 
 def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, enabled=True,
-            show=None, measured_only=False):
+            show=None, measured_only=False, glossary=None):
     """``show``: the metric key whose value is displayed when it differs from
     the one the rule is judged on. ``measured_only``: never judged (a saved
     threshold is ignored), so it cannot give a second verdict on a fault."""
@@ -46,6 +46,8 @@ def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, ena
         out["show"] = show
     if measured_only:
         out["measured_only"] = True
+    if glossary:  # the timing.GLOSSARY entry: the panel's tooltip and "?" link
+        out["glossary"] = glossary
     return out
 
 
@@ -55,29 +57,31 @@ def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, ena
 # critical incident of that fault on the same recording.
 TIMING_METRICS = (
     _metric("reply_p50_s", "Reply time P50", "timing", "s", ("call",),
-            timing.GLOSSARY["reply_p50"]["definition"]),
+            timing.GLOSSARY["reply_p50"]["definition"], glossary="reply_p50"),
     _metric("reply_p95_s", "Reply time P95", "timing", "s", ("call",),
-            timing.GLOSSARY["reply_p95"]["definition"]),
+            timing.GLOSSARY["reply_p95"]["definition"], glossary="reply_p95"),
     # Slow reply: judged on the CLI's latency spikes (timing.slow_reply_count),
     # showing the page's slowest reply, so the panel, the fact rows and
     # `hotato check` give one verdict and one number.
     _metric("slow_reply_count", "Slow reply", "timing", "", ("call",),
             timing.GLOSSARY["slow_reply"]["definition"], threshold=0.0,
-            show="slowest_reply_s"),
+            show="slowest_reply_s", glossary="slow_reply"),
     # The slowest reply as a figure (the same number the slow-reply row shows),
     # never a verdict of its own. The key stays for saved settings.
     _metric("reply_max_s", "Reply time: max", "timing", "s", ("call",),
-            timing.GLOSSARY["reply_max"]["definition"], measured_only=True),
+            timing.GLOSSARY["reply_max"]["definition"], measured_only=True,
+            glossary="reply_max"),
     _metric("talk_over_max_s", "Talk-over: longest", "timing", "s", ("call",),
             timing.GLOSSARY["talk_over"]["definition"],
-            threshold=timing.TALK_OVER_CRITICAL_S),
+            threshold=timing.TALK_OVER_CRITICAL_S, glossary="talk_over"),
     _metric("missed_interruption_max_s", "Missed interruption: longest", "timing", "s",
             ("call",), timing.GLOSSARY["missed_interruption"]["definition"],
-            threshold=timing.TALK_OVER_CRITICAL_S),
+            threshold=timing.TALK_OVER_CRITICAL_S, glossary="missed_interruption"),
     _metric("dead_air_longest_s", "Dead air: longest", "timing", "s", ("call",),
-            timing.GLOSSARY["dead_air"]["definition"], op="<", threshold=timing.DEAD_AIR_S),
+            timing.GLOSSARY["dead_air"]["definition"], op="<", threshold=timing.DEAD_AIR_S,
+            glossary="dead_air"),
     _metric("talk_over_rate", "Talk-over rate", "timing", "s/min", ("call",),
-            timing.GLOSSARY["talk_over_rate"]["definition"]),
+            timing.GLOSSARY["talk_over_rate"]["definition"], glossary="talk_over_rate"),
 )
 
 # The keys prompt2tests mirrors (_METRIC_KEYS): a generated suite may name them.
@@ -168,11 +172,29 @@ def by_key() -> Dict[str, Dict[str, Any]]:
 
 # ------------------------------------------------------------------ settings
 
+def _carry_retired(saved: Dict[str, Any]) -> Dict[str, Any]:
+    """Saved settings of metrics whose call scope moved to another key: a call
+    threshold saved on longest_silence_s (now a case metric; on a call the
+    measure is the dead air, dead_air_longest_s) judges dead_air_longest_s,
+    unless that key has a threshold of its own saved."""
+    old = saved.get("longest_silence_s")
+    if not isinstance(old, dict) or old.get("threshold") is None:
+        return saved
+    new = saved.get("dead_air_longest_s")
+    if isinstance(new, dict) and "threshold" in new:
+        return saved
+    carried = {"threshold": old["threshold"], "enabled": bool(old.get("enabled", True))}
+    if old.get("op") in OPS:
+        carried["op"] = old["op"]
+    return dict(saved, dead_air_longest_s=dict(new or {}, **carried))
+
+
 def settings(db: DbSession, project_id: str) -> List[Dict[str, Any]]:
     """The catalogue with the project's saved settings applied."""
     row = db.get(m.ProjectEvaluators, project_id)
     saved = row.config if row is not None and isinstance(row.config, dict) else {}
     out = []
+    saved = _carry_retired(saved)
     for e in catalogue():
         s = saved.get(e["key"]) or {}
         e = dict(e, enabled=bool(s.get("enabled", e["enabled"])))
@@ -294,10 +316,17 @@ def evaluate(evals: List[Dict[str, Any]], applies: str, metrics: Dict[str, Any],
                 sv = metrics.get(e["show"])
                 if sv is not None:
                     shown, unit = sv, "s"
-                    detail = f"{int(v)} slow" if float(v) == int(v) else ""
+                    n = int(v)
+                    detail = f"{n} slow {'reply' if n == 1 else 'replies'}"
+                    if n == 0 and float(sv) >= timing.DEAD_AIR_S:
+                        # the slowest wait is a dead air, which is not a slow reply
+                        detail += f" ({float(sv):.2f} s wait counted as dead air)"
+            g = timing.GLOSSARY.get(e.get("glossary") or "")
             out.append({"key": e["key"], "label": e["label"], "value": shown, "unit": unit,
                         "rule": None if th is None else f"{e['op']} {th:g}",
-                        "verdict": verdict, "detail": detail})
+                        "verdict": verdict, "detail": detail,
+                        "glossary": e.get("glossary") if g else None,
+                        "definition": g["definition"] if g else ""})
         elif e["type"] == "check" and verdicts:
             hits = [v for v in verdicts if _matches(str(v.get("criterion") or ""), e["match"])]
             if not hits:
