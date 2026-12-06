@@ -107,9 +107,10 @@ def test_finds_the_long_response_gap(long_call):
             if c["kind"] == "long_response_gap"]
     assert gaps, "the 3 s silence between the parts must surface as a gap"
     g = gaps[0]
-    # Caller turn ends near 4.70 (+ hangover); the next agent onset is the
-    # second part's agent start near offsets[1] + 0.20.
-    assert g["t_sec"] == pytest.approx(4.85, abs=0.2)
+    # Caller turn ends near 4.64 (its last frame of energy, without the
+    # detector's hangover tail); the next agent onset is the second part's
+    # agent start near offsets[1] + 0.20.
+    assert g["t_sec"] == pytest.approx(4.64, abs=0.2)
     assert g["durations"]["gap_sec"] > 2.0
     assert g["agent_reaction"]["next_agent_onset_sec"] == pytest.approx(
         offsets[1] + 0.20, abs=0.2)
@@ -124,8 +125,9 @@ def test_overlap_candidates_report_the_agent_reaction(long_call):
     (c,) = near
     r = c["agent_reaction"]
     assert r["went_silent_within_search"] is True
-    # 01-hard: the agent yields ~0.5 s after the caller onset.
-    assert r["after_sec"] == pytest.approx(0.5, abs=0.1)
+    # 01-hard: the agent yields ~0.36 s after the caller onset (read from the
+    # trimmed stop, without the detector's ~0.15 s hangover tail).
+    assert r["after_sec"] == pytest.approx(0.36, abs=0.1)
     assert c["durations"]["overlap_sec"] > 0.2
 
 
@@ -495,8 +497,8 @@ def test_numpy_and_stdlib_analyze_agree_on_fuzzed_random_wavs(tmp_path):
 
 
 def test_silence_after_both_parties_stop_together_is_a_response_gap():
-    """Regression (console dead-air case): fd-02's caller stops at 2.32 s, the
-    agent 0.02 s later, and nobody speaks for the 5.66 s to the end. The agent
+    """Regression (console dead-air case): fd-02's caller stops at 2.17 s, the
+    agent 0.02 s later, and nobody speaks for the 5.81 s to the end. The agent
     was still talking at the caller's turn end, so block 3 skipped the moment,
     and the caller was within the proximity window of the agent's stop, so
     block 4 skipped it too: the silence produced no candidate at all. It is
@@ -505,8 +507,8 @@ def test_silence_after_both_parties_stop_together_is_a_response_gap():
         "data", "demo", "failing", "audio", "fd-02-backchannel-yielded.example.wav"))
     gaps = [c for c in scan_recording(path, scan_cfg=LEGACY)["candidates"] if c["kind"] == "long_response_gap"]
     assert len(gaps) == 1
-    assert gaps[0]["t_sec"] == pytest.approx(2.32, abs=0.02)
-    assert gaps[0]["durations"]["gap_sec"] == pytest.approx(5.66, abs=0.05)
+    assert gaps[0]["t_sec"] == pytest.approx(2.17, abs=0.02)
+    assert gaps[0]["durations"]["gap_sec"] == pytest.approx(5.81, abs=0.05)
     assert gaps[0]["agent_reaction"]["next_agent_onset_sec"] is None
 
 
