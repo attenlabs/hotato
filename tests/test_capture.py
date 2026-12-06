@@ -202,6 +202,7 @@ def test_setup_check_paths_match_what_the_reporters_really_write(tmp_path):
     the LiveKit reporter and the Pipecat observer actually produce."""
     import fnmatch
     import re
+
     from hotato.integrations import livekit as lk
 
     src = tmp_path / "audio.ogg"
