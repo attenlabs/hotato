@@ -73,7 +73,7 @@ DEFAULT_OUT_DIR = "contracts"
 DEFAULT_MAX_TIME_TO_YIELD_SEC = _ScoreConfig().max_search_sec / 2.0
 DEFAULT_MAX_TALK_OVER_SEC = DEFAULT_MAX_TIME_TO_YIELD_SEC
 
-REPLAY_AGENT_PLACEHOLDER = "cmd:<your agent command>"
+REPLAY_AGENT_PLACEHOLDER = "cmd:<command speaking hotato.replay.v1>"
 
 # scan candidate kind -> the default expect decision. The two overlap kinds
 # are the floor-holding events the yield/hold contract vocabulary expresses;

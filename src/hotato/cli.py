@@ -10707,7 +10707,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato pin apx-cc33f46fad58\n"
             "  hotato pin apx-cc33f46fad58#1\n"
             "  hotato pin apx-cc33f46fad58#1 --expect hold --id mhm-was-fine-001\n"
-            "  hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'"
+            "  hotato prove --contracts contracts --replay-agent 'cmd:python replay_agent.py'"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -11969,8 +11969,11 @@ def build_parser() -> argparse.ArgumentParser:
             "hotato prove composes the checks you already ran -- one lane per "
             "flag -- into ONE portable proof, headlined by the CLAIM SCOPE "
             "the evidence actually supports: "
-            "contracts alone re-measures stored evidence "
-            "and reads as 'Captured Evidence', a suite/gauntlet run as 'Test "
+            "contracts alone re-score the stored clip, so the text opens with "
+            "'(FROZEN CLIP): ... it did not test your agent' (add "
+            "--replay-agent to test the agent; proof.json marks the lane "
+            "mode frozen or replay) and proof.md reads 'Captured Evidence "
+            "(FROZEN CLIP)', a suite/gauntlet run as 'Test "
             "Suite', and a before/after lane reaches 'Candidate Revision' "
             "(or 'Deployed Revision') only when you also bind the candidate "
             "identity via --candidate-config-hash and --provider (plus "

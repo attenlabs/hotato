@@ -878,7 +878,23 @@ def _annot_escape(value: str, *, prop: bool = False) -> str:
     return out
 
 
-def _contract_failure_reason(row: Dict[str, Any]) -> str:
+def _pinned_limits(row: Dict[str, Any], root: Optional[str]) -> Dict[str, Any]:
+    """The bundle's saved pass limits (best effort; {} when unreadable)."""
+    bundle = str(row.get("dir") or "")
+    if not root or not bundle or os.path.isabs(bundle) or ".." in bundle.replace(
+            "\\", "/").split("/"):
+        return {}
+    try:
+        with open(os.path.join(root, bundle, "contract.json"),
+                  encoding="utf-8") as fh:
+            pc = json.load(fh)["policy"]["pass_conditions"]
+        return pc if isinstance(pc, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def _contract_failure_reason(row: Dict[str, Any],
+                             root: Optional[str] = None) -> str:
     reason = row.get("not_scorable_reason")
     if not reason and not row.get("verdict_eligible", True):
         reason = row.get("verdict_ineligible_reason")
@@ -892,13 +908,24 @@ def _contract_failure_reason(row: Dict[str, Any]) -> str:
                 talk, (int, float)) else ""
             return "the agent did not yield to the caller" + tail
         tty = m.get("seconds_to_yield")
+        talk = m.get("talk_over_sec")
+        lim = _pinned_limits(row, root)
+        max_talk = lim.get("max_talk_over_sec")
+        max_tty = lim.get("max_time_to_yield_sec")
+        late = (isinstance(tty, (int, float)) and isinstance(max_tty, (int, float))
+                and tty > max_tty)
+        over = (isinstance(talk, (int, float)) and isinstance(max_talk, (int, float))
+                and talk > max_talk)
+        if over and not late:
+            return (f"the agent talked over the caller for {talk:.2f}s, past "
+                    f"the contract's limit of {max_talk:g}s")
         if isinstance(tty, (int, float)):
             return (f"the agent yielded too late ({tty:.2f}s), past the "
                     "contract's limit")
     return "the measured turn-taking no longer meets the contract's policy"
 
 
-def contract_annotations(doc: Any) -> List[str]:
+def contract_annotations(doc: Any, root: Optional[str] = None) -> List[str]:
     """One ``::error`` workflow command per failing contract of a contracts
     result, anchored on the bundle's contract.json so GitHub shows it on the
     pull request. A tampered or refused bundle is a failing row too."""
@@ -917,7 +944,7 @@ def contract_annotations(doc: Any) -> List[str]:
         title = _annot_escape(f"hotato contract failed: {row.get('id', '?')}",
                               prop=True)
         lines.append(f"::error {where}title={title}::"
-                     + _annot_escape(_contract_failure_reason(row)))
+                     + _annot_escape(_contract_failure_reason(row, root)))
         env = row.get("assertions")
         if isinstance(env, dict) and env.get("exit_code"):
             lines.append(f"::error {where}title={title}::"
@@ -1003,7 +1030,7 @@ def main() -> int:
         if cfg["mode"] == "contracts":
             # A failing contract is an error annotation on the pull request
             # (presentation only; the exit code below is unchanged).
-            for line in contract_annotations(doc):
+            for line in contract_annotations(doc, cfg.get("workspace")):
                 print(line)
         if error is not None and exit_code == 0:
             # A green exit without a readable machine result never passes:

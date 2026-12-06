@@ -12,12 +12,13 @@ failure, not a pass. Override per pin with `--max-time-to-yield` and
 
 Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
 CI run also writes `proof.json`, and its text says which one it was ("tested
-your agent" or "FROZEN CLIP"):
+your agent" or "(FROZEN CLIP)"):
 
 - **Frozen** (default): `hotato prove --contracts contracts/` re-scores the
   recording each contract was created from. It catches evidence, policy and
   scorer drift, and a pinned bad call stays red whatever you change. It does
-  not test the agent, and says so ("FROZEN CLIP").
+  not test the agent, and says so ("(FROZEN CLIP)", also in proof.md;
+  proof.json marks the contracts lane `mode: frozen`).
 - **Replay**: `hotato prove --contracts contracts/ --replay-agent TARGET`
   replays each contract's caller audio against the agent built from the pull
   request, records the new call and scores it with the same policy. The pull

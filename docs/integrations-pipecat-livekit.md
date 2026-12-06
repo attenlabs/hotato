@@ -142,6 +142,43 @@ accepts a file path too. Full example: `examples/livekit-pytest/`. To drive
 the caller side from hotato instead of your own participant, see
 `docs/LIVEKIT-CALLER-SESSION.md`.
 
+## LiveKit Track Egress: two mono files
+
+When you cannot record the session with `AgentSession` (an agent you do not
+control, or a room recorded by the server), capture each participant's audio
+on its own track. RoomComposite mixes both parties into one channel and cannot
+attribute overlap, so use two audio-only Track egresses, one per party:
+
+```python
+from livekit import api
+
+lkapi = api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+
+async def egress_track(track_sid, out_name):
+    req = api.TrackEgressRequest(
+        room_name="my-room",
+        track_id=track_sid,                       # the participant's AUDIO track sid
+        file=api.DirectFileOutput(
+            filepath=out_name,                    # + your s3=/gcp=/azure= storage
+        ),
+    )
+    return await lkapi.egress.start_track_egress(req)
+
+await egress_track(CALLER_AUDIO_TRACK_SID, "caller.ogg")   # the human/customer
+await egress_track(AGENT_AUDIO_TRACK_SID,  "agent.ogg")    # your agent
+```
+
+Convert to PCM WAV (the scorer reads WAV) and score the two mono tracks:
+
+```bash
+ffmpeg -i caller.ogg caller.wav ; ffmpeg -i agent.ogg agent.wav
+hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset 42.18 --expect yield
+```
+
+This needs `LIVEKIT_URL` and an API key and secret. The Egress API evolves:
+check `TrackEgressRequest` and `DirectFileOutput` against your LiveKit server
+version. Egress can also start automatically at room creation.
+
 ## Any recording: the pytest fixture
 
 Have a two-channel WAV from somewhere else (LiveKit Track Egress, Twilio dual

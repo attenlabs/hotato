@@ -195,3 +195,23 @@ def test_no_accuracy_claim_in_setup_scaffolds():
     for stack in STACKS:
         text = cap.setup_text(stack).lower()
         assert "accuracy" not in text or "no accuracy" in text, stack
+
+
+def test_setup_check_paths_match_what_the_reporters_really_write(tmp_path):
+    """The `hotato check` path each setup text prints matches the file name
+    the LiveKit reporter and the Pipecat observer actually produce."""
+    import fnmatch
+    import re
+    from hotato.integrations import livekit as lk
+
+    src = tmp_path / "audio.ogg"
+    src.write_bytes(b"x")
+    real = f"livekit-{'0' * 12}"  # label prefix the reporter uses
+    kept = lk._kept_name(str(src))
+    live = re.search(r"hotato check (\S+)", cap.setup_text("livekit")).group(1)
+    assert fnmatch.fnmatch(f"hotato-output/{real}-20261206T000000Z/{kept}", live)
+    pipe = re.search(r"hotato check (\S+)", cap.setup_text("pipecat")).group(1)
+    assert fnmatch.fnmatch("hotato-output/pipecat-20261206T000000Z/session.wav", pipe)
+    for stack in ("livekit", "pipecat"):
+        text = cap.setup_text(stack)
+        assert "docs/REPLAY.md" in text and "cmd:python agent.py" not in text

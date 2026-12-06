@@ -307,8 +307,8 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     }
     verdict = VERDICT_PASS if res["exit_code"] == 0 else VERDICT_FAIL
     entry = _lane("contracts", verdict, counts, evidence)
-    if replay is not None:
-        entry["mode"] = "replay"
+    # "frozen": the stored clip was re-scored, the agent was not tested.
+    entry["mode"] = "replay" if replay is not None else "frozen"
     return entry
 
 
@@ -553,8 +553,8 @@ def _scope_subline(proof: Dict[str, Any]) -> str:
 # verify`. The contracts lane re-scores each bundle's own stored recording, so
 # a reader has to be told what a green (or red) contracts lane speaks to.
 STORED_EVIDENCE_NOTE = (
-    "The contracts lane re-measures stored evidence. It does not test the "
-    "current agent: a fresh recording of the same moment, scored against the "
+    "FROZEN CLIP: the contracts lane re-scored the stored clip. It did not "
+    "test the current agent: a fresh recording of the same moment, scored against the "
     "same policy, is what clears a pinned bug (docs/RECAPTURE.md)."
 )
 
@@ -584,7 +584,7 @@ def _contracts_headline(proof: Dict[str, Any]) -> Optional[str]:
                 return (f"{overall}: this tested your agent (the pinned "
                         "caller was replayed against it and the new "
                         "recording scored).")
-            return (f"{overall} (frozen clip): this re-scored the frozen "
+            return (f"{overall} (FROZEN CLIP): this re-scored the frozen "
                     "clip; it did not test your agent.")
     return None
 
@@ -616,7 +616,8 @@ def render_text(proof: Dict[str, Any],
         if entry["lane"] == "contracts" and entry.get("mode") != "replay":
             lines.append(
                 "to test the agent itself: add --replay-agent "
-                "'cmd:<your agent command>' (docs/REPLAY.md)")
+                "'livekit:ws://HOST:PORT', 'pipecat:ws://HOST:PORT' or "
+                "'cmd:<command speaking hotato.replay.v1>' (docs/REPLAY.md)")
     return "\n".join(lines) + "\n"
 
 
@@ -624,6 +625,9 @@ def render_md(proof: Dict[str, Any]) -> str:
     """proof.md: the same per-lane table, overall verdict, and content
     address as the text rendering, in markdown."""
     title = SCOPE_TITLE[proof["claim_scope"]]
+    if any(e["lane"] == "contracts" and e.get("mode") == "frozen"
+           for e in proof["lanes"]):
+        title += " (FROZEN CLIP)"
     lines = [
         f"# hotato proof: {proof['name']}",
         "",

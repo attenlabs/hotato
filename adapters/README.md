@@ -24,8 +24,8 @@ PYTHONPATH=src python adapters/vapi_capture.py --call-id <id>
 | **Vapi** (flagship) | Downloads the call's stereo recording. API key only. | `hotato capture --stack vapi --call-id <id>` |
 | **Retell** | Downloads the call's multi-channel recording. API key only. | `hotato capture --stack retell --call-id <id>` |
 | **Twilio** | Downloads the dual-channel media (`.wav?RequestedChannels=2`). | `hotato capture --stack twilio --recording-sid RE...` |
-| **LiveKit** | Two-track Egress in your deployment writes two mono WAVs. | `hotato setup --stack livekit`, then `--caller a.wav --agent b.wav` |
-| **Pipecat** | A drop-in 2-channel `AudioBufferProcessor` records the session. | `hotato setup --stack pipecat`, then `--stereo captured.wav` |
+| **LiveKit** | `HotatoReporter` in your agent writes the two-channel session WAV. | `hotato setup --stack livekit`, then `hotato check hotato-output/livekit-*/livekit-*.wav` |
+| **Pipecat** | `HotatoObserver` on your pipeline task writes the two-channel session WAV. | `hotato setup --stack pipecat`, then `hotato check hotato-output/pipecat-*/session.wav` |
 
 `--stack {vapi,twilio,livekit,pipecat,retell}`. Every stack also accepts an
 already-captured file via `--stereo file.wav` (caller on ch0) or
@@ -83,9 +83,10 @@ swapped, add `--caller-channel` / `--agent-channel`.
 
 ### LiveKit: capture two tracks, then score
 
-`hotato setup --stack livekit` prints an Egress scaffold. RoomComposite mixes both
-parties into one channel, so run two audio-only Track egresses (one per
-participant), convert to WAV, and score:
+`hotato setup --stack livekit` prints the one-line `HotatoReporter` integration.
+Without session recording, RoomComposite mixes both parties into one channel, so
+run two audio-only Track egresses (one per participant; recipe in
+`docs/integrations-pipecat-livekit.md`), convert to WAV, and score:
 
 ```bash
 hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec>
@@ -96,9 +97,9 @@ template with three `# ADJUST:` points for recording in-process.
 
 ### Pipecat: a 2-channel recorder you drop in
 
-`hotato setup --stack pipecat` prints a drop-in
-`AudioBufferProcessor(num_channels=2)` recorder that writes `[caller, agent]` as a
-two-channel WAV. Then:
+`hotato setup --stack pipecat` prints the one-line `HotatoObserver` integration,
+which writes `[caller, agent]` as a two-channel `session.wav`. The in-process
+template in `pipecat_capture.py` uses `AudioBufferProcessor(num_channels=2)`. Then:
 
 ```bash
 hotato capture --stack pipecat --stereo captured.wav --expect yield

@@ -95,3 +95,21 @@ def proof_exists(repo, tmp_path):
     ws, _ = repo
     return any(f == "proof.json" for _, _, fs in os.walk(ws / ".hotato" / tmp_path.name)
                for f in fs)
+
+
+def test_talk_over_only_failure_is_annotated_as_talk_over(tmp_path):
+    import importlib.util
+    import json
+    spec = importlib.util.spec_from_file_location("gate_mod", GATE)
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    b = tmp_path / "contracts" / "x.hotato"
+    b.mkdir(parents=True)
+    (b / "contract.json").write_text(json.dumps({"policy": {"pass_conditions": {
+        "yield": True, "max_talk_over_sec": 1.0, "max_time_to_yield_sec": 1.5}}}))
+    row = {"id": "x", "dir": "contracts/x.hotato", "passed": False, "expect": "yield",
+           "measurement": {"did_yield": True, "seconds_to_yield": 0.9,
+                           "talk_over_sec": 1.2}}
+    assert "talked over the caller for 1.20s" in gate._contract_failure_reason(row, str(tmp_path))
+    row["measurement"]["seconds_to_yield"] = 1.8
+    assert "yielded too late" in gate._contract_failure_reason(row, str(tmp_path))

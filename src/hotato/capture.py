@@ -1361,9 +1361,14 @@ In a pytest of your agent, one line at the end of the audio test instead:
 
 Then open the recording and turn a bad moment into a test:
 
-    hotato check hotato-output/<session>/session.wav
+    hotato check hotato-output/livekit-*/livekit-*.wav
     hotato pin <id printed by check>
-    hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'
+    hotato prove --contracts contracts
+
+To replay the pinned caller against the agent itself (so a fix turns the gate
+green), add --replay-agent 'livekit:ws://127.0.0.1:7880' (a running LiveKit
+Agents worker) or 'cmd:<a command that speaks hotato.replay.v1>' (docs/REPLAY.md).
+If your agent cannot be reached that way, the frozen re-score is all prove can do.
 
 Guides: docs/livekit-reporter.md, docs/integrations-pipecat-livekit.md.
 '''
@@ -1390,9 +1395,15 @@ is the same.) In a Pipecat Evals test, one line around the run instead:
 
 Then open the recording and turn a bad moment into a test:
 
-    hotato check hotato-output/<session>/session.wav
+    hotato check hotato-output/pipecat-*/session.wav
     hotato pin <id printed by check>
-    hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'
+    hotato prove --contracts contracts
+
+To replay the pinned caller against the bot itself (so a fix turns the gate
+green), add --replay-agent 'pipecat:ws://127.0.0.1:8765' (a bot on a WebSocket
+transport with ProtobufFrameSerializer) or 'cmd:<a command that speaks
+hotato.replay.v1>' (docs/REPLAY.md). If your bot cannot be reached that way,
+the frozen re-score is all prove can do.
 
 Guides: docs/pipecat-observer.md, docs/integrations-pipecat-livekit.md.
 '''
