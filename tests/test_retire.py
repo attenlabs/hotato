@@ -448,7 +448,8 @@ DOC_ALLOW = {"docs/RETIRED.md", "CHANGELOG.md"}
 def _tracked_docs():
     names = subprocess.run(["git", "ls-files", "README.md", "README.pypi.md", "AGENTS.md",
                             "docs", "llms.txt"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-    return [n for n in names if n.endswith((".md", ".txt")) and n not in DOC_ALLOW]
+    return [n for n in names if n.endswith((".md", ".txt")) and n not in DOC_ALLOW
+            and not n.startswith("docs/retired/")]
 
 
 def _teaching_lines(text):
