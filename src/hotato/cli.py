@@ -20,6 +20,7 @@ import tempfile
 from . import __version__
 from . import capture as _capture
 from . import errors as _errors
+from . import retire as _retire
 from ._engine.score import ScoreConfig
 from ._engine.vad import VADParams
 from .channels import parse_channel as _channel_arg
@@ -1278,6 +1279,8 @@ _EXIT_CODES.update(_CLOUD_EXIT_CODES)
 from .localui import EXIT_CODES as _UI_EXIT_CODES  # noqa: E402
 
 _EXIT_CODES.update(_UI_EXIT_CODES)
+# hotato ui is the stdlib workspace viewer: it exits as `serve` does
+_EXIT_CODES["ui"] = _EXIT_CODES["serve"]
 
 from .optimize.cli import EXIT_CODES as _OPTIMIZE_EXIT_CODES  # noqa: E402
 
@@ -6761,11 +6764,11 @@ def _cmd_console(args) -> int:
 # (autopsy -> scan -> health -> pin -> prove) that matches the README's first
 # screenful.
 _CORE_LOOP_STEPS = (
-    ("hotato start --demo", "see it catch a failure on two bundled calls"),
-    ("hotato investigate ./call.wav", "score your own two-channel recording"),
-    ("hotato investigate label <ref>", "commit the caught moment as a regression"),
-    ("hotato pr create --fixtures <bundle>", "open the pull request that adds the CI gate"),
-    ("hotato contract verify contracts/", "the gate re-runs the stored evidence"),
+    ("hotato check --demo", "see it catch a failure on the bundled calls"),
+    ("hotato check ./call.wav", "score your own two-channel recording"),
+    ("hotato pin apx-<id>", "commit the caught moment as a regression"),
+    ("hotato init ci", "add the CI gate to your repository"),
+    ("hotato prove --contracts contracts/", "the gate re-runs the stored evidence"),
 )
 
 # The first-run funnel rendered atop `hotato --help`, in lockstep with the
@@ -6773,7 +6776,7 @@ _CORE_LOOP_STEPS = (
 _START_HERE_STEPS = (
     ("hotato check ./call.wav", "drop one recording in, get the incidents out"),
     ("hotato scan ./calls", "the folder health report over a directory"),
-    ("hotato vapi health", "pull recent Vapi calls and write the health report"),
+    ("hotato scan --from vapi", "pull recent Vapi calls and write the health report"),
     ("hotato pin apx-<id>", "pin an incident from step 1 as a portable check"),
     ("hotato prove --contracts contracts", "the CI check re-runs the stored evidence"),
 )
@@ -6809,14 +6812,9 @@ def _get_started_block() -> str:
 # and ``hotato describe`` records both spellings per command.
 _PUBLIC_SURFACE = frozenset({
     # Start here
-    "autopsy", "check", "scan", "pin", "prove", "connect",
-    # <stack> health (nine stacks)
-    "vapi", "retell", "bland", "synthflow", "millis",
-    "twilio", "telnyx", "elevenlabs", "cartesia",
-    # Onboarding
-    "start", "demo", "doctor",
+    "check", "scan", "pin", "prove", "connect",
     # Continuous use
-    "console", "production", "serve", "monitor", "cloud", "ui",
+    "monitor", "ui",
     # Checks
     "contract", "test",
     # Agent-native
@@ -6851,7 +6849,9 @@ class _SurfaceRouter:
     def add_parser(self, name: str, **kwargs) -> argparse.ArgumentParser:
         if name not in _PUBLIC_SURFACE:
             help_line = kwargs.pop("help", None) or ""
-            self.lab_commands.append((name, " ".join(help_line.split())))
+            # a retired command is hidden from every listing (the lab one too)
+            if name not in _retire.retired_top_level():
+                self.lab_commands.append((name, " ".join(help_line.split())))
         return self._action.add_parser(name, **kwargs)
 
     def __getattr__(self, attr):
@@ -6888,6 +6888,63 @@ def _render_lab_help(parser: argparse.ArgumentParser) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _add_serve_args(srv) -> None:
+    """The flags of the local workspace server; shared by serve and ui."""
+    srv.add_argument("--workspace", "-w", default="default", metavar="ID",
+                     help="workspace id to serve (default 'default')")
+    srv.add_argument("--host", default="127.0.0.1", metavar="HOST",
+                     help="bind address (default 127.0.0.1; a non-loopback host "
+                          "exposes the workspace to your network and prints a "
+                          "warning)")
+    srv.add_argument("--port", type=int, default=8321, metavar="PORT",
+                     help="listen port (default 8321)")
+    srv.add_argument("--registry", default=None, metavar="PATH",
+                     help="registry home directory (default ~/.hotato/fleet)")
+    srv.add_argument(
+        "--production-db",
+        default=None,
+        metavar="PATH",
+        help=(
+            "project manifests and alerts from a separate production SQLite "
+            "database into /health; opened read-only without payload access"
+        ),
+    )
+    srv.add_argument(
+        "--score-production",
+        action="store_true",
+        help=(
+            "with --production-db: run the score-on-arrival worker alongside "
+            "the server -- completed sessions are scored one at a time with "
+            "the deterministic scorer and recorded (SCORED / NOT_SCORABLE "
+            "with reason / ERROR) in a console.sqlite3 sidecar beside the "
+            "evidence database"
+        ),
+    )
+    srv.add_argument(
+        "--rebuild-scores",
+        action="store_true",
+        help=(
+            "with --production-db: deterministically regenerate the entire "
+            "console.sqlite3 sidecar from the evidence database, then exit "
+            "(the sidecar is derived data; the same evidence database always "
+            "rebuilds to identical content)"
+        ),
+    )
+    srv.add_argument("--token", default=None, metavar="TOKEN",
+                     help="bearer token (default: reuse the stored one, else "
+                          "generate + store 0600 under the workspace state dir)")
+    srv.add_argument("--token-file", default=None, metavar="PATH",
+                     help="read the bearer token from PATH instead of --token")
+    srv.add_argument("--no-open", action="store_true",
+                     help="do not open a browser on start (auto-open is also "
+                          "skipped when stdout is not a TTY, in CI, or when "
+                          "$HOTATO_NO_BROWSER is set)")
+    srv.add_argument("--monitor-store", default=None, metavar="DIR",
+                     help="also show a hotato monitor store (the monitor run "
+                          "--store directory): per-day trends and drift on "
+                          "/monitor, its alert transitions on /alerts")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="hotato",
@@ -6906,29 +6963,24 @@ def build_parser() -> argparse.ArgumentParser:
             "Start here (one recording to a CI gate):\n"
             "  check        drop one call recording in, get the incidents out\n"
             "  scan         the folder health report over a directory of recordings\n"
-            "  vapi health  pull recent Vapi calls and write the health report\n"
-            "               (same shape: retell, bland, synthflow, millis)\n"
+            "  scan --from vapi\n"
+            "               pull recent Vapi calls and write the health report\n"
+            "               (same shape: retell, bland, synthflow, millis, twilio, ...)\n"
             "  pin          pin one autopsy incident as a portable failure check\n"
             "  prove        the CI check: it passes only if every check you ran passed\n"
             "  connect      store a stack's API key once, on this machine, mode 0600\n\n"
-            "Onboarding:\n"
-            "  start        a guided first run on the demo calls that ship in the package\n"
-            "  demo         run the packaged battery of two failing calls, open its report\n"
-            "  doctor       score a recording (or self-test), render the report, open it\n\n"
             "Continuous use:\n"
-            "  vapi health  run it on a schedule and watch the trend\n"
-            "  console      browse and score your live calls in a local browser tab\n"
-            "  production   the on-disk store your live calls report into\n"
-            "  serve        the local workspace your team reviews calls in\n"
-            "  monitor      alert on every new Vapi, Retell, LiveKit or Pipecat call\n"
-            "  cloud        the team web app: serve it, push artifacts to it\n\n"
+            "  scan --from vapi   run it on a schedule and watch the trend\n"
+            "  ui           the local viewer: your calls and incidents in a browser tab\n"
+            "  monitor      alert on every new Vapi, Retell, LiveKit or Pipecat call\n\n"
             "Checks:\n"
             "  contract     create, verify, and pack pinned failure checks\n"
             "               (pin's artifacts verify through it)\n"
-            "  test         run persona simulations or conversation tests; new, from-call\n\n"
+            "  test         run conversation tests; new, from-call\n\n"
             "Agent-native:\n"
             "  describe     the generated machine-readable manifest of every command\n\n"
-            "Everything else lives under hotato lab (see: hotato lab --help).\n"
+            "Commands not listed here are retired or in the lab (hotato lab --help);\n"
+            "a retired command still runs and prints its replacement (docs/RETIRED.md).\n"
             + _STABILITY_STATEMENT + "\n"
             "Exit codes: 0 pass, 1 regression, 2 refuse."
         ),
@@ -13362,60 +13414,30 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=_exit_codes_epilog("serve"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    srv.add_argument("--workspace", "-w", default="default", metavar="ID",
-                     help="workspace id to serve (default 'default')")
-    srv.add_argument("--host", default="127.0.0.1", metavar="HOST",
-                     help="bind address (default 127.0.0.1; a non-loopback host "
-                          "exposes the workspace to your network and prints a "
-                          "warning)")
-    srv.add_argument("--port", type=int, default=8321, metavar="PORT",
-                     help="listen port (default 8321)")
-    srv.add_argument("--registry", default=None, metavar="PATH",
-                     help="registry home directory (default ~/.hotato/fleet)")
-    srv.add_argument(
-        "--production-db",
-        default=None,
-        metavar="PATH",
-        help=(
-            "project manifests and alerts from a separate production SQLite "
-            "database into /health; opened read-only without payload access"
-        ),
-    )
-    srv.add_argument(
-        "--score-production",
-        action="store_true",
-        help=(
-            "with --production-db: run the score-on-arrival worker alongside "
-            "the server -- completed sessions are scored one at a time with "
-            "the deterministic scorer and recorded (SCORED / NOT_SCORABLE "
-            "with reason / ERROR) in a console.sqlite3 sidecar beside the "
-            "evidence database"
-        ),
-    )
-    srv.add_argument(
-        "--rebuild-scores",
-        action="store_true",
-        help=(
-            "with --production-db: deterministically regenerate the entire "
-            "console.sqlite3 sidecar from the evidence database, then exit "
-            "(the sidecar is derived data; the same evidence database always "
-            "rebuilds to identical content)"
-        ),
-    )
-    srv.add_argument("--token", default=None, metavar="TOKEN",
-                     help="bearer token (default: reuse the stored one, else "
-                          "generate + store 0600 under the workspace state dir)")
-    srv.add_argument("--token-file", default=None, metavar="PATH",
-                     help="read the bearer token from PATH instead of --token")
-    srv.add_argument("--no-open", action="store_true",
-                     help="do not open a browser on start (auto-open is also "
-                          "skipped when stdout is not a TTY, in CI, or when "
-                          "$HOTATO_NO_BROWSER is set)")
-    srv.add_argument("--monitor-store", default=None, metavar="DIR",
-                     help="also show a hotato monitor store (the monitor run "
-                          "--store directory): per-day trends and drift on "
-                          "/monitor, its alert transitions on /alerts")
+    _add_serve_args(srv)
     srv.set_defaults(func=_cmd_serve)
+
+    # `hotato ui` is the dependency-free local viewer: the stdlib workspace
+    # server `serve` has always been (the cloud-backed console it used to
+    # start needed seven extra packages and is retired as `ui-console`).
+    uip = sub.add_parser(
+        "ui",
+        help="open the local viewer: your calls, incidents and checks in a browser tab",
+        description=(
+            "Open the local viewer on this machine: calls, suite health, failure "
+            "clusters, failure records and release readiness over what hotato has "
+            "written. Standard library only, nothing to install. Binds 127.0.0.1 "
+            "by default; a bearer token is generated and stored 0600 on first start "
+            "and printed in the link; every request is authenticated and audited; "
+            "nothing leaves the machine. Replaces hotato serve and hotato console "
+            "(hotato ui --production-db PATH --score-production)."),
+        epilog=_exit_codes_epilog("serve") + "\n\nExamples:\n  hotato ui\n"
+               "  hotato ui --port 8400 --no-open\n"
+               "  hotato ui --production-db prod.sqlite3 --score-production",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _add_serve_args(uip)
+    uip.set_defaults(func=_cmd_serve)
 
     con = sub.add_parser(
         "console",
@@ -13495,6 +13517,8 @@ def build_parser() -> argparse.ArgumentParser:
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.
     p._lab_commands = tuple(sub.lab_commands)
+    _retire.hide_from_help(p)
+    _retire.add_fold_epilogs(p)
 
     return p
 
@@ -13533,6 +13557,19 @@ def _route_investigate_label(argv) -> "list | None":
     if len(argv) >= 2 and argv[0] == "investigate" and argv[1] == "label":
         return ["investigate label"] + list(argv[2:])
     return None
+
+
+def _route_old_ui(argv) -> list:
+    """``hotato ui`` with the cloud console's own flags (--demo, --watch, --dir)
+    or its ``import`` subcommand is the retired cloud-backed console: it still
+    runs, as ``ui-console``. Plain ``hotato ui`` is the stdlib local viewer."""
+    if argv[:1] == ["ui"] and not any(t in ("-h", "--help") for t in argv):
+        rest = argv[1:]
+        if "import" in rest or any(
+                t in ("--demo", "--watch", "--dir") or t.startswith(("--watch=", "--dir="))
+                for t in rest):
+            return ["ui-console"] + rest
+    return argv
 
 
 def _route_lab(argv, parser) -> "list | int | None":
@@ -13584,6 +13621,14 @@ def main(argv=None) -> int:
         return lab
     raw = lab if lab is not None else raw
     raw = _route_investigate_label(raw) or raw
+    raw = _route_old_ui(raw)
+    folded = _retire.fold(parser, raw)
+    if folded is not None:
+        # the replacement's own spelling, run through the existing code path:
+        # no retirement notice, because the user already typed the new form
+        raw = folded
+    else:
+        _retire.emit_notice(_retire.resolve_path(parser, raw))
     rerouted = _route_bare_folder(raw, parser)
     parsed_argv = rerouted if rerouted is not None else raw
     args = parser.parse_args(parsed_argv)

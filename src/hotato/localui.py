@@ -70,12 +70,12 @@ LOCAL_STACK = "local"
 IMPORT_DIR = "local"   # recordings of imported calls, under the artifact root
 
 EXIT_CODES = {
-    "ui": (
+    "ui-console": (
         (0, "the console ran and shut down cleanly"),
         (2, "the [cloud] extra is not installed, the port is taken, or the workspace "
             "directory is unusable"),
     ),
-    "ui import": (
+    "ui-console import": (
         (0, "every report under PATH is in the console (new or updated)"),
         (1, "at least one report could not be imported (the reason is printed)"),
         (2, "PATH does not exist or holds no report, or the [cloud] extra is not installed"),
@@ -648,13 +648,13 @@ def _cmd_import(args) -> int:
 def register(sub, epilog_factory: Callable[[str], str]) -> None:
     fmt = argparse.RawDescriptionHelpFormatter
     ui = sub.add_parser(
-        "ui", help="the console on this machine: SQLite, no account, signed in",
+        "ui-console", help="the console on this machine: SQLite, no account, signed in",
         description="Run the console on this machine (needs pip install 'hotato[cloud]'). The "
                     "first run creates the workspace directory, a local owner and a project; "
                     "the browser is signed in through the link printed at start. Reports of "
                     "hotato check / autopsy under ./hotato-output and every --watch folder "
                     "appear as calls. See docs/LOCAL-UI.md.",
-        epilog=epilog_factory("ui") + "\n\nExamples:\n"
+        epilog=epilog_factory("ui-console") + "\n\nExamples:\n"
         "  hotato ui\n  hotato ui --demo\n  hotato ui --watch ./calls-out --no-open\n"
         "  hotato ui import hotato-output/",
         formatter_class=fmt)
@@ -680,7 +680,7 @@ def register(sub, epilog_factory: Callable[[str], str]) -> None:
         description="Import every hotato check / autopsy envelope (autopsy-<id>.json) and "
                     f"{EVENT_SCHEMA} file under PATH as calls. A report already imported is "
                     "updated in place (one call per report id).",
-        epilog=epilog_factory("ui import"), formatter_class=fmt)
+        epilog=epilog_factory("ui-console import"), formatter_class=fmt)
     imp.add_argument("path", metavar="PATH", help="a report file or a folder of them")
     # SUPPRESS: `hotato ui --dir D import P` keeps the D given before the subcommand
     imp.add_argument("--dir", default=argparse.SUPPRESS, metavar="DIR",
