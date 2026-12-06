@@ -304,7 +304,7 @@ class _SeedMonitor(monitoring.CloudMonitor):
 
 RECENT_DAYS = 14   # days with calls every day, newest first
 TREND_DAYS = 7     # the days the Overview trend tiles show: several calls each, mostly clean
-CRITICAL_RECORDINGS = ("02-backchannel-mhm", "07-echo-bleed", "fd-01-missed-interruption",
+CRITICAL_RECORDINGS = ("07-echo-bleed", "fd-01-missed-interruption",
                        "fd-02-backchannel-yielded")   # the bundled recordings with a critical incident
 
 

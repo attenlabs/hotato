@@ -114,7 +114,10 @@ def _not_exercised(category: str, echo: bool) -> List[Dict[str, Any]]:
 def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
                   tl: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """The persona's turn-taking expectation judged on the scanner's candidate
-    moments. Returns ``(verdicts, focus)``: an ``unknown`` verdict when the call
+    moments: the listed ``candidates`` plus the scan's ``unlisted`` evidence (a
+    cut-in the agent yielded to promptly, a backchannel it talked through),
+    in time order, since a should_yield or should_hold verdict rests on exactly
+    the moments the listing leaves out. Returns ``(verdicts, focus)``: an ``unknown`` verdict when the call
     never exercised the expectation (an echo is not a caller), and ``focus`` names the
     moment the verdict rests on ({"onset", "yield_abs", "expect"}) for the
     timeline markers and the pin command."""

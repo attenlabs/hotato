@@ -155,3 +155,70 @@ def test_a_noise_spike_on_the_caller_channel_does_not_cut_a_response_gap_short()
     assert len(gaps) == 1
     assert gaps[0]["t_sec"] == 4.0
     assert gaps[0]["durations"]["gap_sec"] == 8.0
+
+
+def test_unlisted_moments_are_kept_as_evidence_not_incidents():
+    # A backchannel the agent talks through and a cut-in it yields to promptly
+    # are not listed, but they stay in the output under "unlisted", marked
+    # "listed": false, for checks that judge a yield or a hold.
+    held = _scan(_track(20, (5.0, 5.5)), _track(20, (1, 15)))
+    assert held["candidates"] == [] and held["total_candidates"] == 0
+    [u] = held["unlisted"]
+    assert u["kind"] == "overlap_while_agent_talking" and u["listed"] is False
+    assert u["t_sec"] == 5.0 and u["agent_reaction"]["went_silent_within_search"] is False
+    yielded = _scan(_track(20, (5.0, 7.5)), _track(20, (1, 5.4), (9, 15)))
+    assert "overlap_while_agent_talking" not in _kinds(yielded)
+    [u] = yielded["unlisted"]
+    assert u["listed"] is False and u["agent_reaction"]["went_silent_within_search"] is True
+    assert "_salience" not in u
+    # a listed moment is never repeated as unlisted evidence
+    listed = _scan(_track(20, (5.0, 7.5)), _track(20, (1, 9)))
+    assert _kinds(listed) == ["overlap_while_agent_talking"] and listed["unlisted"] == []
+
+
+def test_agent_comma_pause_inside_a_talk_over_is_one_talk_over():
+    # The caller cuts in at 2.0 s for 2.5 s; the agent talks on through it with
+    # a 0.12 s comma pause at 3.0 s. One talk-over, measured across the pause;
+    # the agent's run after the pause is not a fresh start.
+    caller = _track(10, (2.0, 4.5))
+    agent = _track(10, (0.5, 3.0), (3.12, 8.0))
+    cands = _scan(caller, agent)["candidates"]
+    assert [c["kind"] for c in cands] == ["overlap_while_agent_talking"]
+    assert cands[0]["t_sec"] == 2.0
+    assert cands[0]["durations"]["overlap_sec"] == 2.5
+
+
+def test_caller_pause_inside_a_turn_the_agent_talks_over_is_one_talk_over():
+    # The mirror case: the caller holds the floor from 1.0 s, the agent starts
+    # over them at 2.0 s, and the caller pauses 0.12 s at 3.0 s. The caller's
+    # resumed run is the same turn, not a fresh barge-in.
+    caller = _track(10, (1.0, 3.0), (3.12, 4.5))
+    agent = _track(10, (2.0, 8.0))
+    cands = _scan(caller, agent)["candidates"]
+    assert [c["kind"] for c in cands] == ["agent_start_during_caller"]
+    assert cands[0]["t_sec"] == 2.0
+    assert cands[0]["durations"]["overlap_sec"] == 2.5
+
+
+def test_a_short_hello_in_dead_air_does_not_split_the_wait():
+    # The caller finishes at 3.0 s, says "hello?" (0.5 s) at 6.0 s, and the
+    # agent answers at 12.0 s: one 9 s wait, not a 3 s and a 5.5 s one.
+    caller = _track(16, (1.0, 3.0), (6.0, 6.5))
+    agent = _track(16, (12.0, 14.0))
+    gaps = [c for c in _scan(caller, agent)["candidates"]
+            if c["kind"] == "long_response_gap"]
+    assert len(gaps) == 1
+    assert gaps[0]["t_sec"] == 3.0
+    assert gaps[0]["durations"]["gap_sec"] == 9.0
+
+
+def test_gap_is_reported_from_the_last_frame_of_energy():
+    # The padded caller track carries a 0.2 s detector tail; the gap and its
+    # time are read from the trimmed track, so the tail is not counted.
+    caller, trimmed = _track(16, (1.0, 3.2)), _track(16, (1.0, 3.0))
+    agent = _track(16, (6.0, 8.0))
+    res = scan_tracks(caller, agent, HOP, sample_rate=16000, duration_sec=16.0,
+                      source="t", scan_cfg=ScanConfig(), overlap_derivable=True,
+                      caller_trimmed=trimmed, agent_trimmed=agent)
+    [g] = [c for c in res["candidates"] if c["kind"] == "long_response_gap"]
+    assert g["t_sec"] == 3.0 and g["durations"]["gap_sec"] == 3.0

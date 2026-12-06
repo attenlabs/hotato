@@ -221,7 +221,7 @@ def test_call_page_layout_waveform_transcript_and_verdicts(app, alice):
     assert body.count('class="tline') == 2 and 'data-t="1.99"' in body
     assert "Wait, stop, I need to cancel" in body and "Source: vapi." in body
     # metric verdicts with the measured values
-    assert "Stability score" in body and "Talk-over, total" in body and "2.51 s" in body
+    assert "Stability score" in body and "Talk-over, total" in body and "2.48 s" in body
     assert re.search(r'class="chip fail">fail</span>\s*<span class="ename">Barge-in', body)
     assert re.search(r'class="chip pass">pass</span>\s*<span class="ename">Dead air', body)
     # one-click add to test set, with the CLI command kept as the secondary path
@@ -358,13 +358,13 @@ def test_add_to_test_set_pins_a_contract_that_runs_under_tests(app, alice):
         (item,) = db.scalars(select(m.TestSetItem)).all()
         run = db.scalar(select(m.TestRun).where(m.TestRun.agent_stack == testset.RUN_STACK))
         (case,) = db.scalars(select(m.TestCaseRow).where(m.TestCaseRow.test_run_pk == run.id))
-    assert item.contract_id == "call-pin-1-1990ms" and item.expect == "yield"
+    assert item.contract_id == "call-pin-1-2000ms" and item.expect == "yield"
     assert item.incident_type == "barge-in" and item.source_pk == pk
     bundle = os.path.join(os.path.realpath(app.state.settings.artifact_dir), item.bundle_path)
     assert os.path.isfile(os.path.join(bundle, "contract.json"))
     # the pinned failure re-measures as the failure it is
     assert case.case_id == item.contract_id and case.pass_all is False
-    assert case.runs[0]["verdicts"][0]["explanation"] == "did not yield, 2.51 s talk-over"
+    assert case.runs[0]["verdicts"][0]["explanation"] == "did not yield, 2.50 s talk-over"
     # the test set page and the run under Tests
     ts = alice.page(loc).text
     assert "Added 1 contract to the test set." in ts and run.run_id in ts
@@ -373,7 +373,7 @@ def test_add_to_test_set_pins_a_contract_that_runs_under_tests(app, alice):
     assert run.run_id in tests
     cp = alice.page(f"/p/{alice.pid}/tests/{run.id}/cases/{case.id}").text
     assert "Pinned contract" in cp and item.contract_id in cp
-    assert "did not yield, 2.51 s talk-over" in cp and "The transcript is empty" not in cp
+    assert "did not yield, 2.50 s talk-over" in cp and "The transcript is empty" not in cp
     assert f"hotato contract verify tests/hotato/contracts/{item.contract_id}.hotato" in cp
     # the call page knows the moment is pinned
     body = alice.page(page).text
@@ -503,7 +503,7 @@ def test_calls_whose_ids_slug_alike_pin_separately(app, alice):
         assert "added=1" in r.headers["location"], cid
     with app.state.sessions() as db:
         ids = sorted(i.contract_id for i in db.scalars(select(m.TestSetItem)))
-    assert ids[0] == "call-cust-a-1-1990ms" and re.fullmatch(r"call-cust-a-1-1990ms-[0-9a-f]{8}",
+    assert ids[0] == "call-cust-a-1-2000ms" and re.fullmatch(r"call-cust-a-1-2000ms-[0-9a-f]{8}",
                                                               ids[1])
 
 
@@ -515,7 +515,7 @@ def test_nan_moment_and_corrupt_recording_are_refused(app, alice):
     assert r.status_code == 303      # nan is no moment: the first critical incident is pinned
     with app.state.sessions() as db:
         (item,) = db.scalars(select(m.TestSetItem)).all()
-        assert item.onset_s == 1.99
+        assert item.onset_s == 2.0
     assert testset.pick_incident([BARGE], float("nan")) is None
     # a stored recording that is not a WAV: the reason, not a server error
     with open(out.audio_path, "wb") as fh:

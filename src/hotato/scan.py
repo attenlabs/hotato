@@ -21,6 +21,11 @@ recording and lists the moments where turn-taking physically happened:
                                 leaked TTS, so any yield to it may be the agent
                                 hearing itself, not a real interruption
 
+Moments the walk finds but the listing rules leave out (a cut-in the agent
+yielded to promptly, a backchannel it talked through) are returned apart, under
+``unlisted``, each marked ``"listed": false``: not incidents, but the evidence a
+did-it-yield or did-it-hold check reads.
+
 HONESTY, stated once and repeated in the output header: candidates are timing
 events. This tool cannot know whether a caller sound was "mhm" or "stop";
 energy is not intent, and no candidate carries an intent claim. You decide the
@@ -42,7 +47,7 @@ import os
 import struct
 import sys
 import wave
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
@@ -548,6 +553,7 @@ def scan_tracks(
                    if sum(caller_ov[cs:ce]) >= min_run]
     agent_runs = _runs(agent, min_run)
     candidates = []
+    unlisted: List[Dict[str, Any]] = []
 
     # The overlap/crosstalk candidate kinds (blocks 1, 2, and the echo block
     # below) are only DERIVABLE from genuine acoustic overlap. On a sequential
@@ -685,6 +691,12 @@ def scan_tracks(
             keep = not fast                  # a real cut-in the agent yielded to is fine
         if keep:
             candidates.append(p["cand"])
+        else:
+            # Not listed, but kept as evidence: an agent that yielded promptly
+            # or held through a backchannel is what the cloud turn verdicts
+            # (should_yield / should_hold) judge on.
+            p["cand"]["listed"] = False
+            unlisted.append(p["cand"])
 
     # 2. the agent started a fresh utterance while the caller was active.
     for a_start, a_end in overlap_agent_runs:
@@ -934,7 +946,18 @@ def scan_tracks(
             c["kind"],
         )
     )
-    for c in candidates:
+    # Unlisted evidence: drop what a listed incident already covers, and keep
+    # one per moment.
+    listed_ov = [c for c in candidates if c["kind"] in ov_kinds]
+    unlisted = [u for u in unlisted
+                if all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in listed_ov)]
+    unlisted.sort(key=lambda c: (-c["_salience"], c["t_sec"]))
+    kept_u: List[Dict[str, Any]] = []
+    for u in unlisted:
+        if all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in kept_u):
+            kept_u.append(u)
+    unlisted = sorted(kept_u, key=lambda c: c["t_sec"])
+    for c in candidates + unlisted:
         del c["_salience"]
 
     return {
@@ -952,6 +975,10 @@ def scan_tracks(
         },
         "total_candidates": len(candidates),
         "candidates": candidates,
+        # Moments the scan saw but does not list (a prompt yield, a held
+        # backchannel), each marked "listed": false. Not counted in
+        # total_candidates; the hosted turn verdicts read them.
+        "unlisted": unlisted,
     }
 
 
@@ -963,6 +990,7 @@ def activity_tracks(
     cfg: Optional[ScoreConfig] = None,
     scan_cfg: Optional[ScanConfig] = None,
     trimmed: bool = False,
+    bridged: bool = False,
 ) -> Tuple[List[bool], List[bool], float, int, float]:
     """The exact per-frame caller/agent VAD activity tracks ``scan_recording``
     walks, for callers that also need to DRAW the tracks (a per-moment timeline)
@@ -976,6 +1004,11 @@ def activity_tracks(
     ``trimmed=True`` returns the tracks without the VAD's tail pad instead: the
     ones ``scan_tracks`` measures an overlap DURATION on, so a talk-over band
     drawn where both are active is the scanner's ``overlap_sec``, frame for frame.
+
+    ``bridged=True`` (with ``trimmed``) also fills pauses of at most
+    ``burst_bridge_sec`` on each track, the tracks the REPORTED overlap is
+    measured on, so a band drawn where both are active matches ``overlap_sec``
+    across a comma pause.
     """
     if cfg is None:
         cfg = ScoreConfig()
@@ -988,6 +1021,10 @@ def activity_tracks(
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
     caller = c_vad.active_trimmed if trimmed else c_vad.active
     agent = a_vad.active_trimmed if trimmed else a_vad.active
+    if trimmed and bridged:
+        bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
+        caller = _bridged(caller, bridge_frames)
+        agent = _bridged(agent, bridge_frames)
     n = min(len(caller), len(agent))
     return caller[:n], agent[:n], hop, sample_rate, duration
 

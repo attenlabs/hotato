@@ -37,8 +37,8 @@ def test_talk_over_with_no_yield_fails_with_the_measured_reason(tmp_path):
     out = phone_outcome(tmp_path, "fd-01-missed-interruption", "barge-in-missed")
     assert out.status == "failed"
     [v] = [v for v in out.verdicts if v["criterion"].startswith(turns.CRITERION)]
-    assert v["verdict"] == "fail" and v["explanation"] == "did not yield, 2.51 s talk-over"
-    assert turns.reason(out.verdicts) == "did not yield, 2.51 s talk-over"
+    assert v["verdict"] == "fail" and v["explanation"] == "did not yield, 2.48 s talk-over"
+    assert turns.reason(out.verdicts) == "did not yield, 2.48 s talk-over"
     tl = out.timeline
     assert tl["onset"] == pytest.approx(1.99, abs=0.02) and tl["yield_abs"] is None
     apx = autopsy.autopsy_id(sample("fd-01-missed-interruption"))
@@ -66,15 +66,15 @@ def test_console_talk_over_is_the_scanners_measured_overlap(tmp_path):
 
 def test_an_agent_that_yields_passes(tmp_path):
     out = phone_outcome(tmp_path, "01-hard-interruption", "barge-in-missed")
-    assert out.status == "passed" and turns.reason(out.verdicts) == "yielded within 0.51 s"
-    assert out.timeline["yield_abs"] == pytest.approx(2.9, abs=0.02)
+    assert out.status == "passed" and turns.reason(out.verdicts) == "yielded within 0.36 s"
+    assert out.timeline["yield_abs"] == pytest.approx(2.75, abs=0.02)
     assert out.timeline["pin"] is None
 
 
 def test_yielding_to_a_backchannel_fails_a_hold_persona(tmp_path):
     out = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "backchannel-not-floor-take")
     assert out.status == "failed"
-    assert turns.reason(out.verdicts) == "stopped talking for a 0.32 s backchannel"
+    assert turns.reason(out.verdicts) == "stopped talking for a 0.15 s backchannel"
     assert out.timeline["pin"]["expect"] == "hold"
     held = phone_outcome(tmp_path, "02-backchannel-mhm", "backchannel-not-floor-take")
     assert held.status == "passed"
@@ -84,10 +84,10 @@ def test_yielding_to_a_backchannel_fails_a_hold_persona(tmp_path):
 def test_dead_air_after_the_caller_is_measured_and_fails_a_reprompt_persona(tmp_path):
     out = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "dead-air-silence")
     assert out.status == "failed"
-    assert turns.reason(out.verdicts) == "left 5.66 s of silence after the caller stopped"
-    assert out.metrics["longest_silence_seconds"] == pytest.approx(5.66, abs=0.05)
+    assert turns.reason(out.verdicts) == "left 5.81 s of silence after the caller stopped"
+    assert out.metrics["longest_silence_seconds"] == pytest.approx(5.81, abs=0.05)
     dead = [i for i in out.timeline["incidents"] if i["type"] == "dead-air"]
-    assert len(dead) == 1 and dead[0]["at_s"] == pytest.approx(2.32, abs=0.02)
+    assert len(dead) == 1 and dead[0]["at_s"] == pytest.approx(2.15, abs=0.02)
 
 
 def test_a_call_that_never_exercised_the_expectation_is_completed_not_passed(tmp_path):
@@ -116,12 +116,12 @@ def test_timeline_labels_bands_and_draws_markers_and_a_legend(tmp_path):
     out = phone_outcome(tmp_path, "fd-01-missed-interruption", "barge-in-missed")
     svg = str(deps.timeline_svg(out.timeline))
     assert 'class="tl-svg"' in svg and 'width="100%"' in svg
-    assert "Talk-over 2.51 s" in svg and "Caller onset" in svg and "Talk-over (both at once)" in svg
+    assert "Talk-over 2.48 s" in svg and "Caller onset" in svg and "Talk-over (both at once)" in svg
     assert 'stroke-dasharray="4 3"' in svg                      # the onset marker
     assert "style=" not in svg and "<script" not in svg        # presentation attributes only
     silent = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "dead-air-silence")
     svg = str(deps.timeline_svg(silent.timeline))
-    assert "Silence 5.66 s" in svg and "silence 5.66 s from 2.34 s" in svg
+    assert "Silence 5.81 s" in svg and "silence 5.81 s from 2.19 s" in svg
     assert "No timeline" in str(deps.timeline_svg({}))
 
 

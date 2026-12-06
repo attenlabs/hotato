@@ -496,7 +496,7 @@ def _demo_timeline_model(audio_path: str, onset_sec) -> Optional[dict]:
         caller, agent, hop, _sr, dur = _scan.activity_tracks(audio_path)
         # the overlap band uses the unpadded tracks the scanner measures talk-over on,
         # so the band ends where the card's talk-over seconds say it does
-        tc, ta, _h, _s, _d = _scan.activity_tracks(audio_path, trimmed=True)
+        tc, ta, _h, _s, _d = _scan.activity_tracks(audio_path, trimmed=True, bridged=True)
         n = min(len(caller), len(agent), len(tc), len(ta))
         frames = [{"t_sec": i * hop, "caller_active": caller[i],
                    "agent_active": agent[i],

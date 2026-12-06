@@ -402,14 +402,15 @@ class EngineCaseRunner:
         from .. import scan as _scan
         os.makedirs(job.artifact_dir, exist_ok=True)
         path = self.phone_call(job, os.path.join(job.artifact_dir, "call.wav"))
-        caller, agent, hop, _sr, dur = _scan.activity_tracks(path)
-        # Talk-over is the scanner's measurement: both parties active on the
-        # tracks without the VAD's tail pad, the frames scan_tracks counts as
-        # overlap_sec. The padded tracks would add the pad to every band (2.66 s
-        # where the scanner, `hotato start --demo` and the site say 2.51 s). The
-        # two speech tracks and the silences stay on the padded tracks the
-        # scanner walks for gaps, so dead air matches its gap candidates.
-        c_ov, a_ov, _h, _s, _d = _scan.activity_tracks(path, trimmed=True)
+        # The drawn tracks are the ones the scanner measures on, so every number
+        # on the page is the scanner's. Speech and silences: the tracks without
+        # the VAD's tail pad, the boundaries the scanner reads gap and stop
+        # times from, so a silence bar equals its gap_sec. Talk-over: both
+        # parties active on those tracks with pauses up to burst_bridge_sec
+        # filled, the frames scan_tracks counts as overlap_sec, so a comma
+        # pause does not split one talk-over band in two.
+        caller, agent, hop, _sr, dur = _scan.activity_tracks(path, trimmed=True)
+        c_ov, a_ov, *_rest = _scan.activity_tracks(path, trimmed=True, bridged=True)
         n = min(len(caller), len(agent), len(c_ov), len(a_ov))
         frames = [{"t_sec": i * hop, "caller_active": caller[i], "agent_active": agent[i],
                    "both": bool(c_ov[i] and a_ov[i])} for i in range(n)]
@@ -424,7 +425,10 @@ class EngineCaseRunner:
         category = job.category
         if category is None and job.kind == "persona":
             category = (catalogue_entry("persona", job.ref) or {}).get("category")
-        verdicts, focus = turns.turn_verdicts(category or "", found["candidates"], timeline)
+        # The yield/hold verdicts read every moment the scan saw: the listed
+        # incidents and the unlisted evidence (prompt yields, held backchannels).
+        moments = sorted(found["candidates"] + found["unlisted"], key=lambda c: c["t_sec"])
+        verdicts, focus = turns.turn_verdicts(category or "", moments, timeline)
         quiet = turns.silences(timeline)
         metrics = {"call_seconds": round(dur, 3),
                    "talk_over_seconds": round(sum(b - a for a, b in spans["talkover_spans"]), 3),
