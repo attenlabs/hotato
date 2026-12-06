@@ -34,10 +34,19 @@ GROUPS = (("timing", "Timing metrics"), ("calls", "Call metrics"),
 APPLIES_LABELS = {"call": "Calls", "case": "Test runs", "cli": "CLI"}
 
 
-def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, enabled=True):
-    return {"key": key, "label": label, "group": group, "type": "metric", "unit": unit,
-            "applies": applies, "description": desc, "op": op, "threshold": threshold,
-            "enabled": enabled}
+def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, enabled=True,
+            show=None, measured_only=False):
+    """``show``: the metric key whose value is displayed when it differs from
+    the one the rule is judged on. ``measured_only``: never judged (a saved
+    threshold is ignored), so it cannot give a second verdict on a fault."""
+    out = {"key": key, "label": label, "group": group, "type": "metric", "unit": unit,
+           "applies": applies, "description": desc, "op": op, "threshold": threshold,
+           "enabled": enabled}
+    if show:
+        out["show"] = show
+    if measured_only:
+        out["measured_only"] = True
+    return out
 
 
 # Production calls: the four faults and reply time, read from the call's timing
@@ -49,8 +58,16 @@ TIMING_METRICS = (
             timing.GLOSSARY["reply_p50"]["definition"]),
     _metric("reply_p95_s", "Reply time P95", "timing", "s", ("call",),
             timing.GLOSSARY["reply_p95"]["definition"]),
-    _metric("reply_max_s", "Slow reply: slowest reply", "timing", "s", ("call",),
-            timing.GLOSSARY["slow_reply"]["definition"], threshold=timing.SLOW_REPLY_S),
+    # Slow reply: judged on the CLI's latency spikes (timing.slow_reply_count),
+    # showing the page's slowest reply, so the panel, the fact rows and
+    # `hotato check` give one verdict and one number.
+    _metric("slow_reply_count", "Slow reply", "timing", "", ("call",),
+            timing.GLOSSARY["slow_reply"]["definition"], threshold=0.0,
+            show="slowest_reply_s"),
+    # The slowest reply as a figure (the same number the slow-reply row shows),
+    # never a verdict of its own. The key stays for saved settings.
+    _metric("reply_max_s", "Reply time: max", "timing", "s", ("call",),
+            timing.GLOSSARY["reply_max"]["definition"], measured_only=True),
     _metric("talk_over_max_s", "Talk-over: longest", "timing", "s", ("call",),
             timing.GLOSSARY["talk_over"]["definition"],
             threshold=timing.TALK_OVER_CRITICAL_S),
@@ -212,6 +229,11 @@ def _spans_total(tl: Dict[str, Any], key: str) -> Optional[float]:
     return round(sum(float(b) - float(a) for a, b in spans), 3)
 
 
+def _slowest(t: Dict[str, Any]) -> Optional[float]:
+    v = t.get("slowest_reply_s")
+    return t.get("reply_max_s") if v is None else v
+
+
 def call_metrics(call: m.Call) -> Dict[str, Any]:
     """The metric values a production call carries, all from its timing block
     (measured on the recording, or recomputed from stored incidents)."""
@@ -220,7 +242,10 @@ def call_metrics(call: m.Call) -> Dict[str, Any]:
     return {"duration_s": call.duration_s,
             "incident_count": len(incs),
             "critical_count": sum(1 for i in incs if i.get("severity") == "critical"),
-            **{k: t.get(k) for k in ("reply_p50_s", "reply_p95_s", "reply_max_s",
+            # the page's slowest reply (a reply that is a scanner gap reads it)
+            "reply_max_s": _slowest(t), "slowest_reply_s": _slowest(t),
+            "slow_reply_count": t.get("slow_reply_count"),
+            **{k: t.get(k) for k in ("reply_p50_s", "reply_p95_s",
                                      "talk_over_s", "talk_over_max_s", "talk_over_rate",
                                      "missed_interruption_max_s", "dead_air_longest_s")}}
 
@@ -261,12 +286,18 @@ def evaluate(evals: List[Dict[str, Any]], applies: str, metrics: Dict[str, Any],
             v = metrics.get(e["key"])
             if v is None or isinstance(v, bool):
                 continue
-            th = e["threshold"]
+            th = None if e.get("measured_only") else e["threshold"]
             verdict = "measured" if th is None else (
                 "pass" if OPS[e["op"]](float(v), float(th)) else "fail")
-            out.append({"key": e["key"], "label": e["label"], "value": v, "unit": e["unit"],
+            shown, unit, detail = v, e["unit"], ""
+            if e.get("show"):
+                sv = metrics.get(e["show"])
+                if sv is not None:
+                    shown, unit = sv, "s"
+                    detail = f"{int(v)} slow" if float(v) == int(v) else ""
+            out.append({"key": e["key"], "label": e["label"], "value": shown, "unit": unit,
                         "rule": None if th is None else f"{e['op']} {th:g}",
-                        "verdict": verdict, "detail": ""})
+                        "verdict": verdict, "detail": detail})
         elif e["type"] == "check" and verdicts:
             hits = [v for v in verdicts if _matches(str(v.get("criterion") or ""), e["match"])]
             if not hits:

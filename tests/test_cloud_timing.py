@@ -482,7 +482,12 @@ def test_evaluators_read_the_timing_block():
     assert vals["reply_p50_s"] == 5.14 and vals["dead_air_longest_s"] == 5.3
     evals = [dict(e) for e in evaluators.catalogue()]
     res = {r["key"]: r for r in evaluators.evaluate(evals, "call", vals)}
-    assert res["reply_max_s"]["verdict"] == "fail" and res["reply_max_s"]["rule"] == "<= 2"
+    # one slow-reply verdict: the CLI's latency spikes (none on autopsy-02, its
+    # 5.30 s gap is dead air), showing the page's slowest reply, 5.30 s
+    assert res["slow_reply_count"]["verdict"] == "pass"
+    assert res["slow_reply_count"]["value"] == 5.3 and res["slow_reply_count"]["unit"] == "s"
+    assert res["reply_max_s"]["verdict"] == "measured" and res["reply_max_s"]["value"] == 5.3
+    assert res["reply_max_s"]["label"] == "Reply time: max"
     assert res["dead_air_longest_s"]["verdict"] == "fail"
     assert res["talk_over_max_s"]["verdict"] == "pass"
     assert res["reply_p50_s"]["verdict"] == "measured"
@@ -669,3 +674,40 @@ def test_the_cloud_monitor_measures_timing_when_it_scores_a_call(tmp_path):
         t = timing.call_timing(call)
         assert t["source"] == "recording" and t["reply_p50_s"] == 5.14
         assert t["slowest_reply_s"] == 5.3 and store.timing_by_call == {}
+
+
+@pytest.mark.parametrize("name, slow, verdict, slowest", [
+    ("autopsy-02", 0, "pass", 5.3),     # 5.30 s gap: dead air, not a slow reply
+    ("mup-pause-4s", 1, "fail", 0.24),  # the CLI's 3.99 s latency spike; one 0.24 s reply
+])
+def test_call_page_panel_gives_the_slow_reply_verdict_of_the_fact_rows(
+        name, slow, verdict, slowest, tmp_path, monkeypatch):
+    """evaluators.for_call (the call page panel): the Slow reply evaluator
+    judges the CLI's latency spikes and shows the fact rows' slowest reply,
+    even with an old saved threshold on the reply-time max."""
+    m, sessions = _db()
+    from hotato.cloud import evaluators
+
+    path = GAP_FILES[name]
+    cli = check_json(path, tmp_path, monkeypatch)
+    assert sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike") == slow
+    block = timing.measure(str(path))
+    with sessions() as db:
+        p = _project(db, m)
+        db.add(m.ProjectEvaluators(project_id=p.id, config={
+            "reply_max_s": {"enabled": True, "op": "<=", "threshold": 2.0}}))
+        call = _call(m, p, "c1", dt.datetime(2026, 12, 6, 12, 0, 0), block=block)
+        db.add(call)
+        db.flush()
+        res = {r["key"]: r for r in evaluators.for_call(db, p.id, call)}
+    [row] = [r for r in timing.fact_rows(block) if r["fault"] == "slow reply"]
+    assert row["count"] == slow and row["state"] == ("pass" if slow == 0 else "warn")
+    assert f"slowest {slowest:.2f} s" in row["value"]
+    sr = res["slow_reply_count"]
+    assert sr["label"] == "Slow reply" and sr["verdict"] == verdict
+    assert sr["value"] == slowest == block["slowest_reply_s"]
+    mx = res["reply_max_s"]
+    assert mx["verdict"] == "measured" and mx["value"] == slowest and mx["rule"] is None
+    slow_verdicts = [r for r in res.values() if "slow" in r["label"].lower()
+                     and r["verdict"] in ("pass", "fail")]
+    assert len(slow_verdicts) == 1
