@@ -586,7 +586,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
     c.update(rule_form_ctx())
     kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
     c["rule_kind"] = kind if kind in ("metric", "incident") else "metric"
-    c.update(_alert_history_ctx(db, ctx, mon))
+    c.update(_alert_history_ctx(db, ctx, mon), tested=request.query_params.get("tested"))
     c.update(extra)
     return c
 
@@ -632,7 +632,8 @@ def _alert_history_ctx(db, ctx, mon) -> dict:
     st = mon.state if mon is not None and isinstance(mon.state, dict) else {}
     return {"history": history, "fired_total": total,
             "test_alerts": list(reversed(st.get("alert_tests") or [])),
-            "metric_label": metric_label, "fault_names": FAULT_NAMES}
+            "metric_label": metric_label, "fault_names": FAULT_NAMES,
+            "tested": None}
 
 
 @router.post("/p/{pid}/alerts/test", dependencies=[Depends(csrf_guard)])
@@ -1385,6 +1386,7 @@ async def upload_recordings(request: Request, files: list[UploadFile] = File(def
                 results.append({"name": name, "status": "unsupported", "pk": None})
                 continue
             dest, size = os.path.join(work, f"{i}-{name}"), 0
+            # open-ok: a path we just made inside our own temp folder
             with open(dest, "wb") as out:
                 while True:
                     chunk = await f.read(1 << 20)

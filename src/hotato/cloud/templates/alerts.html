@@ -27,7 +27,7 @@
 </section>
 
 <section class="card" aria-labelledby="history" id="history"><h2 id="history-h">Alert history</h2>
-{% if request.query_params.get('tested') %}<p class="ok" role="status">Test alert sent. The result is below.</p>{% endif %}
+{% if tested %}<p class="ok" role="status">Test alert sent. The result is below.</p>{% endif %}
 {% if history %}
 <div class="tablewrap"><table><thead><tr><th>When</th><th>Rule</th><th>Call</th><th>Agent</th></tr></thead><tbody>
 {% for h in history %}{% for rid in h.rules %}

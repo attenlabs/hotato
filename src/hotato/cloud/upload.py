@@ -55,6 +55,7 @@ def score_file(state, db: DbSession, project: m.Project, path: str, filename: st
     "scored", "duplicate" or "unreadable" (the file is not a call recording hotato
     can read: nothing is stored). Commits."""
     h = hashlib.sha256()
+    # open-ok: the temp copy the upload route just wrote
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
