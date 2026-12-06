@@ -389,29 +389,90 @@ def public_webhook_base(url: str) -> bool:
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified)
 
 
+class OrgUnreadable(ValueError):
+    """Vapi refused to show the organization (its webhook URL could not be read):
+    the owner must confirm none is set before agents are changed."""
+
+
+_VAPI_PAGE = 100
+_VAPI_PAGES = 20
+
+
+def _vapi_all(path: str, api_key: str, timeout: float) -> List[Any]:
+    """Every item of one Vapi list endpoint, following the ``createdAtLt`` cursor
+    (the lists return newest first, ``limit`` at a time)."""
+    from urllib.parse import quote
+    out: List[Any] = []
+    seen = set()
+    cursor = ""
+    for _ in range(_VAPI_PAGES):
+        url = f"{_VAPI_BASE}{path}?limit={_VAPI_PAGE}"
+        if cursor:
+            url += f"&createdAtLt={quote(cursor, safe='')}"
+        page = _vendor_json("vapi", "GET", url, api_key, timeout=timeout)
+        if not isinstance(page, list):
+            raise ValueError("Vapi list is not a JSON array")
+        fresh = [x for x in page if isinstance(x, dict) and x.get("id") not in seen]
+        for x in fresh:
+            seen.add(x.get("id"))
+        out += page
+        last = page[-1].get("createdAt") if page and isinstance(page[-1], dict) else None
+        if len(page) < _VAPI_PAGE or not last or not fresh:
+            break
+        cursor = str(last)
+    return out
+
+
+def _vapi_org_server_url(api_key: str, timeout: float) -> str:
+    """The organization's server URL (``org.server.url``; precedence assistant, then
+    phone number, then org). Raises OrgUnreadable when Vapi refuses the read."""
+    try:
+        org = _vendor_json("vapi", "GET", f"{_VAPI_BASE}/org", api_key, timeout=timeout)
+    except ValueError as exc:
+        raise OrgUnreadable(str(exc)) from None
+    if isinstance(org, list):
+        org = next((o for o in org if isinstance(o, dict)), None)
+    if not isinstance(org, dict):
+        raise OrgUnreadable("Vapi did not show the organization")
+    return _server_url(org)
+
+
 def _server_url(obj: Any) -> str:
     srv = obj.get("server") if isinstance(obj, dict) else None
     return str((srv or {}).get("url") or "") if isinstance(srv, dict) else ""
 
 
 def register_webhook(provider: str, api_key: str, ingest_url: str,
-                     token: Optional[str] = None, timeout: float = 10.0) -> Dict[str, Any]:
+                     token: Optional[str] = None, timeout: float = 10.0, *,
+                     org_confirmed: bool = False) -> Dict[str, Any]:
     """Point the agents the key can see at ``ingest_url``, leaving alone any that
     would lose events or already send elsewhere. Returns {"updated": [names],
     "skipped": [(name, why)], "failed": [(name, why)]}. Raises ValueError (short
-    detail, never the key) when the agent list cannot be read."""
+    detail, never the key) when the agent list cannot be read, and OrgUnreadable
+    (Vapi) when the organization's server URL cannot be read and ``org_confirmed``
+    (the owner's word that none is set) is not given."""
     if provider not in WEBHOOK_REGISTER:
         raise ValueError("this platform has no webhook registration; use the URL below")
     label = PROVIDERS[provider]
     out: Dict[str, Any] = {"updated": [], "skipped": [], "failed": []}
+    org_url = ""
     if provider == "vapi":
-        listed = _vendor_json("vapi", "GET", f"{_VAPI_BASE}/assistant?limit=100", api_key,
-                              timeout=timeout)
-        if not isinstance(listed, list):
-            raise ValueError(f"{label} agent list is not a JSON array")
-        phones = _vendor_json("vapi", "GET", f"{_VAPI_BASE}/phone-number?limit=100", api_key,
-                              timeout=timeout)
-        phones = phones if isinstance(phones, list) else []
+        try:
+            org_url = _vapi_org_server_url(api_key, timeout)
+        except OrgUnreadable:
+            if not org_confirmed:
+                raise
+        if org_url and org_url != ingest_url:
+            # an assistant URL would take the events the organization URL receives
+            for a in _vapi_all("/assistant", api_key, timeout)[:_REGISTER_MAX]:
+                if isinstance(a, dict) and a.get("id"):
+                    out["skipped"].append((str(a.get("name") or a["id"])[:100],
+                                           "the organization already sends to another server "
+                                           "URL; an assistant URL would take its events"))
+            out["org_url_set"] = True
+            return out
+        listed = _vapi_all("/assistant", api_key, timeout)
+        phones = _vapi_all("/phone-number", api_key, timeout)
         served = {str(p.get("assistantId")) for p in phones
                   if isinstance(p, dict) and _server_url(p) and p.get("assistantId")}
         phone_server_unlinked = any(isinstance(p, dict) and _server_url(p)

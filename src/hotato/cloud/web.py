@@ -1325,6 +1325,31 @@ def _public_base(request: Request) -> str:
 
 
 WEBHOOK_TOKEN_NAMES = {"vapi": "vapi webhook"}
+WEBHOOK_REGISTER_LIMIT = (6, 10)     # runs per project per minutes
+
+
+def _webhook_token(db, vault, project_id: str, provider: str, user_id: str):
+    """(raw token, ApiToken row, minted) for a platform's webhook header: the one
+    stored for the project while it is still live, else a new one (kept encrypted
+    on the monitor row so a re-run reuses it instead of minting another)."""
+    row = _monitor_row(db, project_id)
+    st = dict(row.state) if isinstance(row.state, dict) else {}
+    enc = (st.get("webhook_tokens") or {}).get(provider)
+    if enc:
+        try:
+            raw = vault.decrypt(enc)
+        except ValueError:
+            raw = ""
+        live = raw and db.scalar(select(m.ApiToken).where(
+            m.ApiToken.project_id == project_id, m.ApiToken.token_hash == sha256_hex(raw),
+            m.ApiToken.revoked_at.is_(None)))
+        if live is not None and live:
+            return raw, live, False
+    raw, tok = _new_token(db, project_id, WEBHOOK_TOKEN_NAMES[provider], ["ingest"], None,
+                          user_id)
+    st["webhook_tokens"] = dict(st.get("webhook_tokens") or {}, **{provider: vault.encrypt(raw)})
+    row.state = json.loads(json.dumps(st))
+    return raw, tok, True
 
 
 @router.post("/p/{pid}/settings/connections/{provider}/webhook/register",
@@ -1334,27 +1359,35 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
                      ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
                      db: DbSession = Depends(get_db)):
     """"Set up the webhook for me": with the owner's click, point the platform's
-    agents at this project's ingest URL through the platform's API. The platform's
-    account-wide webhook URL cannot be read through its API, so the owner confirms
-    none is set (it would lose its events). An agent that already sends to another
-    URL, or that a phone number's own server URL serves, is left alone and named.
-    Where the vendor cannot be asked (or this server is not reachable from the
-    internet) the page shows the URL and header to copy. Vapi's header token: a
-    re-run mints a new one and revokes the earlier ones only when every agent took
-    the new one."""
+    agents at this project's ingest URL through the platform's API. Vapi's
+    organization server URL is read with the saved key: one that is set (or an
+    assistant or phone-number URL) is never overwritten, and the page names what was
+    left alone. Only when Vapi refuses the organization read, and for Retell (whose
+    account-wide webhook has no API), the owner confirms none is set. Where the
+    vendor cannot be asked (or this server is not reachable from the internet) the
+    page shows the URL and header to copy. Vapi's header token is created once per
+    project and reused by every re-run."""
     row = db.scalar(select(m.Connection).where(m.Connection.project_id == ctx.project.id,
                                                m.Connection.provider == provider))
     if row is None or provider not in connections.WEBHOOK_REGISTER:
         raise HTTPException(404, "no saved connection for that platform")
+    n, minutes = WEBHOOK_REGISTER_LIMIT
+    key_rl = f"webhook-register:{ctx.project.id}"
+    if throttled(db, key_rl, n, minutes):
+        raise HTTPException(429, f"{n} webhook set-ups in {minutes} minutes is the most; "
+                                 "wait a little.")
+    note_attempt(db, key_rl)
     base = _public_base(request)
     url = f"{base}/p/{ctx.project.id}/ingest/{provider}"
     label = connections.PROVIDERS[provider]
     result = {"provider": provider, "url": url, "updated": [], "skipped": [], "failed": [],
-              "error": None}
-    token_row = None
-    if not confirm_account:
-        result["error"] = (f"Confirm that no account-wide webhook URL is set in {label}: it "
-                           "would stop receiving its events.")
+              "error": None, "needs_confirm": False}
+    confirm_text = (f"{label} does not let hotato read its account-wide webhook URL. Confirm "
+                    f"that none is set in {label}'s dashboard (it would stop receiving its "
+                    "events), then set up again.")
+    token_row, minted = None, False
+    if provider == "retell" and not confirm_account:
+        result.update(error=confirm_text, needs_confirm=True)
     elif not connections.public_webhook_base(base):
         result["error"] = ("This server's address is not reachable from the internet, so "
                            f"{label} cannot send calls here. "
@@ -1363,24 +1396,27 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
         try:
             token = None
             if provider in WEBHOOK_TOKEN_NAMES:  # Retell signs its calls; Vapi needs a header
-                token, token_row = _new_token(db, ctx.project.id, WEBHOOK_TOKEN_NAMES[provider],
-                                              ["ingest"], None, user.id)
+                token, token_row, minted = _webhook_token(
+                    db, request.app.state.vault, ctx.project.id, provider, user.id)
             key = request.app.state.vault.decrypt(row.secret_enc)
             registrar = getattr(request.app.state, "webhook_registrar", None) \
                 or connections.register_webhook
-            got = registrar(provider, key, url, token)
+            kw = {"org_confirmed": True} if confirm_account and provider == "vapi" else {}
+            got = registrar(provider, key, url, token, **kw)
             result.update({k: list(got.get(k) or []) for k in ("updated", "skipped", "failed")})
+            result["org_url_set"] = bool(got.get("org_url_set"))
+        except connections.OrgUnreadable as exc:
+            result.update(error=f"Vapi did not show the organization ({exc}). " + confirm_text,
+                          needs_confirm=True)
         except ValueError as exc:
             result["error"] = str(exc)
-        if token_row is not None:
-            if not result["updated"]:
-                token_row.revoked_at = m.utcnow()  # nothing uses it
-            elif not result["failed"]:             # every agent now sends the new token
-                for old in db.scalars(select(m.ApiToken).where(
-                        m.ApiToken.project_id == ctx.project.id,
-                        m.ApiToken.name == WEBHOOK_TOKEN_NAMES[provider],
-                        m.ApiToken.id != token_row.id, m.ApiToken.revoked_at.is_(None))):
-                    old.revoked_at = m.utcnow()
+        if token_row is not None and minted and not result["updated"]:
+            token_row.revoked_at = m.utcnow()   # nothing uses it: drop it and forget it
+            mrow = _monitor_row(db, ctx.project.id)
+            st = dict(mrow.state) if isinstance(mrow.state, dict) else {}
+            st["webhook_tokens"] = {k: v for k, v in (st.get("webhook_tokens") or {}).items()
+                                    if k != provider}
+            mrow.state = json.loads(json.dumps(st))
     db.commit()
     if back == "settings":
         return render(request, "settings.html", **_settings_ctx(

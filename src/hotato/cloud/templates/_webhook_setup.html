@@ -6,14 +6,15 @@
 {% if webhook_result and webhook_result.provider == provider %}
 {% if webhook_result.error %}<p class="err" role="alert">{{ webhook_result.error }}</p>{% endif %}
 {% if webhook_result.updated %}<p class="ok" role="status">Webhook set on {{ webhook_result.updated|length }} agent{{ '' if webhook_result.updated|length == 1 else 's' }}: {{ webhook_result.updated|join(', ') }}.</p>{% endif %}
-{% for name, why in webhook_result.skipped %}<p class="muted">Left alone: {{ name }} ({{ why }}).</p>{% endfor %}
+{% if webhook_result.org_url_set %}<p class="muted">{{ providers[provider] }} already sends this account's events to another server URL, so no agent was changed.</p>{% endif %}
+{% if not webhook_result.org_url_set %}{% for name, why in webhook_result.skipped %}<p class="muted">Left alone: {{ name }} ({{ why }}).</p>{% endfor %}{% endif %}
 {% for name, why in webhook_result.failed %}<p class="err" role="alert">{{ name }}: {{ why }}.</p>{% endfor %}
 {% endif %}
 {% if ctx.is_owner and provider in ('vapi', 'retell') %}
 <form method="post" action="/p/{{ project.id }}/settings/connections/{{ provider }}/webhook/register" class="nm">
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="{{ wh_back }}">
-  <p><label><input type="checkbox" name="confirm_account" value="1" required> No account-wide webhook URL is set in {{ providers[provider] }}'s dashboard</label></p>
-  <p><button type="submit">Set up the webhook for me</button> <span class="muted">Points your {{ providers[provider] }} agents at hotato through {{ providers[provider] }}'s API. An agent that already has a webhook, or that a phone number's own server URL serves, is not changed.</span></p>
+  {% if provider == 'retell' or (webhook_result and webhook_result.provider == provider and webhook_result.needs_confirm) %}<p><label><input type="checkbox" name="confirm_account" value="1" required> No account-wide webhook URL is set in {{ providers[provider] }}'s dashboard</label></p>{% endif %}
+  <p><button type="submit">Set up the webhook for me</button> <span class="muted">Points your {{ providers[provider] }} agents at hotato through {{ providers[provider] }}'s API. An agent that already has a webhook, or that a phone number's or the organization's own server URL serves, is not changed.</span></p>
   {% if provider == 'retell' %}<p class="muted">Retell applies the change to each agent's latest draft: publish the agent in Retell for it to take effect.</p>{% endif %}
 </form>
 {% endif %}

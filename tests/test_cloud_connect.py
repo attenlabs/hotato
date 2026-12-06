@@ -145,7 +145,7 @@ def test_a_platform_without_a_pull_still_saves_after_its_test():
 def test_set_up_the_webhook_for_me_uses_the_registrar_and_reports_each_agent():
     calls = []
 
-    def registrar(provider, key, url, token=None):
+    def registrar(provider, key, url, token=None, **kw):
         calls.append((provider, key, url, bool(token)))
         return {"updated": ["Front desk"],
                 "skipped": [("Billing", "already sends to another webhook URL")],
@@ -168,7 +168,7 @@ def test_set_up_the_webhook_for_me_uses_the_registrar_and_reports_each_agent():
 
 
 def test_no_agent_updated_revokes_the_token_and_retell_needs_none():
-    app = make(registrar=lambda *a: {"updated": [], "skipped": [], "failed": []},
+    app = make(registrar=lambda *a, **k: {"updated": [], "skipped": [], "failed": []},
                public_url="https://app.example.com")
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
@@ -180,7 +180,7 @@ def test_no_agent_updated_revokes_the_token_and_retell_needs_none():
         (t,) = db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
         assert t.revoked_at is not None
     seen = []
-    app.state.webhook_registrar = lambda prov, key, url, token=None: seen.append((prov, token)) or \
+    app.state.webhook_registrar = lambda prov, key, url, token=None, **kw: seen.append((prov, token)) or \
         {"updated": ["A"], "skipped": [], "failed": []}
     b.post(f"{p}/settings/connections", {"provider": "retell", "api_key": "rk"},
            form_page=f"{p}/settings")
@@ -192,7 +192,7 @@ def test_no_agent_updated_revokes_the_token_and_retell_needs_none():
 
 def test_a_local_server_gets_the_copy_paste_fallback_not_a_vendor_call():
     called = []
-    app = make(registrar=lambda *a: called.append(a))
+    app = make(registrar=lambda *a, **k: called.append(a))
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
@@ -254,7 +254,7 @@ def test_register_webhook_vapi_keeps_other_fields_and_the_default_message_list(m
             {"id": "a2", "name": "Other", "server": {"url": "https://elsewhere.test/hook"}},
             {"id": "boom", "name": "Broken"},
             {"id": "a1", "name": "dup"}],
-        ("GET", "/phone-number"): []})
+        ("GET", "/org"): {"id": "o1"}, ("GET", "/phone-number"): []})
     monkeypatch.setattr("urllib.request.urlopen", api)
     out = connections.register_webhook("vapi", "vk", INGEST, token="hto_t")
     assert out["updated"] == ["Front desk", "Narrow"]
@@ -273,6 +273,7 @@ def test_register_webhook_vapi_keeps_other_fields_and_the_default_message_list(m
 
 def test_register_webhook_vapi_skips_assistants_a_phone_number_server_serves(monkeypatch):
     api = FakeVendorApi({
+        ("GET", "/org"): {"id": "o1"},
         ("GET", "/assistant"): [{"id": "a1", "name": "Front desk"},
                                 {"id": "a2", "name": "Billing"}],
         ("GET", "/phone-number"): [{"id": "p1", "assistantId": "a1",
@@ -283,7 +284,8 @@ def test_register_webhook_vapi_skips_assistants_a_phone_number_server_serves(mon
     assert [n for n, _ in out["skipped"]] == ["Front desk"]
     assert "phone number" in out["skipped"][0][1]
     # a phone-number server URL that names no assistant could serve any of them: none is changed
-    api = FakeVendorApi({("GET", "/assistant"): [{"id": "a1", "name": "A"}],
+    api = FakeVendorApi({("GET", "/org"): {"id": "o1"},
+                         ("GET", "/assistant"): [{"id": "a1", "name": "A"}],
                          ("GET", "/phone-number"): [{"id": "p1",
                                                      "server": {"url": "https://other.test/v"}}]})
     monkeypatch.setattr("urllib.request.urlopen", api)
@@ -338,31 +340,136 @@ def test_register_webhook_refuses_a_rejected_key_and_unknown_platform(monkeypatc
         connections.register_webhook("twilio", "k", "https://x.test/i")
 
 
-def test_set_up_needs_the_account_confirmation_and_reruns_revoke_old_tokens():
-    seen = []
-    app = make(registrar=lambda *a: seen.append(a) or
-               {"updated": ["A"], "skipped": [], "failed": []},
-               public_url="https://app.example.com")
+def _vapi_app(**kw):
+    app = make(public_url="https://app.example.com", **kw)
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
     b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk"},
            form_page=f"{p}/settings")
-    url = f"{p}/settings/connections/vapi/webhook/register"
+    return app, b, p, f"{p}/settings/connections/vapi/webhook/register"
+
+
+def test_an_org_server_url_that_is_set_is_not_overwritten_and_the_page_says_so(monkeypatch):
+    api = FakeVendorApi({("GET", "/org"): {"id": "o1", "server": {"url": "https://crm.example.test/v"}},
+                         ("GET", "/assistant"): [{"id": "a1", "name": "Front desk"}],
+                         ("GET", "/phone-number"): []})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    out = connections.register_webhook("vapi", "vk", INGEST, token="t")
+    assert out["updated"] == [] and out["org_url_set"] is True and api.patches == []
+    assert out["skipped"][0][0] == "Front desk" and "organization" in out["skipped"][0][1]
+    # the same through the page, with Vapi's HTTP mocked (no registrar injected)
+    app, b, p, url = _vapi_app()
+    r = b.post(url, {"back": "onboarding"}, form_page=f"{p}/onboarding")
+    assert r.status_code == 200 and "already sends this account's events to another server URL" in r.text
+    assert "Webhook set on" not in r.text and "confirm_account" not in r.text
+    assert api.patches == []
+
+
+def test_an_unset_org_server_url_lets_the_set_up_proceed_without_a_checkbox(monkeypatch):
+    api = FakeVendorApi({("GET", "/org"): {"id": "o1"},
+                         ("GET", "/assistant"): [{"id": "a1", "name": "Front desk"}],
+                         ("GET", "/phone-number"): []})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    app, b, p, url = _vapi_app()
+    assert 'name="confirm_account"' not in b.c.get(f"{p}/onboarding?provider=vapi").text
+    r = b.post(url, {"back": "onboarding"}, form_page=f"{p}/onboarding")
+    assert "Webhook set on 1 agent: Front desk" in r.text and len(api.patches) == 1
+    assert ("GET", "/org") in api.seen
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_refused_org_read_falls_back_to_the_confirmation_checkbox(monkeypatch, code):
+    def routes(q):
+        raise urllib.error.HTTPError("https://api.vapi.ai/org", code, "x", {}, None)
+    api = FakeVendorApi({("GET", "/assistant"): [{"id": "a1", "name": "Front desk"}],
+                         ("GET", "/phone-number"): []})
+    real = api.__call__
+
+    def call(req, timeout=None):
+        if req.full_url.endswith("/org"):
+            raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
+        return real(req, timeout)
+    monkeypatch.setattr("urllib.request.urlopen", call)
+    with pytest.raises(connections.OrgUnreadable):
+        connections.register_webhook("vapi", "vk", INGEST, token="t")
+    app, b, p, url = _vapi_app()
+    r = b.post(url, {"back": "onboarding"}, form_page=f"{p}/onboarding")
+    assert "did not show the organization" in r.text and 'name="confirm_account"' in r.text
+    assert api.patches == []
+    r = b.post(url, {"back": "onboarding", "confirm_account": "1"}, form_page=f"{p}/onboarding")
+    assert "Webhook set on 1 agent: Front desk" in r.text and len(api.patches) == 1
+
+
+def test_retell_still_asks_for_the_account_confirmation_first():
+    seen = []
+    app = make(registrar=lambda *a, **k: seen.append(a) or
+               {"updated": ["A"], "skipped": [], "failed": []},
+               public_url="https://app.example.com")
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    b.post(f"{p}/settings/connections", {"provider": "retell", "api_key": "rk"},
+           form_page=f"{p}/settings")
+    url = f"{p}/settings/connections/retell/webhook/register"
     r = b.post(url, {"back": "settings"}, form_page=f"{p}/settings")
-    assert "Confirm that no account-wide webhook URL is set" in r.text and seen == []
-    for _ in range(2):
-        b.post(url, {"back": "settings", "confirm_account": "1"}, form_page=f"{p}/settings")
+    assert "does not let hotato read its account-wide webhook URL" in r.text and seen == []
+    b.post(url, {"back": "settings", "confirm_account": "1"}, form_page=f"{p}/settings")
+    assert len(seen) == 1
+
+
+def test_reruns_reuse_one_webhook_token_and_the_set_up_is_rate_limited():
+    outcomes = iter([{"updated": ["A"], "skipped": [], "failed": [("B", "Vapi answered HTTP 500")]}] * 20)
+    tokens = []
+
+    def registrar(provider, key, url, token=None, **kw):
+        tokens.append(token)
+        return next(outcomes)
+
+    app, b, p, url = _vapi_app(registrar=registrar)
+    for _ in range(6):                     # some agents update, some fail: every run
+        r = b.post(url, {"back": "settings"}, form_page=f"{p}/settings")
+        assert r.status_code == 200
     with app.state.sessions() as db:
         toks = list(db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid)))
-    assert len(toks) == 2 and [t.revoked_at is not None for t in toks].count(True) == 1
-    # a re-run where one agent failed keeps the earlier token working
-    app.state.webhook_registrar = lambda *a: {"updated": ["A"], "skipped": [],
-                                              "failed": [("B", "Vapi answered HTTP 500")]}
-    b.post(url, {"back": "settings", "confirm_account": "1"}, form_page=f"{p}/settings")
-    with app.state.sessions() as db:
-        live = [t for t in db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
-                if t.revoked_at is None]
-    assert len(live) == 2
+    assert len(toks) == 1 and toks[0].revoked_at is None and len(set(tokens)) == 1
+    r = b.post(url, {"back": "settings"}, form_page=f"{p}/settings")
+    assert r.status_code == 429                                       # 6 per 10 minutes
+
+
+def _paged(items):
+    """A Vapi list endpoint: newest first, 100 a page, createdAtLt cursor."""
+    def route(q):
+        from urllib.parse import parse_qs
+        cut = parse_qs(q).get("createdAtLt", [None])[0]
+        rows = [i for i in items if cut is None or i["createdAt"] < cut]
+        return rows[:100]
+    return route
+
+
+def test_vapi_lists_are_paged_so_a_phone_server_past_the_first_hundred_is_seen(monkeypatch):
+    assistants = [{"id": f"a{i}", "name": f"A{i}", "createdAt": f"2026-12-05T10:00:0{i}.000Z"}
+                  for i in range(5)]
+    phones = [{"id": f"p{i}", "createdAt": f"2026-12-06T09:{59 - i // 60:02d}:{59 - i % 60:02d}.000Z"}
+              for i in range(100)]
+    phones.append({"id": "p-late", "assistantId": "a2", "createdAt": "2026-12-01T00:00:00.000Z",
+                   "server": {"url": "https://other.test/v"}})
+    api = FakeVendorApi({("GET", "/org"): {"id": "o"},
+                         ("GET", "/assistant"): _paged(assistants),
+                         ("GET", "/phone-number"): _paged(phones)})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    out = connections.register_webhook("vapi", "vk", INGEST, token="t")
+    assert sorted(out["updated"]) == ["A0", "A1", "A3", "A4"]
+    assert [n for n, _ in out["skipped"]] == ["A2"]        # served by a phone number on page two
+    assert sum(p.startswith("/phone-number?") for _, p in api.seen) == 2
+    assert any("createdAtLt" in p for _, p in api.seen if p.startswith("/phone-number?"))
+
+
+def test_vapi_assistant_list_follows_the_cursor_too(monkeypatch):
+    items = [{"id": f"x{i}", "name": f"X{i}", "createdAt": f"2026-12-06T{i // 60:02d}:{i % 60:02d}:00.000Z"}
+             for i in range(149, -1, -1)]
+    api = FakeVendorApi({("GET", "/assistant"): _paged(items)})
+    monkeypatch.setattr("urllib.request.urlopen", api)
+    got = connections._vapi_all("/assistant", "vk", 5)
+    assert len(got) == 150 and len({g["id"] for g in got}) == 150
 
 
 def test_public_webhook_base():
