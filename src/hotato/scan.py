@@ -563,6 +563,27 @@ def scan_tracks(
         )
         if not agent_at_onset:
             continue
+        # A caller run that resumes, after a pause of at most burst_bridge_sec,
+        # a burst the caller began BEFORE the agent's current (bridged) run is
+        # the caller keeping a floor it already held: the agent is the one who
+        # came in, which block 2 reports. It is not a fresh barge-in.
+        j = cs - 1
+        while j >= 0 and not caller_ov[j]:
+            j -= 1
+        if j >= 0 and cs - 1 - j <= bridge_frames:
+            b0, gap = j, 0
+            for k in range(j, -1, -1):
+                if caller_ov[k]:
+                    b0, gap = k, 0
+                else:
+                    gap += 1
+                    if gap > bridge_frames:
+                        break
+            a0 = cs
+            while a0 > 0 and agent_br[a0 - 1]:
+                a0 -= 1
+            if agent_br[cs] and b0 < a0:
+                continue
         search_end = min(n, cs + search_frames)
         q = _agent_quiet_point(agent, cs, search_end, quiet_frames, n)
         overlap_end = q if q is not None else search_end
@@ -674,6 +695,13 @@ def scan_tracks(
         overlap = (k - a_start) * hop
         if overlap < scan_cfg.min_overlap_sec - 1e-9:
             continue
+        # The overlap REPORTED runs on the bridged tracks, so a breath or a
+        # comma pause on either side does not cut the measurement short; the
+        # continuous stretch above stays the listing feature.
+        kb = a_start
+        while kb < n and caller_br[kb] and agent_br[kb]:
+            kb += 1
+        measured_ts = (kb - a_start) * hop
         # A short caller burst the agent started over is a backchannel, not a
         # caller holding the floor.
         for cs, ce in caller_runs:
@@ -705,7 +733,7 @@ def scan_tracks(
             "t_sec": round(a_start * hop, 3),
             "kind": "agent_start_during_caller",
             "durations": {
-                "overlap_sec": round(overlap, 3),
+                "overlap_sec": round(measured_ts, 3),
                 "caller_kept_talking_sec": (
                     round(max(0, te - a_start) * hop, 3)
                     if te is not None else None
