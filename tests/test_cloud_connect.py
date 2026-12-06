@@ -654,3 +654,22 @@ def test_the_trends_nav_link_appears_only_when_the_trends_route_exists():
     assert ">Trends</a>" not in b.c.get(f"{p}/alerts").text
     app.add_api_route("/p/{pid}/trends", lambda pid: "ok", methods=["GET"])
     assert f'<a href="{p}/trends" >Trends</a>' in b.c.get(f"{p}/alerts").text
+
+
+def test_changing_the_monitor_connection_revokes_the_stored_webhook_token():
+    app, b, p, url = _vapi_app(registrar=lambda *a, **k: {"updated": ["A"], "skipped": [],
+                                                           "failed": []})
+    b.post(url, {"back": "settings"}, form_page=f"{p}/settings")
+    with app.state.sessions() as db:
+        (tok,) = db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
+        assert tok.revoked_at is None
+        assert "webhook_tokens" in db.get(m.ProjectMonitor, b.pid).state
+    b.post(f"{p}/settings/connections", {"provider": "retell", "api_key": "rk"},
+           form_page=f"{p}/settings")
+    r = b.post(f"{p}/settings/monitor", {"schedule": "hourly", "provider": "retell"},
+               form_page=f"{p}/settings")
+    assert r.status_code == 303
+    with app.state.sessions() as db:
+        (tok,) = db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
+        assert tok.revoked_at is not None
+        assert "webhook_tokens" not in db.get(m.ProjectMonitor, b.pid).state

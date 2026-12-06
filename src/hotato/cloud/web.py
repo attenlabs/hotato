@@ -729,6 +729,21 @@ def alerts_save(request: Request, rules_json: str = Form(""),
     return redirect(f"/p/{ctx.project.id}/alerts?saved=1")
 
 
+def _revoke_webhook_tokens(db, vault, row: m.ProjectMonitor) -> None:
+    """Revoke the platform webhook header tokens stored on a monitor row's state, so
+    clearing that state never leaves a live token nobody can find."""
+    st = row.state if isinstance(row.state, dict) else {}
+    for enc in (st.get("webhook_tokens") or {}).values():
+        try:
+            raw = vault.decrypt(enc)
+        except ValueError:
+            continue
+        for tok in db.scalars(select(m.ApiToken).where(
+                m.ApiToken.project_id == row.project_id,
+                m.ApiToken.token_hash == sha256_hex(raw), m.ApiToken.revoked_at.is_(None))):
+            tok.revoked_at = m.utcnow()
+
+
 def _monitor_row(db, project_id) -> m.ProjectMonitor:
     row = db.get(m.ProjectMonitor, project_id)
     if row is None:
@@ -762,6 +777,7 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
     row = _monitor_row(db, ctx.project.id)
     provider = provider or (conns[0] if len(conns) == 1 else None)
     if provider != row.provider:
+        _revoke_webhook_tokens(db, request.app.state.vault, row)  # the state below is wiped
         row.provider, row.cursor, row.state = provider, None, {}
         row.next_run_at = None
     if schedule != row.schedule:
