@@ -21,11 +21,6 @@ This one compares the LIVE site with the LIVE product, nightly, read-only:
   3. crawl     every URL in the sitemaps answers 200, every internal link on
                those pages resolves, and the version the site shows (/VERSION,
                the pages' ``softwareVersion``) is PyPI's latest.
-  4. deploy    the last finished run of the ``deploy`` workflow on main of the
-               product repository succeeded (GitHub API, read-only).
-  5. app       when app.hotato.dev resolves: ``/health`` answers ``{"ok": true}``
-               and its TLS certificate has more than 14 days left. SKIP when the
-               name does not resolve (the hosted app is not live yet).
 
 Each check prints PASS / FAIL / SKIP with a one-line reason, then its details.
 Exit 1 when any check FAILs, else 0. Stdlib only; writes nothing outside a
@@ -38,15 +33,12 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures as cf
-import datetime as dt
 import html
 import json
 import os
 import re
 import shlex
 import shutil
-import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -56,14 +48,11 @@ import urllib.parse
 import urllib.request
 
 SITE = os.environ.get("TRUTH_SITE_URL", "https://hotato.dev").rstrip("/")
-APP = os.environ.get("TRUTH_APP_URL", "https://app.hotato.dev").rstrip("/")
 REPO = os.environ.get("TRUTH_PRODUCT_REPO") or os.environ.get("GITHUB_REPOSITORY") or "attenlabs/hotato"
 SITE_REPO = os.environ.get("TRUTH_SITE_REPO", "quantumCF/hotato-site")
-DEPLOY_WORKFLOW = "deploy.yml"
 UA = "hotato-truth-check/1 (+https://github.com/attenlabs/hotato)"
-CERT_MIN_DAYS = 14
 CMD_TIMEOUT_S = 300
-CHECKS = ("install", "claims", "crawl", "deploy", "app")
+CHECKS = ("install", "claims", "crawl")
 
 
 class Result:
@@ -533,76 +522,6 @@ def check_claims(latest, keep, python=None):
     return Result("claims", "PASS", head + last.replace("check-claims: ", "")[:400], detail)
 
 
-def github_get(path):
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    status, body = fetch(f"https://api.github.com{path}", headers=headers)
-    if status != 200 and not token and shutil.which("gh"):
-        cp = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
-        if cp.returncode == 0:
-            return 200, cp.stdout.encode()
-    return status, body
-
-
-def check_deploy():
-    status, body = github_get(f"/repos/{REPO}/actions/workflows/{DEPLOY_WORKFLOW}/runs"
-                              "?branch=main&per_page=20")
-    if status != 200:
-        return Result("deploy", "FAIL", f"GitHub API answered {status} for the deploy runs of {REPO}")
-    try:
-        runs = json.loads(body).get("workflow_runs", [])
-    except ValueError:
-        return Result("deploy", "FAIL", "GitHub API answered with something that is not JSON")
-    # A run cancelled by the workflow's concurrency group was replaced by a newer one: not a verdict.
-    runs = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")]
-    if not runs:
-        return Result("deploy", "FAIL", f"no finished deploy run on main of {REPO}")
-    r = runs[0]
-    line = (f"run {r['id']} ({r.get('event')}, {r.get('created_at')}, {r['head_sha'][:12]}): "
-            f"{r.get('conclusion')}")
-    if r.get("conclusion") != "success":
-        return Result("deploy", "FAIL", f"the last deploy on main did not succeed: {line}",
-                      [r.get("html_url", "")])
-    return Result("deploy", "PASS", f"the last deploy on main succeeded: {line}")
-
-
-def cert_days_left(host, port=443, timeout=20, at=None):
-    ctx = ssl.create_default_context()
-    with socket.create_connection((host, port), timeout=timeout) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as tls:
-            cert = tls.getpeercert()
-    end = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
-    return (end - (at or dt.datetime.now(dt.timezone.utc))).total_seconds() / 86400
-
-
-def check_app(app=APP):
-    host = urllib.parse.urlparse(app).hostname
-    try:
-        socket.getaddrinfo(host, 443)
-    except (socket.gaierror, UnicodeError):
-        return Result("app", "SKIP", f"{host} does not resolve (the hosted app is not live)")
-    problems = []
-    status, body = fetch(f"{app}/health")
-    try:
-        ok = status == 200 and json.loads(body).get("ok") is True
-    except (ValueError, AttributeError):
-        ok = False
-    if not ok:
-        problems.append(f"/health answered {status} {body[:80]!r}")
-    try:
-        days = cert_days_left(host)
-        if days <= CERT_MIN_DAYS:
-            problems.append(f"the TLS certificate expires in {days:.1f} days (limit {CERT_MIN_DAYS})")
-    except (OSError, ssl.SSLError, KeyError, ValueError) as e:
-        days = None
-        problems.append(f"TLS: {type(e).__name__}: {e}")
-    if problems:
-        return Result("app", "FAIL", "; ".join(problems))
-    return Result("app", "PASS", f"{host}/health ok; certificate valid {days:.0f} more days")
-
-
 # ---- main --------------------------------------------------------------------------
 
 def run(only=CHECKS, keep=None):
@@ -636,10 +555,6 @@ def run(only=CHECKS, keep=None):
             results.append(guarded("claims", lambda: check_claims(latest, keep, py)))
         if "crawl" in only and latest and crawl:
             results.append(guarded("crawl", lambda: check_crawl(crawl, latest)))
-        if "deploy" in only:
-            results.append(guarded("deploy", check_deploy))
-        if "app" in only:
-            results.append(guarded("app", check_app))
     finally:
         if own_tmp:
             shutil.rmtree(keep, ignore_errors=True)

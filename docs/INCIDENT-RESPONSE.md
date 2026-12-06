@@ -1,7 +1,6 @@
 # Incident response
 
-How Attention Labs handles a security or availability incident in the hosted
-team console and in what we publish (the `hotato` package, its container
+How Attention Labs handles a security or availability incident in what we publish (the `hotato` package, its container
 images and this repository). It is our process: who does what, how fast, who
 we tell, and how we learn from it. Vulnerability reports from outside start in
 [`SECURITY.md`](../SECURITY.md) and enter this process once confirmed.
@@ -9,17 +8,16 @@ we tell, and how we learn from it. Vulnerability reports from outside start in
 ## What counts as an incident
 
 Any event that harms, or credibly threatens, the confidentiality, integrity or
-availability of customer data or of the hosted console, or the integrity of a
-release. Examples: unauthorised access to a workspace, a leaked credential or
-signing identity, a tampered release artifact, data exposed across tenants,
-lost recordings, or the hosted console down for customers.
+availability of customer data, or the integrity of a release. Examples: a
+leaked credential or signing identity, a tampered release artifact, or data
+exposed in a deployment we operate.
 
 ## Severity levels
 
 | Level | Meaning | Examples | Response starts |
 |---|---|---|---|
 | SEV1 | Customer data exposed or altered, or a release compromised | cross-tenant read, leaked database credentials, a malicious package or image published | immediately, any hour |
-| SEV2 | Credible threat to customer data, or the hosted console unusable for most customers | exploitable vulnerability with no evidence of use, full outage, failed backups | within 4 hours |
+| SEV2 | Credible threat to customer data, or a service we operate unusable for most customers | exploitable vulnerability with no evidence of use, full outage, failed backups | within 4 hours |
 | SEV3 | Limited impact, workaround exists | one feature down, degraded latency, a low-severity vulnerability | next business day |
 
 When unsure, pick the higher level; it can be lowered later, with the reason

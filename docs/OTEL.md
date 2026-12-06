@@ -7,7 +7,7 @@ or LangSmith over OTLP, see [`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md).
 
 ## The console's OTLP/HTTP receiver (`POST /v1/traces`)
 
-The hosted and self-hosted console accepts OpenTelemetry traces at
+The self-hosted console accepts OpenTelemetry traces at
 `/v1/traces`, the path every OTLP/HTTP exporter posts to. Point your voice
 agent's exporter at the console with a project API token (Settings > API
 tokens):

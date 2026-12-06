@@ -2,7 +2,7 @@
 
 How Hotato versions what it ships, what counts as a breaking change, and how
 long something deprecated keeps working. It covers the package (CLI, Python API,
-JSON outputs, MCP server) and the hosted console's machine API.
+JSON outputs, MCP server) and the console's machine API.
 
 ## The package
 

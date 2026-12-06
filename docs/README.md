@@ -9,7 +9,7 @@ Regression tests for voice agents. Find the calls where your voice agent broke. 
 - Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
 - Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
 - CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
-- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted or hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](CLOUD-API.md)
+- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](CLOUD-API.md)
 - Every command, with an example: [CLI.md](CLI.md)
 - Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
 

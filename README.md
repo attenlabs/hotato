@@ -107,7 +107,7 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 
 ## More
 
-[Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Hosted pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
+[Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
 
 ## License
 
