@@ -362,3 +362,47 @@ def test_webhook_files_use_forward_slashes_on_a_windows_style_checkout(
     assert all("\\" not in f for f in result["files"]), result["files"]
     assert ".github/workflows/deploy.yml" in result["files"]
     assert "tests/test_webhook_contract.py" in result["files"]
+
+
+# --- the fixtures step needs a scenario file, not just a .gitkeep ------------
+
+def _fixtures_step_script(text: str, marker: str) -> str:
+    """The shell lines of the fixtures guard, with the real hotato run swapped
+    for a marker echo so the guard itself is what runs."""
+    lines = []
+    keep = False
+    for ln in text.splitlines():
+        if "fixtures/scenarios/*.json" in ln:
+            keep = True
+        if keep:
+            lines.append(ln.strip())
+            if ln.strip() == "fi":
+                break
+    script = "\n".join(lines)
+    script = re.sub(r"\S*hotato run [^>]*> fixtures-run\.json", f"echo {marker}", script)
+    assert marker in script
+    return script
+
+
+def _run_sh(script: str, cwd) -> str:
+    import subprocess
+    return subprocess.run(["sh", "-c", script], cwd=str(cwd), capture_output=True,
+                          text=True, check=True).stdout
+
+
+@pytest.mark.parametrize("which", ["github", "gitlab"])
+def test_fixtures_step_skips_on_gitkeep_only_and_runs_with_a_scenario(tmp_path, which):
+    if which == "github":
+        assert _scaffold(tmp_path / "r") == 0
+        repo = tmp_path / "r"
+        text = (repo / ".github" / "workflows" / "hotato-contracts.yml").read_text(
+            encoding="utf-8")
+        script = _fixtures_step_script(text, "RAN")
+    else:
+        repo = tmp_path / "r"
+        assert _scaffold(repo) == 0
+        script = _fixtures_step_script("\n".join(initcmd._ci_gate_lines()[1]), "RAN")
+    assert (repo / "fixtures" / "scenarios" / ".gitkeep").is_file()
+    assert "RAN" not in _run_sh(script, repo)
+    (repo / "fixtures" / "scenarios" / "s1.json").write_text("{}", encoding="utf-8")
+    assert "RAN" in _run_sh(script, repo)

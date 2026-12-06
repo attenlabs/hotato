@@ -20,7 +20,7 @@ agent   ============XXXXXX............
 = speaking   X both talking (talk-over)   . silent
 ```
 
-This result re-measures stored evidence. It does not test the current agent.
+FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (add replay-agent / --replay-agent to replay the pinned caller against it).
 
 ### Compared with the base branch (`main`)
 

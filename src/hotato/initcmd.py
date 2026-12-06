@@ -463,8 +463,7 @@ def _starter_workflow_yaml(stack: str) -> str:
         "",
         "      - name: Run regression fixtures",
         "        run: |",
-        '          if [ -d fixtures/scenarios ] && '
-        '[ -n "$(ls -A fixtures/scenarios 2>/dev/null)" ]; then',
+        "          if ls fixtures/scenarios/*.json >/dev/null 2>&1; then",
         "            hotato run --scenarios fixtures/scenarios --audio "
         "fixtures/audio --format json > fixtures-run.json",
         "          else",
@@ -991,8 +990,7 @@ def _ci_gate_lines(hotato_bin: str = "hotato") -> tuple:
         "fi",
     ]
     fixtures = [
-        "if [ -d fixtures/scenarios ] && "
-        '[ -n "$(ls -A fixtures/scenarios 2>/dev/null)" ]; then',
+        "if ls fixtures/scenarios/*.json > /dev/null 2>&1; then",
         f"  {hotato_bin} run --scenarios fixtures/scenarios --audio "
         "fixtures/audio --format json > fixtures-run.json",
         "else",
