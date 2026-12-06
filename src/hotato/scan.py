@@ -406,6 +406,14 @@ def _bridged(track: List[bool], max_gap: int) -> List[bool]:
     return out
 
 
+def _trim_back(track: List[bool], i: int, lo: int = 0) -> int:
+    """The frame where the quiet run ending at ``i`` (exclusive) began on
+    ``track``: a padded run end pulled back to its last frame of energy."""
+    while i > lo and not track[i - 1]:
+        i -= 1
+    return i
+
+
 def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
                        quiet_frames: int, n: int) -> Optional[int]:
     """First frame in [start, search_end) where the agent goes quiet and
@@ -635,8 +643,8 @@ def scan_tracks(
                 "durations": {"overlap_sec": round(measured, 3)},
                 "agent_reaction": {
                     "went_silent_within_search": q is not None,
-                    "after_sec": round((q - cs) * hop, 3) if q is not None
-                                 else None,
+                    "after_sec": (round(max(0, _trim_back(agent_ov, q, cs) - cs) * hop, 3)
+                                  if q is not None else None),
                     "search_window_sec": cfg.max_search_sec,
                 },
                 "_salience": measured,
@@ -744,9 +752,12 @@ def scan_tracks(
         })
 
     # 3. the caller finished a turn and the agent's next utterance came late.
+    covered_until = -1
     for idx, (cs, ce) in enumerate(caller_runs):
         if ce >= n:
             continue  # caller still talking at end of recording
+        if ce < covered_until:
+            continue  # inside a wait already reported (a "hello?" in dead air)
         nxt_caller = (caller_runs[idx + 1][0]
                       if idx + 1 < len(caller_runs) else None)
         if nxt_caller is not None and nxt_caller - ce < silence_frames:
@@ -771,12 +782,25 @@ def scan_tracks(
         # been left waiting for the whole stretch to the agent's eventual reply.
         end_wait = next_agent
         if nxt_caller is not None and (end_wait is None or nxt_caller < end_wait):
-            end_wait = nxt_caller
+            # ... but only when the caller goes on with a turn. A "hello?" or a
+            # click (all the caller's sound before the agent answers together no
+            # longer than backchannel_max_sec) is the caller still waiting: the
+            # agent's silence goes on, and it is one wait, reported once.
+            stop = next_agent if next_agent is not None else n
+            talk = sum(1 for k in range(start, stop) if caller_ov[k]) * hop
+            if talk > scan_cfg.backchannel_max_sec:
+                end_wait = nxt_caller
+            else:
+                covered_until = stop
         gap = ((end_wait - start) if end_wait is not None else (n - start)) * hop
         if gap < min_gap_sec:
             continue
+        # Reported from the last frame of energy, not the padded run end (the
+        # listing decision above is unchanged).
+        start_t = _trim_back(agent_ov if start != ce else caller_ov, start, 0)
+        gap = ((end_wait - start_t) if end_wait is not None else (n - start_t)) * hop
         candidates.append({
-            "t_sec": round(ce * hop, 3),
+            "t_sec": round(_trim_back(caller_ov, ce, cs) * hop, 3),
             "kind": "long_response_gap",
             "durations": {"gap_sec": round(gap, 3)},
             "agent_reaction": {
@@ -836,8 +860,10 @@ def scan_tracks(
         caller_nearby = any(caller[k] for k in range(lo, hi))
         if caller_nearby:
             continue  # caller energy nearby explains the drop
+        a_end_t = _trim_back(agent_ov, a_end, a_start)
+        trailing = silence_end - a_end_t
         candidates.append({
-            "t_sec": round(a_end * hop, 3),
+            "t_sec": round(a_end_t * hop, 3),
             "kind": "agent_stop_no_caller",
             "durations": {
                 "trailing_silence_sec": round(trailing * hop, 3),
