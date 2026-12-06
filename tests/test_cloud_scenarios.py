@@ -360,9 +360,20 @@ def test_evaluator_settings_and_results(tmp_path):
     assert any(k.startswith("assert_pack:") for k in keys)
     with state.sessions() as db:
         _u, p = _project(db, m)
+        # A call's timing numbers come from its timing block (cloud/timing.py),
+        # here recomputed from the stored incidents: the 1.00 s overlap is a
+        # missed interruption (the caller cut in), not talk-over, so the
+        # talk-over seconds read 0 and the missed-interruption rule fails. The
+        # old assertions read talk-over from the timeline's both-talking band,
+        # the source of the "Talk-over: pass" beside "Talk-over, total 5.63 s"
+        # contradiction the app walkthrough found.
         call = m.Call(project_id=p.id, call_id="c1", stack="vapi", ts=m.utcnow(),
                       scored_at=m.utcnow(), duration_s=30.0, score=0.0,
-                      incidents=[{"type": "barge-in", "severity": "critical", "at_s": 1.0}],
+                      incidents=[{"type": "barge-in", "severity": "critical", "at_s": 1.0,
+                                  "detail": "overlap=1.00s  agent did not go silent within "
+                                            "3.0s"},
+                                 {"type": "dead-air", "severity": "critical", "at_s": 4.0,
+                                  "detail": "gap=6.00s  next agent onset 10.00s"}],
                       alerts_fired=[], timeline={"duration": 13.0, "caller_spans": [[0, 2]],
                                                  "agent_spans": [[1, 4], [10, 12]],
                                                  "talkover_spans": [[1, 2]]})
@@ -370,15 +381,18 @@ def test_evaluator_settings_and_results(tmp_path):
         db.flush()
         res = {r["key"]: r for r in evaluators.for_call(db, p.id, call)}
         assert res["critical_count"]["verdict"] == "fail"
-        assert res["talk_over_s"]["verdict"] == "measured" and res["talk_over_s"]["value"] == 1.0
-        assert res["longest_silence_s"]["value"] == 6.0
-        assert res["longest_silence_s"]["verdict"] == "fail"
+        assert res["talk_over_s"]["verdict"] == "measured" and res["talk_over_s"]["value"] == 0.0
+        assert res["missed_interruption_max_s"]["value"] == 1.0
+        assert res["missed_interruption_max_s"]["verdict"] == "fail"
+        assert res["dead_air_longest_s"]["value"] == 6.0
+        assert res["dead_air_longest_s"]["verdict"] == "fail"
+        assert "longest_silence_s" not in res and "score" not in res
         form = {f"on:{k}": "1" for k in keys if k != "critical_count"}
-        form.update({"op:talk_over_s": "<=", "th:talk_over_s": "0.5"})
+        form.update({"op:talk_over_s": "<", "th:talk_over_s": "0"})
         evaluators.save(db, p.id, evaluators.parse_form(form), "u")
         res = {r["key"]: r for r in evaluators.for_call(db, p.id, call)}
         assert "critical_count" not in res
-        assert res["talk_over_s"]["verdict"] == "fail" and res["talk_over_s"]["rule"] == "<= 0.5"
+        assert res["talk_over_s"]["verdict"] == "fail" and res["talk_over_s"]["rule"] == "< 0"
         for bad in ("abc", "nan", "inf"):
             with pytest.raises(evaluators.FormError, match="number"):
                 evaluators.parse_form({"th:talk_over_s": bad})

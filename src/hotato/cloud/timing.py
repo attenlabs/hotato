@@ -445,8 +445,8 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
 
 # ---------------------------------------------------------- the call page
 
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'s' * (n != 1)}"
+def _plural(n: int, word: str, many: Optional[str] = None) -> str:
+    return f"{n} {word if n == 1 else (many or word + 's')}"
 
 
 def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -482,7 +482,7 @@ def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
         if fault == SLOW:
             n = block.get("reply_count")
             if n:
-                value = (f"{count} of {_plural(n, 'reply')}" if count else f"none of {_plural(n, 'reply')}") + (
+                value = (f"{count} of {_plural(n, 'reply', 'replies')}" if count else f"none of {_plural(n, 'reply', 'replies')}") + (
                     f"; P50 {block['reply_p50_s']:.2f} s, P95 {block['reply_p95_s']:.2f} s, "
                     f"slowest {block['reply_max_s']:.2f} s")
             elif n == 0:

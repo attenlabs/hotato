@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from . import turns
+from . import timing, turns
 from .simcases import JUDGED_BY_MODEL, REPLIED
 
 OPS = {"<=": operator.le, "<": operator.lt, ">=": operator.ge, ">": operator.gt,
@@ -40,27 +40,59 @@ def _metric(key, label, group, unit, applies, desc, op="<=", threshold=None, ena
             "enabled": enabled}
 
 
+# Production calls: the four faults and reply time, read from the call's timing
+# block (timing.py), the one source every page uses. Default rules are the
+# CLI's own bars, so a call passes here exactly when `hotato check` finds no
+# critical incident of that fault on the same recording.
+TIMING_METRICS = (
+    _metric("reply_p50_s", "Reply time P50", "timing", "s", ("call",),
+            timing.GLOSSARY["reply_p50"]["definition"]),
+    _metric("reply_p95_s", "Reply time P95", "timing", "s", ("call",),
+            timing.GLOSSARY["reply_p95"]["definition"]),
+    _metric("reply_max_s", "Slow reply: slowest reply", "timing", "s", ("call",),
+            timing.GLOSSARY["slow_reply"]["definition"], threshold=timing.SLOW_REPLY_S),
+    _metric("talk_over_max_s", "Talk-over: longest", "timing", "s", ("call",),
+            timing.GLOSSARY["talk_over"]["definition"],
+            threshold=timing.TALK_OVER_CRITICAL_S),
+    _metric("missed_interruption_max_s", "Missed interruption: longest", "timing", "s",
+            ("call",), timing.GLOSSARY["missed_interruption"]["definition"],
+            threshold=timing.TALK_OVER_CRITICAL_S),
+    _metric("dead_air_longest_s", "Dead air: longest", "timing", "s", ("call",),
+            timing.GLOSSARY["dead_air"]["definition"], op="<", threshold=timing.DEAD_AIR_S),
+    _metric("talk_over_rate", "Talk-over rate", "timing", "s/min", ("call",),
+            timing.GLOSSARY["talk_over_rate"]["definition"]),
+)
+
+# The keys prompt2tests mirrors (_METRIC_KEYS): a generated suite may name them.
 METRICS = (
+    # On a call, the talk-over fault's seconds (timing.py); on a simulated case,
+    # the case's measured both-talking seconds.
     _metric("talk_over_s", "Talk-over", "timing", "s", ("call", "case"),
-            "Seconds both voices were active at once."),
-    _metric("longest_silence_s", "Longest silence", "timing", "s", ("call", "case"),
+            "Seconds of talk-over: on a call, the seconds the agent spoke over a caller "
+            "who had the floor; on a simulated case, seconds both voices were active."),
+    _metric("longest_silence_s", "Longest silence", "timing", "s", ("case",),
             "The longest stretch with neither voice active.", threshold=turns.DEAD_AIR_S),
-    _metric("reply_latency_mean_ms", "Mean reply latency", "timing", "ms", ("case",),
-            "Mean measured round trip from a caller turn to the agent's reply."),
-    _metric("reply_latency_max_ms", "Slowest reply", "timing", "ms", ("case",),
-            "The slowest measured reply of the call."),
+    _metric("reply_latency_mean_ms", "Mean reply latency (simulated)", "timing", "ms",
+            ("case",), "Mean measured round trip from a scripted caller turn to the agent's "
+                       "reply, in a simulated run."),
+    _metric("reply_latency_max_ms", "Slowest reply latency (simulated)", "timing", "ms",
+            ("case",), "The slowest measured round trip of a simulated run."),
     _metric("duration_s", "Call length", "timing", "s", ("call", "case"),
             "Length of the call."),
     _metric("critical_count", "Critical incidents", "calls", "", ("call",),
-            "Critical barge-in, talk-over or dead-air moments the scanner found.",
+            "Critical talk-over, missed interruption or dead-air moments the scanner found.",
             threshold=0.0),
     _metric("incident_count", "Incidents", "calls", "", ("call", "case"),
             "Every candidate moment the scanner found, any severity."),
-    _metric("score", "Call score", "calls", "", ("call",),
-            "The score the monitor stored for the call.", op=">="),
+    # Retired: the 0-100 stability score only repeated the critical-incident
+    # verdict. Off by default and never given a value, so it shows no result;
+    # the key stays while prompt2tests still lists it.
+    _metric("score", "Stability score (retired)", "calls", "", ("call",),
+            "Retired: use Critical incidents.", op=">=", enabled=False),
     _metric("tool_calls", "Tool calls", "calls", "", ("case",),
             "Tool calls the agent target reported.", op=">="),
 )
+RETIRED = ("score",)
 
 CHECKS = (
     {"key": "check:turn_taking", "label": "Turn-taking verdict", "match": turns.CRITERION + ":",
@@ -85,7 +117,7 @@ def catalogue() -> List[Dict[str, Any]]:
 @functools.lru_cache(maxsize=1)
 def _catalogue() -> tuple:
     from .. import assert_, assert_packs, rubric
-    out = [dict(e) for e in METRICS]
+    out = [dict(e) for e in TIMING_METRICS + METRICS]
     for c in CHECKS:
         out.append({"key": c["key"], "label": c["label"], "group": "checks", "type": "check",
                     "applies": ("case",), "description": c["description"], "match": c["match"],
@@ -181,16 +213,16 @@ def _spans_total(tl: Dict[str, Any], key: str) -> Optional[float]:
 
 
 def call_metrics(call: m.Call) -> Dict[str, Any]:
-    """The metric values a production call carries."""
+    """The metric values a production call carries, all from its timing block
+    (measured on the recording, or recomputed from stored incidents)."""
     incs = [i for i in call.incidents or [] if isinstance(i, dict)]
-    tl = call.timeline if isinstance(call.timeline, dict) else {}
-    quiet = turns.silences(tl) if tl.get("caller_spans") is not None else None
-    return {"score": call.score, "duration_s": call.duration_s,
+    t = timing.call_timing(call)
+    return {"duration_s": call.duration_s,
             "incident_count": len(incs),
             "critical_count": sum(1 for i in incs if i.get("severity") == "critical"),
-            "talk_over_s": _spans_total(tl, "talkover_spans"),
-            "longest_silence_s": None if quiet is None else
-            round(max((b - a for a, b in quiet), default=0.0), 3)}
+            **{k: t.get(k) for k in ("reply_p50_s", "reply_p95_s", "reply_max_s",
+                                     "talk_over_s", "talk_over_max_s", "talk_over_rate",
+                                     "missed_interruption_max_s", "dead_air_longest_s")}}
 
 
 def case_metrics(sim_case: Optional[m.SimCase]) -> Dict[str, Any]:
