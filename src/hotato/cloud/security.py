@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 
 from argon2 import PasswordHasher
@@ -268,3 +269,28 @@ def retell_signature_ok(body: bytes, header: str, api_key: str, now: float,
         return False
     want = hmac.new(api_key.encode(), body + mt.group(1).encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(want, mt.group(2).lower())
+
+
+def client_address(settings, header, peer: str) -> str:
+    """The client address a request counts as. ``header(name)`` reads a request
+    header (lowercase name, "" when absent); ``peer`` is the socket's address.
+
+    1. The edge proxy's shared secret (HOTATO_CLOUD_PROXY_SECRET) in
+       X-Hotato-Proxy-Secret, compared in constant time: CF-Connecting-IP, when it
+       is an IP address. Never trusted without the secret.
+    2. HOTATO_CLOUD_TRUST_PROXY: the last X-Forwarded-For entry.
+    3. The socket's peer address."""
+    want = settings.proxy_secret
+    if want:
+        sent = header("x-hotato-proxy-secret") or ""
+        if hmac.compare_digest(sent.encode("utf-8", "replace"), want.encode()):
+            cf = (header("cf-connecting-ip") or "").strip()
+            try:
+                return str(ipaddress.ip_address(cf))[:45]
+            except ValueError:
+                pass
+    if settings.trust_proxy:
+        fwd = header("x-forwarded-for") or ""
+        if fwd:
+            return fwd.split(",")[-1].strip()[:45]
+    return (peer or "unknown")[:45]

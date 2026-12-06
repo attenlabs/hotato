@@ -143,7 +143,8 @@ log it.
 
 `docker-compose.cloud.yml` remains for installs that pass every secret by hand
 (`HOTATO_CLOUD_SECRET` and `POSTGRES_PASSWORD` exported, no demo seed, the
-first visit to `/signup` creates the first account):
+first account comes from `/signup?token=<HOTATO_CLOUD_ADMIN_TOKEN>` or
+`hotato cloud admin create-user`):
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")

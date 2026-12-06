@@ -19,6 +19,9 @@ def serve(host: str, port: int) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    # A closed install listening beyond loopback never hands its first account to
+    # whoever reaches /signup first (web.first_account_rule).
+    app.state.public_bind = host not in ("127.0.0.1", "localhost", "::1")
     kw = {}
     if app.state.settings.log_format == "json":
         kw["log_config"] = None   # uvicorn's own records go through the JSON handler too

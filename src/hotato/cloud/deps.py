@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
-from .security import new_secret_token, sha256_hex
+from .security import client_address, new_secret_token, sha256_hex
 
 SESSION_COOKIE = "hotato_session"
 ANON_COOKIE = "hotato_anon"
@@ -53,11 +53,8 @@ def get_db(request: Request):
 
 
 def client_ip(request: Request) -> str:
-    if request.app.state.settings.trust_proxy:
-        fwd = request.headers.get("x-forwarded-for", "")
-        if fwd:
-            return fwd.split(",")[-1].strip()[:45]
-    return (request.client.host if request.client else "unknown")[:45]
+    return client_address(request.app.state.settings, request.headers.get,
+                          request.client.host if request.client else "unknown")
 
 
 def is_https(request: Request) -> bool:
@@ -219,12 +216,25 @@ def csrf_binding(request: Request) -> str:
     return request.cookies.get(SESSION_COOKIE) or request.cookies.get(ANON_COOKIE) or ""
 
 
+def _origin_of(url: str) -> str:
+    p = urlparse(url)
+    return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
+
+
+def same_origin(request: Request, origin: str) -> bool:
+    """A form post's Origin names this server: the Host it was sent to (local and
+    self-hosted use), or exactly the origin of HOTATO_CLOUD_PUBLIC_URL (behind an
+    edge proxy, where Host is the upstream's own name). No wildcards."""
+    if urlparse(origin).netloc == request.headers.get("host", ""):
+        return True
+    public = _origin_of(request.app.state.settings.public_url)
+    return bool(public) and origin.strip().lower() == public
+
+
 def csrf_guard(request: Request, csrf_token: str = Form("")) -> None:
     origin = request.headers.get("origin")
-    if origin and origin != "null":
-        host = request.headers.get("host", "")
-        if urlparse(origin).netloc != host:
-            raise HTTPException(403, "cross-origin form post refused")
+    if origin and origin != "null" and not same_origin(request, origin):
+        raise HTTPException(403, "cross-origin form post refused")
     if not request.app.state.vault.csrf_ok(csrf_binding(request), csrf_token):
         raise HTTPException(403, "CSRF check failed: reload the page and try again")
 

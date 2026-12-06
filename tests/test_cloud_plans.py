@@ -53,8 +53,8 @@ class Browser:
         data = dict(data, csrf_token=self.csrf(form_page or path))
         return self.c.post(path, data=data)
 
-    def signup(self, email, org="Acme"):
-        r = self.post("/signup", {"email": email, "password": PW, "org_name": org})
+    def signup(self, email, org="Acme", **extra):
+        r = self.post("/signup", {"email": email, "password": PW, "org_name": org, **extra})
         assert r.status_code == 303, r.text
         self.pid = re.search(r"/p/([0-9a-f]+)/", r.headers["location"]).group(1)
         with self.app.state.sessions() as db:
@@ -320,7 +320,7 @@ def test_signup_lands_on_free():
 
 def test_first_user_with_signup_closed_has_no_plan():
     app = make_app(allow_signup=False)
-    b = Browser(app).signup("op@example.com")
+    b = Browser(app).signup("op@example.com", token=ADMIN)   # closed: the admin token
     assert billing_row(app, b.org_id) is None
     assert Browser(app).c.post("/signup", data={"csrf_token": "x"}).status_code == 403
 

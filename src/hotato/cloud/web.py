@@ -213,8 +213,52 @@ def create_org_with_project(db: DbSession, user: m.User, org_name: str, project_
     return org, proj
 
 
+FIRST_TOKEN_ERROR = ("The first account on this server needs the admin token "
+                     "(HOTATO_CLOUD_ADMIN_TOKEN). Paste it below, or open /signup?token=... "
+                     "from the server's own records.")
+
+
+def first_account_rule(request: Request) -> str:
+    """How a closed install (HOTATO_CLOUD_ALLOW_SIGNUP off) with no users opens its
+    first account. Anyone who can reach /signup could otherwise claim the server.
+
+    - ``token``: an admin token is set (HOTATO_CLOUD_ADMIN_TOKEN); the sign-up form
+      must carry it (form field ``token``, or ``?token=`` on /signup fills it in).
+    - ``closed``: no admin token, and ``hotato cloud serve`` listens on a
+      non-loopback address, and HOTATO_CLOUD_OPEN_FIRST_SIGNUP is off: no
+      self-serve first account (use ``hotato cloud admin create-user``).
+    - ``open``: otherwise (loopback bind, the dev flag, or an app run without the
+      serve command, such as tests): the first visitor creates it, as before."""
+    st = request.app.state.settings
+    if st.admin_token:
+        return "token"
+    if getattr(request.app.state, "public_bind", False) and not st.open_first_signup:
+        return "closed"
+    return "open"
+
+
 def signup_open(request: Request, db: DbSession) -> bool:
-    return request.app.state.settings.allow_signup or not _users_exist(db)
+    if request.app.state.settings.allow_signup:
+        return True
+    return not _users_exist(db) and first_account_rule(request) != "closed"
+
+
+def link_signup_open(request: Request, db: DbSession) -> bool:
+    """Sign-up by emailed link: never the token-gated first account of a closed
+    install (that one goes through the password form with the token)."""
+    if request.app.state.settings.allow_signup:
+        return True
+    return not _users_exist(db) and first_account_rule(request) == "open"
+
+
+def first_token_ok(request: Request, db: DbSession, token: str) -> bool:
+    """True unless this sign-up is a closed install's first account that needs the
+    admin token and ``token`` does not match it (constant-time)."""
+    st = request.app.state.settings
+    if st.allow_signup or _users_exist(db) or first_account_rule(request) != "token":
+        return True
+    return hmac.compare_digest((token or "").strip().encode("utf-8", "replace"),
+                               st.admin_token.encode())
 
 
 def password_signup_open(request: Request, db: DbSession) -> bool:
@@ -236,23 +280,27 @@ def open_self_serve_org(request: Request, db: DbSession, user: m.User, org_name:
 
 def signup_page(request: Request, db: DbSession, status: int = 200, **extra):
     from . import emailauth
-    ctx = dict(open=signup_open(request, db), error=None, first=not _users_exist(db),
-               email_links=emailauth.links_ready(request.app.state.settings),
-               password_form=password_signup_open(request, db))
+    st = request.app.state.settings
+    first = not _users_exist(db)
+    ctx = dict(open=signup_open(request, db), error=None, first=first,
+               email_links=emailauth.links_ready(st),
+               password_form=password_signup_open(request, db),
+               need_token=first and not st.allow_signup and first_account_rule(request) == "token",
+               token="")
     ctx.update(extra)
     return render(request, "signup.html", status, **ctx)
 
 
 @router.get("/signup")
-def signup_form(request: Request, db: DbSession = Depends(get_db)):
-    resp = signup_page(request, db)
+def signup_form(request: Request, token: str = "", db: DbSession = Depends(get_db)):
+    resp = signup_page(request, db, token=token[:200])
     end_demo(request, resp)
     return resp
 
 
 @router.post("/signup", dependencies=[Depends(csrf_guard)])
 def signup(request: Request, email: str = Form(""), password: str = Form(""),
-           org_name: str = Form(""), db: DbSession = Depends(get_db)):
+           org_name: str = Form(""), token: str = Form(""), db: DbSession = Depends(get_db)):
     if not signup_open(request, db):
         raise HTTPException(403, "signup is closed")
     if not password_signup_open(request, db):
@@ -262,6 +310,9 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
     err = None
     if throttled(db, key, 10, 60):
         err = "Too many sign-ups from this address. Try again later."
+    elif not first_token_ok(request, db, token):
+        note_attempt(db, key)
+        return signup_page(request, db, 403, error=FIRST_TOKEN_ERROR)
     elif not _email_ok(email):
         err = "Enter a valid email address."
     elif check_new_password(request, password, email):

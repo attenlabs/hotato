@@ -224,7 +224,7 @@ def signup_email(request: Request, email: str = Form(""), org_name: str = Form("
                  db: DbSession = Depends(get_db)):
     from . import web
     _need_links(request)
-    if not web.signup_open(request, db):
+    if not web.link_signup_open(request, db):
         raise HTTPException(403, "signup is closed")
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
     if not web._email_ok(email):
@@ -271,7 +271,7 @@ def link_use(request: Request, t: str = Form(""), db: DbSession = Depends(get_db
     user = db.scalar(select(m.User).where(m.User.email == row.email))
     target = row.next_path or "/"
     if user is None:
-        if row.purpose != "signup" or not web.signup_open(request, db):
+        if row.purpose != "signup" or not web.link_signup_open(request, db):
             db.commit()
             raise HTTPException(403, "signup is closed")
         user = m.User(email=row.email, pw_hash=NO_PASSWORD)
