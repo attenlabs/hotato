@@ -1,6 +1,5 @@
 """scripts/truth_check.py: the pure parts (no network, no install)."""
 import importlib.util
-import json
 import os
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
