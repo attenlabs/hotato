@@ -164,8 +164,9 @@ _NOT_PROVED = (
 # every render of this report says the opposite outright. See
 # docs/RECAPTURE.md for the fresh-capture lane this report is NOT.
 _STORED_EVIDENCE_CAVEAT = (
-    "This result re-measures stored evidence. It does not test the current "
-    "agent."
+    "FROZEN CLIP: this result re-scored the stored clip. It did not test "
+    "the current agent (add replay-agent / --replay-agent to replay the "
+    "pinned caller against it)."
 )
 
 # The replay lane (``contract verify --replay --agent TARGET``) is the

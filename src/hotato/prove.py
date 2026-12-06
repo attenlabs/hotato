@@ -584,8 +584,8 @@ def _contracts_headline(proof: Dict[str, Any]) -> Optional[str]:
                 return (f"{overall}: this tested your agent (the pinned "
                         "caller was replayed against it and the new "
                         "recording scored).")
-            return (f"{overall}: this re-scored the frozen recording; it did "
-                    "not test your agent.")
+            return (f"{overall} (frozen clip): this re-scored the frozen "
+                    "clip; it did not test your agent.")
     return None
 
 
