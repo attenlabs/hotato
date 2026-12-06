@@ -258,3 +258,30 @@ def test_small_print_glosses_each_technical_term_once():
     second = V._smallprint(ps[1], seen)
     assert "barge-in (the caller speaks while the agent is talking)" in first
     assert "(the caller speaks" not in second and "barge-in at" in second
+
+
+def _demo_wav():
+    from pathlib import Path
+
+    import hotato
+    return str(Path(hotato.__file__).parent / "data" / "demo" / "failing" / "audio"
+               / "fd-01-missed-interruption.example.wav")
+
+
+def test_demo_report_has_one_player_per_problem_and_no_network(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    result, html = A.run_autopsy(_demo_wav())
+    n_problems = len(re.findall(r'<section class="card pcard', html))
+    assert n_problems >= 1
+    assert html.count("<audio ") == n_problems
+    assert html.count('class="play"') == n_problems
+    # Nothing is fetched: the only absolute URLs are plain links the reader follows.
+    assert not re.search(r'(?:src|srcset|data|poster)=["\']https?:', html)
+    assert not re.search(r'<(?:link|script|iframe|img|source|video)\b[^>]*https?://', html)
+    assert "url(http" not in html and "@import" not in html
+
+
+def test_demo_report_no_audio_has_zero_players(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _r, html = A.run_autopsy(_demo_wav(), embed_audio=False)
+    assert html.count("<audio") == 0 and 'class="play"' not in html

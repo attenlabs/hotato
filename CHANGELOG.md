@@ -25,6 +25,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato check FOLDER` checks every recording in the folder: one verdict line per call, a one-line summary, and the same folder report `hotato scan FOLDER` writes. It used to refuse a folder with "no such file".
 - `hotato check --fail-on critical|warning` exits 1 when any incident is at or above that level; without it the exit code is unchanged (0 = analysed).
 - CI runs the test suite on Python 3.9 and 3.13 as well as 3.10 to 3.12, and type-checks the public API (`mypy` over the modules `hotato/__init__.py` imports).
+- Tests pin the call report's audio: one "Play the moment" player per problem on the bundled demo call, none with `--no-audio`, and no network references in the HTML. The report embeds only a short clip around each problem (2 MB in all at most), so size follows the number of problems, not the length of the call.
 
 ### Changed
 - `hotato check --help`, its banners and its errors say `check`; `autopsy` stays a working spelling.
