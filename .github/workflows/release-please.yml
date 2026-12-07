@@ -1,0 +1,75 @@
+# Releases from pull-request titles (release-please). On every push to main it keeps one
+# release pull request open with the next version and the changelog entries from the
+# conventional titles merged since the last tag; a follow-up job carries that version to
+# every lockstep site (`make release-sync`). Merging the release pull request tags vX.Y.Z and
+# creates the GitHub Release; the existing tag workflows (release.yml, docker.yml,
+# docker-cloud.yml) then run as before. Publishing to PyPI stays the dispatch of
+# publish-pypi-oidc.yml. See CONTRIBUTING.md "How a release happens".
+#
+# RELEASE_PLEASE_TOKEN (a fine-grained token or GitHub App token with contents and pull
+# requests write on this repository) lets the release pull request run CI and the tag start
+# the tag workflows. Without it the action uses GITHUB_TOKEN, whose events start no workflows:
+# the release pull request then has no checks until someone pushes to it, and the tag
+# workflows are started here by workflow_dispatch instead.
+name: release-please
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}
+    outputs:
+      pr_branch: ${{ steps.rp.outputs.pr && fromJSON(steps.rp.outputs.pr).headBranchName || '' }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Start the tag workflows (only when the tag was made with GITHUB_TOKEN)
+        if: steps.rp.outputs.release_created == 'true' && env.HAS_TOKEN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rp.outputs.tag_name }}
+        run: |
+          gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "$TAG"
+          gh workflow run docker.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+          gh workflow run docker-cloud.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+
+  # The version release-please wrote into pyproject.toml goes to every other site that names
+  # the current release, the Atlas records are re-minted with the packaged wheel, and the
+  # generated files are rebuilt: the same edits a release commit used to make by hand.
+  release-sync:
+    needs: release-please
+    if: needs.release-please.outputs.pr_branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.pr_branch }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install -e ".[dev,cloud,sso]" -r ci/requirements-ci.txt
+      - run: make release-sync PY=python
+      - name: Commit the synced sites to the release pull request
+        run: |
+          git add -u
+          if git diff --cached --quiet; then echo "already in step"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "chore: carry the release version to every lockstep site"
+          git push origin "HEAD:${{ needs.release-please.outputs.pr_branch }}"

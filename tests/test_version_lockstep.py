@@ -239,6 +239,10 @@ def test_readme_action_pin_is_an_existing_tag():
         f"{_pyproject_version()}"
     )
     tag = "v" + pinned
+    # release-please's release pull request moves the pin with the version; the
+    # tag is cut when that pull request merges (.github/workflows/release-please.yml).
+    if os.environ.get("GITHUB_HEAD_REF", "").startswith("release-please--"):
+        pytest.skip("release pull request: the tag is cut when it merges")
     try:
         local = subprocess.run(
             ["git", "tag", "-l", tag],
