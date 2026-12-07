@@ -1,4 +1,4 @@
-"""``hotato autopsy <recording>``: the zero-config forensics front door.
+"""``hotato check <recording>``: the zero-config forensics front door.
 
 Drop one call recording in; get the incidents out. No scenarios, no labels,
 no flags required: a WAV reads natively, an mp3/m4a converts through ffmpeg
@@ -178,7 +178,7 @@ def _resolve_input(path: str, workdir: str) -> str:
     if not os.path.isfile(path):
         raise ValueError(
             f"{path!r}: no such file. No recording yet? The call "
-            "bundled in this install runs with:  hotato autopsy --demo")
+            "bundled in this install runs with:  hotato check --demo")
     from . import audioin as _audioin
 
     with open(path, "rb") as fh:  # open-ok: isfile checked above, never a FIFO
@@ -520,7 +520,7 @@ def run_autopsy(
     if not os.path.isfile(path):
         raise ValueError(
             f"{path!r}: no such file. No recording yet? The call "
-            "bundled in this install runs with:  hotato autopsy --demo")
+            "bundled in this install runs with:  hotato check --demo")
     if agent_channel is None:
         agent_channel = 0 if caller_channel == 1 else 1
     if caller_channel == agent_channel:
@@ -693,7 +693,7 @@ def envelope_dict(result: dict) -> dict:
 
 def render_text(result: dict) -> str:
     lines = [
-        f"hotato autopsy: {result['source']}  "
+        f"hotato check: {result['source']}  "
         f"({result['duration_sec']:.1f}s, {result['channels']} channel"
         f"{'s' if result['channels'] != 1 else ''}, {result['mode']})",
     ]
@@ -753,10 +753,10 @@ def render_text(result: dict) -> str:
 
 
 def quick_start_text() -> str:
-    """``hotato autopsy`` with no recording: the usage line and the one command
+    """``hotato check`` with no recording: the usage line and the one command
     to try, on the bundled rendered example call."""
     return (
-        "usage: hotato autopsy RECORDING [--cost-config FILE] "
+        "usage: hotato check RECORDING [--cost-config FILE] "
         "[--trace voice_trace.jsonl] [--format text|json]\n"
         "\n"
         "Drop one call recording in; get the incidents out: barge-in, "
@@ -767,7 +767,7 @@ def quick_start_text() -> str:
         "convert\n"
         "through ffmpeg. Offline; no audio leaves the machine.\n"
         "\n"
-        "Quick start, no recording needed: hotato autopsy --demo"
+        "Quick start, no recording needed: hotato check --demo"
     )
 
 

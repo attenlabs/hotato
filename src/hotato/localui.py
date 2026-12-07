@@ -14,7 +14,7 @@ workspace directory (default ``~/.hotato/console``):
     prints a warning; the sign-in link is still the only way in;
   * ``--demo`` fills the demo workspace (``cloud/demoseed.py``) and makes the
     local owner its owner too;
-  * every ``hotato check`` / ``hotato autopsy`` envelope
+  * every ``hotato check`` / ``hotato check`` envelope
     (``hotato-output/autopsy-<id>.json``) and every ``hotato.monitorevent.v1``
     file under the watched folders (``./hotato-output`` plus each ``--watch``)
     becomes a call in the console. ``hotato ui import PATH`` does the same once.

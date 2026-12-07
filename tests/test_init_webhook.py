@@ -19,6 +19,8 @@ rejected 401 before anything runs, a non-terminal event is ignored 200, and a
 call-ended event invokes ONLY ``hotato ingest --stack STACK``.
 """
 
+from __future__ import annotations
+
 import ast
 import base64
 import hashlib

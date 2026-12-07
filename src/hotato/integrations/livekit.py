@@ -23,7 +23,7 @@ One line at the end of an audio test::
 ``assert_turn_taking`` closes the session first when it is still recording
 (the recorder only finishes its file on close), decodes the recording to a
 two-channel WAV under ``hotato-output/`` (kept, so a failure can be opened
-with ``hotato autopsy``), and raises ``AssertionError`` on a failed check.
+with ``hotato check``), and raises ``AssertionError`` on a failed check.
 
 Recording is on when ``session.start(record=...)`` turns it on; left unset,
 LiveKit defers to the job's server-side setting, which a fake job leaves

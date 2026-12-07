@@ -3,7 +3,7 @@
 The framework integrations (``hotato.integrations.pipecat`` and
 ``hotato.integrations.livekit``) capture a session's audio per party and hand
 it here. This module turns the deterministic whole-call scanner
-(``hotato.scan``, the same walk ``hotato autopsy`` runs) into four checks a
+(``hotato.scan``, the same walk ``hotato check`` runs) into four checks a
 test can assert:
 
   talk_over         the agent started speaking while the caller was still
@@ -21,9 +21,9 @@ test can assert:
                     the agent's next onset. Reported on every run; gated only
                     when you pass ``max_response_latency_sec``.
 
-The default limits are the bars ``hotato autopsy`` already grades CRITICAL
+The default limits are the bars ``hotato check`` already grades CRITICAL
 against (0.815 s of overlap, 5.0 s of dead air), so a test that passes here
-has no CRITICAL incident in ``hotato autopsy`` on the same file, with one
+has no CRITICAL incident in ``hotato check`` on the same file, with one
 exception: autopsy grades a final caller turn left unanswered for 5 s or
 more as CRITICAL dead air, and here that gap is reported, not failed (below).
 
@@ -62,7 +62,7 @@ __all__ = [
 
 PathArg = Union[str, "os.PathLike[str]"]
 
-# The defaults are hotato autopsy's own CRITICAL bars, imported rather than
+# The defaults are hotato check's own CRITICAL bars, imported rather than
 # restated so the two can never disagree about one file.
 from .autopsy import DEAD_AIR_CRITICAL_SEC, TALK_OVER_CRITICAL_SEC  # noqa: E402
 from .errors import wav_read  # noqa: E402
@@ -151,10 +151,10 @@ class TurnTakingReport:
             lines.append(f"  {c.name}: {measured} over the {c.limit_sec:.3f}s limit{at}"
                          + (f" -- {c.detail}" if c.detail else ""))
         if os.path.exists(self.source):
-            lines.append("  inspect: hotato autopsy " + self.source)
+            lines.append("  inspect: hotato check " + self.source)
         else:
             lines.append("  the recording was not kept; pass keep_path= to "
-                         "inspect it with hotato autopsy")
+                         "inspect it with hotato check")
         return "\n".join(lines)
 
     def summary(self) -> str:
@@ -310,7 +310,7 @@ def check_recording(
         raise ValueError(_trust.not_scorable_message(p, trust_rep))
 
     # Pass 1: the scanner at its default reportable-gap floor, exactly the
-    # walk `hotato autopsy` runs, so incidents match the autopsy report.
+    # walk `hotato check` runs, so incidents match the autopsy report.
     scan = _scan.scan_recording(p, cfg=cfg)
     # Pass 2: every caller turn end with its response gap (a floor of one
     # hop), read ONLY for the per-turn response latency list.
@@ -422,7 +422,7 @@ def check_tracks(
 ) -> TurnTakingReport:
     """Check two in-memory mono PCM tracks (16-bit little-endian, both
     starting at the same instant). The stereo WAV is written to ``keep_path``
-    when given (so a failure can be opened with ``hotato autopsy``), else to a
+    when given (so a failure can be opened with ``hotato check``), else to a
     temporary file that is removed afterwards."""
     label = limits.pop("label", None)
     if keep_path is not None:

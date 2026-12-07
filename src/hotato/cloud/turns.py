@@ -216,7 +216,7 @@ def reason(verdicts: Sequence[Dict[str, Any]], limit: int = 90) -> str:
 def moments(candidates: Sequence[Dict[str, Any]], apx: Optional[str]) -> List[Dict[str, Any]]:
     """The scanner's candidates as incidents, in the shape the Calls pages show
     (type, severity, at_s, detail) plus the autopsy ref ``hotato pin`` takes:
-    ``hotato autopsy`` ranks the same candidates in the same order."""
+    ``hotato check`` ranks the same candidates in the same order."""
     from ..autopsy import _incident_from_candidate
     out = []
     for rank, c in enumerate(candidates, 1):
@@ -235,7 +235,7 @@ def pin_commands(ref: Optional[str], expect: Optional[str], *, filename: str = "
     if not ref:
         return None
     flag = f" --expect {expect}" if expect in ("yield", "hold") else ""
-    return (f"hotato autopsy {shlex.quote(filename)}\n"
+    return (f"hotato check {shlex.quote(filename)}\n"
             f"hotato pin {ref}{flag}\n"
             f"hotato prove --contracts contracts")
 

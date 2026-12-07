@@ -15,7 +15,9 @@ permissions:
   contents: read
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # ubuntu-latest (26.04) has no Python 3.9 for setup-python; 24.04 still ships it,
+    # and 3.9 is the requires-python floor this matrix exists to exercise.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       matrix:
@@ -23,8 +25,10 @@ jobs:
         # have long claimed "3.10, 3.11, and 3.12" for the determinism guarantee;
         # 3.11 was missing here (only present in hotato.yml's lighter single-score
         # PR gate, which does not run the determinism-asserting test suite).
-        # Added 2026-07-10 so the claim matches what actually runs.
-        python-version: ["3.10", "3.11", "3.12"]
+        # Added 2026-07-10 so the claim matches what actually runs. 3.9 (the
+        # requires-python floor) and 3.13 (the newest classifier) added 2026-12-06
+        # so every supported version in pyproject is exercised.
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -116,6 +120,20 @@ jobs:
       - run: pip install ruff==0.13.0
       - run: ruff --version
       - run: ruff check src tests
+
+  # py.typed ships in the wheel, so the public API (the modules re-exported from
+  # hotato/__init__.py, listed under [tool.mypy] in pyproject) must type-check.
+  mypy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install mypy==2.4.1
+      - run: mypy
 
   # The Pipecat observer runs against the real framework (the unit tests use
   # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.

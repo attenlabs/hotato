@@ -177,7 +177,7 @@ def test_a_bad_session_reports_the_failures_without_raising(tmp_path):
     assert rep.error is None and not rep.report.passed
     assert {c.name for c in rep.report.failures} == {"talk_over", "dead_air"}
     summary = open(os.path.join(rep.run_dir, "summary.txt"), encoding="utf-8").read()
-    assert "FAIL" in summary and "hotato autopsy" in summary
+    assert "FAIL" in summary and "hotato check" in summary
 
 
 def test_finish_closes_a_recording_session_and_runs_once(tmp_path):

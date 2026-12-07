@@ -62,7 +62,7 @@ def test_assert_turn_taking_fails_a_bad_session(tmp_path):
                                           max_dead_air_sec=4.0))
     msg = str(ei.value)
     assert "dead_air" in msg and "talk_over" in msg
-    assert "hotato autopsy" in msg  # the kept WAV exists, so it is named
+    assert "hotato check" in msg  # the kept WAV exists, so it is named
 
 
 def test_check_session_refuses_a_session_still_recording(tmp_path):

@@ -315,3 +315,11 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # FastAPI's dependency-injection idiom is Depends() in argument defaults.
 "src/hotato/cloud/*.py" = ["B008"]
+
+# The package ships py.typed, so the public API is type-checked in CI. Scope =
+# the modules hotato/__init__.py imports (run_single, run_suite, LIMITS and the
+# neural/diarizer registrations); the rest of the tree is not yet gated.
+[tool.mypy]
+files = ["src/hotato/core.py", "src/hotato/neural.py", "src/hotato/diarize.py"]
+ignore_missing_imports = true
+follow_imports = "silent"

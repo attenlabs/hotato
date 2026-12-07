@@ -36,7 +36,7 @@ def test_bad_call_fails_talk_over_and_dead_air_with_numbers(tmp_path):
         rep.assert_ok()
     msg = str(ei.value)
     assert "talk_over" in msg and "dead_air" in msg and "bad call" in msg
-    assert "hotato autopsy" in msg
+    assert "hotato check" in msg
     assert isinstance(ei.value, tc.TurnTakingError)
 
 

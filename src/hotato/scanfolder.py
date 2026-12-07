@@ -101,7 +101,7 @@ __all__ = [
 
 # The audio inputs the autopsy engine accepts: WAV natively, mp3/m4a through
 # ffmpeg when it is on PATH (a missing ffmpeg surfaces per file as a refusal
-# with the actionable reason, exactly like `hotato autopsy` on that file).
+# with the actionable reason, exactly like `hotato check` on that file).
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus")
 
 SCAN_FOLDER_NOTE = (
@@ -282,7 +282,7 @@ def run_scan_folder(
             f"{folder!r} has no call recordings "
             f"({', '.join('*' + e for e in AUDIO_EXTS)}). Point hotato scan "
             "at a folder of recordings, or analyze one file with "
-            "hotato autopsy RECORDING."
+            "hotato check RECORDING."
         )
 
     manifest: List[Tuple[str, str]] = []

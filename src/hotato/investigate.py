@@ -1041,7 +1041,7 @@ def run_investigate_label(
     this command and chose ``--expect``.
 
     ``reviewer`` names that human (falling back to the env default --
-    ``HOTATO_REVIEWER``/``USER``/``USERNAME`` -- when omitted); it is bound
+    ``HOTATO_REVIEWER``, else ``"unsigned"``; never the OS login -- when omitted); it is bound
     into the minted label-record AND the produced contract's
     ``identity.reviewer`` (see :func:`hotato.contract.create_contract`).
     Absent any signing key, minting never crashes and never fabricates a

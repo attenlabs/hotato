@@ -55,7 +55,7 @@ __all__ = [
     "normalize",
 ]
 
-# Opt-in switch for the CLI (`hotato autopsy --otel` is the flag form). An
+# Opt-in switch for the CLI (`hotato check --otel` is the flag form). An
 # OTLP endpoint in the environment alone never makes hotato send anything:
 # hotato observe capture sets one for child processes, and hotato's default
 # is that nothing leaves the machine.
@@ -85,7 +85,7 @@ def _num(value: Any) -> Optional[float]:
 
 def normalize(report: Mapping[str, Any]) -> Dict[str, Any]:
     """Map a turn-check report (``TurnTakingReport.to_dict()``) or an autopsy
-    result / envelope (``hotato autopsy --format json``) to one shape."""
+    result / envelope (``hotato check --format json``) to one shape."""
     kind = report.get("kind")
     if kind not in ("turn-taking-check", "autopsy"):
         raise ValueError(
