@@ -1,31 +1,13 @@
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/attenlabs/hotato/main/.github/assets/hotato-banner-dark.svg">
-  <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/.github/assets/hotato-banner.svg" alt="hotato: your voice agent cuts callers off" width="560" style="max-width:100%;height:auto;">
-</picture>
-</p>
-
 # hotato
 
 **Your voice agent cuts callers off.**
 
 hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
-[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
-[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
-[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-
-The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
-hotato reads the call audio, finds those moments to the second, and turns each one into a check that keeps CI red until it is fixed.
-
-[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
-
-<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
-
 ## Quickstart
 
-A first finding in under a minute: the install takes about 5 s and the demo check 0.4 s. No account; it runs offline.
+A first finding in under a minute.
+No account; it runs offline.
 
 1. **Install.**
 
@@ -33,30 +15,61 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
    pip install hotato
    ```
 
-2. **Try the demo.** A bundled call where the caller cuts in at 2.00 s and the agent talks over them for 2.48 s:
+2. **Try the demo.** A bundled call where the caller cuts in and the agent keeps talking.
 
    ```bash
-   hotato check --demo        # prints the finding and its id: pin: apx-6b6440627a76
+   hotato check --demo --platform vapi
    ```
 
-3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id. Add `--platform` and each one gets a fix line: the setting to change, which way, and why ([docs/FIX.md](https://github.com/attenlabs/hotato/blob/main/docs/FIX.md)).
+   ```text
+     [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+         the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
+         change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+     1 incident: 1 critical, 0 warning
+     report: hotato-output/autopsy-apx-6b6440627a76.html
+     pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+   ```
+
+   The `change` line is the setting to move, which way, and why.
+   `--platform` takes `vapi`, `retell`, `livekit` or `pipecat` ([docs/FIX.md](https://github.com/attenlabs/hotato/blob/main/docs/FIX.md)).
+
+3. **Find.** Check your own two-channel call, or pull recent calls from Vapi, Retell or Twilio.
 
    ```bash
-   hotato check ./call.wav --platform vapi   # change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; ...
+   hotato check ./call.wav --platform vapi
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
 
-4. **Pin.** Turn the finding into a contract file in your repo:
+4. **Pin.** Turn the finding into a contract file in your repo.
 
    ```bash
-   hotato pin apx-6b6440627a76          # writes contracts/pin-6b6440627a76-1-barge-in.hotato
+   hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** The check fails (exit 1) while the failure holds, and the GitHub Action runs it on every pull request:
+   ```text
+   hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interruption.example.wav
+     expect: yield (from the incident kind; pass --expect yield|hold to decide yourself)
+     limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
+   created hotato contract: pin-6b6440627a76-1-barge-in
+     dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
+   ```
+
+5. **Prove.** The check exits 1 while the failure holds.
 
    ```bash
-   hotato prove --contracts contracts   # exit 1 while the failure reproduces
+   hotato prove --contracts contracts
    ```
+
+   ```text
+   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
+     lane       verdict  counts
+     contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
+   ```
+
+   Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your changed agent ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
+   That is how the setting change is proven.
+
+   The GitHub Action runs it on every pull request, and CI stays red until the fix works:
 
    ```yaml
    # .github/workflows/voice-qa.yml
@@ -72,7 +85,7 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
              hotato-version: 2.0.0
    ```
 
-   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your changed agent: this is how the setting change is proven, and CI stays red until it works ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
+   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)).
 
 The same run, step by step: [docs/GETTING-STARTED.md](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
 
@@ -91,12 +104,26 @@ def test_agent_yields_to_interruption(hotato_score):
 The five commands, as `hotato --help` lists them:
 
 <!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check --demo` -- a finding on a bundled call, no setup
+1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
 4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
+
+## The report
+
+The transcript shows two tidy turns; the audio shows the talk-over.
+hotato reads each channel of the call audio and finds those moments to the second.
+
+[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
+
+<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
+
+[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
+[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
+[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
 ## What it finds
 

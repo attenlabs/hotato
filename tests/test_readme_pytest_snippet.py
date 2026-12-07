@@ -61,9 +61,11 @@ def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
     quick = blocks[0].strip().splitlines()
     assert quick[0].split("#")[0].split() == ["pip", "install", "hotato"], quick
     cmds = _hotato_cmds(blocks[1])
-    assert cmds[0][1:] == ["check", "--demo"], cmds
+    assert cmds[0][1:] == ["check", "--demo", "--platform", "vapi"], cmds
     r = _run(cmds[0][1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
+    # the demo shows a finding AND its "change this" line, as the README pastes it
+    assert "change vapi: " in r.stdout, r.stdout
 
 
 def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
@@ -72,7 +74,7 @@ def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
     heads = [c[1] for c in cmds]
     assert heads == ["check", "check", "scan", "pin", "prove"], heads
     demo, pin, prove = cmds[0], cmds[3], cmds[4]
-    assert demo[2:] == ["--demo"]
+    assert demo[2:] == ["--demo", "--platform", "vapi"]
     r = _run(demo[1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     # the id printed in the README is the one the bundled sample produces
@@ -87,3 +89,21 @@ def test_readme_names_the_measured_edge():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     assert text.index("## Quickstart") < text.index("## Why it is different")
     assert "median error between measured caller-onset and the human word-alignment label is **20 ms**" in text
+
+
+def test_readme_pasted_output_matches_a_real_run(tmp_path):
+    # every line in the quickstart's ```text output blocks is a line the
+    # command prints on the bundled call: pasted output, never invented
+    text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    quick = text[text.index("## Quickstart"):text.index("\n## ", text.index("## Quickstart") + 1)]
+    pasted = [ln.strip() for b in re.findall(r"```text\n(.*?)```", quick, re.S)
+              for ln in b.splitlines() if ln.strip()]
+    assert pasted
+    cmds = [c for b in _bash_blocks()[:5] for c in _hotato_cmds(b)]
+    demo, pin, prove = cmds[0], cmds[3], cmds[4]
+    out = ""
+    for c in (demo, pin, prove):
+        out += _run(c[1:], tmp_path).stdout
+    real = {ln.strip() for ln in out.splitlines()}
+    missing = [ln for ln in pasted if ln not in real]
+    assert not missing, missing

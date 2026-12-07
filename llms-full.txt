@@ -2,34 +2,16 @@
 FILE: README.md
 ================================================================================
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hotato-banner-dark.svg">
-  <img src=".github/assets/hotato-banner.svg" alt="hotato: your voice agent cuts callers off" width="560" style="max-width:100%;height:auto;">
-</picture>
-</p>
-
 # hotato
 
 **Your voice agent cuts callers off.**
 
 hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
-[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
-[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
-[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-
-The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
-hotato reads the call audio, finds those moments to the second, and turns each one into a check that keeps CI red until it is fixed.
-
-[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
-
-<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
-
 ## Quickstart
 
-A first finding in under a minute: the install takes about 5 s and the demo check 0.4 s. No account; it runs offline.
+A first finding in under a minute.
+No account; it runs offline.
 
 1. **Install.**
 
@@ -37,30 +19,61 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
    pip install hotato
    ```
 
-2. **Try the demo.** A bundled call where the caller cuts in at 2.00 s and the agent talks over them for 2.48 s:
+2. **Try the demo.** A bundled call where the caller cuts in and the agent keeps talking.
 
    ```bash
-   hotato check --demo        # prints the finding and its id: pin: apx-6b6440627a76
+   hotato check --demo --platform vapi
    ```
 
-3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id. Add `--platform` and each one gets a fix line: the setting to change, which way, and why ([docs/FIX.md](docs/FIX.md)).
+   ```text
+     [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+         the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
+         change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+     1 incident: 1 critical, 0 warning
+     report: hotato-output/autopsy-apx-6b6440627a76.html
+     pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+   ```
+
+   The `change` line is the setting to move, which way, and why.
+   `--platform` takes `vapi`, `retell`, `livekit` or `pipecat` ([docs/FIX.md](docs/FIX.md)).
+
+3. **Find.** Check your own two-channel call, or pull recent calls from Vapi, Retell or Twilio.
 
    ```bash
-   hotato check ./call.wav --platform vapi   # change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; ...
+   hotato check ./call.wav --platform vapi
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
 
-4. **Pin.** Turn the finding into a contract file in your repo:
+4. **Pin.** Turn the finding into a contract file in your repo.
 
    ```bash
-   hotato pin apx-6b6440627a76          # writes contracts/pin-6b6440627a76-1-barge-in.hotato
+   hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** The check fails (exit 1) while the failure holds, and the GitHub Action runs it on every pull request:
+   ```text
+   hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interruption.example.wav
+     expect: yield (from the incident kind; pass --expect yield|hold to decide yourself)
+     limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
+   created hotato contract: pin-6b6440627a76-1-barge-in
+     dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
+   ```
+
+5. **Prove.** The check exits 1 while the failure holds.
 
    ```bash
-   hotato prove --contracts contracts   # exit 1 while the failure reproduces
+   hotato prove --contracts contracts
    ```
+
+   ```text
+   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
+     lane       verdict  counts
+     contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
+   ```
+
+   Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your changed agent ([docs/REPLAY.md](docs/REPLAY.md)).
+   That is how the setting change is proven.
+
+   The GitHub Action runs it on every pull request, and CI stays red until the fix works:
 
    ```yaml
    # .github/workflows/voice-qa.yml
@@ -76,7 +89,7 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
              hotato-version: 2.0.0
    ```
 
-   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your changed agent: this is how the setting change is proven, and CI stays red until it works ([docs/REPLAY.md](docs/REPLAY.md)).
+   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
 The same run, step by step: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
 
@@ -95,12 +108,26 @@ def test_agent_yields_to_interruption(hotato_score):
 The five commands, as `hotato --help` lists them:
 
 <!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check --demo` -- a finding on a bundled call, no setup
+1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
 4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
+
+## The report
+
+The transcript shows two tidy turns; the audio shows the talk-over.
+hotato reads each channel of the call audio and finds those moments to the second.
+
+[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
+
+<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
+
+[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
+[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
+[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
 ## What it finds
 
@@ -5104,6 +5131,77 @@ cause, with its `evidence_against` and `unknowns` stated on every record.
 stays a human decision in your own stack. See
 [`FIX-PLANS.md`](retired/FIX-PLANS.md) and [`FIX-LOOP.md`](retired/FIX-LOOP.md) for the
 guarded ladder from a plan to a proven fix.
+
+
+================================================================================
+FILE: docs/FIX.md
+================================================================================
+
+# Which setting to change
+
+`hotato check` finds where your voice agent cut a caller off.
+Add `--platform` and each incident gets one "change this" line: the setting, the direction, a suggested value, and why.
+
+```bash
+hotato check call.wav --platform vapi
+```
+
+```text
+  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+      the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
+      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+```
+
+- Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
+- The HTML report shows the same line on each problem card, with a link to the platform's doc.
+- `--format json` carries it as a `fix` list on each incident.
+
+## From your live config
+
+With `--from vapi` or `--from retell`, an id, and the API key, hotato reads the agent's config and says from what value to what value.
+
+```bash
+export VAPI_API_KEY=...           # or: hotato connect vapi
+hotato check call.wav --from vapi --agent-id ASSISTANT_ID
+```
+
+```text
+      change vapi: lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+```
+
+- `--call-id` reads the config as it ran: Vapi call overrides, the Retell agent version.
+- `--agent-id` reads the saved assistant (Vapi) or agent (Retell).
+- Reads are GET requests. hotato never writes to your platform.
+- Without a key, the line keeps the direction and a suggested value.
+
+## What each incident moves
+
+| Incident | Vapi | Retell | LiveKit Agents | Pipecat |
+|---|---|---|---|---|
+| Talk-over: the agent starts before the caller finishes | raise `startSpeakingPlan.waitSeconds` | lower `responsiveness` | raise `turn_handling.endpointing.min_delay` | raise `SpeechTimeoutUserTurnStopStrategy.user_speech_timeout` |
+| Missed barge-in, or a late stop | lower `stopSpeakingPlan.voiceSeconds` (`numWords` when set) | raise `interruption_sensitivity` | lower `turn_handling.interruption.min_duration` | lower `VADParams.start_secs` |
+| Stopped for a backchannel ("mhm") | raise `stopSpeakingPlan.voiceSeconds` (`numWords` when set) | lower `interruption_sensitivity` | raise `turn_handling.interruption.min_duration` | raise `VADParams.start_secs` |
+| Slow reply (2 to 5 s) | lower `transcriptionEndpointingPlan.onNoPunctuationSeconds` | raise `responsiveness`, then set `enable_dynamic_responsiveness` | lower `turn_handling.endpointing.min_delay` | lower `SpeechTimeoutUserTurnStopStrategy.user_speech_timeout` |
+| Dead air after the caller finished (5 s or more) | LLM, tool or TTS time | LLM, tool or TTS time | lower `turn_handling.endpointing.max_delay` | lower `LLMUserAggregatorParams.user_turn_stop_timeout` |
+| Dead air after the agent finished | | lower `reminder_trigger_ms` | | |
+| Echo on the caller channel | `backgroundSpeechDenoisingPlan.smartDenoisingPlan.enabled` | `denoising_mode` | | |
+
+- Names and defaults come from each platform's public docs, read 7 Dec 2026. The source cites each one.
+- The step is hotato's: one bounded move per round.
+- The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
+
+## Prove the fix
+
+Pin the incident, change the setting, and replay the pinned caller against the changed agent:
+
+```bash
+hotato pin apx-6b6440627a76
+hotato prove --contracts contracts --replay-agent 'cmd:python agent.py --replay'
+```
+
+- `prove --replay-agent` streams the pinned caller audio into your agent and scores the new call.
+- It exits 1 while the agent still talks over the caller, and 0 once the change works.
+- Targets: a local process, a LiveKit or Pipecat worker, or a bridge ([REPLAY.md](REPLAY.md)).
 
 
 ================================================================================

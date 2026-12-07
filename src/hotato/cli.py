@@ -2761,7 +2761,7 @@ _CORE_LOOP_STEPS = (
 # quickstart and docs/GETTING-STARTED.md: a finding on the bundled call, your
 # own call (or pull one), pin it, prove it in CI.
 _START_HERE_STEPS = (
-    ("hotato check --demo", "a finding on a bundled call, no setup"),
+    ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to change"),
     ("hotato check ./call.wav", "your own two-channel call recording"),
     ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
     ("hotato pin apx-<id>", "pin the finding as a check in your repo"),
@@ -2854,14 +2854,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="hotato",
         description=(
-            _get_started_block()
-            + "\n\n"
             "Your voice agent cuts callers off.\n"
-            "hotato finds where on your real calls, tells you which setting to change,\n"
-            "and proves the fix in CI. It reads a two-channel call recording on your\n"
-            "machine, with nothing leaving it, and lists the turn-taking incidents:\n"
-            "talk-over, missed barge-in, stopped for a backchannel, dead air, slow\n"
-            "reply. Measured timings, no accuracy percentage. MIT."
+            "hotato finds where on your real calls, tells you which setting to change, "
+            "and proves the fix in CI.\n\n"
+            + _get_started_block()
+            + "\n\n"
+            "It reads a two-channel call recording on your machine; nothing leaves it.\n"
+            "It lists talk-over, missed barge-in, stopped for a backchannel, dead air\n"
+            "and slow reply, with measured timings and no accuracy percentage. MIT."
         ),
         epilog=(
             "Pull from a platform: hotato scan --from STACK (vapi, retell, twilio, telnyx,\n"
