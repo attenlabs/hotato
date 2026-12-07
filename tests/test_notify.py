@@ -263,7 +263,7 @@ def test_sweep_notify_flag_is_wired(tmp_path, monkeypatch, capsys):
         return True
 
     monkeypatch.setattr(_notify, "post_notification", fake_post)
-    rc = cli.main(["sweep", "--demo", "--no-open",
+    rc = cli._dispatch(["sweep", "--demo", "--no-open",
                    "--notify", "https://hooks.example.com/a",
                    "--notify", "https://hooks.example.com/b"])
     assert rc == 0
@@ -281,7 +281,7 @@ def test_sweep_without_notify_never_calls_post_notification(tmp_path, monkeypatc
         raise AssertionError("post_notification must not be called without --notify")
 
     monkeypatch.setattr(_notify, "post_notification", fail)
-    rc = cli.main(["sweep", "--demo", "--no-open"])
+    rc = cli._dispatch(["sweep", "--demo", "--no-open"])
     assert rc == 0
 
 
@@ -293,48 +293,7 @@ def test_sweep_notify_rejects_bad_scheme_before_the_pull(tmp_path, monkeypatch):
         raise AssertionError("must not reach the network for a refused --notify scheme")
 
     monkeypatch.setattr(urllib.request, "urlopen", fail)
-    rc = cli.main(["sweep", "--demo", "--no-open", "--notify", "file:///etc/passwd"])
-    assert rc == 2
-
-
-def test_fleet_run_notify_flag_is_wired(tmp_path, monkeypatch, capsys):
-    from tests._trial_audio import talkover_call
-
-    home = str(tmp_path / "fleet-home")
-    wav = str(tmp_path / "call.wav")
-    talkover_call(wav)
-    assert cli.main(["fleet", "init", "--home", home, "-w", "ws1"]) == 0
-    assert cli.main(["fleet", "agent", "add", "--home", home, "-w", "ws1",
-                     "--agent-id", "support-bot", "--stack", "vapi",
-                     "--assistant-id", "asst_1"]) == 0
-
-    calls = []
-
-    def fake_post(url, payload, timeout=10):
-        calls.append((url, payload))
-        return True
-
-    monkeypatch.setattr(_notify, "post_notification", fake_post)
-    rc = cli.main(["fleet", "run", "--home", home, "-w", "ws1",
-                   "--agent", "support-bot", "--recordings", wav,
-                   "--notify", "https://hooks.example.com/fleet"])
-    assert rc == 0
-    assert len(calls) == 1
-    assert calls[0][0] == "https://hooks.example.com/fleet"
-    assert calls[0][1]["kind"] == "fleet_run"
-    assert calls[0][1]["agent_id"] == "support-bot"
-
-
-def test_fleet_run_notify_rejects_bad_scheme_before_the_run(tmp_path, monkeypatch):
-    home = str(tmp_path / "fleet-home")
-    assert cli.main(["fleet", "init", "--home", home, "-w", "ws1"]) == 0
-
-    def fail(*a, **k):
-        raise AssertionError("must not reach the network for a refused --notify scheme")
-
-    monkeypatch.setattr(urllib.request, "urlopen", fail)
-    rc = cli.main(["fleet", "run", "--home", home, "-w", "ws1",
-                   "--agent", "support-bot", "--notify", "ftp://example.com/x"])
+    rc = cli._dispatch(["sweep", "--demo", "--no-open", "--notify", "file:///etc/passwd"])
     assert rc == 2
 
 
@@ -345,7 +304,7 @@ def test_fleet_run_notify_rejects_bad_scheme_before_the_run(tmp_path, monkeypatc
 def _create_contract(tmp_path, cid, *extra, expect="yield"):
     """Build one real contract bundle in ``tmp_path`` via the CLI (no fixture
     plumbing) so the verify path re-scores genuine bundled audio."""
-    return cli.main([
+    return cli._dispatch([
         "contract", "create", "--stereo", HARD, "--id", cid,
         "--onset", "2.40", "--expect", expect, "--out", str(tmp_path), *extra,
     ])
@@ -417,7 +376,7 @@ def test_contract_verify_notify_posts_on_a_failing_verify(tmp_path, monkeypatch,
         return True
 
     monkeypatch.setattr(_notify, "post_notification", fake_post)
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--notify", "https://hooks.example.com/v"])
     assert rc == 1  # the verify verdict is UNCHANGED by --notify
     assert len(calls) == 1
@@ -441,7 +400,7 @@ def test_contract_verify_notify_posts_on_an_all_pass_verify(tmp_path, monkeypatc
         return True
 
     monkeypatch.setattr(_notify, "post_notification", fake_post)
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--notify", "https://hooks.example.com/v"])
     assert rc == 0
     assert len(calls) == 1  # fires on a green run too, not only on failures
@@ -461,7 +420,7 @@ def test_contract_verify_without_notify_never_calls_post_notification(tmp_path, 
         raise AssertionError("post_notification must not be called without --notify")
 
     monkeypatch.setattr(_notify, "post_notification", fail)
-    rc = cli.main(["contract", "verify", str(tmp_path)])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path)])
     assert rc == 0
 
 
@@ -475,7 +434,7 @@ def test_contract_verify_notify_fails_open_on_unreachable_webhook(tmp_path, monk
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(urllib.request, "urlopen", boom)
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--notify", "https://hooks.example.com/down"])
     assert rc == 1  # the verify verdict is unchanged by a down webhook
     assert "[notify]" in capsys.readouterr().err
@@ -489,7 +448,7 @@ def test_contract_verify_notify_rejects_bad_scheme_before_the_rescore(tmp_path, 
         raise AssertionError("must not reach the network for a refused --notify scheme")
 
     monkeypatch.setattr(urllib.request, "urlopen", fail)
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--notify", "file:///etc/passwd"])
     assert rc == 2
 

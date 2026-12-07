@@ -77,7 +77,7 @@ def _write_mono_wav(path, active_spans, duration_sec=14.0, sr=16000):
 
 def _autopsy(path, capsys):
     """Run autopsy on ``path`` in the current cwd and return the apx id."""
-    assert cli.main(["autopsy", str(path)]) == 0
+    assert cli._dispatch(["check", str(path)]) == 0
     out = capsys.readouterr().out
     return re.search(r"pin: (apx-[0-9a-f]{12})", out).group(1)
 
@@ -120,7 +120,7 @@ def test_envelope_carries_no_cost_figures_even_under_cost_config(
         {"currency": "USD", "per_incident": {"barge-in": 2.0}}))
     src = tmp_path / "call.wav"
     shutil.copy(_example("autopsy-01-barge-in-say-do"), src)
-    assert cli.main(["autopsy", str(src), "--cost-config", str(cfg)]) == 0
+    assert cli._dispatch(["check", str(src), "--cost-config", str(cfg)]) == 0
     out = capsys.readouterr().out
     assert "est. cost" in out  # the rendered surface prices it
     apx = re.search(r"pin: (apx-[0-9a-f]{12})", out).group(1)
@@ -141,7 +141,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     # 0.36 s yield is a clean barge-in and is not listed by the default scan)
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", f"{apx}#1"]) == 0
+    assert cli._dispatch(["pin", f"{apx}#1"]) == 0
     out = capsys.readouterr().out
     assert f"hotato pin: {apx}#1 -> BARGE-IN" in out
     assert "expect: yield (from the incident kind" in out
@@ -150,7 +150,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     assert m and os.path.isdir(m.group(1))
     assert "hotato prove --contracts contracts" in out
     # the existing verify logic passes the minted bundle
-    assert cli.main(["contract", "verify", "contracts"]) == 0
+    assert cli._dispatch(["contract", "verify", "contracts"]) == 0
     verify_out = capsys.readouterr().out
     assert "[PASS]" in verify_out
 
@@ -160,7 +160,7 @@ def test_bare_ref_pins_the_top_critical_incident(tmp_path, monkeypatch, capsys):
     src = tmp_path / "barge.wav"
     shutil.copy(_example("autopsy-01-barge-in-say-do"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", apx, "--format", "json"]) == 0
+    assert cli._dispatch(["pin", apx, "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     # #1: the barge-in is the only incident this clip yields. The 1.94 s of
     # trailing silence that used to sit next to it (and above it, since the
@@ -186,7 +186,7 @@ def test_expect_hold_override_is_the_humans_call(tmp_path, monkeypatch, capsys):
     src = tmp_path / "call.wav"
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", f"{apx}#1", "--expect", "hold",
+    assert cli._dispatch(["pin", f"{apx}#1", "--expect", "hold",
                      "--id", "mhm-was-fine-001", "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["pin"]["expect"] == "hold"
@@ -201,7 +201,7 @@ def test_pin_resolves_from_a_custom_store_with_from(tmp_path, monkeypatch,
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
     os.rename("hotato-output", "elsewhere")
-    assert cli.main(["pin", f"{apx}#1", "--from", "elsewhere"]) == 0
+    assert cli._dispatch(["pin", f"{apx}#1", "--from", "elsewhere"]) == 0
     capsys.readouterr()
 
 
@@ -209,16 +209,16 @@ def test_pin_resolves_from_a_custom_store_with_from(tmp_path, monkeypatch,
 
 def test_malformed_ref_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["pin", "not-a-ref"]) == 2
+    assert cli._dispatch(["pin", "not-a-ref"]) == 2
     assert "is not an autopsy ref" in capsys.readouterr().err
-    assert cli.main(["pin", "apx-cc33f46fad58#0"]) == 2
+    assert cli._dispatch(["pin", "apx-cc33f46fad58#0"]) == 2
     assert "ranks start at 1" in capsys.readouterr().err
     assert _no_bundles()
 
 
 def test_unknown_id_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["pin", "apx-000000000000"]) == 2
+    assert cli._dispatch(["pin", "apx-000000000000"]) == 2
     err = capsys.readouterr().err
     assert "unknown autopsy id apx-000000000000" in err
     assert "hotato check" in err
@@ -230,7 +230,7 @@ def test_rank_out_of_range_is_refused(tmp_path, monkeypatch, capsys):
     src = tmp_path / "call.wav"
     shutil.copy(_example("autopsy-03-talk-over"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", f"{apx}#9"]) == 2
+    assert cli._dispatch(["pin", f"{apx}#9"]) == 2
     err = capsys.readouterr().err
     assert "out of range" in err
     assert "numbered 1..1" in err
@@ -243,7 +243,7 @@ def test_missing_source_file_is_refused(tmp_path, monkeypatch, capsys):
     shutil.copy(_example("autopsy-03-talk-over"), src)
     apx = _autopsy(src, capsys)
     os.remove(src)
-    assert cli.main(["pin", f"{apx}#1"]) == 2
+    assert cli._dispatch(["pin", f"{apx}#1"]) == 2
     assert "is not a file on this machine" in capsys.readouterr().err
     assert _no_bundles()
 
@@ -255,7 +255,7 @@ def test_changed_source_file_is_refused(tmp_path, monkeypatch, capsys):
     apx = _autopsy(src, capsys)
     with open(src, "ab") as fh:
         fh.write(b"\x00")  # the file on disk is no longer the analyzed bytes
-    assert cli.main(["pin", f"{apx}#1"]) == 2
+    assert cli._dispatch(["pin", f"{apx}#1"]) == 2
     err = capsys.readouterr().err
     assert "changed since the autopsy" in err
     assert apx in err
@@ -267,7 +267,7 @@ def test_mono_derived_incident_refuses_to_pin(tmp_path, monkeypatch, capsys):
     mono = tmp_path / "mono.wav"
     _write_mono_wav(str(mono), [(0.5, 2.0), (8.5, 10.0)])
     apx = _autopsy(mono, capsys)
-    assert cli.main(["pin", apx]) == 2
+    assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "mono" in err
     assert "two-channel deterministic path" in err
@@ -280,7 +280,7 @@ def test_dead_air_incident_has_no_decision_to_pin(tmp_path, monkeypatch,
     src = tmp_path / "call.wav"
     shutil.copy(_example("autopsy-02-latency-dead-air"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", apx]) == 2
+    assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "DEAD AIR" in err
     assert "no yield/hold decision" in err
@@ -295,7 +295,7 @@ def test_bare_ref_with_no_critical_incidents_is_refused(
     # 06-double-talk (yielded after 0.91 s): one WARNING barge-in, zero criticals
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", apx]) == 2
+    assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "no critical incidents" in err
     assert f"{apx}#1..#1" in err
@@ -310,11 +310,11 @@ def test_talk_over_pins_and_stays_red_until_fixed(tmp_path, monkeypatch,
     src = tmp_path / "call.wav"
     shutil.copy(_example("autopsy-03-talk-over"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", apx, "--format", "json"]) == 0
+    assert cli._dispatch(["pin", apx, "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["pin"]["incident_kind"] == "TALK-OVER"
     assert result["contract"]["measurement"]["passed"] is False
-    assert cli.main(["contract", "verify", "contracts"]) == 1
+    assert cli._dispatch(["contract", "verify", "contracts"]) == 1
     capsys.readouterr()
 
 
@@ -328,14 +328,14 @@ def test_pin_does_not_write_the_os_login_into_the_contract(
     src = tmp_path / "yielding-call.wav"
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
-    assert cli.main(["pin", f"{apx}#1"]) == 0
+    assert cli._dispatch(["pin", f"{apx}#1"]) == 0
     capsys.readouterr()
     blobs = [open(os.path.join(d, f)).read()
              for d, _, fs in os.walk("contracts") for f in fs
              if f.endswith(".json")]
     assert blobs and not any("someones-login" in b for b in blobs)
     assert any('"reviewer": "unsigned"' in b for b in blobs)
-    assert cli.main(["pin", f"{apx}#1", "--reviewer", "Ada", "--force"]) == 0
+    assert cli._dispatch(["pin", f"{apx}#1", "--reviewer", "Ada", "--force"]) == 0
     capsys.readouterr()
     assert any('"reviewer": "Ada"' in open(os.path.join(d, f)).read()
                for d, _, fs in os.walk("contracts") for f in fs
@@ -349,7 +349,7 @@ def _pin_json(tmp_path, monkeypatch, capsys, *flags):
     src = tmp_path / "call.wav"
     shutil.copy(_bundled("06-double-talk"), src)
     apx = _autopsy(src, capsys)
-    rc = cli.main(["pin", f"{apx}#1", "--format", "json", *flags])
+    rc = cli._dispatch(["pin", f"{apx}#1", "--format", "json", *flags])
     return rc
 
 

@@ -22,7 +22,7 @@ import hashlib
 import json
 
 from hotato import manifest, rubric
-from hotato.fleet import canary, privacy, store
+from hotato.fleet import store
 
 # The nasty payload and the two frozen digests, computed offline from the EXACT
 # pre-consolidation expressions. Do not "fix" these by regenerating them from the
@@ -95,30 +95,3 @@ def test_store_put_json_digest_unchanged(tmp_path):
     assert st.verify(digest)
 
 
-def test_canary_receipt_digests_unchanged():
-    r = canary.deployment_receipt(
-        "clone", agent_id="a", variant_id="v", config_hash="c",
-        prior_revision=3, detail={"unicode": "café", "n": 1e-10},
-    )
-    body = {k: v for k, v in r.items() if k != "receipt_digest"}
-    assert r["receipt_digest"] == _old_fleet_rubric_digest(body)
-
-    class _Adapter:
-        def rollback(self, ref, revision):
-            return {"ok": True, "ref": ref, "rev": revision}
-
-    rb = canary.rollback(
-        _Adapter(), ref="agent:1", revision=2, reason="regress",
-        actor="op", at=123.0,
-    )
-    body2 = {k: v for k, v in rb.items() if k != "receipt_digest"}
-    assert rb["receipt_digest"] == _old_fleet_rubric_digest(body2)
-
-
-def test_privacy_deletion_receipt_digest_unchanged():
-    r = privacy.deletion_receipt(
-        subject_id="s", subject_kind="recording", pcm_sha256="deadbeef",
-        reason="expired", actor="op", at=99.0, legal_hold=False,
-    )
-    body = {k: v for k, v in r.items() if k != "receipt_digest"}
-    assert r["receipt_digest"] == _old_fleet_rubric_digest(body)

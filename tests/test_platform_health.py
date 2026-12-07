@@ -154,7 +154,7 @@ def test_vapi_health_pull_scan_score_composition(monkeypatch, capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
     seen = []
     _install(monkeypatch, _vapi_routes(_mixed_fleet()), seen)
-    assert cli.main(["vapi", "health"]) == 0
+    assert cli._dispatch(["vapi", "health"]) == 0
     out = capsys.readouterr().out
     assert "hotato vapi health: pulled 4 of 4 listed calls" in out
     # the score headline: sample size + policy sha beside it, the
@@ -201,7 +201,7 @@ def test_retell_health_with_call_ids_composes(monkeypatch, capsys):
         "c1.rec.wav": stereo,
     }
     _install(monkeypatch, routes)
-    assert cli.main(["retell", "health", "--call-id", "c1"]) == 0
+    assert cli._dispatch(["retell", "health", "--call-id", "c1"]) == 0
     out = capsys.readouterr().out
     assert "hotato retell health: pulled 1 of 1 listed call" in out
     assert "Voice Stability Score: 100/100" in out
@@ -228,7 +228,7 @@ def test_bland_health_mono_best_effort(monkeypatch, tmp_path, capsys):
         "b1.rec.wav": mono_path.read_bytes(),
     }
     _install(monkeypatch, routes)
-    assert cli.main(["bland", "health", "--format", "json"]) == 0
+    assert cli._dispatch(["bland", "health", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["pull"] == {"stack": "bland", "window": "7d", "listed": 1,
                                "pulled": 1, "skipped": 0,
@@ -265,7 +265,7 @@ def test_bland_health_text_states_the_mono_scope_once(monkeypatch, tmp_path,
         "b1.rec.wav": mono_path.read_bytes(),
     }
     _install(monkeypatch, routes)
-    assert cli.main(["bland", "health"]) == 0
+    assert cli._dispatch(["bland", "health"]) == 0
     out = capsys.readouterr().out
     # the functional scope of a mixed channel, stated once per run
     assert "Mono scope:" in out
@@ -302,7 +302,7 @@ def _mono_bytes(tmp_path) -> bytes:
 def test_score_all_clean_is_100(tmp_path, capsys):
     clean = _bundled_bytes("06-double-talk")
     d = _scan_dir(tmp_path, [("a.wav", clean), ("b.wav", clean)])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "Voice Stability Score: 100/100" in out
     assert "2 of 2 dual-channel calls had no critical incidents (100%)" in out
@@ -311,7 +311,7 @@ def test_score_all_clean_is_100(tmp_path, capsys):
 def test_score_all_critical_is_0(tmp_path, capsys):
     d = _scan_dir(tmp_path, [
         ("a.wav", _example_bytes("autopsy-01-barge-in-say-do"))])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "Voice Stability Score: 0/100" in out
     assert "0 of 1 dual-channel calls had no critical incidents (0%)" in out
@@ -325,7 +325,7 @@ def test_mixed_dir_score_counts_only_dual_channel(tmp_path, capsys):
         ("dual.wav", _bundled_bytes("06-double-talk")),
         ("mono.wav", _mono_bytes(tmp_path)),
     ])
-    assert cli.main(["scan", str(d), "--format", "json"]) == 0
+    assert cli._dispatch(["scan", str(d), "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["counts"]["analyzed"] == 2
     assert result["health"]["calls_analyzed"] == 1
@@ -334,7 +334,7 @@ def test_mixed_dir_score_counts_only_dual_channel(tmp_path, capsys):
     assert result["health"]["share"] == 1.0
     assert result["mono"]["calls_analyzed"] == 1
     # the CLI text keeps the two populations apart
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "Voice Stability Score: 100/100  (1 dual-channel call;" in out
     assert "1 of 1 dual-channel calls had no critical incidents (100%)" in out
@@ -347,11 +347,11 @@ def test_coverage_block_reports_only_lanes_the_run_had(tmp_path, capsys):
     # tool-trace lane (that evidence was absent from the run, so nothing
     # renders as assessed on it)
     d = _scan_dir(tmp_path, [("a.wav", _bundled_bytes("06-double-talk"))])
-    assert cli.main(["scan", str(d), "--format", "json"]) == 0
+    assert cli._dispatch(["scan", str(d), "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert [c["lane"] for c in result["coverage"]] == ["dual-channel timing"]
     assert result["mono"] is None
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "evidence coverage (measured from this run):" in out
     assert "dual-channel timing: 1 call" in out
@@ -366,7 +366,7 @@ def test_coverage_block_counts_mixed_and_refused_lanes(tmp_path, capsys):
         ("mono.wav", _mono_bytes(tmp_path)),
         ("broken.wav", b"this is not a wav"),
     ])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "evidence coverage (measured from this run):" in out
     assert "dual-channel timing: 1 call" in out
@@ -383,7 +383,7 @@ def test_coverage_block_counts_mixed_and_refused_lanes(tmp_path, capsys):
 def test_zero_analyzed_calls_render_no_score(tmp_path, capsys):
     # every file refused -> no 0/0 theater: the scan renders NO score line
     d = _scan_dir(tmp_path, [("broken.wav", b"this is not a wav")])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "Voice Stability Score" not in out
     assert "0 calls analyzed" in out
@@ -408,7 +408,7 @@ def test_health_refuses_when_nothing_analyzable(monkeypatch, tmp_path,
                 "pulled": [{"id": "x", "path": p}], "skipped": []}
 
     monkeypatch.setattr(cap, "pull", fake_pull)
-    assert cli.main(["vapi", "health"]) == 2
+    assert cli._dispatch(["vapi", "health"]) == 2
     err = capsys.readouterr().err
     assert "No score is reported over zero analyzed calls" in err
     assert "refused" in err
@@ -422,7 +422,7 @@ def test_missing_key_is_one_actionable_line(monkeypatch, capsys):
     for stack, env in (("vapi", "VAPI_API_KEY"),
                        ("retell", "RETELL_API_KEY"),
                        ("bland", "BLAND_API_KEY")):
-        assert cli.main([stack, "health"]) == 2
+        assert cli._dispatch([stack, "health"]) == 2
         err = capsys.readouterr().err
         assert f"export {env}=YOUR_KEY" in err
         assert f"hotato connect {stack}" in err
@@ -431,7 +431,7 @@ def test_missing_key_is_one_actionable_line(monkeypatch, capsys):
 def test_empty_window_refuses_with_reason(monkeypatch, capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
     _install(monkeypatch, {"api.vapi.ai/call?": b"[]"})
-    assert cli.main(["vapi", "health"]) == 2
+    assert cli._dispatch(["vapi", "health"]) == 2
     err = capsys.readouterr().err
     assert "no vapi calls found in the last 7d" in err
     assert "--last 30d" in err
@@ -440,7 +440,7 @@ def test_empty_window_refuses_with_reason(monkeypatch, capsys):
 
 def test_malformed_last_window_is_a_usage_error(monkeypatch, capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
-    assert cli.main(["vapi", "health", "--last", "banana"]) == 2
+    assert cli._dispatch(["vapi", "health", "--last", "banana"]) == 2
     assert "--last 'banana' is not a duration" in capsys.readouterr().err
 
 
@@ -456,7 +456,7 @@ def test_every_fetch_failed_refuses(monkeypatch, capsys):
             io.BytesIO(b"nope")),
     }
     _install(monkeypatch, routes)
-    assert cli.main(["vapi", "health"]) == 2
+    assert cli._dispatch(["vapi", "health"]) == 2
     err = capsys.readouterr().err
     assert "every listed vapi recording failed to fetch" in err
     assert "1 listed, 0 pulled" in err
@@ -487,7 +487,7 @@ def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
         ("a.wav", _example_bytes("autopsy-01-barge-in-say-do")),
         ("b.wav", _bundled_bytes("06-double-talk")),
     ])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out1 = capsys.readouterr().out
     assert "RECURRING" not in out1  # first run: no prior envelopes
     assert "observed:" not in out1
@@ -495,7 +495,7 @@ def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
     report = re.search(r"report:\s+(\S+\.html)", out1).group(1)
     _seed_prior(envelope, recorded_at="2026-07-20T09:00:00Z")
 
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out2 = capsys.readouterr().out
     # BARGE-IN is in both calls this run (one critical, one warning) and in
     # both stored prior-run calls: 4 occurrences in the stored window -> a
@@ -511,7 +511,7 @@ def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
     assert "Recurrence" in html
     assert expected in html
     # deterministic given the same store
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     assert capsys.readouterr().out == out2
     assert open(report, encoding="utf-8").read() == html
 
@@ -520,7 +520,7 @@ def test_no_fleet_alert_for_a_kind_absent_from_prior_runs(tmp_path, capsys):
     d = _scan_dir(tmp_path, [
         ("a.wav", _example_bytes("autopsy-01-barge-in-say-do")),
     ])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out1 = capsys.readouterr().out
     envelope = re.search(r"envelope:\s+(\S+\.json)", out1).group(1)
     # the prior run measured ONLY a kind this run does not have
@@ -528,7 +528,7 @@ def test_no_fleet_alert_for_a_kind_absent_from_prior_runs(tmp_path, capsys):
         {"kind_key": "echo-suspected", "kind": "ECHO SUSPECTED",
          "count": 3, "critical": 0, "worst": None},
     ])
-    assert cli.main(["scan", str(d)]) == 0
+    assert cli._dispatch(["scan", str(d)]) == 0
     out = capsys.readouterr().out
     assert "RECURRING" not in out
     assert "observed:" not in out
@@ -543,7 +543,7 @@ def test_recurrence_line_in_the_health_command_output(monkeypatch, tmp_path,
     monkeypatch.setenv("VAPI_API_KEY", "k")
     fleet = {"v1": _example_bytes("autopsy-01-barge-in-say-do")}
     _install(monkeypatch, _vapi_routes(fleet))
-    assert cli.main(["vapi", "health"]) == 0
+    assert cli._dispatch(["vapi", "health"]) == 0
     out1 = capsys.readouterr().out
     assert "RECURRING" not in out1
     # a second run over CHANGED content (one more call) of the same dir:
@@ -551,7 +551,7 @@ def test_recurrence_line_in_the_health_command_output(monkeypatch, tmp_path,
     # the window, and 2 eligible dual-channel calls is under 20
     fleet["v2"] = _bundled_bytes("06-double-talk")
     _install(monkeypatch, _vapi_routes(fleet))
-    assert cli.main(["vapi", "health"]) == 0
+    assert cli._dispatch(["vapi", "health"]) == 0
     out2 = capsys.readouterr().out
     assert ("RECURRING, LOW SAMPLE: BARGE-IN in 2 of 2 calls this run "
             "(3 in the stored window). Also present in 1 prior run(s): "
@@ -697,7 +697,7 @@ def test_synthflow_and_millis_health_are_thin_mono_aliases(
                     "pulled": [{"id": "m1", "path": p}], "skipped": []}
 
         monkeypatch.setattr(cap, "pull", fake_pull)
-        assert cli.main([stack, "health"]) == 0
+        assert cli._dispatch([stack, "health"]) == 0
         out = capsys.readouterr().out
         # the pull layer got the stack and the mono routing, like bland
         assert seen == {"stack": stack, "allow_mono": True}
@@ -711,7 +711,7 @@ def test_synthflow_and_millis_health_are_thin_mono_aliases(
 def test_synthflow_and_millis_missing_key_is_one_actionable_line(capsys):
     for stack, env in (("synthflow", "SYNTHFLOW_API_KEY"),
                        ("millis", "MILLIS_API_KEY")):
-        assert cli.main([stack, "health"]) == 2
+        assert cli._dispatch([stack, "health"]) == 2
         err = capsys.readouterr().err
         assert f"export {env}=YOUR_KEY" in err
         assert f"hotato connect {stack}" in err
@@ -740,7 +740,7 @@ def test_flags_reach_pull_and_output_writes_report(monkeypatch, tmp_path,
     monkeypatch.setattr(cap, "pull", fake_pull)
     out_html = tmp_path / "health.html"
     dl = tmp_path / "downloads"
-    assert cli.main(["vapi", "health", "--last", "30d", "--limit", "7",
+    assert cli._dispatch(["vapi", "health", "--last", "30d", "--limit", "7",
                      "--dir", str(dl), "--output", str(out_html)]) == 0
     assert seen["stack"] == "vapi"
     assert seen["limit"] == 7
@@ -767,7 +767,7 @@ def test_call_id_flag_skips_the_list_step_for_vapi(monkeypatch, capsys):
         "v9.rec.wav": stereo,
     }
     _install(monkeypatch, routes)
-    assert cli.main(["vapi", "health", "--call-id", "v9"]) == 0
+    assert cli._dispatch(["vapi", "health", "--call-id", "v9"]) == 0
     assert "Voice Stability Score: 100/100" in capsys.readouterr().out
 
 

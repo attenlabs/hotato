@@ -1,10 +1,10 @@
 """`hotato init starter --stack STACK --out DIR`: the whole-repo starter kit
-(CI gate, hotato.yaml, fixtures/, contracts/, reports/).
+(CI gate, hotato.yaml, contracts/, reports/).
 
-Pinned here: the eleven files land, exactly once (idempotent, refused
+Pinned here: the eight files land, exactly once (idempotent, refused
 without --force), hotato.yaml and the generated GitHub Actions workflow are
-both valid YAML, the CI workflow never hard-fails on an empty contracts/ or
-fixtures/ directory (a fresh repo's normal starting state), the per-stack
+both valid YAML, the CI workflow never hard-fails on an empty contracts/
+directory (a fresh repo's normal starting state), the per-stack
 split (auto-pull vs capture-in-your-infra) matches the REAL adapter set in
 capture.py/initcmd.py rather than an invented one, and every command the
 generated docs tell a human to run is a real, currently-registered hotato
@@ -21,7 +21,7 @@ from hotato import cli, initcmd
 
 
 def _scaffold(tmp_path, stack="vapi", *extra):
-    return cli.main([
+    return cli._dispatch([
         "init", "starter", "--stack", stack, "--out", str(tmp_path), *extra,
     ])
 
@@ -31,9 +31,6 @@ EXPECTED_FILES = {
     "HOTATO.md",
     ".gitignore",
     ".github/workflows/hotato-contracts.yml",
-    "fixtures/README.md",
-    "fixtures/scenarios/.gitkeep",
-    "fixtures/audio/.gitkeep",
     "contracts/README.md",
     "contracts/.gitkeep",
     "reports/README.md",
@@ -63,7 +60,7 @@ def test_starter_stacks_match_the_real_adapter_set():
 # --- scaffolding -------------------------------------------------------------
 
 @pytest.mark.parametrize("stack", initcmd.STARTER_STACKS)
-def test_scaffolds_all_eleven_files(tmp_path, stack):
+def test_scaffolds_all_eight_files(tmp_path, stack):
     out = tmp_path / stack
     assert _scaffold(out, stack) == 0
     found = {
@@ -86,7 +83,7 @@ def test_out_dot_works(tmp_path, monkeypatch):
     # The documented common case: `hotato init starter --stack vapi --out .`
     # run from inside an existing repo.
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "starter", "--stack", "vapi", "--out", "."]) == 0
+    assert cli._dispatch(["init", "starter", "--stack", "vapi", "--out", "."]) == 0
     assert (tmp_path / "hotato.yaml").is_file()
     assert (tmp_path / "HOTATO.md").is_file()
 
@@ -113,7 +110,7 @@ def test_no_partial_write_on_refusal(tmp_path):
 
 def test_unknown_stack_is_exit_2(tmp_path):
     with pytest.raises(SystemExit) as excinfo:
-        cli.main(["init", "starter", "--stack", "nope", "--out", str(tmp_path / "w")])
+        cli._dispatch(["init", "starter", "--stack", "nope", "--out", str(tmp_path / "w")])
     assert excinfo.value.code == 2
     with pytest.raises(initcmd.InitError):
         initcmd.scaffold_starter("nope", str(tmp_path / "w2"))
@@ -153,9 +150,7 @@ def test_hotato_yaml_is_valid_yaml(tmp_path, stack):
     cfg = yaml.safe_load((tmp_path / "hotato.yaml").read_text(encoding="utf-8"))
     assert cfg["version"] == 1
     assert cfg["stack"] == stack
-    assert cfg["fixtures"] == {
-        "scenarios_dir": "fixtures/scenarios", "audio_dir": "fixtures/audio",
-    }
+    assert "fixtures" not in cfg
     assert cfg["contracts"] == {"dir": "contracts"}
     assert cfg["reports"]["dir"] == "reports"
     assert set(cfg["reports"]["formats"]) == {"json", "html"}
@@ -188,8 +183,8 @@ def test_workflow_is_valid_yaml(tmp_path, stack):
     steps = jobs["verify"]["steps"]
     run_steps = "\n".join(s.get("run", "") for s in steps if "run" in s)
     assert "hotato contract verify contracts --junit hotato.xml" in run_steps
-    assert "hotato run --scenarios fixtures/scenarios --audio fixtures/audio" in run_steps
-    # Never hard-fails on a fresh repo with no contracts/fixtures yet.
+    assert "hotato run" not in run_steps
+    # Never hard-fails on a fresh repo with no contracts yet.
     assert "compgen -G" in run_steps or "if [ -d" in run_steps
 
 
@@ -209,33 +204,33 @@ def test_workflow_pins_the_running_hotato(tmp_path, stack):
 
 
 @pytest.mark.parametrize("stack", initcmd._STARTER_AUTO_PULL)
-def test_workflow_has_disabled_weekly_sweep_for_auto_pull_stacks(tmp_path, stack):
+def test_workflow_has_disabled_weekly_scan_for_auto_pull_stacks(tmp_path, stack):
     yaml = pytest.importorskip("yaml")
     assert _scaffold(tmp_path, stack) == 0
     text = (tmp_path / ".github" / "workflows" / "hotato-contracts.yml").read_text(
         encoding="utf-8")
     doc = yaml.safe_load(text)
     jobs = doc["jobs"]
-    assert "weekly-sweep" in jobs
-    sweep = jobs["weekly-sweep"]
+    assert "weekly-scan" in jobs
+    sweep = jobs["weekly-scan"]
     assert sweep["if"] is False  # disabled by default; a human opts in
     steps = sweep["steps"]
     run_steps = " ".join(s.get("run", "") for s in steps if "run" in s)
-    assert f"hotato sweep --stack {stack}" in run_steps
+    assert f"hotato scan --from {stack}" in run_steps
     for env_name in initcmd._STARTER_ENV_VARS[stack]:
         assert env_name in text
 
 
 @pytest.mark.parametrize("stack", initcmd._STARTER_CAPTURE_ONLY)
-def test_workflow_has_no_sweep_job_for_capture_only_stacks(tmp_path, stack):
+def test_workflow_has_no_scan_job_for_capture_only_stacks(tmp_path, stack):
     yaml = pytest.importorskip("yaml")
     assert _scaffold(tmp_path, stack) == 0
     text = (tmp_path / ".github" / "workflows" / "hotato-contracts.yml").read_text(
         encoding="utf-8")
     doc = yaml.safe_load(text)
-    assert "weekly-sweep" not in doc["jobs"]
-    assert "hotato sweep" not in text
-    assert f"hotato setup --stack {stack}" in text
+    assert "weekly-scan" not in doc["jobs"]
+    assert "hotato scan" not in text
+    assert f"hotato connect --setup {stack}" in text
 
 
 # --- .gitignore --------------------------------------------------------------
@@ -246,7 +241,6 @@ def test_gitignore_keeps_pinned_audio_committed(tmp_path, stack):
     text = (tmp_path / ".gitignore").read_text(encoding="utf-8")
     lines = set(text.splitlines())
     assert "*.wav" in lines
-    assert "!fixtures/audio/*.wav" in lines
     assert "!contracts/**/audio/*.wav" in lines
     assert "hotato.xml" in lines
 
@@ -260,7 +254,7 @@ def _describe_manifest():
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        cli.main(["describe", "--format", "json"])
+        cli._dispatch(["describe", "--format", "json"])
     return json.loads(buf.getvalue())
 
 
@@ -284,24 +278,10 @@ def test_contracts_readme_flags_are_real(tmp_path, stack):
     text = (tmp_path / "contracts" / "README.md").read_text(encoding="utf-8")
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
     manifest = _describe_manifest()
-    create = _find_subcommand(manifest, "contract create")
+    pin = _find_subcommand(manifest, "pin")
     verify = _find_subcommand(manifest, "contract verify")
-    assert create is not None and verify is not None
-    real_flags = _flag_names(create) | _flag_names(verify)
-    assert flags_used <= real_flags, flags_used - real_flags
-
-
-@pytest.mark.parametrize("stack", initcmd.STARTER_STACKS)
-def test_fixtures_readme_flags_are_real(tmp_path, stack):
-    assert _scaffold(tmp_path, stack) == 0
-    text = (tmp_path / "fixtures" / "README.md").read_text(encoding="utf-8")
-    flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
-    manifest = _describe_manifest()
-    create = _find_subcommand(manifest, "fixture create")
-    promote = _find_subcommand(manifest, "fixture promote")
-    run = _find_subcommand(manifest, "run")
-    assert create is not None and promote is not None and run is not None
-    real_flags = _flag_names(create) | _flag_names(promote) | _flag_names(run)
+    assert pin is not None and verify is not None
+    real_flags = _flag_names(pin) | _flag_names(verify)
     assert flags_used <= real_flags, flags_used - real_flags
 
 
@@ -312,7 +292,7 @@ def test_hotato_md_flags_are_real(tmp_path, stack):
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
     manifest = _describe_manifest()
     names = (
-        ["connect", "sweep", "contract create", "setup", "verify", "inspect"]
+        ["connect", "scan", "pin", "prove", "init starter"]
     )
     real_flags = set()
     for name in names:
@@ -334,8 +314,8 @@ def test_render_text_mentions_ci_gate_and_next_steps(tmp_path):
 def test_render_text_capture_only_next_steps(tmp_path):
     result = initcmd.scaffold_starter("pipecat", str(tmp_path))
     text = initcmd.render_starter_text(result)
-    assert "hotato setup --stack pipecat" in text
-    assert "hotato connect" not in text
+    assert "hotato connect --setup pipecat" in text
+    assert "hotato connect pipecat" not in text
 
 
 # --- public locators are '/'-separated on every platform ---------------------
@@ -346,8 +326,7 @@ def test_public_locator_is_normalized_to_forward_slashes():
     # locator; native paths are still used for I/O.
     assert initcmd._as_posix(r".github\workflows\deploy.yml") == \
         ".github/workflows/deploy.yml"
-    assert initcmd._as_posix("fixtures/scenarios/.gitkeep") == \
-        "fixtures/scenarios/.gitkeep"
+    assert initcmd._as_posix("contracts/.gitkeep") == "contracts/.gitkeep"
 
 
 def test_starter_files_use_forward_slashes_on_a_windows_style_checkout(
@@ -365,59 +344,17 @@ def test_starter_files_use_forward_slashes_on_a_windows_style_checkout(
     assert ".github/workflows/hotato-contracts.yml" in result["files"]
 
 
-def test_webhook_files_use_forward_slashes_on_a_windows_style_checkout(
-        tmp_path, monkeypatch):
-    real_relpath = os.path.relpath
+def test_no_generated_file_names_a_removed_command(tmp_path):
+    """Every hotato command the kit teaches runs on 2.0: no removed name."""
+    from hotato import retire
 
-    def windows_relpath(path, start=None):
-        return real_relpath(path, start).replace("/", "\\")
-
-    monkeypatch.setattr(initcmd.os.path, "relpath", windows_relpath)
-    result = initcmd.scaffold_webhook("vapi", "fastapi", str(tmp_path))
-    assert all("\\" not in f for f in result["files"]), result["files"]
-    assert ".github/workflows/deploy.yml" in result["files"]
-    assert "tests/test_webhook_contract.py" in result["files"]
-
-
-# --- the fixtures step needs a scenario file, not just a .gitkeep ------------
-
-def _fixtures_step_script(text: str, marker: str) -> str:
-    """The shell lines of the fixtures guard, with the real hotato run swapped
-    for a marker echo so the guard itself is what runs."""
-    lines = []
-    keep = False
-    for ln in text.splitlines():
-        if "fixtures/scenarios/*.json" in ln:
-            keep = True
-        if keep:
-            lines.append(ln.strip())
-            if ln.strip() == "fi":
-                break
-    script = "\n".join(lines)
-    script = re.sub(r"\S*hotato run [^>]*> fixtures-run\.json", f"echo {marker}", script)
-    assert marker in script
-    return script
-
-
-def _run_sh(script: str, cwd) -> str:
-    import subprocess
-    return subprocess.run(["sh", "-c", script], cwd=str(cwd), capture_output=True,
-                          text=True, check=True).stdout
-
-
-@pytest.mark.parametrize("which", ["github", "gitlab"])
-def test_fixtures_step_skips_on_gitkeep_only_and_runs_with_a_scenario(tmp_path, which):
-    if which == "github":
-        assert _scaffold(tmp_path / "r") == 0
-        repo = tmp_path / "r"
-        text = (repo / ".github" / "workflows" / "hotato-contracts.yml").read_text(
-            encoding="utf-8")
-        script = _fixtures_step_script(text, "RAN")
-    else:
-        repo = tmp_path / "r"
-        assert _scaffold(repo) == 0
-        script = _fixtures_step_script("\n".join(initcmd._ci_gate_lines()[1]), "RAN")
-    assert (repo / "fixtures" / "scenarios" / ".gitkeep").is_file()
-    assert "RAN" not in _run_sh(script, repo)
-    (repo / "fixtures" / "scenarios" / "s1.json").write_text("{}", encoding="utf-8")
-    assert "RAN" in _run_sh(script, repo)
+    for stack in initcmd.STARTER_STACKS:
+        out = tmp_path / stack
+        assert _scaffold(out, stack) == 0
+        for p in out.rglob("*"):
+            if not p.is_file():
+                continue
+            for m in re.finditer(r"hotato ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?",
+                                 p.read_text(encoding="utf-8")):
+                words = [w for w in m.groups() if w]
+                assert retire.removed_row(words) is None, (p, m.group(0))

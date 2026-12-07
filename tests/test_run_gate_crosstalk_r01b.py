@@ -35,7 +35,7 @@ import math
 import struct
 import wave
 
-from hotato import cli, core, mcp_server
+from hotato import cli, core
 from hotato import contract as contract_mod
 from hotato import trust as trust_mod
 
@@ -172,7 +172,7 @@ def test_clean_barge_in_run_scores_not_refuses(tmp_path):
 def test_clean_barge_in_cli_scores(tmp_path, capsys):
     """CLI end-to-end: the barge-in renders a real verdict, not [NOT SCORABLE]."""
     p = _clean_barge_in(tmp_path)
-    rc = cli.main(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
+    rc = cli._dispatch(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
                    "--format", "text"])
     out = capsys.readouterr().out
     assert rc != 2
@@ -316,7 +316,7 @@ def test_channel_swap_scores_with_caveat(tmp_path, capsys):
     assert env["events"][0].get("scorable") is not False
     assert env["events"][0]["channel_mapping_caveat"]["reason"] == \
         trust_mod.CHANNEL_MAPPING_CAVEAT_REASON
-    rc = cli.main(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
+    rc = cli._dispatch(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
                    "--format", "json"])
     assert rc != 2
     event = json.loads(capsys.readouterr().out)["events"][0]
@@ -338,49 +338,4 @@ def test_clean_nonoverlap_run_byte_identical_gated_vs_ungated(tmp_path):
 
 # --- MCP surface: the same gate closes the MCP run tool ----------------------
 
-def test_mcp_run_swapped_scores_with_caveat(tmp_path):
-    """The MCP ``run`` tool SCORES a channel-swap-suspect (caller-dominant)
-    recording -- it does NOT refuse -- and its event carries the non-fatal
-    channel_mapping_caveat, so the caller can confirm the mapping."""
-    p = _swap_fixture(tmp_path)
-    resp = mcp_server._run_tool(stereo=p, expect="yield", onset_sec=1.2)
-    assert resp.get("error_code") is None
-    assert "events" in resp
-    assert resp["events"][0].get("scorable") is not False
-    assert resp["events"][0]["channel_mapping_caveat"]["reason"] == \
-        trust_mod.CHANNEL_MAPPING_CAVEAT_REASON
 
-
-def test_mcp_run_confirm_channels_suppresses_caveat(tmp_path):
-    """The MCP escape hatch: ``channel_map_confirmed=True`` scores the same
-    swap-suspect recording with NO caveat (the caller vouched for the mapping)."""
-    p = _swap_fixture(tmp_path)
-    resp = mcp_server._run_tool(stereo=p, expect="yield", onset_sec=1.2,
-                                channel_map_confirmed=True)
-    assert resp.get("ok") is not False
-    assert resp.get("error_code") is None
-    assert "events" in resp
-    assert "channel_mapping_caveat" not in resp["events"][0]
-
-
-def test_mcp_run_barge_in_scores(tmp_path):
-    """The MCP ``run`` tool SCORES a legitimate barge-in (no false refusal)."""
-    p = _clean_barge_in(tmp_path)
-    resp = mcp_server._run_tool(stereo=p, expect="yield", onset_sec=1.2)
-    assert resp.get("error_code") is None
-    assert "events" in resp
-    assert resp["events"][0].get("scorable") is not False
-
-
-def test_mcp_clean_core_byte_identical_to_ungated(tmp_path):
-    """A clean recording's MCP envelope CORE (control keys popped) is byte-
-    identical to the ungated ``run_single`` -- the MCP gate injects nothing on an
-    eligible recording."""
-    p = _clean_nonoverlap(tmp_path)
-    resp = mcp_server._run_tool(stereo=p, expect="yield", onset_sec=3.0)
-    core_env = dict(resp)
-    for k in ("evidence_status", "refusal_reason", "artifact_digests",
-              "pending_irreversible_action"):
-        core_env.pop(k, None)
-    plain = core.run_single(stereo=p, expect="yield", onset_sec=3.0)
-    assert json.dumps(core_env, sort_keys=True) == json.dumps(plain, sort_keys=True)

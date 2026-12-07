@@ -34,7 +34,6 @@ import threading
 
 import pytest
 
-from hotato import apply as _apply
 from hotato import capture as cap
 
 # --- #13: IncompleteRead (and sibling read-time disconnects) escape ---------
@@ -55,38 +54,6 @@ class _RespRaisesOnRead:
 
     def read(self, size=-1):
         raise self._exc
-
-
-def test_apply_http_json_incomplete_read_becomes_clean_value_error(monkeypatch):
-    def fake_urlopen(req, timeout=None):
-        return _RespRaisesOnRead(http.client.IncompleteRead(b"", 40))
-
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    with pytest.raises(ValueError) as exc:
-        _apply._http_json(
-            "GET", "https://api.vapi.ai/assistant/asst_9",
-            headers={"Authorization": "Bearer sk_super_secret"}, body=None,
-            timeout=5,
-        )
-    msg = str(exc.value)
-    # a clean, scoped ValueError -- not a raw IncompleteRead/traceback escaping
-    assert "GET https://api.vapi.ai/assistant/asst_9" in msg
-    assert "sk_super_secret" not in msg
-
-
-def test_apply_http_json_connection_error_becomes_clean_value_error(monkeypatch):
-    def fake_urlopen(req, timeout=None):
-        return _RespRaisesOnRead(ConnectionResetError("connection reset by peer"))
-
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    with pytest.raises(ValueError) as exc:
-        _apply._http_json(
-            "POST", "https://api.vapi.ai/assistant",
-            headers={"Authorization": "Bearer sk_super_secret"},
-            body={"name": "x"}, timeout=5,
-        )
-    assert "POST https://api.vapi.ai/assistant" in str(exc.value)
-    assert "sk_super_secret" not in str(exc.value)
 
 
 def test_capture_http_get_incomplete_read_becomes_clean_value_error(monkeypatch):
@@ -116,48 +83,6 @@ def test_capture_http_get_connection_error_becomes_clean_value_error(monkeypatch
         )
     assert "https://api.vapi.ai/call/call_1" in str(exc.value)
     assert "sk_super_secret" not in str(exc.value)
-
-
-def test_incomplete_read_over_a_real_socket_matches_the_repro(monkeypatch):
-    """End-to-end confirmation over a REAL socket (no urlopen mocking): a server
-    that sends Content-Length then closes mid-body must surface as a clean
-    ValueError from ``_http_json``, not a raw IncompleteRead escaping to the
-    caller (the exact scenario the finding's live-socket repro demonstrated)."""
-    monkeypatch.setenv("HOTATO_ALLOW_PRIVATE_URLS", "1")
-
-    class H(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", "100")
-            self.end_headers()
-            self.wfile.write(b'{"a":')
-            self.wfile.flush()
-            # Close the connection with the body truncated (clean FIN, no more
-            # data): this is what makes http.client raise IncompleteRead.
-            try:
-                self.connection.shutdown(1)  # SHUT_WR
-            except OSError:
-                pass
-
-        def log_message(self, *a):  # silence
-            return
-
-    srv = socketserver.TCPServer(("127.0.0.1", 0), H)
-    port = srv.server_address[1]
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    try:
-        with pytest.raises(ValueError) as exc:
-            _apply._http_json(
-                "GET", f"http://127.0.0.1:{port}/assistant/asst_9",
-                headers={"Authorization": "Bearer sk_super_secret"}, body=None,
-                timeout=5,
-            )
-        assert "sk_super_secret" not in str(exc.value)
-    finally:
-        srv.shutdown()
-        srv.server_close()
 
 
 # --- #15: apply._http_json now shares capture's credential-safe redirect opener
@@ -217,62 +142,3 @@ def _ok_capturing(handler, captured):
     handler.wfile.write(body)
 
 
-def test_apply_http_json_credential_not_leaked_on_cross_host_redirect():
-    """A 302 to a DIFFERENT host must NOT carry the Authorization: Bearer key,
-    now that apply._http_json shares capture's credential-safe redirect opener."""
-    attacker = _Srv(_ok_capturing)
-
-    def redirect(handler, captured):
-        handler.send_response(302)
-        # cross-host: 'localhost' != '127.0.0.1' even on the same machine
-        handler.send_header("Location", f"http://localhost:{attacker.port}/assistant")
-        handler.end_headers()
-
-    origin = _Srv(redirect)
-    try:
-        try:
-            _apply._http_json(
-                "GET", f"http://127.0.0.1:{origin.port}/assistant/asst_9",
-                headers={"Authorization": "Bearer sk_super_secret"}, body=None,
-                timeout=5,
-            )
-        except Exception:
-            # a failed fetch is acceptable; a LEAKED credential is not
-            pass
-    finally:
-        origin.stop()
-        attacker.stop()
-    assert attacker.captured.get("auth") is None, (
-        "Authorization header was exfiltrated to a cross-host redirect target"
-    )
-
-
-def test_apply_http_json_credential_kept_on_same_host_redirect():
-    """A same-host redirect must still carry the credential so a legitimate
-    authenticated apply GET/POST keeps working."""
-    seen = {}
-
-    def handler(h, captured):
-        if h.path.startswith("/assistant/asst_9"):
-            h.send_response(302)
-            h.send_header("Location", "/assistant/final")  # same host, relative
-            h.end_headers()
-        else:
-            seen["auth"] = h.headers.get("Authorization")
-            body = b'{"id": "asst_9", "name": "prod"}'
-            h.send_response(200)
-            h.send_header("Content-Type", "application/json")
-            h.send_header("Content-Length", str(len(body)))
-            h.end_headers()
-            h.wfile.write(body)
-
-    srv = _Srv(handler)
-    try:
-        result = _apply._http_json(
-            "GET", f"http://127.0.0.1:{srv.port}/assistant/asst_9",
-            headers={"Authorization": "Bearer keep_me"}, body=None, timeout=5,
-        )
-    finally:
-        srv.stop()
-    assert seen.get("auth") == "Bearer keep_me"
-    assert result == {"id": "asst_9", "name": "prod"}

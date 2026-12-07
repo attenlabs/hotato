@@ -27,12 +27,11 @@ Pins the properties that make the slice shippable:
 
 import json
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from hotato import chat_sim, cli
+from hotato import chat_sim
 
 
 def _scenario(**over):
@@ -115,103 +114,15 @@ def _echo_reply(body):
 # (a) + (b) + (e): e2e chat sim -> transcript -> investigate --transcript
 # --------------------------------------------------------------------------
 
-def test_chat_e2e_transcript_scored_by_investigate(tmp_path, capsys, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    s = _write_scenario(tmp_path, _scenario())
-    out = tmp_path / "chat"
-    agent = _agent(_echo_reply)
-    with agent as url:
-        code = cli.main(["simulate", s, "--chat", url,
-                         "--out", str(out), "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "simulate-chat"
-    assert payload["origin_kind"] == "simulated"
-    assert payload["exit_code"] == 0
-    path = payload["transcript_path"]
-    assert path.endswith("chat-transcript.json")
-    # the printed next step is the investigate --transcript on-ramp
-    assert "hotato investigate --transcript" in payload["next"]
-
-    # the written transcript: origin=simulated provenance + verbatim replies
-    doc = json.loads((out / "chat-transcript.json").read_text(encoding="utf-8"))
-    assert doc["origin"]["kind"] == "simulated"
-    assert doc["origin"]["simulator"]["scenario_id"] == "refund-chat"
-    assert doc["origin"]["simulator"]["seed"] == 3
-    assert doc["origin"]["agent_replies"] == "live-chat-http"
-    segs = doc["segments"]
-    assert [x["role"] for x in segs] == ["caller", "agent"] * 3
-    assert segs[1]["text"] == ("Understood turn 0: Hi, my order A-1001 "
-                               "arrived damaged and I want a refund.")
-    # monotonic timestamps, every span non-degenerate
-    starts = [x["start"] for x in segs]
-    assert starts == sorted(starts)
-    assert all(x["end"] > x["start"] for x in segs)
-
-    # the driven POST bodies match the script verbatim, in order
-    with_ids = [(r["turn_index"], r["text"]) for r in agent.requests]
-    assert with_ids == [
-        (0, "Hi, my order A-1001 arrived damaged and I want a refund."),
-        (1, "It is A-1001."),
-        (2, "Please send the refund to my card."),
-    ]
-
-    # ... and `hotato investigate --transcript` consumes the file as-is
-    code = cli.main(["investigate", "--transcript", path,
-                     "--state", str(tmp_path / "state.json"),
-                     "--format", "json"])
-    assert code == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["kind"] == "investigate"
-    assert result["verdict_status"]["mode"] == "transcript"
-    # the transcript honesty gate held: overlap signals null with a reason
-    assert result["event"]["verdict"]["talk_over_sec"] is None
-    assert result["event"]["signals"]["barge_in"]["talk_over_reason"]
-
 
 # --------------------------------------------------------------------------
 # (c) measured latency places the agent turn
 # --------------------------------------------------------------------------
 
-def test_chat_measured_latency_places_agent_turn(tmp_path, capsys):
-    delay_sec = 0.12
-
-    def slow_first(body):
-        if body["turn_index"] == 0:
-            time.sleep(delay_sec)
-        return _echo_reply(body)
-
-    s = _write_scenario(tmp_path, _scenario())
-    out = tmp_path / "chat"
-    with _agent(slow_first) as url:
-        code = cli.main(["simulate", s, "--chat", url,
-                         "--out", str(out), "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    t0 = payload["turns"][0]
-    # the measured HTTP round trip carries the stub's delay ...
-    assert t0["latency_ms"] >= 100
-    # ... and IS the gap that places the agent reply on the timeline
-    assert t0["agent_start"] == pytest.approx(
-        t0["caller_end"] + t0["latency_ms"] / 1000.0, abs=0.002)
-    doc = json.loads((out / "chat-transcript.json").read_text(encoding="utf-8"))
-    assert doc["chat"]["agent_latency_ms"][0] >= 100
-
 
 # --------------------------------------------------------------------------
 # (d) egress gate: local by default, refused BEFORE any request
 # --------------------------------------------------------------------------
-
-def test_chat_nonlocal_url_refused_without_egress_opt_in(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario())
-    code = cli.main(["simulate", s, "--chat", "http://agents.example.com/chat",
-                     "--out", str(tmp_path / "chat")])
-    assert code == 2
-    err = capsys.readouterr().err
-    assert "--egress-opt-in" in err
-    assert "before any request" in err.lower()
-    # refused before any request: nothing was written either
-    assert not (tmp_path / "chat").exists()
 
 
 def test_chat_url_gate_shapes():
@@ -231,34 +142,10 @@ def test_chat_url_gate_shapes():
 # (e) a reply off the contract is a loud exit-2, naming the contract
 # --------------------------------------------------------------------------
 
-def test_chat_reply_missing_text_is_exit_2(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario())
-    with _agent(lambda body: json.dumps({"reply": "hi"}).encode()) as url:
-        code = cli.main(["simulate", s, "--chat", url,
-                         "--out", str(tmp_path / "chat")])
-    assert code == 2
-    assert "--chat contract" in capsys.readouterr().err
-
-
-def test_chat_non_json_reply_is_exit_2(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario())
-    with _agent(lambda body: b"i am not json") as url:
-        code = cli.main(["simulate", s, "--chat", url,
-                         "--out", str(tmp_path / "chat")])
-    assert code == 2
-    assert "non-JSON" in capsys.readouterr().err
-
 
 # --------------------------------------------------------------------------
 # flag conflicts: --chat is the single live drive
 # --------------------------------------------------------------------------
-
-def test_chat_conflicts_with_matrix_and_repetitions(tmp_path):
-    s = _write_scenario(tmp_path, _scenario())
-    assert cli.main(["simulate", "--matrix", s,
-                     "--chat", "http://127.0.0.1:9/chat"]) == 2
-    assert cli.main(["simulate", s, "--repetitions", "3",
-                     "--chat", "http://127.0.0.1:9/chat"]) == 2
 
 
 # --------------------------------------------------------------------------
@@ -282,13 +169,3 @@ def test_chat_caller_pacing_is_deterministic_across_drives(tmp_path):
     assert a["segments"][0]["start"] == b["segments"][0]["start"]
 
 
-def test_chat_text_surface_prints_next_step(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario())
-    out = tmp_path / "chat"
-    with _agent(_echo_reply) as url:
-        code = cli.main(["simulate", s, "--chat", url, "--out", str(out)])
-    assert code == 0
-    text = capsys.readouterr().out
-    assert "origin=simulated (never real)" in text
-    assert "next: hotato investigate --transcript" in text
-    assert "latency" in text

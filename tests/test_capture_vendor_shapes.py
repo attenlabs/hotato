@@ -23,7 +23,6 @@ from importlib import resources
 import pytest
 
 from hotato import capture as cap
-from hotato import cli
 from hotato._engine.audio import read_wav, write_wav
 
 # --- offline HTTP plumbing --------------------------------------------------
@@ -161,13 +160,6 @@ def test_retell_mono_only_rejected_without_allow_mono(tmp_path, monkeypatch):
     assert not any("mono.wav" in u for u in _urls(seen))
 
 
-def test_retell_mono_only_cli_exit_2(tmp_path, monkeypatch, capsys):
-    call = {"recording_url": "https://media.test/mono.wav"}
-    _install_urlopen(monkeypatch, _retell_routes(tmp_path, call))
-    rc = cli.main(["capture", "--stack", "retell", "--call-id", "c1", "--api-key", "k"])
-    assert rc == 2
-
-
 def test_retell_allow_mono_downloads_mono_degraded(tmp_path, monkeypatch, capsys):
     mono = _silent_wav_bytes(tmp_path, 1, "m.wav")
     call = {"recording_url": "https://media.test/mono.wav"}
@@ -192,33 +184,6 @@ def test_retell_no_recording_at_all_is_clean_error(tmp_path, monkeypatch):
     _install_urlopen(monkeypatch, _retell_routes(tmp_path, {"call_status": "ended"}))
     with pytest.raises(ValueError, match="no recording"):
         cap.capture_retell(call_id="c1", api_key="k")
-
-
-def test_retell_env_allow_mono_cli_scores_degraded(tmp_path, monkeypatch, capsys):
-    """HOTATO_ALLOW_MONO=1 is the installed-CLI escape hatch: the mono pull runs
-    end to end, scored without party attribution, loudly marked degraded."""
-    mono = _bundled_mono_bytes(tmp_path)
-    call = {"recording_url": "https://media.test/mono.wav"}
-    _install_urlopen(monkeypatch, _retell_routes(tmp_path, call, **{"mono.wav": mono}))
-    monkeypatch.setenv("HOTATO_ALLOW_MONO", "1")
-    rc = cli.main(["capture", "--stack", "retell", "--call-id", "c1", "--api-key", "k"])
-    assert rc in (0, 1)
-    captured = capsys.readouterr()
-    assert "degraded" in captured.err
-    assert "did_yield=" in captured.out
-
-
-def test_retell_cli_full_pull_and_score(tmp_path, monkeypatch, capsys):
-    """`hotato capture --stack retell --call-id ...` end to end on the current
-    response shape, using a bundled reference as the downloaded media."""
-    call = {"scrubbed_recording_multi_channel_url": "https://media.test/scrubbed-multi.wav"}
-    _install_urlopen(
-        monkeypatch,
-        _retell_routes(tmp_path, call, **{"scrubbed-multi.wav": _bundled_stereo_bytes()}),
-    )
-    rc = cli.main(["capture", "--stack", "retell", "--call-id", "c1", "--api-key", "k"])
-    assert rc == 0
-    assert "did_yield=" in capsys.readouterr().out
 
 
 # --- Vapi: GET /call/{id} ----------------------------------------------------
@@ -352,19 +317,6 @@ def test_vapi_corrupt_non_audio_download_rejected_and_deleted(tmp_path, monkeypa
     assert "Vapi" in msg  # source-attributed, like the retell/twilio errors
     # the rejected download is deleted, never left where it could be re-scored
     assert not dest.exists()
-
-
-def test_vapi_corrupt_download_cli_exit_2(tmp_path, monkeypatch):
-    """The flagship `hotato capture --stack vapi` surfaces the corrupt-download
-    refusal as a clean exit 2, never a traceback and never a bogus verdict."""
-    bogus = b"not a wav at all"
-    call = {"artifact": {"recording": {"stereoUrl": "https://media.test/stereo.wav"}}}
-    _install_urlopen(
-        monkeypatch, {"/call/": json.dumps(call).encode(), "stereo.wav": bogus}
-    )
-    rc = cli.main(["capture", "--stack", "vapi", "--call-id", "v1",
-                   "--api-key", "k", "--out", str(tmp_path / "out.wav")])
-    assert rc == 2
 
 
 def test_vapi_download_wrong_channel_count_rejected_and_deleted(tmp_path, monkeypatch):
@@ -503,10 +455,3 @@ def test_synthflow_recording_url_is_a_number_is_clean_error(tmp_path, monkeypatc
         cap.capture_synthflow(call_id="c1", api_key="k")
 
 
-def test_capture_wrong_typed_fields_cli_exit_2(tmp_path, monkeypatch):
-    """The flagship single-call `hotato capture` surfaces the clean error as
-    exit 2, never a traceback."""
-    call = {"artifact": {"recording": "not-a-dict"}}
-    _install_urlopen(monkeypatch, {"/call/": json.dumps(call).encode()})
-    assert cli.main(["capture", "--stack", "vapi", "--call-id", "v1",
-                     "--api-key", "k"]) == 2

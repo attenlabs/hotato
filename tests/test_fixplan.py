@@ -388,7 +388,7 @@ def test_cli_plan_refusal_end_to_end(tmp_path, capsys):
     run_path = tmp_path / "demo.json"
     run_path.write_text(json.dumps(_demo_envelope()), encoding="utf-8")
     out_path = tmp_path / "plan.json"
-    assert cli.main(["plan", "--run", str(run_path),
+    assert cli._dispatch(["plan", "--run", str(run_path),
                      "--out", str(out_path)]) == 0
     plan = _valid(json.loads(out_path.read_text(encoding="utf-8")))
     assert plan["decision"] == "do_not_tune_single_threshold"
@@ -407,7 +407,7 @@ def test_cli_plan_with_livekit_config_uses_inspected_values(tmp_path):
         encoding="utf-8",
     )
     out_path = tmp_path / "plan.json"
-    assert cli.main(["plan", "--run", str(run_path), "--stack", "livekit",
+    assert cli._dispatch(["plan", "--run", str(run_path), "--stack", "livekit",
                      "--config", str(cfg), "--out", str(out_path)]) == 0
     plan = _valid(json.loads(out_path.read_text(encoding="utf-8")))
     (change,) = plan["changes"]
@@ -419,13 +419,13 @@ def test_cli_plan_with_livekit_config_uses_inspected_values(tmp_path):
 def test_cli_plan_exit_2_on_bad_inputs(tmp_path):
     junk = tmp_path / "junk.json"
     junk.write_text(json.dumps({"nope": 1}), encoding="utf-8")
-    assert cli.main(["plan", "--run", str(junk)]) == 2
-    assert cli.main(["plan", "--run", "/nonexistent.json"]) == 2
+    assert cli._dispatch(["plan", "--run", str(junk)]) == 2
+    assert cli._dispatch(["plan", "--run", "/nonexistent.json"]) == 2
     # A target flag without a concrete stack is a usage error.
     good = tmp_path / "good.json"
     good.write_text(json.dumps(_envelope([_event("a", **MISSED)])),
                     encoding="utf-8")
-    assert cli.main(["plan", "--run", str(good), "--config", "x.py"]) == 2
+    assert cli._dispatch(["plan", "--run", str(good), "--config", "x.py"]) == 2
 
 
 def test_cli_plan_json_format_prints_the_plan(tmp_path, capsys):
@@ -434,7 +434,7 @@ def test_cli_plan_json_format_prints_the_plan(tmp_path, capsys):
                                               _event("b", **PASS_HOLD)])),
                         encoding="utf-8")
     out_path = tmp_path / "plan.json"
-    assert cli.main(["plan", "--run", str(run_path), "--out", str(out_path),
+    assert cli._dispatch(["plan", "--run", str(run_path), "--out", str(out_path),
                      "--format", "json"]) == 0
     printed = json.loads(capsys.readouterr().out)
     on_disk = json.loads(out_path.read_text(encoding="utf-8"))

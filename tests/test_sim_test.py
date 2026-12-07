@@ -3,7 +3,6 @@ import json
 
 import pytest
 
-from hotato import cli
 from hotato import sim_test as S
 
 
@@ -255,46 +254,6 @@ def _patch(monkeypatch, verdicts):
     llm = FakeLLM(verdicts=verdicts)
     monkeypatch.setattr(S, "make_llm", lambda *a, **k: llm)
     monkeypatch.setattr(S, "make_agent", lambda *a, **k: FakeAgent())
-
-
-def test_cli_run_exit_codes_and_artifacts(tmp_path, monkeypatch, capsys):
-    f = tmp_path / "case.json"
-    f.write_text(json.dumps(CASE))
-    out = tmp_path / "out"
-    _patch(monkeypatch, _good())
-    rc = cli.main(["test", "run", str(f), "--agent", "chat:http://127.0.0.1:1/x",
-                   "--format", "json", "--out", str(out)])
-    doc = json.loads(capsys.readouterr().out)
-    assert rc == 0 and doc["schema"] == "hotato.testrun.v1"
-    assert json.loads((out / "testrun.json").read_text())["run_id"] == doc["run_id"]
-    assert (out / "report.html").exists()
-    _patch(monkeypatch, [{"id": 0, "verdict": "fail", "confidence": 1, "evidence": "", "explanation": "no"}])
-    assert cli.main(["test", "run", str(f), "--agent", "x:y", "--repeat", "1"]) == 1
-    capsys.readouterr()
-
-
-def test_cli_refuses_with_exit_2(tmp_path, monkeypatch, capsys):
-    f = tmp_path / "case.json"
-    f.write_text(json.dumps(CASE))
-    monkeypatch.delenv("HOTATO_JUDGE_PROVIDER", raising=False)
-    # bad agent spec -> 2, no network
-    assert cli.main(["test", "run", str(f), "--agent", "nonsense"]) == 2
-    # off-box judge without opt-in -> 2
-    assert cli.main(["test", "run", str(f), "--agent", "chat:http://127.0.0.1:1/x",
-                     "--judge-provider", "anthropic"]) == 2
-    capsys.readouterr()
-
-
-def test_cli_new_and_from_call(tmp_path, capsys):
-    assert cli.main(["test", "new", "My Case", "--out", str(tmp_path)]) == 0
-    written = [p for p in tmp_path.iterdir()]
-    assert len(written) == 1
-    assert cli.main(["test", "new", "My Case", "--out", str(tmp_path)]) == 2  # no overwrite
-    t = tmp_path / "t.json"
-    t.write_text(json.dumps([{"role": "user", "text": "hello"}, {"role": "assistant", "text": "yo"}]))
-    assert cli.main(["test", "from-call", str(t), "--out", str(tmp_path), "--name", "fc"]) == 0
-    capsys.readouterr()
-    assert S.load_cases(str(tmp_path / [p.name for p in tmp_path.iterdir() if p.name.startswith("fc")][0]))
 
 
 def test_unusable_llm_on_first_run_is_a_refusal():

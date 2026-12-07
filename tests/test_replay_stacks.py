@@ -21,19 +21,16 @@ import hmac
 import json
 import math
 import queue
-import socket
 import struct
-import sys
 import threading
 import wave
 from types import SimpleNamespace
 
 import pytest
 
-from hotato import cli, sdk
+from hotato import cli
 from hotato import replay as _replay
 from hotato import replay_stacks as _stacks
-from hotato._engine.vad import BackendUnavailable
 from hotato.livekit_session import LiveKitCallerSession, LiveKitRTCDriver, LiveKitSessionError
 from hotato.websocket_transport import WebSocketMessage
 
@@ -185,20 +182,6 @@ def test_livekit_needs_api_credentials(have_extras, monkeypatch):
         _replay.parse_target("livekit:ws://127.0.0.1:7880")
 
 
-def test_missing_extra_is_backend_unavailable_and_exit_2(pinned, monkeypatch, capsys):
-    monkeypatch.setattr(_stacks, "_have_module", lambda name: False)
-    monkeypatch.setenv("LIVEKIT_API_KEY", "k")
-    monkeypatch.setenv("LIVEKIT_API_SECRET", "s")
-    with pytest.raises(BackendUnavailable, match=r"hotato\[livekit\]"):
-        _replay.parse_target("livekit:ws://127.0.0.1:7880")
-    with pytest.raises(BackendUnavailable, match=r"hotato\[pipecat\]"):
-        sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765")
-    rc = cli.main(["contract", "verify", str(pinned), "--replay",
-                   "--agent", "livekit:ws://127.0.0.1:7880"])
-    assert rc == 2
-    assert "hotato[livekit]" in capsys.readouterr().err
-
-
 def test_minted_token_is_a_signed_room_grant():
     token = _stacks.mint_livekit_token("devkey", "devsecret-not-real", room="r1",
                                        identity="hotato-caller", agent_name="support",
@@ -269,54 +252,6 @@ def _use_livekit(monkeypatch, fake_clock, mode, **kw):
     driver = _FakeLiveKitDriver(_Agent(mode), fake_clock, **kw)
     monkeypatch.setattr(_stacks, "_driver_factory", lambda: driver)
     return driver
-
-
-def test_livekit_replay_red_while_buggy_green_once_fixed(pinned, tmp_path, have_extras,
-                                                         fake_clock, monkeypatch):
-    driver = _use_livekit(monkeypatch, fake_clock, "buggy")
-    red = sdk.replay(pinned, "livekit:ws://127.0.0.1:7880", out_dir=tmp_path / "red")
-    assert red.passed is False and red.lane == "replay"
-    assert red.replay["target_kind"] == "livekit" and red.replay["pace"] == "realtime"
-    c = red.results[0]
-    assert c.scorable is True and c.passed is False
-    assert c.replay["target_kind"] == "livekit" and c.replay["pace"] == "realtime"
-    assert c.replay["room"].startswith("hotato-replay-barge-lk-001-")
-    assert c.replay["agent_identity"] == "agent-AJ_x1"
-    assert driver.closed is True
-    kw = driver.connected
-    assert kw["target_identity"] == "agent-*" and kw["sample_rate_hz"] == SR
-    assert kw["receive_sample_rate_hz"] == SR
-    claims = _jwt_claims(kw["token"])
-    assert claims["video"]["room"] == c.replay["room"] and claims["sub"] == "hotato-caller"
-
-    _use_livekit(monkeypatch, fake_clock, "fixed")
-    green = sdk.replay(pinned, "livekit:ws://127.0.0.1:7880?room=fixed-room",
-                       out_dir=tmp_path / "green")
-    assert green.passed is True, green.results[0]
-    rec = green.results[0].replay
-    assert rec["room"] == "fixed-room" and rec["agent_audio_changed"] is True
-    with wave.open(str(tmp_path / "green" / "barge-lk-001.wav"), "rb") as w:
-        assert (w.getnchannels(), w.getframerate()) == (2, SR)
-
-
-@pytest.mark.parametrize("kw, mode, reason", [
-    ({"refuse": True}, "buggy", "could not join LiveKit room"),
-    ({"join": False}, "buggy", "no agent matching 'agent-*' joined"),
-    ({"subscribe": False}, "buggy", "did not subscribe to the caller's audio"),
-    ({}, "silent", "the agent sent only silence"),
-    ({}, "mute", "the agent sent no audio"),
-    ({"leave_after": 50}, "buggy", "left room"),
-    ({"leave_on_join": True}, "buggy", "left room"),
-])
-def test_livekit_call_that_cannot_complete_is_red_not_scorable(
-        pinned, tmp_path, have_extras, fake_clock, monkeypatch, kw, mode, reason):
-    _use_livekit(monkeypatch, fake_clock, mode, **kw)
-    result = sdk.replay(pinned, "livekit:ws://127.0.0.1:7880", out_dir=tmp_path,
-                        timeout=0.2)
-    c = result.results[0]
-    assert result.passed is False and c.passed is False and c.scorable is False
-    assert reason in c.not_scorable_reason
-    assert c.replay["error"]
 
 
 # --- LiveKit: the real driver's agent-identity prefix (fake rtc module) -------------------
@@ -558,75 +493,6 @@ def test_pipecat_target_parses(have_extras):
 def test_pipecat_target_refuses(have_extras, spec, match):
     with pytest.raises(ValueError, match=match):
         _replay.parse_target(spec)
-
-
-def test_pipecat_replay_red_while_buggy_green_once_fixed(pinned, tmp_path, have_extras,
-                                                         fake_clock, monkeypatch):
-    bot, dialled = _use_pipecat(monkeypatch, fake_clock, "buggy")
-    red = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765", out_dir=tmp_path / "red")
-    c = red.results[0]
-    assert red.passed is False and c.scorable is True and c.passed is False
-    assert c.replay["target_kind"] == "pipecat" and c.replay["pace"] == "realtime"
-    assert dialled["url"] == "ws://127.0.0.1:8765" and dialled["allow_remote"] is False
-    assert len(bot.received) == 300 and set(bot.received) == {SR}
-
-    _use_pipecat(monkeypatch, fake_clock, "fixed")
-    green = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765", out_dir=tmp_path / "green")
-    assert green.passed is True, green.results[0]
-    assert green.results[0].replay["agent_audio_changed"] is True
-
-
-def test_pipecat_bot_at_its_own_sample_rate(pinned, tmp_path, have_extras, fake_clock,
-                                            monkeypatch):
-    bot, _ = _use_pipecat(monkeypatch, fake_clock, "fixed")
-    result = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765?rate=8000", out_dir=tmp_path)
-    assert set(bot.received) == {8000}
-    assert result.passed is True, result.results[0]
-    assert result.results[0].replay["bot_sample_rate"] == 8000
-    with wave.open(str(tmp_path / "barge-lk-001.wav"), "rb") as w:
-        assert w.getframerate() == SR  # the recording stays at the contract's rate
-
-
-@pytest.mark.parametrize("mode, kw, reason", [
-    ("silent", {}, "the agent sent only silence"),
-    ("mute", {}, "the agent sent no audio"),
-    ("buggy", {"close_after": 40}, "closed the connection before the call ended"),
-    ("buggy", {"garbage": True}, "ProtobufFrameSerializer"),
-])
-def test_pipecat_call_that_cannot_complete_is_red_not_scorable(
-        pinned, tmp_path, have_extras, fake_clock, monkeypatch, mode, kw, reason):
-    _use_pipecat(monkeypatch, fake_clock, mode, **kw)
-    result = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765", out_dir=tmp_path)
-    c = result.results[0]
-    assert result.passed is False and c.passed is False and c.scorable is False
-    assert reason in c.not_scorable_reason
-
-
-def test_pipecat_bot_may_hang_up_once_the_caller_audio_is_out(
-        pinned, tmp_path, have_extras, fake_clock, monkeypatch):
-    _use_pipecat(monkeypatch, fake_clock, "fixed", close_after=300)
-    result = sdk.replay(pinned, "pipecat:ws://127.0.0.1:8765", out_dir=tmp_path)
-    assert result.passed is True, result.results[0]
-
-
-def test_pipecat_connection_refused_is_red(pinned, tmp_path, have_extras, monkeypatch):
-    monkeypatch.setattr(_stacks, "_pipecat_pb2", _PB2)
-    with socket.socket() as s:  # a loopback port with nothing listening
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    result = sdk.replay(pinned, f"pipecat:ws://127.0.0.1:{port}", out_dir=tmp_path,
-                        timeout=2)
-    c = result.results[0]
-    assert c.scorable is False and "could not connect to the Pipecat bot" in c.not_scorable_reason
-
-
-def test_sdk_replay_validates_flags_before_running(pinned, tmp_path):
-    with pytest.raises(ValueError, match="pace"):
-        sdk.replay(pinned, f"cmd:{sys.executable}", pace="fast")
-    with pytest.raises(ValueError, match="frame_ms"):
-        sdk.replay(pinned, "ws://127.0.0.1:9/replay", frame_ms=25)
-    with pytest.raises(ValueError, match="not a replay target"):
-        sdk.replay(pinned, "sip:+15550100")
 
 
 def test_real_pipecat_schema_round_trips_audio():

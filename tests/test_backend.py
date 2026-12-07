@@ -282,13 +282,13 @@ def test_energy_run_omits_backend_provenance_and_stays_byte_identical(stub_neura
 # --- CLI surface -----------------------------------------------------------
 
 def test_cli_default_backend_energy_suite_passes():
-    assert cli.main(["run", "--suite", "barge-in", "--format", "json"]) == 0
+    assert cli._dispatch(["run", "--suite", "barge-in", "--format", "json"]) == 0
 
 
 def test_cli_suite_ignores_neural_and_stays_energy(capsys):
     """--backend neural + --suite: the suite is the energy reference; it still
     passes (energy), and a stderr note explains the neural request was ignored."""
-    code = cli.main(["run", "--suite", "barge-in", "--backend", "neural", "--format", "json"])
+    code = cli._dispatch(["run", "--suite", "barge-in", "--backend", "neural", "--format", "json"])
     assert code == 0
     err = capsys.readouterr().err.lower()
     assert "energy reference" in err or "ignored for --suite" in err
@@ -297,7 +297,7 @@ def test_cli_suite_ignores_neural_and_stays_energy(capsys):
 def test_cli_backend_neural_missing_extra_is_clean_exit_2(capsys):
     if _neural_available():
         pytest.skip("the [neural] extra (onnxruntime) is installed here; the missing-extra path is not exercisable")
-    code = cli.main([
+    code = cli._dispatch([
         "run", "--stereo", _bundled("01-hard-interruption"),
         "--backend", "neural", "--format", "json",
     ])

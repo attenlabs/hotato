@@ -55,7 +55,7 @@ def _bundled_stereo():
 
 def test_sweep_demo_writes_dashboard(tmp_path, capsys):
     out = tmp_path / "sweep.html"
-    rc = cli.main(["sweep", "--demo", "--out", str(out), "--no-open"])
+    rc = cli._dispatch(["sweep", "--demo", "--out", str(out), "--no-open"])
     assert rc == 0
     html = out.read_text()
     assert "<audio" in html and "candidate" in html
@@ -67,13 +67,13 @@ def test_sweep_demo_writes_dashboard(tmp_path, capsys):
 def test_sweep_demo_default_out_is_the_sweep_naming_scheme(tmp_path, monkeypatch, capsys):
     # A real sweep writes hotato-sweep-<stack>.html; the demo stack is "demo".
     monkeypatch.chdir(tmp_path)
-    rc = cli.main(["sweep", "--demo", "--no-open"])
+    rc = cli._dispatch(["sweep", "--demo", "--no-open"])
     assert rc == 0
     assert os.path.isfile("hotato-sweep-demo.html")
 
 
 def test_sweep_demo_json_envelope_and_pull_summary(capsys):
-    rc = cli.main(["sweep", "--demo", "--format", "json"])
+    rc = cli._dispatch(["sweep", "--demo", "--format", "json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["kind"] == "analyze"
@@ -88,7 +88,7 @@ def test_sweep_demo_json_shape_matches_a_real_sweep(tmp_path, monkeypatch, capsy
     """The demo envelope has exactly the keys a real sweep's envelope has, so
     everything a user or an agent builds against the demo output keeps working
     on the first real sweep."""
-    rc = cli.main(["sweep", "--demo", "--format", "json"])
+    rc = cli._dispatch(["sweep", "--demo", "--format", "json"])
     assert rc == 0
     demo_payload = json.loads(capsys.readouterr().out)
 
@@ -104,7 +104,7 @@ def test_sweep_demo_json_shape_matches_a_real_sweep(tmp_path, monkeypatch, capsy
                 "pulled": [{"id": "a", "path": p}], "skipped": []}
 
     monkeypatch.setattr(cap, "pull", fake_pull)
-    rc = cli.main(["sweep", "--stack", "vapi", "--api-key", "k",
+    rc = cli._dispatch(["sweep", "--stack", "vapi", "--api-key", "k",
                    "--dir", str(tmp_path / "pull"), "--format", "json"])
     assert rc == 0
     real_payload = json.loads(capsys.readouterr().out)
@@ -127,7 +127,7 @@ def test_sweep_demo_json_shape_matches_a_real_sweep(tmp_path, monkeypatch, capsy
     ["--dir", "some-dir"],
 ])
 def test_sweep_demo_rejects_stack_and_credential_flags(extra, capsys):
-    rc = cli.main(["sweep", "--demo", "--no-open"] + extra)
+    rc = cli._dispatch(["sweep", "--demo", "--no-open"] + extra)
     assert rc == 2
     err = capsys.readouterr().err
     assert "error:" in err and "--demo" in err
@@ -136,7 +136,7 @@ def test_sweep_demo_rejects_stack_and_credential_flags(extra, capsys):
 
 
 def test_sweep_demo_conflict_names_every_offending_flag(capsys):
-    rc = cli.main(["sweep", "--demo", "--stack", "vapi", "--since", "7d",
+    rc = cli._dispatch(["sweep", "--demo", "--stack", "vapi", "--since", "7d",
                    "--api-key", "k", "--no-open"])
     assert rc == 2
     err = capsys.readouterr().err
@@ -145,7 +145,7 @@ def test_sweep_demo_conflict_names_every_offending_flag(capsys):
 
 
 def test_sweep_demo_conflict_is_the_structured_json_error(capsys):
-    rc = cli.main(["sweep", "--demo", "--stack", "vapi", "--format", "json"])
+    rc = cli._dispatch(["sweep", "--demo", "--stack", "vapi", "--format", "json"])
     assert rc == 2
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is False
@@ -160,6 +160,6 @@ def test_sweep_demo_never_reads_stored_connections(tmp_path, monkeypatch, capsys
         raise AssertionError("credential resolution attempted during --demo")
     monkeypatch.setattr(cap, "_resolve_for_pull", boom)
     out = tmp_path / "sweep.html"
-    rc = cli.main(["sweep", "--demo", "--out", str(out), "--no-open"])
+    rc = cli._dispatch(["sweep", "--demo", "--out", str(out), "--no-open"])
     assert rc == 0
     assert out.is_file()

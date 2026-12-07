@@ -432,7 +432,7 @@ def test_action_replay_agent_input(tmp_path, monkeypatch):
     monkeypatch.setenv("HOTATO_ACTION_SUITE", "s.json")
     monkeypatch.setenv("HOTATO_ACTION_AGENT", "a")
     monkeypatch.setenv("HOTATO_ACTION_REPLAY_AGENT", "cmd:x")
-    with pytest.raises(gate.InputError, match="only to a contracts run"):
+    with pytest.raises(gate.InputError, match="input .suite. was removed"):
         gate.validate_inputs()
 
 

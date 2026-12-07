@@ -127,7 +127,7 @@ def _assert_block_is_paste_safe(text, *, where, allow_redirect_out=False):
 def _run(argv, capsys):
     """Drive one CLI invocation and return everything it printed (out + err)."""
     try:
-        cli.main(argv)
+        cli._dispatch(argv)
     except SystemExit:
         pass
     cap = capsys.readouterr()
@@ -140,15 +140,9 @@ def test_bare_hotato_first_run_screen_is_paste_safe(capsys):
     assert n >= 1, "expected the first-run screen to show at least one command"
 
 
-def test_start_demo_is_paste_safe(tmp_path, capsys):
-    text = _run(["start", "--demo", "--dir", str(tmp_path)], capsys)
-    n = _assert_block_is_paste_safe(text, where="hotato start --demo")
-    assert n >= 1, "expected `start --demo` to print next commands"
-
-
-def test_setup_vapi_scaffold_is_paste_safe(capsys):
-    text = _run(["setup", "--stack", "vapi"], capsys)
-    n = _assert_block_is_paste_safe(text, where="hotato setup --stack vapi")
+def test_connect_setup_vapi_scaffold_is_paste_safe(capsys):
+    text = _run(["connect", "--setup", "vapi"], capsys)
+    n = _assert_block_is_paste_safe(text, where="hotato connect --setup vapi")
     assert n >= 1, "expected the setup scaffold to print a score command"
 
 
@@ -156,7 +150,9 @@ def test_init_starter_auto_pull_next_is_paste_safe(tmp_path, capsys):
     out_dir = tmp_path / "kit-vapi"
     text = _run(["init", "starter", "--stack", "vapi", "--out", str(out_dir)],
                 capsys)
-    n = _assert_block_is_paste_safe(text, where="hotato init starter (vapi)")
+    # `> hotato-scan.json` is a redirect into a concrete file, runnable as-is
+    n = _assert_block_is_paste_safe(text, where="hotato init starter (vapi)",
+                                    allow_redirect_out=True)
     assert n >= 1, "expected the starter to print next commands"
 
 
@@ -178,23 +174,6 @@ def test_investigate_guidance_is_paste_safe(tmp_path, capsys):
     text = _run(["investigate", EXAMPLE_WAV, "--state", str(state)], capsys)
     n = _assert_block_is_paste_safe(text, where="hotato investigate")
     assert n >= 1, "expected investigate to print per-candidate label commands"
-
-
-def test_loop_guidance_is_paste_safe(tmp_path, capsys):
-    folder = tmp_path / "recordings"
-    folder.mkdir()
-    (folder / "call-01.wav").write_bytes(
-        resources.files("hotato").joinpath(
-            "data", "audio", "01-hard-interruption.example.wav").read_bytes())
-    text = _run(["loop", str(folder)], capsys)
-    n = _assert_block_is_paste_safe(text, where="hotato loop")
-    assert n >= 1, "expected loop to print the next label command"
-
-
-def test_fixture_no_subcommand_usage_is_paste_safe(capsys):
-    # A usage error still names commands; they must be paste-safe too.
-    text = _run(["fixture"], capsys)
-    _assert_block_is_paste_safe(text, where="hotato fixture (usage)")
 
 
 # --------------------------------------------------------------------------

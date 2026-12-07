@@ -195,7 +195,7 @@ def test_badge_refuses_a_non_gauntlet_input():
 # --------------------------------------------------------------------------
 
 def test_cli_gauntlet_list_text(capsys):
-    assert cli.main(["gauntlet", "--list"]) == 0
+    assert cli._dispatch(["gauntlet", "--list"]) == 0
     out = capsys.readouterr().out
     assert G.SUITE_NAME in out
     for cid in G.ids():
@@ -203,7 +203,7 @@ def test_cli_gauntlet_list_text(capsys):
 
 
 def test_cli_gauntlet_list_json(capsys):
-    assert cli.main(["gauntlet", "--list", "--format", "json"]) == 0
+    assert cli._dispatch(["gauntlet", "--list", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["kind"] == "gauntlet-list"
     assert payload["count"] == len(G.ids())
@@ -212,7 +212,7 @@ def test_cli_gauntlet_list_json(capsys):
 
 
 def test_cli_gauntlet_run_json_all_cleared(capsys):
-    assert cli.main(["gauntlet", "--format", "json"]) == 0
+    assert cli._dispatch(["gauntlet", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["kind"] == "gauntlet"
     assert payload["all_passed"] is True
@@ -220,7 +220,7 @@ def test_cli_gauntlet_run_json_all_cleared(capsys):
 
 
 def test_cli_gauntlet_run_text(capsys):
-    assert cli.main(["gauntlet"]) == 0
+    assert cli._dispatch(["gauntlet"]) == 0
     out = capsys.readouterr().out
     assert "case(s) cleared" in out
     assert "[PASS]" in out
@@ -228,7 +228,7 @@ def test_cli_gauntlet_run_text(capsys):
 
 def test_cli_gauntlet_out_writes_result_and_clips(tmp_path, capsys):
     out = tmp_path / "g"
-    assert cli.main(["gauntlet", "--out", str(out), "--format", "json"]) == 0
+    assert cli._dispatch(["gauntlet", "--out", str(out), "--format", "json"]) == 0
     assert (out / "gauntlet.json").is_file()
     assert any(p.suffix == ".wav" for p in out.iterdir())
 
@@ -248,19 +248,19 @@ def test_cli_gauntlet_gates_when_a_case_does_not_clear(monkeypatch):
                                          "seconds_to_yield": None,
                                          "talk_over_sec": 3.0,
                                          "passed": False}]})
-    assert cli.main(["gauntlet"]) == 1
+    assert cli._dispatch(["gauntlet"]) == 1
 
 
 def test_cli_gauntlet_badge_to_file(tmp_path, capsys):
     out = tmp_path / "gauntlet.svg"
-    assert cli.main(["gauntlet", "badge", "--out", str(out)]) == 0
+    assert cli._dispatch(["gauntlet", "badge", "--out", str(out)]) == 0
     svg = out.read_text(encoding="utf-8")
     _assert_self_contained_svg(svg)
     assert "hotato gauntlet" in svg
 
 
 def test_cli_gauntlet_badge_to_stdout(capsys):
-    assert cli.main(["gauntlet", "badge"]) == 0
+    assert cli._dispatch(["gauntlet", "badge"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("<svg")
     _assert_self_contained_svg(out)

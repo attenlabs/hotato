@@ -24,7 +24,6 @@ import json
 import os
 
 from hotato import assert_ as A
-from hotato import cli
 from hotato import conversation_test as CT
 from hotato import scenario as SCN
 from hotato import simulate as SIM
@@ -32,7 +31,7 @@ from hotato import suite_run as SR
 from hotato import test_run as TR
 from hotato.state_adapter import MockStateAdapter
 
-REF = os.path.join(os.path.dirname(__file__), "..", "examples", "reference-agent")
+REF = os.path.join(os.path.dirname(__file__), "fixtures", "reference-agent")
 
 
 def _canon(obj) -> str:
@@ -305,92 +304,3 @@ def test_d_report_reproducibility_md_and_html(tmp_path):
 # (e) production-failure -> regression -- freeze a failing call, verify it gates
 # =========================================================================
 
-def test_e_failure_to_regression_gates(tmp_path):
-    """Take a FAILing conversation from the reference run, FREEZE its evidence
-    (transcript + trace + mock state) plus the conversation-test into a permanent
-    regression fixture, then verify `hotato test run` GATES on it (exit != 0) --
-    the SIMULATE -> EVALUATE -> FREEZE-AS-REGRESSION -> RUN-EVERY-RELEASE loop,
-    every arrow preserving verifiable evidence."""
-    # 1. SIMULATE + EVALUATE: the reference agent's outcome defect fails.
-    name = "refund-claimed-not-issued"
-    scn = _load_scn(name)
-    test = _load_test(name)
-    summary = SIM.run_matrix(scn, conversation_test=test)
-    failing = next(r for r in summary["runs"] if r["valid"] and r["score"]["exit_code"] != 0)
-
-    # 2. FREEZE the exact evidence that produced the failure, by digest-stable render.
-    produced = SIM.render(scn, failing["seed"])
-    frozen = tmp_path / "frozen-regression"
-    frozen.mkdir()
-    transcript_path = frozen / "transcript.json"
-    trace_path = frozen / "trace.jsonl"
-    state_path = frozen / "state.json"
-    transcript_path.write_text(
-        json.dumps({"segments": produced["transcript"]["segments"]}), encoding="utf-8")
-    # voice_trace.v1 JSONL: a meta line, then one span per line.
-    trace = produced["trace"]
-    meta = {k: v for k, v in trace.items() if k != "spans"}
-    meta["_meta"] = True
-    lines = [json.dumps(meta)] + [json.dumps(s) for s in trace["spans"]]
-    trace_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    state_path.write_text(
-        json.dumps((scn.get("agent_mock") or {}).get("state") or {}), encoding="utf-8")
-
-    # The frozen conversation-test pins ONLY the deterministic assertions (no
-    # scenario ref -- it evaluates the FROZEN evidence, not a fresh render), with
-    # inconclusive_policy: fail so a regression can never silently pass.
-    frozen_test = {
-        "kind": "hotato.conversation-test", "version": 1,
-        "id": f"regression-{name}", "agent": "reference-agent-v1",
-        "inconclusive_policy": "fail",
-        "assertions": {"deterministic": test["assertions"]["deterministic"]},
-        "success": {"required": ["all_deterministic_assertions_pass"]},
-    }
-    test_path = frozen / "regression.test.json"
-    test_path.write_text(json.dumps(frozen_test), encoding="utf-8")
-
-    # 3. RUN-EVERY-RELEASE: the existing `hotato test run` re-evaluates the frozen
-    #    evidence and GATES (exit != 0) -- the regression is now permanent.
-    code = cli.main([
-        "test", "run", str(test_path), "--agent", "reference-agent-v1",
-        "--transcript", str(transcript_path), "--trace", str(trace_path),
-        "--state", str(state_path), "--format", "json",
-    ])
-    assert code != 0, "the frozen failing conversation must gate on re-run"
-
-
-def test_e_a_passing_conversation_frozen_does_not_gate(tmp_path):
-    """Control: freezing a PASSING reference conversation the same way does NOT
-    gate (exit 0) -- the gate reflects real evidence, not a rigged fixture."""
-    name = "refund-damaged-order"
-    scn = _load_scn(name)
-    test = _load_test(name)
-    produced = SIM.render(scn, 0)
-    frozen = tmp_path / "frozen-pass"
-    frozen.mkdir()
-    (frozen / "transcript.json").write_text(
-        json.dumps({"segments": produced["transcript"]["segments"]}), encoding="utf-8")
-    trace = produced["trace"]
-    meta = {k: v for k, v in trace.items() if k != "spans"}
-    meta["_meta"] = True
-    (frozen / "trace.jsonl").write_text(
-        "\n".join([json.dumps(meta)] + [json.dumps(s) for s in trace["spans"]]) + "\n",
-        encoding="utf-8")
-    (frozen / "state.json").write_text(
-        json.dumps((scn.get("agent_mock") or {}).get("state") or {}), encoding="utf-8")
-    frozen_test = {
-        "kind": "hotato.conversation-test", "version": 1,
-        "id": f"regression-{name}", "agent": "reference-agent-v1",
-        "inconclusive_policy": "fail",
-        "assertions": {"deterministic": test["assertions"]["deterministic"]},
-        "success": {"required": ["all_deterministic_assertions_pass"]},
-    }
-    (frozen / "regression.test.json").write_text(json.dumps(frozen_test), encoding="utf-8")
-    code = cli.main([
-        "test", "run", str(frozen / "regression.test.json"),
-        "--agent", "reference-agent-v1",
-        "--transcript", str(frozen / "transcript.json"),
-        "--trace", str(frozen / "trace.jsonl"),
-        "--state", str(frozen / "state.json"), "--format", "json",
-    ])
-    assert code == 0

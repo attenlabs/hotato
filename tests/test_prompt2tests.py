@@ -5,14 +5,13 @@ network, no model."""
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 
 import pytest
 
-from hotato import cli, scenario, scenario_gen, sim_test
 from hotato import prompt2tests as P
+from hotato import scenario, scenario_gen, sim_test
 
 PROMPT = """You are Ava, the scheduling assistant for Brightside Dental.
 You can book, cancel or reschedule appointments and answer questions about office hours.
@@ -403,57 +402,6 @@ def test_written_replay_round_trips(tmp_path, yaml_mode):
 
 
 # ---------------------------------------------------------------------- CLI
-
-def test_cli_generate_from_prompt_file(tmp_path, capsys):
-    src = tmp_path / "prompt.txt"
-    src.write_text(PROMPT, encoding="utf-8")
-    tools = tmp_path / "tools.txt"
-    tools.write_text(TOOLS, encoding="utf-8")
-    out = tmp_path / "out"
-    rc = cli.main(["generate", "--from-prompt", str(src), "--tools", str(tools),
-                   "--max", "8", "--out", str(out)])
-    assert rc == 0
-    text = capsys.readouterr().out
-    assert "8 scenario(s) written by the offline template expansion" in text
-    assert "next: hotato test run" in text
-    assert len(sim_test.load_cases(str(out / "scenarios"))) == 8
-    assert cli.main(["generate", "--from-prompt", str(src), "--out", str(out)]) == 2
-
-
-def test_cli_generate_from_stdin_json(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(sys, "stdin", io.StringIO(PROMPT))
-    rc = cli.main(["generate", "--from-prompt", "-", "--max", "3", "--out",
-                   str(tmp_path / "o"), "--format", "json"])
-    assert rc == 0
-    doc = json.loads(capsys.readouterr().out)
-    assert doc["kind"] == P.SUITE_KIND and len(doc["scenarios"]) == 3 and doc["paths"]
-
-
-def test_cli_generate_from_call(tmp_path, capsys):
-    src = tmp_path / "call.json"
-    src.write_text(json.dumps(CALL), encoding="utf-8")
-    rc = cli.main(["generate", "--from-call", str(src), "--out", str(tmp_path / "o"),
-                   "--call-id", "c-9", "--format", "json"])
-    assert rc == 0
-    doc = json.loads(capsys.readouterr().out)
-    assert doc["origin"] == "replay" and doc["masked"] == {"NAME": 1, "PHONE": 1}
-    assert doc["case"]["variables"]["source_call"] == "c-9"
-
-
-@pytest.mark.parametrize("argv", [
-    ["generate"],
-    ["generate", "--from-prompt", "a", "--from-call", "b"],
-])
-def test_cli_generate_needs_exactly_one_input(argv, tmp_path):
-    assert cli.main(argv + ["--out", str(tmp_path / "x")]) == 2
-
-
-def test_cli_generate_refuses_hosted_model_without_opt_in(tmp_path):
-    src = tmp_path / "p.txt"
-    src.write_text(PROMPT, encoding="utf-8")
-    rc = cli.main(["generate", "--from-prompt", str(src), "--judge-provider", "anthropic",
-                   "--out", str(tmp_path / "o")])
-    assert rc == 2 and not (tmp_path / "o").exists()
 
 
 # ------------------------------------------------- review regressions

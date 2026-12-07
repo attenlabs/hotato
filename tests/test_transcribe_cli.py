@@ -102,10 +102,10 @@ def test_cli_run_json_envelope_timing_is_byte_identical_with_transcribe(
     stub_transcribe, capsys
 ):
     wav = _bundled("01-hard-interruption")
-    cli.main(["run", "--stereo", wav, "--format", "json"])
+    cli._dispatch(["run", "--stereo", wav, "--format", "json"])
     baseline = json.loads(capsys.readouterr().out)
 
-    cli.main(["run", "--stereo", wav, "--transcribe", "--format", "json"])
+    cli._dispatch(["run", "--stereo", wav, "--transcribe", "--format", "json"])
     with_t = json.loads(capsys.readouterr().out)
 
     with_t_stripped = dict(with_t)
@@ -115,7 +115,7 @@ def test_cli_run_json_envelope_timing_is_byte_identical_with_transcribe(
 
 def test_cli_run_text_panel_labeled_context_not_scored(stub_transcribe, capsys):
     wav = _bundled("01-hard-interruption")
-    code = cli.main(["run", "--stereo", wav, "--transcribe"])
+    code = cli._dispatch(["run", "--stereo", wav, "--transcribe"])
     out = capsys.readouterr().out
     assert code in (0, 1)
     assert "Transcript (context, not scored):" in out
@@ -127,7 +127,7 @@ def test_cli_run_text_output_unaffected_without_transcribe(capsys):
     """Without --transcribe: zero behaviour change -- no panel, no mention of
     a transcript anywhere in the default text output."""
     wav = _bundled("01-hard-interruption")
-    cli.main(["run", "--stereo", wav])
+    cli._dispatch(["run", "--stereo", wav])
     out = capsys.readouterr().out
     assert "Transcript" not in out
 
@@ -152,7 +152,7 @@ def test_cli_run_transcribe_without_extra_errors_cleanly(capsys):
     if _faster_whisper_installed():
         pytest.skip("faster-whisper is installed here; the missing-extra path is not exercisable")
     wav = _bundled("01-hard-interruption")
-    code = cli.main(["run", "--stereo", wav, "--transcribe"])
+    code = cli._dispatch(["run", "--stereo", wav, "--transcribe"])
     assert code == 2
     err = capsys.readouterr().err
     assert "pip install" in err.lower()
@@ -163,7 +163,7 @@ def test_cli_run_transcribe_without_extra_json_error_is_structured(capsys):
     if _faster_whisper_installed():
         pytest.skip("faster-whisper is installed here; the missing-extra path is not exercisable")
     wav = _bundled("01-hard-interruption")
-    code = cli.main(["run", "--stereo", wav, "--transcribe", "--format", "json"])
+    code = cli._dispatch(["run", "--stereo", wav, "--transcribe", "--format", "json"])
     assert code == 2
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is False
@@ -177,7 +177,7 @@ def test_cli_run_transcribe_without_extra_json_error_is_structured(capsys):
 # --------------------------------------------------------------------------- #
 
 def test_transcribe_with_suite_is_a_clean_usage_error(stub_transcribe, capsys):
-    code = cli.main(["run", "--suite", "barge-in", "--transcribe"])
+    code = cli._dispatch(["run", "--suite", "barge-in", "--transcribe"])
     assert code == 2
     err = capsys.readouterr().err
     assert "single recording" in err

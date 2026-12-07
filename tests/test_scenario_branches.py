@@ -21,7 +21,6 @@ import json
 
 import pytest
 
-from hotato import cli
 from hotato import scenario as SC
 from hotato import simulate as SIM
 
@@ -303,55 +302,4 @@ def test_plain_scenario_unaffected_by_new_axes():
 # e2e: hotato simulate --matrix over a branched + variabled scenario
 # --------------------------------------------------------------------------
 
-def test_cli_matrix_over_branched_variabled_scenario(tmp_path, capsys):
-    doc = _base(
-        id="brancher-e2e",
-        caller={"script": [{"say": "Hi, from {city}."}],
-                "behavior": {"backchannels": {"probability": 0.0}}},
-        variables={"city": ["Austin", "Denver"]},
-        branches={"root": "ask",
-                  "nodes": {"ask": {"say": "Refund?", "next": ["insist", "ok"]},
-                            "insist": {"say": ["No.", "Money back."]},
-                            "ok": {"say": "Credit is fine."}}},
-    )
-    s = _write(tmp_path, doc, "e2e.json")
-    out = tmp_path / "matrix"
-    code = cli.main(["simulate", "--matrix", s, "--out", str(out),
-                     "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "simulate-matrix"
-    # 2 cities x 2 paths = 4 cells, all valid, all simulated
-    assert payload["counts"]["runs"] == 4
-    assert payload["counts"]["valid"] == 4
-    assert payload["all_simulated"] is True
-    assert "overall_score" not in json.dumps(payload)
-    # every cell is attributable to its binding + path
-    for cell in payload["variation_cells"]:
-        assert "variables" in cell["cell"] and "path" in cell["cell"]
-    paths = {tuple(c["cell"]["path"]) for c in payload["variation_cells"]}
-    assert paths == {("ask", "insist"), ("ask", "ok")}
 
-    # each produced conversation is a verifiable origin=simulated artifact
-    run_dirs = sorted(p for p in out.iterdir() if p.is_dir())
-    assert len(run_dirs) == 4
-    manifest = json.loads(
-        (run_dirs[0] / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"
-
-
-def test_cli_matrix_cycle_scenario_is_exit_2(tmp_path):
-    doc = _base(branches={
-        "root": "a",
-        "nodes": {"a": {"say": "a", "next": ["b"]},
-                  "b": {"say": "b", "next": ["a"]}},
-    })
-    s = _write(tmp_path, doc, "cycle.json")
-    assert cli.main(["simulate", "--matrix", s]) == 2
-
-
-def test_cli_simulate_unbound_variable_is_exit_2(tmp_path):
-    doc = _base(caller={"script": [{"say": "from {city}"}],
-                        "behavior": {"backchannels": {"probability": 0.0}}})
-    s = _write(tmp_path, doc, "unbound.json")
-    assert cli.main(["simulate", s]) == 2

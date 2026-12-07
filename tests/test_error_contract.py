@@ -23,7 +23,7 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli, errors, mcp_server
+from hotato import cli, errors
 from hotato.core import run_single, run_suite
 
 jsonschema = pytest.importorskip("jsonschema")
@@ -91,7 +91,7 @@ def _assert_error_shape(obj, code):
 # --- CLI json path: each error class -> structured error + exit 2 -----------
 
 def _cli_json_error(argv, capsys):
-    code = cli.main(argv)
+    code = cli._dispatch(argv)
     out = capsys.readouterr().out
     assert code == 2, out
     return json.loads(out)
@@ -168,7 +168,7 @@ def test_cli_memory_error_on_oversized_decode(tmp_path, capsys, monkeypatch):
 
 def test_cli_text_still_prints_error_line(tmp_path, capsys):
     mono = _write_wav(tmp_path / "mono.wav", n_channels=1, tone=True)
-    code = cli.main(["run", "--stereo", mono, "--format", "text"])
+    code = cli._dispatch(["run", "--stereo", mono, "--format", "text"])
     cap = capsys.readouterr()
     assert code == 2
     assert cap.out == ""  # nothing on stdout in text mode
@@ -178,92 +178,17 @@ def test_cli_text_still_prints_error_line(tmp_path, capsys):
 
 # --- MCP tool: same error class -> same-error_code structured object --------
 
-def test_mcp_missing_input():
-    _assert_error_shape(mcp_server._run_tool(caller="x.wav"), "missing_input")
-
-
-def test_mcp_mode_conflict():
-    obj = mcp_server._run_tool(suite="barge-in", stereo=_bundled("01-hard-interruption"))
-    _assert_error_shape(obj, "mode_conflict")
-
-
-def test_mcp_mono_as_stereo(tmp_path):
-    mono = _write_wav(tmp_path / "mono.wav", n_channels=1, tone=True)
-    obj = mcp_server._run_tool(stereo=mono)
-    _assert_error_shape(obj, "mono_as_stereo")
-
-
-def test_mcp_sample_rate_mismatch(tmp_path):
-    a = _write_wav(tmp_path / "a.wav", n_channels=1, sample_rate=16000, tone=True)
-    b = _write_wav(tmp_path / "b.wav", n_channels=1, sample_rate=8000, tone=True)
-    obj = mcp_server._run_tool(caller=a, agent=b)
-    _assert_error_shape(obj, "sample_rate_mismatch")
-
-
-def test_mcp_file_not_found(tmp_path):
-    obj = mcp_server._run_tool(stereo=str(tmp_path / "nope.wav"))
-    _assert_error_shape(obj, "file_not_found")
-
-
-def test_mcp_unknown_suite():
-    _assert_error_shape(mcp_server._run_tool(suite="no-such-suite"), "unknown_suite")
-
-
-def test_mcp_memory_error_on_oversized_decode(tmp_path, monkeypatch):
-    wav = _write_wav(tmp_path / "big.wav", n_channels=2, tone=True)
-
-    def _boom(self, nframes=-1):
-        raise MemoryError
-
-    monkeypatch.setattr(wave.Wave_read, "readframes", _boom)
-    obj = mcp_server._run_tool(stereo=wav)
-    _assert_error_shape(obj, "usage_error")
-    assert "too large" in obj["message"]
-
-
-def test_mcp_not_scorable(tmp_path):
-    """A well-formed recording with no scorable event is the structured error on
-    the MCP surface (the CLI keeps its not-scorable ENVELOPE + exit 2, pinned
-    elsewhere)."""
-    wav = _silent_caller_stereo(tmp_path / "silent.wav")
-    obj = mcp_server._run_tool(stereo=wav, expect="yield")
-    _assert_error_shape(obj, "not_scorable")
-    assert "caller speech" in obj["message"]
-
 
 # --- MCP messages speak the tool's vocabulary, not CLI flags ----------------
 
-def test_mcp_message_uses_parameter_names_not_flags(tmp_path):
-    mono = _write_wav(tmp_path / "mono.wav", n_channels=1, tone=True)
-    obj = mcp_server._run_tool(stereo=mono)
-    assert "--" not in obj["message"]          # no CLI flag survives
-    assert "stereo" in obj["message"]          # rewritten to the param name
-    # the same underlying message on the CLI still shows the flag
-    cli_obj = errors.cli_error(ValueError(
-        "--stereo file has one channel; pass --caller and --agent as two mono files."))
-    assert "--stereo" in cli_obj["message"]
-
 
 # --- CLI and MCP agree on the error_code for the same class -----------------
-
-@pytest.mark.parametrize("build", [
-    lambda p: (["run", "--stereo", _write_wav(p / "m.wav", n_channels=1, tone=True),
-                "--format", "json"],
-               {"stereo": _write_wav(p / "m2.wav", n_channels=1, tone=True)}),
-])
-def test_cli_and_mcp_same_error_code(tmp_path, build, capsys):
-    argv, mcp_kwargs = build(tmp_path)
-    cli_obj = _cli_json_error(argv, capsys)
-    mcp_obj = mcp_server._run_tool(**mcp_kwargs)
-    assert cli_obj["error_code"] == mcp_obj["error_code"] == "mono_as_stereo"
-    assert cli_obj["ok"] is mcp_obj["ok"] is False
-    assert cli_obj["exit_code"] == mcp_obj["exit_code"] == 2
 
 
 # --- SUCCESS path is byte-identical on both surfaces (no ok key) ------------
 
 def test_cli_success_envelope_byte_identical(capsys):
-    code = cli.main(["run", "--suite", "barge-in", "--format", "json"])
+    code = cli._dispatch(["run", "--suite", "barge-in", "--format", "json"])
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
@@ -273,39 +198,12 @@ def test_cli_success_envelope_byte_identical(capsys):
 
 def test_cli_success_single_envelope_byte_identical(capsys):
     wav = _bundled("01-hard-interruption")
-    code = cli.main(["run", "--stereo", wav, "--expect", "yield", "--format", "json"])
+    code = cli._dispatch(["run", "--stereo", wav, "--expect", "yield", "--format", "json"])
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
     assert json.dumps(env, sort_keys=True) == json.dumps(
         run_single(stereo=wav, expect="yield"), sort_keys=True)
-
-
-def test_mcp_success_envelope_byte_identical():
-    env = mcp_server._run_tool(suite="barge-in", stack="generic")
-    assert "ok" not in env
-    controls = {
-        key: env.pop(key)
-        for key in (
-            "evidence_status", "refusal_reason", "artifact_digests",
-            "pending_irreversible_action",
-        )
-    }
-    assert json.dumps(env, sort_keys=True) == json.dumps(
-        run_suite(suite="barge-in", stack="generic"), sort_keys=True)
-    assert controls["evidence_status"] == 2
-    assert controls["refusal_reason"] is None
-    assert controls["artifact_digests"]
-    assert controls["pending_irreversible_action"] is None
-
-
-def test_mcp_error_carries_uniform_control_envelope():
-    obj = mcp_server._run_tool(caller="x.wav")
-    _assert_error_shape(obj, "missing_input")
-    assert obj["evidence_status"] is None
-    assert obj["refusal_reason"] == obj["message"]
-    assert obj["artifact_digests"] == []
-    assert obj["pending_irreversible_action"] is None
 
 
 # --- the schema file itself is the published, stable contract ---------------

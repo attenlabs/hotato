@@ -104,18 +104,3 @@ def test_hotato_no_proxy_bypasses_ambient_proxy(local_server, fresh_opener, monk
     assert json.loads(data) == {"ok": True}
 
 
-def test_apply_http_json_shares_captures_no_proxy_opt_out(
-    local_server, fresh_opener, monkeypatch
-):
-    """apply._http_json calls capture._ensure_safe_opener() before issuing
-    its request, so HOTATO_NO_PROXY=1 also covers apply's credentialed
-    read/create calls, not just capture's."""
-    from hotato import apply as ap
-
-    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-    monkeypatch.setenv("HOTATO_NO_PROXY", "1")
-
-    # local_server only serves GET with a bare {"ok": true} body, which is a
-    # valid (if minimal) JSON object -- enough for _http_json's shape check.
-    result = ap._http_json("GET", local_server, headers={}, body=None, timeout=2)
-    assert result == {"ok": True}

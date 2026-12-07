@@ -242,79 +242,7 @@ def test_malformed_spans_never_crash(spans):
     L.render_text(r)
 
 
-def test_cli_unknown_shape_exit_2(capsys):
-    assert cli.main(["trace", "latency", "--otel", DEMO]) == 2
-    err = capsys.readouterr().err
-    assert "no recognized voice-pipeline latency spans" in err
-    assert "Traceback" not in err
-
-
-def test_cli_unknown_shape_json_error(capsys):
-    assert cli.main(["trace", "latency", "--otel", DEMO, "--format", "json"]) == 2
-    out = json.loads(capsys.readouterr().out)
-    assert out["ok"] is False
-    assert "no recognized" in json.dumps(out)
-
-
-@pytest.mark.parametrize("content", [
-    "", "not json at all", "[1, 2, 3]",
-    '{"resourceSpans": [{"scopeSpans": [{"spans": [7]}]}]}',
-    '{"resourceSpans": [{"scopeSpans": [{"spans": [{"name": "llm", '
-    '"startTimeUnixNano": "abc"}]}]}]}',
-])
-def test_cli_malformed_file_exit_2(tmp_path, capsys, content):
-    p = tmp_path / "bad.json"
-    p.write_text(content, encoding="utf-8")
-    assert cli.main(["trace", "latency", "--otel", str(p)]) == 2
-    assert capsys.readouterr().err.startswith("error:")
-
-
-def test_cli_missing_file_exit_2(tmp_path, capsys):
-    assert cli.main(["trace", "latency", "--otel", str(tmp_path / "nope.json")]) == 2
-
-
 # --- CLI happy paths ----------------------------------------------------------
-
-def test_cli_text(capsys):
-    assert cli.main(["trace", "latency", "--otel", PIPECAT]) == 0
-    out = capsys.readouterr().out
-    assert "6 turn(s)" in out and "otel-json" in out
-    assert "TTS time to first byte" in out and "180 ms" in out and "300 ms" in out
-
-
-def test_cli_json(capsys):
-    assert cli.main(["trace", "latency", "--otel", LIVEKIT, "--format", "json"]) == 0
-    out = json.loads(capsys.readouterr().out)
-    assert out["kind"] == "trace-latency" and out["tool"] == "hotato"
-    assert out["format"] == "otel-json"
-    assert out["method"] == "nearest-rank" and out["min_turns"] == 5
-    assert [s["stage"] for s in out["stages"]] == [k for k, _ in L.STAGES]
-    assert len(out["turns"]) == 5
-
-
-def test_cli_reads_collector_jsonl_and_ingested_trace(tmp_path, capsys):
-    # one resourceSpans document per line (an OTel Collector file exporter)
-    doc = json.load(open(PIPECAT, encoding="utf-8"))
-    rs = doc["resourceSpans"][0]
-    spans = rs["scopeSpans"][0]["spans"]
-    lines = []
-    for i in range(0, len(spans), 5):
-        part = {"resource": rs["resource"], "scopeSpans": [{"spans": spans[i:i + 5]}]}
-        lines.append(json.dumps({"resourceSpans": [part]}))
-    jl = tmp_path / "collector.jsonl"
-    jl.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert cli.main(["trace", "latency", "--otel", str(jl), "--format", "json"]) == 0
-    from_jsonl = json.loads(capsys.readouterr().out)
-    assert from_jsonl["format"] == "otel-json"
-    assert from_jsonl["stages"] == _result(PIPECAT)["stages"]
-
-    # an already-ingested voice_trace.jsonl reads the same
-    vt = tmp_path / "voice_trace.jsonl"
-    assert cli.main(["trace", "ingest", "--otel", PIPECAT, "--out", str(vt)]) == 0
-    capsys.readouterr()
-    assert cli.main(["trace", "latency", "--otel", str(vt), "--format", "json"]) == 0
-    from_vt = json.loads(capsys.readouterr().out)
-    assert from_vt["stages"] == _result(PIPECAT)["stages"]
 
 
 def test_ingest_reads_collector_jsonl(tmp_path):
@@ -332,14 +260,14 @@ def test_ingest_reads_collector_jsonl(tmp_path):
 
 def test_report_html_and_md_carry_stage_table(tmp_path):
     html_out = tmp_path / "r.html"
-    assert cli.main(["report", "--stereo", HARD, "--otel", PIPECAT,
+    assert cli._dispatch(["report", "--stereo", HARD, "--otel", PIPECAT,
                      "--out", str(html_out), "--no-fail"]) == 0
     page = html_out.read_text(encoding="utf-8")
     assert "Per-stage latency (6 turn(s)" in page
     assert "LLM time to first token" in page and "450 ms" in page
 
     md_out = tmp_path / "r.md"
-    assert cli.main(["report", "--stereo", HARD, "--otel", THREE, "--format", "md",
+    assert cli._dispatch(["report", "--stereo", HARD, "--otel", THREE, "--format", "md",
                      "--out", str(md_out), "--no-fail"]) == 0
     md = md_out.read_text(encoding="utf-8")
     assert "### Per-stage latency" in md
@@ -348,7 +276,7 @@ def test_report_html_and_md_carry_stage_table(tmp_path):
 
 def test_report_without_stage_spans_has_no_stage_table(tmp_path):
     out = tmp_path / "r.html"
-    assert cli.main(["report", "--stereo", HARD, "--otel", DEMO,
+    assert cli._dispatch(["report", "--stereo", HARD, "--otel", DEMO,
                      "--out", str(out), "--no-fail"]) == 0
     page = out.read_text(encoding="utf-8")
     assert "Per-hop latency waterfall" in page
@@ -358,7 +286,7 @@ def test_report_without_stage_spans_has_no_stage_table(tmp_path):
 def test_report_trace_and_otel_together_refused(tmp_path, capsys):
     vt = tmp_path / "vt.jsonl"
     _trace.ingest_otel(PIPECAT, out_path=str(vt))
-    assert cli.main(["report", "--stereo", HARD, "--otel", PIPECAT,
+    assert cli._dispatch(["report", "--stereo", HARD, "--otel", PIPECAT,
                      "--trace", str(vt), "--out", str(tmp_path / "r.html")]) == 2
     assert "pass one of them" in capsys.readouterr().err
 

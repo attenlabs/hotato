@@ -8,8 +8,6 @@ import json
 
 import pytest
 
-from hotato import catalog as C
-from hotato import cli
 from hotato import rubric as R
 from tests.test_rubric import FakeJudge, _fail
 
@@ -67,11 +65,6 @@ def test_each_pack_states_pass_and_fail_criteria(name):
     assert r["examples"]["pass"] and r["examples"]["fail"]
     assert r["dimension"] in ("outcome", "policy", "conversation")
     assert r["evidence"] == ["transcript"]
-
-
-def test_manifest_families_are_catalog_families():
-    for e in R.rubric_pack_entries():
-        assert e["family"] in C.FAMILIES, e["name"]
 
 
 def test_knowledge_modes_per_pack():
@@ -220,66 +213,3 @@ def test_rubrics_for_run_merges_and_refuses_duplicates(tmp_path):
         R.rubrics_for_run(str(clash), ["empathy"])
     with pytest.raises(ValueError, match="--rubrics FILE, --pack NAME"):
         R.rubrics_for_run(None, [])
-
-
-# --- CLI ----------------------------------------------------------------------------
-
-def _write(tmp_path, name, obj):
-    p = tmp_path / name
-    p.write_text(json.dumps(obj) if not isinstance(obj, str) else obj, encoding="utf-8")
-    return str(p)
-
-
-def test_cli_rubric_packs_lists_every_pack(capsys):
-    assert cli.main(["rubric", "packs"]) == 0
-    out = capsys.readouterr().out
-    assert out.startswith("8 judge rubric pack(s)")
-    for name in EXPECTED_PACKS:
-        assert name in out
-    assert cli.main(["rubric", "packs", "--format", "json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "rubric-packs"
-    assert [p["name"] for p in payload["packs"]] == sorted(EXPECTED_PACKS)
-
-
-def test_cli_rubric_run_with_packs_and_knowledge(tmp_path, capsys, monkeypatch):
-    judge = RecordingJudge([_pass_on()])
-    monkeypatch.setattr(cli, "_build_judge", lambda args: judge)
-    tx = _write(tmp_path, "t.json", _TX)
-    kb = _write(tmp_path, "kb.md", _KB)
-    code = cli.main(["rubric", "run", "--pack", "hallucination", "--pack", "empathy",
-                     "--transcript", tx, "--knowledge", kb, "--no-store",
-                     "--format", "json"])
-    assert code == 0
-    env = json.loads(capsys.readouterr().out)
-    assert [r["id"] for r in env["results"]] == ["hallucination", "empathy"]
-    assert [r["status"] for r in env["results"]] == ["PASS", "PASS"]
-    assert _KB in judge.prompts[0] and _KB not in judge.prompts[1]
-
-
-def test_cli_warns_when_no_rubric_reads_the_knowledge_source(tmp_path, capsys,
-                                                            monkeypatch):
-    monkeypatch.setattr(cli, "_build_judge", lambda args: FakeJudge([_pass_on()]))
-    tx = _write(tmp_path, "t.json", _TX)
-    kb = _write(tmp_path, "kb.md", _KB)
-    assert cli.main(["rubric", "run", "--pack", "empathy", "--transcript", tx,
-                     "--knowledge", kb, "--no-store"]) == 0
-    assert "no selected rubric declares 'knowledge'" in capsys.readouterr().err
-
-
-def test_cli_rubric_run_without_rubrics_or_pack_is_exit_2(tmp_path, capsys):
-    tx = _write(tmp_path, "t.json", _TX)
-    assert cli.main(["rubric", "run", "--transcript", tx]) == 2
-    assert "--pack" in capsys.readouterr().err
-
-
-def test_cli_rubric_run_unknown_pack_is_exit_2(tmp_path, capsys):
-    tx = _write(tmp_path, "t.json", _TX)
-    assert cli.main(["rubric", "run", "--pack", "nope", "--transcript", tx]) == 2
-
-
-def test_cli_rubric_run_gate_fails_on_a_pack_fail(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(cli, "_build_judge", lambda args: FakeJudge([_fail("no")]))
-    tx = _write(tmp_path, "t.json", _TX)
-    assert cli.main(["rubric", "run", "--pack", "call-resolution", "--transcript", tx,
-                     "--no-store", "--gate"]) == 1

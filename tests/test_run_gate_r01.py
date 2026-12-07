@@ -166,7 +166,7 @@ def test_cli_run_caller_dominant_scores_and_notes_caveat(tmp_path, capsys):
     """TEST 4 (CLI end-to-end): `hotato run --stereo caller-dominant.wav ...` scores
     (exit != 2, no [NOT SCORABLE]) and prints the channel-mapping caveat note."""
     p = _caller_dominant_fixture(tmp_path)
-    rc = cli.main(["run", "--stereo", p, "--expect", "yield",
+    rc = cli._dispatch(["run", "--stereo", p, "--expect", "yield",
                    "--onset", "1.2", "--format", "text"])
     assert rc != 2
     out = capsys.readouterr().out
@@ -180,7 +180,7 @@ def test_cli_run_caller_dominant_json_carries_caveat(tmp_path, capsys):
     """TEST 4b (CLI JSON): the scored event carries the structured caveat field,
     and the envelope is NOT a not-scorable refusal."""
     p = _caller_dominant_fixture(tmp_path)
-    rc = cli.main(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
+    rc = cli._dispatch(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
                    "--format", "json"])
     assert rc != 2
     event = json.loads(capsys.readouterr().out)["events"][0]
@@ -192,7 +192,7 @@ def test_cli_run_confirm_channels_suppresses_caveat(tmp_path, capsys):
     """TEST 4c (CLI escape hatch): --confirm-channels scores the same recording
     with no caveat note and no caveat field."""
     p = _caller_dominant_fixture(tmp_path)
-    rc = cli.main(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
+    rc = cli._dispatch(["run", "--stereo", p, "--expect", "yield", "--onset", "1.2",
                    "--confirm-channels", "--format", "json"])
     assert rc != 2
     event = json.loads(capsys.readouterr().out)["events"][0]
@@ -262,7 +262,7 @@ def test_cli_run_identical_channels_exits_2_like_trust_and_investigate(tmp_path,
     same file -- with no [FAIL] talk-over line."""
     p = _write_duplicated_mono(tmp_path / "dup.wav", segments=[(0.2, 5.8)])
 
-    rc_run = cli.main(["run", "--stereo", p, "--expect", "yield",
+    rc_run = cli._dispatch(["run", "--stereo", p, "--expect", "yield",
                        "--onset", "1.0", "--format", "text"])
     out = capsys.readouterr().out
     assert rc_run == 2
@@ -273,9 +273,9 @@ def test_cli_run_identical_channels_exits_2_like_trust_and_investigate(tmp_path,
 
     # Parity with the other two commands on the same input: both refuse it as
     # NOT SCORABLE (exit 2), the outcome `run` must match.
-    assert cli.main(["trust", "--stereo", p]) == 2
+    assert cli._dispatch(["trust", "--stereo", p]) == 2
     capsys.readouterr()
-    assert cli.main(["investigate", p]) == 2
+    assert cli._dispatch(["investigate", p]) == 2
     capsys.readouterr()
 
 

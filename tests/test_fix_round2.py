@@ -41,13 +41,11 @@ import pytest
 
 from hotato import aggregate as _aggregate
 from hotato import capture as cap
-from hotato import cli, mcp_server
+from hotato import cli
 from hotato import compare as _compare
 from hotato import inspectcfg as _inspect
-from hotato import loop as _loop
 from hotato import scan as _scan
 from hotato import verify as _verify
-from hotato.patch import build_patch
 
 SR = 16000
 
@@ -159,45 +157,6 @@ def _plan(**over):
     }
     base.update(over)
     return base
-
-
-def test_patch_missing_from_is_valueerror_not_keyerror():
-    plan = _plan(changes=[{
-        "field": "startSpeakingPlan.waitSeconds", "direction": "down", "to": 0.2,
-        "bounds": [0, 5],  # no 'from'
-    }])
-    with pytest.raises(ValueError):
-        build_patch(plan)
-
-
-def test_patch_missing_bounds_is_valueerror_not_keyerror():
-    plan = _plan(changes=[{
-        "field": "startSpeakingPlan.waitSeconds", "direction": "down",
-        "from": 0.4, "to": None,  # no 'bounds', to is None
-    }])
-    with pytest.raises(ValueError):
-        build_patch(plan)
-
-
-def test_patch_non_string_stack_is_valueerror_not_attributeerror():
-    plan = _plan(target={"stack": 123}, decision="no_change", changes=[])
-    with pytest.raises(ValueError):
-        build_patch(plan)
-
-
-def test_patch_non_string_field_is_valueerror_not_attributeerror():
-    plan = _plan(changes=[{
-        "field": 123, "direction": "up", "to": 5, "from": 1, "bounds": [0, 10],
-    }])
-    with pytest.raises(ValueError):
-        build_patch(plan)
-
-
-def test_patch_valid_plan_still_builds():
-    """The stricter validation must not break a well-formed plan."""
-    out = build_patch(_plan())
-    assert out["config_patchable"] is True
-    assert out["change"]["field"] == "startSpeakingPlan.waitSeconds"
 
 
 # --- 3. the numpy-vectorized decode matches the engine's stdlib decode -------
@@ -367,30 +326,6 @@ def test_verify_verdict_without_passed_does_not_crash(tmp_path):
 
 # --- 9. corrupt non-int loop 'run' -> clean error ---------------------------
 
-def test_loop_state_non_int_run_is_valueerror(tmp_path):
-    state = {
-        "schema": "hotato.loop-state.v1", "root": None, "fixtures_dir": None,
-        "stage": "awaiting_label", "created_at": "x", "updated_at": None,
-        "run": "3", "discovery": None, "planning": None, "history": [],
-    }
-    p = tmp_path / "loop-state.json"
-    p.write_text(json.dumps(state))
-    with pytest.raises(ValueError):
-        _loop.load_state(str(p))
-
-
-def test_loop_cli_non_int_run_exit_2(tmp_path):
-    d = tmp_path / ".hotato"
-    d.mkdir()
-    state = {
-        "schema": "hotato.loop-state.v1", "root": None, "fixtures_dir": None,
-        "stage": "awaiting_label", "created_at": "x", "updated_at": None,
-        "run": "3", "discovery": None, "planning": None, "history": [],
-    }
-    (d / "loop-state.json").write_text(json.dumps(state))
-    assert cli.main(["loop", str(tmp_path), "--state",
-                     str(d / "loop-state.json")]) == 2
-
 
 # --- 10. --out writes are atomic --------------------------------------------
 
@@ -531,32 +466,4 @@ def test_capture_vapi_refuses_file_url_from_response(tmp_path):
 
 # --- 14. MCP report_path is sandboxed by default ----------------------------
 
-def test_mcp_report_path_default_sandbox_refuses_outside_tempdir(monkeypatch):
-    monkeypatch.delenv("HOTATO_MCP_REPORT_DIR", raising=False)
-    import tempfile
-    tmpdir = os.path.realpath(tempfile.gettempdir())
-    cwd = os.path.realpath(os.getcwd())
-    try:
-        under_tmp = os.path.commonpath([cwd, tmpdir]) == tmpdir
-    except ValueError:
-        # Different drives (Windows ntpath): the cwd cannot be under the OS
-        # temp dir, which is exactly the case the test needs -- proceed.
-        under_tmp = False
-    if under_tmp:
-        pytest.skip("working directory is itself under the OS temp dir")
-    # A path outside the OS temp dir (the repo working directory) must be refused
-    # when no explicit HOTATO_MCP_REPORT_DIR is configured.
-    outside = os.path.join(cwd, "poc-arbitrary-write.html")
-    with pytest.raises(ValueError):
-        mcp_server._guard_report_path(outside)
-    assert not os.path.exists(outside)
 
-
-def test_mcp_report_path_default_sandbox_allows_tempdir(monkeypatch):
-    monkeypatch.delenv("HOTATO_MCP_REPORT_DIR", raising=False)
-    import tempfile
-    inside = os.path.join(tempfile.gettempdir(), "hotato-ok-report.html")
-    # a fresh (nonexistent) temp path is accepted
-    if os.path.exists(inside):
-        os.unlink(inside)
-    assert mcp_server._guard_report_path(inside) == inside

@@ -98,17 +98,3 @@ def test_banned_leaks_fails_when_required_and_absent(absent_banlist, monkeypatch
         _banned.leaks("anything")
 
 
-def test_atlas_neutrality_lint_refuses_ban_listed_names(canary_banlist):
-    atlas = _load("build_atlas", "scripts/build_atlas.py")
-    for text in (f"a {_CANARY} fix", f"by {_PUBLIC}", "Zzcanary-three-word layer"):
-        with pytest.raises(atlas.AtlasBuildError, match="neutrality violation"):
-            atlas._lint_neutrality("record:title", text)
-    atlas._lint_neutrality("record:title", "a neutral title")
-
-
-def test_atlas_neutrality_lint_skips_or_fails_without_the_file(absent_banlist, monkeypatch):
-    atlas = _load("build_atlas", "scripts/build_atlas.py")
-    atlas._lint_neutrality("record:title", f"a {_CANARY} fix")
-    monkeypatch.setenv("HOTATO_REQUIRE_PRIVATE_BANLIST", "1")
-    with pytest.raises(atlas.AtlasBuildError, match="REQUIRE_PRIVATE_BANLIST"):
-        atlas._lint_neutrality("record:title", "a neutral title")

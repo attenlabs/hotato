@@ -20,13 +20,13 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
     pytest.importorskip(_mod)
 
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import func, select  # noqa: E402
-
-from hotato import localui  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud import jobs, samples, testset  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
+from sqlalchemy import func, select  # noqa: E402
+
+from hotato import localui  # noqa: E402
 from tests.test_selfhost_console import start  # noqa: E402
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([0-9a-f]+)"')

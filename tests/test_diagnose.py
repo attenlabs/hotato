@@ -334,7 +334,7 @@ def test_unsafe_advisory_fallback_never_suggests_a_knob():
 def test_cli_diagnose_exit_1_on_failing_envelope(tmp_path, capsys):
     path = tmp_path / "demo.json"
     path.write_text(json.dumps(_demo_envelope()), encoding="utf-8")
-    assert cli.main(["diagnose", str(path)]) == 1
+    assert cli._dispatch(["diagnose", str(path)]) == 1
     out = capsys.readouterr().out
     assert "do_not_tune_single_threshold" in out
 
@@ -342,20 +342,20 @@ def test_cli_diagnose_exit_1_on_failing_envelope(tmp_path, capsys):
 def test_cli_diagnose_exit_0_on_clean_envelope(tmp_path):
     path = tmp_path / "clean.json"
     path.write_text(json.dumps(run_suite()), encoding="utf-8")
-    assert cli.main(["diagnose", str(path)]) == 0
+    assert cli._dispatch(["diagnose", str(path)]) == 0
 
 
 def test_cli_diagnose_exit_2_on_garbage(tmp_path):
     path = tmp_path / "junk.json"
     path.write_text(json.dumps({"hello": "world"}), encoding="utf-8")
-    assert cli.main(["diagnose", str(path)]) == 2
-    assert cli.main(["diagnose", "/nonexistent/nope.json"]) == 2
+    assert cli._dispatch(["diagnose", str(path)]) == 2
+    assert cli._dispatch(["diagnose", "/nonexistent/nope.json"]) == 2
 
 
 def test_cli_diagnose_json_shape(tmp_path, capsys):
     path = tmp_path / "demo.json"
     path.write_text(json.dumps(_demo_envelope()), encoding="utf-8")
-    cli.main(["diagnose", str(path), "--format", "json"])
+    cli._dispatch(["diagnose", str(path), "--format", "json"])
     doc = json.loads(capsys.readouterr().out)
     assert doc["kind"] == "diagnosis"
     for dg in doc["diagnoses"]:
@@ -585,7 +585,7 @@ def test_cli_diagnose_fleet_exit_1_on_failures(tmp_path, capsys):
                                  encoding="utf-8")
     (d / "run2.json").write_text(json.dumps(_envelope([_event("a", **MISSED)])),
                                  encoding="utf-8")
-    assert cli.main(["diagnose", "--fleet", str(d)]) == 1
+    assert cli._dispatch(["diagnose", "--fleet", str(d)]) == 1
     assert "missed_real_interruption" in capsys.readouterr().out
 
 
@@ -593,7 +593,7 @@ def test_cli_diagnose_fleet_exit_0_when_clean(tmp_path):
     d = tmp_path / "runs"
     d.mkdir()
     (d / "clean.json").write_text(json.dumps(run_suite()), encoding="utf-8")
-    assert cli.main(["diagnose", "--fleet", str(d)]) == 0
+    assert cli._dispatch(["diagnose", "--fleet", str(d)]) == 0
 
 
 def test_cli_diagnose_fleet_json_shape(tmp_path, capsys):
@@ -602,7 +602,7 @@ def test_cli_diagnose_fleet_json_shape(tmp_path, capsys):
     (d / "run1.json").write_text(json.dumps(_envelope([_event("a", **MISSED),
                                                        _event("c", **TALK_OVER)])),
                                  encoding="utf-8")
-    assert cli.main(["diagnose", "--fleet", str(d), "--format", "json"]) == 1
+    assert cli._dispatch(["diagnose", "--fleet", str(d), "--format", "json"]) == 1
     doc = json.loads(capsys.readouterr().out)
     assert doc["kind"] == "fleet-clusters"
     assert doc["tool"] == "hotato" and doc["schema_version"] == "1"
@@ -617,8 +617,8 @@ def test_cli_diagnose_fleet_refuses_malformed(tmp_path):
     d = tmp_path / "runs"
     d.mkdir()
     (d / "bad.json").write_text("not json at all", encoding="utf-8")
-    assert cli.main(["diagnose", "--fleet", str(d)]) == 2
+    assert cli._dispatch(["diagnose", "--fleet", str(d)]) == 2
 
 
 def test_cli_diagnose_without_envelope_or_fleet_is_usage_error(capsys):
-    assert cli.main(["diagnose"]) == 2
+    assert cli._dispatch(["diagnose"]) == 2

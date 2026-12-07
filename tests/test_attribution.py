@@ -13,9 +13,8 @@ from hotato import contract as _contract
 # Every module that writes an HTML report page (the Failure Record keeps its
 # own link-free footer by design and is deliberately absent).
 _REPORT_WRITERS = (
-    "aggregate", "analyze", "autopsy", "contract", "counterexample.render",
-    "explain", "fix_trial", "fleet.trend", "ingest", "loadtest", "observe",
-    "report", "scanfolder", "sim_test", "trace", "verify",
+    "aggregate", "analyze", "autopsy", "contract",
+    "explain", "report", "scanfolder", "sim_test", "trace", "verify",
 )
 
 
@@ -66,7 +65,7 @@ def test_global_flag_switches_it_off_for_the_run_only(monkeypatch, tmp_path):
         raise ValueError("stop")
 
     monkeypatch.setattr("hotato.badge.render", fake_render)
-    rc = cli.main(["--no-attribution", "badge", str(tmp_path / "x.json")])
+    rc = cli.main(["--no-attribution", "prove", "--badge", str(tmp_path / "x.json")])
     assert rc == 2
     assert seen["enabled"] is False
     assert attribution.ENV_VAR not in os.environ
@@ -104,11 +103,11 @@ def test_real_autopsy_report_carries_footer(tmp_path, monkeypatch, capsys):
     if not example.exists():
         pytest.skip("autopsy example not present")
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", str(example)]) == 0
+    assert cli.main(["check", str(example)]) == 0
     path = re.search(r"report: (\S+\.html)", capsys.readouterr().out).group(1)
     html = open(path, encoding="utf-8").read()
     _only_offsite_href_is_attribution(html)
     monkeypatch.setenv(attribution.ENV_VAR, "1")
-    assert cli.main(["autopsy", str(example)]) == 0
+    assert cli.main(["check", str(example)]) == 0
     path = re.search(r"report: (\S+\.html)", capsys.readouterr().out).group(1)
     assert attribution.MARKER not in open(path, encoding="utf-8").read()

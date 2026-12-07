@@ -1,9 +1,9 @@
 """Every subcommand answers --help and -h with exit 0.
 
-`hotato leaderboard --help` once exited 2 ("unrecognized arguments"): its parser
-forwards a REMAINDER to an inner parser and had no help flag of its own, so the
-leading option had nowhere to go. This walks the whole parser tree, nested
-subcommands included, and runs each path's help through the real `cli.main`.
+A parser that forwards a REMAINDER to an inner parser once exited 2 on --help
+("unrecognized arguments"): the leading option had nowhere to go. This walks
+the whole parser tree, nested subcommands included, and runs each path's help
+through the internal entry (`cli._dispatch`).
 """
 import argparse
 
@@ -25,15 +25,17 @@ PATHS = sorted(set(_paths(cli.build_parser())))
 
 
 def test_the_walk_finds_the_command_tree():
-    assert ("leaderboard",) in PATHS
-    assert len(PATHS) > 50
+    for public in ("check", "scan", "pin", "prove", "init"):
+        assert (public,) in PATHS
+    assert ("contract", "verify") in PATHS
+    assert len(PATHS) > 20
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
 @pytest.mark.parametrize("path", PATHS, ids=" ".join)
 def test_help_exits_0(path, flag, capsys):
     try:
-        rc = cli.main(list(path) + [flag])
+        rc = cli._dispatch(list(path) + [flag])
     except SystemExit as exc:
         rc = exc.code
     out, err = capsys.readouterr()
@@ -42,9 +44,10 @@ def test_help_exits_0(path, flag, capsys):
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
-def test_lab_prefix_help_exits_0(flag, capsys):
-    try:
-        rc = cli.main(["lab", "leaderboard", flag])
-    except SystemExit as exc:
-        rc = exc.code
-    assert rc in (0, None)
+def test_the_public_commands_help_exits_0_through_main(flag, capsys):
+    for name in ("check", "scan", "pin", "prove", "init"):
+        try:
+            rc = cli.main([name, flag])
+        except SystemExit as exc:
+            rc = exc.code
+        assert rc in (0, None), name

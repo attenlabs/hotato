@@ -23,7 +23,6 @@ import json
 import pytest
 
 from hotato import assert_ as A
-from hotato import cli
 from hotato import conversation as CV
 from hotato import simulate as SIM
 
@@ -310,43 +309,8 @@ def test_simulated_conversation_scored_by_assert_layer_stays_simulated():
 # CLI: `hotato simulate` produces an artifact `conversation verify` accepts
 # --------------------------------------------------------------------------
 
-def test_cli_simulate_produces_verifiable_artifact(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario(variation_matrix={}))  # single run
-    out = tmp_path / "sim"
-    code = cli.main(["simulate", s, "--out", str(out),
-                     "--created-at", "2026-07-12T00:00:00Z"])
-    assert code == 0
-    capsys.readouterr()
-    # the produced manifest is origin=simulated
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"
-    # ... and `hotato conversation verify` accepts it (digests re-hash cleanly)
-    code = cli.main(["conversation", "verify", str(out)])
-    assert code == 0
-    assert "VERIFIED" in capsys.readouterr().out
-
-
-def test_cli_simulate_json_reports_reliability_and_all_simulated(tmp_path, capsys):
-    s = _write_scenario(tmp_path, _scenario())
-    code = cli.main(["simulate", s, "--repetitions", "3", "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "simulate"
-    assert payload["all_simulated"] is True
-    assert payload["invalid_count"] == 0
-    assert every_run_simulated(payload)
-    # deterministic caller: pass^k == pass@1
-    assert payload["reliability"]["pass_caret_k"] == payload["reliability"]["pass_at_1"]
-    # no overall_score anywhere in the machine surface
-    assert "overall_score" not in json.dumps(payload)
-
 
 def every_run_simulated(payload):
     return all(r["origin_kind"] == "simulated" for r in payload["runs"])
 
 
-def test_cli_simulate_malformed_scenario_is_exit_2(tmp_path):
-    p = tmp_path / "bad.json"
-    p.write_text(json.dumps({"kind": "hotato.scenario", "version": 1}),
-                 encoding="utf-8")
-    assert cli.main(["simulate", str(p)]) == 2

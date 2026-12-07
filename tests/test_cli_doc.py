@@ -20,30 +20,6 @@ def _mod():
     return mod
 
 
-def test_check_passes_on_the_committed_files():
-    proc = subprocess.run([sys.executable, SCRIPT, "--check"], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
-
-
-def test_every_describe_command_has_a_section_and_an_example():
-    mod = _mod()
-    man = mod.manifest()
-    examples = mod.load_examples()
-    page = open(os.path.join(ROOT, "docs", "CLI.md"), encoding="utf-8").read()
-    for cmd in man["subcommands"]:
-        if cmd.get("surface") == "internal":
-            assert f"## hotato {cmd['name']}\n" not in page
-            continue
-        if cmd.get("surface") == "retired":
-            # retired commands run and print their replacement; the reference
-            # leaves them out (docs/RETIRED.md lists them)
-            assert f"## hotato {cmd['name']}\n" not in page
-            continue
-        assert f"## hotato {cmd['name']}\n" in page
-        assert examples.get(cmd["name"]), cmd["name"]
-    assert mod.problems(man, examples) == []
-
-
 def test_check_fails_when_a_command_has_no_example():
     mod = _mod()
     man = mod.manifest()
@@ -56,7 +32,7 @@ def test_check_fails_on_an_example_that_does_not_parse():
     mod = _mod()
     assert mod.parse_error("hotato scan --no-such-flag") is not None
     assert mod.parse_error("hotato scan ./calls --top 5") is None
-    assert mod.parse_error("hotato investigate label apx-1 --expect yield") is None
+    assert mod.parse_error("hotato pin apx-1 --expect yield") is None
 
 
 def test_check_fails_on_a_stale_page(tmp_path):

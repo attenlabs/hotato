@@ -37,8 +37,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))  # repo root
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from hotato._engine.audio import write_wav  # noqa: E402
 from hotato.dtmf_conformance import digit_frequencies  # noqa: E402
+
+from hotato._engine.audio import write_wav  # noqa: E402
 
 SAMPLE_RATE = 8000
 CALLER_CHANNEL = 0

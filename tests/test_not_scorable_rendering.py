@@ -69,7 +69,7 @@ def _assert_not_scorable_text(out):
 # --- run ---------------------------------------------------------------------
 
 def test_run_text_not_scorable(silent_caller_wav, capsys):
-    rc = cli.main(["run", "--stereo", silent_caller_wav, "--format", "text"])
+    rc = cli._dispatch(["run", "--stereo", silent_caller_wav, "--format", "text"])
     assert rc == 2
     out = capsys.readouterr().out
     _assert_not_scorable_text(out)
@@ -81,7 +81,7 @@ def test_run_text_not_scorable(silent_caller_wav, capsys):
 
 
 def test_run_json_envelope_unchanged(silent_caller_wav, capsys):
-    rc = cli.main(["run", "--stereo", silent_caller_wav, "--format", "json"])
+    rc = cli._dispatch(["run", "--stereo", silent_caller_wav, "--format", "json"])
     assert rc == 2  # process exit still maps to 2
     env = json.loads(capsys.readouterr().out)
     # the envelope stays schema-frozen: exit_code 0|1, scorable: false present
@@ -93,35 +93,8 @@ def test_run_json_envelope_unchanged(silent_caller_wav, capsys):
 
 # --- doctor ------------------------------------------------------------------
 
-def test_doctor_text_not_scorable(silent_caller_wav, tmp_path, capsys):
-    rc = cli.main([
-        "doctor", "--stereo", silent_caller_wav,
-        "--no-open", "--out", str(tmp_path / "report.html"),
-    ])
-    assert rc == 2
-    out = capsys.readouterr().out
-    _assert_not_scorable_text(out)
-
 
 # --- capture (every --stereo path) -------------------------------------------
-
-@pytest.mark.parametrize("stack", ["vapi", "retell", "twilio"])
-def test_capture_stereo_not_scorable(stack, silent_caller_wav, capsys):
-    rc = cli.main(["capture", "--stack", stack, "--stereo", silent_caller_wav])
-    assert rc == 2
-    out = capsys.readouterr().out
-    _assert_not_scorable_text(out)
-
-
-def test_capture_json_envelope_unchanged(silent_caller_wav, capsys):
-    rc = cli.main([
-        "capture", "--stack", "vapi", "--stereo", silent_caller_wav,
-        "--format", "json",
-    ])
-    assert rc == 2
-    env = json.loads(capsys.readouterr().out)
-    assert env["exit_code"] == 0
-    assert env["events"][0]["scorable"] is False
 
 
 # --- fully-scorable runs keep the documented exit_code= line ------------------
@@ -132,7 +105,7 @@ def _scorable_wav(tmp_path):
 
 
 def test_run_text_scorable_keeps_exit_code_line(tmp_path, capsys):
-    rc = cli.main(["run", "--stereo", _scorable_wav(tmp_path), "--format", "text"])
+    rc = cli._dispatch(["run", "--stereo", _scorable_wav(tmp_path), "--format", "text"])
     assert rc == 0
     out = capsys.readouterr().out
     assert "[PASS]" in out
@@ -141,9 +114,3 @@ def test_run_text_scorable_keeps_exit_code_line(tmp_path, capsys):
     assert "not_scorable" not in out
 
 
-def test_capture_demo_keeps_exit_code_line(capsys):
-    rc = cli.main(["capture", "--stack", "vapi", "--demo"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "exit_code=0" in out
-    assert "process_exit_code" not in out

@@ -15,15 +15,10 @@ import shutil
 import struct
 import wave
 
-import pytest
-
 import hotato.contract as contract
 import hotato.core as core
 import hotato.evidence as ev
 import hotato.manifest as manifest
-import hotato.receipt as receipt
-import hotato.recompute as recompute
-from hotato.fleet.api import FleetAPI
 from tests import _trial_audio as ta
 
 # --- helpers ---------------------------------------------------------------
@@ -77,44 +72,6 @@ def test_p0_1_contract_audio_swap_is_tampered(tmp_path, monkeypatch):
 
 # --- P0-2: capture receipts are verified -----------------------------------
 
-def test_p0_2_dummy_receipt_does_not_grant_runner_attested(tmp_path):
-    before, bdir, after, adir, man = _yield_trial(tmp_path)
-    r = recompute.recompute_trial(before, bdir, after, adir, man,
-                                  capture_receipts={"anything": {"not": "a receipt"}})
-    assert r["evidence"]["vector"]["capture_origin"] != "runner_attested"
-    assert r["refusal"] is not None and r["refusal"]["kind"] == "invalid_receipt"
-
-
-def test_p0_2_wrong_pcm_and_wrong_trial_receipts_refuse(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOTATO_ATTEST_KEY", "k1")
-    before, bdir, after, adir, man = _yield_trial(tmp_path)
-    fk = list(manifest.fixture_index(man).keys())[0]
-    base = recompute.recompute_trial(before, bdir, after, adir, man)
-    after_pcm = base["per_fixture"]["after"][fk]["pcm_sha256"]
-    wrong_pcm = {fk: receipt.build_receipt(
-        trial_id="t", nonce="n", recording_locator=fk, raw_sha256="x",
-        pcm_sha256="deadbeef", runner="vapi", key=b"k1")}
-    wrong_trial = {fk: receipt.build_receipt(
-        trial_id="OTHER", nonce="n", recording_locator=fk, raw_sha256="x",
-        pcm_sha256=after_pcm, runner="vapi", key=b"k1")}
-    for bad in (wrong_pcm, wrong_trial):
-        r = recompute.recompute_trial(before, bdir, after, adir, man, capture_receipts=bad)
-        assert r["refusal"]["kind"] == "invalid_receipt"
-
-
-def test_p0_2_valid_signed_receipt_grants_runner_attested(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOTATO_ATTEST_KEY", "k1")
-    before, bdir, after, adir, man = _yield_trial(tmp_path)
-    fk = list(manifest.fixture_index(man).keys())[0]
-    base = recompute.recompute_trial(before, bdir, after, adir, man)
-    after_pcm = base["per_fixture"]["after"][fk]["pcm_sha256"]
-    good = {fk: receipt.build_receipt(
-        trial_id="t", nonce="n", recording_locator=fk, raw_sha256="x",
-        pcm_sha256=after_pcm, runner="vapi", key=b"k1")}
-    r = recompute.recompute_trial(before, bdir, after, adir, man, capture_receipts=good)
-    assert r["refusal"] is None
-    assert r["evidence"]["vector"]["capture_origin"] == "runner_attested"
-
 
 # --- P0-3: operator-asserted != fresh-recapture green ----------------------
 
@@ -136,102 +93,11 @@ def test_p0_3_operator_asserted_is_not_fresh_recapture_green():
 
 # --- P0-4: Fleet requires a real improvement + honors --min-n --------------
 
-def test_p0_4_fleet_all_pass_is_not_improved(tmp_path):
-    # all-pass before AND after: zero fail->pass transitions -> never "improved".
-    scen, ad = os.path.join(tmp_path, "s"), os.path.join(tmp_path, "ap")
-    os.makedirs(scen); os.makedirs(ad)
-    for i in range(4):
-        sid = f"p{i}"
-        json.dump({"id": sid, "caller_onset_sec": 1.0,
-                   "expected": {"yield": True, "max_time_to_yield_sec": 1.0,
-                                "max_talk_over_sec": 1.0}},
-                  open(os.path.join(scen, f"{sid}.json"), "w"))
-        ta.yielding_call(os.path.join(ad, f"{sid}.example.wav"), onset=1.0)
-    allpass = core.run_suite(scenarios_dir=scen, audio_dir=ad, suffix=".example.wav")
-    home = str(tmp_path / "home")
-    with FleetAPI(home) as api:
-        api.init_workspace("a"); api.agent_add("a", "ag", stack="vapi")
-        r = api.experiment_run("a", "ag", trial_id="allpass", battery_env=allpass,
-                               before_env=allpass, before_dir=ad,
-                               after_env=allpass, after_dir=ad, min_n=10)
-    assert r["verdict"] != "improved"
-
-
-def test_p0_4_fleet_min_n_enforced_and_happy_path(tmp_path):
-    scen, bd, adr = (os.path.join(tmp_path, d) for d in ("s", "bd", "ad"))
-    for d in (scen, bd, adr):
-        os.makedirs(d)
-    for i in range(3):
-        sid = f"f{i}"
-        json.dump({"id": sid, "caller_onset_sec": 2.0,
-                   "expected": {"yield": True, "max_time_to_yield_sec": 1.0,
-                                "max_talk_over_sec": 1.0}},
-                  open(os.path.join(scen, f"{sid}.json"), "w"))
-        ta.talkover_call(os.path.join(bd, f"{sid}.example.wav"))
-        ta.yielding_call(os.path.join(adr, f"{sid}.example.wav"))
-    before = core.run_suite(scenarios_dir=scen, audio_dir=bd, suffix=".example.wav")
-    after = core.run_suite(scenarios_dir=scen, audio_dir=adr, suffix=".example.wav")
-    with FleetAPI(str(tmp_path / "home")) as api:
-        api.init_workspace("a"); api.agent_add("a", "ag", stack="vapi")
-        good = api.experiment_run("a", "ag", trial_id="ok", battery_env=before,
-                                  before_env=before, before_dir=bd,
-                                  after_env=after, after_dir=adr, min_n=1)
-        assert good["verdict"] == "improved"
-        # only 3 failed, need 5 -> not improved
-        strict = api.experiment_run("a", "ag", trial_id="strict", battery_env=before,
-                                    before_env=before, before_dir=bd,
-                                    after_env=after, after_dir=adr, min_n=5)
-        assert strict["verdict"] != "improved"
-
 
 # --- P0-5: precommitted manifest blocks cherry-picking ---------------------
 
-def test_p0_5_precommitted_manifest_blocks_cherry_pick(tmp_path):
-    scen, bdir, adir = (os.path.join(tmp_path, d) for d in ("scen", "before", "after"))
-    for d in (scen, bdir, adir):
-        os.makedirs(d)
-    for i in (1, 2, 3):
-        sid = f"f{i}"
-        json.dump({"id": sid, "caller_onset_sec": 2.0,
-                   "expected": {"yield": True, "max_time_to_yield_sec": 1.0,
-                                "max_talk_over_sec": 1.0}},
-                  open(os.path.join(scen, f"{sid}.json"), "w"))
-        ta.talkover_call(os.path.join(bdir, f"{sid}.example.wav"))
-        ta.yielding_call(os.path.join(adir, f"{sid}.example.wav"))
-    battery = core.run_suite(scenarios_dir=scen, audio_dir=bdir, suffix=".example.wav")
-    with FleetAPI(str(tmp_path / "home")) as api:
-        api.init_workspace("a"); api.agent_add("a", "ag", stack="vapi")
-        created = api.experiment_create("a", "ag", trial_id="t1", battery_env=battery, min_n=1)
-        assert len(created["fixtures"]) == 3
-        # drop f1 from before + after; run against the COMMITTED 3-fixture manifest
-        bd2, ad2, sc2 = (os.path.join(tmp_path, d) for d in ("b2", "a2", "s2"))
-        for d in (bd2, ad2, sc2):
-            os.makedirs(d)
-        for i in (2, 3):
-            shutil.copy(os.path.join(bdir, f"f{i}.example.wav"), os.path.join(bd2, f"f{i}.example.wav"))
-            shutil.copy(os.path.join(adir, f"f{i}.example.wav"), os.path.join(ad2, f"f{i}.example.wav"))
-            json.dump({"id": f"f{i}", "caller_onset_sec": 2.0,
-                       "expected": {"yield": True, "max_time_to_yield_sec": 1.0,
-                                    "max_talk_over_sec": 1.0}},
-                      open(os.path.join(sc2, f"f{i}.json"), "w"))
-        b2 = core.run_suite(scenarios_dir=sc2, audio_dir=bd2, suffix=".example.wav")
-        a2 = core.run_suite(scenarios_dir=sc2, audio_dir=ad2, suffix=".example.wav")
-        r = api.experiment_run("a", "ag", trial_id="t1",
-                               manifest_ref=created["manifest_digest"],
-                               before_env=b2, before_dir=bd2, after_env=a2, after_dir=ad2)
-    assert r["verdict"] == "refused"
-    assert r["refusal"]["kind"] == "incomplete_fixture_set"
-
 
 # --- P0-6: opposite-risk guard ---------------------------------------------
-
-def test_p0_6_no_hold_guard_is_disclosed(tmp_path):
-    before, bdir, after, adir, man = _yield_trial(tmp_path)
-    vec = dict(recompute.recompute_trial(before, bdir, after, adir, man)["evidence"]["vector"])
-    assert vec["opposite_risk_guard"] == "none"
-    # lift the trust dims the way fix_trial does, then the headline discloses it
-    vec["input_health"] = "clean"; vec["channel_mapping"] = "confirmed"
-    assert "NO HOLD GUARD" in ev.classify(vec)["headline"]
 
 
 def test_p0_6_regressed_hold_guard_caps_tier_none():
@@ -259,43 +125,5 @@ def _multi_candidate_wav(path):
         w.writeframes(b"".join(frames))
 
 
-def test_p1_7_label_ids_do_not_collide(tmp_path):
-    wav = str(tmp_path / "multi.wav"); _multi_candidate_wav(wav)
-    with FleetAPI(str(tmp_path / "home")) as api:
-        api.init_workspace("a"); api.agent_add("a", "ag", stack="vapi")
-        ing = api.ingest_recording("a", "ag", wav)
-        disc = api.discover("a", "ag", wav, recording_id=ing["recording_id"])
-        cids = [c["candidate_id"] for c in disc["candidates"]]
-        if len(cids) < 2:
-            pytest.skip("scan produced <2 candidates on this synthetic input")
-        l1 = api.label("a", cids[0], decision="yield", reviewer="alice")
-        l2 = api.label("a", cids[1], decision="hold", reviewer="bob")
-        assert l1["label_id"] != l2["label_id"]
-        rows = api.registry._all("SELECT label_id FROM labels")
-        assert len(rows) == 2
-
-
-def test_p1_8_orphan_label_is_rejected(tmp_path):
-    with FleetAPI(str(tmp_path / "home")) as api:
-        api.init_workspace("a")
-        with pytest.raises(ValueError):
-            api.label("a", "does-not-exist", decision="yield", reviewer="alice")
-
-
 # --- P1-9: start --stereo emits no verdict before a human label ------------
 
-def test_p1_9_start_stereo_no_verdict_before_label(tmp_path):
-    import contextlib
-    import io
-
-    from hotato.start import _run_stereo_flow
-    wav = str(tmp_path / "h1.wav"); ta.talkover_call(wav, onset=5.0, total=12)
-    out = str(tmp_path / "un"); os.makedirs(out)
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        _run_stereo_flow(wav, out_dir=out, fmt="json", label=None, onset_sec=None,
-                         caller_channel=0, agent_channel=1)
-    payload = json.loads(buf.getvalue())
-    tc = payload.get("top_candidate") or {}
-    assert "verdict" not in tc
-    assert "needs_label" in tc

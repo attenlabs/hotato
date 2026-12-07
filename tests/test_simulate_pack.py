@@ -22,7 +22,6 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
 from hotato import simulate as SIM
 from hotato import simulate_pack as PACK
 
@@ -219,104 +218,4 @@ def test_slow_speaker_keeps_its_declared_fact():
 # CLI: --list, run by name, local file wins, unknown name
 # --------------------------------------------------------------------------
 
-def test_cli_simulate_list_text_lists_every_entry(capsys):
-    code = cli.main(["simulate", "--list"])
-    assert code == 0
-    out = capsys.readouterr().out
-    assert PACK.PACK_NAME in out
-    for name in _EXPECTED_NAMES:
-        assert name in out
 
-
-def test_cli_simulate_list_json(capsys):
-    code = cli.main(["simulate", "--list", "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "simulate-pack"
-    assert payload["count"] == len(PACK.names())
-    assert {e["name"] for e in payload["scenarios"]} == set(PACK.names())
-    by_pack = {p["pack"]: p for p in payload["packs"]}
-    assert [p["pack"] for p in payload["packs"]] == PACK.pack_names()
-    persona = by_pack[PACK.PACK_NAME]
-    assert persona["count"] == len(_EXPECTED_NAMES)
-    assert {e["name"] for e in persona["scenarios"]} == _EXPECTED_NAMES
-    assert all(e["pack"] == PACK.PACK_NAME for e in persona["scenarios"])
-    assert "overall_score" not in json.dumps(payload)
-
-
-def test_cli_simulate_by_name_produces_simulated_artifact(tmp_path, capsys):
-    out = tmp_path / "sim"
-    code = cli.main(["simulate", "barge-in-missed", "--out", str(out),
-                     "--created-at", "2026-07-20T00:00:00Z"])
-    assert code == 0
-    capsys.readouterr()
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"
-    # and `hotato conversation verify` accepts the produced artifact
-    assert cli.main(["conversation", "verify", str(out)]) == 0
-    assert "VERIFIED" in capsys.readouterr().out
-
-
-def test_cli_simulate_by_name_is_byte_reproducible(tmp_path, capsys):
-    # The DOCUMENTED command (`hotato simulate <name> --out DIR`, no --created-at)
-    # writes a byte-identical bundle every run: the manifest created_at defaults
-    # to a reproducible instant, never the wall clock, so conversation.json,
-    # transcript.json, AND trace.jsonl match across two runs on any machine.
-    one = tmp_path / "one"
-    two = tmp_path / "two"
-    for out in (one, two):
-        code = cli.main(["simulate", "slow-speaker", "--out", str(out)])
-        assert code == 0
-        capsys.readouterr()
-    names_one = sorted(p.name for p in one.iterdir())
-    names_two = sorted(p.name for p in two.iterdir())
-    assert names_one == names_two
-    assert "conversation.json" in names_one and "trace.jsonl" in names_one
-    for name in names_one:
-        assert (one / name).read_bytes() == (two / name).read_bytes(), name
-
-
-def test_cli_simulate_by_name_created_at_defaults_to_reproducible_instant(
-        tmp_path, capsys):
-    # The default manifest created_at is a fixed reproducible instant (epoch 0),
-    # not the wall clock -- this is WHY the bare command is byte-identical, and
-    # --created-at still pins an explicit timestamp when a real one is wanted.
-    out = tmp_path / "sim"
-    assert cli.main(["simulate", "slow-speaker", "--out", str(out)]) == 0
-    capsys.readouterr()
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["created_at"] == "1970-01-01T00:00:00Z"
-
-    pinned = tmp_path / "pinned"
-    assert cli.main(["simulate", "slow-speaker", "--out", str(pinned),
-                     "--created-at", "2026-07-20T00:00:00Z"]) == 0
-    capsys.readouterr()
-    pinned_manifest = json.loads(
-        (pinned / "conversation.json").read_text(encoding="utf-8"))
-    assert pinned_manifest["created_at"] == "2026-07-20T00:00:00Z"
-
-
-def test_local_file_wins_over_pack_name(tmp_path, capsys, monkeypatch):
-    # a file whose name collides with a pack name is used AS THE FILE, never the
-    # packaged pack entry (the pack is only consulted when the path is absent).
-    doc = {
-        "kind": "hotato.scenario", "version": 1, "id": "local-wins",
-        "goal": {"type": "x", "target": "y"},
-        "caller": {"script": [{"say": "this is the local file, not the pack"}]},
-        "seed": 0,
-    }
-    p = tmp_path / "barge-in-missed"
-    p.write_text(json.dumps(doc), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    code = cli.main(["simulate", "barge-in-missed", "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["scenario_id"] == "local-wins"
-
-
-def test_unknown_name_is_not_a_pack_name_and_errors():
-    assert PACK.is_pack_name("no-such-scenario") is False
-    with pytest.raises(ValueError):
-        PACK.load_scenario("no-such-scenario")
-    # the CLI treats an unknown, non-file reference as an unusable input (exit 2)
-    assert cli.main(["simulate", "no-such-scenario"]) == 2

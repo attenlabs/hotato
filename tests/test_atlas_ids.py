@@ -35,7 +35,7 @@ def _wav():
 
 def test_autopsy_output_carries_atlas_ids(tmp_path):
     env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
-    r = subprocess.run([sys.executable, "-m", "hotato", "autopsy", _wav(), "--format", "json"],
+    r = subprocess.run([sys.executable, "-m", "hotato", "check", _wav(), "--format", "json"],
                        cwd=tmp_path, env=env, capture_output=True, text=True)
     assert r.returncode in (0, 1), r.stderr
     res = json.loads(r.stdout)

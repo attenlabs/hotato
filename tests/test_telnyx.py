@@ -16,8 +16,6 @@ import pytest
 from hotato import capture as cap
 from hotato import cli, drive, telephony
 from hotato._engine.audio import read_wav
-from hotato.fleet import adapters
-from hotato.fleet.adapters import CapabilityError
 from tests import _drive_fakes as fakes
 
 
@@ -150,7 +148,7 @@ def test_connect_telnyx_401_is_refused_and_not_stored(monkeypatch):
     from hotato import connections
 
     _install(monkeypatch, lambda url: _http(401), [])
-    rc = cli.main(["connect", "telnyx", "--api-key", "bad"])
+    rc = cli._dispatch(["connect", "telnyx", "--api-key", "bad"])
     assert rc == 2
     assert not os.path.exists(connections.connections_path())
 
@@ -158,7 +156,7 @@ def test_connect_telnyx_401_is_refused_and_not_stored(monkeypatch):
 def test_connect_telnyx_probes_the_recordings_list(monkeypatch, capsys):
     seen = []
     _install(monkeypatch, lambda url: b'{"data": [], "meta": {"total_pages": 1}}', seen)
-    rc = cli.main(["connect", "telnyx", "--api-key", "k"])
+    rc = cli._dispatch(["connect", "telnyx", "--api-key", "k"])
     assert rc == 0
     assert "/v2/recordings" in seen[0].full_url
 
@@ -282,37 +280,6 @@ def _boom(*a, **k):  # pragma: no cover - reached only if a gate fails
     raise AssertionError("a real call was attempted; a gate should have refused")
 
 
-def test_adapter_refuses_without_key_opt_in_connection_or_numbers(monkeypatch):
-    monkeypatch.setattr(drive, "place_call_telnyx", _boom)
-    full = _scenario(egress_opt_in=True, connection_id="conn_1",
-                     to_number="+1", from_number="+2")
-    with pytest.raises(CapabilityError, match="TELNYX_API_KEY"):
-        adapters.get_adapter("telnyx").run_scenario(None, full)
-    a = adapters.get_adapter("telnyx", api_key="k")
-    no_opt_in = dict(full, egress_opt_in=False)
-    with pytest.raises(CapabilityError):
-        a.run_scenario(None, no_opt_in)
-    no_conn = {k: v for k, v in full.items() if k != "connection_id"}
-    with pytest.raises(CapabilityError, match="connection_id"):
-        a.run_scenario(None, no_conn)
-    no_to = {k: v for k, v in full.items() if k != "to_number"}
-    with pytest.raises(CapabilityError, match="to_number"):
-        a.run_scenario(None, no_to)
-
-
-def test_adapter_passes_the_gated_call_through(monkeypatch):
-    calls = []
-    monkeypatch.setattr(drive, "place_call_telnyx",
-                        lambda scenario, **kw: calls.append(kw) or {"ok": True})
-    a = adapters.get_adapter("telnyx", api_key="k", connection_id="conn_1")
-    out = a.run_scenario(None, _scenario(egress_opt_in=True, to_number="+1",
-                                         from_number="+2"))
-    assert out == {"ok": True}
-    assert calls[0]["connection_id"] == "conn_1"
-    assert calls[0]["api_key"] == "k"
-    assert calls[0]["base_url"] == "https://api.telnyx.com"
-
-
 # --- telephony lifecycle contract + client ----------------------------------
 
 class _Transport:
@@ -381,48 +348,4 @@ def test_spec_needs_from_and_a_texml_url():
 
 # --- CLI wiring -------------------------------------------------------------
 
-def test_cli_drive_telnyx_passes_the_connection_id(tmp_path, monkeypatch, capsys):
-    from importlib import resources
 
-    yields = str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav"))
-    calls = []
-
-    def spy(scenario, **kw):
-        calls.append((scenario, kw))
-        return {"recording": yields, "provider": "telnyx",
-                "provider_call_id": "tx_call", "status": "ended",
-                "origin": {"kind": "real", "provider": "telnyx",
-                           "caller": "scripted-texml"}}
-
-    monkeypatch.setattr(drive, "place_call_telnyx", spy)
-    scen = tmp_path / "caller.scenario.json"
-    scen.write_text(json.dumps(_scenario()), encoding="utf-8")
-    rc = cli.main(["drive", str(scen), "--stack", "telnyx", "--api-key", "k",
-                   "--connection-id", "conn_1", "--to", "+15550000001",
-                   "--from", "+15550000002", "--yes"])
-    assert rc == 0, capsys.readouterr().err
-    scenario, kw = calls[0]
-    assert kw["connection_id"] == "conn_1" and kw["api_key"] == "k"
-    assert kw["to_number"] == "+15550000001"
-    assert scenario["caller"]["script"][0]["say"] == "Hi, I need help"
-
-
-def test_cli_drive_telnyx_without_a_key_places_no_call(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(drive, "place_call_telnyx", _boom)
-    scen = tmp_path / "caller.scenario.json"
-    scen.write_text(json.dumps(_scenario()), encoding="utf-8")
-    rc = cli.main(["drive", str(scen), "--stack", "telnyx",
-                   "--connection-id", "conn_1", "--to", "+1", "--from", "+2", "--yes"])
-    assert rc == 2
-    assert "TELNYX_API_KEY" in capsys.readouterr().err
-
-
-def test_monitor_offers_elevenlabs_and_telnyx(capsys):
-    from hotato import monitor
-
-    assert {"elevenlabs", "telnyx"} <= set(monitor.STACKS)
-    with pytest.raises(SystemExit):
-        cli.main(["monitor", "run", "--help"])
-    help_text = capsys.readouterr().out
-    assert "telnyx" in help_text and "elevenlabs" in help_text

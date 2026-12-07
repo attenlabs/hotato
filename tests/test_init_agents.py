@@ -3,7 +3,7 @@
 One flag on the existing ``init`` group that writes the same core-loop
 registration into every agent config surface present in the project:
 AGENTS.md (always), a Claude Code skill or CLAUDE.md section, a Cursor rule
-or .cursorrules block, and the ``.mcp.json`` server entry. The contract under
+or .cursorrules block. The contract under
 test: created when absent, appended/refreshed idempotently when present,
 never a destroyed byte of user content, and a second run changes nothing.
 
@@ -44,7 +44,7 @@ def test_agents_md_created_when_absent_with_the_core_loop(tmp_path):
     for cmd, _blurb in _START_HERE_STEPS:
         assert cmd in text
     assert "hotato describe --format json" in text
-    assert initcmd.MCP_COMMAND in text
+    assert "hotato-mcp" not in text
 
 
 def test_agents_md_appended_when_present_never_destroys_user_content(tmp_path):
@@ -175,40 +175,6 @@ def test_cursorrules_file_gains_a_delimited_block(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# MCP: .mcp.json entry merged when the file exists; the one-liner always
-# ---------------------------------------------------------------------------
-
-
-def test_mcp_json_entry_added_preserving_other_servers(tmp_path):
-    (tmp_path / ".mcp.json").write_text(json.dumps({
-        "mcpServers": {"other": {"command": "npx", "args": ["-y", "other-mcp"]}}
-    }), encoding="utf-8")
-    result = initcmd.register_agents(str(tmp_path))
-    assert _by_surface(result)["mcp"]["action"] == "created"
-    doc = json.loads(_read(tmp_path / ".mcp.json"))
-    assert doc["mcpServers"]["other"] == {"command": "npx",
-                                          "args": ["-y", "other-mcp"]}
-    assert doc["mcpServers"]["hotato"] == {
-        "command": "uvx", "args": ["--from", "hotato[mcp]", "hotato-mcp"]}
-    second = initcmd.register_agents(str(tmp_path))
-    assert _by_surface(second)["mcp"]["action"] == "unchanged"
-
-
-def test_mcp_json_absent_is_not_created_but_command_is_reported(tmp_path):
-    result = initcmd.register_agents(str(tmp_path))
-    assert _by_surface(result)["mcp"]["action"] == "absent"
-    assert not (tmp_path / ".mcp.json").exists()
-    assert result["mcp_command"] == 'uvx --from "hotato[mcp]" hotato-mcp'
-
-
-def test_mcp_json_unparseable_is_kept_byte_for_byte(tmp_path):
-    (tmp_path / ".mcp.json").write_text("{not json", encoding="utf-8")
-    result = initcmd.register_agents(str(tmp_path))
-    assert _by_surface(result)["mcp"]["action"] == "kept"
-    assert _read(tmp_path / ".mcp.json") == "{not json"
-
-
-# ---------------------------------------------------------------------------
 # Whole-project idempotency + generated-copy hygiene
 # ---------------------------------------------------------------------------
 
@@ -258,9 +224,9 @@ def test_cli_init_agents_runs_in_cwd(tmp_path, monkeypatch, capsys):
     assert cli.main(["init", "--agents"]) == 0
     out = capsys.readouterr().out
     assert "AGENTS.md" in out
-    assert 'uvx --from "hotato[mcp]" hotato-mcp' in out
+    assert "hotato-mcp" not in out
     # exactly one next step, and it is step 1 of the core loop
-    assert out.rstrip().endswith("hotato start --demo")
+    assert out.rstrip().endswith("hotato check --demo")
     assert (tmp_path / "AGENTS.md").exists()
 
 
@@ -269,8 +235,8 @@ def test_cli_init_agents_format_json(tmp_path, monkeypatch, capsys):
     assert cli.main(["init", "--agents", "--format", "json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["kind"] == "init-agents"
-    assert doc["next"] == ["hotato start --demo"]
-    assert {s["surface"] for s in doc["surfaces"]} == {"agents-md", "mcp"}
+    assert doc["next"] == ["hotato check --demo"]
+    assert {s["surface"] for s in doc["surfaces"]} == {"agents-md"}
 
 
 def test_cli_bare_init_wires_checks_not_agents(tmp_path, monkeypatch, capsys):

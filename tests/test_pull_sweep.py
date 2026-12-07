@@ -231,13 +231,6 @@ def test_bad_list_payload_is_clean_error_and_fetches_nothing(tmp_path, monkeypat
     assert calls == []  # nothing was fetched off a malformed payload
 
 
-def test_bad_payload_via_cli_exits_2(monkeypatch, tmp_path, capsys):
-    _install(monkeypatch, {"api.vapi.ai/call": b"[not json"})
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d")])
-    assert rc == 2
-
-
 # =========================================================================
 # 3. The pull loop (list -> loop the single-call fetch -> honest skips)
 # =========================================================================
@@ -328,13 +321,6 @@ def test_pull_mono_stack_with_allow_mono_proceeds(tmp_path, monkeypatch):
     assert len(res["pulled"]) == 1
 
 
-def test_cli_pull_mono_without_allow_mono_exits_2(tmp_path, monkeypatch, capsys):
-    rc = cli.main(["pull", "--stack", "elevenlabs", "--api-key", "k",
-                   "--out", str(tmp_path / "d")])
-    assert rc == 2
-    assert "allow-mono" in capsys.readouterr().err
-
-
 # =========================================================================
 # 5. Mono single-fetch adapters (spec endpoints, direct download)
 # =========================================================================
@@ -393,27 +379,6 @@ def test_capture_mono_missing_recording_is_clean_error(tmp_path, monkeypatch):
 # 6. capture --stack <mono> end to end (degraded, gated)
 # =========================================================================
 
-def test_cli_capture_mono_stack_needs_allow_mono(tmp_path, monkeypatch):
-    rc = cli.main(["capture", "--stack", "bland", "--call-id", "b1", "--api-key", "k"])
-    assert rc == 2  # mono without --allow-mono
-
-
-def test_cli_capture_mono_stack_scores_degraded_with_allow_mono(tmp_path, monkeypatch, capsys):
-    # a bundled mono track stands in for the vendor's combined recording
-    sig = read_wav(str(resources.files("hotato").joinpath(
-        "data", "audio", "06-double-talk.example.wav")))
-    mono_path = tmp_path / "mono.wav"
-    write_wav(str(mono_path), sig.sample_rate, [sig.get(0)])
-    mono = mono_path.read_bytes()
-    routes = {"/v1/calls/b1": json.dumps({"recording_url": "https://m.test/b1.wav"}).encode(),
-              "b1.wav": mono}
-    _install(monkeypatch, routes)
-    rc = cli.main(["capture", "--stack", "bland", "--call-id", "b1", "--api-key", "k",
-                   "--allow-mono"])
-    assert rc in (0, 1)
-    err = capsys.readouterr().err
-    assert "degraded" in err
-
 
 # =========================================================================
 # 7. pull --score: pull + offline standard scoring in one invocation
@@ -434,72 +399,6 @@ def _fake_pull_with(files):
         return {"stack": stack, "out_dir": out_dir, "listed": len(pulled),
                 "pulled": pulled, "skipped": []}
     return fake_pull
-
-
-def test_pull_score_all_pass_exits_0(tmp_path, monkeypatch, capsys):
-    # 06-double-talk yields after 0.91 s, inside the default bounds -> PASS, exit 0.
-    monkeypatch.setattr(cap, "pull",
-                        _fake_pull_with([("vapi__a.wav", _bundled_stereo())]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "scored 1 of 1" in out
-    assert "[PASS] vapi__a.wav" in out
-
-
-def test_pull_score_failing_set_exits_1_with_per_file_verdicts(
-        tmp_path, monkeypatch, capsys):
-    # 02-backchannel-mhm holds the floor; against the yield expectation it
-    # fails -> the aggregate exit code is 1 and both verdicts are reported.
-    fail_wav = (resources.files("hotato")
-                .joinpath("data", "audio", "02-backchannel-mhm.example.wav")
-                .read_bytes())
-    monkeypatch.setattr(cap, "pull", _fake_pull_with(
-        [("vapi__a.wav", _bundled_stereo()), ("vapi__b.wav", fail_wav)]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score", "--format", "json"])
-    assert rc == 1
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["score"]["expect"] == "yield"
-    assert payload["score"]["scored"] == 2
-    assert payload["score"]["exit_code"] == 1
-    rows = {r["id"]: r for r in payload["score"]["recordings"]}
-    assert rows["vapi__a"]["exit_code"] == 0
-    assert rows["vapi__b"]["exit_code"] == 1 and rows["vapi__b"]["failed"] == 1
-
-
-def test_pull_score_empty_set_refuses_exit_2(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cap, "pull", _fake_pull_with([]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score"])
-    assert rc == 2
-    assert "dual-channel" in capsys.readouterr().err
-
-
-def test_pull_score_mono_only_set_refuses_with_standard_error_envelope(
-        tmp_path, monkeypatch, capsys):
-    mono = _mono_bytes(tmp_path)
-    monkeypatch.setattr(cap, "pull", _fake_pull_with([("bland__m.wav", mono)]))
-    rc = cli.main(["pull", "--stack", "bland", "--allow-mono", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score", "--format", "json"])
-    assert rc == 2
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["ok"] is False and payload["exit_code"] == 2
-
-
-def test_pull_score_one_bad_file_is_a_skip_not_a_crash(
-        tmp_path, monkeypatch, capsys):
-    # A scoreable set with one unreadable member: the bad file is reported as
-    # a skip with its reason and the rest of the set still scores.
-    monkeypatch.setattr(cap, "pull", _fake_pull_with(
-        [("vapi__a.wav", _bundled_stereo()), ("vapi__bad.wav", b"not a wav")]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "[PASS] vapi__a.wav" in out
-    assert "[skip] vapi__bad.wav" in out
 
 
 # =========================================================================
@@ -523,7 +422,7 @@ def test_sweep_end_to_end_mocked_pull_feeds_analyze(tmp_path, monkeypatch, capsy
 
     monkeypatch.setattr(cap, "pull", fake_pull)
     out = tmp_path / "sweep.html"
-    rc = cli.main(["sweep", "--stack", "vapi", "--api-key", "k",
+    rc = cli._dispatch(["sweep", "--stack", "vapi", "--api-key", "k",
                    "--dir", str(tmp_path / "pull"), "--out", str(out), "--no-open"])
     assert rc == 0
     html = out.read_text()
@@ -546,7 +445,7 @@ def test_sweep_json_carries_pull_summary(tmp_path, monkeypatch, capsys):
                 "pulled": [{"id": "a", "path": p}], "skipped": []}
 
     monkeypatch.setattr(cap, "pull", fake_pull)
-    rc = cli.main(["sweep", "--stack", "vapi", "--api-key", "k",
+    rc = cli._dispatch(["sweep", "--stack", "vapi", "--api-key", "k",
                    "--dir", str(tmp_path / "pull"), "--format", "json"])
     assert rc == 0
     out = capsys.readouterr().out

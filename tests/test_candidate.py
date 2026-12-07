@@ -132,7 +132,7 @@ def test_candidate_hash_config_file_prints_the_expected_hash(tmp_path, capsys):
     path = _write_config(tmp_path, cfg)
     expected = _candidate.config_hash(cfg)
 
-    rc = cli.main(["candidate", "hash", "--config", str(path)])
+    rc = cli._dispatch(["candidate", "hash", "--config", str(path)])
     assert rc == 0
     out = capsys.readouterr().out
     assert expected in out
@@ -143,7 +143,7 @@ def test_candidate_hash_config_file_json_format(tmp_path, capsys):
     path = _write_config(tmp_path, cfg)
     expected = _candidate.config_hash(cfg)
 
-    rc = cli.main(["candidate", "hash", "--config", str(path), "--format", "json"])
+    rc = cli._dispatch(["candidate", "hash", "--config", str(path), "--format", "json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["config_hash"] == expected
@@ -152,7 +152,7 @@ def test_candidate_hash_config_file_json_format(tmp_path, capsys):
 
 def test_candidate_hash_config_with_provider_is_a_usage_error(tmp_path, capsys):
     path = _write_config(tmp_path, _assistant_config())
-    rc = cli.main(["candidate", "hash", "--config", str(path),
+    rc = cli._dispatch(["candidate", "hash", "--config", str(path),
                    "--provider", "vapi"])
     assert rc == 2
 
@@ -175,7 +175,7 @@ def test_candidate_verify_holds_when_unchanged(monkeypatch, capsys):
     _patch_fetch(monkeypatch, cfg)
     expected = _candidate.config_hash(cfg)
 
-    rc = cli.main(["candidate", "verify", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "verify", "--provider", "vapi",
                    "--assistant", "asst_123", "--expect", expected,
                    "--api-key", "vapi-key"])
     assert rc == 0
@@ -188,7 +188,7 @@ def test_candidate_verify_refuses_on_drift(monkeypatch, capsys):
     expected = _candidate.config_hash(before)
     _patch_fetch(monkeypatch, after)                 # the live config drifted
 
-    rc = cli.main(["candidate", "verify", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "verify", "--provider", "vapi",
                    "--assistant", "asst_123", "--expect", expected,
                    "--api-key", "vapi-key"])
     assert rc == 1
@@ -207,7 +207,7 @@ def test_candidate_verify_holds_across_volatile_only_drift(monkeypatch, capsys):
     expected = _candidate.config_hash(before)
     _patch_fetch(monkeypatch, after)
 
-    rc = cli.main(["candidate", "verify", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "verify", "--provider", "vapi",
                    "--assistant", "asst_123", "--expect", expected,
                    "--api-key", "vapi-key"])
     assert rc == 0
@@ -215,7 +215,7 @@ def test_candidate_verify_holds_across_volatile_only_drift(monkeypatch, capsys):
 
 def test_candidate_verify_unknown_provider_is_exit_2(monkeypatch, capsys):
     _patch_fetch(monkeypatch, _assistant_config())
-    rc = cli.main(["candidate", "verify", "--provider", "nope",
+    rc = cli._dispatch(["candidate", "verify", "--provider", "nope",
                    "--assistant", "asst_123", "--expect", "sha256:x",
                    "--api-key", "k"])
     assert rc == 2
@@ -224,14 +224,14 @@ def test_candidate_verify_unknown_provider_is_exit_2(monkeypatch, capsys):
 def test_candidate_verify_missing_key_is_exit_2(monkeypatch, capsys):
     _patch_fetch(monkeypatch, _assistant_config())
     monkeypatch.delenv("VAPI_API_KEY", raising=False)
-    rc = cli.main(["candidate", "verify", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "verify", "--provider", "vapi",
                    "--assistant", "asst_123", "--expect", "sha256:x"])
     assert rc == 2
 
 
 def test_candidate_hash_unknown_provider_is_exit_2(monkeypatch, capsys):
     _patch_fetch(monkeypatch, _assistant_config())
-    rc = cli.main(["candidate", "hash", "--provider", "nope",
+    rc = cli._dispatch(["candidate", "hash", "--provider", "nope",
                    "--assistant", "asst_123", "--api-key", "k"])
     assert rc == 2
 
@@ -239,7 +239,7 @@ def test_candidate_hash_unknown_provider_is_exit_2(monkeypatch, capsys):
 def test_candidate_hash_missing_key_is_exit_2(monkeypatch, capsys):
     _patch_fetch(monkeypatch, _assistant_config())
     monkeypatch.delenv("VAPI_API_KEY", raising=False)
-    rc = cli.main(["candidate", "hash", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "hash", "--provider", "vapi",
                    "--assistant", "asst_123"])
     assert rc == 2
 
@@ -248,7 +248,7 @@ def test_candidate_hash_api_key_falls_back_to_env(monkeypatch, capsys):
     cfg = _assistant_config()
     _patch_fetch(monkeypatch, cfg)
     monkeypatch.setenv("VAPI_API_KEY", "env-key")
-    rc = cli.main(["candidate", "hash", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "hash", "--provider", "vapi",
                    "--assistant", "asst_123"])
     assert rc == 0
     assert _candidate.config_hash(cfg) in capsys.readouterr().out
@@ -271,7 +271,7 @@ def test_hash_feeds_prove_and_yields_candidate_revision(
     path = _write_config(tmp_path, cfg)
 
     # 1. compute the hash the pure way (no network).
-    rc = cli.main(["candidate", "hash", "--config", str(path), "--format", "json"])
+    rc = cli._dispatch(["candidate", "hash", "--config", str(path), "--format", "json"])
     assert rc == 0
     the_hash = json.loads(capsys.readouterr().out)["config_hash"]
 
@@ -280,7 +280,7 @@ def test_hash_feeds_prove_and_yields_candidate_revision(
     before = _empty_dir(tmp_path, "before")
     after = _empty_dir(tmp_path, "after")
     out = tmp_path / "proofout"
-    cli.main(["prove", "--before", str(before), "--after", str(after),
+    cli._dispatch(["prove", "--before", str(before), "--after", str(after),
               "--candidate-config-hash", the_hash, "--provider", "vapi",
               "--out", str(out)])
     with open(out / "proof.json", encoding="utf-8") as fh:
@@ -302,7 +302,7 @@ def test_saved_canonical_config_and_output_carry_no_secret_or_path(
     _patch_fetch(monkeypatch, cfg)
     saved = tmp_path / "canon.json"
 
-    rc = cli.main(["candidate", "hash", "--provider", "vapi",
+    rc = cli._dispatch(["candidate", "hash", "--provider", "vapi",
                    "--assistant", "asst_123", "--api-key", "super-secret-key",
                    "--out", str(saved)])
     assert rc == 0

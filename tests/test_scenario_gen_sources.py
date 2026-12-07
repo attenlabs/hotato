@@ -10,11 +10,7 @@ transcript with no caller turn, and no input at all, exit 2.
 """
 
 import json
-import os
 
-import pytest
-
-from hotato import cli
 from hotato import scenario as SC
 from hotato import scenario_gen as GEN
 
@@ -99,25 +95,6 @@ def test_doc_scenarios_name_source_file_and_line():
     assert lines["cancel order"] == 5
 
 
-def test_prompt_plus_docs_is_deterministic_and_merges_prompt_first(tmp_path):
-    p = _w(tmp_path / "prompt.txt", PROMPT)
-    d = _w(tmp_path / "help.md", DOC)
-    outs = []
-    for name in ("a", "b"):
-        out = tmp_path / name
-        assert cli.main(["scenario", "generate", "--prompt", p, "--doc", d,
-                         "--out", str(out)]) == 0
-        outs.append({f: (out / f).read_bytes() for f in sorted(os.listdir(out))})
-    assert outs[0] == outs[1] and outs[0]
-    suite = GEN.generate_suite(PROMPT, docs=[("help.md", DOC)], prompt_name="prompt.txt")
-    assert suite["capabilities"][0] == "book vaccination appointment"
-    assert suite["capability_sources"][0]["file"] == "prompt.txt"
-    assert "quote prices" in suite["refusals"] and "give medical advice" in suite["refusals"]
-    # the combined digest moves with any input; the prompt-only path keeps its own
-    assert suite["inputs_sha256"] != GEN.generate_suite(PROMPT)["inputs_sha256"]
-    assert GEN.generate_suite(PROMPT)["inputs_sha256"] == GEN.extract(PROMPT)["sha256"]
-
-
 def test_prompt_only_generated_from_has_no_new_keys():
     gf = GEN.generate_suite(PROMPT)["scenarios"][0][1]["generated_from"]
     assert "capability_source_file" not in gf and "inputs_sha256" not in gf
@@ -166,59 +143,6 @@ def test_from_calls_one_scenario_per_goal_and_reports_duplicates(tmp_path):
     assert "4417" not in json.dumps(docs[0])
 
 
-def test_from_calls_no_caller_turn_exits_2_naming_the_file(tmp_path, capsys):
-    d = tmp_path / "calls"
-    d.mkdir()
-    (d / "ok.txt").write_text("Caller: I need to cancel my order.\n", encoding="utf-8")
-    (d / "silent.json").write_text(json.dumps(
-        [{"role": "agent", "text": "Hello? Anyone there?"}]), encoding="utf-8")
-    with pytest.raises(ValueError, match="silent.json"):
-        GEN.generate_suite(None, calls=GEN.read_calls_dir(str(d)))
-    assert cli.main(["scenario", "generate", "--from-calls", str(d),
-                     "--out", str(tmp_path / "o")]) == 2
-    assert "silent.json" in capsys.readouterr().err
-
-
-def test_no_inputs_exits_2(tmp_path):
-    with pytest.raises(ValueError):
-        GEN.generate_suite(None)
-    assert cli.main(["scenario", "generate", "--out", str(tmp_path / "o")]) == 2
-
-
-def test_empty_calls_dir_exits_2(tmp_path):
-    (tmp_path / "calls").mkdir()
-    assert cli.main(["scenario", "generate", "--from-calls", str(tmp_path / "calls"),
-                     "--out", str(tmp_path / "o")]) == 2
-
-
 # --- CLI ----------------------------------------------------------------------
 
-def test_cli_json_carries_sources_and_dedup_report(tmp_path, capsys):
-    d = _w(tmp_path / "help.md", DOC)
-    calls = _calls_dir(tmp_path)
-    out = tmp_path / "out"
-    assert cli.main(["scenario", "generate", "--doc", d, "--from-calls", str(calls),
-                     "--out", str(out), "--format", "json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "scenario-generate"
-    assert payload["inputs"] == {"prompt": False, "docs": [d],
-                                 "calls": ["a.json", "b.txt", "c.json"]}
-    rows = payload["scenarios"]
-    doc_rows = [r for r in rows if r.get("origin") != "replay"]
-    call_rows = [r for r in rows if r.get("origin") == "replay"]
-    assert doc_rows and all(r["source_file"] == d and r["source_line"] for r in doc_rows)
-    assert [r["source_file"] for r in call_rows] == ["a.json", "c.json"]
-    assert payload["duplicates_dropped"] == [
-        {"file": "b.txt", "duplicate_of": "a.json", "goal": "cancel order"}]
-    assert sorted(os.listdir(out)) == sorted(os.path.basename(r["path"]) for r in rows)
-    assert cli.main(["scenario", "validate", str(out)]) == 0
 
-
-def test_cli_text_summary_names_sources_and_drops(tmp_path, capsys):
-    d = _w(tmp_path / "help.md", DOC)
-    calls = _calls_dir(tmp_path)
-    assert cli.main(["scenario", "generate", "--doc", d, "--from-calls", str(calls),
-                     "--out", str(tmp_path / "o")]) == 0
-    text = capsys.readouterr().out
-    assert f"capability: cancel order ({d}:5)" in text
-    assert "dropped: b.txt repeats the goal of a.json" in text

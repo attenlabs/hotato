@@ -14,7 +14,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from hotato import cli
 from hotato import rubric as R
 
 # =========================================================================
@@ -345,44 +344,6 @@ def _files(tmp_path):
     return str(rf), str(tf)
 
 
-def test_cli_judge_flag_openai_compat(tmp_path, capsys):
-    rf, tf = _files(tmp_path)
-    with FakeJudgeServer([_verdict()]) as srv:
-        code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                         "--judge", f"openai-compat:{srv.openai_url}#judge-model-4b",
-                         "--no-store", "--format", "json"])
-    env = json.loads(capsys.readouterr().out)
-    assert code == 0
-    r = env["results"][0]
-    assert r["status"] == "PASS" and r["judge"]["provider"] == "openai-compat"
-
-
-def test_cli_env_judge_ollama(tmp_path, capsys, monkeypatch):
-    rf, tf = _files(tmp_path)
-    with FakeJudgeServer([_verdict()]) as srv:
-        monkeypatch.setenv(R.JUDGE_ENV, f"ollama:{srv.ollama_url}#judge-model:4b")
-        code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                         "--no-store", "--format", "json"])
-    r = json.loads(capsys.readouterr().out)["results"][0]
-    assert code == 0 and r["judge"]["provider"] == "ollama"
-    assert r["judge"]["model"] == "judge-model:4b"
-    assert r["judge"]["model_digest"] == "sha256:aaaa"
-
-
-def test_cli_judge_flag_with_part_flags_is_refused(tmp_path):
-    rf, tf = _files(tmp_path)
-    code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                     "--judge", "ollama:m", "--judge-model", "other"])
-    assert code == 2
-
-
-def test_cli_remote_openai_compat_refused_without_opt_in(tmp_path):
-    rf, tf = _files(tmp_path)
-    code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                     "--judge", "openai-compat:https://api.example.com/v1#m"])
-    assert code == 2
-
-
 class NonLocalSocket(AssertionError):
     pass
 
@@ -423,45 +384,6 @@ def _guard_sockets(monkeypatch, attempts):
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_open_judge_run_makes_no_non_local_network_call(tmp_path, capsys, monkeypatch, shape):
-    """With an open judge configured, scoring touches nothing but the local
-    judge server: every socket connect and name lookup is checked, and an
-    ambient HTTP proxy (which does not exempt localhost) is skipped."""
-    import urllib.request
-
-    from hotato import capture
-    # Let the run install its process-wide opener under the proxy variables
-    # below (as a real first network call would), and restore the previous
-    # opener afterwards so no proxied opener leaks into other tests.
-    capture._ensure_safe_opener()
-    monkeypatch.setattr(capture, "_SAFE_OPENER_INSTALLED", False)
-    monkeypatch.setattr(urllib.request, "_opener", None)
-    rf, tf = _files(tmp_path)
-    attempts = []
-    with FakeJudgeServer([_verdict()]) as srv:
-        spec = (f"openai-compat:{srv.openai_url}#judge-model-4b" if shape == "openai-compat"
-                else f"ollama:{srv.ollama_url}#judge-model:4b")
-        for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
-            monkeypatch.setenv(var, "http://proxy.example.net:3128")
-        for var in ("NO_PROXY", "no_proxy", "HOTATO_NO_PROXY"):
-            monkeypatch.delenv(var, raising=False)
-        _guard_sockets(monkeypatch, attempts)
-        # the guard itself works: a non-local connect is caught
-        with pytest.raises(NonLocalSocket):
-            socket.create_connection(("203.0.113.7", 80), timeout=0.1)
-        attempts.clear()
-        code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                         "--pack", "empathy", "--judge", spec,
-                         "--cache-dir", str(tmp_path / "cache"), "--format", "json"])
-    env = json.loads(capsys.readouterr().out)
-    assert attempts == []
-    assert code == 0
-    assert [r["status"] for r in env["results"]] == ["PASS", "PASS"]
-    assert all(r["judge"]["provider"] == shape for r in env["results"])
-    assert srv.requests, "the local judge server was used"
-
-
 def test_simulated_test_judge_runs_at_temperature_zero_with_seed():
     """``hotato test run <cases>``: the judge LLM is built at temperature 0 with
     the fixed seed; ``openai-compat`` names any OpenAI-compatible server."""
@@ -475,14 +397,6 @@ def test_simulated_test_judge_runs_at_temperature_zero_with_seed():
     j_body, c_body = srv.requests[0]["body"], srv.requests[1]["body"]
     assert j_body["temperature"] == 0.0 and j_body["seed"] == R.JUDGE_SEED
     assert c_body["temperature"] == 0.2 and "seed" not in c_body
-
-
-@pytest.mark.parametrize("value", ["0", "-1"])
-def test_cli_non_positive_judge_timeout_is_refused(tmp_path, value):
-    rf, tf = _files(tmp_path)
-    code = cli.main(["rubric", "run", "--rubrics", rf, "--transcript", tf,
-                     "--judge", "ollama:m", "--judge-timeout", value])
-    assert code == 2
 
 
 def test_simulated_test_judge_honours_the_timeout():

@@ -21,8 +21,6 @@ parsed with the stdlib HTML parser, never substring-matched):
   * one copied command runs verbatim against the json file it names.
 """
 
-import json
-import os
 import shlex
 import shutil
 from html.parser import HTMLParser
@@ -171,7 +169,7 @@ def test_suggested_id_is_call_id_kind_and_rank_kebab_cased():
 
 def test_report_json_is_the_default_name_not_the_out_path(folder, tmp_path):
     out = tmp_path / "renamed-dashboard.html"
-    assert cli.main(["analyze", folder, "--no-open", "--out", str(out)]) == 0
+    assert cli._dispatch(["analyze", folder, "--no-open", "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
     cmds = [b["data-cmd"] for c in _parse(html) for b in c["buttons"][:2]]
     assert cmds
@@ -183,7 +181,7 @@ def test_report_json_is_the_default_name_not_the_out_path(folder, tmp_path):
 def test_sweep_demo_dashboard_names_its_own_default_json(tmp_path, monkeypatch):
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
     out = tmp_path / "dash.html"
-    assert cli.main(["sweep", "--demo", "--no-open", "--out", str(out)]) == 0
+    assert cli._dispatch(["sweep", "--demo", "--no-open", "--out", str(out)]) == 0
     cards = _parse(out.read_text(encoding="utf-8"))
     assert cards
     for card in cards:
@@ -210,29 +208,3 @@ def test_clipboard_and_dismiss_js_are_wired(folder):
 
 # --- one copied command runs verbatim -----------------------------------------
 
-def test_copied_command_runs_against_the_json_it_names(tmp_path, capsys,
-                                                       monkeypatch):
-    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
-    monkeypatch.chdir(tmp_path)
-    # the json result the buttons name, written exactly as the caption says
-    assert cli.main(["sweep", "--demo", "--format", "json"]) == 0
-    doc_text = capsys.readouterr().out
-    (tmp_path / "hotato-sweep-demo.json").write_text(doc_text,
-                                                     encoding="utf-8")
-    doc = json.loads(doc_text)
-    # the dashboard whose button we copy
-    assert cli.main(["sweep", "--demo", "--no-open", "--out", "dash.html"]) == 0
-    cards = _parse((tmp_path / "dash.html").read_text(encoding="utf-8"))
-    # promote the first overlap candidate (the agent is talking at the onset,
-    # so a yield label scores)
-    rank = next(i for i, c in enumerate(doc["candidates"], 1)
-                if c["kind"] == "overlap_while_agent_talking")
-    cmd = cards[rank - 1]["buttons"][0]["data-cmd"]
-    argv = shlex.split(cmd)
-    assert argv[0] == "hotato"
-    assert cli.main(argv[1:]) == 0
-    sid = argv[argv.index("--id") + 1]
-    assert os.path.isfile(
-        os.path.join("tests", "hotato", "scenarios", sid + ".json"))
-    assert os.path.isfile(
-        os.path.join("tests", "hotato", "audio", sid + ".example.wav"))

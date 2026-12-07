@@ -25,7 +25,6 @@ import importlib.util
 import io
 import json
 import os
-import shutil
 import subprocess
 import sys
 import urllib.error
@@ -150,10 +149,6 @@ def test_cli_renders_same_bytes_twice(tmp_path):
         assert p.returncode == 0, p.stderr
     assert outs[0].stdout == outs[1].stdout
     assert outs[0].stdout.startswith(R.MARKER.encode())
-    # the lab spelling dispatches to the same parser and bytes
-    lab = subprocess.run(argv[:3] + ["lab"] + argv[3:], env=env,
-                         capture_output=True, timeout=120)
-    assert lab.returncode == 0 and lab.stdout == outs[0].stdout
 
 
 # ---------------------------------------------------------------------------
@@ -707,73 +702,6 @@ def test_oversized_body_is_clipped_under_the_limit(poster):
 # ---------------------------------------------------------------------------
 # the gate
 # ---------------------------------------------------------------------------
-
-def _run_gate(tmp_path, inputs, extra_env=None):
-    ws = tmp_path / "workspace"
-    shutil.copytree(os.path.join(ROOT, "tests", "fixtures",
-                                 "action-consumer"), ws / "qa")
-    gh_summary = tmp_path / "step-summary.md"
-    gh_output = tmp_path / "outputs.txt"
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("HOTATO_ACTION_", "GITHUB_"))}
-    env["PYTHONPATH"] = os.path.join(ROOT, "src") + os.pathsep + env.get(
-        "PYTHONPATH", "")
-    env["HOTATO_HOME"] = str(tmp_path / "hotato-home")
-    env["GITHUB_WORKSPACE"] = str(ws)
-    env["GITHUB_STEP_SUMMARY"] = str(gh_summary)
-    env["GITHUB_OUTPUT"] = str(gh_output)
-    env["HOTATO_ACTION_VERSION"] = "preinstalled"
-    env["HOTATO_ACTION_RENDER_RECORDS"] = "true"
-    env.update(extra_env or {})
-    for key, value in inputs.items():
-        env["HOTATO_ACTION_" + key.upper().replace("-", "_")] = value
-    proc = subprocess.run([sys.executable, os.path.join(ACTION_DIR,
-                                                        "gate.py")],
-                          env=env, capture_output=True, text=True,
-                          cwd=str(ws), timeout=300)
-    outputs = {}
-    for line in gh_output.read_text().splitlines():
-        key, _, value = line.partition("=")
-        outputs[key] = value
-    return proc, outputs, ws
-
-
-def test_gate_renders_the_report_with_baseline_and_keeps_exit(tmp_path):
-    proc, outputs, ws = _run_gate(tmp_path, {
-        "suite": "qa/suite/consumer.suite.json", "agent": "consumer-agent",
-        "baseline": "qa/recorded/suite-run.pass.json",
-    }, {"GITHUB_REPOSITORY": "octo/voice", "GITHUB_RUN_ID": "77",
-        "GITHUB_BASE_REF": "main"})
-    assert proc.returncode == 1, proc.stderr  # the report never moves it
-    assert outputs["exit-code"] == "1"
-    leaf = outputs["pr-report"]
-    assert leaf == ".hotato/results/pr-report.md"
-    body = (ws / leaf).read_text(encoding="utf-8")
-    assert body.startswith(R.MARKER)
-    assert "## hotato: FAIL" in body
-    assert "### Compared with the base branch (`main`)" in body
-    assert "| newly failing | `escalate-not-handed-off-test` |" in body
-    assert "https://github.com/octo/voice/actions/runs/77" in body
-    assert "Failure Record `records/sha256-" in body
-    assert str(ws) not in body
-
-
-def test_gate_baseline_absent_is_a_note_and_escape_is_refused(tmp_path):
-    proc, outputs, ws = _run_gate(tmp_path, {
-        "suite": "qa/suite/pass.suite.json", "agent": "consumer-agent",
-        "baseline": "base/suite-run.json",
-    })
-    assert proc.returncode == 0, proc.stderr
-    body = (ws / outputs["pr-report"]).read_text(encoding="utf-8")
-    assert "## hotato: PASS" in body and "No base result is available" in body
-
-    proc, outputs, _ = _run_gate(tmp_path / "esc", {
-        "suite": "qa/suite/pass.suite.json", "agent": "consumer-agent",
-        "baseline": "../outside.json",
-    })
-    assert proc.returncode == 2
-    assert "baseline" in proc.stdout
-
 
 def test_gate_without_pr_comment_support_renders_no_report(monkeypatch):
     gate = _load_module("gate_t", "gate.py")

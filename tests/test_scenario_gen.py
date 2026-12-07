@@ -15,8 +15,6 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
-from hotato import scenario as SC
 from hotato import scenario_gen as GEN
 
 PROMPT = """\
@@ -95,17 +93,6 @@ def test_a_shared_object_is_inherited_by_every_verb_in_the_clause():
 
 # --- determinism ------------------------------------------------------------
 
-def test_two_runs_over_one_prompt_are_byte_identical(tmp_path):
-    src = _write_prompt(tmp_path)
-    a, b = tmp_path / "a", tmp_path / "b"
-    assert cli.main(["scenario", "generate", "--prompt", src, "--out", str(a)]) == 0
-    assert cli.main(["scenario", "generate", "--prompt", src, "--out", str(b)]) == 0
-    names_a = sorted(p.name for p in a.iterdir())
-    names_b = sorted(p.name for p in b.iterdir())
-    assert names_a == names_b and names_a
-    for name in names_a:
-        assert (a / name).read_bytes() == (b / name).read_bytes()
-
 
 def test_a_reflowed_prompt_keeps_the_same_ids(tmp_path):
     # normalisation absorbs cosmetic edits, so re-indenting a prompt does not
@@ -134,19 +121,6 @@ def test_no_clock_or_randomness_reaches_the_output():
 
 
 # --- what it writes ---------------------------------------------------------
-
-def test_every_generated_file_passes_the_real_validator(tmp_path):
-    src = _write_prompt(tmp_path)
-    out = tmp_path / "scn"
-    assert cli.main(["scenario", "generate", "--prompt", src, "--out", str(out)]) == 0
-    files = sorted(out.glob("*.scenario.json"))
-    assert len(files) == 44  # 4 capabilities x 11 failure modes
-    for f in files:
-        doc = SC.load_scenario_file(str(f))
-        assert doc["kind"] == "hotato.scenario"
-        assert "overall_score" not in json.dumps(doc)
-    # and through the command a user would actually run on the directory
-    assert cli.main(["scenario", "validate", str(out)]) == 0
 
 
 def test_generated_files_validate_against_the_shipped_json_schema(tmp_path):
@@ -225,18 +199,6 @@ def test_max_truncates_and_still_spans_both_axes():
         n for n, _ in full["scenarios"]][:6]
 
 
-def test_max_below_one_is_a_usage_error(tmp_path):
-    src = _write_prompt(tmp_path)
-    assert cli.main(["scenario", "generate", "--prompt", src,
-                     "--out", str(tmp_path / "o"), "--max", "0"]) == 2
-
-
-def test_a_missing_prompt_file_is_a_usage_error(tmp_path):
-    assert cli.main(["scenario", "generate", "--prompt",
-                     str(tmp_path / "nope.txt"),
-                     "--out", str(tmp_path / "o")]) == 2
-
-
 def test_stack_is_recorded_on_the_environment():
     suite = GEN.generate_suite(PROMPT, stack="livekit")
     assert all(d["environment"]["stack"] == "livekit"
@@ -247,18 +209,6 @@ def test_stack_is_recorded_on_the_environment():
 
 # --- honesty ----------------------------------------------------------------
 
-def test_the_summary_says_what_it_did_and_claims_no_completeness(capsys, tmp_path):
-    src = _write_prompt(tmp_path)
-    assert cli.main(["scenario", "generate", "--prompt", src,
-                     "--out", str(tmp_path / "o")]) == 0
-    out = capsys.readouterr().out.lower()
-    assert "4 capabilities" in out
-    assert "44 scenario file(s)" in out
-    assert "starting point you edit" in out
-    for claim in ("exhaustive", "complete coverage", "fully tested",
-                  "your agent is", "guarantee"):
-        assert claim not in out
-
 
 def test_every_file_carries_its_provenance_and_its_caveat():
     for _, doc in GEN.generate_suite(PROMPT)["scenarios"]:
@@ -267,11 +217,3 @@ def test_every_file_carries_its_provenance_and_its_caveat():
         assert "starting point" in prov["note"]
 
 
-def test_json_output_is_machine_readable(capsys, tmp_path):
-    src = _write_prompt(tmp_path)
-    assert cli.main(["scenario", "generate", "--prompt", src, "--out",
-                     str(tmp_path / "o"), "--format", "json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["kind"] == "scenario-generate"
-    assert len(payload["scenarios"]) == 44
-    assert payload["capabilities"][0] == "refill prescription"

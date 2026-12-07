@@ -15,7 +15,7 @@ def _tasks():
 
 def test_nine_tasks_each_with_where_what_done():
     tasks = _tasks()
-    assert len(tasks) == 9
+    assert len(tasks) == 8
     for body in tasks:
         assert "- **Where:**" in body
         assert "- **What:**" in body

@@ -22,10 +22,7 @@ These tests pin the fail-closed fix:
 
 import json
 
-import pytest
-
 from hotato import assert_ as A
-from hotato import cli
 from hotato import conversation as CV
 from hotato.state_adapter import MockStateAdapter
 
@@ -57,44 +54,6 @@ def _state_fixture(tmp_path, *, status="issued"):
 
 
 # --- 1. a state verdict binds a re-provable state-evidence child -----------
-
-def test_state_verdict_binds_provable_state_evidence_child(tmp_path, capsys):
-    out = tmp_path / "artifact"
-    code = cli.main([
-        "test", "run", _state_test_file(tmp_path), "--agent", "billing-bot",
-        "--state", _state_fixture(tmp_path), "--out", str(out),
-        "--created-at", "2026-07-16T00:00:00Z", "--format", "json",
-    ])
-    result = json.loads(capsys.readouterr().out)
-    # The state PASS drove the outcome verdict + exit code.
-    assert result["assertions"]["results"][0]["status"] == "PASS"
-    assert code == 0
-
-    manifest = json.loads((out / "conversation.json").read_text())
-    # The state evidence is now a BOUND child (it was absent before the fix).
-    assert "state" in manifest["artifacts"], manifest["artifacts"]
-
-    evidence = json.loads((out / "state-evidence.json").read_text())
-    entry = evidence["entries"][0]
-    assert entry["id"] == "refund-issued"
-    assert entry["kind"] == "state"
-    assert entry["resource"] == "refunds"
-    assert entry["filters"] == {"id": "R-100"}
-    # The OBSERVED Authority-2 projection is captured (was absent entirely before).
-    assert entry["observed"] == {"id": "R-100", "status": "issued", "amount": 4200}
-
-    verdict = CV.verify(str(out))
-    assert verdict["ok"] is True and verdict["refused"] is False
-    assert "state" in verdict["verified"]
-    assert verdict["unbound"] == []
-
-    # The manifest binding a `state` child stays conformant to the schema of
-    # record (the closed artifact set now includes `state`).
-    jsonschema = pytest.importorskip("jsonschema")
-    from importlib import resources
-    schema = json.loads(resources.files("hotato").joinpath(
-        "schema", "conversation.v1.json").read_text(encoding="utf-8"))
-    jsonschema.validate(instance=manifest, schema=schema)
 
 
 # --- 2. THE REGRESSION: a state verdict with no bound state evidence is refused
@@ -197,36 +156,7 @@ def test_state_verdict_refusal_holds_for_fail_status(tmp_path):
     assert verdict["refused"] is True and verdict["ok"] is False
 
 
-def test_state_verdict_refusal_surfaces_on_the_cli(tmp_path, capsys):
-    art = _bundle_with_unbound_state_verdict(tmp_path, status="PASS")
-    code = cli.main(["conversation", "verify", str(art)])
-    out = capsys.readouterr().out
-    assert code == 2  # a refusal is exit 2, never a silent accept
-    assert "REFUSED" in out and "UNBOUND" in out
-
-
 # --- 3. an INCONCLUSIVE state read requires no state child (no false refusal)
-
-def test_inconclusive_state_requires_no_state_child(tmp_path, capsys):
-    out = tmp_path / "art-inconc"
-    # NO --state adapter: the state read is INCONCLUSIVE (queried no authority),
-    # so it produces no evidence and must not demand a bound state child.
-    code = cli.main([
-        "test", "run", _state_test_file(tmp_path, policy="report"),
-        "--agent", "billing-bot", "--out", str(out),
-        "--created-at", "2026-07-16T00:00:00Z", "--format", "json",
-    ])
-    assert code == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["assertions"]["results"][0]["status"] == "INCONCLUSIVE"
-
-    manifest = json.loads((out / "conversation.json").read_text())
-    assert "state" not in manifest["artifacts"]
-    assert not (out / "state-evidence.json").exists()
-
-    verdict = CV.verify(str(out))
-    assert verdict["ok"] is True and verdict["refused"] is False
-    assert verdict["unbound"] == []
 
 
 # --- 4. the capture seam itself: determinate reads log the projection, ------

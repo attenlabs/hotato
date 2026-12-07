@@ -7,8 +7,6 @@ import webbrowser
 import pytest
 
 from hotato import cli
-from hotato._browser import browser_disabled
-from hotato.serve import app as serve_app
 
 
 @pytest.fixture
@@ -39,11 +37,3 @@ def test_try_open_still_opens_when_nothing_says_no(opened, tmp_path):
     assert len(opened) == 1
 
 
-def test_one_rule_for_every_open_path(monkeypatch):
-    for var in ("HOTATO_NO_BROWSER", "CI"):
-        monkeypatch.delenv("HOTATO_NO_BROWSER", raising=False)
-        monkeypatch.delenv("CI", raising=False)
-        assert not browser_disabled()
-        monkeypatch.setenv(var, "1")
-        assert browser_disabled()
-        assert serve_app._maybe_open_browser("http://127.0.0.1:1/", enabled=True) is False

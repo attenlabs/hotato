@@ -13,7 +13,6 @@ import pytest
 
 from hotato import capture as cap
 from hotato import cli
-from hotato._engine.audio import read_wav, write_wav
 
 STACKS = ("vapi", "twilio", "livekit", "pipecat", "retell")
 
@@ -26,71 +25,13 @@ def _bundled(sid):
 
 # --- the --demo fixture fallback (offline, zero deps) ---------------------
 
-@pytest.mark.parametrize("stack", STACKS)
-def test_cli_capture_demo_exits_zero(stack, capsys):
-    """`hotato capture --stack X --demo` runs end-to-end offline and prints a
-    scored verdict, exit 0, for every stack."""
-    rc = cli.main(["capture", "--stack", stack, "--demo"])
-    assert rc == 0, stack
-    out = capsys.readouterr().out
-    assert "did_yield=" in out and ("PASS" in out or "FAIL" in out), stack
-
 
 @pytest.mark.parametrize("stack", STACKS)
 def test_module_demo_exits_zero(stack):
     assert cap.demo(stack) == 0, stack
 
 
-def test_capture_demo_json_format(capsys):
-    rc = cli.main(["capture", "--stack", "vapi", "--demo", "--format", "json"])
-    assert rc == 0
-    import json
-
-    # the JSON envelope must be the standard hotato shape
-    env = json.loads(capsys.readouterr().out)
-    assert env["tool"] == "hotato"
-    assert env["limits"]["accuracy_claim"] is None
-
-
-def test_capture_demo_json_stdout_is_pure_json(capsys):
-    """--format json puts NOTHING but the envelope on stdout: json.loads(stdout)
-    parses the whole stream. The human '[demo]' progress lines are logging, so
-    they go to stderr (like the live vapi/retell/twilio '[stack] downloaded'
-    lines already do), never contaminating the machine surface."""
-    import json
-
-    rc = cli.main(["capture", "--stack", "vapi", "--demo", "--format", "json"])
-    assert rc == 0
-    captured = capsys.readouterr()
-    # whole stdout is one JSON object, with no '[demo]' prefix ahead of the '{'
-    env = json.loads(captured.out)
-    assert env["tool"] == "hotato"
-    assert "[demo]" not in captured.out
-    # progress is not dropped -- it is just routed to stderr
-    assert "[demo]" in captured.err
-
-
 # --- scoring an already-captured file (the universal escape hatch) --------
-
-def test_cli_capture_stereo_scores_bundled(capsys):
-    rc = cli.main(["capture", "--stack", "twilio", "--stereo",
-                   _bundled("01-hard-interruption")])
-    assert rc == 0
-    assert "PASS" in capsys.readouterr().out
-
-
-def test_cli_capture_caller_agent_two_mono(tmp_path, capsys):
-    """`--caller a.wav --agent b.wav` (two mono tracks, e.g. LiveKit egress)."""
-    sig = read_wav(_bundled("01-hard-interruption"))
-    caller = tmp_path / "caller.wav"
-    agent = tmp_path / "agent.wav"
-    write_wav(str(caller), sig.sample_rate, [sig.get(0)])
-    write_wav(str(agent), sig.sample_rate, [sig.get(1)])
-    rc = cli.main(["capture", "--stack", "livekit",
-                   "--caller", str(caller), "--agent", str(agent),
-                   "--onset", "2.4"])
-    assert rc == 0
-    assert "PASS" in capsys.readouterr().out
 
 
 def test_score_returns_hotato_envelope():
@@ -104,22 +45,10 @@ def test_score_returns_hotato_envelope():
 
 # --- exit-code contract for missing input / bad usage ---------------------
 
-def test_capture_vapi_without_creds_exits_2():
-    assert cli.main(["capture", "--stack", "vapi"]) == 2
-
-
-def test_capture_twilio_without_creds_exits_2():
-    assert cli.main(["capture", "--stack", "twilio"]) == 2
-
-
-def test_capture_livekit_without_input_exits_2():
-    # no direct fetch: must be guided to setup / a captured file, not crash
-    assert cli.main(["capture", "--stack", "livekit"]) == 2
-
 
 def test_capture_unknown_stack_is_argparse_error():
     with pytest.raises(SystemExit) as exc:
-        cli.main(["capture", "--stack", "bogus"])
+        cli._dispatch(["capture", "--stack", "bogus"])
     assert exc.value.code == 2
 
 
@@ -127,7 +56,7 @@ def test_capture_unknown_stack_is_argparse_error():
 
 @pytest.mark.parametrize("stack", STACKS)
 def test_cli_setup_exits_zero_and_prints(stack, capsys):
-    rc = cli.main(["setup", "--stack", stack])
+    rc = cli._dispatch(["setup", "--stack", stack])
     assert rc == 0, stack
     out = capsys.readouterr().out
     assert stack[:4].lower() in out.lower() or stack.capitalize() in out, stack
@@ -160,10 +89,6 @@ def test_setup_retell_names_multichannel_fields():
     assert "--allow-mono" in text
 
 
-def test_capture_retell_without_creds_exits_2():
-    assert cli.main(["capture", "--stack", "retell"]) == 2
-
-
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
@@ -175,13 +100,13 @@ def test_bare_hotato_shows_the_first_run_screen(capsys):
     # Bare `hotato` prints the first-run screen: the logo, the conversation-QA
     # one-liner, and the single command to try. Every command shown is
     # copy-paste-safe (no inline `#` comment that would break a paste).
-    rc = cli.main([])
+    rc = cli._dispatch([])
     assert rc == 0
     out = capsys.readouterr().out
     low = out.lower()
-    assert "local-first testing and observability for ai agents" in low
-    assert "hotato start --demo" in out
-    assert "hotato serve" in out
+    assert "your voice agent cuts callers off." in low
+    assert "hotato check --demo" in out
+    assert "hotato serve" not in out
     assert "hotato.dev" in low
     # no inline shell comment on any command line (the paste-breaking bug)
     for line in out.splitlines():

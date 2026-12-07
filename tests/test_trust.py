@@ -126,7 +126,7 @@ def test_clean_dual_channel_cli_exit_zero(tmp_path, capsys):
     p = _write_stereo(tmp_path / "clean.wav",
                       caller_segments=[(3.0, 3.7)],
                       agent_segments=[(0.2, 5.8)])
-    code = cli.main(["trust", "--stereo", p])
+    code = cli._dispatch(["trust", "--stereo", p])
     out = capsys.readouterr().out
     assert code == 0
     assert SAFE_RECOMMENDATION in out
@@ -148,7 +148,7 @@ def test_mono_is_not_scorable(tmp_path):
 
 def test_mono_cli_exit_two(tmp_path):
     p = _write_mono(tmp_path / "mono.wav", segments=[(0.2, 5.8)])
-    assert cli.main(["trust", "--stereo", p]) == 2
+    assert cli._dispatch(["trust", "--stereo", p]) == 2
 
 
 # --- silent caller channel: not scorable, with the exact reason + next step --
@@ -503,7 +503,7 @@ def test_json_shape(tmp_path, capsys):
     p = _write_stereo(tmp_path / "clean.wav",
                       caller_segments=[(3.0, 3.7)],
                       agent_segments=[(0.2, 5.8)])
-    code = cli.main(["trust", "--stereo", p, "--format", "json"])
+    code = cli._dispatch(["trust", "--stereo", p, "--format", "json"])
     assert code == 0
     d = json.loads(capsys.readouterr().out)
     assert d["tool"] == "hotato"
@@ -533,7 +533,7 @@ def test_json_not_scorable_shape_carries_reason_and_next_step(tmp_path, capsys):
     p = _write_stereo(tmp_path / "silent-caller.wav",
                       caller_segments=[],
                       agent_segments=[(0.2, 5.8)])
-    code = cli.main(["trust", "--stereo", p, "--format", "json"])
+    code = cli._dispatch(["trust", "--stereo", p, "--format", "json"])
     assert code == 2
     d = json.loads(capsys.readouterr().out)
     assert d["scorable"] is False
@@ -548,9 +548,9 @@ def test_output_never_emits_a_turn_taking_verdict(tmp_path, capsys):
     p = _write_stereo(tmp_path / "clean.wav",
                       caller_segments=[(3.0, 3.7)],
                       agent_segments=[(0.2, 5.8)])
-    cli.main(["trust", "--stereo", p])
+    cli._dispatch(["trust", "--stereo", p])
     text = capsys.readouterr().out.lower()
-    cli.main(["trust", "--stereo", p, "--format", "json"])
+    cli._dispatch(["trust", "--stereo", p, "--format", "json"])
     js = capsys.readouterr().out.lower()
     # These are turn-taking VERDICT words; this command must never render one.
     for banned in ("did_yield", "yielded", "pass ", "[pass]", "[fail]",
@@ -566,11 +566,11 @@ def test_bad_channel_flag_is_a_usage_error(tmp_path):
                       caller_segments=[(3.0, 3.7)],
                       agent_segments=[(0.2, 5.8)])
     # channel 5 does not exist in a 2-channel file: exit 2 (usage error).
-    assert cli.main(["trust", "--stereo", p, "--agent-channel", "5"]) == 2
+    assert cli._dispatch(["trust", "--stereo", p, "--agent-channel", "5"]) == 2
 
 
 def test_missing_file_is_a_usage_error(tmp_path):
-    assert cli.main(["trust", "--stereo", str(tmp_path / "nope.wav")]) == 2
+    assert cli._dispatch(["trust", "--stereo", str(tmp_path / "nope.wav")]) == 2
 
 
 # --- the --diarize path: a mono file's SEPARABILITY tier (still never a verdict)
@@ -648,7 +648,7 @@ def test_mono_diarize_cli_json_shape(tmp_path, capsys, stub_diarizer):
         _diarize.SPEAKER_A: _timeline([(0.5, 2.0)]),
         _diarize.SPEAKER_B: _timeline([(2.5, 5.5)]),
     }, embedding_margin=0.6)
-    code = cli.main(["trust", "--stereo", p, "--diarize", "--format", "json"])
+    code = cli._dispatch(["trust", "--stereo", p, "--diarize", "--format", "json"])
     assert code == 0
     d = json.loads(capsys.readouterr().out)
     assert d["scorability"]["separation"]["confidence_tier"] == "high"
