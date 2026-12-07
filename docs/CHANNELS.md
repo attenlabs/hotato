@@ -31,21 +31,31 @@ a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
 
 ## The swap warning
 
-hotato warns, and never swaps on its own, when both of these hold under the
-mapping used:
+hotato warns, and never swaps on its own, when either rule holds under the
+mapping used.
+
+Rule 1, who speaks first. Both of these hold:
 
 1. the channel mapped as the caller starts speaking first, at least 1.0 s before
    the channel mapped as the agent (or the agent channel never speaks), and
 2. the channel mapped as the caller speaks for longer overall.
 
-In most calls the agent greets first and holds the floor longer, so a recording
-where the "caller" does both is likely reversed. The warning names both
-measurements and the flag to re-run with. The result is in
-`channel_mapping.swap_check` (`suspected`, `rule`, `first_speech_sec`,
-`active_sec`, `reason`).
+Rule 2, talk-time shape, for calls where the caller really does speak first.
+Each channel has at least 2 speech turns, and the channel mapped as the caller:
 
-Measured on 196 two-channel recordings, each scored in its correct order and
-again with the channels swapped:
+1. speaks at least 1.5 times as long overall as the channel mapped as the agent, and
+2. has a longest turn at least 1.5 times the agent channel's longest turn.
+
+In most calls the agent greets first, holds the floor longer and talks in the
+long turns, so a recording where the "caller" does that is likely reversed. The
+warning names the measurements and the exact flag to re-run with (for example
+`--caller-channel right`). The result is in `channel_mapping.swap_check`
+(`suspected`, `fired` = `first-speaker` or `talk-time-shape`, `rule`,
+`first_speech_sec`, `active_sec`, `turns`, `longest_turn_sec`, `fix_flag`,
+`reason`).
+
+Rule 1 alone, measured on 196 two-channel recordings, each scored in its
+correct order and again with the channels swapped:
 
 | Set | Recordings | False warnings (correct order) | Warned when swapped |
 |---|---:|---:|---:|
@@ -59,10 +69,20 @@ again with the channels swapped:
 | Real Vapi test calls (not in the repository) | 12 | 0 | 12 (100%) |
 | **All** | **196** | **0 (0.0%)** | **161 (82.1%)** |
 
+Rule 2 added (7 Dec 2026), measured on the 164 repository recordings that
+render and pass the input-health gate here (the committed two-channel WAVs and
+the rendered `corpus/suites`), both orders: still 0 false warnings in the
+correct order; warned when swapped on 135 (82.3%), against 134 for rule 1
+alone (the `corpus/vapi-defaults` greeting overlap is the new one). Its use is
+the caller-first call rule 1 cannot see: a new user's own caller-first call,
+and a caller-first test call built from the bundled demo calls, both warn
+swapped and stay quiet in order. The 2-turn floor keeps it off one-turn clips
+where the caller cuts the agent off at once (two suite clips fire without it).
+
 Limits: all but the 12 Vapi test calls are this repository's fixtures, which
-put the agent first by design. An outbound call where the person answers and
-speaks first is not covered by these numbers; there the warning can fire on a
-correctly mapped recording, so read its reason before re-running.
+put the agent first by design. An outbound call where the person answers,
+speaks first and then talks most of the call can still trip either rule on a
+correctly mapped recording, so read the warning's reason before re-running.
 
 ## Vapi
 
