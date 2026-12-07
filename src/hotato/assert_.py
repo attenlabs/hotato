@@ -47,9 +47,8 @@ Three layers:
   :mod:`hotato.errors`).
 
 ``tool_call`` reads ONLY the ingested trace's spans, never transcript text
-(Cekura's honest boundary applies here too: a tool call absent from the
-ingested trace is reported not-called, independent of whatever happened at
-runtime). ``pii`` never echoes the raw matched text anywhere in a result --
+(a tool call absent from the ingested
+trace is reported not-called, independent of whatever happened at runtime). ``pii`` never echoes the raw matched text anywhere in a result --
 only a redacted transcript artifact and hit metadata (detector name, turn
 index, role).
 """

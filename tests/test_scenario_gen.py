@@ -2,8 +2,8 @@
 
 Pins the properties that are the point of the feature, not its implementation:
 what the extraction rules recover from a realistic prompt; that two runs of the
-generator over the same prompt are BYTE-identical (the claim a competitor's
-model-generated suite cannot make); that every file it writes passes the REAL
+generator over the same prompt are BYTE-identical (a claim a model-generated
+suite cannot make); that every file it writes passes the REAL
 scenario.v1 validator (and the shipped JSON Schema, where jsonschema is
 installed) and the `scenario validate` command; that the shipped failure
 taxonomy is actually crossed in; that `--max` truncates without collapsing onto
