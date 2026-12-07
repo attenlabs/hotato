@@ -69,6 +69,15 @@ Operation (any install):
   connections each server process keeps open / may open beyond that (default
   5 / 10, SQLAlchemy's). Size them so every process together stays under the
   database's connection limit.
+- ``HOTATO_CLOUD_PROXY_SECRET``: a shared secret the edge proxy in front of the
+  server (a Cloudflare Worker) sends in the ``X-Hotato-Proxy-Secret`` header.
+  A request carrying it is trusted for its ``X-Hotato-Client-IP`` (else
+  ``CF-Connecting-IP``) client address; without it those headers are ignored. Unset (or shorter than 16 characters) = off.
+- ``HOTATO_CLOUD_OPEN_FIRST_SIGNUP``: ``true`` lets anyone who opens /signup create
+  the first account of a closed install with no admin token set (a dev box, or an
+  app run without ``hotato cloud serve`` on loopback). Default off: such an
+  install opens its first account only through ``hotato cloud serve`` on a
+  loopback address; see web.first_account_rule.
 - ``HOTATO_CLOUD_LOG_FORMAT``: ``json`` writes one JSON object a line, with the
   request id and the fields Cloud Logging and Error Reporting read
   (observability.py). Default: plain text.
@@ -166,6 +175,13 @@ class Settings:
     # Days between an owner asking to delete a workspace or project and the
     # daily job removing it (HOTATO_CLOUD_DELETE_GRACE_DAYS).
     delete_grace_days: int = 7
+    # Shared secret of the edge proxy (HOTATO_CLOUD_PROXY_SECRET): with it in
+    # X-Hotato-Proxy-Secret a request's X-Hotato-Client-IP (else CF-Connecting-IP)
+    # is its client address.
+    proxy_secret: str = ""
+    # A closed install with no admin token opens its first account to anyone
+    # (HOTATO_CLOUD_OPEN_FIRST_SIGNUP). Default off: only `serve` on loopback does.
+    open_first_signup: bool = False
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -222,6 +238,9 @@ class Settings:
             pwned_check=overrides.get("pwned_check", _flag("HOTATO_CLOUD_PWNED_CHECK", False)),
             delete_grace_days=max(0, int(overrides.get(
                 "delete_grace_days", os.environ.get("HOTATO_CLOUD_DELETE_GRACE_DAYS") or 7))),
+            proxy_secret=_usable(_text(overrides, "proxy_secret", "HOTATO_CLOUD_PROXY_SECRET")),
+            open_first_signup=overrides.get(
+                "open_first_signup", _flag("HOTATO_CLOUD_OPEN_FIRST_SIGNUP", False)),
         )
 
 

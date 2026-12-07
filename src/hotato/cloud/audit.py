@@ -474,12 +474,11 @@ async def _buffer(receive):
 
 
 def _client_ip(state, scope) -> str:
-    if state.settings.trust_proxy:
-        fwd = _header(scope.get("headers") or [], b"x-forwarded-for")
-        if fwd:
-            return fwd.split(",")[-1].strip()[:45]
+    from .security import client_address
+    headers = scope.get("headers") or []
     client = scope.get("client")
-    return (client[0] if client else "unknown")[:45]
+    return client_address(state.settings, lambda name: _header(headers, name.encode()),
+                          client[0] if client else "unknown")
 
 
 def _session_actor(state, raw: Optional[str]):

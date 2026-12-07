@@ -4,8 +4,9 @@
 cron entry, or a Cloud Run job started by Cloud Scheduler, runs it every minute or so:
 
 1. ``monitor``: every project monitor that is due (monitoring.run_due_monitors);
-2. ``jobs``: queued background jobs whose time has come: pulls, test-set runs,
-   end-of-call webhooks and their retries (jobs.run_due);
+2. ``jobs``: first the test sets whose schedule is due get a run queued
+   (testset.queue_due), then queued background jobs whose time has come: pulls,
+   test-set runs, end-of-call webhooks and their retries (jobs.run_due);
 3. ``runs``: due scenario schedules, then queued console test runs
    (simrun.drain), until none is left or the time budget is spent.
 
@@ -104,7 +105,7 @@ def _phase(state, name: str, holder: str, body: Callable[[], Any]) -> Dict[str, 
 def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
              holder: Optional[str] = None) -> Dict[str, Any]:
     """Run each phase once (see the module text); returns a summary."""
-    from . import jobs, simrun
+    from . import jobs, simrun, testset
     from .monitoring import run_due_monitors
 
     holder = holder or holder_id()
@@ -116,7 +117,11 @@ def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
         return {"projects": len(res)}
 
     def due_jobs():
-        return {"ran": jobs.run_due(state)}
+        queued = testset.queue_due(state)
+        out = {"ran": jobs.run_due(state)}
+        if queued:
+            out["scheduled_testsets"] = queued
+        return out
 
     def runs():
         n = 0

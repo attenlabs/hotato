@@ -25,14 +25,17 @@
 {% set lc = last.get(it.contract_id) %}
 <tr><td>{{ it.name }}<div class="muted mono small">{{ it.contract_id }}</div></td>
 <td>{% if it.id in gone|default([]) %}{{ it.source_label }} <span class="muted small">(call removed)</span>{% else %}<a href="{{ href(it) }}">{{ it.source_label }}</a>{% endif %}{% if it.agent_id %} <span class="muted">{{ it.agent_id }}</span>{% endif %}</td>
-<td>{{ it.expect }}<div class="muted small">{{ expect_text[it.expect] }}</div></td>
-<td>{% if lc %}<a class="chip {{ 'pass' if lc.pass_all else 'fail' }}" href="/p/{{ project.id }}/tests/{{ lc.test_run_pk }}/cases/{{ lc.id }}">{{ 'pass' if lc.pass_all else 'fail' }}</a>{% else %}<span class="muted">not run</span>{% endif %}</td>
+<td>{{ it.expect }}<div class="muted small">{{ expect_text[it.expect] }}</div>
+{% if it.set_kind == 'known-failing' %}<div class="small"><span class="chip unknown">known failing</span> failed when it was pinned</div>{% elif it.set_kind == 'expected-pass' %}<div class="small"><span class="chip pass">expected pass</span></div>{% endif %}</td>
+<td>{% if lc %}{% set known = (lc.runs[0].known_failure if lc.runs and lc.runs[0] is mapping else false) %}<a class="chip {{ 'pass' if lc.pass_all else ('unknown' if known else 'fail') }}" href="/p/{{ project.id }}/tests/{{ lc.test_run_pk }}/cases/{{ lc.id }}">{{ 'pass' if lc.pass_all else ('known failure' if known else 'fail') }}</a>{% else %}<span class="muted">not run</span>{% endif %}</td>
 <td>{{ fmt_ts(it.created_at) }}</td>
 <td class="actions">{% if has_bundle[it.id] %}<a class="btn secondary" href="/p/{{ project.id }}/testset/{{ it.id }}/bundle.zip">Bundle</a>{% endif %}
 {% if can_write %}<form method="post" action="/p/{{ project.id }}/testset/{{ it.id }}/delete" class="di">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Remove {{ it.contract_id }} from the test set">Remove</button></form>{% endif %}</td></tr>
 {% endfor %}</tbody></table></div>
 <section class="card" aria-labelledby="ci"><h2 id="ci">Gate CI on the test set</h2>
+{% if request.app.state.testset_ci %}<p>The GitHub Action runs this set from the app, and the worker can run it on a schedule: <a href="/p/{{ project.id }}/testset/settings">CI and schedule</a>.</p>
+{% endif %}
 <p>Unpack each bundle under <code>{{ repo_dir }}/</code> in the agent's repo; the gate exits 1 while a pinned failure repeats:</p>
 <pre id="gate-cmd">hotato contract verify {{ repo_dir }}/</pre>
 <p class="actions nm"><button type="button" class="secondary" data-copy="gate-cmd">Copy command</button></p>

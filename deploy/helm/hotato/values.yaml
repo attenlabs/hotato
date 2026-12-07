@@ -19,6 +19,8 @@ console:
   demoOrg: demo
   # The first sign-in, created once with its own organisation. Its password is
   # secrets.adminPassword, else generated and kept in the chart's Secret.
+  # Keep it set: with it empty (and seedDemo off) no account exists, and /signup
+  # does not open the first one to visitors; use `hotato cloud admin create-user`.
   adminEmail: admin@hotato.local
   # The console's public base URL (alert links). Empty = the first ingress host.
   publicUrl: ""

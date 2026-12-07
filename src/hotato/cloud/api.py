@@ -47,6 +47,13 @@ async def ingest_testrun(pid: str, request: Request, db: DbSession = Depends(get
         run = schemas.validate_testrun(body)
     except schemas.SchemaError as exc:
         return _bad(exc)
+    from . import testset
+    if run["agent"]["stack"] == testset.RUN_STACK or run["run_id"].startswith("test-set-"):
+        # the app's own test-set runner writes these through an internal path only; a pushed
+        # run could otherwise stand in for a moment's first result
+        return _bad(schemas.SchemaError(
+            f"run_id/agent.stack: \"{testset.RUN_STACK}\" runs and test-set- ids are the "
+            "app's own; use another stack name or run id"))
     seconds = usage.sim_seconds(run)
     seen = usage.sim_row(db, project, run["run_id"])
     # only minutes this request adds count; a re-sent run adds its growth, if any
@@ -136,3 +143,47 @@ async def put_transcript(pid: str, call_id: str, request: Request,
         return _bad(schemas.SchemaError(str(exc)))
     db.commit()
     return {"ok": True, "call_id": call.call_id, "lines": len(row.lines)}
+
+
+# ------------------------------------------------- CI: the GitHub Action and the test set
+
+@router.get("/testset")
+def get_testset(pid: str, request: Request, db: DbSession = Depends(get_db)):
+    """The project's pinned contracts, each in its set (expected-pass or
+    known-failing), and the gates the Action fails the build on."""
+    from . import testset
+    project = token_project(request, pid, db, "read")
+    return JSONResponse(testset.manifest(db, request.app.state.settings, project),
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/testset/bundle.zip")
+def get_testset_bundle(pid: str, request: Request, db: DbSession = Depends(get_db)):
+    """Every pinned bundle in one zip: ``contracts/`` (expected to pass),
+    ``contracts-known-failing/``, and ``manifest.json``."""
+    from fastapi.responses import Response
+
+    from . import testset
+    project = token_project(request, pid, db, "read")
+    data = testset.ci_zip(db, request.app.state.settings, project)
+    return Response(data, media_type="application/zip",
+                    headers={"Cache-Control": "no-store",
+                             "Content-Disposition": 'attachment; filename="testset.zip"'})
+
+
+@router.post("/testset/runs", status_code=201)
+async def post_testset_run(pid: str, request: Request, db: DbSession = Depends(get_db)):
+    """The Action reports its run: per-contract outcomes and gates. The run shows
+    under Tests like any other. Re-sending a run id replaces it. A run never counts
+    against the plan's simulation minutes: nothing is simulated."""
+    from . import testset
+    project = token_project(request, pid, db)  # auth before reading the body
+    body = await _json_body(request)
+    try:
+        tr = testset.record_ci_run(db, project, body)
+    except testset.TestSetError as exc:
+        return _bad(schemas.SchemaError(str(exc)))
+    testset.prune_ci_runs(db, project.id)
+    db.commit()
+    return {"ok": True, "id": tr.id, "run_id": tr.run_id, "cases": tr.n_cases,
+            "passed": tr.n_pass_all, "url": f"/p/{project.id}/tests/{tr.id}"}

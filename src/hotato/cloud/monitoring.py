@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
 from .. import monitor as _mon
-from . import connections, schemas, usage
+from . import connections, schemas, timing, usage
 from . import db as m
 from .security import new_id
 from .simcases import _host_is_private
@@ -154,8 +154,38 @@ def upsert_call(db: DbSession, project: m.Project, ev: dict, *, pk: Optional[str
     row.n_incidents = len(ev["incidents"])
     types = sorted({i["type"] for i in ev["incidents"]})
     row.incident_types = "," + ",".join(types) + "," if types else ","
+    if ev.get("timing") is not None:
+        # The producer measured the recording: keep its replies, rebuild the
+        # faults from the call's own incidents (the ones the alert rules read).
+        timing.store(row, timing.from_event(ev["timing"], ev["incidents"], ev["duration_s"]))
     db.flush()
     return created
+
+
+def timing_for_scored(result: Optional[dict], wav: Optional[str]) -> Optional[dict]:
+    """The timing block of a recording the app just scored (``result`` is
+    ``hotato.autopsy.run_autopsy``'s on ``wav``), shaped as a monitor event's
+    ``timing`` key; None when there is no recording or it cannot be measured
+    (the call is stored without reply times, recomputed from its incidents).
+    The hook every scoring path calls: the monitor below, a recording kept by
+    an upload, a re-score."""
+    if result is None or not wav or not os.path.isfile(wav):
+        return None
+    try:
+        return timing.measure(wav, result)
+    except Exception as exc:  # noqa: BLE001 - a call is stored even when timing fails
+        log.warning("timing not measured for %s: %s: %s", os.path.basename(wav),
+                    type(exc).__name__, exc)
+        return None
+
+
+def attach_timing(event: dict, result: Optional[dict], wav: Optional[str]) -> dict:
+    """Put :func:`timing_for_scored` on a monitor event (before
+    ``schemas.validate_event``) when it measures; returns the event."""
+    block = timing_for_scored(result, wav)
+    if block is not None:
+        event["timing"] = json.loads(json.dumps(block))
+    return event
 
 
 # ------------------------------------------------------------------ rules
@@ -292,6 +322,9 @@ class DbStore:
         self.default_cursor = default_cursor
         self.pks: Dict[str, str] = {}
         self.written = 0
+        # call_id -> the timing block measured when the monitor scored it
+        # (CloudMonitor._finish), written with the event
+        self.timing_by_call: Dict[str, dict] = {}
 
     def has_event(self, call_id: str) -> bool:
         return self.db.scalar(select(m.Call.id).where(
@@ -323,6 +356,9 @@ class DbStore:
 
     def write_event(self, event: dict) -> str:
         doc = {k: v for k, v in event.items() if not k.startswith("_")}
+        block = self.timing_by_call.pop(event.get("call_id"), None)
+        if block is not None and "timing" not in doc:
+            doc["timing"] = json.loads(json.dumps(block))
         doc["report_path"] = None  # the autopsy files are scratch, removed after the run
         ev = schemas.validate_event(doc)
         upsert_call(self.db, self.project, ev, pk=self.pks.get(ev["call_id"]),
@@ -357,6 +393,16 @@ class CloudMonitor(_mon.Monitor):
             return fresh[:max(0, self.room)]
 
         self.lister = capped
+
+    def _finish(self, it, st, result, report, wav):
+        # The one place a monitored call is scored with its recording: measure
+        # its timing here, while the recording is on disk.
+        table = getattr(self.store, "timing_by_call", None)
+        if table is not None:
+            block = timing_for_scored(result, wav)
+            if block is not None:
+                table[it["id"]] = block
+        return super()._finish(it, st, result, report, wav)
 
     def _deliver(self, rule: dict, event: dict) -> bool:
         ref = self.link_for(event["call_id"])
