@@ -65,6 +65,7 @@ def event(call_id, **kw):
 
 BARGE = {"type": "barge-in", "severity": "critical", "at_s": 1.99,
          "detail": "overlap=2.51s  agent did not go silent within 3.0s"}
+SPIKE = {"type": "latency-spike", "severity": "warning", "at_s": 20.0, "detail": "gap=2.60s"}
 GAP = {"type": "latency-spike", "severity": "warning", "at_s": 4.0, "detail": "2.4 s gap"}
 
 
@@ -624,7 +625,8 @@ def test_list_columns_cells_and_fault_chips():
     cols = callview.list_columns()
     assert [c["key"] for c in cols] == [k for k, _l, _g in queries.TIMING_COLUMNS]
     assert cols[1]["definition"] == timing.GLOSSARY["reply_p95"]["definition"]
-    c = _measured("c1", [0.4, 0.6, 2.6], incidents=[BARGE])
+    # a slow reply is the scanner's latency-spike incident (the timing layer's definition)
+    c = _measured("c1", [0.4, 0.6, 2.6], incidents=[BARGE, SPIKE])
     cells = {x["key"]: x for x in callview.timing_cells(timing.call_timing(c))}
     assert cells["reply_p95_s"]["text"] == "2.40" and cells["reply_p95_s"]["hot"]
     assert cells["reply_p50_s"]["text"] == "0.60" and not cells["reply_p50_s"]["hot"]
@@ -649,7 +651,7 @@ def test_old_names_map_onto_the_four_faults():
 
 
 def test_call_page_facts_read_the_measured_block():
-    c = _measured("f1", [0.5, 1.0, 3.0])
+    c = _measured("f1", [0.5, 1.0, 3.0], incidents=[SPIKE])
     facts = callview.evaluators(c, c.timeline)
     assert [r["label"] for r in facts] == ["Talk-over", "Missed interruption", "Dead air",
                                            "Slow reply"]
@@ -657,7 +659,7 @@ def test_call_page_facts_read_the_measured_block():
     assert [r["text"] for r in facts.reply] == ["1.00 s", "2.80 s", "3.00 s"]
     assert facts.reply[1]["hot"] and "95 in 100 replies" in facts.reply[1]["definition"]
     slow = facts[3]
-    assert slow["state"] == "warn" and slow["value"].startswith("1 of 3 replies")
+    assert slow["state"] == "warn" and slow["value"].startswith("1 response gap of 2 to 5 s, longest 2.60 s")
     assert [e["label"] for e in facts.events] == ["Slow reply"] and facts.events[0]["n"] == 1
 
 
