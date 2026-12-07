@@ -21,7 +21,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1 — build a venv with hotato + the selected extras installed
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
 ARG WITH_TRANSCRIBE=0
 ARG WITH_SIGN=0
@@ -41,12 +41,13 @@ RUN pip install --no-cache-dir --upgrade pip "setuptools>=77" wheel \
  && if [ "$WITH_SIGN" = "1" ]; then EXTRAS="${EXTRAS:+$EXTRAS,}sign"; fi \
  && if [ -n "$EXTRAS" ]; then SPEC=".[$EXTRAS]"; else SPEC="."; fi \
  && echo "hotato: installing spec $SPEC" \
- && pip install --no-cache-dir "$SPEC"
+ && pip install --no-cache-dir "$SPEC" \
+ && python -m pip uninstall --yes pip
 
 # ---------------------------------------------------------------------------
 # Stage 2 — slim runtime, non-root, no build tooling
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
 
 # A fixed, non-root uid/gid so host bind-mount permissions are predictable.
 ARG APP_UID=10001
@@ -54,6 +55,20 @@ ARG APP_GID=10001
 
 RUN groupadd -g "$APP_GID" hotato \
  && useradd -u "$APP_UID" -g "$APP_GID" -m -s /usr/sbin/nologin hotato
+
+# Debian security fixes published after the pinned base digest (as in
+# Dockerfile.cloud, whose CI scan fails on any fixed HIGH/CRITICAL left over).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
+# pip is not used at run time; its vendored msgpack, urllib3 and pkg_resources
+# are what image scanners flag. Drop the base image's copy and the bundled wheel
+# (the venv's copy is removed in the builder).
+RUN rm -rf /usr/local/bin/pip /usr/local/bin/pip3* \
+      /usr/local/lib/python3.*/site-packages/pip \
+      /usr/local/lib/python3.*/site-packages/pip-*.dist-info \
+      /usr/local/lib/python3.*/ensurepip/_bundled
 
 COPY --from=builder /opt/venv /opt/venv
 

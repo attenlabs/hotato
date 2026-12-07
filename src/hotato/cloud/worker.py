@@ -3,7 +3,9 @@
 ``python -m hotato.cloud worker`` runs, once, each phase below, then exits. A
 cron entry, or a Cloud Run job started by Cloud Scheduler, runs it every minute or so:
 
-1. ``monitor``: every project monitor that is due (monitoring.run_due_monitors);
+1. ``monitor``: every project monitor that is due (monitoring.run_due_monitors),
+   then the reply times of stored recordings not yet measured
+   (monitoring.backfill_timing, a bounded pass);
 2. ``jobs``: first the test sets whose schedule is due get a run queued
    (testset.queue_due), then queued background jobs whose time has come: pulls,
    test-set runs, end-of-call webhooks and their retries (jobs.run_due);
@@ -106,7 +108,7 @@ def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
              holder: Optional[str] = None) -> Dict[str, Any]:
     """Run each phase once (see the module text); returns a summary."""
     from . import jobs, simrun, testset
-    from .monitoring import run_due_monitors
+    from .monitoring import backfill_timing, run_due_monitors
 
     holder = holder or holder_id()
     deadline = time.monotonic() + budget_s
@@ -114,7 +116,15 @@ def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
 
     def monitor():
         res = run_due_monitors(state=state)
-        return {"projects": len(res)}
+        out = {"projects": len(res)}
+        try:
+            measured = backfill_timing(state)
+        except Exception:  # noqa: BLE001 - a recording never fails the monitor phase
+            log.exception("timing backfill failed")
+        else:
+            if any(measured.values()):
+                out["timing_backfill"] = measured
+        return out
 
     def due_jobs():
         queued = testset.queue_due(state)

@@ -40,8 +40,9 @@ class QueueOnly(simrun.RunExecutor):
 def make_app(vendor=None, agents_by_provider=None, **kw):
     kw.setdefault("allow_signup", True)
     kw.setdefault("private_targets", True)
+    kw.setdefault("database_url", "sqlite://")
     ex = QueueOnly()
-    app = create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", **kw),
+    app = create_app(Settings.from_env(secret=SECRET, **kw),
                      probe=lambda provider, key: (True, f"{provider} answered HTTP 200"),
                      executor=ex, job_runner=jobs.InlineJobRunner())
     app.state.test_executor = ex
@@ -107,15 +108,16 @@ def test_nav_order_matches_the_converged_layout():
     page = b.c.get(f"{p}/calls").text
     nav = page.split('<nav class="main"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([A-Za-z ]+)</a>", nav)
-    assert labels[:10] == ["Overview", "Agents", "Calls", "Scenarios", "Runs", "Evaluators",
-                           "Review", "Alerts", "Settings", "Billing"]
-    for path in ("/", "/agents", "/calls", "/scenarios", "/tests", "/evaluators", "/review",
-                 "/alerts", "/settings"):
+    assert labels[:11] == ["Overview", "Agents", "Calls", "Trends", "Scenarios", "Runs",
+                           "Evaluators", "Review", "Alerts", "Settings", "Billing"]
+    for path in ("/", "/agents", "/calls", "/trends", "/scenarios", "/tests", "/evaluators",
+                 "/review", "/alerts", "/settings"):
         assert f'href="{p}{path}"' in nav
     assert ">Tests<" not in nav
     assert b.c.get(f"{p}/tests").status_code == 200        # the Runs URL is unchanged
     assert 'aria-current="page">Runs' in b.c.get(f"{p}/tests").text
     assert 'aria-current="page">Agents' in b.c.get(f"{p}/agents").text
+    assert 'aria-current="page">Trends' in b.c.get(f"{p}/trends").text
 
 
 # ----------------------------------------------------------------- onboarding

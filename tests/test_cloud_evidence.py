@@ -608,6 +608,43 @@ def test_a_new_self_serve_project_gets_the_demos_failing_calls(tmp_path):
         assert samples.seed_new_project(no_demo.state.settings, db, "newproj") == 0
 
 
+def test_sample_calls_do_not_hide_the_setup_steps(tmp_path):
+    """A new customer whose project holds only the sample calls still opens on
+    the setup steps, and the Overview offers the next step; a call of their own
+    then opens the Overview."""
+    art = str(tmp_path / "art")
+    app = make_app(artifact_dir=art, demo_org="demo-org")
+    with app.state.sessions() as db:
+        db.add(m.Org(id="demo-org", name="Demo"))
+        db.flush()
+        db.add(m.Project(id="demoproj", org_id="demo-org", name="Demo"))
+        db.flush()
+        db.add(m.Connection(project_id="demoproj", provider="vapi",
+                            secret_enc=app.state.vault.encrypt("k")))
+        db.commit()
+    v = FakeVendor(tmp_path)
+    v.add("vc-demo-1", 1796040000.0, "a", BARGE)
+    with app.state.sessions() as db:
+        monitoring.run_now(app.state, db, "demoproj", "vapi", NOW, lister=v.lister,
+                           fetcher=v.fetcher, details=Details())
+    b = owner(app)
+    p = f"/p/{b.pid}"
+    with app.state.sessions() as db:
+        assert samples.seed_new_project(app.state.settings, db, b.pid) == 1
+    page = b.c.get(f"{p}/").text
+    assert "1. Pick your platform" in page and "2. Paste your platform key" in page
+    overview = b.c.get(f"{p}/?setup=skip").text
+    assert "Get your first calls" in overview and "Pull calls now" in overview
+    assert 'id="samples"' in overview
+    with app.state.sessions() as db:   # a call of the customer's own
+        db.add(m.Call(project_id=b.pid, call_id="own-1", stack="vapi", incidents=[],
+                      alerts_fired=[], ts=m.utcnow(), scored_at=m.utcnow()))
+        db.commit()
+    page = b.c.get(f"{p}/").text
+    assert "1. Pick your platform" not in page and "Get your first calls" not in page
+    assert 'id="samples"' in page
+
+
 def test_email_link_sign_up_calls_the_sample_seed(tmp_path, monkeypatch):
     from tests.test_cloud_emailauth import first_owner, link_signup
     from tests.test_cloud_emailauth import make_app as email_app
@@ -760,5 +797,177 @@ def test_a_resolve_after_the_purge_removed_its_call_commits_once(tmp_path, monke
             assert db.get(m.ProjectMonitor, pid).state["rules"]["low-score|a"]["open"] is False
             log = monitoring.alert_log(db, pid)
             assert [(e.state, e.call_id, e.call_pk) for e in log] == [("RESOLVED", "ok", None)]
+    finally:
+        rx.close()
+
+
+# ------------------------------------------------- reply times survive keep
+
+def _recent_vapi_report(call_id, started):
+    msg = VAPI_REPORT["message"]
+    iso = dt.datetime.fromtimestamp(started, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return {"message": dict(msg, timestamp=int(started * 1000) + 60000,
+                            call=dict(msg["call"], id=call_id, createdAt=iso))}
+
+
+def _webhooked_dead_air_call(tmp_path, call_id="vc-rt-1"):
+    import time
+
+    v = Recording(tmp_path)
+    app = make_app(vendor=v, artifact_dir=str(tmp_path / "art"))
+    b = owner(app)
+    save_key(b, "vapi")
+    started = time.time() - 600   # inside the Overview's and Trends' 7 days
+    v.add(call_id, started, "asst-1", DEAD)
+    r = b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {make_token(b)}"},
+                 json=_recent_vapi_report(call_id, started))
+    assert r.status_code == 202, r.text
+    return app, b
+
+
+def _reply_times_shown(b, c, p50):
+    """Reply P50 reads ``p50`` on the calls list, the call page, the Overview
+    and the Trends page."""
+    want = f"{p50:.2f}"
+    calls = b.c.get(f"/p/{b.pid}/calls?since=all").text
+    assert f'data-v-reply_p50_s="{p50:g}">{want}</td>' in calls
+    page = b.c.get(f"/p/{b.pid}/calls/{c.id}").text
+    assert re.search(r"Reply time P50.*?<div class=\"v mono\">" + re.escape(want) + " s</div>",
+                     page, re.S)
+    assert "reply times need the recording" not in page
+    ov = b.c.get(f"/p/{b.pid}/").text
+    assert re.search(r'<div class="k">Reply P50</div><div class="v">' + re.escape(want) + " s</div>",
+                     ov)
+    tr = b.c.get(f"/p/{b.pid}/trends").text
+    assert re.search(r'Reply P50</abbr></div><div class="v">' + re.escape(want) + " s</div>", tr)
+    assert "No measured calls in this period" not in tr
+
+
+def test_keeping_the_speech_timeline_keeps_the_reply_times():
+    old = {"timing": {"schema": "x", "reply_p50_s": 0.5}, "timing_error": {"reason": "r"},
+           "caller_spans": [[0, 1]]}
+    new = evidence.merged_timeline(old, {"caller_spans": [[0, 2]], "agent_spans": []})
+    assert new == {"caller_spans": [[0, 2]], "agent_spans": [],
+                   "timing": old["timing"], "timing_error": old["timing_error"]}
+    assert evidence.merged_timeline(None, {"a": 1}) == {"a": 1}
+
+
+def test_a_webhooked_call_that_keeps_its_recording_shows_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert c.audio_path and c.timeline["agent_spans"]           # the speech timeline is kept
+    t = timing.call_timing(c)
+    assert t["source"] == "recording" and t["reply_count"] and t["reply_p50_s"] is not None
+    _reply_times_shown(b, c, t["reply_p50_s"])
+
+
+def test_a_pulled_call_that_keeps_its_recording_keeps_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app = make_app(artifact_dir=str(tmp_path / "art"))
+    _, pid = _seed_project(app, "retell", "rk-1")
+    v = FakeVendor(tmp_path)
+    v.add("rc-pull-1", 1796040000.0, "agent_r", DEAD)
+    with app.state.sessions() as db:
+        monitoring.run_now(app.state, db, pid, "retell", NOW, lister=v.lister,
+                           fetcher=v.fetcher, details=Details({"rc-pull-1": RETELL_CALL}))
+    c, _ = call_row(app, pid, "rc-pull-1")
+    assert c.timeline["agent_spans"] and timing.current(c.timeline.get("timing"))
+    assert timing.call_timing(c)["reply_count"] is not None
+
+
+def _drop_timing(app, pid, call_id):
+    """The row as 1.26.0 stored it: the speech timeline, no timing block."""
+    with app.state.sessions() as db:
+        c = db.scalar(select(m.Call).where(m.Call.project_id == pid, m.Call.call_id == call_id))
+        c.timeline = {k: v for k, v in c.timeline.items() if k not in evidence.TIMING_KEYS}
+        db.commit()
+
+
+def test_the_worker_measures_calls_stored_without_their_reply_times(tmp_path):
+    from hotato.cloud import timing, worker
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    p50 = timing.call_timing(call_row(app, b.pid, "vc-rt-1")[0])["reply_p50_s"]
+    _drop_timing(app, b.pid, "vc-rt-1")
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert timing.call_timing(c)["reply_count"] is None
+    out = worker.run_once(app.state, phases=("monitor",))
+    assert out["phases"][0]["result"]["timing_backfill"] == {
+        "measured": 1, "skipped": 0, "failed": 0}
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert c.timeline["agent_spans"] and timing.call_timing(c)["reply_p50_s"] == p50
+    _reply_times_shown(b, c, p50)
+    # measured once: the next pass reads no rows
+    assert monitoring.backfill_timing(app.state) == {"measured": 0, "skipped": 0, "failed": 0}
+
+
+def test_the_call_page_measures_a_call_stored_without_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    p50 = timing.call_timing(call_row(app, b.pid, "vc-rt-1")[0])["reply_p50_s"]
+    _drop_timing(app, b.pid, "vc-rt-1")
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    page = b.c.get(f"/p/{b.pid}/calls/{c.id}").text
+    assert re.search(r"Reply time P50.*?" + re.escape(f"{p50:.2f} s"), page, re.S)
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert timing.current(c.timeline.get("timing")) and c.timeline["agent_spans"]
+
+
+def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path):
+    """Three end-of-call webhooks for one agent, delivered at once on separate
+    workers: each run waits for the one before it, so the rule fires once and
+    the cooldown holds the other two (the walkthrough saw three alerts in three
+    minutes)."""
+    import threading
+    import time
+
+    rx = Receiver()
+    try:
+        app = make_app(artifact_dir=str(tmp_path / "art"),
+                       database_url=f"sqlite:///{tmp_path / 'cloud.db'}")
+        _, pid = _seed_project(app, "vapi")
+        rules = [dict(RULES[0], cooldown_min=15)]
+        with app.state.sessions() as db:
+            db.add(m.ProjectRules(project_id=pid, rules=schemas.validate_rules(rules)))
+            row = m.ProjectMonitor(project_id=pid, schedule="off", provider="vapi", state={})
+            monitoring.save_destinations(app.state.vault, row, schemas.validate_destinations(
+                {"webhook_url": rx.url + "/hook"}))
+            db.add(row)
+            db.commit()
+        v = FakeVendor(tmp_path)
+        for i in range(3):
+            v.add(f"h{i}", 1796040000.0 + i, "a", DEAD)
+
+        def slow_fetch(*a, **k):   # every run holds the state it read while it fetches
+            time.sleep(0.3)
+            return v.fetcher(*a, **k)
+
+        errors = []
+
+        def deliver(i):
+            try:
+                with app.state.sessions() as db:
+                    monitoring.run_now(app.state, db, pid, "vapi", NOW + dt.timedelta(seconds=i),
+                                       fetcher=slow_fetch, details=Details(), items=[
+                                           {"id": f"h{i}", "created": 1796040000.0 + i,
+                                            "agent_id": "a"}])
+            except Exception as exc:  # noqa: BLE001 - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=deliver, args=(i,)) for i in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        assert not errors, errors
+        with app.state.sessions() as db:
+            assert len(list(db.scalars(select(m.Call).where(m.Call.project_id == pid)))) == 3
+            assert monitoring.alerts_fired(db, pid) == 1
+            assert db.get(m.WorkerLease, f"monitor-run:{pid}") is None   # every lock released
+        assert len(rx.bodies("/hook")) == 1
     finally:
         rx.close()

@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/static/trends.css">
 <h1>Overview</h1>
 <p class="sub">{{ project.name }}</p>
-{% if ov.total_calls == 0 and not ov.latest_run %}
+{% if not own_calls and not ov.latest_run %}
 <div class="card">
   <h2>Get your first calls</h2>
   {% if ctx.can_run %}

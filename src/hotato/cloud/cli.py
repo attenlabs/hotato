@@ -88,7 +88,7 @@ def monitor_tick() -> int:
     """Run every project monitor that is due now, then exit (a cron or Cloud Run
     job entry). A failed project run is recorded on that project, not raised."""
     from .config import ConfigError
-    from .monitoring import monitor_state, run_due_monitors, tick_summary
+    from .monitoring import backfill_timing, monitor_state, run_due_monitors, tick_summary
 
     try:
         state = monitor_state()
@@ -98,6 +98,7 @@ def monitor_tick() -> int:
     print(tick_summary(run_due_monitors(state=state)))
     from .jobs import run_due
     run_due(state)  # webhook retries whose time has come
+    backfill_timing(state)  # reply times of kept recordings not yet measured
     return 0
 
 
