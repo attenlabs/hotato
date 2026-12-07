@@ -1,8 +1,0 @@
-kind: simulationPlan
-name: nightly
-direction: INBOUND
-agentEndpoints: [{agent: frontdesk, value: "+15551234567"}]
-flows: [{flow: rebook-cleaning}, {flow: hours-check}]
-metrics: [task_completion, {metric: refund_policy_accuracy, minPassRate: 90}]
-maxDurationSeconds: 300
-iterations: 3

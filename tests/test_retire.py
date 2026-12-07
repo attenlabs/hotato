@@ -492,10 +492,53 @@ def test_no_doc_teaches_a_retired_command():
     assert not bad, "\n".join(bad[:60])
 
 
+# --- removed commands: gone from the parser, the old name prints one line --------
+
+def test_removed_commands_are_not_registered_and_not_in_the_retired_table():
+    registered = {p[0] for p in _walk_paths(_parser())}
+    retired = {r.old for r in retire.RETIRED}
+    for row in retire.REMOVED:
+        assert row.old not in registered, row.old
+        assert row.old not in retired, row.old
+        assert row.why.strip()
+
+
+@pytest.mark.parametrize("prefix", [[], ["lab"]])
+def test_a_removed_command_prints_one_line_and_exits_2(prefix):
+    for row in retire.REMOVED:
+        for tail in ([], ["--help"], ["bluejay", "x.yaml"]):
+            rc, out, err = _run(prefix + [row.old] + tail)
+            assert rc == 2
+            assert out == ""
+            lines = err.strip().splitlines()
+            assert lines == [f"hotato {row.old} was removed in {retire.REMOVED_IN}: {row.why}"]
+            assert "competitor" not in lines[0].lower()
+
+
+def test_no_doc_teaches_a_removed_command():
+    import re
+
+    bad = []
+    for name in _tracked_docs():
+        full = os.path.join(ROOT, name)
+        if not os.path.isfile(full):
+            continue
+        text = open(full, encoding="utf-8").read()
+        for row in retire.REMOVED:
+            pat = re.compile(rf"(?:^|[`$>]\s*|\bRun\s+|\brun\s+)hotato (?:lab )?{re.escape(row.old)}\b")
+            for i, line in enumerate(text.splitlines(), 1):
+                if pat.search(line):
+                    bad.append(f"{name}:{i}: {line.strip()[:100]}")
+    assert not bad, "\n".join(bad)
+
+
 def test_retired_doc_lists_every_row():
     text = open(os.path.join(ROOT, "docs", "RETIRED.md"), encoding="utf-8").read()
     for row in retire.RETIRED:
         assert f"hotato {row.display or row.old}" in text, row.old
+    for row in retire.REMOVED:
+        assert f"`hotato {row.display or row.old}`" in text, row.old
+        assert retire.removed_notice([row.old]) in text
     for path in retire.EXEMPT:
         assert path in text, path
 
