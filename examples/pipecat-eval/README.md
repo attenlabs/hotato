@@ -7,8 +7,8 @@ bundled in the hotato install, so it needs no running bot and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack pipecat
-hotato autopsy --demo
+hotato connect --setup pipecat
+hotato check --demo
 hotato pin apx-6b6440627a76
 ```
 

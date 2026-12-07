@@ -27,7 +27,7 @@ Then render the report for the recording with the trace alongside (the
 two-channel example recording here ships in the package):
 
 ```console
-$ hotato report --stereo src/hotato/data/audio/01-hard-interruption.example.wav \
+$ hotato check src/hotato/data/audio/01-hard-interruption.example.wav \
     --trace voice_trace.jsonl --format md --out report.md --no-fail
 wrote markdown report (1 events) to report.md
 ```

@@ -40,7 +40,7 @@ uses `generic`.
 | :-- | :-- | :-- |
 | `livekit` | `livekit-agents`, `livekit`, `@livekit/agents` | `hotato-output/livekit-*.wav`, kept by `assert_turn_taking(session)` from `hotato.integrations.livekit` |
 | `pipecat` | `pipecat-ai` | `recordings/**/*.wav`, written by `hotato.integrations.pipecat.recorder(...)` in the pipeline |
-| `vapi`, `retell`, `twilio`, `telnyx` | `vapi-server-sdk`, `@vapi-ai/server-sdk`, `retell-sdk`, `twilio`, `telnyx` | `recordings/**/*.wav`, fetched by `hotato pull --stack <stack> --out recordings` |
+| `vapi`, `retell`, `twilio`, `telnyx` | `vapi-server-sdk`, `@vapi-ai/server-sdk`, `retell-sdk`, `twilio`, `telnyx` | `recordings/**/*.wav`, fetched by `hotato scan --from <stack> --out recordings` |
 | `elevenlabs` | `elevenlabs`, `@elevenlabs/elevenlabs-js` | `recordings/**/*.wav` recorded two-channel by your own client; one-channel files are skipped |
 | `deepgram` | `deepgram-sdk`, `@deepgram/sdk` | `recordings/**/*.wav`, the agent process's caller and playback streams as one two-channel WAV |
 | `generic` | (fallback) | `recordings/**/*.wav`, any two-channel WAV (caller channel 0, agent channel 1) |

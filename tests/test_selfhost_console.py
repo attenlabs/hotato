@@ -30,7 +30,7 @@ DOCKERFILE_CLOUD = REPO / "Dockerfile.cloud"
 START = REPO / "deploy" / "cloud-start.py"
 CHART = REPO / "deploy" / "helm" / "hotato"
 WORKFLOW = REPO / ".github" / "workflows" / "docker-cloud.yml"
-SELF_HOST = REPO / "docs" / "SELF-HOST.md"
+SELF_HOST = REPO / "docs" / "retired" / "SELF-HOST.md"
 
 
 def _load_start():

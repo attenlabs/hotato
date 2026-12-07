@@ -5,6 +5,11 @@ from __future__ import annotations
 
 from hotato.theme import REPORT as _C
 
+# One colour per turn-taking fault (callview: waveform markers, legend, chips),
+# apart from the caller (amber) and agent (blue) channel colours of the theme.
+FAULT_COLORS = {"talk-over": _C["red"], "missed-interruption": "#a371f7",
+                "dead-air": "#39c5cf", "slow-reply": "#db61a2"}
+
 APP_CSS = """
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -293,6 +298,132 @@ APP_JS += """
     if (!btn) return;
     var name = btn.getAttribute('data-needs-checked');
     if (!e.target.querySelector('input[name="' + name + '"]:checked')) e.preventDefault();
+  });
+})();
+"""
+
+# ------------------------------------------- calls list and call page, timing
+# (callview.py): the timing columns, sortable headers with a sticky first
+# column, the four fault colours (callview.FAULT_COLORS), the reply-time tiles,
+# the fault rows and the loading note.
+
+APP_CSS += """
+.wrap.wide{max-width:1240px}
+@media (max-width:560px){nav.main{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ nav.main a{white-space:nowrap}}
+.callsview{padding:0;overflow-x:auto}
+table.calls{min-width:980px}
+table.calls th,table.calls td{padding:9px 9px;white-space:nowrap}
+table.calls td.faults{white-space:normal;min-width:150px}table.calls td.faults .chip{margin:1px 0}
+table.calls td.agent{max-width:170px;overflow:hidden;text-overflow:ellipsis}
+table.calls th.num{white-space:normal;max-width:96px;vertical-align:bottom;line-height:1.25}
+table.calls th{vertical-align:bottom}
+table.calls td.zero{color:%(muted)s}
+.filters .inline>div.date{flex-basis:160px}
+.swipe{display:none;margin:0 0 6px}
+@media (max-width:700px){.swipe{display:block}}
+table.calls td:last-child,table.calls th:last-child{padding-right:14px}
+table.calls .first{position:sticky;left:0;z-index:1;background:%(card)s;
+ box-shadow:1px 0 0 %(line)s;padding-left:14px}
+table.calls thead th{position:sticky;top:0;background:%(card)s}
+table.calls thead th.first{z-index:2}
+table.calls tbody tr:hover td{background:%(card2)s}
+table.calls td.hot{color:%(cream)s;font-weight:700}
+table.calls td.num.hot::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%%;
+ background:%(attention)s;margin-right:6px;vertical-align:middle}
+.sorter{background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;
+ text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+.sorter::after{content:"\\2195";opacity:.45;font-size:11px}
+th[aria-sort=ascending] .sorter::after{content:"\\2191";opacity:1;color:%(ember)s}
+th[aria-sort=descending] .sorter::after{content:"\\2193";opacity:1;color:%(ember)s}
+th[aria-sort=ascending],th[aria-sort=descending]{color:%(cream)s}
+input.sel{margin:0 6px 0 0;vertical-align:middle}
+details.defs{margin:4px 0 12px}details.defs .kv{margin-top:6px;font-size:13.5px}
+.empty h2{margin-bottom:6px}
+.loading{margin:0 0 10px}
+[data-loading-target].busy{opacity:.45;pointer-events:none;transition:opacity .15s}
+.chip.fault{background:transparent}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%%;margin-right:7px;flex:none;
+ vertical-align:baseline}
+ul.legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;padding:0;margin:0 0 6px;
+ font-size:13px;color:%(muted)s}
+ul.legend li{display:flex;align-items:center}
+.swatch.dashed{display:inline-block;width:18px;height:0;border-top:2px dashed %(muted)s;margin-right:7px}
+.replies{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px}
+.replies .stat{margin:0;cursor:help}.replies .stat .v{font-size:24px}
+.replies .stat.hot .v{color:%(attention)s}
+.def{display:inline-block;width:15px;height:15px;line-height:15px;border-radius:50%%;text-align:center;
+ font-size:10px;font-weight:700;border:1px solid %(muted)s;color:%(muted)s;margin-left:3px}
+ul.facts{list-style:none;padding:0;margin:8px 0 0}
+li.fact{padding:9px 0;border-bottom:1px solid %(line)s}li.fact:last-child{border-bottom:0}
+li.fact .ename{margin:0 8px 0 0;cursor:help}li.fact .chip{margin-right:8px}
+table.events td{vertical-align:top}table.events td.num{white-space:nowrap}
+table.events td .small{overflow-wrap:anywhere;white-space:normal}
+@media (max-width:560px){svg.wave{min-width:720px}}
+.regression{border-color:%(ember)s}
+@media (max-width:560px){.replies .stat{padding:10px}.replies .stat .v{font-size:19px}
+ .pagehead .actions,.pinform{width:100%%}.pinform button,.pinform select{flex:1 1 auto}}
+""" % _C
+for _k, _col in FAULT_COLORS.items():
+    APP_CSS += (".dot.f-%(k)s{background:%(c)s}.chip.fault.f-%(k)s{border-color:%(c)s;color:%(c)s}"
+                ".chip.fault.f-%(k)s.crit{background:%(c)s;color:%(on)s}\n"
+                % {"k": _k, "c": _col, "on": _C["on_accent"]})
+
+APP_JS += """
+(function () {
+  // Calls list: a header sorts the rows shown (unless the server sorts the
+  // whole match: then the header is a link), empty values last; and a
+  // loading note while a filter or a sort link loads.
+  var table = document.querySelector('table[data-sortable]');
+  if (table) {
+    var body = table.tBodies[0];
+    table.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-sort-key]');
+      if (!b) return;
+      var key = b.getAttribute('data-sort-key'), th = b.closest('th');
+      var was = th.getAttribute('aria-sort');
+      var desc = was === 'none' ? key !== 'agent' : was === 'ascending';
+      [].slice.call(table.querySelectorAll('th[aria-sort]')).forEach(function (h) {
+        h.setAttribute('aria-sort', 'none');
+      });
+      th.setAttribute('aria-sort', desc ? 'descending' : 'ascending');
+      var rows = [].slice.call(body.rows);
+      function val(r) {
+        var cell = r.hasAttribute('data-v-' + key) ? r : r.querySelector('[data-v-' + key + ']');
+        var raw = cell ? cell.getAttribute('data-v-' + key) : '';
+        if (raw === '') return null;
+        var n = parseFloat(raw);
+        return isNaN(n) ? raw.toLowerCase() : n;
+      }
+      rows.sort(function (a, b2) {
+        var x = val(a), y = val(b2);
+        if (x === null && y === null) return 0;
+        if (x === null) return 1;
+        if (y === null) return -1;
+        var c = x < y ? -1 : x > y ? 1 : 0;
+        return desc ? -c : c;
+      });
+      rows.forEach(function (r) { body.appendChild(r); });
+    });
+  }
+  function busy() {
+    var t = document.querySelector('[data-loading-target]');
+    var n = document.querySelector('[data-loading-note]');
+    if (t) { t.classList.add('busy'); t.setAttribute('aria-busy', 'true'); }
+    if (n) n.hidden = false;
+  }
+  document.addEventListener('submit', function (e) {
+    if (e.target.matches('[data-loading-form]')) busy();
+  });
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-loading-link]');
+    if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) busy();
+  });
+  window.addEventListener('pageshow', function () {
+    var t = document.querySelector('[data-loading-target]');
+    var n = document.querySelector('[data-loading-note]');
+    if (t) { t.classList.remove('busy'); t.removeAttribute('aria-busy'); }
+    if (n) n.hidden = true;
   });
 })();
 """

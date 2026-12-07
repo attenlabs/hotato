@@ -13,7 +13,7 @@ A phrase or span occurs within a count range.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: count)` |
+| Produced by | `hotato test run --assert FILE (kind: count)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

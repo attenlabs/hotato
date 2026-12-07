@@ -19,6 +19,7 @@ import pytest
 
 from hotato import cli
 from hotato import monitor as mon
+from hotato import monitor_trends as trends
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUDIO = os.path.join(ROOT, "examples", "autopsy", "audio")
@@ -299,7 +300,7 @@ def test_pagerduty_trigger_dedup_key_then_resolve_when_rule_clears(tmp_path, rx)
     v.add("good", 1_999_999_100.0, "asst-1", _clean_path(tmp_path))
     rules = mon.load_rules(_rules(tmp_path, [
         {"id": "dead-air", "when": {"metric": "dead_air_s", "op": ">=", "value": 5},
-         "channels": ["pagerduty"]}]))
+         "channels": ["pagerduty"], "cooldown_min": 0}]))
     d = mon.Destinations(pagerduty_key="KEY123", pagerduty_url=rx.url + "/pd")
     m, store = _monitor(tmp_path, v, rules, d)
     m.run_cycle()
@@ -312,6 +313,113 @@ def test_pagerduty_trigger_dedup_key_then_resolve_when_rule_clears(tmp_path, rx)
     assert "payload" not in res
     assert _event(store, "bad")["alerts_fired"] == ["dead-air"]
     assert _event(store, "good")["alerts_fired"] == []
+
+
+def _pd_rule(tmp_path, cooldown):
+    return mon.load_rules(_rules(tmp_path, [
+        {"id": "dead-air", "when": {"metric": "dead_air_s", "op": ">=", "value": 5},
+         "channels": ["pagerduty"], "cooldown_min": cooldown}]))
+
+
+def test_a_flapping_rule_stays_one_open_incident_inside_its_cooldown(tmp_path, rx):
+    v = FakeVendor(tmp_path)
+    now = [2_000_000_000.0]
+    clean = _clean_path(tmp_path)
+    d = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    m, store = _monitor(tmp_path, v, _pd_rule(tmp_path, 15), d, clock=lambda: now[0])
+    for i, wav in enumerate([DEAD, clean, DEAD]):          # trigger, clean, hit: 1 minute
+        v.add(f"c{i}", 1_999_999_000.0 + i, "a", wav)
+    m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]   # no resolve
+    assert store.load_state()["rules"]["dead-air|a"]["open"] is True
+    assert [r["state"] for r in trends.read_alert_log(store.root)] == ["FIRING"]
+
+
+def test_a_clean_call_after_the_cooldown_resolves(tmp_path, rx):
+    v = FakeVendor(tmp_path)
+    now = [2_000_000_000.0]
+    clean = _clean_path(tmp_path)
+    d = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    m, store = _monitor(tmp_path, v, _pd_rule(tmp_path, 15), d, clock=lambda: now[0])
+    v.add("bad", 1_999_999_000.0, "a", DEAD)
+    v.add("ok1", 1_999_999_001.0, "a", clean)
+    m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]
+    now[0] += 16 * 60
+    v.add("ok2", 1_999_999_002.0, "a", clean)
+    m.run_cycle()
+    trig, res = rx.bodies("/pd")
+    assert res["event_action"] == "resolve" and res["dedup_key"] == trig["dedup_key"]
+    assert store.load_state()["rules"]["dead-air|a"]["open"] is False
+    assert [r["state"] for r in trends.read_alert_log(store.root)] == ["FIRING", "RESOLVED"]
+
+
+def test_the_sweep_resolves_without_a_later_call(tmp_path, rx):
+    # hit then clean in one batch, then no call for an hour: the next cycle resolves
+    v = FakeVendor(tmp_path)
+    now = [2_000_000_000.0]
+    d = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    m, store = _monitor(tmp_path, v, _pd_rule(tmp_path, 15), d, clock=lambda: now[0])
+    v.add("bad", 1_999_999_000.0, "a", DEAD)
+    v.add("ok", 1_999_999_001.0, "a", _clean_path(tmp_path))
+    m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]
+    now[0] += 10 * 60
+    m.run_cycle()                                         # inside the cooldown: open
+    assert len(rx.bodies("/pd")) == 1
+    now[0] += 6 * 60
+    m.run_cycle()                                         # 16 min after the hit, no new call
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger", "resolve"]
+    rows = trends.read_alert_log(store.root)
+    assert [(r["state"], r["call_id"]) for r in rows] == [("FIRING", "bad"), ("RESOLVED", "ok")]
+
+
+def test_the_sweep_leaves_an_incident_whose_last_call_hit(tmp_path, rx):
+    v = FakeVendor(tmp_path)
+    now = [2_000_000_000.0]
+    d = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    m, store = _monitor(tmp_path, v, _pd_rule(tmp_path, 15), d, clock=lambda: now[0])
+    v.add("bad", 1_999_999_000.0, "a", DEAD)
+    m.run_cycle()
+    now[0] += 60 * 60
+    m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]
+    assert store.load_state()["rules"]["dead-air|a"]["open"] is True
+
+
+def test_the_cooldown_runs_from_the_last_hit_not_the_last_page(tmp_path, rx):
+    v = FakeVendor(tmp_path)
+    now = [2_000_000_000.0]
+    clean = _clean_path(tmp_path)
+    d = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    m, store = _monitor(tmp_path, v, _pd_rule(tmp_path, 15), d, clock=lambda: now[0])
+    for minute, cid, wav in [(0, "h0", DEAD), (14, "h14", DEAD), (16, "c16", clean)]:
+        now[0] = 2_000_000_000.0 + minute * 60
+        v.add(cid, 1_999_999_000.0 + minute, "a", wav)
+        m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]   # 2 min after a hit
+    now[0] = 2_000_000_000.0 + 29 * 60                                     # 15 min after it
+    m.run_cycle()
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger", "resolve"]
+
+
+def test_cli_monitor_unchanged_for_a_rule_that_does_not_flap(tmp_path, rx):
+    # one bad call, nothing after it: the CLI triggers once and stays open
+    v = FakeVendor(tmp_path)
+    v.add("bad", 1_999_999_000.0, "a", DEAD)
+    rp = _rules(tmp_path, [{"id": "dead-air",
+                            "when": {"metric": "dead_air_s", "op": ">=", "value": 5},
+                            "channels": ["pagerduty"]}])
+    dest = mon.Destinations(pagerduty_key="K", pagerduty_url=rx.url + "/pd")
+    assert mon.run_monitor("vapi", once=True, rules_path=rp, store=str(tmp_path / "s"),
+                           api_key="k", dest=dest, since="30d",
+                           lister=v.lister, fetcher=v.fetcher) == 0
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]
+    v.add("bad2", 1_999_999_001.0, "a", DEAD)              # a repeat inside the cooldown
+    assert mon.run_monitor("vapi", once=True, rules_path=rp, store=str(tmp_path / "s"),
+                           api_key="k", dest=dest, since="30d",
+                           lister=v.lister, fetcher=v.fetcher) == 0
+    assert [b["event_action"] for b in rx.bodies("/pd")] == ["trigger"]
 
 
 def _clean_path(tmp_path):

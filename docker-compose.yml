@@ -14,7 +14,7 @@
 #
 #   docker compose up -d                         # console + Postgres (default)
 #   docker compose --profile workspace up -d     # + the read-only evidence workspace
-#                                                #   (`hotato serve`) on 127.0.0.1:8321
+#                                                #   (`hotato ui`) on 127.0.0.1:8321
 #   docker compose run --rm hotato-init          # seed the workspace's example data
 #   docker compose --profile workspace --profile judge up -d
 #                                                # + a LOCAL Ollama model judge
@@ -110,7 +110,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # ---- the evidence workspace: `hotato serve`, read-only, token-authenticated --
+  # ---- the evidence workspace: `hotato ui`, read-only, token-authenticated --
   hotato-workspace:
     profiles: ["workspace"]
     build:

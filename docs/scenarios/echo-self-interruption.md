@@ -15,18 +15,15 @@ phantom-self-interruption defect fixtures in the `gold-defects` suite (built
 deterministically from a repo checkout; see [`docs/SUITES.md`](../SUITES.md)):
 
 ```console
-$ hotato run --scenarios corpus/suites/gold-defects/scenarios --audio corpus/suites/gold-defects/audio
-  ...
-  [FAIL] gld-echo-phantom-fast: did_yield=True seconds_to_yield=0.75s talk_over=0.75s
-         fix[config]: Phantom self-interruption: the agent yielded to its own audio
-            knob: echo cancellation / channel isolation
-            move: enable AEC on the input and keep caller and agent audio on separate channels
-  ...
-  2/16 events pass  (failed=14)
-  exit_code=1
+$ hotato check corpus/suites/gold-defects/audio/gld-echo-phantom-fast.example.wav --onset 2.0 --expect hold
+hotato [single] stack=generic offline=True
+  0/0 events pass  (failed=0, not_scorable=1)
+  [NOT SCORABLE] gld-echo-phantom-fast.example.wav
+         reason: cross-channel leakage detected: one channel carries a delayed copy of the other (the raw waveforms correlate), so the yield/hold verdict cannot be trusted; fix the audio path (echo cancellation / channel separation) before scoring
+  process_exit_code=2
 ```
 
-The measurement behind that fix class is in the event's `signals` block
+The measurement behind that fix is in the event's `signals` block
 (`--format json`), for every event, every run:
 
 ```json
@@ -64,23 +61,21 @@ An echo-coincident yield is not evidence about your agent's turn-taking, so
 `--echo-gate` opts in to holding it out of the verdict entirely:
 
 ```console
-$ hotato run --scenarios corpus/suites/gold-defects/scenarios --audio corpus/suites/gold-defects/audio --echo-gate
-  ...
-  [NOT SCORABLE] gld-echo-phantom-fast
+$ hotato check corpus/suites/gold-defects/audio/gld-echo-phantom-fast.example.wav --onset 2.0 --expect hold --echo-gate
+hotato [single] stack=generic offline=True
+  0/0 events pass  (failed=0, not_scorable=1)
+  [NOT SCORABLE] gld-echo-phantom-fast.example.wav
          reason: the yield coincides with high cross-channel echo coherence (coherence 1.0 at lag 0.12s), so it is most likely the agent hearing its own audio bleed rather than a real caller. Fix the audio path (echo cancellation, channel separation) before treating this as a yield.
-  ...
-  2/14 events pass  (failed=12, not_scorable=2)
-  exit_code=1
+  process_exit_code=2
 ```
 
-Compared with the ungated run, the two phantom events move from `failed` to
-`not_scorable` with the reason in the open. The refusal is the point: fix the
-audio path first (echo cancellation, channel separation), then score the
-turn-taking, so an AEC bug never masquerades as a turn-taking verdict in
-either direction.
+The phantom event is `not_scorable` with the reason in the open. The refusal
+is the point: fix the audio path first (echo cancellation, channel
+separation), then score the turn-taking, so an AEC bug never masquerades as
+a turn-taking verdict in either direction.
 
 The input-health side of the same defense is always on:
-[`hotato trust`](../TRUST.md) reports crosstalk coherence on every pre-scan,
-and [`hotato investigate`](../INVESTIGATE.md)'s verdict-eligibility gate
+[`hotato check --trust-only`](../TRUST.md) reports crosstalk coherence on every pre-scan,
+and [`hotato check --rank`](../INVESTIGATE.md)'s verdict-eligibility gate
 refuses a recording whose caller channel is dominated by leaked agent audio
 rather than scoring it.

@@ -10,7 +10,7 @@
 # A dispatch also moves the `latest` tag, so dispatch only for the newest
 # release. No extras are baked in (WITH_TRANSCRIBE / WITH_SIGN stay build-args
 # for people building locally); the published image is the zero-dependency
-# `hotato serve` workspace.
+# `hotato ui` workspace.
 
 name: docker
 
@@ -98,7 +98,7 @@ jobs:
             ghcr.io/attenlabs/hotato:latest
           labels: |
             org.opencontainers.image.source=https://github.com/attenlabs/hotato
-            org.opencontainers.image.description=hotato self-host workspace (hotato serve)
+            org.opencontainers.image.description=hotato self-host workspace (hotato ui)
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.rel.outputs.version }}
 

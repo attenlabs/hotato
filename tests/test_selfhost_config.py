@@ -23,7 +23,7 @@ VERIFY = REPO_ROOT / "deploy" / "verify-zero-egress.sh"
 ENTRYPOINT = REPO_ROOT / "deploy" / "entrypoint.sh"
 HEALTHCHECK = REPO_ROOT / "deploy" / "healthcheck.py"
 SEED = REPO_ROOT / "deploy" / "seed-demo.py"
-SELF_HOST = REPO_ROOT / "docs" / "SELF-HOST.md"
+SELF_HOST = REPO_ROOT / "docs" / "retired" / "SELF-HOST.md"
 
 # The vouching / decorative-authenticity words the copy law strips from docs.
 _VOUCHING = (

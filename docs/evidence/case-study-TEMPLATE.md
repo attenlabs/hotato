@@ -84,7 +84,7 @@ Mandatory. At minimum:
 The exact command(s), copy-paste runnable, that regenerate every number above.
 
 ```bash
-hotato run --stereo <path> --onset <t> --expect <yield|hold> --format json
+hotato check <path> --onset <t> --expect <yield|hold> --format json
 # before/after:
-hotato compare --before <before.wav> --after <after.wav> --onset <t> --expect <yield|hold>
+hotato prove --before <before.wav> --after <after.wav> --onset <t> --expect <yield|hold>
 ```

@@ -13,7 +13,7 @@ Judges whether the agent reads the required disclosure in full and at the requir
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack compliance-disclosure-read --transcript call.json --knowledge FILE` |
+| Produced by | `hotato test run --rubric compliance-disclosure-read --transcript call.json --knowledge FILE` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced
@@ -23,5 +23,5 @@ Decided by the model-judged rubric lane against a written rubric. Advisory unles
 ## Related
 
 - [Rubric lane](../RUBRIC.md)
-- [Red-team probes](../REDTEAM.md)
+- [Red-team probes](../retired/REDTEAM.md)
 - [All metrics](index.md)

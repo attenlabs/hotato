@@ -1,6 +1,7 @@
 """Sample calls in an owner's own project: copies of the demo workspace's
-failing calls, so a self-hosted console's first owner can pin a failure into
-the test set and run it without first connecting a platform.
+failing calls, so a self-hosted console's first owner, and every account that
+signs up by email link (:func:`seed_new_project`), can pin a failure into the
+test set and run it without first connecting a platform.
 
 The demo organisation stays read-only; :func:`copy_failing_calls` writes new
 Call rows (and new copies of their recordings under the artifact root) into the
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import logging
 import os
 import shutil
 from typing import List, Optional
@@ -23,6 +25,8 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import callview, simrun, storage, testset
 from . import db as m
+
+log = logging.getLogger(__name__)
 
 TAG = "sample"
 PREFIX = "sample-"
@@ -101,6 +105,28 @@ def copy_once(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: st
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("%d\n" % n)
     return n
+
+
+def seed_new_project(settings, db: DbSession, project_id: str) -> int:
+    """Copy the demo's failing calls into a new self-serve project, once (the
+    project's marker), so a new account has a call to open, play and pin
+    before it connects a platform. Nothing when the install has no demo
+    workspace (HOTATO_CLOUD_DEMO_ORG unset or not seeded). Call it after the
+    account is committed: it commits, and a failure here is logged and never
+    stops the sign-up. Returns how many calls were added."""
+    ref = (getattr(settings, "demo_org", "") or "").strip()
+    if not ref:
+        return 0
+    from .demo import resolve_org
+    try:
+        org = resolve_org(db, ref)
+        if org is None:
+            return 0
+        return copy_once(db, org.id, project_id, settings.artifact_dir, settings=settings)
+    except Exception:  # noqa: BLE001 - sample data never fails a sign-up
+        db.rollback()
+        log.exception("sample calls not copied into project %s", project_id)
+        return 0
 
 
 def copy_failing_calls(db: DbSession, demo_org_id: str, project_id: str, artifact_dir: str,

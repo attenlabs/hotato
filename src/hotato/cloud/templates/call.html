@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Call {{ call.call_id }} - hotato{% endblock %}
+{% block wrapclass %} wide{% endblock %}
 {% block body %}
+{% set facts = evaluators %}
+{% set g = facts.glossary %}
 <p><a href="/p/{{ project.id }}/calls">&larr; Calls</a></p>
-{% set n_crit = (call.incidents or [])|length - n_warn %}
 <div class="pagehead">
 <div><h1>Call <span class="mono">{{ call.call_id }}</span></h1>
 <p class="sub callmeta"><span class="chip {{ verdict }}">{{ 'not scored' if verdict == 'unscored' else verdict }}</span>
@@ -16,8 +18,10 @@
 <input type="hidden" name="at_s" value="{{ '%.2f'|format(pin_target.at_s) }}">
 <label for="expect" class="vh">What the agent should have done</label>
 <select id="expect" name="expect" class="auto"><option value="yield">expect yield: stop talking</option><option value="hold">expect hold: keep talking</option></select>
-<button type="submit">Add to test set</button>
+<button type="submit">Make this a regression test</button>
 </form>
+{% else %}
+<a class="btn secondary" href="#regression">Make this a regression test</a>
 {% endif %}
 {% if pinned %}<a class="btn secondary" href="/p/{{ project.id }}/testset">In the test set ({{ pinned|length }})</a>{% endif %}
 </div>
@@ -38,15 +42,50 @@
 </div>
 {% if tag_error %}<p class="err" role="alert">{{ tag_error }}</p>{% endif %}
 
-{% if wave or has_audio %}
+<section class="card timing" aria-labelledby="tmh"><h2 id="tmh">Turn timing</h2>
+{% if facts %}
+{% if facts.reply[0].value is not none %}
+<div class="replies" role="group" aria-label="Reply time">
+{% for r in facts.reply %}
+<div class="stat inset{{ ' hot' if r.hot }}" title="{{ r.definition }}"><div class="k">{{ r.label }} <span class="def" aria-hidden="true">?</span></div>
+<div class="v mono">{{ r.text }}</div>
+<span class="vh">{{ r.definition }}</span></div>
+{% endfor %}
+</div>
+{% else %}<p class="muted nm">{% if facts.timing.reply_count == 0 %}Reply time: no caller turn on this call got a reply to measure.{% elif facts.measured %}Reply time was not measured on this recording.{% else %}Reply time is measured on the recording; this call's numbers come from {{ facts.source }}.{% endif %}</p>{% endif %}
+<ul class="facts">
+{% for e in facts %}
+<li class="fact"><span class="dot f-{{ e.key }}" aria-hidden="true"></span>
+<span class="ename" title="{{ e.definition }}">{{ e.label }}</span>
+<span class="chip {{ {'fail': 'fail', 'warn': 'unknown', 'pass': 'pass'}.get(e.state, '') }}">{{ {'fail': 'fail', 'warn': 'warning', 'pass': 'pass'}.get(e.state, 'not measured') }}</span>
+{% if e.at_s is not none and has_audio %}<button type="button" class="link mono" data-seek="{{ '%.2f'|format(e.at_s) }}">{{ e.value }}</button>{% else %}<span class="mono">{{ e.value }}</span>{% endif %}
+<div class="muted small">Rule: {{ e.rule }}. Source: {{ e.source }}.</div></li>
+{% endfor %}
+</ul>
+<details class="defs"><summary>Definitions</summary>
+<dl class="kv">
+{% for key in ('reply_time', 'reply_p50', 'reply_p95', 'talk_over', 'missed_interruption', 'dead_air', 'slow_reply') %}<dt>{{ g[key].name }}</dt><dd>{{ g[key].definition }}{% if g[key].how %} {{ g[key].how }}{% endif %}</dd>
+{% endfor %}
+</dl></details>
+{% else %}
+<p class="muted nm">{% if trace is defined and trace and trace.origin == 'otlp' %}Not scored: this call was created from an OpenTelemetry trace, with no recording.{% else %}Not scored: the recording had one mixed channel, so the two voices cannot be told apart.{% endif %}</p>
+{% endif %}
+</section>
+
+{% if has_audio or (wave and (timeline or facts.events)) %}
 <section class="card player" aria-labelledby="aud" data-callview data-dur="{{ duration or 0 }}" data-x0="{{ geom.x0 }}" data-pw="{{ geom.pw }}" data-vw="{{ geom.vw }}">
-<h2 id="aud">Recording</h2>
+<h2 id="aud">{{ 'Recording' if has_audio else 'Where the faults are' }}</h2>
+<ul class="legend" aria-label="Fault colours">
+{% for e in facts %}<li><span class="dot f-{{ e.key }}" aria-hidden="true"></span>{{ e.label }}{% if e.count %} ({{ e.count }}){% endif %}</li>{% endfor %}
+<li><span class="swatch dashed" aria-hidden="true"></span>dashed: warning</li>
+</ul>
 {% if wave %}<div class="tl">{{ wave }}</div>{% endif %}
 {% if has_audio %}<audio id="call-audio" controls preload="metadata" src="/p/{{ project.id }}/calls/{{ call.id }}/audio"></audio>
-<p class="muted nm small">Caller on the top channel, agent below. Select a marker or a point on the waveform to play from that moment.</p>
-{% else %}<p class="muted nm small">Speech of each party from the stored timeline, with one marker per incident.</p>{% endif %}
+<p class="muted nm small">Caller on the top channel, agent below. Select a marker, a fault or a point on the waveform to play from that moment.</p>
+{% else %}<p class="muted nm small">{% if timeline %}Speech of each party from the stored timeline{% else %}The call's length{% endif %}, with one marker per fault from {{ facts.source }}.</p>{% endif %}
 </section>
 {% endif %}
+{% if call.evidence_note and not has_audio %}<p role="status">{{ call.evidence_note|capitalize }}.</p>{% endif %}
 
 {% if timeline %}
 <section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>
@@ -56,6 +95,16 @@
 
 <div class="cols">
 <div class="colmain">
+<section class="card" aria-labelledby="inc"><h2 id="inc">Faults</h2>
+{% if facts.events %}
+<div class="tablewrap"><table class="events"><thead><tr><th>#</th><th>Fault</th><th>Severity</th><th class="num">At</th><th class="num">Length</th></tr></thead><tbody>
+{% for e in facts.events %}<tr><td>{{ e.n }}</td><td><span class="dot f-{{ e.key }}" aria-hidden="true"></span>{{ e.label }}{% if (e.at_s|round(2)) in pinned_at %} <span class="chip">in test set</span>{% endif %}{% if e.detail %}<div class="muted small mono">{{ e.detail }}</div>{% endif %}</td><td><span class="chip sev-{{ e.severity }}">{{ e.severity }}</span></td>
+<td class="num">{% if has_audio %}<button type="button" class="link" data-seek="{{ '%.2f'|format(e.at_s) }}">{{ fmt_num(e.at_s, 2) }}s</button>{% else %}{{ fmt_num(e.at_s, 2) }}s{% endif %}</td><td class="num mono">{{ '%.2f s'|format(e.size_s) if e.size_s else '-' }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% elif facts %}<p class="muted nm">No talk-over, missed interruption, dead air or slow reply on this call.</p>
+{% else %}<p class="muted nm">Nothing was measured on this call.</p>{% endif %}
+</section>
+
 {% if transcript %}
 <section class="card" aria-labelledby="trh"><h2 id="trh">Transcript</h2>
 <ol class="transcript" aria-label="Transcript, select a line to play from it">
@@ -63,38 +112,29 @@
 <li class="tline {{ ln.role }}" data-seek="{{ '%.2f'|format(ln.t) }}" data-t="{{ ln.t }}" tabindex="0" role="button"><span class="who">{{ ln.role }}</span><span class="t mono">{{ fmt_num(ln.t, 1) }}s</span><span class="txt">{{ ln.text }}</span></li>
 {% endfor %}
 </ol>
-<p class="muted nm small">Source: {{ transcript.source }}.</p>
+<p class="muted nm small">Source: {{ transcript.source }}.{% if has_audio %} The line being spoken is highlighted as the recording plays.{% endif %}</p>
 </section>
 {% endif %}
-
-<section class="card" aria-labelledby="inc"><h2 id="inc">Incidents</h2>
-{% if incidents %}
-<div class="tablewrap"><table><thead><tr><th>#</th><th>Type</th><th>Severity</th><th class="num">At</th><th>Detail</th></tr></thead><tbody>
-{% for i in incidents %}<tr><td>{{ loop.index }}</td><td>{{ i.type }}{% if (i.at_s|round(2)) in pinned_at %} <span class="chip">in test set</span>{% endif %}</td><td><span class="chip sev-{{ i.severity }}">{{ i.severity }}</span></td>
-<td class="num">{% if has_audio %}<button type="button" class="link" data-seek="{{ '%.2f'|format(i.at_s) }}">{{ fmt_num(i.at_s, 2) }}s</button>{% else %}{{ fmt_num(i.at_s, 2) }}s{% endif %}</td><td>{{ i.detail }}</td></tr>{% endfor %}
-</tbody></table></div>
-{% else %}<p class="muted">No incidents were recorded for this call.</p>{% endif %}
-</section>
 </div>
 
 <div class="colside">
-<section class="card" aria-labelledby="met"><h2 id="met">Metrics</h2>
-<div class="stat inset"><div class="k">Stability score</div><div class="v">{{ fmt_num(call.score, 0) }}</div>
-<span class="muted">{% if call.score is none and trace is defined and trace and trace.origin == 'otlp' %}not scored: created from an OpenTelemetry trace, no recording{% elif call.score is none %}not scored (one mixed channel){% elif n_crit %}{{ n_crit }} critical incident{{ 's' if n_crit != 1 }}{% else %}no critical incident{% endif %}{% if n_warn %}; {{ n_warn }} warning{{ 's' if n_warn != 1 }} (do not lower the score){% endif %}</span></div>
-{% if evaluators %}
-<ul class="evals">
-{% for e in evaluators %}
-<li><span class="chip {{ {'fail': 'fail', 'warn': 'unknown', 'pass': 'pass'}.get(e.state, '') }}">{{ {'fail': 'fail', 'warn': 'warning', 'pass': 'pass'}.get(e.state, 'measured') }}</span>
-<span class="ename">{{ e.label }}</span> <span class="mono">{{ e.value }}</span>
-<div class="muted small">{{ e.desc }}{% if e.detail %}: {{ e.detail }}{% endif %}</div></li>
-{% endfor %}
-</ul>
+<section class="card regression" id="regression" aria-labelledby="pin"><h2 id="pin">Make this a regression test</h2>
+{% if can_pin %}
+<p class="nm">The button at the top pins this call's {{ pin_target.label|lower }} at {{ fmt_num(pin_target.at_s, 2) }} s into the project's test set: every run replays the moment and fails when the agent repeats it.</p>
+{% elif has_audio and pin_target %}
+<p class="nm">{% if is_demo(request) %}This demo is read-only. In your own project, one click pins this call's {{ pin_target.label|lower }} at {{ fmt_num(pin_target.at_s, 2) }} s into the test set.{% else %}A project owner or member pins this call's {{ pin_target.label|lower }} at {{ fmt_num(pin_target.at_s, 2) }} s into the test set with one click.{% endif %}</p>
+{% elif has_audio %}
+<p class="nm">A regression test pins a talk-over or a missed interruption, the moments a replay can check; this call has neither.</p>
+{% elif pin_cmd %}
+<p class="nm">This call was pushed from a local monitor, which keeps the recording. Pin it there with the open-source <code>hotato</code> CLI (below).</p>
+{% else %}
+<p class="nm">A regression test replays a stored recording, and this call was stored without one.{% if facts.events %} With the recording, <code>hotato autopsy</code> then <code>hotato pin</code> make one from your own checkout.{% endif %}</p>
 {% endif %}
 </section>
 {% if trace is defined and trace %}{% include "_call_latency.html" %}{% endif %}
 
 <section class="card" aria-labelledby="al"><h2 id="al">Alerts fired</h2>
-{% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted">No alert rule fired on this call.</p>{% endif %}
+{% if call.alerts_fired %}<ul>{% for a in call.alerts_fired %}<li>{{ a }}</li>{% endfor %}</ul>{% else %}<p class="muted nm">No alert rule fired on this call.</p>{% endif %}
 </section>
 </div>
 </div>
@@ -118,6 +158,7 @@
 </div>{% endif %}</li>
 {% endfor %}
 </ol>
+{% elif not can_write %}<p class="muted nm">No comments on this call.</p>
 {% endif %}
 {% if comment_error %}<p class="err" role="alert">{{ comment_error }}</p>{% endif %}
 {% if can_write %}
@@ -133,14 +174,13 @@
 
 {% if panel is defined %}{% include "_evals.html" %}{% endif %}
 {% if pin_cmd %}
-<section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
-{% if can_pin %}<p>Add to test set (above) makes the contract here. To pin it from your own checkout with the open-source <code>hotato</code> CLI instead, save the recording as <code class="mono">{{ call.call_id }}.wav</code> and run:</p>
-{% elif has_audio %}<p>Turn this call's barge-in into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code class="mono">{{ call.call_id }}.wav</code>, then run:</p>
-{% else %}<p>This call was pushed from a local monitor. Pin it from that monitor's store with the open-source <code>hotato</code> CLI:</p>{% endif %}
+<section class="card pin" aria-labelledby="pincli"><h2 id="pincli">Pin from the command line</h2>
+{% if has_audio %}<p>Pin it from your own checkout with the open-source <code>hotato</code> CLI instead: save the recording as <code class="mono">{{ call.call_id }}.wav</code> and run:</p>
+{% else %}<p>Pin it from the monitor's store with the open-source <code>hotato</code> CLI:</p>{% endif %}
 <pre id="pin-cmd">{{ pin_cmd }}</pre>
 <p class="actions"><button type="button" class="secondary" data-copy="pin-cmd">Copy commands</button>
 {% if has_audio %}<a class="btn secondary" href="/p/{{ project.id }}/calls/{{ call.id }}/audio" download="{{ call.call_id }}.wav">Download the recording</a>{% endif %}</p>
-<p class="muted nm"><code>hotato pin</code> freezes the incident as a contract under <code>contracts/</code>; <code>hotato prove</code> in CI fails when an agent build repeats it.</p>
+<p class="muted nm"><code>hotato pin</code> freezes the moment as a contract under <code>contracts/</code>; <code>hotato prove</code> in CI fails when an agent build repeats it.</p>
 </section>
 {% endif %}
 {% if call.report_path %}
@@ -149,7 +189,5 @@
   {% if href %}<p><a href="{{ href }}" rel="noopener noreferrer">Open the report</a></p>
   {% else %}<p>The report is a file on the machine that scored this call:</p><pre>{{ call.report_path }}</pre>{% endif %}
 </section>
-{% elif not timeline %}
-<p class="muted">No report file or recording is stored for this call: the incidents above are what the monitor measured, and the recording it scored is not kept.</p>
 {% endif %}
 {% endblock %}

@@ -13,7 +13,7 @@ The call ended the expected way.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: termination)` |
+| Produced by | `hotato test run --assert FILE (kind: termination)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

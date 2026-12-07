@@ -4,12 +4,12 @@ Regression tests for voice agents. Find the calls where your voice agent broke. 
 
 ## The platform at a glance
 
-- Simulate: [SIMULATE.md](SIMULATE.md) (scenarios, the persona pack, red-team callers) and [TESTS.md](TESTS.md) (persona-driven conversation tests)
+- Test: [TESTS.md](TESTS.md) (persona-driven conversation tests)
 - Evaluate: [ASSERTIONS.md](ASSERTIONS.md), [RUBRIC.md](RUBRIC.md), [CONVERSATION-TEST.md](CONVERSATION-TEST.md) (per-dimension scorecards)
 - Monitor: [MONITOR.md](MONITOR.md) (`hotato monitor`: Vapi and Retell production calls, alert rules to Slack, PagerDuty or a webhook)
 - Review, trends and latency: [WORKSPACE.md](WORKSPACE.md) (review queue, trends) and [LATENCY-STAGES.md](LATENCY-STAGES.md)
 - CI gate: [CI.md](CI.md) and [CONTRACTS.md](CONTRACTS.md)
-- Team console: [CLOUD.md](CLOUD.md) (the team web app, self-hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](CLOUD-API.md)
+- Team console: [CLOUD.md](retired/CLOUD.md) (the team web app, self-hosted) and [SELF-HOST.md](SELF-HOST.md); its machine API: [CLOUD-API.md](retired/CLOUD-API.md)
 - Every command, with an example: [CLI.md](CLI.md)
 - Atlas: [hotato.dev/atlas](https://hotato.dev/atlas/) (public voice-agent failure modes across stacks)
 
@@ -21,7 +21,7 @@ check, and `prove` re-measures that stored evidence on every push, holding the
 build red until a fresh recording of the same moment clears it. This index maps
 every doc to the step it belongs to.
 
-New here? Run `hotato autopsy ./call.wav` on one recording
+New here? Run `hotato check ./call.wav` on one recording
 (**[AUTOPSY.md](AUTOPSY.md)**), or start with
 **[GETTING-STARTED.md](GETTING-STARTED.md)**. The whole loop on one page:
 **[LIFECYCLE.md](LIFECYCLE.md)**. Wiring hotato into your own agent repo
@@ -44,8 +44,7 @@ command): **[INIT.md](INIT.md)**.
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once; feed every hotato command from your platform
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
 - [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
-- [PRODUCTION-MONITORING.md](PRODUCTION-MONITORING.md) - turn production call events into offline regression candidates
-- [WORKSPACE.md](WORKSPACE.md) - `hotato serve` and `hotato console`: the self-hosted team web workspace and the live call console
+- [WORKSPACE.md](WORKSPACE.md) - `hotato ui` and `hotato ui --score-production`: the self-hosted team web workspace and the live call console
 - [SELF-HOST.md](SELF-HOST.md) - run the full workspace in your own VPC
 
 ## Working with audio
@@ -98,7 +97,6 @@ name that worked before 1.17 still runs unchanged.
 
 ### Observe
 
-- [OBSERVE.md](OBSERVE.md) - LLM and voice observability from your OpenTelemetry spans, locally
 - [TRACE.md](TRACE.md) - voice traces: the pipeline-event timeline
 - [OTEL.md](OTEL.md) - ingest OTel traces into the `voice_trace` span format
 - [OTEL-EXPORT.md](OTEL-EXPORT.md) - export findings as OTel spans to Langfuse, Phoenix, LangSmith
@@ -107,21 +105,17 @@ name that worked before 1.17 still runs unchanged.
 
 ### Test and simulate
 
-- [SIMULATE.md](SIMULATE.md) - render a scenario into a deterministic labelled conversation
-- [REDTEAM.md](REDTEAM.md) - the red-team caller probes by category, with severity, tactics, and the assert pack that scores each
 - [TESTS.md](TESTS.md) - persona-driven simulated chat conversations with per-criterion verdicts and pass rates
-- [IMPORT.md](IMPORT.md) - bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, with a report of every field not mapped
+- [IMPORT.md](retired/IMPORT.md) - bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, with a report of every field not mapped
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) - one file, one call, a per-dimension scorecard
 - [SUITES.md](SUITES.md) - four tiered deterministic corpus suites
 - [SUITE-RUN.md](SUITE-RUN.md) - execute a suite, per-dimension report
 - [GENERATIVE-CALLER.md](GENERATIVE-CALLER.md) - the bounded caller engine: scripts, graphs, replay
-- [DRIVE-A-CALL.md](DRIVE-A-CALL.md) - originate a call against a live agent, then score
+- [DRIVE-A-CALL.md](retired/DRIVE-A-CALL.md) - originate a call against a live agent, then score
 - [CALLER-LOAD.md](CALLER-LOAD.md) - replay a bounded caller program under load
-- [LOAD-AND-RECOVERY.md](LOAD-AND-RECOVERY.md) - schedule calls under load, keep per-call evidence
-- [COUNTEREXAMPLES.md](COUNTEREXAMPLES.md) - reduce a scripted failure to a minimal repro
-- [PIPER-CALLER-TTS.md](PIPER-CALLER-TTS.md) - local Piper TTS adapter for caller speech
+- [LOAD-AND-RECOVERY.md](retired/LOAD-AND-RECOVERY.md) - schedule calls under load, keep per-call evidence
+- [COUNTEREXAMPLES.md](retired/COUNTEREXAMPLES.md) - reduce a scripted failure to a minimal repro
 - [scenarios/browser-vs-pstn.md](scenarios/browser-vs-pstn.md) - score the same moment through telephony degradation
-- [scenarios/load-and-recovery.md](scenarios/load-and-recovery.md) - behaviour under concurrent load, with receipts
 
 ### Fix and gate, the long way
 
@@ -131,14 +125,14 @@ name that worked before 1.17 still runs unchanged.
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
 - [livekit-reporter.md](livekit-reporter.md) - attach to a LiveKit AgentSession: a turn-taking report and event log for every session
 - [pipecat-observer.md](pipecat-observer.md) - a Pipecat pipeline observer: a turn-taking report and event log for every bot session
-- [FIX-LOOP.md](FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
-- [FIX-PLANS.md](FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
-- [FIX-TRIAL.md](FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
-- [APPLY.md](APPLY.md) - guarded, clone-only staged apply of a fix patch
+- [FIX-LOOP.md](retired/FIX-LOOP.md) - the closed loop: find, fix, prove it is fixed
+- [FIX-PLANS.md](retired/FIX-PLANS.md) - the guarded fix ladder: diagnose, inspect, plan, apply
+- [FIX-TRIAL.md](retired/FIX-TRIAL.md) - before/after fix proof, fail-closed and clone-only
+- [APPLY.md](retired/APPLY.md) - guarded, clone-only staged apply of a fix patch
 - [RECAPTURE.md](RECAPTURE.md) - prove the current agent, not the frozen recording
 - [REPLAY.md](REPLAY.md) - replay a pinned caller against the agent under test in CI, so the PR stays red until the call passes
 - [RELEASE-COMPARE.md](RELEASE-COMPARE.md) - diff two releases per dimension
-- [CARDS.md](CARDS.md) - render one measured moment as a PR-native SVG card
+- [CARDS.md](retired/CARDS.md) - render one measured moment as a PR-native SVG card
 - [scenarios/false-interruption-replay.md](scenarios/false-interruption-replay.md) - a false-stop becomes a contract replayed in CI
 
 ### Pipe your stack in
@@ -147,15 +141,15 @@ name that worked before 1.17 still runs unchanged.
 - [SET-AND-FORGET.md](SET-AND-FORGET.md) - a passive scheduled sweep for regression monitoring
 - [TRANSPORT-RUNTIME.md](TRANSPORT-RUNTIME.md) - lifecycle, delivered media, and assertion facts across transports
 - [CALLER-SIDECAR-PROTOCOL.md](CALLER-SIDECAR-PROTOCOL.md) - the caller/transport sidecar WebSocket protocol
-- [LIVEKIT-CALLER-SESSION.md](LIVEKIT-CALLER-SESSION.md) - direct LiveKit room transport for the caller engine
+- [LIVEKIT-CALLER-SESSION.md](retired/LIVEKIT-CALLER-SESSION.md) - direct LiveKit room transport for the caller engine
 
 ### Fleet, reports, and benchmarks
 
-- [GUARDIAN-FLEET.md](GUARDIAN-FLEET.md) - a control plane running the evidence workflow continuously
+- [GUARDIAN-FLEET.md](retired/GUARDIAN-FLEET.md) - a control plane running the evidence workflow continuously
 - [REPORTS.md](REPORTS.md) - reporting surfaces: doctor, report, team, export
 - [BENCHMARK.md](BENCHMARK.md) - the measurement-error harness over labelled recordings
 - [BENCH-SPEC.md](BENCH-SPEC.md) - frozen batteries, scoring protocol, verify
-- [BENCHMARK-STACKS.md](BENCHMARK-STACKS.md) - run one battery through your configured stacks
+- [BENCHMARK-STACKS.md](retired/BENCHMARK-STACKS.md) - run one battery through your configured stacks
 
 ## Contributing
 

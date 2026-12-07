@@ -13,7 +13,7 @@ Seconds from the caller's onset to the agent going quiet.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | s |
-| Produced by | `hotato run --stereo call.wav --format json` |
+| Produced by | `hotato check call.wav --onset SECONDS --expect yield --format json` |
 | Registry | `envelope.v1 events[].verdict.seconds_to_yield` |
 
 ## How it is produced

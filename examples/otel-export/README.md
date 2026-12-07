@@ -6,7 +6,7 @@ OTLP collector. Exact environment per tool: `docs/OTEL-EXPORT.md`.
 ```bash
 pip install 'hotato[otel]'
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006      # e.g. a local Phoenix
-hotato autopsy --demo --otel
+hotato check --demo --otel
 ```
 
 From Python, after a turn-taking check:

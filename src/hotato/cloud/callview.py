@@ -1,6 +1,11 @@
-"""The call list and the call page: the list's search and filters, a call's
-verdict and per-metric results, and the two-channel waveform with one marker
-per incident that heads the call page.
+"""The call list and the call page: the list's search, filters, sort and
+timing columns, a call's verdict and fault rows, and the two-channel waveform
+with one marker per fault that heads the call page.
+
+Every number on both pages comes from the call's timing block
+(``timing.call_timing``): one definition per metric, the four fault names
+(talk-over, missed interruption, dead air, slow reply), and the glossary text
+as each number's tooltip. The 0-100 stability score is not shown.
 
 The waveform is drawn on the turn timeline's horizontal geometry
 (``turns._W``/``_GUT``/``_PW``), so the two drawings line up when both scale to
@@ -20,25 +25,39 @@ from sqlalchemy.orm import Session as DbSession
 
 from ..theme import REPORT as _C
 from . import db as m
-from . import queries, turns
+from . import queries, timing, turns
+from .style import FAULT_COLORS
 
 VERDICTS = ("pass", "fail")
-# The turn-taking checks every scored call is measured on, in page order.
-METRICS = (("barge-in", "Barge-in", "the agent stops when the caller takes the floor"),
-           ("talk-over", "Talk-over", "the agent does not start over the caller"),
-           ("dead-air", "Dead air", "no silence of 5 s or more"),
-           ("latency-spike", "Latency spike", "no silence of 2 s to 5 s"))
+# The four faults every scored call is measured on, in page order: (key, label,
+# the rule a call passes). Keys are timing.FAULT_KEYS; labels the fault names.
+METRICS = tuple((timing.FAULT_KEYS[f], f.capitalize(), rule) for f, rule in (
+    (timing.TALK_OVER, "the agent does not start over the caller"),
+    (timing.MISSED, f"the agent goes quiet within {timing.SEARCH_WINDOW_S:g} s when the "
+                    "caller cuts in"),
+    (timing.DEAD_AIR, f"no silence of {timing.DEAD_AIR_S:g} s or more"),
+    (timing.SLOW, f"every reply {timing.SLOW_REPLY_S:g} s or faster")))
 METRIC_LABELS = {k: label for k, label, _ in METRICS}
 _CRITICAL_LIKE = ('%"severity": "critical"%', '%"severity":"critical"%')
 
 
 def metric_key(incident_type: Any) -> str:
-    return str(incident_type or "").strip().lower().replace("_", "-")
+    """The fault key of a stored incident type or any old name for it
+    (barge-in -> missed-interruption, latency-spike -> slow-reply); an
+    unknown type keeps its own normalised name."""
+    raw = str(incident_type or "").strip().lower().replace("_", "-")
+    fault = timing.fault_name(raw)
+    return timing.FAULT_KEYS[fault] if fault else raw
 
 
 def metric_label(incident_type: Any) -> str:
     key = metric_key(incident_type)
     return METRIC_LABELS.get(key) or key.replace("-", " ").capitalize() or "Incident"
+
+
+def glossary() -> Dict[str, Dict[str, Any]]:
+    """timing.glossary() by key, for the tooltips."""
+    return {g["key"]: g for g in timing.glossary()}
 
 
 # ----------------------------------------------------------------- the list
@@ -55,15 +74,119 @@ def _day(raw: str) -> Optional[dt.datetime]:
         return None
 
 
+# The list's columns beyond the timing ones, sortable too: (key, label).
+BASE_SORTS = (("time", "Time"), ("agent", "Agent"), ("duration", "Duration"),
+              ("verdict", "Verdict"))
+_SQL_SORTS = {"time": m.Call.ts, "agent": m.Call.agent_id, "duration": m.Call.duration_s}
+_VERDICT_RANK = {"fail": 2, "pass": 1, "unscored": 0}
+# Above this many matching calls a timing or verdict sort reads only the newest
+# ones (the read models' own cap).
+SORT_LIMIT = queries.TIMING_LIMIT
+
+
+def parse_sort(raw: Optional[str]) -> Optional[Tuple[str, bool]]:
+    """``sort`` as (key, descending): ``-reply_p95_s`` is slowest first,
+    ``reply_p95_s`` fastest first; None for empty or unknown keys."""
+    s = (raw or "").strip()
+    desc = s.startswith("-")
+    key = s.lstrip("-")
+    known = {k for k, _l in BASE_SORTS} | {k for k, _l, _g in queries.TIMING_COLUMNS}
+    return (key, desc) if key in known else None
+
+
+class CallRows(list):
+    """One page of the call list, plus what its table shows: each row's timing
+    block (read once), the timing columns with their glossary text, the active
+    sort, and how many calls the project has at all (for the empty state).
+
+    ``server_sort`` is True when the route passed ``sort`` to
+    :func:`search_calls` (the whole match is sorted, page by page); otherwise
+    the page script sorts the rows shown."""
+
+    def __init__(self, rows=(), *, sort=None, server_sort=False, project_total=0,
+                 truncated=False):
+        super().__init__(rows)
+        self.timing = {c.id: timing.call_timing(c) for c in self}
+        self.sort = sort
+        self.server_sort = server_sort
+        self.project_total = project_total
+        self.truncated = truncated
+        self.columns = list_columns()
+        self.base_sorts = BASE_SORTS
+        self.glossary = glossary()
+
+    def cells(self, call: m.Call) -> List[Dict[str, Any]]:
+        return timing_cells(self.timing.get(call.id) or timing.call_timing(call))
+
+    def label(self, incident_type: Any) -> str:
+        return metric_label(incident_type)
+
+    def sort_href(self, key: str) -> str:
+        """The ``sort`` value a header link sets: worst first on the first
+        click (descending for timing columns and time), then flips."""
+        if self.sort and self.sort[0] == key:
+            return key if self.sort[1] else "-" + key
+        return key if key == "agent" else "-" + key
+
+    def sorted_as(self, key: str) -> str:
+        """aria-sort for a header."""
+        if not self.sort or self.sort[0] != key:
+            return "none"
+        return "descending" if self.sort[1] else "ascending"
+
+
+def list_columns() -> List[Dict[str, Any]]:
+    """The timing columns of the list (queries.TIMING_COLUMNS) with their
+    glossary definition and the fault each one reports."""
+    g = glossary()
+    out = []
+    for key, label, gkey in queries.TIMING_COLUMNS:
+        d = g.get(gkey, {})
+        out.append({"key": key, "label": label, "glossary": gkey,
+                    "definition": d.get("definition", ""), "unit": d.get("unit", "")})
+    return out
+
+
+def _fmt_cell(key: str, v: Any) -> str:
+    if v is None:
+        return "-"
+    if key.endswith("_count"):
+        return str(int(v))
+    return "0" if float(v) == 0 else f"{float(v):.2f}"
+
+
+def timing_cells(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """One cell per timing column for a list row: the text, the raw value (the
+    page script sorts by it), whether it shows a fault, and a tooltip when it
+    is empty."""
+    out = []
+    for key, _label, _g in queries.TIMING_COLUMNS:
+        v = block.get(key)
+        if key.startswith("reply_"):
+            hot = v is not None and float(v) > timing.SLOW_REPLY_S
+            why = ("Reply times are measured on the recording; this call's numbers come "
+                   "from its stored incidents." if block.get("source") == "incidents"
+                   else "No caller turn got a reply to measure.")
+        else:
+            hot = bool(v)
+            why = "Not measured: the recording was a single mixed channel."
+        out.append({"key": key, "text": _fmt_cell(key, v), "value": v, "hot": hot,
+                    "title": "" if v is not None else why})
+    return out
+
+
 def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdict: str = "",
                  incident_type: str = "", tag: str = "", since: str = "7d",
                  date_from: str = "", date_to: str = "", only_incidents: bool = False,
                  score_below: Optional[float] = None, page: int = 1,
-                 per_page: int = queries.PAGE) -> Tuple[List[m.Call], int]:
+                 per_page: int = queries.PAGE, sort: Optional[str] = None
+                 ) -> Tuple[CallRows, int]:
     """The call list: free text over the call id, the agent and the transcript;
     agent, verdict (pass = scored with no critical incident, fail = a critical
-    incident), metric (an incident of that type), tag and date filters. A
-    from/to date replaces the period."""
+    incident), fault (an incident of that stored type), tag and date filters.
+    A from/to date replaces the period. ``sort`` (see :func:`parse_sort`)
+    orders the whole match, newest first by default; ``None`` (the route did
+    not pass it) leaves sorting to the page script."""
     w = [m.Call.project_id == pid]
     start, end = _day(date_from), _day(date_to)
     if start or end:
@@ -99,13 +222,35 @@ def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdi
                            m.CallTranscript.search.contains(words, autoescape=True))))
     q_ = select(m.Call).where(*w)
     total = db.scalar(select(func.count()).select_from(q_.subquery())) or 0
-    rows = db.scalars(q_.order_by(m.Call.ts.desc(), m.Call.id)
-                      .offset((page - 1) * per_page).limit(per_page)).all()
-    return list(rows), total
+    project_total = total if len(w) == 1 else (db.scalar(
+        select(func.count()).select_from(m.Call).where(m.Call.project_id == pid)) or 0)
+    parsed = parse_sort(sort)
+    offset = (page - 1) * per_page
+    truncated = False
+    if parsed and parsed[0] in _SQL_SORTS:
+        col = _SQL_SORTS[parsed[0]]
+        order = [col.is_(None), col.desc() if parsed[1] else col.asc(), m.Call.ts.desc(),
+                 m.Call.id]
+        rows = list(db.scalars(q_.order_by(*order).offset(offset).limit(per_page)))
+    elif parsed:
+        every = list(db.scalars(q_.order_by(m.Call.ts.desc(), m.Call.id).limit(SORT_LIMIT)))
+        truncated = total > len(every)
+        if parsed[0] == "verdict":
+            every.sort(key=lambda c: _VERDICT_RANK[verdict_of(c)], reverse=parsed[1])
+        else:
+            every = queries.sort_by_timing(every, parsed[0], descending=parsed[1])
+        rows = every[offset:offset + per_page]
+    else:
+        rows = list(db.scalars(q_.order_by(m.Call.ts.desc(), m.Call.id)
+                               .offset(offset).limit(per_page)))
+    return CallRows(rows, sort=parsed or (("time", True) if sort is not None else None),
+                    server_sort=sort is not None, project_total=project_total,
+                    truncated=truncated), total
 
 
 def metric_options(db: DbSession, pid: str) -> List[str]:
-    """The incident types the project's calls carry, for the metric filter."""
+    """The incident types the project's calls carry, for the fault filter
+    (stored names; the page labels them with the fault names)."""
     seen = set()
     for (types,) in db.execute(select(m.Call.incident_types).where(
             m.Call.project_id == pid, m.Call.n_incidents > 0).distinct().limit(500)):
@@ -123,59 +268,119 @@ def verdict(call: m.Call) -> str:
     return "unscored" if call.score is None else "pass"
 
 
+def verdict_of(call: m.Call) -> str:
+    return verdict(call)
+
+
 def metric_chips(call: m.Call) -> List[Dict[str, Any]]:
-    """Per-metric results for the list row: one chip per incident type,
-    critical first."""
+    """The call's faults for the list row: one chip per fault with its count,
+    critical first, from the call's timing block (an interruption the agent
+    yielded to is no fault and gets no chip)."""
+    block = timing.call_timing(call)
     by: Dict[str, Dict[str, Any]] = {}
-    for inc in call.incidents or []:
-        key = metric_key(inc.get("type"))
-        c = by.setdefault(key, {"key": key, "label": metric_label(key), "n": 0,
+    for e in block.get("events") or []:
+        key = timing.FAULT_KEYS[e["fault"]]
+        c = by.setdefault(key, {"key": key, "label": METRIC_LABELS[key], "n": 0,
                                 "critical": False})
         c["n"] += 1
-        c["critical"] = c["critical"] or inc.get("severity") == "critical"
-    return sorted(by.values(), key=lambda c: (not c["critical"], c["label"]))
+        c["critical"] = c["critical"] or e.get("severity") == "critical"
+    order = [k for k, _l, _d in METRICS]
+    return sorted(by.values(), key=lambda c: (not c["critical"], order.index(c["key"])))
 
 
-def evaluators(call: m.Call, tl: Optional[dict]) -> List[Dict[str, Any]]:
-    """The call's metric verdicts: each turn-taking check passed, warned or
-    failed, with the measured value behind it. Empty for an unscored call."""
-    incs = list(call.incidents or [])
-    if call.score is None and not incs and not tl:
-        return []
+class Facts(list):
+    """The call page's fault rows (``timing.fact_rows``), each with the one
+    source its numbers come from, plus the timing block they were read from
+    (``timing``), the reply-time figures (``reply``), the call's fault events
+    (``events``) and the glossary by key (``glossary``)."""
+
+    def __init__(self, rows, block):
+        super().__init__(rows)
+        self.timing = block
+        self.glossary = glossary()
+        self.events = events_of(block)
+        self.reply = reply_figures(block)
+        self.measured = block.get("source") == "recording"
+        self.source = source_of(block)
+
+
+def source_of(block: Dict[str, Any], fault: Optional[str] = None) -> str:
+    """Where a fact's numbers come from, in words: one source per fact."""
+    if block.get("source") != "recording":
+        if fault == timing.SLOW:
+            return "the monitor's stored incidents, response gaps of 2 to 5 s"
+        return "the monitor's stored incidents"
+    if fault == timing.SLOW or fault is None:
+        return "the recording, one reply time per caller turn (hotato check engine)"
+    return "the recording, the scanner's incidents (hotato check engine)"
+
+
+def reply_figures(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Reply time P50, P95 and slowest of the call, each with its glossary
+    definition; value None when not measured."""
+    g = glossary()
     out = []
-    keys = [k for k, _l, _d in METRICS]
-    keys += sorted({metric_key(i.get("type")) for i in incs} - set(keys))
-    for key in keys:
-        mine = [i for i in incs if metric_key(i.get("type")) == key]
-        crit = [i for i in mine if i.get("severity") == "critical"]
-        state = "fail" if crit else "warn" if mine else "pass"
-        desc = next((d for k, _l, d in METRICS if k == key), "")
-        if mine:
-            first = (crit or mine)[0]
-            at = first.get("at_s")
-            times = ", ".join("%.2f s" % float(i.get("at_s") or 0) for i in mine[:3])
-            value = f"{len(mine)} at {times}" + (", ..." if len(mine) > 3 else "")
-            detail = str(first.get("detail") or "")
-        else:
-            at, value, detail = None, "none", ""
-        out.append({"key": key, "label": metric_label(key), "state": state, "value": value,
-                    "detail": detail, "desc": desc, "at_s": at})
-    if isinstance(tl, dict) and tl.get("duration"):
-        over = sum(b - a for a, b in turns._spans(tl, "talkover_spans"))
-        quiet = [b - a for a, b in turns.silences(tl)]
-        out.append({"key": "talk-over-seconds", "label": "Talk-over, total",
-                    "state": "measure", "value": f"{over:.2f} s", "detail": "",
-                    "desc": "seconds both parties spoke at once", "at_s": None})
-        out.append({"key": "longest-silence", "label": "Longest silence",
-                    "state": "measure", "value": f"{max(quiet, default=0.0):.2f} s",
-                    "detail": "", "desc": "the longest stretch with neither party speaking",
-                    "at_s": None})
+    for key, gkey in (("reply_p50_s", "reply_p50"), ("reply_p95_s", "reply_p95"),
+                      ("reply_max_s", "reply_max")):
+        v = block.get(key)
+        out.append({"key": key, "label": g[gkey]["name"], "value": v,
+                    "text": "-" if v is None else f"{float(v):.2f} s",
+                    "hot": v is not None and float(v) > timing.SLOW_REPLY_S,
+                    "glossary": gkey,
+                    "definition": g[gkey]["definition"] + " " + g["reply_time"]["definition"]})
+    return out
+
+
+def evaluators(call: m.Call, tl: Optional[dict]) -> Facts:
+    """The call's fault rows: one per fault, with its count, its measured
+    seconds and its rule on the same row (timing.fact_rows), each naming its
+    source. Empty for an unscored call with nothing stored."""
+    incs = list(call.incidents or [])
+    block = page_timing(call, tl)
+    if call.score is None and not incs and not tl:
+        return Facts([], block)
+    rows = []
+    for r in timing.fact_rows(block):
+        rows.append(dict(r, color=FAULT_COLORS[r["key"]],
+                         source=source_of(block, r["fault"])))
+    return Facts(rows, block)
+
+
+def page_timing(call: m.Call, tl: Optional[dict]) -> Dict[str, Any]:
+    """The timing block the call page reads, the same one its waveform marks:
+    the measured block when the timeline carries a current one, else the
+    block rebuilt from :func:`incidents_for` (the timeline's incidents, which
+    carry the pin refs, before the monitor event's)."""
+    block = (tl or {}).get("timing") if isinstance(tl, dict) else None
+    if timing.current(block):
+        return block
+    if not isinstance(tl, dict) or not tl.get("incidents"):
+        return timing.call_timing(call)
+    return timing.build(incidents=incidents_for(call, tl),
+                        duration_s=duration_of(call, tl, None), replies=None,
+                        source="incidents")
+
+
+def events_of(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The call's fault events in time order, numbered, each with its fault
+    key, label and colour: what the waveform marks and the events table lists."""
+    out = []
+    for e in block.get("events") or []:
+        if not e.get("fault") or e.get("at_s") is None:
+            continue
+        key = timing.FAULT_KEYS[e["fault"]]
+        out.append(dict(e, key=key, label=METRIC_LABELS[key], color=FAULT_COLORS[key]))
+    out.sort(key=lambda e: e["at_s"])
+    for n, e in enumerate(out, 1):
+        e["n"] = n
     return out
 
 
 def incidents_for(call: m.Call, tl: Optional[dict]) -> List[Dict[str, Any]]:
-    """The incidents the page marks: the timeline's (they carry the autopsy
-    ref) when it has them, else the monitor event's."""
+    """The stored incidents of the call: the timeline's (they carry the
+    autopsy ref ``hotato pin`` needs) when it has them, else the monitor
+    event's; each labelled with its fault name (``fault`` None when it is no
+    fault, such as an interruption the agent yielded to)."""
     src = (tl or {}).get("incidents") if isinstance(tl, dict) else None
     out = []
     for i in (src or call.incidents or []):
@@ -184,10 +389,10 @@ def incidents_for(call: m.Call, tl: Optional[dict]) -> List[Dict[str, Any]]:
         except (TypeError, ValueError):
             continue
         out.append({"type": str(i.get("type") or ""), "key": metric_key(i.get("type")),
-                    "label": metric_label(i.get("type")),
+                    "label": metric_label(i.get("type")), "fault": timing.fault_of(i),
                     "severity": str(i.get("severity") or ""), "at_s": at,
                     "detail": str(i.get("detail") or ""), "ref": i.get("ref"),
-                    "pinnable": metric_key(i.get("type")) in turns.PINNABLE})
+                    "pinnable": str(i.get("type") or "").replace("_", "-") in turns.PINNABLE})
     return sorted(out, key=lambda i: i["at_s"])
 
 
@@ -226,34 +431,70 @@ def peaks(path: Optional[str], buckets: int = 220):
         return None
 
 
-_LANE_H, _TOP = 52, 26
+_LANE_H, _ROW_H, _ROWS = 52, 15, 3
+_TOP = 12 + _ROWS * _ROW_H
 _CALLER_MID = _TOP + _LANE_H / 2
 _AGENT_MID = _TOP + _LANE_H + 8 + _LANE_H / 2
 _BOTTOM = _TOP + 2 * _LANE_H + 8
 _H = _BOTTOM + 26
 X0, PW, VW = turns._GUT, turns._PW, turns._W
+_CHAR_W = 7.0  # 12 px monospace, in viewBox units
 
 
 def _f(x: float) -> str:
     return f"{x:.1f}"
 
 
+def wave_events(tl: Optional[dict], incidents: Sequence[Dict[str, Any]],
+                duration: Optional[float] = None) -> List[Dict[str, Any]]:
+    """The fault events the waveform marks: the call's measured timing block
+    when the timeline carries a current one, else the block rebuilt from the
+    stored incidents (timing.build), so a call without a recording still gets
+    its markers."""
+    block = (tl or {}).get("timing") if isinstance(tl, dict) else None
+    if not timing.current(block):
+        block = timing.build(incidents=[dict(i) for i in incidents], duration_s=duration,
+                             replies=None, source="incidents")
+    return events_of(block)
+
+
+def _label_rows(xs: Sequence[float], widths: Sequence[float]) -> List[int]:
+    """A label row per marker so no two labels overlap: the first row whose
+    last label ends left of this one, else the row that ends first."""
+    ends = [-1e9] * _ROWS
+    rows = []
+    for x, w in zip(xs, widths):
+        row = next((r for r in range(_ROWS) if ends[r] + 6 <= x), None)
+        if row is None:
+            row = min(range(_ROWS), key=lambda r: ends[r])
+        ends[row] = x + w
+        rows.append(row)
+    return rows
+
+
 def waveform_svg(duration: float, pk, tl: Optional[dict], incidents: Sequence[Dict[str, Any]]):
     """The caller and agent channels (measured RMS envelope when the recording
-    is kept, else the timeline's speech spans), one labelled marker per incident
-    and a playhead the page script moves. Presentation attributes only (CSP)."""
+    is kept, else the timeline's speech spans), one marker per fault event
+    (coloured by fault, solid when critical, dashed when a warning, a band over
+    the moment's measured length, labels stacked so none overlap) and a
+    playhead the page script moves. Presentation attributes only (CSP)."""
     dur = float(duration) or 1.0
+    events = wave_events(tl, incidents, dur)
 
     def X(t: float) -> float:
         return X0 + max(0.0, min(float(t), dur)) / dur * PW
 
     label = [f"Two-channel waveform of a {dur:.1f} second call"]
-    label += [f"{i['label']} at {i['at_s']:.2f} s, {i['severity']}" for i in incidents]
+    label += [f"{e['label']} at {e['at_s']:.2f} s, {e['severity']}" for e in events]
     p = [f'<svg class="wave" viewBox="0 0 {VW} {_H}" width="100%" '
          f'preserveAspectRatio="xMinYMin meet" role="img" aria-label="{escape("; ".join(label))}" '
          f'font-family="ui-monospace, SFMono-Regular, Menlo, monospace">']
-    for name, mid, color in (("Caller", _CALLER_MID, _C["caller"]),
-                             ("Agent", _AGENT_MID, _C["agent"])):
+    for e in events:  # the moment's length, under everything else
+        if e.get("end_s") is not None and e["end_s"] > e["at_s"]:
+            p.append(f'<rect x="{_f(X(e["at_s"]))}" y="{_TOP - 4}" '
+                     f'width="{_f(max(2.0, X(e["end_s"]) - X(e["at_s"])))}" '
+                     f'height="{_BOTTOM - _TOP + 4}" fill="{e["color"]}" fill-opacity="0.16"/>')
+    for name, mid in (("Caller", _CALLER_MID), ("Agent", _AGENT_MID)):
         p.append(f'<text x="{X0 - 10}" y="{mid + 4:.0f}" fill="{_C["cream"]}" font-size="12" '
                  f'text-anchor="end">{name}</text>')
         p.append(f'<line x1="{X0}" y1="{mid:.0f}" x2="{X0 + PW}" y2="{mid:.0f}" '
@@ -281,18 +522,28 @@ def waveform_svg(duration: float, pk, tl: Optional[dict], incidents: Sequence[Di
         p.append(f'<text x="{_f(X(t))}" y="{_BOTTOM + 16}" fill="{_C["muted"]}" font-size="11" '
                  f'text-anchor="middle">{t:g}s</text>')
         t += step
-    for n, inc in enumerate(incidents, 1):
-        x = X(inc["at_s"])
-        color = _C["red"] if inc["severity"] == "critical" else _C["attention"]
-        name = escape(f"{inc['label']} at {inc['at_s']:.2f} s ({inc['severity']}): play from here")
-        p.append(f'<g class="mk" data-seek="{inc["at_s"]:.2f}" tabindex="0" role="button" '
-                 f'aria-label="{name}"><title>{name}</title>'
+    texts = [f"#{e['n']} {e['label']}" for e in events]
+    xs = [X(e["at_s"]) for e in events]
+    # a label that would run off the right edge is drawn leftwards of its line
+    lefts = [x + 4 + len(tx) * _CHAR_W > VW for x, tx in zip(xs, texts)]
+    starts = [x - 4 - len(tx) * _CHAR_W if lf else x + 4 for x, tx, lf in zip(xs, texts, lefts)]
+    rows = _label_rows(starts, [len(tx) * _CHAR_W for tx in texts])
+    for e, x, tx, lf, row in zip(events, xs, texts, lefts, rows):
+        color = e["color"]
+        crit = e["severity"] == "critical"
+        sev = "critical" if crit else "warning"
+        size = f", {e['size_s']:.2f} s" if e.get("size_s") else ""
+        name = escape(f"{e['label']} at {e['at_s']:.2f} s{size} ({sev}): play from here")
+        ty = 12 + row * _ROW_H + 10
+        dash = "" if crit else ' stroke-dasharray="4 3"'
+        p.append(f'<g class="mk" data-seek="{e["at_s"]:.2f}" data-fault="{e["key"]}" tabindex="0" '
+                 f'role="button" aria-label="{name}"><title>{name}</title>'
                  f'<rect x="{_f(x - 7)}" y="2" width="14" height="{_BOTTOM - 2}" fill="{color}" '
                  f'fill-opacity="0.001"/>'
-                 f'<line x1="{_f(x)}" y1="{_TOP - 4}" x2="{_f(x)}" y2="{_BOTTOM}" stroke="{color}" '
-                 f'stroke-width="2"/>'
-                 f'<text x="{_f(x + 4)}" y="{_TOP - 10}" fill="{color}" font-size="12" '
-                 f'font-weight="700">#{n} {escape(inc["label"])}</text></g>')
+                 f'<line x1="{_f(x)}" y1="{ty + 3}" x2="{_f(x)}" y2="{_BOTTOM}" stroke="{color}" '
+                 f'stroke-width="2"{dash}/>'
+                 f'<text x="{_f(x - 4 if lf else x + 4)}" y="{ty}" fill="{color}" font-size="12" '
+                 f'font-weight="700" text-anchor="{"end" if lf else "start"}">{escape(tx)}</text></g>')
     p.append(f'<line class="ph" x1="{X0}" y1="{_TOP - 4}" x2="{X0}" y2="{_BOTTOM}" '
              f'stroke="{_C["cream"]}" stroke-width="2" visibility="hidden"/>')
     p.append("</svg>")

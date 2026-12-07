@@ -50,7 +50,7 @@ A deterministic refusal raises `CounterexampleRefusal`, which carries a stable `
 
 ## The JSON contract
 
-The dataclass fields are the CLI's JSON keys. `SuiteResult`, `ContractVerifyResult`, `InvestigateResult`, `CounterexampleResult`, and `CounterexampleVerifyResult` mirror `hotato run`, `hotato contract verify`, `hotato investigate`, and `hotato counterexample`. A `SuiteResult.passed` is `exit_code == 0`, and `failed` is the count of failed scorable events. A NOT-SCORABLE or INCONCLUSIVE result keeps its own status; nothing is blended into a single number.
+The dataclass fields are the CLI's JSON keys. `SuiteResult`, `ContractVerifyResult`, and `InvestigateResult` mirror the JSON of `hotato check`, `hotato contract verify`, and `hotato check --rank`. A `SuiteResult.passed` is `exit_code == 0`, and `failed` is the count of failed scorable events. A NOT-SCORABLE or INCONCLUSIVE result keeps its own status; nothing is blended into a single number.
 
 ## Errors
 

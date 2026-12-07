@@ -25,6 +25,7 @@ from . import (
     ratelimit,
     runs,
     simrun,
+    trends,
     usage,
     web,
 )
@@ -78,6 +79,7 @@ def create_app(settings: Optional[Settings] = None, *,
     web.install_log_redaction()
     observability.configure_logging(settings)
     st.css, st.js = APP_CSS, APP_JS
+    trends.install(app)
     @app.exception_handler(deps.LoginRedirect)
     async def _login(request: Request, exc: deps.LoginRedirect):
         if request.url.path.startswith("/api/"):
@@ -105,6 +107,7 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(promptgen.router)
     from . import testset  # CI and schedule page, test-set API; before web
     testset.install(app)
+    app.include_router(trends.router)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)

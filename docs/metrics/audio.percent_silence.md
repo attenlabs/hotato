@@ -13,7 +13,7 @@ Share of frames the energy VAD marks inactive, per channel.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | % |
-| Produced by | `hotato report --stereo call.wav (acoustic table)` |
+| Produced by | `hotato check call.wav --out report.html (acoustic table)` |
 | Registry | `acoustic.channel_acoustics` |
 
 ## How it is produced

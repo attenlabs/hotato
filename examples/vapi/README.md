@@ -7,8 +7,8 @@ call bundled in the hotato install, so it needs no Vapi account and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack vapi
-hotato autopsy --demo
+hotato connect --setup vapi
+hotato check --demo
 hotato pin apx-6b6440627a76
 ```
 
@@ -27,15 +27,15 @@ audio leaves the machine.
 
 ```bash
 export VAPI_API_KEY=your-private-key
-hotato vapi health                         # recent calls and the health report
-hotato pull --stack vapi --limit 10        # recordings into hotato-pull-vapi/
+hotato scan --from vapi                         # recent calls and the health report
+hotato scan --from vapi --limit 10        # recordings into hotato-pull-vapi/
 hotato check hotato-pull-vapi/CALL.wav     # incidents for one call
 ```
 
 A single call by id:
 
 ```bash
-hotato capture --stack vapi --call-id CALL_ID --expect yield
+hotato scan --from vapi --call-id CALL_ID --expect yield
 ```
 
 Scoring is offline once the recording is on disk. The only network call is the

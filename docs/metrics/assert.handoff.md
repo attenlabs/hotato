@@ -13,7 +13,7 @@ The call was transferred to the expected destination.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: handoff)` |
+| Produced by | `hotato test run --assert FILE (kind: handoff)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

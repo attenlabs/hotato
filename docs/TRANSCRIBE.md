@@ -1,4 +1,4 @@
-# `hotato run --stereo call.wav --transcribe`: read a transcript next to the score
+# `hotato check call.wav --transcribe`: read a transcript next to the score
 
 Hotato's gold reference is a deterministic **energy VAD**: `did_yield`,
 `talk_over_sec`, and `seconds_to_yield` come from frame energy alone, and
@@ -32,7 +32,7 @@ into it.
 pip install 'hotato[transcribe]'
 
 # Score a call and attach a transcript next to the verdict:
-hotato run --stereo call.wav --transcribe --format json
+hotato check call.wav --transcribe --format json
 ```
 
 With the extra absent, `--transcribe` fails loud: a clean error, exit `2`,
@@ -42,22 +42,19 @@ never a silent skip.
 
 ```bash
 # base.en, device auto-detected:
-hotato run --stereo call.wav --transcribe
+hotato check call.wav --transcribe
 
 # pick a model + device:
-hotato run --stereo call.wav --transcribe --transcribe-model small.en \
+hotato check call.wav --transcribe --transcribe-model small.en \
   --transcribe-device cpu
-
-# also works on the diarized-mono path:
-hotato run --mono call.wav --diarize --transcribe
 ```
 
-`--transcribe` needs a **single** audio file: `--stereo`, or `--mono` when
-scoring through the `--diarize` front-end (it transcribes the same mono
-file the diarizer separated). Two separate `--caller`/`--agent` files
-raise a clean usage error naming `--stereo`, rather than guessing which
+`--transcribe` needs a **single** audio file: a two-channel recording, or a
+mono file scored through the `--diarize` front-end (it transcribes the same
+mono file the diarizer separated). Two separate `--caller`/`--agent` files
+raise a clean usage error, rather than guessing which
 channel to transcribe or silently dropping one. Combining `--transcribe`
-with the self-test battery (`--suite` / `--scenarios`+`--audio`) also raises
+with the self-test battery also raises
 a clean usage error, not a silent no-op, so CI never mistakes "flag ignored"
 for "flag applied."
 

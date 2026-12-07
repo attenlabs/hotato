@@ -64,7 +64,7 @@ python scripts/copy_lint.py       # the copy gate: plain, declarative, no overcl
 Try the tool end to end with no account, keys, or network:
 
 ```bash
-hotato start --demo               # sweep two bundled calls, write a dashboard, verify a contract
+hotato check --demo               # sweep two bundled calls, write a dashboard, verify a contract
 hotato --help                     # the public surface
 hotato lab --help                 # the deep toolkit behind it
 ```

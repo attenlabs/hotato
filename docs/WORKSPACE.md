@@ -1,4 +1,4 @@
-# The team workspace: `hotato serve` and `hotato console`
+# The team workspace: `hotato ui` and `hotato ui --score-production`
 
 A self-hosted, local web app for a team's voice-agent conversation QA:
 the live call feed (with pin-to-contract on every scored moment), suite
@@ -10,14 +10,14 @@ store the CLI writes, reading that data directly instead of passing a
 database file around.
 
 ```
-hotato serve --workspace default
+hotato ui --workspace default
 ```
 
 On first start it prints where it is listening, the bearer token, and the URL to
 open:
 
 ```
-hotato serve: workspace 'default'
+hotato ui : workspace 'default'
   registry:  /home/you/.hotato/fleet
   listening: http://127.0.0.1:8321
   token:     Ab3xQ_p1…                 (generated, stored 0600 at …/serve/default/token)
@@ -46,10 +46,10 @@ redirects to strip the token from the address bar (see [Auth](#auth)).
 Exit codes: `0` clean shutdown (Ctrl-C); `2` usage error (unusable registry or
 token, or the port was unavailable).
 
-## `hotato console`: the call console in one command
+## `hotato ui --score-production`: the call console in one command
 
 ```
-hotato console --production-db .hotato/production.sqlite3
+hotato ui --score-production --production-db .hotato/production.sqlite3
 ```
 
 One command, one process, one browser tab: `serve` with the production
@@ -89,7 +89,7 @@ The fleet registry and the production event store have different storage
 authorities. Pointing the workspace at both is explicit:
 
 ```bash
-hotato serve --workspace default \
+hotato ui --workspace default \
   --production-db .hotato/production.sqlite3
 ```
 
@@ -111,7 +111,7 @@ to the workspace being served.
 ### Score-on-arrival (`--score-production`)
 
 ```bash
-hotato serve --workspace default \
+hotato ui --workspace default \
   --production-db .hotato/production.sqlite3 --score-production
 ```
 
@@ -189,8 +189,7 @@ JavaScript off the page is complete as served (reload for the latest).
 
 The feed header shows **"N contracts protecting this agent"** -- a read-only
 `COUNT(*)` over the fleet registry's existing `contracts` table for the serve
-workspace, the same table `hotato fleet` registration and the pin route
-write through.
+workspace, the same table the pin route writes through.
 
 `/calls/<id>` is one call: per-dimension observations (candidate counts and
 worst measured magnitude per scan kind, each on its own), the ranked
@@ -200,9 +199,6 @@ from event-reported values; every hop row with its timestamp, latency, and
 declared authority), scorer version + config hash, the session's evidence
 lanes, a link to the production evidence plane, and the local audio path
 exactly as the evidence recorded it -- the recording stays on this machine.
-Where the session has finalized (`COMPLETE`/`DEGRADED`), the view also shows
-the exact `hotato production export-regression <id> --out DIR --db FILE`
-command that exports it as an offline-verifiable regression candidate.
 
 ### Trends (`/trends`)
 
@@ -249,7 +245,7 @@ and a UTC timestamp. `label_id` is the content address of the record; a new
 file never replaces an existing one. Labels are only written by this POST: no
 view and no worker writes one.
 
-`hotato rubric calibrate --review-labels DIR` reads these files and reports
+`hotato test calibrate --review-labels DIR` reads these files and reports
 per-rubric agreement (see [`docs/RUBRIC.md`](RUBRIC.md)).
 
 ### Pin-to-contract (`POST /calls/<id>/pin`)

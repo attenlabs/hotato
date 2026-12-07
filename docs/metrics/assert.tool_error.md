@@ -13,7 +13,7 @@ A tool span errored (or did not).
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: tool_error)` |
+| Produced by | `hotato test run --assert FILE (kind: tool_error)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

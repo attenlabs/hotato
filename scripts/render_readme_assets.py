@@ -5,7 +5,7 @@ Writes two files under docs/assets/:
 
 - ``hotato-demo-report.html``: the self-contained HTML report for the packaged
   demo battery of two REAL recorded failing calls, with the exact scored audio
-  embedded under each timeline (the same thing ``hotato demo`` renders).
+  embedded under each timeline (the same thing ``hotato check --demo`` renders).
 - ``hotato-demo-report.png``: a 1200 px wide screenshot of that page, cropped
   from the top of the page to the first fix card, so it shows the failing
   summary, at least one per-event timeline, and at least one fix card.

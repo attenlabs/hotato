@@ -279,6 +279,11 @@ def link_use(request: Request, t: str = Form(""), db: DbSession = Depends(get_db
         db.flush()
         _org, proj = web.open_self_serve_org(request, db, user, row.org_name or row.email)
         target = f"/p/{proj.id}/"
+    else:
+        proj = None
     from . import mfa
     db.commit()  # the account and the link's use, whatever the second factor does
+    if proj is not None:  # the demo's failing calls, so the new project has one to pin
+        from . import samples
+        samples.seed_new_project(request.app.state.settings, db, proj.id)
     return mfa.after_first_factor(request, db, user, target, method="email")

@@ -1,6 +1,6 @@
 # Rubric evaluation: the model-judged lane (`rubric.v1`)
 
-`hotato rubric` scores a call against a **user-authored rubric** with a
+`hotato test run --rubric` scores a call against a **user-authored rubric** with a
 pinned **local** model, structurally separate from the deterministic
 `assert.v1` wall: every result carries `deterministic: false` with full
 provenance, on its own report shelf, apart from any overall number.
@@ -49,13 +49,13 @@ rubrics:
 
 ```bash
 # advisory (exit 0 regardless of verdicts)
-hotato rubric run --rubrics rubrics.yaml --transcript call.json --trace trace.jsonl
+hotato test run --rubric rubrics.yaml --transcript call.json --trace trace.jsonl
 
 # opt into CI gating: a rubric FAIL exits 1; a judge ERROR with no FAIL exits 2
-hotato rubric run --rubrics rubrics.yaml --transcript call.json --gate
+hotato test run --rubric rubrics.yaml --transcript call.json --gate
 
 # re-query the model and DIFF against the cached verdict (surface drift)
-hotato rubric run --rubrics rubrics.yaml --transcript call.json --no-cache
+hotato test run --rubric rubrics.yaml --transcript call.json --no-cache
 ```
 
 Inside a conversation-test, author the rubric in the `assertions.rubric`
@@ -73,7 +73,7 @@ Quickstart with Ollama:
 ```bash
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 export HOTATO_JUDGE=ollama:qwen3:4b-instruct-2507-q4_K_M
-hotato rubric run --rubrics rubrics.yaml --transcript call.json
+hotato test run --rubric rubrics.yaml --transcript call.json
 ```
 
 Name the judge in one value, with `--judge` or the `HOTATO_JUDGE` variable:
@@ -90,11 +90,11 @@ Ollama `http://localhost:11434/v1`. With vLLM:
 
 ```bash
 vllm serve Qwen/Qwen3-4B-Instruct-2507 --port 8000
-hotato rubric run --rubrics rubrics.yaml --transcript call.json \
+hotato test run --rubric rubrics.yaml --transcript call.json \
   --judge openai-compat:http://localhost:8000/v1#Qwen/Qwen3-4B-Instruct-2507
 ```
 
-- `--judge` works on `rubric run`, `rubric calibrate` and `test run` (the
+- `--judge` works on `test run --rubric` and `test calibrate` (the
   rubric lane of a conversation test, and the judge of a simulated
   conversation). It replaces `--judge-provider`, `--judge-model` and
   `--judge-endpoint`: use one form or the other. Any of those three flags
@@ -116,7 +116,7 @@ commercial use; run `ollama pull qwen3:4b-instruct-2507-q4_K_M` once. When
 `HOTATO_JUDGE` overrides a model pinned in a rubric, a notice on stderr
 names both models. A redirect from the judge server to another host is
 refused unless `--judge-egress-opt-in` is set. Measure how often it
-agrees with your own labelled calls with `hotato rubric calibrate` (see
+agrees with your own labelled calls with `hotato test calibrate` (see
 [Calibration](#calibration-measured-credibility)); the report holds only
 the counts it computes.
 
@@ -165,10 +165,10 @@ the same pinned local judge, with the same provenance and caching.
 | `compliance-disclosure-read` | the required disclosure is read in full at the required point | policy | optional |
 
 ```bash
-hotato rubric packs                                   # list them (--format json)
-hotato rubric run --pack empathy --pack call-resolution --transcript call.json
-hotato rubric run --pack hallucination --transcript call.json --knowledge policy.md
-hotato rubric run --rubrics mine.yaml --pack task-completion --transcript call.json
+hotato test packs --rubric                                   # list them (--format json)
+hotato test run --rubric empathy --pack call-resolution --transcript call.json
+hotato test run --rubric hallucination --transcript call.json --knowledge policy.md
+hotato test run --rubric mine.yaml --pack task-completion --transcript call.json
 ```
 
 `--pack` is repeatable and combines with `--rubrics`; a rubric id that appears
@@ -232,7 +232,7 @@ The default local judge stays on the box, and so does an
 ## Calibration: measured credibility
 
 ```bash
-hotato rubric calibrate --labeled ./labeled --out agreement.json
+hotato test calibrate --labeled ./labeled --out agreement.json
 ```
 
 Each `*.json` item is `{rubric, transcript, trace?, label: pass|fail|inconclusive,
@@ -248,10 +248,10 @@ their method and provenance built in.
 ### Calibrating on review-queue labels
 
 ```bash
-hotato rubric calibrate --review-labels ~/.hotato/fleet/serve/default/review-labels
+hotato test calibrate --review-labels ~/.hotato/fleet/serve/default/review-labels
 ```
 
-`--review-labels DIR` reads the label files the `hotato console` review
+`--review-labels DIR` reads the label files the `hotato ui --score-production` review
 queue writes (`hotato.review-label.v1`, one JSON file per human pass/fail
 label; see [`docs/WORKSPACE.md`](WORKSPACE.md)). Each label already carries
 the automated verdict it reviews, so no judge runs. The report

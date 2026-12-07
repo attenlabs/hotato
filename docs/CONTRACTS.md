@@ -28,7 +28,7 @@ reports pass/fail.
 | **Re-scores** | the SAME `audio/event.wav` the contract was created from | a new call: the pinned caller channel replayed against the agent under test, recorded in this run | a new recording of the SAME stimulus against your live agent |
 | **A pass proves** | the evidence, policy, and scorer are still intact and still agree with the human label | the agent under test, given this incident's caller audio, now meets the label | the live agent's behavior on that stimulus still matches the label |
 | **Leaves open** | whether the agent's behavior has changed since | how faithfully the bridge reproduces the real carrier and earlier conversation ([`docs/REPLAY.md`](REPLAY.md)) | nothing extra -- this lane speaks to the live agent |
-| **Runs** | every push: `contract verify contracts/` | every push: `contract verify contracts/ --replay --agent TARGET` | when you recapture by hand, with `hotato drive`, or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
+| **Runs** | every push: `contract verify contracts/` | every push: `contract verify contracts/ --replay --agent TARGET` | when you recapture by hand or on a schedule -- see [`docs/RECAPTURE.md`](RECAPTURE.md) |
 
 A frozen-recording pass is necessary but not sufficient: the recording
 never changes, so it can only fail if someone edits the bundle's audio
@@ -56,7 +56,7 @@ refund-cutoff-001.hotato/
   source/
     call_metadata.json               # redacted-by-default: stack, category, expect
     stack_config_snapshot.json       # placeholder until populated by hand
-  policy/verify.yaml                 # the SAME subset `hotato verify --policy` reads
+  policy/verify.yaml                 # the SAME subset `hotato prove --policy` reads
   reports/
     initial.html                     # the full scored report at creation time
     after.html                       # placeholder until a fix is re-captured and verified
@@ -74,8 +74,8 @@ Every path above is also recorded, machine-readable, in
 From a candidate a sweep or scan already surfaced:
 
 ```bash
-hotato sweep --demo --format json > hotato-sweep.json
-hotato contract create --from-candidate hotato-sweep.json#1 \
+hotato scan --stereo call.wav --format json --out candidates.json
+hotato pin --promote candidates.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
@@ -87,7 +87,7 @@ hotato contract create --stereo bad-call.wav --onset 42.18 \
     --max-talk-over 0.6 --max-time-to-yield 1.0
 ```
 
-Both forms wrap the SAME round-trip guarantee `hotato fixture create`
+Both forms wrap the SAME round-trip guarantee `hotato pin`
 gives: the moment is scored immediately, and a not-scorable input (the
 agent silent at the onset, an unreadable file, a bad channel map) is
 refused with a clear reason and exit code 2 -- no bundle is written. A
@@ -107,7 +107,7 @@ recording's basename. Pass `--include-identifiers` to show them (in
 ### The opt-in diarized-mono path
 
 A single-channel recording can still become a contract, through the
-SAME quality-gated diarizer front-end `hotato run --mono --diarize`
+SAME quality-gated diarizer front-end the diarized-mono score
 uses:
 
 ```bash
@@ -164,7 +164,7 @@ for exactly what each kind of evidence lets you claim.
 
 A contract can carry its own `assertions` block (schema
 `hotato.contract.v1`; see `schema/contract.v1.json`) -- the same
-`{version, assertions}` document `hotato assert` reads from
+`{version, assertions}` document `hotato test run --assert` reads from
 `assertions.yaml`. When present, `contract verify` evaluates it through
 the SAME `assert.v1` engine and reports it as a per-contract
 `assertions` field, separate from the timing pass/fail in
@@ -182,8 +182,8 @@ result shape and `hotato.assert_` for the five deterministic kinds.
 ## Inspect
 
 ```bash
-hotato contract inspect contracts/refund-cutoff-001.hotato
-hotato contract inspect contracts/refund-cutoff-001.hotato/contract.json --format json
+hotato pin --inspect contracts/refund-cutoff-001.hotato
+hotato pin --inspect contracts/refund-cutoff-001.hotato/contract.json --format json
 ```
 
 ## Pack / unpack
@@ -191,11 +191,11 @@ hotato contract inspect contracts/refund-cutoff-001.hotato/contract.json --forma
 A bundle directory travels as one file:
 
 ```bash
-hotato contract pack contracts/refund-cutoff-001.hotato
+hotato pin --pack contracts/refund-cutoff-001.hotato
 # -> contracts/refund-cutoff-001.hotato.pack (deterministic; a MANIFEST.sha256.json
 #    of every member travels inside it)
 
-hotato contract unpack contracts/refund-cutoff-001.hotato.pack \
+hotato pin --unpack contracts/refund-cutoff-001.hotato.pack \
     --out contracts/refund-cutoff-001.hotato
 # every member is verified against the packed sha256 manifest; any mismatch
 # (a corrupt or tampered archive) is refused (exit 2) and nothing partial is
@@ -262,11 +262,11 @@ coincides with the change, distinct from a controlled experiment. See
   [`docs/RECAPTURE.md`](RECAPTURE.md)
 - The underlying regression-fixture primitive `contract create` wraps:
   [`docs/BAD-CALL-TO-CI.md`](BAD-CALL-TO-CI.md)
-- Battery-scale before/after proof: [`docs/FIX-LOOP.md`](FIX-LOOP.md)
+- Battery-scale before/after proof: [`docs/FIX-LOOP.md`](retired/FIX-LOOP.md)
 - Input-health (trust doctor): [`docs/TRUST.md`](TRUST.md) ·
   [`docs/TRUST-MATRIX.md`](TRUST-MATRIX.md)
 - Diarized-mono scoring: [`docs/DIARIZE.md`](DIARIZE.md)
-- PR cards (one measured moment as an image): [`docs/CARDS.md`](CARDS.md)
+- PR cards (one measured moment as an image): [`docs/CARDS.md`](retired/CARDS.md)
 - Attaching a voice trace (observability bridge): [`docs/TRACE.md`](TRACE.md) ·
   [`docs/OTEL.md`](OTEL.md)
 - Audio-handling rules (what raw audio may contain, redaction limits,

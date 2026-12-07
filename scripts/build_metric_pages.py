@@ -57,11 +57,11 @@ MEASURED_LINKS = {
 FAMILY_LINKS = {
     "Timing and turn-taking": ("Methodology", "../../METHODOLOGY.md"),
     "Latency by stage": ("Latency stages", "../LATENCY-STAGES.md"),
-    "Safety and compliance": ("Red-team probes", "../REDTEAM.md"),
+    "Safety and compliance": ("Red-team probes", "../retired/REDTEAM.md"),
     "Custom": ("Custom metrics", "../CUSTOM-METRICS.md"),
 }
 ID_LINKS = {
-    "reliability.": ("Reliability rates", "../SIMULATE.md#reliability-pass1--passk--passk"),
+    "reliability.": ("Reliability rates", "../retired/SIMULATE.md#reliability-pass1--passk--passk"),
 }
 
 

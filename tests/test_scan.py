@@ -157,8 +157,8 @@ def test_header_states_the_labeling_contract(long_call, capsys):
     assert cli.main(["scan", "--stereo", path]) == 0
     out = capsys.readouterr().out
     assert ("Candidates are timing events. You decide the expected behavior; "
-            "label with: hotato fixture create --onset 42.18 "
-            "--expect yield") in out
+            "label with: hotato pin --stereo WAV --onset 42.18 "
+            "--expect yield --id ID --out DIR") in out
 
 
 # --- agent self-truncation with a silent caller ---------------------------
@@ -520,3 +520,19 @@ def test_agent_that_keeps_the_floor_after_the_caller_is_not_a_response_gap():
                 "08-rapid-turn-taking"):
         kinds = {c["kind"] for c in scan_recording(_bundled(sid))["candidates"]}
         assert "long_response_gap" not in kinds, sid
+
+
+def test_the_pin_hint_parses_with_the_real_cli(tmp_path):
+    """The command the scan header prints must be a valid `hotato pin` line."""
+    import re
+    import shlex
+
+    m = re.search(r"label with: (hotato pin [^(]*?)\s*\(", scan_mod.SCAN_NOTE)
+    assert m, scan_mod.SCAN_NOTE
+    line = m.group(1).replace("WAV", str(tmp_path / "call.wav")).replace("42.18", "5").replace("ID", "found-1").replace("DIR", str(tmp_path))
+    argv = shlex.split(line)[1:]
+    parser = cli.build_parser()
+    from hotato import retire
+
+    args = parser.parse_args(retire.fold(parser, argv) or argv)  # parse only, never run
+    assert args.id == "found-1" and args.expect == "yield"

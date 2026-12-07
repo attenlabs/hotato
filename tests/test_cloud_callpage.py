@@ -65,6 +65,7 @@ def event(call_id, **kw):
 
 BARGE = {"type": "barge-in", "severity": "critical", "at_s": 1.99,
          "detail": "overlap=2.51s  agent did not go silent within 3.0s"}
+SPIKE = {"type": "latency-spike", "severity": "warning", "at_s": 20.0, "detail": "gap=2.60s"}
 GAP = {"type": "latency-spike", "severity": "warning", "at_s": 4.0, "detail": "2.4 s gap"}
 
 
@@ -153,7 +154,9 @@ def test_search_matches_call_id_agent_and_transcript_text(alice):
     assert ids("q=refund") == ["vapi-002"]          # transcript text, any case
     assert ids("q=refund+for+my") == ["vapi-002"]
     assert ids("q=100%25") == []                     # a literal %, not a wildcard
-    assert "No calls here" in alice.page(f"{p}?q=nothing-like-this").text
+    # a project with calls and no match says so, and offers every call
+    nomatch = alice.page(f"{p}?q=nothing-like-this").text
+    assert "No calls match" in nomatch and "3 calls in this project" in nomatch
     assert 'value="refund"' in alice.page(f"{p}?q=refund").text
 
 
@@ -188,7 +191,9 @@ def test_filters_verdict_metric_tag_and_dates(app, alice):
     assert '<option value="needs review"' in listing and 'class="chip tag"' in listing
     # verdict and metric chips render; the bulk form posts to the test set route
     assert 'class="chip fail">fail<' in listing and 'class="chip unscored">not scored<' in listing
-    assert "Latency spike" in listing and f'action="/p/{alice.pid}/calls/testset"' in listing
+    # the four fault names, never the old ones (latency spike is a slow reply)
+    assert "Slow reply" in listing and f'action="/p/{alice.pid}/calls/testset"' in listing
+    assert "Latency spike" not in listing and "Stability score" not in listing
 
 
 def test_search_query_unit(app, alice):
@@ -215,17 +220,34 @@ def test_call_page_layout_waveform_transcript_and_verdicts(app, alice):
     assert 'class="chip fail">fail<' in body and "agent-a" in body
     # the waveform heads the page, with one seekable marker per incident and a playhead
     assert body.index('class="wave"') < body.index('class="tl-svg"')
-    assert 'data-seek="1.99"' in body and "#1 Barge-in" in body and 'class="ph"' in body
+    assert 'data-seek="1.99"' in body and "#1 Missed interruption" in body and 'class="ph"' in body
+    assert 'data-fault="missed-interruption"' in body and 'data-seek="2.00"' in body
     assert 'id="call-audio"' in body and 'data-callview' in body and "data-playhead" in body
     # transcript lines carry their time for seeking and highlighting
     assert body.count('class="tline') == 2 and 'data-t="1.99"' in body
     assert "Wait, stop, I need to cancel" in body and "Source: vapi." in body
-    # metric verdicts with the measured values
-    assert "Stability score" in body and "Talk-over, total" in body and "2.48 s" in body
-    assert re.search(r'class="chip fail">fail</span>\s*<span class="ename">Barge-in', body)
-    assert re.search(r'class="chip pass">pass</span>\s*<span class="ename">Dead air', body)
-    # one-click add to test set, with the CLI command kept as the secondary path
-    assert f'action="/p/{alice.pid}/calls/{pk}/testset"' in body and "Add to test set" in body
+    # one row per fault (timing.fact_rows), the rule and one source on the row; the
+    # retired stability score and the contradicting talk-over total are gone
+    assert "Stability score" not in body and "Talk-over, total" not in body
+    assert re.search(r'>Missed interruption</span>\s*<span class="chip fail">fail</span>\s*'
+                     r'<button type="button" class="link mono" data-seek="2.00">1, 2.48 s in all', body)
+    assert re.search(r'>Talk-over</span>\s*<span class="chip pass">pass</span>', body)
+    assert re.search(r'>Dead air</span>\s*<span class="chip pass">pass</span>', body)
+    assert body.count("Source: the monitor") == 4
+    assert "Reply time is measured on the recording" in body
+    # the definitions every number on the page uses (timing.glossary)
+    assert "The median reply time: half the replies were this fast or faster." in body
+    # measured on the kept recording (timing.backfill), the rows name the recording
+    from hotato.cloud import timing
+    with app.state.sessions() as db:
+        assert timing.backfill(db, app.state.settings.artifact_dir)["measured"] == 1
+        db.commit()
+    body = alice.page(f"/p/{alice.pid}/calls/{pk}").text
+    assert body.count("Source: the recording") == 4 and "Source: the monitor" not in body
+    assert "no caller turn on this call got a reply to measure" in body
+    # one-click "make this a regression test", with the CLI command kept as the secondary path
+    assert f'action="/p/{alice.pid}/calls/{pk}/testset"' in body
+    assert "Make this a regression test" in body and 'id="regression"' in body
     assert 'data-copy="pin-cmd"' in body and re.search(r"hotato pin apx-[0-9a-f]{12}#1", body)
     assert ' style="' not in body and "<script>" not in body
 
@@ -236,8 +258,11 @@ def test_call_page_without_transcript_or_recording(app, alice):
     body = alice.page(f"/p/{alice.pid}/calls/{pk}").text
     assert ">Transcript<" not in body                   # no placeholder panel
     assert 'id="call-audio"' not in body and "/testset\"" not in body
-    # the incident markers still draw on the call's duration
-    assert 'class="wave"' in body and 'data-seek="1.99"' in body
+    # the fault markers still draw on the call's duration, from the stored incidents
+    assert 'class="wave"' in body and 'data-seek="1.99"' in body and "#1 Missed interruption" in body
+    assert "Reply time is measured on the recording" in body
+    # "make this a regression test" stays visible and says why it is not one click here
+    assert "Make this a regression test" in body and 'href="#regression"' in body
 
 
 def test_transcript_api_validates_and_replaces(app, alice):
@@ -581,3 +606,113 @@ def test_call_page_evaluator_panel_defines_each_timing_number(app, alice):
     page = alice.page(f"/p/{alice.pid}/calls/{call_pk(app, 'vapi-gl')}").text
     for key in ("reply_p50", "reply_p95", "reply_max", "talk_over_rate"):
         assert f'title="{str(escape(timing.GLOSSARY[key]["definition"]))}"' in page, key
+
+
+# ------------------------------------------------- timing columns, sort, states
+
+def _measured(call_id, replies, incidents=(), duration=30.0, **kw):
+    """An unsaved Call carrying a measured timing block (timing.build)."""
+    from hotato.cloud import timing
+    block = timing.build(incidents=list(incidents), duration_s=duration, replies=[
+        {"end_s": float(i), "onset_s": float(i) + r, "reply_s": r} for i, r in enumerate(replies)])
+    return m.Call(id=call_id, call_id=call_id, project_id="p", stack="vapi", agent_id="a",
+                  duration_s=duration, score=100.0, incidents=list(incidents),
+                  timeline={"timing": block}, **kw)
+
+
+def test_list_columns_cells_and_fault_chips():
+    from hotato.cloud import queries, timing
+    cols = callview.list_columns()
+    assert [c["key"] for c in cols] == [k for k, _l, _g in queries.TIMING_COLUMNS]
+    assert cols[1]["definition"] == timing.GLOSSARY["reply_p95"]["definition"]
+    # a slow reply is the scanner's latency-spike incident (the timing layer's definition)
+    c = _measured("c1", [0.4, 0.6, 2.6], incidents=[BARGE, SPIKE])
+    cells = {x["key"]: x for x in callview.timing_cells(timing.call_timing(c))}
+    assert cells["reply_p95_s"]["text"] == "2.40" and cells["reply_p95_s"]["hot"]
+    assert cells["reply_p50_s"]["text"] == "0.60" and not cells["reply_p50_s"]["hot"]
+    assert cells["missed_interruption_count"]["text"] == "1" and cells["slow_reply_count"]["text"] == "1"
+    assert cells["talk_over_s"]["text"] == "0" and not cells["talk_over_s"]["hot"]
+    chips = callview.metric_chips(c)
+    assert [(x["label"], x["critical"]) for x in chips] == [("Missed interruption", True),
+                                                             ("Slow reply", False)]
+    # a call with only stored incidents has no reply time, and the cell says why
+    bare = m.Call(id="b", call_id="b", project_id="p", incidents=[GAP], duration_s=10.0, score=100.0)
+    cell = callview.timing_cells(timing.call_timing(bare))[0]
+    assert cell["text"] == "-" and "measured on the recording" in cell["title"]
+
+
+def test_old_names_map_onto_the_four_faults():
+    assert callview.metric_label("barge-in") == "Missed interruption"
+    assert callview.metric_label("latency_spike") == "Slow reply"
+    assert callview.metric_label("dead-air") == "Dead air"
+    assert callview.metric_label("talk_over") == "Talk-over"
+    assert [label for _k, label, _r in callview.METRICS] == [
+        "Talk-over", "Missed interruption", "Dead air", "Slow reply"]
+
+
+def test_call_page_facts_read_the_measured_block():
+    c = _measured("f1", [0.5, 1.0, 3.0], incidents=[SPIKE])
+    facts = callview.evaluators(c, c.timeline)
+    assert [r["label"] for r in facts] == ["Talk-over", "Missed interruption", "Dead air",
+                                           "Slow reply"]
+    assert all(r["source"].startswith("the recording") for r in facts)
+    assert [r["text"] for r in facts.reply] == ["1.00 s", "2.80 s", "3.00 s"]
+    assert facts.reply[1]["hot"] and "95 in 100 replies" in facts.reply[1]["definition"]
+    slow = facts[3]
+    assert slow["state"] == "warn" and slow["value"].startswith("1 response gap of 2 to 5 s, longest 2.60 s")
+    assert [e["label"] for e in facts.events] == ["Slow reply"] and facts.events[0]["n"] == 1
+
+
+def test_waveform_labels_never_overlap():
+    rows = callview._label_rows([100, 110, 120, 400], [150, 150, 150, 50])
+    assert rows == [0, 1, 2, 0]
+    c = _measured("w1", [0.5], incidents=[
+        {"type": "barge-in", "severity": "critical", "at_s": 1.0,
+         "detail": "overlap=2.51s  agent did not go silent within 3.0s"},
+        {"type": "dead-air", "severity": "warning", "at_s": 1.2, "detail": "gap=5.10s"}])
+    svg = str(callview.waveform_svg(30.0, None, c.timeline, []))
+    ys = re.findall(r'<text x="[0-9.]+" y="([0-9]+)" fill="[^"]+" font-size="12" font-weight="700"', svg)
+    assert len(ys) == 2 and len(set(ys)) == 2           # two close markers, two label rows
+    assert 'data-fault="missed-interruption"' in svg and 'data-fault="dead-air"' in svg
+    assert 'stroke-dasharray="4 3"' in svg               # the warning is dashed
+
+
+def test_server_sort_orders_the_whole_match(app, alice):
+    from hotato.cloud import timing
+    push(alice, *(event(f"s-{i}") for i in range(4)))
+    with app.state.sessions() as db:
+        for i, cid in enumerate(("s-0", "s-1", "s-2", "s-3")):
+            c = db.scalar(select(m.Call).where(m.Call.call_id == cid))
+            if i != 3:      # s-3 keeps no reply times: it sorts last either way
+                timing.store(c, timing.build(incidents=[], duration_s=12.0, replies=[
+                    {"end_s": 1.0, "onset_s": 1.0 + r, "reply_s": r} for r in (0.5 + i, 1.0 + i)]))
+        db.commit()
+        rows, total = callview.search_calls(db, alice.pid, sort="-reply_p95_s", per_page=2)
+        assert total == 4 and [c.call_id for c in rows] == ["s-2", "s-1"]
+        assert rows.server_sort and rows.sort == ("reply_p95_s", True)
+        rows, _ = callview.search_calls(db, alice.pid, sort="-reply_p95_s", per_page=2, page=2)
+        assert [c.call_id for c in rows] == ["s-0", "s-3"]
+        rows, _ = callview.search_calls(db, alice.pid, sort="reply_p95_s")
+        assert [c.call_id for c in rows] == ["s-0", "s-1", "s-2", "s-3"]
+        assert rows.sort_href("reply_p95_s") == "-reply_p95_s"
+        rows, _ = callview.search_calls(db, alice.pid, sort="not-a-column")
+        assert rows.sort == ("time", True)
+        rows, _ = callview.search_calls(db, alice.pid)       # the route passes no sort
+        assert not rows.server_sort and rows.sort is None and rows.project_total == 4
+    assert callview.parse_sort("-duration") == ("duration", True)
+    assert callview.parse_sort("verdict") == ("verdict", False) and callview.parse_sort("x") is None
+    # without the route's sort the headers sort the page in the browser
+    body = alice.page(f"/p/{alice.pid}/calls").text
+    assert 'data-sort-key="reply_p95_s"' in body and 'aria-sort="none"' in body
+    assert 'data-v-reply_p95_s="2.' in body and "Reply P95" in body
+    assert "Stability score" not in body and "Score below" not in body
+
+
+def test_empty_project_points_to_connect_and_has_a_loading_note(alice):
+    body = alice.page(f"/p/{alice.pid}/calls").text
+    assert "No calls yet" in body and f'href="/p/{alice.pid}/settings#con"' in body
+    assert "Connect a platform" in body and "Send calls from the command line" in body
+    assert 'aria-label="Search and filter calls"' not in body    # nothing to filter yet
+    push(alice, event("l-1"))
+    body = alice.page(f"/p/{alice.pid}/calls").text
+    assert "data-loading-note hidden" in body and "data-loading-form" in body

@@ -13,7 +13,7 @@ Judges whether the agent acknowledges a problem or feeling the caller states bef
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack empathy --transcript call.json` |
+| Produced by | `hotato test run --rubric empathy --transcript call.json` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

@@ -58,8 +58,8 @@ hotato test run refund.yaml --agent retell:<agent-id> --egress-opt-in --format j
 
 `--agent` takes:
 
-- `chat:URL` (or a bare `http(s)` URL): the chat HTTP contract of
-  `hotato simulate --chat` (`POST {conversation_id, turn_index, text}` ->
+- `chat:URL` (or a bare `http(s)` URL): the chat HTTP contract
+  (`POST {conversation_id, turn_index, text}` ->
   `{text}`). Tool calls are not part of that contract.
 - `vapi:ASSISTANT_ID`: Vapi's chat API (`POST /chat`, later turns pass
   `previousChatId`). Key from `VAPI_API_KEY` or `hotato connect vapi`.

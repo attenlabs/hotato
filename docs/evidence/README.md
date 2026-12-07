@@ -10,7 +10,7 @@ verdict is not.
 
 Ranked by how hard it is to fake:
 
-1. **The bundled demo.** `hotato demo` scores two recorded calls a
+1. **The bundled demo.** `hotato check --demo --all` scores two recorded calls a
    provider-default agent fails, offline, in under a minute. You see the FAILs,
    the timelines, and the fix cards on your own machine. No account, no upload.
 2. **The real battery.** `corpus/vapi-defaults/` is 12 scripted calls against a
