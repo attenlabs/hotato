@@ -54,7 +54,7 @@ __all__ = [
 SCHEMA_VERSION = "hotato.proof.v1"
 
 # The fixed lane order (activated lanes appear in this order in ``lanes``).
-LANES = ("contracts", "suite", "verify", "gauntlet")
+LANES = ("contracts", "variants", "suite", "verify", "gauntlet")
 
 VERDICT_PASS = "pass"
 VERDICT_FAIL = "fail"
@@ -87,6 +87,7 @@ CLAIM_SCOPES = (
 # grounds the candidate identity (see :func:`_lane_claim_scope`).
 _LANE_BASE_SCOPE = {
     "contracts": SCOPE_CAPTURED_EVIDENCE,
+    "variants": SCOPE_TEST_SUITE,
     "suite": SCOPE_TEST_SUITE,
     "verify": SCOPE_TEST_SUITE,
     "gauntlet": SCOPE_TEST_SUITE,
@@ -312,6 +313,30 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     return entry
 
 
+def _lane_variants(path: str, replay: Dict[str, Any], n: int,
+                   seed: Optional[int]) -> Dict[str, Any]:
+    from . import variants as _variants
+
+    evidence = [_input_evidence(path)]
+    try:
+        res = _variants.run_variants(path, replay, n, seed=seed)
+    except ValueError:
+        return _lane("variants", VERDICT_REFUSED, {}, evidence,
+                     refusal="the variants lane refused the input: no usable "
+                             "two-channel contract to build callers from")
+    if not res["variants"]:
+        return _lane("variants", VERDICT_REFUSED, {}, evidence,
+                     refusal="no two-channel contract to build variants from")
+    s = _variants.summarize(res)
+    entry = _lane("variants", VERDICT_PASS if not s["failed"] else VERDICT_FAIL,
+                  {"variants": s["total"], "held": s["held"],
+                   "failed": len(s["failed"])}, evidence)
+    entry["mode"] = "replay"
+    entry["variants"] = res["variants"]
+    entry["skipped"] = res["skipped"]
+    return entry
+
+
 def _lane_suite(suite_path: str, agent: str) -> Dict[str, Any]:
     from . import suite_run as _suite_run
 
@@ -426,6 +451,8 @@ def run_prove(
     provider: Optional[str] = None,
     deployment_id: Optional[str] = None,
     replay: Optional[Dict[str, Any]] = None,
+    variants: Optional[int] = None,
+    variants_seed: Optional[int] = None,
     sink: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run every activated evidence lane through its existing module function
@@ -444,6 +471,10 @@ def run_prove(
                          "of them)")
     if replay is not None and contracts is None:
         raise ValueError("--replay-agent only accompanies --contracts DIR")
+    if variants is not None and (contracts is None or replay is None):
+        raise ValueError("--variants N needs --contracts DIR and --replay-agent "
+                         "TARGET: variants are new callers built from the "
+                         "pinned call, run against the agent")
     if contracts is None and suite is None and before is None and not gauntlet:
         raise ValueError(
             "no evidence lane activated. hotato prove composes lanes you "
@@ -462,6 +493,8 @@ def run_prove(
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
         lanes.append(_lane_contracts(contracts, replay, sink))
+    if variants is not None:
+        lanes.append(_lane_variants(contracts, replay, variants, variants_seed))
     if suite is not None:
         lanes.append(_lane_suite(suite, agent))
     if before is not None:
@@ -612,6 +645,10 @@ def render_text(proof: Dict[str, Any],
     if proof_path:
         lines.append(f"proof: {proof_path}")
     lines.append(f"content_id: {proof['content_id']}")
+    for entry in proof["lanes"]:
+        if entry["lane"] == "variants" and "variants" in entry:
+            from . import variants as _variants
+            lines.extend(_variants.render_lines(entry))
     for entry in proof["lanes"]:
         if entry["lane"] == "contracts" and entry.get("mode") != "replay":
             lines.append(
