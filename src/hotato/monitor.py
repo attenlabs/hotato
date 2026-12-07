@@ -392,9 +392,20 @@ def _metrics(event: dict, extra: Dict[str, Optional[float]]) -> Dict[str, Option
     return m
 
 
+# The scanner's detail of an interruption the agent yielded to (scan.candidate_detail).
+YIELDED_DETAIL = "agent went silent"
+
+
+def yielded(inc: dict) -> bool:
+    """True for a barge-in the agent yielded to (it went quiet within the search
+    window): a handled interruption, not a missed one, so no rule fires on it."""
+    return inc.get("type") == "barge-in" and YIELDED_DETAIL in str(inc.get("detail") or "")
+
+
 def _hit(rule: dict, event: dict, metrics: Dict[str, Optional[float]]) -> Optional[bool]:
     """True/False, or None when the call carries no data for this rule (an
-    unscored call, or a score on a mono call): neither a hit nor a clear."""
+    unscored call, or a score on a mono call): neither a hit nor a clear. An
+    incident rule never matches an interruption the agent yielded to."""
     when = rule["when"]
     if "drift" in when:
         return None  # judged against the rule's own series in Monitor._evaluate
@@ -407,7 +418,7 @@ def _hit(rule: dict, event: dict, metrics: Dict[str, Optional[float]]) -> Option
         return None
     floor = SEVERITIES.index(when["severity_at_least"])
     for inc in event["incidents"]:
-        if when["incident_type"] not in ("any", inc["type"]):
+        if when["incident_type"] not in ("any", inc["type"]) or yielded(inc):
             continue
         if SEVERITIES.index(inc["severity"]) >= floor:
             return True

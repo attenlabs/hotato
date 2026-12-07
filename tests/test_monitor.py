@@ -778,3 +778,21 @@ def test_cli_refuses_a_bad_email_recipient(tmp_path, capsys):
                             "channels": ["email"]}])
     assert cli.main(["monitor", "test-alert", "--rules", rp, "--email-to", "x"]) == 2
     assert "not an email address" in capsys.readouterr().err
+
+
+def test_a_missed_interruption_rule_skips_interruptions_the_agent_yielded_to():
+    # The walkthrough's call: one barge-in the agent yielded to ("agent went
+    # silent after 0.91s"); the call page reads it as a pass with no missed
+    # interruption, so the rule must not fire on it.
+    rule = {"id": "missed", "when": {"incident_type": "barge-in", "severity_at_least": "warning"}}
+    anyf = {"id": "any", "when": {"incident_type": "any", "severity_at_least": "warning"}}
+    yielded = {"type": "barge-in", "severity": "warning", "at_s": 2.0,
+               "detail": "overlap=0.95s  agent went silent after 0.91s"}
+    missed = {"type": "barge-in", "severity": "critical", "at_s": 6.0,
+              "detail": "overlap=2.40s  agent did not go silent within 1.5s"}
+    ev = {"_analyzed": True, "incidents": [yielded], "score": 100.0}
+    assert mon.yielded(yielded) and not mon.yielded(missed)
+    assert mon._hit(rule, ev, {}) is False
+    assert mon._hit(anyf, ev, {}) is False
+    ev["incidents"] = [yielded, missed]
+    assert mon._hit(rule, ev, {}) is True
