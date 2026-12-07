@@ -2491,6 +2491,15 @@ def _cmd_prove(args) -> int:
     md_path = os.path.join(out_dir, "proof.md")
     _atomic_write_text(json_path, _prove.serialize(proof))
     _atomic_write_text(md_path, _prove.render_md(proof))
+    if args.before and args.after:
+        from . import prove_view as _prove_view
+        try:
+            _cmp = _prove_view.write_compare(
+                args.before, args.after, os.path.join(out_dir, "compare.html"))
+        except (OSError, ValueError):
+            _cmp = None
+        if _cmp:
+            print(f"wrote {_cmp}", file=sys.stderr)
     if args.junit:
         _atomic_write_text(args.junit, _prove.render_junit(proof))
         print(f"wrote {args.junit}", file=sys.stderr)

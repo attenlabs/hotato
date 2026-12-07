@@ -666,6 +666,8 @@ def run_autopsy(
             scope_note = _scan.SCAN_NOTE
             act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
             act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
+            speech = {"caller": _view.speech_spans(act_c, _hop),
+                      "agent": _view.speech_spans(act_a, _hop)}
             # Reply times read the scanner's own tracks (its adaptive gate)
             # and its trimmed run ends, so a reply time and a listed
             # long_response_gap over the same silence are one number.
@@ -695,6 +697,7 @@ def run_autopsy(
             tracks = [("audio", rms)]
             scope_note = MONO_SCOPE_NOTE
             turns = None
+            speech = None
             mapping = _channels.mapping_block(None, None, False)
 
         for rank, inc in enumerate(incidents, 1):
@@ -768,7 +771,7 @@ def run_autopsy(
         result["trace"] = _at.trace_block(trace)
     html_str = build_report_html(
         result, tracks, trace=trace, problems=problems, scorecard=scorecard,
-        clips=clips, left_out=left_out, stack=stack)
+        clips=clips, left_out=left_out, stack=stack, speech=speech)
     return result, html_str
 
 
@@ -1133,7 +1136,8 @@ def build_report_html(result: dict, tracks, trace: Optional[dict] = None, *,
                       problems: Optional[list] = None,
                       scorecard: Optional[dict] = None,
                       clips: Optional[dict] = None, left_out: int = 0,
-                      stack: Optional[str] = None) -> str:
+                      stack: Optional[str] = None,
+                      speech: Optional[dict] = None) -> str:
     """ONE self-contained HTML file: the verdict, a four-tile scorecard, the
     two-channel timeline with one numbered pin per problem, one card per
     problem (a clip to play, why it matters, what to change from the fix
@@ -1150,4 +1154,4 @@ def build_report_html(result: dict, tracks, trace: Optional[dict] = None, *,
     return _view.render_page(
         result, tracks, problems, scorecard, clips or {}, left_out,
         version=__version__, stack=stack, trace=trace,
-        attribution=_attribution_footer(), money=_money)
+        attribution=_attribution_footer(), money=_money, speech=speech)
