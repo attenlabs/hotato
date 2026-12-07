@@ -70,32 +70,46 @@ def get(key: Optional[str]) -> Plan:
 
 def checkout_env(key: str) -> str:
     """The setting that holds the checkout link of an upgrade target, e.g.
-    ``HOTATO_CLOUD_CHECKOUT_PRO``; the billing page names it when the link is unset so the
-    operator knows what to fill in."""
+    ``HOTATO_CLOUD_CHECKOUT_PRO``."""
     if key not in UPGRADES:
         raise KeyError(key)
     return "HOTATO_CLOUD_CHECKOUT_" + key.upper()
 
 
 def checkout_link(settings, key: str) -> str:
-    """The configured checkout link of an upgrade target, "" when the operator set none or
-    set something that is not an http(s) address. Never a made-up address."""
-    from urllib.parse import urlsplit
+    """The configured checkout link of an upgrade target, "" when none is set or it is not an
+    http(s) address. Uses the same check as the billing page (deps.safe_href), so the log and
+    the page agree."""
+    from .deps import safe_href
     link = {"pro": getattr(settings, "checkout_pro", ""),
             "team": getattr(settings, "checkout_team", "")}.get(key, "") or ""
-    p = urlsplit(link)
-    return link if p.scheme in ("http", "https") and p.netloc else ""
+    return safe_href(link) or ""
+
+
+def contact_configured(settings) -> bool:
+    """Whether an Upgrade or Contact us link can fall back to a billing address."""
+    from .deps import safe_href
+    return bool(safe_href(getattr(settings, "billing_url", ""))
+                or "@" in (getattr(settings, "billing_email", "") or ""))
 
 
 def log_missing_checkout(settings) -> list:
     """Log, once at start-up, each upgrade target whose checkout link is unset while plans are
-    on, naming the setting the operator fills in. Customers never see setting names; the
-    billing page just says the plan is changed through us. Returns the names logged."""
+    on, naming the setting the operator fills in; a second line when the contact fallback
+    (HOTATO_CLOUD_BILLING_URL / HOTATO_CLOUD_BILLING_EMAIL) is unset too, because the plan
+    then shows no upgrade line at all. Customers never see setting names. Returns the names
+    logged."""
     import logging
+    log = logging.getLogger(__name__)
     if not getattr(settings, "plans", False):
         return []
     missing = [checkout_env(k) for k in UPGRADES if not checkout_link(settings, k)]
+    contact = contact_configured(settings)
     for name in missing:
-        logging.getLogger(__name__).warning(
-            "billing: %s is unset; the Upgrade button for that plan shows a contact link", name)
+        log.warning("billing: %s is unset; the Upgrade button for that plan %s", name,
+                    "falls back to the billing contact" if contact else "is not shown")
+    if missing and not contact:
+        log.warning("billing: HOTATO_CLOUD_BILLING_URL and HOTATO_CLOUD_BILLING_EMAIL are unset; "
+                    "with no checkout link and no billing contact, no plan can be changed from "
+                    "the billing page")
     return missing

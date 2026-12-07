@@ -41,7 +41,7 @@
   </ul>
   {% if u.current %}<span class="chip pass">Current plan</span>
   {% elif u.href %}<a class="btn" href="{{ u.href }}">Upgrade to {{ u.plan.name }}</a>
-  {% else %}<p role="status">{{ u.plan.name }} is set up through our team.</p>{% endif %}
+  {% endif %}
   </div>
 {% endfor %}
   <div class="stat"><div class="k">Enterprise</div><div class="v sm">Priced by contract</div>

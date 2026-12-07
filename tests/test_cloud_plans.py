@@ -393,9 +393,9 @@ def test_empty_checkout_link_falls_back():
     b = Browser(app).signup("a@example.com")
     html = b.c.get("/billing").text
     assert "Upgrade to Pro" not in html  # never a dead button
-    # customers read that the plan goes through the team; operator setting names stay in the log
-    assert "Pro is set up through our team." in html and "Team is set up through our team." in html
-    assert "HOTATO_CLOUD" not in html and "operator" not in html
+    # no route to promise: no upgrade line for the plan, no setting names, no dead contact button
+    assert "set up through our team" not in html and "Upgrade to Team" not in html
+    assert "HOTATO_CLOUD" not in html and "operator" not in html and "Contact us" not in html
 
     # a link that is not http(s) is never used
     app = make_app(checkout_pro="javascript:alert(1)", billing_url="https://example.com/b",
@@ -641,3 +641,36 @@ def test_missing_checkout_settings_are_logged_not_shown(caplog):
         assert plans.log_missing_checkout(st) == ["HOTATO_CLOUD_CHECKOUT_TEAM"]
     assert "HOTATO_CLOUD_CHECKOUT_TEAM is unset" in caplog.text
     assert plans.log_missing_checkout(Settings.from_env(secret="s" * 40)) == []
+
+
+def test_log_names_the_contact_settings_when_nothing_is_set(caplog):
+    import logging
+
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        plans.log_missing_checkout(Settings.from_env(secret="s" * 40, plans=True))
+    assert "HOTATO_CLOUD_CHECKOUT_PRO is unset; the Upgrade button for that plan is not shown" in caplog.text
+    assert "HOTATO_CLOUD_BILLING_URL and HOTATO_CLOUD_BILLING_EMAIL are unset" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        plans.log_missing_checkout(Settings.from_env(secret="s" * 40, plans=True,
+                                                     billing_email="sales@example.com"))
+    assert "falls back to the billing contact" in caplog.text
+    assert "BILLING_URL and HOTATO_CLOUD_BILLING_EMAIL" not in caplog.text
+
+
+def test_start_up_logs_the_unset_checkout_link(caplog):
+    import logging
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        make_app()
+    assert "HOTATO_CLOUD_CHECKOUT_PRO is unset" in caplog.text
+
+
+def test_limit_reached_notice_links_to_the_plans():
+    app = make_app()
+    b = Browser(app).signup("a@example.com")
+    fill_calls(app, b.org_id, b.pid, 500)
+    html = b.c.get("/billing").text
+    assert "limit reached" in html and '<a href="#up">See plans</a>' in html
+    assert 'aria-labelledby="up"' in html
