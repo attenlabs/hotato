@@ -301,7 +301,8 @@ def test_an_empty_secret_left_by_an_interrupted_run_is_replaced(tmp_path):
 def test_dir_before_the_import_subcommand_is_kept(tmp_path, report_dir, capsys):
     d, _ = report_dir
     ws = tmp_path / "ws-before"
-    a = cli.build_parser().parse_args(["ui", "--dir", str(ws), "import", "x"])
+    a = cli.build_parser().parse_args(
+        cli._route_old_ui(["ui", "--dir", str(ws), "import", "x"]))
     assert a.dir == str(ws)
     assert cli.main(["ui", "--dir", str(ws), "import", str(d / "hotato-output")]) == 0
     assert (ws / "console.sqlite3").is_file()
@@ -347,13 +348,14 @@ def test_demo_seeds_and_lands_on_the_demo_project(tmp_path):
 
 def test_ui_is_registered_with_its_flags():
     p = cli.build_parser()
-    a = p.parse_args(["ui", "--no-open", "--demo", "--watch", "x", "--watch", "y",
-                      "--port", "9001", "--dir", "d"])
+    a = p.parse_args(cli._route_old_ui(
+        ["ui", "--no-open", "--demo", "--watch", "x", "--watch", "y",
+         "--port", "9001", "--dir", "d"]))
     assert a.func is localui._cmd_ui
     assert (a.no_open, a.demo, a.watch, a.port, a.dir, a.host) == \
         (True, True, ["x", "y"], 9001, "d", None)
-    assert p.parse_args(["ui"]).port == localui.DEFAULT_PORT
-    assert p.parse_args(["ui", "import", "out"]).func is localui._cmd_import
+    assert p.parse_args(["ui-console"]).port == localui.DEFAULT_PORT
+    assert p.parse_args(cli._route_old_ui(["ui", "import", "out"])).func is localui._cmd_import
 
 
 def test_serve_warns_for_a_wide_host_and_refuses_a_taken_port(tmp_path, monkeypatch, capsys):

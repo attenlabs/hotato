@@ -243,11 +243,10 @@ def test_ui_help_lists_the_viewer_flags_and_asks_for_no_package(capsys):
     assert "pip install" not in out
 
 
-def test_old_console_flags_still_reach_the_retired_console_with_a_notice():
-    _, _, err = _run(["ui", "--demo", "--help"])  # --help short-circuits, but must not crash
+def test_console_flags_reach_the_local_console_without_a_notice():
     rc, _, err = _run(["ui-console", "--help"])
     assert rc == 0
-    assert "retired" in err
+    assert "retired" not in err
 
 
 # --- 5. every printed replacement runs on the same input ----------------------

@@ -65,9 +65,6 @@ RETIRED: tuple = (
        "the GitHub Action posts the PR comment; hotato init ci installs it"),
     _r("issue", 1, None,
        "opening a GitHub issue is an outward write; open the issue yourself"),
-    _r("ui-console", 1, None,
-       "the cloud-backed console is retired; hotato ui is the local viewer",
-       display="ui --demo|--watch|--dir|import"),
     # ---- wave 2: fourteen ways to look at a call become check ------------
     _r("run", 2, "check WAV --onset SECONDS --expect yield",
        "check scores one moment of a call"),

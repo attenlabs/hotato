@@ -47,8 +47,8 @@ SECURITY_SCHEME = {
 _JSON = "application/json"
 REQUEST_BODIES = {
     ("post", "/api/v1/projects/{pid}/testruns"): (
-        "One `hotato.testrun.v1` artifact, as written by `hotato test run` / `hotato suite "
-        "run`. Re-posting the same `run_id` replaces the earlier record."),
+        "One `hotato.testrun.v1` artifact, as written by the hotato test run "
+        "command. Re-posting the same `run_id` replaces the earlier record."),
     ("post", "/api/v1/projects/{pid}/events"): (
         "`hotato.monitorevent.v1` events: one object, or a list of at most 1000. The batch "
         "is all-or-nothing; re-posting a `call_id` updates that call."),

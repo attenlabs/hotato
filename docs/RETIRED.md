@@ -33,7 +33,6 @@ The hosted team app, the leaderboard builder, the prompt optimiser, the competit
 | `hotato import` | No replacement: the competitor test-format importers are retired; write the case as a hotato test |
 | `hotato pr` | No replacement: the GitHub Action posts the PR comment; hotato init ci installs it |
 | `hotato issue` | No replacement: opening a GitHub issue is an outward write; open the issue yourself |
-| `hotato ui --demo|--watch|--dir|import` | No replacement: the cloud-backed console is retired; hotato ui is the local viewer |
 
 ## Wave 2: merged into check, scan, pin, prove, test and ui
 

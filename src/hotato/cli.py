@@ -13442,8 +13442,8 @@ def build_parser() -> argparse.ArgumentParser:
     srv.set_defaults(func=_cmd_serve)
 
     # `hotato ui` is the dependency-free local viewer: the stdlib workspace
-    # server `serve` has always been (the cloud-backed console it used to
-    # start needed seven extra packages and is retired as `ui-console`).
+    # server `serve` has always been; the SQLite console with --demo, --watch,
+    # --dir and import is `ui-console`, reached through `hotato ui <flags>`).
     uip = sub.add_parser(
         "ui",
         help="open the local viewer: your calls, incidents and checks in a browser tab",
@@ -13586,9 +13586,9 @@ def _route_investigate_label(argv) -> "list | None":
 
 
 def _route_old_ui(argv) -> list:
-    """``hotato ui`` with the cloud console's own flags (--demo, --watch, --dir)
-    or its ``import`` subcommand is the retired cloud-backed console: it still
-    runs, as ``ui-console``. Plain ``hotato ui`` is the stdlib local viewer."""
+    """``hotato ui`` with the local console's flags (--demo, --watch, --dir)
+    or its ``import`` subcommand runs the SQLite console (registered as
+    ``ui-console``). Plain ``hotato ui`` is the stdlib local viewer."""
     if argv[:1] == ["ui"] and not any(t in ("-h", "--help") for t in argv):
         rest = argv[1:]
         if "import" in rest or any(

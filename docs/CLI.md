@@ -29,6 +29,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
+| [`ui-console`](#hotato-ui-console) | Run the console on this machine (needs pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
 
@@ -311,4 +312,26 @@ Example:
 
 ```bash
 hotato ui --no-open
+```
+
+<a id="hotato-ui-console"></a>
+
+## hotato ui-console
+
+Run the console on this machine (needs pip install 'hotato[cloud]'). The first run creates the workspace directory, a local owner and a project; the browser is signed in through the link printed at start. Reports of hotato check / autopsy under ./hotato-output and every --watch folder appear as calls. See docs/LOCAL-UI.md.
+
+Canonical name: `hotato lab ui-console` (`hotato ui-console` is the compatibility alias).
+
+Subcommands: `ui-console import`.
+
+Flags: `--port`, `--dir`, `--host`, `--no-open`, `--demo`, `--watch`.
+
+Exit codes:
+
+- `0`: the console ran and shut down cleanly
+- `2`: the [cloud] extra is not installed, the port is taken, or the workspace directory is unusable
+
+Example:
+
+```bash
 ```
