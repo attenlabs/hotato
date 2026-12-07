@@ -29,6 +29,35 @@ DESTINATION_FIELDS = (("slack_url", "Slack incoming-webhook URL"),
 OPS = ("<", "<=", ">", ">=", "==", "!=")
 MAX_STR = 20000
 
+# The four fault names of the app (timing.py holds their definitions). An alert
+# rule may name a fault by its key or its name; it is stored as the engine's
+# incident type, the value the monitor matches on Call.incidents[].type.
+FAULT_KEYS = ("talk-over", "missed-interruption", "dead-air", "slow-reply")
+FAULT_LABELS = {"talk-over": "Talk-over", "missed-interruption": "Missed interruption",
+                "dead-air": "Dead air", "slow-reply": "Slow reply"}
+RULE_INCIDENT_TYPES = {"talk-over": "talk-over", "missed-interruption": "barge-in",
+                       "missed interruption": "barge-in", "barge-in": "barge-in",
+                       "dead-air": "dead-air", "dead air": "dead-air",
+                       "slow-reply": "latency-spike", "slow reply": "latency-spike",
+                       "latency-spike": "latency-spike", "any": "any"}
+# Stored incident type -> fault key (echo-suspected is a caveat, no fault).
+INCIDENT_FAULT_KEY = {"talk-over": "talk-over", "barge-in": "missed-interruption",
+                      "dead-air": "dead-air", "latency-spike": "slow-reply"}
+# The per-call alert metrics (monitor.METRICS) in the fault vocabulary. "score"
+# is the retired stability score: an existing rule on it keeps working, the
+# rule form no longer offers it.
+METRIC_LABELS = {
+    "talk_over_s": "Longest talk-over or missed interruption (s)",
+    "dead_air_s": "Longest dead air (s)",
+    "latency_gap_s": "Longest response gap, slow reply or dead air (s)",
+    "critical_count": "Critical faults",
+    "warning_count": "Warning faults",
+    "incident_count": "Faults and caveats, any severity",
+    "duration_s": "Call length (s)",
+    "score": "Stability score (retired)",
+}
+RETIRED_METRICS = ("score",)
+
 
 class SchemaError(ValueError):
     pass
@@ -234,7 +263,80 @@ def validate_event(body: Any, path: str = "$") -> dict:
         if not isinstance(a, str):
             _fail(f"{path}.alerts_fired[{i}]", "must be a string")
         ev["alerts_fired"].append(a[:200])
+    if o.get("timing") is not None:
+        ev["timing"] = validate_timing(o["timing"], f"{path}.timing")
     return ev
+
+
+# The numbers of a timing block (timing.build); every one may be null.
+TIMING_NUMBERS = ("duration_s", "reply_count", "reply_p50_s", "reply_p95_s", "reply_max_s",
+                  "slow_reply_count", "talk_over_count", "talk_over_s", "talk_over_max_s",
+                  "talk_over_rate", "missed_interruption_count", "missed_interruption_s",
+                  "missed_interruption_max_s", "yielded_interruption_count", "overlap_s",
+                  "dead_air_count", "dead_air_longest_s", "longest_silence_s",
+                  "slowest_reply_s")
+
+
+def validate_timing(body: Any, path: str = "$") -> dict:
+    """A call's timing block (hotato.cloud.timing), as a producer that measured
+    the recording sends it with the event (optional ``timing`` key). Only the
+    documented fields are kept; the replies list is bounded."""
+    from . import timing as _timing
+
+    o = _obj(body, path)
+    _schema(o, _timing.SCHEMA, path)
+    out: dict = {"schema": _timing.SCHEMA, "source": "recording"}
+    mode = _str(o, "mode", path, max_len=10) if "mode" in o else "stereo"
+    if mode not in ("stereo", "mono"):
+        _fail(f"{path}.mode", "must be 'stereo' or 'mono'")
+    out["mode"] = mode
+    for k in TIMING_NUMBERS:
+        out[k] = _num(o, k, path, nullable=True, lo=0) if k in o else None
+    replies = _list(o, "replies", path, nullable=True, max_len=10000) if "replies" in o else None
+    if replies is not None:
+        out["replies"] = []
+        for i, r in enumerate(replies):
+            rp = f"{path}.replies[{i}]"
+            r = _obj(r, rp)
+            reply = {"end_s": _num(r, "end_s", rp, nullable=True, lo=0)
+                     if "end_s" in r else None,
+                     "onset_s": _num(r, "onset_s", rp, nullable=True, lo=0)
+                     if "onset_s" in r else None,
+                     "reply_s": _num(r, "reply_s", rp, lo=0)}
+            if r.get("gap_s") is not None:  # the scanner gap of the same silence
+                reply["gap_s"] = _num(r, "gap_s", rp, lo=0)
+            out["replies"].append(reply)
+    else:
+        out["replies"] = None
+    # counts are integers on the stored shape
+    for k in TIMING_NUMBERS:
+        if k.endswith("_count") and out[k] is not None:
+            if out[k] != int(out[k]):
+                _fail(f"{path}.{k}", "must be a whole number")
+            out[k] = int(out[k])
+    # derived parts are rebuilt here, never trusted from the producer
+    out["thresholds"] = {"slow_reply_s": _timing.SLOW_REPLY_S, "dead_air_s": _timing.DEAD_AIR_S,
+                         "talk_over_critical_s": _timing.TALK_OVER_CRITICAL_S}
+    out["faults"] = {_timing.TALK_OVER: out["talk_over_count"],
+                     _timing.MISSED: out["missed_interruption_count"],
+                     _timing.DEAD_AIR: out["dead_air_count"],
+                     _timing.SLOW: out["slow_reply_count"]}
+    out["events"] = []
+    for i, e in enumerate(_list(o, "events", path, max_len=1000) if "events" in o else []):
+        ep = f"{path}.events[{i}]"
+        e = _obj(e, ep)
+        fault = _str(e, "fault", ep, max_len=40)
+        if fault not in _timing.FAULTS:
+            _fail(f"{ep}.fault", "must be one of " + ", ".join(_timing.FAULTS))
+        out["events"].append({
+            "fault": fault, "type": _str(e, "type", ep, max_len=40) if "type" in e else "",
+            "at_s": _num(e, "at_s", ep, nullable=True, lo=0),
+            "size_s": _num(e, "size_s", ep, nullable=True, lo=0) if "size_s" in e else None,
+            "end_s": _num(e, "end_s", ep, nullable=True, lo=0) if "end_s" in e else None,
+            "severity": _str(e, "severity", ep, max_len=20) if "severity" in e else "",
+            "yielded": False,
+            "detail": _str(e, "detail", ep, max_len=500) if "detail" in e else ""})
+    return out
 
 
 def validate_events(body: Any, max_batch: int = 1000) -> list:
@@ -272,8 +374,9 @@ def validate_rules(body: Any) -> list:
                             "value": _num(when, "value", wp)}
         elif "incident_type" in when:
             sev = _str(when, "severity_at_least", wp, max_len=50)
-            rule["when"] = {"incident_type": _str(when, "incident_type", wp, max_len=100),
-                            "severity_at_least": sev}
+            kind = _str(when, "incident_type", wp, max_len=100)
+            kind = RULE_INCIDENT_TYPES.get(kind.strip().lower(), kind)
+            rule["when"] = {"incident_type": kind, "severity_at_least": sev}
         else:
             _fail(wp, "needs {metric, op, value} or {incident_type, severity_at_least}")
         win = _get(r, "window", p, nullable=True)

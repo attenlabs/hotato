@@ -32,6 +32,7 @@ from . import (
     schemas,
     simrun,
     testset,
+    timing,
     turns,
     upload,
     usage,
@@ -2407,7 +2408,7 @@ def _evaluators_render(request, ctx, user, db, *, evals=None, error=None, status
               for key, label in evaluators.GROUPS]
     return render(request, "evaluators.html", status, **_base(
         request, ctx, user, db, "evaluators", groups=groups, ops=list(evaluators.OPS),
-        applies_labels=evaluators.APPLIES_LABELS, error=error,
+        applies_labels=evaluators.APPLIES_LABELS, error=error, glossary=timing.glossary(),
         saved=request.query_params.get("saved"),
         cli=[e["cli"] for e in evals if e["enabled"] and e.get("cli")
              and e["group"] in ("assert_packs", "rubric_packs")]))

@@ -553,3 +553,31 @@ def test_pages_have_no_inline_style_or_script(app, alice):
         assert ' style="' not in body and " onclick=" not in body, path
         assert not re.search(r"<script(?![^>]*src=)", body), path
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in alice.page(page).text
+
+
+def test_call_page_evaluator_panel_defines_each_timing_number(app, alice):
+    """Every turn-timing row of the evaluator panel carries its definition (a
+    tooltip and a "?" link), and the link's glossary section exists."""
+    from markupsafe import escape
+
+    from hotato.cloud import timing
+
+    push(alice, event("vapi-gl", incidents=[BARGE, GAP]))
+    page = alice.page(f"/p/{alice.pid}/calls/{call_pk(app, 'vapi-gl')}").text
+    for key in ("talk_over_rate", "slow_reply"):
+        d = str(escape(timing.GLOSSARY[key]["definition"]))
+        assert f'title="{d}"' in page, key
+        assert f'href="/p/{alice.pid}/evaluators#g-{key}"' in page, key
+    gl = alice.page(f"/p/{alice.pid}/evaluators").text
+    for key in ("reply_time", "reply_p50", "reply_max", "talk_over_rate", "slow_reply"):
+        assert f'id="g-{key}"' in gl, key
+    assert str(escape(timing.GLOSSARY["reply_time"]["definition"])) in gl
+    # reply time and talk-over rate rows on a call that has reply times
+    with app.state.sessions() as db:
+        c = db.scalar(select(m.Call).where(m.Call.call_id == "vapi-gl"))
+        timing.store(c, timing.measure(str(resources.files("hotato").joinpath(
+            "data", "audio", "08-rapid-turn-taking.example.wav"))))
+        db.commit()
+    page = alice.page(f"/p/{alice.pid}/calls/{call_pk(app, 'vapi-gl')}").text
+    for key in ("reply_p50", "reply_p95", "reply_max", "talk_over_rate"):
+        assert f'title="{str(escape(timing.GLOSSARY[key]["definition"]))}"' in page, key
