@@ -239,7 +239,7 @@ def _classify_diagnosis(d: dict, *, coverage: dict, funnel: bool) -> dict:
     opposite_risk = risk_info["why"] if risk_info else None
     unknowns = [
         "the live platform config was not inspected (no --stack/target was "
-        "given to hotato explain); the exact from/to value is unknown",
+        "given to hotato check --explain); the exact from/to value is unknown",
     ]
     evidence_against = []
     if risk_info and coverage.get(risk_info["coverage_key"]):
@@ -642,7 +642,7 @@ def _explain_contract_bundle(path: str) -> dict:
 
 def render_text(explanation: dict) -> str:
     lines = [
-        f"hotato explain [{explanation.get('input_kind')}] "
+        f"hotato check --explain [{explanation.get('input_kind')}] "
         f"source={explanation.get('source')}",
     ]
     b = explanation.get("battery")

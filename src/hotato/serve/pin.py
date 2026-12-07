@@ -178,7 +178,7 @@ def pin_candidate(
             raise _refuse(409, "the recording's re-scan surfaced %d candidate "
                                "moment(s), not the %d this score recorded; "
                                "the recording changed since scoring -- rebuild "
-                               "the sidecar (hotato serve --production-db DB "
+                               "the sidecar (hotato ui --production-db DB "
                                "--rebuild-scores)" % (len(surfaced), index + 1))
         fleet_cand = surfaced[index]
         re_onset = fleet_cand.get("onset_sec")
@@ -186,7 +186,7 @@ def pin_candidate(
                 or abs(float(re_onset) - float(onset)) > 1e-6):
             raise _refuse(409, "the recording no longer reproduces candidate "
                                "#%d at %ss; the recording changed since "
-                               "scoring -- rebuild the sidecar (hotato serve "
+                               "scoring -- rebuild the sidecar (hotato ui "
                                "--production-db DB --rebuild-scores)"
                                % (index, onset))
         try:
@@ -206,8 +206,8 @@ def pin_candidate(
             raise _refuse(409, "candidate #%d already has a sealed contract "
                                "%s recording decision %r; a pin cannot change "
                                "a sealed decision. Mint a fresh contract "
-                               "deliberately: hotato fleet contract create "
-                               "--from-candidate %s --contract-id <new-id>"
+                               "deliberately under a new contract id "
+                               "(candidate %s); the sealed one stays as it is"
                                % (index, minted["contract_id"], sealed,
                                   fleet_cand["candidate_id"]))
     finally:

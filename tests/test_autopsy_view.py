@@ -131,7 +131,12 @@ def test_scorecard_values():
     assert card["interruptions"] == {"caller_interruptions": 2,
                                      "agent_stopped": 1, "severity": "critical"}
     html_tiles = V._tiles(card)
-    assert "Agent stopped for" in html_tiles and ">1 of 2<" in html_tiles
+    assert "Barge-in: agent stopped for" in html_tiles and ">1 of 2<" in html_tiles
+    assert "1 missed" in html_tiles
+    # the talk-over tile names what it counts, so a missed barge-in (the agent
+    # talking on through an interruption) never reads as "0 talk-overs"
+    assert "Talk-over: agent started first" in html_tiles
+    assert "Agent talked over the caller" not in html_tiles
     assert card["talk_over"] == {"times": 1, "severity": "warning"}
     assert card["silence"]["gaps"] == 1 and card["silence"]["longest_sec"] == 2.4
     # 2 of 3 replies is under 75%: no reply line, only the clean stretch

@@ -160,7 +160,10 @@ def test_folder_health_share_arithmetic_and_refused_visibility(
         "SMALL SAMPLE: 4 dual-channel calls, under the 20-call bar")
     assert ("1 of 4 dual-channel calls had no critical incidents (25%)"
             in lines[idx + 2])
-    assert "never a blended quality score" in out
+    # the score line and the note say the same thing: the score IS the share
+    assert ("The score, when one is shown, is this measured share times 100"
+            in out)
+    assert "never a blended quality score" not in out
     # the refused file is visible with its reason, not silently skipped
     assert "broken.wav" in out
     assert "not a readable PCM WAV" in out

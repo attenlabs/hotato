@@ -2045,11 +2045,14 @@ def _cmd_bench_verify(args) -> int:
 
 def _try_open(path: str, *, hint_file=None) -> None:
     """Best-effort: open the report in a browser. Never crash if headless; on a
-    clearly-headless machine just print the path so the run stays clean. The
+    clearly-headless machine, or when ``$HOTATO_NO_BROWSER`` or ``$CI`` is set
+    (the same rule ``hotato ui`` follows), just print the path. The
     fallback hint prints to ``hint_file`` (stdout when None); ``--format json``
     callers pass ``sys.stderr`` so stdout carries exactly one JSON document."""
+    from ._browser import browser_disabled
+
     abspath = os.path.abspath(path)
-    headless = (
+    headless = browser_disabled() or (
         sys.platform.startswith("linux")
         and not os.environ.get("DISPLAY")
         and not os.environ.get("WAYLAND_DISPLAY")
@@ -5671,6 +5674,18 @@ def _cmd_autopsy(args) -> int:
     # deterministic (the measured facts, minus the cost-rendering layer), the
     # offline store `hotato pin apx-...#N` resolves.
     _atomic_write_json(result["envelope_path"], _autopsy.envelope_dict(result))
+    out_copy = getattr(args, "out", None)
+    if out_copy:
+        # `check --demo --out PATH` (the only --out that reaches here: a WAV
+        # with --out is folded to the report path first). The canonical copy
+        # under hotato-output/ stays, since `hotato pin` resolves from there.
+        if os.path.isdir(out_copy) or out_copy.endswith(("/", os.sep)):
+            out_copy = os.path.join(out_copy, os.path.basename(result["report_path"]))
+        out_dir = os.path.dirname(out_copy)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        _atomic_write_text(out_copy, html_str)
+        print(f"check: report also written to {out_copy}", file=sys.stderr)
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
@@ -6734,6 +6749,7 @@ def _cmd_serve(args) -> int:
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=args.score_production,
         monitor_store=args.monitor_store,
+        landing="/local", results_dir=getattr(args, "results", None),
     )
 
 
@@ -6931,6 +6947,10 @@ def _add_serve_args(srv) -> None:
                      help="listen port (default 8321)")
     srv.add_argument("--registry", default=None, metavar="PATH",
                      help="registry home directory (default ~/.hotato/fleet)")
+    srv.add_argument("--results", default=None, metavar="DIR",
+                     help="the folder whose hotato-output/ and contracts/ the "
+                          "Your results view shows: what check, scan and pin "
+                          "wrote (default: the current directory)")
     srv.add_argument(
         "--production-db",
         default=None,
@@ -10781,8 +10801,9 @@ def build_parser() -> argparse.ArgumentParser:
             "pass. hotato scan DIRECTORY runs the autopsy engine over every "
             "recording in the folder (stereo deterministic, mono "
             "best-effort, unreadable files refused with the reason) and "
-            "writes the folder health report: the measured share of calls "
-            "with no critical incidents -- never a blended quality score -- "
+            "writes the folder health report: the Voice Stability Score, "
+            "which is the measured share of calls with no critical incidents "
+            "times 100 (no weights, nothing else blended in), "
             "the per-category breakdown with worst measured magnitudes, and "
             "the worst-calls ranking linking to each call's own autopsy "
             "report, plus a machine-readable summary envelope and a "
@@ -11996,7 +12017,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--contracts re-scores a directory of hotato contracts through "
             "contract verify's own logic; --suite runs a suite.v1 of "
             "conversation-tests through the suite runner; --before/--after "
-            "scores the battery rollup through hotato verify (with its "
+            "scores the battery rollup (with its "
             "--min-n refusal); --gauntlet runs the bundled deterministic "
             "stress suite. It adds no new scoring engine: every number here "
             "is one contract verify / suite run / verify / gauntlet already "
@@ -13393,9 +13414,12 @@ def build_parser() -> argparse.ArgumentParser:
         "ui",
         help="open the local viewer: your calls, incidents and checks in a browser tab",
         description=(
-            "Open the local viewer on this machine: calls, suite health, failure "
-            "clusters, failure records and release readiness over what hotato has "
-            "written. Standard library only, nothing to install. Binds 127.0.0.1 "
+            "Open the local viewer on this machine. It opens on Your results: "
+            "the calls, incidents and pinned contracts that hotato check, scan "
+            "and pin wrote in this folder (hotato-output/ and contracts/; "
+            "--results DIR for another folder). Its other views show production "
+            "calls, suite health, failure clusters, failure records and release "
+            "readiness. Standard library only, nothing to install. Binds 127.0.0.1 "
             "by default; a bearer token is generated and stored 0600 on first start "
             "and printed in the link; every request is authenticated and audited; "
             "nothing leaves the machine. It is the one local viewer: the server behind "

@@ -24,7 +24,15 @@ Share-safe by construction:
 
 No audio, no transcript, no identifiers are recorded.
 """
-import json, os, sys, subprocess, tempfile, hashlib, time, shutil, shlex
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 
 # argv[1] is the hotato invocation (default "hotato"); shlex so a source-tree run
 # like "python3 -m hotato" works too. Only the SUBCOMMAND is ever recorded, so the

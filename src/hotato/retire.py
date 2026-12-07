@@ -79,8 +79,8 @@ RETIRED: tuple = (
     _r("plan", 2, "check --fix-plan RESULT.json", "check writes the fix plan"),
     _r("explain", 2, "check --explain RESULT.json", "check explains a result"),
     _r("investigate", 2, "check WAV --rank", "check ranks the moments"),
-    _r("investigate label", 2, None,
-       "label a moment with hotato pin"),
+    _r("investigate label", 2, "pin --promote CANDIDATE_REF --expect yield",
+       "pin saves the ranked moment"),
     _r("trust", 2, "check WAV --trust-only", "check runs the input-health gate"),
     _r("autopsy", 2, "check", "the same command under its one name"),
     # ---- wave 2: nine vendor commands (and pull/sweep/capture) -> scan --from
@@ -489,6 +489,9 @@ def _fold_scan(a):
     stack = (v or [""])[0]
     demo = _has(r, "--demo")
     if stack in _VENDORS and not demo:
+        # these stacks know their own channel layout; a mono-only one is
+        # already scored best-effort, so --allow-mono is accepted and implied
+        _, r = _take(r, "--allow-mono", 0)
         return [stack, "health"] + _rename(r, {"--since": "--last", "--out": "--output"})
     if demo:
         return ["sweep"] + r  # --demo takes no stack: it sweeps the bundled calls
@@ -498,6 +501,11 @@ def _fold_scan(a):
 def _fold_pin(a):
     if _has(a, "--promote"):
         v, r = _take(a, "--promote")
+        if not _has(r, "--out"):
+            r = r + ["--out", "contracts"]  # where plain `pin` writes
+        if not _has(r, "--id") and v and not any(h in r for h in _HELP):
+            exp = _peek(r, "--expect")
+            r = r + ["--id", _promote_id(v[0], exp)]
         return ["contract", "create", "--from-candidate"] + (v or []) + r
     for flag, verb in (("--inspect", "inspect"), ("--pack", "pack"), ("--unpack", "unpack")):
         if _has(a, flag):
@@ -506,6 +514,39 @@ def _fold_pin(a):
     if _has(a, "--onset") or _has(a, "--stereo") or _has(a, "--caller"):
         return ["contract", "create"] + a
     return None
+
+
+def _slug(text):
+    return "".join(c if c.isalnum() else "-" for c in str(text).lower()).strip("-")
+
+
+def _promote_id(ref, expect=None):
+    """A contract id for ``pin --promote FILE#N`` when ``--id`` is not given:
+    the same readable id the retired ``investigate label`` chose (recording,
+    onset second, expectation), so the same ref always gives the same id;
+    ``<file>-<N>`` when the candidate cannot be read."""
+    import json as _json
+
+    from .errors import open_regular
+
+    path, _, n = str(ref).rpartition("#")
+    path = path or str(ref)
+    if expect:
+        try:
+            with open_regular(path, "r", encoding="utf-8") as fh:
+                doc = _json.load(fh)
+            cand = doc["candidates"][int(n) - 1]
+            if isinstance(cand, dict):
+                cand = dict(cand)
+                cand.setdefault("source", doc.get("source_path") or doc.get("source"))
+                from .investigate import _auto_contract_id
+
+                return _auto_contract_id(cand, expect)
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            pass
+    base = _slug(os.path.basename(path).split(".")[0]) or "candidate"
+    tail = "".join(c for c in n if c.isdigit())
+    return f"{base}-{tail}" if tail else base
 
 
 def _fold_prove(a):
@@ -637,6 +678,9 @@ _FOLDED_FLAGS = {
         ("--limit", dict(metavar="N", help="with --from: the most calls to pull")),
         ("--dir", dict(metavar="DIR", help="with --from: where the recordings are downloaded")),
         ("--call-id", dict(metavar="ID", help="with --from: check this call id (repeatable)")),
+        ("--allow-mono", dict(action="store_true",
+                              help="with --from: score one-channel recordings best-effort "
+                                   "(the stacks that only serve mixed audio imply it)")),
         ("--demo", dict(action="store_true", help="with --from: use the bundled demo calls, no credentials")),
         ("--api-key", dict(metavar="KEY", help="with --from: the vendor API key (else the connection store)")),
         ("--account-sid", dict(metavar="SID", help="with --from twilio")),

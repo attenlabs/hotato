@@ -141,7 +141,11 @@ Windows.
 ## The plain viewer: hotato ui
 
 `hotato ui` opens a viewer on your own machine over what hotato has already
-written: calls, suite health, failure clusters, failure records, review
+written. It opens on **Your results**: the calls, incidents and pinned
+contracts that `hotato check`, `hotato scan` and `hotato pin` wrote in the
+folder you start it from (`hotato-output/` and `contracts/`; `--results DIR`
+for another folder), each call linked to its report. Its other pages hold
+production calls, suite health, failure clusters, failure records, review
 labels, alerts and trends. It uses the Python standard library only, so there
 is nothing to install, no account and no database server.
 
@@ -156,7 +160,7 @@ server with Ctrl-C.
 ```text
   hotato workspace  ·  'default'  ·  self-hosted
   Open this in your browser:
-    http://127.0.0.1:8321/?token=...
+    http://127.0.0.1:8321/local?token=...
   listening: http://127.0.0.1:8321
   stop:      press Ctrl-C
 ```
@@ -165,7 +169,8 @@ server with Ctrl-C.
 
 | Page | What it holds |
 |---|---|
-| `/calls` | calls and their findings |
+| `/local` | Your results: what check, scan and pin wrote in this folder |
+| `/calls` | production calls and their findings (with `--production-db`) |
 | `/health` | suite health; with `--production-db`, project manifests and alerts from a production database |
 | `/clusters` | failure clusters |
 | `/records` | failure records |
