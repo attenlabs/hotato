@@ -6744,7 +6744,7 @@ def _cmd_serve(args) -> int:
         from . import console_worker as _console
 
         result = _console.run_rebuild(args.production_db)
-        print("hotato serve --rebuild-scores: regenerated %s" % result["sidecar"])
+        print("hotato ui --rebuild-scores: regenerated %s" % result["sidecar"])
         print("  scored: %d   not scorable: %d   errors: %d"
               % (result["scored"], result["not_scorable"], result["errors"]))
         return 0

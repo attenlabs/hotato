@@ -15,7 +15,7 @@
 #   1. deterministic generation .... render the example fixtures TWICE, diff
 #   2. tests ....................... python -m pytest -q
 #   3. engine drift ................ python scripts/sync_engine.py --check
-#   4. bundled battery ............. score the frozen barge-in suite, fail on regression
+#   4. bundled battery ............. bench run scores the frozen battery; prove --gauntlet fails on regression
 #   5. report ...................... write results.md to the job summary, upload results.json
 #
 # Step 4 here is a smoke test of the harness against hotato's own FROZEN
@@ -68,35 +68,24 @@ jobs:
       # 4a. Produce the report artifacts (always succeeds; --no-fail).
       - name: Score bundled battery (artifacts)
         run: |
-          hotato run --suite barge-in --format json --no-fail > results.json
+          hotato bench run --out results.json
           python - <<'PY'
           import json
-          env = json.load(open("results.json"))
-          s = env["summary"]
+          d = json.load(open("results.json"))
+          c = d["pass_counts"]
           out = [
-              "### hotato — bundled barge-in battery",
+              "### hotato: bundled barge-in battery",
               "",
-              f"**{s['passed']}/{s['events']} events pass** "
-              f"(failed={s['failed']}, regression={s['regression']})",
-              "",
-              "| event | expected | did_yield | seconds_to_yield | talk_over | result |",
-              "|---|---|---|---|---|---|",
+              f"**{c['passed']}/{c['scenarios']} scenarios pass** "
+              f"(failed={c['failed']}, not_scorable={c['not_scorable']}, "
+              f"did_yield confusion off-diagonal={d['confusion_off_diagonal']})",
           ]
-          for e in env["events"]:
-              v = e["verdict"]
-              out.append(
-                  f"| {e['event_id']} | {'yield' if e['expected_yield'] else 'hold'} | "
-                  f"{v['did_yield']} | {v['seconds_to_yield']} | {v['talk_over_sec']} | "
-                  f"{'pass' if v['passed'] else 'FAIL'} |"
-              )
-          if env.get("funnel"):
-              out += ["", "> both-axes funnel fired: see the `funnel` pointer in results.json"]
           open("results.md", "w").write("\n".join(out) + "\n")
           PY
 
       # 4b. The actual gate: non-zero exit on any regression fails the job.
       - name: Fail on regression
-        run: hotato run --suite barge-in --format json > /dev/null
+        run: hotato prove --gauntlet > /dev/null
 
       # 5. Publish + upload (run even if the gate failed).
       - name: Publish results to job summary

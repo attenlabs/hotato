@@ -477,7 +477,7 @@ def render_candidates_html(scan: dict, *, top: int = 0) -> str:
         "<p class='subtle'>These are timing candidates, not verdicts. Review one, "
         "then promote it to a permanent regression test with "
         "<span class='mono'>hotato pin --stereo WAV --onset &lt;t&gt; "
-        "--expect yield|hold</span>.</p>"
+        "--expect yield|hold --id ID --out DIR</span>.</p>"
     )
     body.append(_report._footer())
     body.append("</main>")
@@ -653,7 +653,7 @@ def _scan_and_report(stack: str, path: str, *, caller_channel: int,
         print(_scan.render_text(result, top=top))
         print(
             "\nNext: review a candidate, then promote it with "
-            "`hotato pin --stereo WAV --onset 42.18 --expect yield` (use "
+            "`hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR` (use "
             "--expect hold when the agent was right to keep talking). "
             "ingest never labels for you."
         )

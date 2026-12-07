@@ -534,3 +534,56 @@ def test_every_command_the_action_runs_prints_no_notice():
         assert retire.lookup(" ".join(words)) is None, words
         rc, _, err = _run(list(words) + ["--help"])
         assert "retired" not in err.lower(), words
+
+
+#: the only places a retired command may still be named: its own table page and the archive
+CODE_ALLOW = (
+    "docs/RETIRED.md", "docs/retired/",
+    # no live equivalent: the PR comment and gate read the `run --suite` envelope
+    # (events, exit_code) that scripts/pr_comment.py renders; bench run has another shape
+    ".github/workflows/hotato.yml",
+)
+CODE_ROOTS = ("examples", "adapters", "ci", ".github/workflows", "deploy", "Dockerfile", "docker-compose.yml")
+
+
+def _tracked_code():
+    names = subprocess.run(["git", "ls-files", *CODE_ROOTS], cwd=ROOT, capture_output=True,
+                           text=True).stdout.split("\n")
+    return [n for n in names if n and not n.startswith(CODE_ALLOW)
+            and n.endswith((".py", ".sh", ".yml", ".yaml", ".md", ".txt", ".toml", ".json", ".cfg",
+                            "Makefile", "Dockerfile"))]
+
+
+def _invocations(text):
+    """`hotato <cmd> [sub]` as a command in code, comments and shell lines: after line start,
+    a prompt, a shell operator, a quote or backtick, `uvx`, `-m` or `run:`."""
+    import re
+
+    pat = re.compile(r"(?:^|[`$>|&;(]\s*|\buvx\s+|-m\s+|bin/|\brun:\s*|\bthen\s+|:\s{2,}|\s{3,}|\b(?:or|with|Run|run|installed):\s+)"
+                     r"hotato (?:lab )?([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
+    hits = []
+    for i, line in enumerate(text.splitlines(), 1):
+        if re.match(r"\s*hotato [a-z-]+: ", line):
+            continue
+        for m in pat.finditer(line):
+            path = m.group(1) + (" " + m.group(2) if m.group(2) else "")
+            row = retire.lookup(path)
+            if row and not any(path == e or path.startswith(e + " ") for e in retire.EXEMPT) \
+                    and not (len(path.split()) == 1 and retire._has_exempt_child([path])):
+                hits.append((i, path, line.strip()[:100]))
+    return hits
+
+
+def test_no_code_or_example_invokes_a_retired_command():
+    bad = []
+    for name in _tracked_code():
+        full = os.path.join(ROOT, name)
+        if not os.path.isfile(full):
+            continue
+        try:
+            text = open(full, encoding="utf-8").read()
+        except UnicodeDecodeError:
+            continue
+        for i, path, line in _invocations(text):
+            bad.append(f"{name}:{i}: {path}: {line}")
+    assert not bad, "\n".join(bad[:80])

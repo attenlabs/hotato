@@ -190,7 +190,7 @@ def capture_to_wav(
 # Egress, capture each participant's audio track separately (RoomComposite mixes
 # to one channel and cannot attribute overlap) -> two mono WAVs -> score with
 # --caller/--agent (recipe: docs/integrations-pipecat-livekit.md). For the
-# one-line integration that records each session, run:  hotato setup --stack livekit
+# one-line integration that records each session, run:  hotato connect --setup livekit
 capture = capture_to_wav
 
 

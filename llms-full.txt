@@ -16400,8 +16400,13 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 - [ ] Publish to PyPI via **Trusted Publishing (OIDC)**, the default path (see below): dispatch `publish-pypi-oidc.yml` with `version` = the release's `pyproject.toml` version and `confirm` = `PUBLISH`. That workflow builds reproducibly (a second, pinned-backend build has its `sha256sum` compared against the first -- a mismatch fails the run), generates and validates the SBOMs, and uploads the built artifacts; a separate gated `publish` job downloads those exact bytes and the SBOMs, attests build provenance over all of them, and uploads to PyPI with a short-lived OIDC token minted fresh each run.
 - [ ] Verify the build-provenance attestation for the published wheel and sdist: `gh attestation verify dist/hotato-<version>-py3-none-any.whl --repo attenlabs/hotato` (and again for `dist/hotato-<version>.tar.gz` and each `hotato.sbom*.cdx.json` from the `hotato-sbom` artifact). This checks the GitHub-signed provenance emitted by the `publish` job's `actions/attest-build-provenance` step, confirming those exact bytes were built by this repo's workflow.
 - [ ] Verify the published SBOM(s): download the `hotato-sbom` artifact of the `publish-pypi-oidc.yml` run (these are the attested SBOMs; the ones `release.yml` or a local `gen_sbom.py` run writes carry a different timestamp and will not match the attestation), re-run `python3 scripts/gen_sbom.py --check hotato.sbom.cdx.json` (and each `hotato.sbom.<profile>.cdx.json`) on them, and confirm each SBOM's `metadata.component.version` matches the release version. Attach these files to the GitHub release in place of any SBOM attached earlier.
+<<<<<<< HEAD
 - [ ] Verify `uvx hotato demo` works from the published package (fresh machine or cleared uv cache): it renders and opens the failing demo report.
 - [ ] Verify `uvx hotato doctor` (self-test path) works from the published package.
+=======
+- [ ] Verify `uvx hotato check --demo --all` works from the published package (fresh machine or cleared uv cache): it renders and opens the failing demo report.
+- [ ] Verify `uvx hotato check --demo` (first-run path) works from the published package.
+>>>>>>> 926e1bd (Pin hints carry --id and --out and are parse-tested; sweep examples, adapters, ci and workflows for retired commands)
 - [ ] On a new minor version, update the supported-versions table in `SECURITY.md`.
 - [ ] Check the GitHub Release for `vX.Y.Z`: the `github-release` job in `release.yml` creates it on the tag push, with that version's CHANGELOG section as notes and the wheel, sdist and SBOMs attached. If the job did not run, `scripts/backfill_github_releases.sh --tags vX.Y.Z` (dry run) then `--apply`.
 - [ ] **Reconcile the public surfaces (release-blocking).** Run `python3 scripts/check_public_surfaces.py --online` from a clean network. It cross-checks the version across `pyproject.toml`, `hotato.__version__`, the git tag, the README Action pin, the CHANGELOG top entry, and `llms.txt` (offline group A), then asserts PyPI's `/pypi/hotato/<version>/json`, `hotato.dev/release.json`, `hotato.dev/llms.txt`, and the `hotato.dev/` landing page (Googlebot UA, no-cache) all report the shipped version and positioning with no retired overclaim (group B). The release is not done until this exits 0. If the site lags, redeploy from the `vX.Y.Z` tag and purge the Cloudflare HTML cache, then re-run. (Group A alone runs in CI with no egress.)
@@ -21203,7 +21208,7 @@ lists that stop:
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```

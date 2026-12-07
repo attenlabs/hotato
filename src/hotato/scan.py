@@ -31,7 +31,7 @@ events. This tool cannot know whether a caller sound was "mhm" or "stop";
 energy is not intent, and no candidate carries an intent claim. You decide the
 expected behavior and label the moment with:
 
-  hotato pin --stereo WAV --onset <t> --expect yield|hold
+  hotato pin --stereo WAV --onset <t> --expect yield|hold --id ID --out DIR
 
 Long recordings are read in a windowed pass (the WAV is decoded chunk by
 chunk; only the per-frame RMS track is kept in memory), and the per-frame
@@ -89,7 +89,7 @@ KINDS = ("overlap_while_agent_talking", "agent_start_during_caller",
 
 SCAN_NOTE = (
     "Candidates are timing events. You decide the expected behavior; label "
-    "with: hotato pin --stereo WAV --onset 42.18 --expect yield  (use --expect "
+    "with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect "
     "hold when the agent was right to keep talking)"
 )
 
