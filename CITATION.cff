@@ -1,23 +1,17 @@
 cff-version: 1.2.0
 message: If you use hotato, please cite it as below.
-title: "hotato: local call forensics and regression guards for AI agents"
+title: "hotato: find where your voice agent cuts callers off"
 abstract: >-
-  Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
-  Trace, evaluate, test, and gate any AI agent on your machine, with nothing
-  leaving it. Four planes over one install: observe (traces, tokens, cost, and
-  latency from your OpenTelemetry spans), evaluate (deterministic assertions
-  plus a separated local-judge lane), test (simulation and a turn-taking stress
-  suite), and gate (content-addressed CI contracts). Turn-timing and say-do are
-  scored across five dimensions (outcome, policy, conversation, speech,
-  reliability) with the evidence behind every result. Self-hosted and offline
-  by default; deterministic checks stay separate from the model-judged rubric
-  lane; no blended score. Freeze any failing run into a CI-gating regression.
+  Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
+  It measures talk-over, missed barge-in, dead air and slow replies from
+  two-channel call audio, one channel per party, with no LLM judge in the loop,
+  and pins each finding as a content-addressed contract that a CI gate re-checks.
 type: software
 authors:
   - name: "Attention Labs, Inc."
 license: MIT
-version: 1.26.0
-date-released: 2026-12-04
+version: 2.0.0
+date-released: 2026-12-07
 repository-code: "https://github.com/attenlabs/hotato"
 url: "https://hotato.dev"
 keywords:
@@ -26,7 +20,5 @@ keywords:
   - evals
   - barge-in
   - turn-taking
-  - mcp
-  - agent-native
   - observability
   - reliability

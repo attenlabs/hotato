@@ -113,11 +113,10 @@ A `contract.json` carries a narrower field set than a run envelope's raw
   attribution caps at `insufficient_evidence` until a companion contract
   or fixture on the other axis exists.
 
-A voice trace, when attached (`hotato trace attach`), folds its findings
-(`traces/voice_trace.jsonl`) into `evidence_for`; without one, explain
-adds an explicit unknown -- TTS-cancellation lag, transport latency, and
-VAD smoothing stay indistinguishable from timing alone. See
-[`TRACE.md`](TRACE.md).
+A voice trace, when the bundle carries one (`traces/voice_trace.jsonl`),
+folds its findings into `evidence_for`; without one, explain adds an
+explicit unknown -- TTS-cancellation lag, transport latency, and VAD
+smoothing stay indistinguishable from timing alone.
 
 ## Output
 

@@ -26,7 +26,7 @@ Commands and environment variables for each platform are in
   agent's phone number from a dual-channel Twilio or Telnyx call, or record
   it on a SIP trunk you own, then pull that recording. Exported recordings can
   also be scored
-  directly (`hotato check call.wav`, `hotato monitor run --webhook`).
+  directly (`hotato check call.wav`).
 
 ## Coverage table
 

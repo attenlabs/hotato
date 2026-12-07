@@ -38,18 +38,9 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 - **Done when:** each folder has a README whose offline commands run from an
   empty directory, and `tests/test_examples_stacks.py` covers the new ones.
 
-### 4. Cover Twilio and Retell in the adapters README
-
-- **Where:** `adapters/README.md`
-- **What:** the README does not mention `twilio_capture.py` or
-  `retell_capture.py`, though both sit next to the files it describes.
-- **Done when:** each adapter has a short entry with its credential environment
-  variables (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `RETELL_API_KEY`) and one
-  example command.
-
 ## Docs that disagree with the code
 
-### 5. Reconcile what the docs say about listing Retell calls
+### 4. Reconcile what the docs say about listing Retell calls
 
 - **Where:** `docs/CONNECT.md` (around line 65), `docs/AUTOPSY.md` (the
   `--call-id` row), `AGENTS.md` ("Other ways in")
@@ -60,7 +51,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   with the code, and the edit is checked with a Retell API reference link in the
   pull request.
 
-### 6. Match the supported-Python statement to the CI matrix
+### 5. Match the supported-Python statement to the CI matrix
 
 - **Where:** `CONTRIBUTING.md` (the "Supported Python versions" paragraph),
   `.github/workflows/tests.yml`
@@ -71,7 +62,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 
 ## Code and tests
 
-### 7. Add a recording scaffold for one more stack
+### 6. Add a recording scaffold for one more stack
 
 - **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
   `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
@@ -82,7 +73,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   documented recording option, `hotato connect --setup <name>` prints it, the
   `--stack` choices include it, and a test checks the output.
 
-### 8. Test the first-run screen's colour and width handling
+### 7. Test the first-run screen's colour and width handling
 
 - **Where:** `src/hotato/intro.py`, a new `tests/test_intro.py`
 - **What:** `_use_color` (honours `NO_COLOR` and non-terminal streams) and
@@ -91,7 +82,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 - **Done when:** tests cover `NO_COLOR` set, a stream without `isatty`, a narrow
   width, a wide width, and that `render(color=False)` contains no escape codes.
 
-### 9. Pin the report palette's readable contrast
+### 8. Pin the report palette's readable contrast
 
 - **Where:** `src/hotato/theme.py`, a new `tests/test_theme_contrast.py`
 - **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every

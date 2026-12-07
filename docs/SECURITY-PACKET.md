@@ -137,12 +137,6 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
 
-The threat model also covers the self-hosted team workspace (`hotato ui`):
-it binds `127.0.0.1` unless you pass `--host`, every request needs a token,
-and its two write routes (pin-to-contract and review labels) are protected
-against cross-site requests. Placing a
-live test call needs an explicit confirmation.
-
 Recordings themselves carry sensitive content (names, account numbers,
 voices). hotato's redaction hides metadata, not spoken words.
 [`SECURITY.md`](../SECURITY.md#audio-handling) explains what that means for

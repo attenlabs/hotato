@@ -1,9 +1,9 @@
 # AGENTS.md
 
-> Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
+> Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
-You are an agent evaluating or wiring up **hotato** to simulate, evaluate,
-monitor, and gate an AI agent (voice, chat, or LLM) in CI. This file is written
+You are an agent evaluating or wiring up **hotato** to find where a voice agent
+cuts callers off and to gate the fix in CI. This file is written
 to be executed top to bottom. Every command below is offline, reversible, and
 needs no account or key. Prefer the CLI's own contract
 (`hotato describe --format json`) over this prose when they disagree.
@@ -86,23 +86,7 @@ hotato check call.wav --trust-only        # per-channel activity, swap flag, sco
 The core loop is the shortest path. When the project has different data on hand,
 each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 
-1. **Traces, no audio needed.** `tool_call` assertions read only the ingested
-   trace's `voice_trace.v1` spans; `outcome` assertions combine those spans
-   with transcript phrases: say-do verification that what the agent said
-   matches what the backend did, deterministic end to end.
-
-   ```bash
-   hotato trace ingest --otel traces.jsonl --out voice_trace.jsonl
-   # write assertions.yaml by hand (docs/ASSERTIONS.md)
-   hotato test run --assert assertions.yaml --trace voice_trace.jsonl --transcript call.transcript.json
-   ```
-
-   Runnable ground truth: `examples/reference-agent` runs a 375-run offline
-   suite (25 scenarios x 5 caller behaviours x 3 audio environments) whose
-   deterministic say-do assertions surface four seeded agent defects;
-   `make reference` inside that directory runs the whole loop.
-
-2. **The stack's recorded calls.** After `hotato connect <stack>` (or the key
+1. **The stack's recorded calls.** After `hotato connect <stack>` (or the key
    in the environment), bulk-fetch recent recordings into a local folder.
    Vapi, Twilio, and Retell fetch a separated two-channel file; Retell has no
    verified list endpoint, so pull it by explicit `--call-id`.
@@ -135,12 +119,11 @@ each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 
 ### Which part answers your question
 
-- Turn-taking / barge-in / talk-over, day one: `start --demo`, `investigate`,
-  `run` work offline now on a two-channel recording.
+- Turn-taking / barge-in / talk-over, day one: `check --demo`, `check --rank`
+  and `check` work offline now on a two-channel recording.
 - Latency / response-gap: the same commands, the speech signals in the envelope.
-- Answer-correctness / task-completion / policy disclosures: you supply the
-  transcript, state, labels, or a local judge; these are not measured
-  automatically from audio.
+- Answer-correctness / task-completion / policy disclosures: not measured;
+  hotato measures timing from the audio.
 - Mono-only capture: NOT SCORABLE (exit 2) until you export both channels.
 
 ## Integrate
@@ -167,7 +150,7 @@ hotato init --agents
 
 It writes the core loop into every agent config surface present in the
 current directory -- an AGENTS.md section, a Claude Code skill (or CLAUDE.md
-section), a Cursor rule, and the `.mcp.json` server entry -- idempotently:
+section), and a Cursor rule -- idempotently:
 delimited blocks are refreshed in place, every byte outside them is
 preserved, and a second run changes nothing.
 
@@ -177,8 +160,8 @@ Scaffold a CI gate into an existing repo in one offline command:
 hotato init starter --stack {vapi,retell,twilio,livekit,pipecat} --out .
 ```
 
-It writes `hotato.yaml`, `fixtures/`, `contracts/`, `reports/`, a weekly GitHub
-Action, and a `HOTATO.md` with the exact next commands. Read `HOTATO.md`.
+It writes `hotato.yaml`, `contracts/`, `reports/`, a GitHub Action, and a
+`HOTATO.md` with the exact next commands. Read `HOTATO.md`.
 
 CI gate one-liner (fails the job on a timing regression):
 
@@ -229,28 +212,6 @@ micro-pause reads as a yield.
   map to the matching file.
 - `llms.txt` and `llms-full.txt` are the machine index; `llms-full.txt` inlines
   every doc for a single-fetch context dump.
-- MCP (local stdio): `uvx --from "hotato[mcp]" hotato-mcp` exposes the
-  core-loop tools (`check`, `scan`, `pull`, `health`, `pin`, `prove`,
-  `run_scenarios`, `list_scenarios`, `generate_scenarios`, `describe_metrics`,
-  `describe`, `list_incidents`), each returning the JSON its CLI command prints
-  with `--format json`, plus the `voice_eval_run` scorer and read/verify/propose
-  fleet tools. Note the footgun: `uvx hotato-mcp` without `--from` fails.
-  Configs: `docs/MCP.md`.
-
-## Skills and the Claude Code plugin
-
-Each skill is a short `SKILL.md` in `skills/<name>/` with the exact commands
-and the JSON fields to read. The Claude Code plugin (`/plugin marketplace add
-attenlabs/hotato`, then `/plugin install hotato@hotato`) bundles them with the
-MCP server; other agents read `skills/` directly (`npx skills add
-attenlabs/hotato`). Details: `docs/AGENT-NATIVE.md`.
-
-| Skill | Use it when |
-|---|---|
-| `test-my-voice-agent` | testing a deployed agent on its recent calls: connect, pull, check, pin |
-| `turn-taking-debug` | mapping an incident to the platform setting to change, from the fix map and fix plan |
-| `add-voice-ci` | adding the GitHub Actions or GitLab CI (Jenkins, Azure, CircleCI) gate |
-| `generate-scenarios` | writing scenario files from an agent's system prompt |
 
 ## How an agent works in a repo with hotato
 
@@ -261,7 +222,7 @@ attenlabs/hotato`). Details: `docs/AGENT-NATIVE.md`.
 - The yield/hold label on a pin is the person's decision. Propose one with the
   incident's measurements; don't infer what the caller meant.
 - Don't handle API keys: the person runs `hotato connect <stack>` once, and
-  `pull` and `<stack> health` read the stored connection.
+  `scan --from <stack>` reads the stored connection.
 - Read `--format json` payloads and exit codes; don't parse the text output.
 
 ## Scope boundaries (properties of how it works)

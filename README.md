@@ -1,13 +1,15 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hotato-banner-dark.svg">
-  <img src=".github/assets/hotato-banner.svg" alt="hotato: regression tests for voice agents" width="560" style="max-width:100%;height:auto;">
+  <img src=".github/assets/hotato-banner.svg" alt="hotato: your voice agent cuts callers off" width="560" style="max-width:100%;height:auto;">
 </picture>
 </p>
 
 # hotato
 
-**Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.**
+**Your voice agent cuts callers off.**
+
+hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
@@ -15,7 +17,7 @@
 [![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 
 The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
-hotato reads the call audio, finds those moments to the second, and turns each one into a test that keeps CI red until it is fixed.
+hotato reads the call audio, finds those moments to the second, and turns each one into a check that keeps CI red until it is fixed.
 
 [![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
 
@@ -64,10 +66,10 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v1.26.0
+         - uses: attenlabs/hotato@v2.0.0
            with:
              contracts: contracts/
-             hotato-version: 1.26.0
+             hotato-version: 2.0.0
    ```
 
    Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](docs/REPLAY.md)).
@@ -111,14 +113,9 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 - **The public [Failure Atlas](https://hotato.dev/atlas/):** voice-agent failure modes, each linked to public reports and the stack it was seen on.
 - **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](corpus/real/README.md), [the method](METHODOLOGY.md)). Reproduce it: `PYTHONPATH=src python3 -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio` (the same command with no arguments scores the 16 synthetic fixtures instead).
 
-## Also in the box, under the same loop
+## Integrations
 
-- **Scores calls** on outcome, policy, conversation, speech and reliability ([docs/CONVERSATION-TEST.md](docs/CONVERSATION-TEST.md)).
-- **Monitors production:** `hotato monitor run --stack vapi` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
-- **Local viewer:** `hotato ui` opens the calls, incidents and contracts that check, scan and pin wrote, in a browser tab, nothing to install ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
-- **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
-
-**Integrations** ([per-platform detail](docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)):
+Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 - **Pull both channels with your API key:** Vapi, Twilio, Retell, Telnyx.
 - **Run inside your pipeline:** LiveKit, Pipecat.
@@ -133,5 +130,3 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 ## License
 
 MIT ([LICENSE](LICENSE)).
-
-mcp-name: io.github.attenlabs/hotato

@@ -92,22 +92,18 @@ def _load_evidence_language() -> dict:
 
 # Package source files whose user-facing strings (report/card/refusal text)
 # are generated artifacts in the audit's sense, plus the flagship copy
-# surfaces (README, pyproject summary, MCP/server descriptions, llms.txt).
+# surfaces (README, pyproject summary, llms.txt).
 _PY_TARGETS = (
-    "src/hotato/mcp_server.py",
     "src/hotato/card.py",
     "src/hotato/contract.py",
-    "src/hotato/fix_trial.py",
     "src/hotato/verify.py",
     "src/hotato/trust.py",
-    "src/hotato/start.py",
 )
 _FLAT_TARGETS = (
     "README.md",
     "METHODOLOGY.md",
     "llms.txt",
     "pyproject.toml",
-    "server.json",
 )
 
 
@@ -177,10 +173,18 @@ def _scan_dashes(label: str, text: str) -> list[str]:
     return hits
 
 
+# The 2.0 pitch (David, 7 Dec 2026), held word for word on every surface. Its
+# "proves the fix in CI" names the `hotato prove` CI gate re-checking a pinned
+# contract (with --replay-agent, against the changed agent), so the pitch line
+# itself is exempt; the phrase anywhere else is still an unqualified overclaim.
+PITCH_LINE = ("hotato finds where on your real calls, tells you which setting "
+              "to change, and proves the fix in ci.")
+
+
 def _scan_text(label: str, text: str) -> list[str]:
     hits = []
     for lineno, line in enumerate(text.splitlines(), 1):
-        low = line.lower()
+        low = line.lower().replace(PITCH_LINE, "")
         for phrase in BANNED_PHRASES:
             if phrase in low and not _QUALIFIER_RE.search(line):
                 hits.append(

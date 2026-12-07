@@ -160,8 +160,7 @@ on every run.
 hotato check call .wav --trace voice_trace.jsonl
 ```
 
-The file is the `hotato.voice_trace.v1` JSONL that
-[`hotato trace attach`](TRACE.md) takes, read by the same loader, with its
+The file is a `hotato.voice_trace.v1` JSONL, with its
 times on the recording's own clock (seconds from the start of the
 recording). A file that is not that format, has a corrupt span line, or has
 a span without a string `type` or with a non-numeric time is refused with

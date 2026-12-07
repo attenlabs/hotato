@@ -79,8 +79,8 @@ hotato scan --from bland --allow-mono --limit 20
 
 An ElevenLabs pull also writes each conversation's transcript and metadata
 as `<audio>.call.json` (a `hotato.call-record.v1` file) beside the audio.
-Deepgram Voice Agent keeps no call history to pull; import a session with
-`hotato monitor run --webhook --stack deepgram` instead. Per-provider setup:
+Deepgram Voice Agent keeps no call history to pull; record the session in
+your agent process and score the WAV with `hotato check` instead. Per-provider setup:
 [`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
 
 ## 3. What the scan writes

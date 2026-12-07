@@ -55,18 +55,14 @@ max_response_latency_sec=1.5)`.
 `user_state_changed` to `listening` before it is the agent starting over the
 user.
 
-## Alert on every production session
+## Score a session
 
-Each finished session folder is a call for `hotato monitor`: point it at the
-`out_dir` and the same rules and channels as for Vapi and Retell calls apply
-(Slack, PagerDuty, Microsoft Teams, email, a webhook):
+Each finished session folder holds the decoded recording; score it like any
+other call:
 
 ```bash
-hotato monitor run --stack livekit --sessions hotato-output --every 30s --rules rules.json
+hotato check hotato-output/LABEL/livekit-SHA.wav
 ```
-
-Set `label=` to your agent's name to give rule windows and PagerDuty keys a
-per-agent `agent_id`. Details: [MONITOR.md](MONITOR.md#livekit-and-pipecat-sessions).
 
 ## Content stays out by default
 

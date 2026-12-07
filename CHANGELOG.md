@@ -8,7 +8,28 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-07
+
+hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `init`. Your voice agent cuts callers off; hotato finds where on your real calls, names the setting to change, and holds a pinned failure red in CI until it is fixed. To keep any removed command, stay on 1.x: `pip install 'hotato<2'`.
+
+### Removed
+- 79 commands. Each now prints one line to stderr naming what to use instead and exits 2, so `--format json` output stays valid. The full table, with the replacement for each, is `docs/RETIRED.md` (generated from `src/hotato/retire.py`).
+- Folded into `check`: `run`, `autopsy`, `report`, `export`, `doctor`, `demo`, `start`, `diagnose`, `plan`, `explain`, `investigate` and `trust` (now flags: `--onset`, `--out`, `--format csv`, `--demo`, `--diagnose`, `--fix-plan`, `--explain`, `--rank`, `--trust-only`).
+- Folded into `scan`: `capture` and `pull` (`scan --from STACK --call-id ID`, `scan --from STACK --since WINDOW`). `investigate label` is `pin --promote REF --expect yield|hold`; it writes the contract and no longer writes a separate signed label record.
+- Cut from the package: the team app and its extras (`cloud`, `sso`), `hotato ui`, `hotato monitor`, the MCP server (`hotato-mcp` and the `mcp` extra), the simulated-caller and conversation-test commands (`test`, `suite`, `rubric`, `simulate`), the daily benchmark (`bench/`), the self-host deployment files, the webhook templates (`init webhook`), the voice failure atlas sources, the agent skills and plugin, and the docs and examples for each. The simulated-caller and conversation library modules stay importable.
+- The Action takes `contracts` only; the `suite`, `test`, `agent`, `parallel`, `trace`, `state`, `gate-advisory` and hosted-app inputs are gone.
+
+### Changed
+- One pitch on every surface (README, PyPI, AGENTS.md, llms.txt, CITATION.cff, the package docstring and `pyproject.toml`).
+- `hotato describe` and docs/CLI.md list the five commands first; the first-run screen ends on `hotato pin APX_ID`.
+- The reference agent moved to `tests/fixtures/reference-agent`.
+- `hotato check` refuses a FIFO or other non-regular file with "not a regular file" instead of blocking on it.
+- The measurement-error benchmark (`python -m hotato.benchmark`) stays; it backs the published 20 ms median caller-onset error.
+
 ### Fixed
+
+Fixes made before the cut. Those in the team app, `hotato ui` and `hotato monitor` ship only on the 1.x line.
+
 - `hotato check`: an overlap inside a caller run the echo check flags is no longer a CRITICAL barge-in. On the bundled echo call (`07-echo-bleed`, where the agent is right to keep talking) the same output used to raise a CRITICAL BARGE-IN and say the caller audio was probably echo. That overlap is now an ECHO SUSPECTED warning at the same rank, with its measured overlap and a `downgraded_from` block; it cannot be pinned, the scorecard does not count it as an interruption, and the turn-taking checks (`check_recording`) and the team app's call moments read it the same way. On the 10 bundled calls scored against their own labels: 8 right, 2 partly right, 0 wrong (was 7, 2, 1).
 - Channel swap warning: a second rule catches swapped calls where the caller really speaks first, which the who-speaks-first rule could not see. It fires when each channel has 2 or more turns and the channel mapped as the caller talks at least 1.5 times as long overall, in a longest turn at least 1.5 times the agent's. Still warn-only. The warning now names the exact flag (for example `--caller-channel right`), and `swap_check` carries `fired`, `turns`, `longest_turn_sec` and `fix_flag`. 0 false warnings on 164 repository recordings in their correct order; see `docs/CHANNELS.md`.
 - `hotato check`: a LATENCY SPIKE (a 2.0 to 5.0 s reply gap) says "slow reply" in its sentence instead of "dead air", so the label and the sentence agree. DEAD AIR is unchanged.
