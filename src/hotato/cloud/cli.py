@@ -19,6 +19,10 @@ def serve(host: str, port: int) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    # Only a loopback bind counts as local: a closed install with no admin token
+    # opens its first account to /signup then, and otherwise never
+    # (web.first_account_rule; any other entrypoint stays closed).
+    app.state.local_bind = host in ("127.0.0.1", "localhost", "::1")
     kw = {}
     if app.state.settings.log_format == "json":
         kw["log_config"] = None   # uvicorn's own records go through the JSON handler too
