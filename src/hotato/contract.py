@@ -1833,8 +1833,8 @@ def render_verify_text(v: dict) -> str:
         lines.append(
             "  Path to green: fix the agent, then replay the pinned caller "
             "against it with `hotato contract verify --replay --agent TARGET` "
-            "(docs/REPLAY.md), recapture with `hotato drive <bundle>` "
-            "(vapi/twilio/telnyx), or the manual path in docs/RECAPTURE.md."
+            "(docs/REPLAY.md), or recapture the call (docs/RECAPTURE.md) "
+            "and pin it again with `hotato pin`."
         )
     else:
         lines.append(f"  {_STORED_EVIDENCE_CAVEAT}")

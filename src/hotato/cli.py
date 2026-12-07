@@ -2053,11 +2053,14 @@ def _cmd_bench_verify(args) -> int:
 
 def _try_open(path: str, *, hint_file=None) -> None:
     """Best-effort: open the report in a browser. Never crash if headless; on a
-    clearly-headless machine just print the path so the run stays clean. The
+    clearly-headless machine, or when ``$HOTATO_NO_BROWSER`` or ``$CI`` is set
+    (the same rule ``hotato ui`` follows), just print the path. The
     fallback hint prints to ``hint_file`` (stdout when None); ``--format json``
     callers pass ``sys.stderr`` so stdout carries exactly one JSON document."""
+    from ._browser import browser_disabled
+
     abspath = os.path.abspath(path)
-    headless = (
+    headless = browser_disabled() or (
         sys.platform.startswith("linux")
         and not os.environ.get("DISPLAY")
         and not os.environ.get("WAYLAND_DISPLAY")
@@ -5694,6 +5697,18 @@ def _cmd_autopsy(args) -> int:
     # deterministic (the measured facts, minus the cost-rendering layer), the
     # offline store `hotato pin apx-...#N` resolves.
     _atomic_write_json(result["envelope_path"], _autopsy.envelope_dict(result))
+    out_copy = getattr(args, "out", None)
+    if out_copy:
+        # `check --demo --out PATH` (the only --out that reaches here: a WAV
+        # with --out is folded to the report path first). The canonical copy
+        # under hotato-output/ stays, since `hotato pin` resolves from there.
+        if os.path.isdir(out_copy) or out_copy.endswith(("/", os.sep)):
+            out_copy = os.path.join(out_copy, os.path.basename(result["report_path"]))
+        out_dir = os.path.dirname(out_copy)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        _atomic_write_text(out_copy, html_str)
+        print(f"check: report also written to {out_copy}", file=sys.stderr)
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
@@ -12074,7 +12089,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--contracts re-scores a directory of hotato contracts through "
             "contract verify's own logic; --suite runs a suite.v1 of "
             "conversation-tests through the suite runner; --before/--after "
-            "scores the battery rollup through hotato verify (with its "
+            "scores the battery rollup (with its "
             "--min-n refusal); --gauntlet runs the bundled deterministic "
             "stress suite. It adds no new scoring engine: every number here "
             "is one contract verify / suite run / verify / gauntlet already "

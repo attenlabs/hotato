@@ -23,6 +23,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato pin` keeps check's number for the moment (`pin.check_overlap_sec` in the JSON) and, when it differs from the contract's talk-over, says why under the `measured:` line: check counts the overlap inside the caller's burst; the contract counts from the caller's onset to the agent's yield or the window end, the number `prove` re-checks (the demo: 2.48 s and 2.50 s).
 - The `check` HTML report names faults the way the CLI does: "Missed barge-in: ... kept talking 2.48 s" (two decimals, as the CLI prints), a "Barge-in: agent stopped for N of M" tile that counts the missed ones, and a "Talk-over: agent started first" tile, so a missed barge-in no longer sits beside "Agent talked over the caller: 0 times".
 - The folder scan's note now says the score, when one is shown, is the measured share times 100 with nothing blended in, instead of calling the health figure "never a blended quality score" under the score line.
+- The front-door commands print their own names: `check --rank` heads its output `hotato check --rank` and offers `hotato pin --promote REF --expect yield` to label a moment (it printed the retired `investigate` and `investigate label`); `prove --before/--after` prints `hotato prove:`; `check --trust-only`, `--explain`, `--diagnose` and `--fix-plan` name themselves, and the fix plan's next steps use `prove --before` and `check --diagnose`; `contract verify` no longer points at the retired `drive`. A test runs the front-door commands and fails on any retired command they print.
+- `hotato pin --promote FILE#N` no longer needs `--id` and `--out`: it writes to `contracts/` and names the contract from the recording, the moment and the expectation (`call-8s-yield`), as the docs show.
+- `hotato check --demo --out PATH` writes the report to PATH as well (it ignored `--out`).
+- `hotato scan --from STACK --allow-mono` parses, as the integration docs show; the stacks that know their channel layout imply it.
+- A report-writing command (`analyze`, `report`, the folder dashboards) no longer opens a browser when `HOTATO_NO_BROWSER` or `CI` is set, the same rule `hotato ui` follows; it prints the path instead.
+- Docs: the `check`/`scan --from` flag table says `--since` and `--out`; the Twilio pull example uses `--call-id`.
 - Missing-credential errors read as sentences and name the command run: "monitor needs a Vapi API key", "hotato scan --from vapi needs a Vapi API key" (it named the retired `vapi health`).
 
 ## [1.26.0] - 2026-12-07

@@ -629,7 +629,7 @@ def render_text(diagnosis: dict) -> str:
     """The Level 0 advisory, human-readable. Honest tradeoffs always stated."""
     b = diagnosis["battery"]
     lines = [
-        f"hotato diagnose [{diagnosis.get('mode')}] stack={diagnosis.get('stack')}",
+        f"hotato check --diagnose [{diagnosis.get('mode')}] stack={diagnosis.get('stack')}",
         f"  {b['passed']}/{b['events']} events pass  (failed={b['failed']}, "
         f"not_scorable={b['not_scorable']})",
     ]

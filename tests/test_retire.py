@@ -338,6 +338,8 @@ PROBES = {
     "plan": ("plan {RES}", "check --fix-plan {RES}", "same"),
     "explain": ("explain {RES}", "check --explain {RES}", "same"),
     "investigate": ("investigate {W}", "check {W} --rank", "same"),
+    "investigate label": ("investigate label {CAND}#2 --expect yield --out il",
+                          "pin --promote {CAND}#2 --expect yield --out il", "runs"),
     "trust": ("trust --stereo {W}", "check {W} --trust-only", "same"),
     "autopsy": ("autopsy {W}", "check {W}", "same"),
     "capture": ("capture --stack vapi --demo", "scan --from vapi --demo", "runs"),

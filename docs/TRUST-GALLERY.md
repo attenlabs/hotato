@@ -20,7 +20,7 @@ Clean two-channel export, caller on ch0, agent on ch1. `trust` clears it.
 
 ```text
 $ hotato check 01-hard-interruption.example.wav --trust-only
-hotato trust: 01-hard-interruption.example.wav
+hotato check --trust-only: 01-hard-interruption.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.46s speech, first at 2.39s, peak -4.4 dBFS
   agent  (ch1): 2.71s speech, first at 0.19s, peak -4.4 dBFS
@@ -41,7 +41,7 @@ The caller channel carries no speech (a dead leg, a wrong export, a muted line).
 
 ```text
 $ hotato check silent-caller.wav --trust-only
-hotato trust: silent-caller.wav
+hotato check --trust-only: silent-caller.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 0.00s speech, -, peak -120.0 dBFS
   agent  (ch1): 5.76s speech, first at 0.19s, peak -9.1 dBFS
@@ -64,7 +64,7 @@ The agent channel is empty. There is no floor for the caller to barge into.
 
 ```text
 $ hotato check silent-agent.wav --trust-only
-hotato trust: silent-agent.wav
+hotato check --trust-only: silent-agent.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.16s speech, first at 0.99s, peak -9.1 dBFS
   agent  (ch1): 0.00s speech, -, peak -120.0 dBFS
@@ -90,7 +90,7 @@ the verdict until the mapping is confirmed.
 
 ```text
 $ hotato check swapped-warn.wav --trust-only
-hotato trust: swapped-warn.wav
+hotato check --trust-only: swapped-warn.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.76s speech, first at 0.19s, peak -9.1 dBFS
   agent  (ch1): 0.66s speech, first at 1.99s, peak -9.1 dBFS
@@ -118,7 +118,7 @@ pegs at 1.0 and the measured leakage is -9.1 dB.
 
 ```text
 $ hotato check 07-echo-bleed.example.wav --trust-only
-hotato trust: 07-echo-bleed.example.wav
+hotato check --trust-only: 07-echo-bleed.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.69s speech, first at 0.31s, peak -13.5 dBFS
   agent  (ch1): 5.81s speech, first at 0.19s, peak -4.4 dBFS
@@ -144,7 +144,7 @@ A single channel. The caller and the agent are mixed into one track.
 
 ```text
 $ hotato check mono-mixed.wav --trust-only
-hotato trust: mono-mixed.wav
+hotato check --trust-only: mono-mixed.wav
   recording: 6.0s, 16000 Hz, 1 channel
   scorability: separated tracks no, caller activity no, agent activity no
   => NOT SCORABLE: the recording has a single channel, so the caller and the agent cannot be told apart

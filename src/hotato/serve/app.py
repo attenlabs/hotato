@@ -53,6 +53,7 @@ from urllib.parse import (
     urlunsplit,
 )
 
+from .._browser import browser_disabled
 from ..errors import open_regular
 from ..fleet.registry import DEFAULT_HOME, Registry
 from . import data as _data
@@ -1015,9 +1016,7 @@ def _maybe_open_browser(url: str, *, enabled: bool) -> bool:
     foreground can never block the serve loop or delay shutdown."""
     if not enabled:
         return False
-    if os.environ.get("HOTATO_NO_BROWSER"):
-        return False
-    if os.environ.get("CI"):
+    if browser_disabled():
         return False
     if not (hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
         return False

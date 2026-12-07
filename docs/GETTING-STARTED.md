@@ -46,7 +46,7 @@ hotato check ./call.wav --rank
 ```
 
 ```console
-hotato check [run --rank 1]: call.wav
+hotato check --rank [run 1]: call.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a yield/hold verdict)
   most likely failure (top-ranked candidate):

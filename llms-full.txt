@@ -177,7 +177,7 @@ hotato check ./call.wav --rank
 ```
 
 ```console
-hotato check [run --rank 1]: call.wav
+hotato check --rank [run 1]: call.wav
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a yield/hold verdict)
   most likely failure (top-ranked candidate):
@@ -346,10 +346,10 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 
 | Flag | Meaning |
 | :-- | :-- |
-| `--last WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
+| `--since WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
-| `--output PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
+| `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
 | `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--format text\|json` | output format (default text) |
@@ -5595,7 +5595,7 @@ Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity trac
 
 Arguments: `directory`.
 
-Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--from`, `--since`, `--limit`, `--dir`, `--call-id`, `--demo`, `--api-key`, `--account-sid`, `--auth-token`.
+Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--from`, `--since`, `--limit`, `--dir`, `--call-id`, `--allow-mono`, `--demo`, `--api-key`, `--account-sid`, `--auth-token`.
 
 Exit codes:
 
@@ -5654,7 +5654,7 @@ hotato analyze ./recordings
 
 ## hotato prove
 
-hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup through hotato verify (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
+hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
 Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--badge`, `--url`, `--candidate`, `--release`, `--tolerances`.
 
@@ -7384,9 +7384,9 @@ hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav --
 ```
 
 ```
-hotato check [run --rank 1]: fdx-02-barge-in-talk-over.example.wav
+hotato check --rank [run 1]: fdx-02-barge-in-talk-over.example.wav
   capture origin: frozen regression clip (examples/full-duplex/scenarios/fdx-02-barge-in-talk-over.json)
-    this recording is a previously-created hotato fixture clip (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
+    this recording is a clip pinned earlier (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
@@ -11091,7 +11091,7 @@ Fourteen ways to look at one call are now `check`. The nine vendor commands and 
 | `hotato plan` | `hotato check --fix-plan RESULT.json`. Check writes the fix plan |
 | `hotato explain` | `hotato check --explain RESULT.json`. Check explains a result |
 | `hotato investigate` | `hotato check WAV --rank`. Check ranks the moments |
-| `hotato investigate label` | No replacement: label a moment with hotato pin |
+| `hotato investigate label` | `hotato pin --promote CANDIDATE_REF --expect yield`. Pin saves the ranked moment |
 | `hotato trust` | `hotato check WAV --trust-only`. Check runs the input-health gate |
 | `hotato autopsy` | `hotato check`. The same command under its one name |
 | `hotato capture` | `hotato scan --from STACK --call-id ID`. Scan pulls one call |
@@ -14453,7 +14453,7 @@ Clean two-channel export, caller on ch0, agent on ch1. `trust` clears it.
 
 ```text
 $ hotato check 01-hard-interruption.example.wav --trust-only
-hotato trust: 01-hard-interruption.example.wav
+hotato check --trust-only: 01-hard-interruption.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.46s speech, first at 2.39s, peak -4.4 dBFS
   agent  (ch1): 2.71s speech, first at 0.19s, peak -4.4 dBFS
@@ -14474,7 +14474,7 @@ The caller channel carries no speech (a dead leg, a wrong export, a muted line).
 
 ```text
 $ hotato check silent-caller.wav --trust-only
-hotato trust: silent-caller.wav
+hotato check --trust-only: silent-caller.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 0.00s speech, -, peak -120.0 dBFS
   agent  (ch1): 5.76s speech, first at 0.19s, peak -9.1 dBFS
@@ -14497,7 +14497,7 @@ The agent channel is empty. There is no floor for the caller to barge into.
 
 ```text
 $ hotato check silent-agent.wav --trust-only
-hotato trust: silent-agent.wav
+hotato check --trust-only: silent-agent.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.16s speech, first at 0.99s, peak -9.1 dBFS
   agent  (ch1): 0.00s speech, -, peak -120.0 dBFS
@@ -14523,7 +14523,7 @@ the verdict until the mapping is confirmed.
 
 ```text
 $ hotato check swapped-warn.wav --trust-only
-hotato trust: swapped-warn.wav
+hotato check --trust-only: swapped-warn.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.76s speech, first at 0.19s, peak -9.1 dBFS
   agent  (ch1): 0.66s speech, first at 1.99s, peak -9.1 dBFS
@@ -14551,7 +14551,7 @@ pegs at 1.0 and the measured leakage is -9.1 dB.
 
 ```text
 $ hotato check 07-echo-bleed.example.wav --trust-only
-hotato trust: 07-echo-bleed.example.wav
+hotato check --trust-only: 07-echo-bleed.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.69s speech, first at 0.31s, peak -13.5 dBFS
   agent  (ch1): 5.81s speech, first at 0.19s, peak -4.4 dBFS
@@ -14577,7 +14577,7 @@ A single channel. The caller and the agent are mixed into one track.
 
 ```text
 $ hotato check mono-mixed.wav --trust-only
-hotato trust: mono-mixed.wav
+hotato check --trust-only: mono-mixed.wav
   recording: 6.0s, 16000 Hz, 1 channel
   scorability: separated tracks no, caller activity no, agent activity no
   => NOT SCORABLE: the recording has a single channel, so the caller and the agent cannot be told apart
@@ -14773,7 +14773,7 @@ hotato check your-call.wav --trust-only
 ```
 
 ```text
-hotato trust: your-call.wav
+hotato check --trust-only: your-call.wav
   recording: 32.0s, 44100 Hz, 2 channels
   caller (ch0): 3.32s speech, first at 3.27s, peak -2.1 dBFS
   agent  (ch1): 23.30s speech, first at 0.45s, peak -0.9 dBFS

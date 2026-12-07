@@ -59,7 +59,7 @@ Fourteen ways to look at one call are now `check`. The nine vendor commands and 
 | `hotato plan` | `hotato check --fix-plan RESULT.json`. Check writes the fix plan |
 | `hotato explain` | `hotato check --explain RESULT.json`. Check explains a result |
 | `hotato investigate` | `hotato check WAV --rank`. Check ranks the moments |
-| `hotato investigate label` | No replacement: label a moment with hotato pin |
+| `hotato investigate label` | `hotato pin --promote CANDIDATE_REF --expect yield`. Pin saves the ranked moment |
 | `hotato trust` | `hotato check WAV --trust-only`. Check runs the input-health gate |
 | `hotato autopsy` | `hotato check`. The same command under its one name |
 | `hotato capture` | `hotato scan --from STACK --call-id ID`. Scan pulls one call |
