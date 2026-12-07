@@ -26,8 +26,13 @@ def test_drawer_chips_and_offline(tmp_path, monkeypatch):
     assert 'details class="drawer"' in html
     assert html.count('<details class="drawer"') == len(result["problems"])
     # two tracks drawn in the drawer waveform
-    drawer = html.split('class="dwave"')[1].split("</svg>")[0]
-    assert ">caller</text>" in drawer and ">agent</text>" in drawer
+    drawer = html.split('class="dwave"')[1].split('class="dleg"')[0]
+    assert "<text" not in drawer                      # labels are HTML, outside the plot
+    assert ">caller</span>" in drawer and ">agent</span>" in drawer
+    assert 'class="waxis"' in drawer
+    assert 'class="mini"' not in html                 # card strip removed
+    assert 'class="drawer" id="d1" open' in html      # first drawer open
+    assert "Why it matters" in html and html.count("Why it matters") == len(result["problems"])
     # transcript rows carry the interruption tag and a verdict with its reason
     assert "INTERRUPT" in html
     assert 'class="chip fail">FAIL' in html

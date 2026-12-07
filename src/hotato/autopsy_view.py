@@ -739,7 +739,13 @@ details.drawer>summary::-webkit-details-marker{display:none}
 details.drawer>summary::before{content:"▸";color:var(--muted)}
 details.drawer[open]>summary::before{content:"▾"}
 .dgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;margin-top:10px}
-.dwave svg{display:block;width:100%;height:auto;background:var(--card2);border-radius:8px}
+.dwave svg{display:block;width:100%;background:var(--card2);border-radius:8px}
+.wgrid{display:grid;grid-template-columns:56px minmax(0,1fr);column-gap:8px}
+.wlab span{display:flex;align-items:center;font-size:12px;font-weight:700}
+.waxis{position:relative;height:18px;margin-top:3px}
+.waxis span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--muted);white-space:nowrap}
+.dhead{display:flex;gap:10px;align-items:center;width:100%}
+.dhead .play{padding:7px 14px;min-height:34px;font-size:13px}
 .dleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 0}
 .tlog{margin:10px 0 0;font-size:13.5px}
 .tr{display:grid;grid-template-columns:44px 56px 1fr;gap:6px;padding:3px 0;border-top:1px solid var(--line)}
@@ -762,17 +768,16 @@ letter-spacing:.04em;color:var(--on);background:var(--red)}
 
 _JS = """
 (function(){var cur=null;
-function stop(){if(cur){cur.a.pause();cur.b.textContent='Play the moment';cur.p.style.display='none';cur=null}}
+function stop(){if(cur){cur.a.pause();cur.b.textContent='Play the moment';cur=null}}
 function play(card){var a=card.querySelector('audio');if(!a)return;
-var b=card.querySelector('.play'),p=card.querySelector('.ph');
+var b=card.querySelector('.play');
 if(cur&&cur.a===a){stop();return}
-stop();cur={a:a,b:b,p:p};a.currentTime=0;p.style.display='block';b.textContent='Stop';
+stop();cur={a:a,b:b};a.currentTime=0;b.textContent='Stop';
 var r=a.play();if(r&&r.catch)r.catch(function(){stop()})}
 document.querySelectorAll('.pcard').forEach(function(c){
 var a=c.querySelector('audio');if(!a)return;
-var b=c.querySelector('.play'),p=c.querySelector('.ph');
-b.addEventListener('click',function(){play(c)});
-a.addEventListener('timeupdate',function(){if(a.duration)p.style.left='calc(40px + (100% - 40px) * '+(a.currentTime/a.duration)+')'});
+var b=c.querySelector('.play');
+b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();play(c)});
 a.addEventListener('ended',function(){stop()})});
 document.querySelectorAll('a.pin').forEach(function(l){l.addEventListener('click',function(e){
 var c=document.getElementById(l.getAttribute('href').slice(1));if(!c)return;
@@ -940,9 +945,9 @@ def _tiles(card: dict) -> str:
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Agent talked over the caller",
+        out.append(_tile("talk_over", to["severity"], "Agent started before the caller finished",
                          f'{n} time{"" if n == 1 else "s"}',
-                         "started before the caller finished"))
+                         "agent spoke first, cutting in (not the same as ignoring an interruption)"))
     sl = card.get("silence")
     if sl:
         n = sl["gaps"]
@@ -964,18 +969,6 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     head += "</div></div>"
     parts = [f'<section class="card pcard {sev}" id="p{p["number"]}" data-incidents="'
              f'{_esc(" ".join(p["incident_ids"]))}" data-family="{p["family"]}">', head]
-    w0, w1 = clip_window(p, duration)
-    mini = _mini(p, tracks, hop_by_track, w0, w1)
-    if clip:
-        b64 = clip["b64"]
-        parts.append(
-            '<div class="clip"><button class="play" type="button">Play the moment</button>'
-            f'<div class="mini">{mini}<div class="ph"></div>'
-            f'<div class="ax"><span>{clock(w0)}</span><span>{clock(w1)}</span></div></div>'
-            f'<audio preload="none" src="data:audio/wav;base64,{b64}"></audio></div>')
-    else:
-        parts.append(f'<div class="clip"><div class="mini">{mini}'
-                     f'<div class="ax"><span>{clock(w0)}</span><span>{clock(w1)}</span></div></div></div>')
     parts.append(f'<div class="row"><b>Why it matters.</b> {_esc(_why(p))}</div>')
     fx = _fix(p, stack)
     if fx:
@@ -993,7 +986,7 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     if inc.get("atlas"):
         learn = (f' <a href="{_esc(inc["atlas"]["url"])}" rel="noopener">Learn more</a>')
     parts.append(f'<div class="small">{_esc(small)}.{learn}</div>')
-    parts.append(_drawer(p, tracks, hop_by_track, duration, speech, words))
+    parts.append(_drawer(p, tracks, hop_by_track, duration, speech, words, clip))
     parts.append("</section>")
     return "".join(parts)
 
@@ -1063,21 +1056,23 @@ def _tags_for(p: dict) -> List[Tuple[float, str, str]]:
 
 
 def _drawer_wave(p, tracks, hop_by_track, w0: float, w1: float) -> str:
-    W, LH, GUT, AX = 640, 56, 0, 18
+    """Waveform svg (no text inside, so nothing shrinks with the width) with
+    the track labels and time axis as HTML outside the plot."""
+    W, LH = 640, 56
     n = len(tracks)
-    H = n * LH + AX
     span = max(0.001, w1 - w0)
     cols = {"caller": "var(--caller)", "agent": "var(--agent)", "audio": "var(--caller)"}
 
     def X(t):
         return max(0.0, min(W, (t - w0) / span * W))
 
-    out = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Waveform of the '
-           f'{"caller and agent tracks" if n > 1 else "mixed track"} from '
-           f'{clock(w0)} to {clock(w1)}">']
     col = "var(--red)" if _crit(p) else "var(--amber)"
     x1 = X(p["t_sec"])
     x2 = max(x1 + 3, X(p["end_sec"]))
+    out = [f'<svg viewBox="0 0 {W} {n * LH}" preserveAspectRatio="none" '
+           f'style="height:{n * LH}px" role="img" aria-label="Waveform of the '
+           f'{"caller and agent tracks" if n > 1 else "mixed track"} from '
+           f'{clock(w0)} to {clock(w1)}">']
     out.append(f'<rect x="{x1:.1f}" y="0" width="{x2 - x1:.1f}" height="{n * LH}" '
                f'fill="{col}" fill-opacity="0.2"/>')
     for ti, (name, rms) in enumerate(tracks):
@@ -1087,20 +1082,20 @@ def _drawer_wave(p, tracks, hop_by_track, w0: float, w1: float) -> str:
         mid = ti * LH + LH / 2
         out.append(f'<line x1="0" x2="{W}" y1="{mid}" y2="{mid}" stroke="var(--line)"/>')
         out.append(_bars(rms, a, b, 200, peak, 0, W, mid, LH / 2, cols[name]))
-        out.append(f'<text x="4" y="{ti * LH + 12}" font-size="11" font-weight="700" '
-                   f'fill="{cols[name]}">{"mixed" if name == "audio" else name}</text>')
-    step = 1.0 if span <= 8 else 2.0
-    k = int(w0 / step) + 1
-    while k * step < w1:
-        x = X(k * step)
-        out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{n * LH}" y2="{n * LH + 4}" stroke="var(--muted)"/>')
-        out.append(f'<text x="{x:.1f}" y="{H - 3}" font-size="10" text-anchor="middle" '
-                   f'fill="var(--muted)">{clock(k * step)}</text>')
-        k += 1
     out.append(f'<line x1="{x1:.1f}" x2="{x1:.1f}" y1="0" y2="{n * LH}" stroke="{col}" '
                'stroke-width="1.6" stroke-dasharray="3 3"/>')
     out.append("</svg>")
-    return "".join(out)
+    labels = "".join(
+        f'<span style="color:{cols[name]};height:{LH}px">{"mixed" if name == "audio" else name}</span>'
+        for name, _r in tracks)
+    step = 1.0 if span <= 8 else 2.0
+    ticks = []
+    k = int(w0 / step) + 1
+    while k * step < w1:
+        ticks.append(f'<span style="left:{(k * step - w0) / span * 100:.2f}%">{clock(k * step)}</span>')
+        k += 1
+    return (f'<div class="wgrid"><div class="wlab">{labels}</div><div>{"".join(out)}'
+            f'<div class="waxis">{"".join(ticks)}</div></div></div>')
 
 
 def _transcript_rows(p, speech, w0: float, w1: float, words) -> str:
@@ -1146,29 +1141,35 @@ def _fix_slot(p: dict) -> str:
             f'<div class="fixslot" data-slot="change-this-setting"><b>Change this setting:</b> {_esc(line)}</div>')
 
 
-def _drawer(p, tracks, hop_by_track, duration, speech, words) -> str:
+def _drawer(p, tracks, hop_by_track, duration, speech, words, clip=None) -> str:
     w0, w1 = drawer_window(p, duration)
     cls, label = problem_status(p)
     measured = []
     for m in p["members"][:4]:
         for k, v in (m.get("measurements") or {}).items():
             if isinstance(v, (int, float)) and not isinstance(v, bool):
-                measured.append(f'<li>{_esc(k.replace("_", " "))}: <b>{_esc(f"{v:g}")}</b></li>')
-    measured = measured[:6]
+                name = k[:-4] if k.endswith("_sec") else k
+                unit = " s" if k.endswith("_sec") else ""
+                measured.append(f'<li>{_esc(name.replace("_", " "))} <b>{_esc(f"{v:g}")}{unit}</b></li>')
+    measured = measured[:3]
     legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
               '<span><span class="sw" style="background:var(--agent)"></span>agent</span>'
               if len(tracks) > 1 else
               '<span><span class="sw" style="background:var(--caller)"></span>mixed audio</span>')
     legend += '<span><span class="sw" style="background:var(--red);opacity:.5"></span>the problem</span>'
+    play = ""
+    if clip:
+        play = ('<button class="play" type="button">Play the moment</button>'
+                f'<audio preload="none" src="data:audio/wav;base64,{clip["b64"]}"></audio>')
+    opened = " open" if p["number"] == 1 else ""
     return (
-        f'<details class="drawer" id="d{p["number"]}"><summary>Call drawer: '
-        f'{clock(w0)} to {clock(w1)}</summary><div class="dgrid"><div>'
+        f'<details class="drawer" id="d{p["number"]}"{opened}><summary><span class="dhead">'
+        f'<span>Call drawer: {clock(w0)} to {clock(w1)}</span>{play}</span></summary>'
+        f'<div class="dgrid"><div>'
         f'<div class="dwave">{_drawer_wave(p, tracks, hop_by_track, w0, w1)}</div>'
         f'<div class="dleg">{legend}</div>'
         f'{_transcript_rows(p, speech, w0, w1, words)}</div>'
-        f'<div class="vpanel"><div class="vh"><span class="chip {cls}">{label}</span>'
-        f'<span>{_esc(_family_name(p))}</span></div>'
-        f'<div>{_esc(_title(p))}.</div><div class="note">{_esc(_why(p))}</div>'
+        f'<div class="vpanel"><div class="vh"><span class="chip {cls}">{label}</span></div>'
         f'<ul class="meas">{"".join(measured)}</ul>{_fix_slot(p)}</div></div></details>')
 
 
