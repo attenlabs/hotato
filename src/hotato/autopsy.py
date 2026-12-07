@@ -92,7 +92,6 @@ from ._engine.vad import energy_vad
 from .atlas_ids import atlas_for_kind
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
-from .errors import require_regular_file as _require_regular_file
 from .errors import wav_read as _wav_read
 
 __all__ = [
@@ -176,15 +175,27 @@ def autopsy_id(path: str, caller_channel: int = 0) -> str:
 
 # --- input resolve: WAV native, mp3/m4a through ffmpeg -----------------------
 
+def _require_regular_file(path: str) -> None:
+    """Refuse a missing path or a non-regular one (FIFO, device, directory)
+    with one line, before anything opens it."""
+    if os.path.exists(path) and not os.path.isfile(path):
+        raise ValueError(
+            f"{path!r} is not a regular file (found a named pipe/FIFO, "
+            "directory or other special file); hotato can only read a plain "
+            "audio file. Write the recording to a real file first, then pass "
+            "that path.")
+    if not os.path.isfile(path):
+        raise ValueError(
+            f"{path!r}: no such file. No recording yet? The call "
+            "bundled in this install runs with:  hotato check --demo")
+
+
 def _resolve_input(path: str, workdir: str) -> str:
     """Return a local WAV path for ``path``: the file itself for a WAV (or any
     unknown extension, which the WAV reader will refuse with its own honest
     reason), or an ffmpeg conversion into ``workdir`` for mp3/m4a. A missing
     ffmpeg is a clean, one-line actionable refusal, never a traceback."""
-    if not os.path.isfile(path):
-        raise ValueError(
-            f"{path!r}: no such file. No recording yet? The call "
-            "bundled in this install runs with:  hotato check --demo")
+    _require_regular_file(path)
     from . import audioin as _audioin
 
     with open(path, "rb") as fh:  # open-ok: isfile checked above, never a FIFO
@@ -612,10 +623,7 @@ def run_autopsy(
     from . import scan as _scan
     from . import trust as _trust
 
-    if not os.path.isfile(path):
-        raise ValueError(
-            f"{path!r}: no such file. No recording yet? The call "
-            "bundled in this install runs with:  hotato check --demo")
+    _require_regular_file(path)
     if agent_channel is None:
         agent_channel = 0 if caller_channel == 1 else 1
     if caller_channel == agent_channel:

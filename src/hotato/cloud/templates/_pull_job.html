@@ -1,5 +1,0 @@
-{% if pull_error %}<p class="err" role="alert">{{ pull_error }}</p>{% endif %}
-{% if pull_notice %}<p class="muted" role="status">{{ pull_notice }}</p>{% endif %}
-{% if pull_job and pull_job.status in ('queued', 'running') %}
-<p class="ok" role="status" data-job="/p/{{ project.id }}/jobs/{{ pull_job.id }}">Pulling calls from {{ providers.get(pull_provider, pull_provider) }}, started {{ fmt_ts(pull_job.created_at) }} (<span data-job-status>{{ pull_job.status }}</span>). This page shows the result when the pull finishes.</p>
-{% endif %}

@@ -1,25 +1,7 @@
-"""``hotato init webhook`` / ``hotato init starter`` / ``hotato init ci``:
-scaffolding for adding hotato to a voice-agent repository.
-
-Generates a small, ready-to-deploy project that turns a voice platform's
-call-ended webhook into a passive turn-taking regression monitor. The worker
-verifies the webhook secret, then hands the payload to ``hotato ingest`` -- the
-SAME composable primitive documented in docs/INGEST.md -- which fetches the
-dual-channel recording READ-ONLY and scans it for CANDIDATE moments. It adds no
-vendor call of its own.
-
-The generated worker holds four hard invariants (enforced in the generated
-``app.py`` and asserted in the generated ``tests/test_webhook_contract.py``):
-
-  1. it never calls a platform config-mutation endpoint;
-  2. it never labels intent or emits a verdict -- discovery only;
-  3. it verifies the webhook secret BEFORE any parse, fetch, or scan;
-  4. the recording fetch is read-only.
-
-Templates ship in the wheel under ``hotato/templates/webhook`` and are rendered
-per stack by literal ``{{TOKEN}}`` substitution (no template engine, stdlib
-only). The per-stack signature-verification and event-detection code lives in
-``templates/webhook/fragments`` so each shipped snippet is the verified one.
+"""``hotato init starter`` / ``hotato init ci`` / ``hotato init --agents`` /
+``hotato init --auto``: scaffolding for adding hotato to a voice-agent
+repository. Offline, stdlib only; every generated file is refused-if-exists
+unless ``--force``.
 """
 
 from __future__ import annotations
@@ -29,7 +11,6 @@ import os
 import re
 import shlex
 import stat
-from importlib import resources
 
 from . import __version__
 from . import errors as _errors
@@ -40,92 +21,19 @@ except ModuleNotFoundError:  # pragma: no cover - exercised via monkeypatch belo
     _tomllib = None
 
 __all__ = [
-    "WEBHOOK_STACKS", "TARGETS", "InitError", "scaffold_webhook",
+    "InitError",
     "STARTER_STACKS", "scaffold_starter", "render_starter_text",
     "CI_SYSTEMS", "scaffold_ci", "render_ci_text",
-    "MCP_COMMAND", "register_agents", "render_agents_text",
+    "register_agents", "render_agents_text",
     "agents_result_json",
     "FRAMEWORK_REGISTRY", "RECORDING_DIRS", "detect_frameworks",
     "locate_recordings", "choose_stack", "scaffold_auto", "render_auto_text",
     "auto_result_json",
 ]
 
-# Only the stacks with a verified webhook + a read-only recording fetch (see
-# docs/ADAPTER-STATUS.md and ingest.py). No unverified signature scheme ships.
-WEBHOOK_STACKS = ("vapi", "retell", "twilio")
-TARGETS = ("fastapi",)
-
-
 class InitError(ValueError):
-    """A usage / IO problem scaffolding a worker. Subclasses ``ValueError`` so
+    """A usage / IO problem scaffolding a project. Subclasses ``ValueError`` so
     the CLI maps it to exit 2 (never a crash)."""
-
-
-# Per-stack values rendered into the shared templates. Kept honest: the event
-# name, verify method, and header match the vendor's real webhook (see the
-# fragments and docs/ADAPTER-STATUS.md).
-_ENV_VARS = {
-    "vapi": (
-        "# --- Vapi ---\n"
-        "# The shared secret you configured on the server URL (sent as X-Vapi-Secret).\n"
-        "VAPI_WEBHOOK_SECRET=\n"
-        "# Your Vapi private API key. Used ONLY by `hotato ingest` to fetch the\n"
-        "# recording (read-only).\n"
-        "VAPI_API_KEY="
-    ),
-    "retell": (
-        "# --- Retell ---\n"
-        "# Your Retell API key. Verifies X-Retell-Signature AND (via `hotato ingest`)\n"
-        "# fetches the recording read-only.\n"
-        "RETELL_API_KEY="
-    ),
-    "twilio": (
-        "# --- Twilio ---\n"
-        "# Account SID + Auth Token. The token verifies X-Twilio-Signature; both are\n"
-        "# used by `hotato ingest` to fetch the recording read-only.\n"
-        "TWILIO_ACCOUNT_SID=\n"
-        "TWILIO_AUTH_TOKEN=\n"
-        "# The exact public url Twilio posts to (scheme + host + path); required to\n"
-        "# validate the request signature.\n"
-        "TWILIO_WEBHOOK_URL="
-    ),
-}
-
-_VALUES = {
-    "vapi": {
-        "STACK_TITLE": "Vapi",
-        "EVENT_NAME": "end-of-call-report",
-        "VERIFY_METHOD": "shared-secret",
-        "SECRET_HEADER": "X-Vapi-Secret",
-        "SECRET_ENV": "VAPI_WEBHOOK_SECRET",
-    },
-    "retell": {
-        "STACK_TITLE": "Retell",
-        "EVENT_NAME": "call_ended",
-        "VERIFY_METHOD": "hmac-sha256",
-        "SECRET_HEADER": "X-Retell-Signature",
-        "SECRET_ENV": "RETELL_API_KEY",
-    },
-    "twilio": {
-        "STACK_TITLE": "Twilio",
-        "EVENT_NAME": "completed",
-        "VERIFY_METHOD": "hmac-sha1",
-        "SECRET_HEADER": "X-Twilio-Signature",
-        "SECRET_ENV": "TWILIO_AUTH_TOKEN",
-    },
-}
-
-# template file (in the wheel) -> destination path (in the generated project).
-_FILES = {
-    "README.md.tmpl": "README.md",
-    "hotato.yaml.tmpl": "hotato.yaml",
-    "app.py.tmpl": "app.py",
-    "requirements.txt.tmpl": "requirements.txt",
-    "Dockerfile.tmpl": "Dockerfile",
-    "env.example.tmpl": ".env.example",
-    "deploy.yml.tmpl": os.path.join(".github", "workflows", "deploy.yml"),
-    "test_webhook_contract.py.tmpl": os.path.join("tests", "test_webhook_contract.py"),
-}
 
 
 def _as_posix(rel: str) -> str:
@@ -135,39 +43,6 @@ def _as_posix(rel: str) -> str:
     a Windows run does the same I/O but emits the same portable JSON a POSIX
     run does (no ``\\`` leaks into the public contract)."""
     return rel.replace("\\", "/")
-
-
-def _template_text(*parts: str) -> str:
-    return (
-        resources.files("hotato")
-        .joinpath("templates", "webhook", *parts)
-        .read_text(encoding="utf-8")
-    )
-
-
-def _render(text: str, tokens: dict) -> str:
-    for key, value in tokens.items():
-        text = text.replace("{{" + key + "}}", value)
-    return text
-
-
-def _tokens(stack: str, target: str) -> dict:
-    v = _VALUES[stack]
-    return {
-        "STACK": stack,
-        "TARGET": target,
-        "STACK_TITLE": v["STACK_TITLE"],
-        "EVENT_NAME": v["EVENT_NAME"],
-        "VERIFY_METHOD": v["VERIFY_METHOD"],
-        "SECRET_HEADER": v["SECRET_HEADER"],
-        "SECRET_ENV": v["SECRET_ENV"],
-        "ENV_VARS_BLOCK": _ENV_VARS[stack],
-        "VERSION": __version__,
-        "GENERATED_BY": f"hotato init webhook --stack {stack} --target {target}",
-        # The per-stack verified snippets, injected at module top level.
-        "VERIFY_FUNCTION": _template_text("fragments", f"verify_{stack}.py").rstrip("\n"),
-        "DETECT_FUNCTIONS": _template_text("fragments", f"events_{stack}.py").rstrip("\n"),
-    }
 
 
 def _write(path: str, text: str) -> None:
@@ -181,94 +56,15 @@ def _write(path: str, text: str) -> None:
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
 
 
-def scaffold_webhook(
-    stack: str,
-    target: str,
-    out_dir: str,
-    *,
-    force: bool = False,
-) -> dict:
-    """Render the per-stack webhook worker into ``out_dir`` and return a result
-    dict. Raises :class:`InitError` (-> exit 2) on an unknown stack/target or an
-    existing file without ``force``. Writes nothing until every destination is
-    clear (or ``force`` is set)."""
-    stack = (stack or "").strip().lower()
-    target = (target or "").strip().lower()
-    if stack not in WEBHOOK_STACKS:
-        raise InitError(
-            f"unknown --stack {stack!r}; choose one of {', '.join(WEBHOOK_STACKS)}. "
-            "These are the stacks with a verified webhook and a read-only "
-            "recording fetch."
-        )
-    if target not in TARGETS:
-        raise InitError(
-            f"unknown --target {target!r}; choose one of {', '.join(TARGETS)}."
-        )
-
-    dests = {tmpl: os.path.join(out_dir, rel) for tmpl, rel in _FILES.items()}
-    if not force:
-        existing = [os.path.relpath(p, out_dir) for p in dests.values()
-                    if os.path.exists(p)]
-        if existing:
-            raise InitError(
-                f"{', '.join(sorted(existing))} already exist(s) under {out_dir!r}; "
-                "pass --force to overwrite, or choose a fresh --out directory."
-            )
-
-    tokens = _tokens(stack, target)
-    for tmpl, dest in dests.items():
-        _write(dest, _render(_template_text(tmpl), tokens))
-
-    files = sorted(_as_posix(os.path.relpath(p, out_dir)) for p in dests.values())
-    return {
-        "tool": _errors.TOOL,
-        "kind": "init-webhook",
-        "stack": stack,
-        "target": target,
-        "out": out_dir,
-        "files": files,
-        "next": [
-            f"cd {shlex.quote(out_dir)}",
-            "cp .env.example .env",
-            "pip install -r requirements.txt",
-            "pytest -q tests/test_webhook_contract.py",
-            "uvicorn app:app --reload",
-        ],
-    }
-
-
-def render_text(result: dict) -> str:
-    lines = [
-        f"scaffolded a {result['stack']} webhook worker "
-        f"({result['target']}) to {result['out']}",
-        "",
-        "files:",
-    ]
-    lines += [f"  {f}" for f in result["files"]]
-    lines += [
-        "",
-        "It verifies the webhook secret, then delegates to `hotato ingest` "
-        "(read-only fetch + candidate scan). It never mutates platform config "
-        "and never labels intent; the four invariants are pinned in "
-        "tests/test_webhook_contract.py. Fill in your secrets in .env, then it "
-        "serves POST /webhook and GET /health.",
-        "",
-        "next:",
-    ]
-    lines += [f"  {c}" for c in result["next"]]
-    return "\n".join(lines) + "\n"
-
-
 # =============================================================================
-# ``hotato init starter``: a whole-repo starter kit (CI gate + fixtures/ +
-# contracts/ + reports/ + a stack-tuned hotato.yaml), instead of the single
-# webhook worker above.
+# ``hotato init starter``: a whole-repo starter kit (CI gate + contracts/ +
+# reports/ + a stack-tuned hotato.yaml).
 #
 # The per-stack differences are drawn from the SAME source of truth as the
 # rest of the CLI, never invented here: capture.STACKS (docs/ADAPTER-STATUS.md)
 # splits into auto-pull stacks (Vapi/Retell/Twilio -- hotato fetches the
 # recording itself once `hotato connect` holds a key) and capture-in-your-infra
-# stacks (LiveKit/Pipecat -- no vendor recording API; `hotato setup` prints the
+# stacks (LiveKit/Pipecat -- no vendor recording API; `hotato connect --setup` prints the
 # two-track scaffold and you point hotato at the file your own deployment
 # writes). A stack with no shipped connector would say so plainly and fall
 # back to the generic path; today every STARTER_STACKS entry has one, so no
@@ -282,10 +78,10 @@ def render_text(result: dict) -> str:
 # capture.STACKS. The vendor stacks follow as the stack-tuned alternatives.
 STARTER_STACKS = ("generic", "vapi", "retell", "twilio", "livekit", "pipecat")
 
-# Auto-pull: `hotato connect <stack>` + `hotato sweep --stack <stack>` fetch
+# Auto-pull: `hotato connect <stack>` + `hotato scan --from <stack>` fetch
 # the recording for you (see capture.DUAL_PULL_STACKS / docs/CONNECT.md).
 _STARTER_AUTO_PULL = ("vapi", "retell", "twilio")
-# Capture-in-your-infra: no vendor recording endpoint; `hotato setup --stack
+# Capture-in-your-infra: no vendor recording endpoint; `hotato connect --setup
 # <stack>` prints the two-track scaffold instead (docs/ADAPTER-STATUS.md).
 _STARTER_CAPTURE_ONLY = ("livekit", "pipecat")
 # Stack-agnostic: no vendor connector at all. You bring a two-channel WAV your
@@ -306,8 +102,7 @@ _STARTER_TITLES = {
     "pipecat": "Pipecat",
 }
 
-# Credential env vars per stack -- the SAME names `hotato connect` / the
-# webhook scaffold's _ENV_VARS use. Empty for the capture-only and generic
+# Credential env vars per stack -- the SAME names `hotato connect` uses. Empty for the capture-only and generic
 # stacks: hotato needs no credentials for them at all.
 _STARTER_ENV_VARS = {
     "generic": (),
@@ -323,9 +118,6 @@ _STARTER_FILES = (
     "HOTATO.md",
     ".gitignore",
     os.path.join(".github", "workflows", "hotato-contracts.yml"),
-    os.path.join("fixtures", "README.md"),
-    os.path.join("fixtures", "scenarios", ".gitkeep"),
-    os.path.join("fixtures", "audio", ".gitkeep"),
     os.path.join("contracts", "README.md"),
     os.path.join("contracts", ".gitkeep"),
     os.path.join("reports", "README.md"),
@@ -370,7 +162,7 @@ def _starter_hotato_yaml(stack: str) -> str:
             "credentials:\n"
             "  env: []\n"
             f"  # {title} has no vendor recording API hotato can pull from; no\n"
-            "  # credentials are needed. Run `hotato setup --stack "
+            "  # credentials are needed. Run `hotato connect --setup "
             f"{stack}` once for\n"
             "  # the two-track capture scaffold, then score the WAV your own\n"
             "  # deployment writes.\n"
@@ -393,10 +185,6 @@ def _starter_hotato_yaml(stack: str) -> str:
         "\n"
         f"{recording}"
         "\n"
-        "fixtures:\n"
-        "  scenarios_dir: fixtures/scenarios\n"
-        "  audio_dir: fixtures/audio\n"
-        "\n"
         "contracts:\n"
         "  dir: contracts\n"
         "\n"
@@ -413,25 +201,18 @@ def _starter_hotato_yaml(stack: str) -> str:
 def _starter_workflow_yaml(stack: str) -> str:
     title = _STARTER_TITLES[stack]
     lines = [
-        "# hotato CI: verify failure contracts + regression fixtures for "
-        "this repo.",
+        "# hotato CI: verify the pinned failure contracts for this repo.",
         "#",
-        f"# Generated by `hotato init starter --stack {stack}`. Both gates "
-        "below are",
-        "# offline (no credentials needed) and are a no-op, never a "
+        f"# Generated by `hotato init starter --stack {stack}`. The gate "
+        "below is",
+        "# offline (no credentials needed) and is a no-op, never a "
         "failure, until",
-        "# you have added a first contract or fixture -- an empty "
-        "contracts/ or",
-        "# fixtures/ directory is a normal starting state.",
+        "# you have pinned a first contract -- an empty contracts/ "
+        "directory is a",
+        "# normal starting state.",
         "#",
-        "#   contracts/*.hotato                    -- `hotato contract "
-        "create`,",
-        "#                                             re-scored by "
+        "#   contracts/*.hotato   -- `hotato pin`, re-scored by "
         "`hotato contract verify`",
-        "#   fixtures/scenarios + fixtures/audio   -- `hotato fixture "
-        "create`,",
-        "#                                             re-scored by "
-        "`hotato run`",
         "",
         "name: hotato",
         "",
@@ -463,15 +244,6 @@ def _starter_workflow_yaml(stack: str) -> str:
         '            echo "no contracts yet -- see contracts/README.md"',
         "          fi",
         "",
-        "      - name: Run regression fixtures",
-        "        run: |",
-        "          if ls fixtures/scenarios/*.json >/dev/null 2>&1; then",
-        "            hotato run --scenarios fixtures/scenarios --audio "
-        "fixtures/audio --format json > fixtures-run.json",
-        "          else",
-        '            echo "no fixtures yet -- see fixtures/README.md"',
-        "          fi",
-        "",
         "      - name: Publish JUnit",
         "        if: always()",
         "        uses: actions/upload-artifact@v4",
@@ -484,10 +256,10 @@ def _starter_workflow_yaml(stack: str) -> str:
         envs = _STARTER_ENV_VARS[stack]
         lines += [
             "",
-            "  weekly-sweep:",
+            "  weekly-scan:",
             "    # Candidate discovery only (never a verdict, never "
             "auto-labeled): a",
-            f"    # passive sweep of recent {title} calls, ranked by "
+            f"    # passive scan of recent {title} calls, ranked by "
             "hotato's own",
             "    # salience (docs/CONNECT.md). Disabled by default -- flip "
             "`if: false`",
@@ -503,37 +275,37 @@ def _starter_workflow_yaml(stack: str) -> str:
             "        with:",
             '          python-version: "3.12"',
             f"      - run: python -m pip install hotato=={__version__}",
-            f"      - name: Sweep recent {stack} calls",
+            f"      - name: Scan recent {stack} calls",
             "        env:",
         ]
         lines += [f"          {e}: ${{{{ secrets.{e} }}}}" for e in envs]
         lines += [
-            f"        run: hotato sweep --stack {stack} --format json "
-            "--out hotato-sweep.json",
+            f"        run: hotato scan --from {stack} --since 7d --format json "
+            "> hotato-scan.json",
             "      - uses: actions/upload-artifact@v4",
             "        with:",
-            "          name: hotato-weekly-sweep",
-            "          path: hotato-sweep.json",
+            "          name: hotato-weekly-scan",
+            "          path: hotato-scan.json",
         ]
     elif stack in _STARTER_GENERIC:
         lines += [
             "",
-            "  # The generic kit assumes no vendor recording API to sweep: "
+            "  # The generic kit assumes no vendor recording API to scan: "
             "point the",
             "  # gate at a two-channel WAV your own pipeline records, or "
             "re-scaffold",
             "  # with --stack vapi|retell|twilio to enable a weekly "
             "candidate-discovery",
-            "  # sweep of recent calls.",
+            "  # scan of recent calls.",
         ]
     else:
         lines += [
             "",
-            f"  # {title} has no vendor recording API to sweep -- it is "
+            f"  # {title} has no vendor recording API to scan -- it is "
             "capture-in-",
-            "  # your-infra. Run `hotato setup --stack " + stack + "` once "
+            "  # your-infra. Run `hotato connect --setup " + stack + "` once "
             "for the",
-            "  # two-track capture scaffold; there is no weekly-sweep job "
+            "  # two-track capture scaffold; there is no weekly-scan job "
             "to enable.",
         ]
     return "\n".join(lines) + "\n"
@@ -543,62 +315,22 @@ def _starter_gitignore() -> str:
     return (
         "# hotato: local/pulled recordings and generated CI scratch.\n"
         "#\n"
-        "# Fixture and contract audio clips ARE committed (they are the\n"
-        "# pinned regression evidence, trimmed to a few seconds around the\n"
-        "# event) -- only a raw/local recording outside those two paths is\n"
-        "# excluded here.\n"
+        "# Contract audio clips ARE committed (they are the pinned\n"
+        "# regression evidence, trimmed to a few seconds around the event)\n"
+        "# -- only a raw/local recording outside that path is excluded here.\n"
         "*.wav\n"
-        "!fixtures/audio/*.wav\n"
         "!contracts/**/audio/*.wav\n"
         "\n"
-        "hotato-sweep.json\n"
-        "hotato-sweep.html\n"
+        "hotato-scan.json\n"
+        "hotato-output/\n"
         "hotato.xml\n"
         "contracts-verify.json\n"
-        "fixtures-run.json\n"
         ".hotato-cache/\n"
         "\n"
         "/reports/*.html\n"
         "/reports/*.json\n"
         "!/reports/README.md\n"
         "!/reports/.gitkeep\n"
-    )
-
-
-def _starter_fixtures_readme() -> str:
-    return (
-        "# fixtures\n"
-        "\n"
-        "Regression fixtures: a real bad call moment, pinned. Each fixture "
-        "is a\n"
-        "label (`fixtures/scenarios/<id>.json`) plus a trimmed two-channel "
-        "clip\n"
-        "(`fixtures/audio/<id>.example.wav`), created and validated "
-        "together by\n"
-        "`hotato fixture create`, or promoted from a sweep/scan candidate "
-        "with\n"
-        "`hotato fixture promote`.\n"
-        "\n"
-        "Add one:\n"
-        "\n"
-        "    hotato fixture create --stereo bad-call.wav "
-        "--id refund-interruption-001 --onset 42.18 --expect yield "
-        "--out fixtures\n"
-        "\n"
-        "Run the battery:\n"
-        "\n"
-        "    hotato run --scenarios fixtures/scenarios --audio "
-        "fixtures/audio\n"
-        "\n"
-        "`.github/workflows/hotato-contracts.yml` runs this on every push, "
-        "every\n"
-        "pull request, and weekly. Full walkthrough: docs/BAD-CALL-TO-CI.md "
-        "in\n"
-        "the hotato repo, or https://hotato.dev.\n"
-        "\n"
-        "Both subdirectories start empty (a `.gitkeep` each); an empty "
-        "fixtures/\n"
-        "directory is a normal starting state, not a failure.\n"
     )
 
 
@@ -614,11 +346,11 @@ def _starter_contracts_readme() -> str:
         "\n"
         "Add one:\n"
         "\n"
-        "    hotato contract create --stereo bad-call.wav --onset 42.18 "
+        "    hotato pin --stereo bad-call.wav --onset 42.18 "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
-        "    # or, from a sweep/scan candidate:\n"
-        "    hotato contract create --from-candidate hotato-sweep.json#1 "
+        "    # or, from a scan candidate:\n"
+        "    hotato pin --promote hotato-scan.json#1 "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
         "Verify the battery (the CI gate):\n"
@@ -648,16 +380,15 @@ def _starter_reports_readme() -> str:
     return (
         "# reports\n"
         "\n"
-        "Where `hotato doctor`, `hotato report`, `hotato sweep`, and "
-        "`hotato\n"
-        "contract verify --html` write their self-contained HTML/JSON "
-        "output by\n"
-        "default (`reports/<name>.html`, `reports/<name>.json`). This is "
-        "local/CI\n"
-        "scratch (see `.gitignore`) for evidence you review, not a "
-        "permanent\n"
-        "record -- promote what matters into `contracts/` or `fixtures/` "
-        "instead.\n"
+        "Where `hotato check --out` and `hotato contract verify --html` "
+        "write\n"
+        "their self-contained HTML/JSON output "
+        "(`reports/<name>.html`,\n"
+        "`reports/<name>.json`). This is local/CI scratch (see "
+        "`.gitignore`)\n"
+        "for evidence you review, not a permanent record -- pin what "
+        "matters\n"
+        "into `contracts/` instead.\n"
         "\n"
         "This directory starts empty (a `.gitkeep`).\n"
     )
@@ -667,34 +398,28 @@ def _starter_reports_readme() -> str:
 # capture happens and WHERE turn-taking is actually configured, so the
 # starter kit's HOTATO.md is not just "run setup" for these two. Facts here
 # mirror the shipped scaffolds -- capture.py's _LIVEKIT_EGRESS_TEMPLATE /
-# _PIPECAT_PROCESSOR_TEMPLATE (both `hotato setup --stack <name>` prints
-# verbatim) and FIX-PLANS.md's Level 1 `hotato inspect` -- nothing new is
+# _PIPECAT_PROCESSOR_TEMPLATE (both `hotato connect --setup <name>` prints
+# verbatim) and FIX-PLANS.md -- nothing new is
 # invented here, only surfaced earlier in the adoption path.
 _STARTER_CAPTURE_NOTES = {
     "livekit": (
         "LiveKit captures each participant's audio on its OWN track via "
         "Egress -- RoomComposite mixes both parties into one channel and "
-        "cannot attribute overlap, so `hotato setup --stack livekit` prints "
+        "cannot attribute overlap, so `hotato connect --setup livekit` prints "
         "the two-Track-egress scaffold (Python `livekit-api`, "
         "`TrackEgressRequest` + `DirectFileOutput`, one egress per party). "
         "Turn-taking itself is configured on `AgentSession(turn_handling="
         "TurnHandlingOptions(...))`: `turn_detection`, `endpointing`, and "
-        "`interruption`. Read what your agent is ACTUALLY running before "
-        "you touch any of it (static parse, never imported or executed):\n"
-        "\n"
-        "    hotato inspect --stack livekit --config agent.py\n"
+        "`interruption`.\n"
     ),
     "pipecat": (
         "Pipecat captures both parties in-pipeline with a 2-channel "
         "`AudioBufferProcessor` (channel 0 = caller, channel 1 = agent) -- "
-        "`hotato setup --stack pipecat` prints the exact processor + "
+        "`hotato connect --setup pipecat` prints the exact processor + "
         "WAV-writer scaffold. Turn-taking itself lives on `PipelineTask`'s "
         "user-turn start/stop strategies (`VADUserTurnStartStrategy`, "
         "`MinWordsUserTurnStartStrategy`, `SpeechTimeoutUserTurnStopStrategy`,"
-        " ...). Read what your bot is ACTUALLY running before you touch any "
-        "of it (static parse, never imported or executed):\n"
-        "\n"
-        "    hotato inspect --stack pipecat --config bot.py\n"
+        " ...).\n"
     ),
 }
 
@@ -705,12 +430,11 @@ def _starter_hotato_md(stack: str) -> str:
         first_call = (
             f"    hotato connect {stack} --api-key YOUR_API_KEY\n"
             "    # (stored once, locally, mode 0600)\n"
-            f"    hotato sweep --stack {stack} --out hotato-sweep.html\n"
-            "    # open hotato-sweep.html, pick a real candidate moment, "
-            "then:\n"
-            "    hotato contract create --from-candidate "
-            "hotato-sweep.json#1 --expect yield --id refund-cutoff-001 "
-            "--out contracts\n"
+            f"    hotato scan --from {stack} --since 7d --format json "
+            "> hotato-scan.json\n"
+            "    # pick a real candidate moment, then:\n"
+            "    hotato pin --promote hotato-scan.json#1 --expect yield "
+            "--id refund-cutoff-001 --out contracts\n"
         )
         capture_note = ""
     elif stack in _STARTER_GENERIC:
@@ -718,7 +442,7 @@ def _starter_hotato_md(stack: str) -> str:
             "    # point hotato at a two-channel WAV your pipeline already "
             "records\n"
             "    # (caller on one channel, agent on the other):\n"
-            "    hotato contract create --stereo call.wav --onset 42.18 "
+            "    hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
         )
         capture_note = (
@@ -735,10 +459,10 @@ def _starter_hotato_md(stack: str) -> str:
         )
     else:
         first_call = (
-            f"    hotato setup --stack {stack}\n"
+            f"    hotato connect --setup {stack}\n"
             "    # prints the exact two-track capture scaffold\n"
             "    # once your deployment writes a two-channel WAV:\n"
-            "    hotato contract create --stereo call.wav --onset 42.18 "
+            "    hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
         )
         capture_note = (
@@ -767,18 +491,16 @@ def _starter_hotato_md(stack: str) -> str:
         "- `hotato.yaml` -- config skeleton for this stack.\n"
         "- `.gitignore` -- entries for local/pulled recordings; keeps "
         "pinned\n"
-        "  fixture and contract clips committed. If you already have a\n"
+        "  contract clips committed. If you already have a\n"
         "  `.gitignore`, merge these lines by hand instead of overwriting "
         "it.\n"
         "- `.github/workflows/hotato-contracts.yml` -- CI: verifies\n"
-        "  `contracts/` and `fixtures/` on push, pull request, and "
-        "weekly; a\n"
-        "  no-op (never a failure) until you have added your first one.\n"
-        "- `fixtures/` -- regression fixtures (`hotato fixture create`); "
+        "  `contracts/` on push, pull request, and weekly; a no-op "
+        "(never a\n"
+        "  failure) until you have pinned your first one.\n"
+        "- `contracts/` -- portable failure contracts (`hotato pin`); "
         "see\n"
-        "  `fixtures/README.md`.\n"
-        "- `contracts/` -- portable failure contracts (`hotato contract\n"
-        "  create`); see `contracts/README.md`.\n"
+        "  `contracts/README.md`.\n"
         "- `reports/` -- local scratch output for HTML/JSON reports.\n"
         "\n"
         "## Get your first real call scored\n"
@@ -788,13 +510,12 @@ def _starter_hotato_md(stack: str) -> str:
         "\n"
         "## Next steps\n"
         "\n"
-        "1. Turn your first bad call into a contract (or a fixture) and "
-        "commit it.\n"
+        "1. Pin your first bad call as a contract and commit it.\n"
         "2. Push; the CI gate in `.github/workflows/hotato-contracts.yml`\n"
         "   verifies it on every pull request from here on.\n"
         "3. When you change a turn-taking setting, prove it: `hotato "
-        "verify\n"
-        "   --before before.json --after after.json`.\n"
+        "prove\n"
+        "   --contracts contracts`.\n"
         "\n"
         "Hotato does not infer intent: you label `yield`/`hold`; it "
         "measures\n"
@@ -813,14 +534,9 @@ _STARTER_BUILDERS = {
     ".gitignore": lambda stack: _starter_gitignore(),
     os.path.join(".github", "workflows", "hotato-contracts.yml"):
         lambda stack: _starter_workflow_yaml(stack),
-    os.path.join("fixtures", "README.md"): lambda stack: _starter_fixtures_readme(),
-    os.path.join("fixtures", "scenarios", ".gitkeep"):
-        lambda stack: "# populated by `hotato fixture create --out fixtures`.\n",
-    os.path.join("fixtures", "audio", ".gitkeep"):
-        lambda stack: "# populated by `hotato fixture create --out fixtures`.\n",
     os.path.join("contracts", "README.md"): lambda stack: _starter_contracts_readme(),
     os.path.join("contracts", ".gitkeep"):
-        lambda stack: "# populated by `hotato contract create --out contracts`.\n",
+        lambda stack: "# populated by `hotato pin --out contracts`.\n",
     os.path.join("reports", "README.md"): lambda stack: _starter_reports_readme(),
     os.path.join("reports", ".gitkeep"):
         lambda stack: "# local/CI scratch; see reports/README.md.\n",
@@ -831,8 +547,7 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
     """Render a whole-repo hotato starter kit into ``out_dir`` and return a
     result dict. Raises :class:`InitError` (-> exit 2) on an unknown stack or
     an existing destination file without ``force``. Writes nothing until
-    every destination is clear (or ``force`` is set) -- the same all-or-
-    nothing guarantee :func:`scaffold_webhook` gives.
+    every destination is clear (or ``force`` is set).
 
     ``out_dir`` is typically the root of an EXISTING voice-agent repository
     (pass ``--out .``): the generated files are deliberately namespaced
@@ -872,24 +587,22 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
         next_steps = [
             cd,
             f"hotato connect {stack} --api-key YOUR_API_KEY",
-            f"hotato sweep --stack {stack} --out hotato-sweep.html",
-            "hotato contract create --from-candidate "
-            "hotato-sweep.json#1 --expect yield --id refund-cutoff-001 "
-            "--out contracts",
+            f"hotato scan --from {stack} --since 7d --format json > hotato-scan.json",
+            "hotato pin --promote hotato-scan.json#1 --expect yield "
+            "--id refund-cutoff-001 --out contracts",
         ]
     elif stack in _STARTER_GENERIC:
         next_steps = [
             cd,
-            "hotato contract create --stereo call.wav --onset 42.18 "
+            "hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts",
-            "hotato contract verify contracts --junit hotato.xml",
+            "hotato prove --contracts contracts",
         ]
     else:
         next_steps = [
             cd,
-            f"hotato setup --stack {stack}",
-            f"hotato inspect --stack {stack} --config agent.py",
-            "hotato contract create --stereo call.wav --onset 42.18 "
+            f"hotato connect --setup {stack}",
+            "hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts",
         ]
     return {
@@ -915,10 +628,10 @@ def render_starter_text(result: dict) -> str:
     lines += [
         "",
         "CI gate: .github/workflows/hotato-contracts.yml verifies "
-        "contracts/ and",
-        "fixtures/ on push, pull request, and weekly; a no-op until you "
-        "add your",
-        "first one. See HOTATO.md for the full next-steps walkthrough.",
+        "contracts/ on",
+        "push, pull request, and weekly; a no-op until you pin your "
+        "first one.",
+        "See HOTATO.md for the full next-steps walkthrough.",
         "",
         "next:",
     ]
@@ -933,14 +646,13 @@ def starter_result_json(result: dict) -> dict:
 # =============================================================================
 # ``hotato init ci``: one canonical CI config per system, so the same
 # exit-code gate the shipped GitHub Action and the starter kit's workflow run
-# (verify contracts/, re-score fixtures/, fail the pipeline on non-zero exit)
+# (verify contracts/, fail the pipeline on non-zero exit)
 # lands in GitLab CI, Jenkins, Azure Pipelines, or CircleCI in one command.
 #
-# The gate steps are the SAME two commands the starter workflow pins (and
+# The gate step is the SAME command the starter workflow pins (and
 # tests/test_init_starter.py cross-checks against the live CLI): `hotato
-# contract verify contracts --junit hotato.xml` and `hotato run --scenarios
-# fixtures/scenarios --audio fixtures/audio`. Each is guarded so an empty
-# contracts/ or fixtures/ directory is a normal starting state, never a red
+# contract verify contracts --junit hotato.xml`. It is guarded so an empty
+# contracts/ directory is a normal starting state, never a red
 # pipeline; once one exists, hotato's non-zero exit fails the job. The
 # generated config pins the CURRENT package version (the hotato that wrote
 # it), so the gate is reproducible until the consumer bumps it on purpose.
@@ -967,9 +679,9 @@ _CI_FILES = {
 def _ci_header_lines(system: str, comment: str) -> list:
     title = _CI_TITLES[system]
     return [
-        f"{comment} hotato turn-taking gate ({title}): verifies contracts/ and"
-        " re-scores",
-        f"{comment} fixtures/ on every pipeline run; a regression exits"
+        f"{comment} hotato turn-taking gate ({title}): verifies contracts/ on"
+        " every pipeline",
+        f"{comment} run; a regression exits"
         " non-zero and fails",
         f"{comment} the pipeline. Generated by `hotato init ci --system"
         f" {system}` on hotato",
@@ -979,10 +691,10 @@ def _ci_header_lines(system: str, comment: str) -> list:
 
 
 def _ci_gate_lines(hotato_bin: str = "hotato") -> tuple:
-    """The two guarded gate scripts, as plain POSIX-shell lines (`ls` glob
-    guards, not bashisms, so the same lines run under dash on a Jenkins
-    agent and bash everywhere else). The two hotato commands are the same
-    ones the starter workflow and docs/CI.md pin."""
+    """The guarded gate script, as plain POSIX-shell lines (an `ls` glob
+    guard, not a bashism, so the same lines run under dash on a Jenkins
+    agent and bash everywhere else). The hotato command is the same one
+    the starter workflow and docs/CI.md pin."""
     contracts = [
         "if ls contracts/*.hotato > /dev/null 2>&1; then",
         f"  {hotato_bin} contract verify contracts --junit hotato.xml "
@@ -991,20 +703,11 @@ def _ci_gate_lines(hotato_bin: str = "hotato") -> tuple:
         '  echo "no contracts yet -- see docs/CONTRACTS.md in the hotato repo"',
         "fi",
     ]
-    fixtures = [
-        "if ls fixtures/scenarios/*.json > /dev/null 2>&1; then",
-        f"  {hotato_bin} run --scenarios fixtures/scenarios --audio "
-        "fixtures/audio --format json > fixtures-run.json",
-        "else",
-        '  echo "no fixtures yet -- see docs/BAD-CALL-TO-CI.md in the '
-        'hotato repo"',
-        "fi",
-    ]
-    return contracts, fixtures
+    return contracts
 
 
 def _ci_gitlab() -> str:
-    contracts, fixtures = _ci_gate_lines()
+    contracts = _ci_gate_lines()
     lines = _ci_header_lines("gitlab", "#") + [
         "hotato:",
         "  image: python:3.12",
@@ -1012,13 +715,10 @@ def _ci_gitlab() -> str:
         f"    - pip install hotato=={__version__}",
         "    - |",
         *[f"      {ln}" for ln in contracts],
-        "    - |",
-        *[f"      {ln}" for ln in fixtures],
         "  artifacts:",
         "    when: always",
         "    paths:",
         "      - contracts-verify.json",
-        "      - fixtures-run.json",
         "      - hotato.xml",
         "    reports:",
         "      junit: hotato.xml",
@@ -1031,7 +731,7 @@ def _ci_jenkins() -> str:
     # Jenkinsfile runs on the python:3.12 docker agent AND on `agent any`
     # with a system Python (no --user/PATH coupling); `.hotato-venv/bin/...`
     # then needs no per-step activation.
-    contracts, fixtures = _ci_gate_lines(".hotato-venv/bin/hotato")
+    contracts = _ci_gate_lines(".hotato-venv/bin/hotato")
     lines = _ci_header_lines("jenkins", "//") + [
         "pipeline {",
         "  // The docker agent needs the Docker Pipeline plugin; any agent "
@@ -1052,19 +752,12 @@ def _ci_jenkins() -> str:
         "        '''",
         "      }",
         "    }",
-        "    stage('Run fixtures') {",
-        "      steps {",
-        "        sh '''",
-        *[f"          {ln}" for ln in fixtures],
-        "        '''",
-        "      }",
-        "    }",
         "  }",
         "  post {",
         "    always {",
         "      junit allowEmptyResults: true, testResults: 'hotato.xml'",
         "      archiveArtifacts artifacts: 'contracts-verify.json, "
-        "fixtures-run.json, hotato.xml', allowEmptyArchive: true",
+        "hotato.xml', allowEmptyArchive: true",
         "    }",
         "  }",
         "}",
@@ -1073,7 +766,7 @@ def _ci_jenkins() -> str:
 
 
 def _ci_azure() -> str:
-    contracts, fixtures = _ci_gate_lines()
+    contracts = _ci_gate_lines()
     lines = _ci_header_lines("azure", "#") + [
         "trigger:",
         "  branches:",
@@ -1092,9 +785,6 @@ def _ci_azure() -> str:
         "  - script: |",
         *[f"      {ln}" for ln in contracts],
         "    displayName: Verify contracts",
-        "  - script: |",
-        *[f"      {ln}" for ln in fixtures],
-        "    displayName: Run fixtures",
         "  - task: PublishTestResults@2",
         "    condition: always()",
         "    inputs:",
@@ -1105,7 +795,6 @@ def _ci_azure() -> str:
         "    inputs:",
         "      contents: |",
         "        contracts-verify.json",
-        "        fixtures-run.json",
         "        hotato.xml",
         "      targetFolder: $(Build.ArtifactStagingDirectory)",
         "  - task: PublishBuildArtifacts@1",
@@ -1118,7 +807,7 @@ def _ci_azure() -> str:
 
 
 def _ci_circleci() -> str:
-    contracts, fixtures = _ci_gate_lines()
+    contracts = _ci_gate_lines()
     lines = _ci_header_lines("circleci", "#") + [
         "version: 2.1",
         "",
@@ -1136,16 +825,11 @@ def _ci_circleci() -> str:
         "          command: |",
         *[f"            {ln}" for ln in contracts],
         "      - run:",
-        "          name: Run fixtures",
-        "          command: |",
-        *[f"            {ln}" for ln in fixtures],
-        "      - run:",
         "          name: Collect reports",
         "          when: always",
         "          command: |",
         "            mkdir -p hotato-ci-reports",
-        "            for f in contracts-verify.json fixtures-run.json "
-        "hotato.xml; do",
+        "            for f in contracts-verify.json hotato.xml; do",
         '              if [ -f "$f" ]; then cp "$f" hotato-ci-reports/; fi',
         "            done",
         "      - store_test_results:",
@@ -1175,8 +859,7 @@ def scaffold_ci(system: str, out_dir: str, *, force: bool = False) -> dict:
     """Write the one canonical CI config for ``system`` into ``out_dir`` and
     return a result dict. Raises :class:`InitError` (-> exit 2) on an unknown
     system or an existing destination file without ``force`` -- the same
-    refuse-then-overwrite convention as :func:`scaffold_webhook` and
-    :func:`scaffold_starter`.
+    refuse-then-overwrite convention as :func:`scaffold_starter`.
 
     ``out_dir`` is typically the root of an EXISTING voice-agent repository
     (the default ``--out .``): each system reads exactly one well-known path
@@ -1208,9 +891,9 @@ def scaffold_ci(system: str, out_dir: str, *, force: bool = False) -> dict:
         "files": [_as_posix(rel)],
         "pinned_version": __version__,
         "next": [
-            "hotato contract create --stereo call.wav --onset 42.18 "
+            "hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts",
-            "hotato contract verify contracts --junit hotato.xml",
+            "hotato prove --contracts contracts",
             f"git add {shlex.quote(_as_posix(rel))} contracts",
         ],
     }
@@ -1228,12 +911,11 @@ def render_ci_text(result: dict) -> str:
         "",
         f"Every pipeline run installs hotato=={result['pinned_version']}, "
         "verifies contracts/,",
-        "re-scores fixtures/, and publishes the JSON reports plus the JUnit "
-        "file; a",
-        "regression fails the pipeline. Each gate is a no-op until the first "
-        "contract",
-        "or fixture lands. See docs/CI.md in the hotato repo, or "
-        "https://hotato.dev.",
+        "and publishes the JSON report plus the JUnit file; a regression "
+        "fails the",
+        "pipeline. The gate is a no-op until the first contract lands. See "
+        "docs/CI.md",
+        "in the hotato repo, or https://hotato.dev.",
         "",
         "next:",
     ]
@@ -1260,25 +942,11 @@ def render_ci_text(result: dict) -> str:
 #     .cursor/rules/hotato.mdc) are written whole, and only while they carry
 #     the managed-file marker line; a user-edited copy without the marker is
 #     kept as-is, never overwritten.
-#   * ``.mcp.json`` gains a ``mcpServers.hotato`` entry when the file exists;
-#     every other key is preserved (JSON round-trip, two-space indent). An
-#     unparseable file is kept untouched. When no ``.mcp.json`` exists, the
-#     one-line stdio command is printed instead.
 #
 # The rendered core loop reuses the CLI's own ``_START_HERE_STEPS`` tuple, so
 # the registration can never drift from the GET STARTED block, ``describe``,
 # AGENTS.md, and the README (the byte-identical-everywhere rule).
 # =============================================================================
-
-# The one-line stdio command every MCP client uses (docs/MCP.md; the --from
-# form is load-bearing, `uvx hotato-mcp` alone fails).
-MCP_COMMAND = 'uvx --from "hotato[mcp]" hotato-mcp'
-
-# The same command as a project .mcp.json server entry.
-_MCP_SERVER_ENTRY = {
-    "command": "uvx",
-    "args": ["--from", "hotato[mcp]", "hotato-mcp"],
-}
 
 # Delimiters for the block owned inside USER-owned markdown files. Everything
 # between them is replaced on refresh; everything outside is never touched.
@@ -1289,7 +957,7 @@ AGENTS_BLOCK_END = "<!-- hotato:end -->"
 # copy without it has been taken over by the user and is left alone.
 _MANAGED_MARK = "<!-- managed by `hotato init --agents`; re-run it to refresh -->"
 
-_NEXT_STEP = "hotato start --demo"
+_NEXT_STEP = "hotato check --demo"
 
 
 def _core_loop_markdown() -> str:
@@ -1330,8 +998,7 @@ def _registration_body() -> str:
         "command, flag,\n"
         "and exit code, generated from the CLI itself; read it before "
         "scripting, and\n"
-        "do not hardcode the version or the command list.\n"
-        f"MCP (local stdio): `{MCP_COMMAND}`."
+        "do not hardcode the version or the command list."
     )
 
 
@@ -1448,34 +1115,6 @@ def _write_owned_file(path: str, rel: str, surface: str, text: str) -> dict:
     return {"surface": surface, "path": rel, "action": action}
 
 
-def _upsert_mcp_json(path: str, rel: str) -> dict:
-    import json
-
-    raw = _read_text_or_none(path)
-    if raw is None:
-        return {"surface": "mcp", "path": rel, "action": "absent"}
-    try:
-        doc = json.loads(raw)
-    except ValueError:
-        # Unparseable: keep the user's bytes; the printed one-line command
-        # still carries the config.
-        return {"surface": "mcp", "path": rel, "action": "kept"}
-    if not isinstance(doc, dict):
-        return {"surface": "mcp", "path": rel, "action": "kept"}
-    servers = doc.get("mcpServers")
-    if servers is None:
-        servers = {}
-        doc["mcpServers"] = servers
-    if not isinstance(servers, dict):
-        return {"surface": "mcp", "path": rel, "action": "kept"}
-    if servers.get("hotato") == _MCP_SERVER_ENTRY:
-        return {"surface": "mcp", "path": rel, "action": "unchanged"}
-    action = "updated" if "hotato" in servers else "created"
-    servers["hotato"] = dict(_MCP_SERVER_ENTRY)
-    _write_text(path, json.dumps(doc, indent=2) + "\n")
-    return {"surface": "mcp", "path": rel, "action": action}
-
-
 def register_agents(root: str = ".") -> dict:
     """Register hotato with every agent config surface present under
     ``root`` (the current project directory) and return a result dict.
@@ -1483,8 +1122,7 @@ def register_agents(root: str = ".") -> dict:
     Always writes/refreshes the AGENTS.md hotato block. Writes the Claude
     Code skill when ``.claude/`` exists (or a CLAUDE.md block when only
     CLAUDE.md does), the Cursor rule when ``.cursor/`` exists (or a
-    .cursorrules block when only that file does), and the ``mcpServers``
-    entry when ``.mcp.json`` exists. Idempotent: a second run reports every
+    .cursorrules block when only that file does). Idempotent: a second run reports every
     surface ``unchanged`` and rewrites nothing."""
     root = root or "."
     if not os.path.isdir(root):
@@ -1519,14 +1157,11 @@ def register_agents(root: str = ".") -> dict:
             os.path.join(root, ".cursorrules"), ".cursorrules", "cursor-rules-file",
         ))
 
-    surfaces.append(_upsert_mcp_json(os.path.join(root, ".mcp.json"), ".mcp.json"))
-
     return {
         "tool": _errors.TOOL,
         "kind": "init-agents",
         "root": root,
         "surfaces": surfaces,
-        "mcp_command": MCP_COMMAND,
         "next": [_NEXT_STEP],
     }
 
@@ -1547,8 +1182,6 @@ def render_agents_text(result: dict) -> str:
     for s in written:
         lines.append(f"  {s['path'].ljust(width)}  {_AGENTS_ACTION_TEXT[s['action']]}")
     lines += [
-        "",
-        f"MCP (any client, stdio): {result['mcp_command']}",
         "",
         "next:",
     ]
@@ -1891,8 +1524,8 @@ def scaffold_auto(root: str, out_dir: str, *, force: bool = False) -> dict:
 
     first_wav = recordings["files"][0] if recordings["files"] else None
     baseline = (
-        f"hotato investigate {shlex.quote(first_wav)}" if first_wav
-        else "hotato start --demo"
+        f"hotato check {shlex.quote(first_wav)}" if first_wav
+        else "hotato check --demo"
     )
     # The gate command, GUARDED exactly like the CI job this scaffold generates
     # (.github/workflows/hotato-contracts.yml): a freshly scaffolded contracts/ is
@@ -1955,9 +1588,8 @@ def render_auto_text(result: dict) -> str:
     lines += [
         "",
         "CI gate: .github/workflows/hotato-contracts.yml verifies contracts/ "
-        "and fixtures/",
-        "on push, pull request, and weekly; a no-op until you add your first "
-        "one.",
+        "on push,",
+        "pull request, and weekly; a no-op until you pin your first one.",
         "",
         "next:",
     ]

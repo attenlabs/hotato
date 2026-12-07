@@ -1,13 +1,8 @@
-# Supply-chain checks for the hosted image and the hosted API reference.
+# Supply-chain checks for the package.
 #
-#   pip-audit ...... the hosted image's hashed lock (deploy/requirements-cloud.txt)
-#                    against the PyPI/OSV advisory databases. Also runs weekly, so a
-#                    new advisory on a pinned package turns this red without a push.
-#   cloud-api-doc .. installs the cloud extras and checks docs/CLOUD-API.md is the
-#                    page scripts/build_cloud_api_doc.py writes from the OpenAPI
-#                    document (the pytest jobs do not install FastAPI).
-#   image-scan ..... builds Dockerfile.cloud (hashed install, digest-pinned base) and
-#                    scans the image with Trivy: fixed CRITICAL/HIGH findings fail.
+#   pip-audit ...... the core install's resolved dependencies against the
+#                    PyPI/OSV advisory databases. Also runs weekly, so a new
+#                    advisory on a dependency turns this red without a push.
 #
 # Read-only: nothing is pushed or published.
 name: supply-chain
@@ -34,37 +29,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pip-audit==2.10.1
-      - name: Audit the hosted image lock
-        run: pip-audit --strict --disable-pip --require-hashes -r deploy/requirements-cloud.txt
-
-  cloud-api-doc:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install the locked cloud dependencies, then hotato
+      - name: Audit the core install
         run: |
-          pip install --require-hashes -r deploy/requirements-cloud.txt
-          pip install --no-deps --no-build-isolation -e .
-          pip install "pytest>=7"
-      - run: python scripts/build_cloud_api_doc.py --check
-      - run: python -m pytest -q tests/test_cloud_openapi.py tests/test_cloud_lock.py
-
-  image-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build Dockerfile.cloud
-        run: docker build -f Dockerfile.cloud -t hotato-cloud:scan .
-      - name: Scan the image (Trivy)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: hotato-cloud:scan
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
-          format: table
+          python -m venv /tmp/audit-venv
+          /tmp/audit-venv/bin/pip install .
+          pip-audit --strict --skip-editable --path /tmp/audit-venv/lib/python3.12/site-packages

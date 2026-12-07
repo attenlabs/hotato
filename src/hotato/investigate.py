@@ -1149,21 +1149,17 @@ def run_investigate_label(
 
 
 def _pr_create_command(result: dict) -> str:
-    """The ONE next step for a CI-ready contract: the exact ``hotato pr
-    create`` invocation for THIS bundle. ``pr create`` accepts the bundle
-    directory directly, stages it byte-identical under
-    ``tests/hotato/contracts/``, and opens the pull request that gates CI on
-    it -- so the printed command runs as-is once OWNER/REPO is filled in."""
-    return (
-        f"hotato pr create --fixtures {shlex.quote(result['dir'])} "
-        "--repo OWNER/REPO --title "
-        + shlex.quote(f"Add hotato contract {result['id']}")
-    )
+    """The ONE next step for a CI-ready contract: the ``hotato prove`` gate
+    over the directory this bundle was written into, the same command the
+    GitHub Action runs on every pull request."""
+    import os
+    return "hotato prove --contracts " + shlex.quote(
+        os.path.dirname(result["dir"].rstrip("/")) or ".")
 
 
 def _next_ladder(result: dict) -> list:
-    """The one next step from a just-created contract: the ``hotato pr
-    create`` command that lands this exact bundle in the repo's CI gate.
+    """The one next step from a just-created contract: the ``hotato prove``
+    command that gates CI on this exact bundle.
     The analog of the demo golden path's own next-steps ladder
     (``start._next_commands_text``), bound to THIS contract's real bundle
     directory.
@@ -1178,7 +1174,7 @@ def _next_ladder(result: dict) -> list:
     if not m.get("scorable") or not m.get("verdict_eligible", True):
         return []
     return [
-        "open the pull request that adds it to your repo's CI gate:",
+        "commit the bundle; this is the CI gate that re-checks it:",
         f"  {_pr_create_command(result)}",
     ]
 
@@ -1186,7 +1182,7 @@ def _next_ladder(result: dict) -> list:
 def render_label_text(result: dict) -> str:
     from . import contract as _contract
 
-    lines = [f"hotato investigate label: {result['candidate_ref']}"]
+    lines = [f"hotato pin --promote: {result['candidate_ref']}"]
     if result.get("auto_id"):
         lines.append("  (id auto-generated from the candidate; pass --id to "
                      "name it yourself)")
@@ -1220,6 +1216,6 @@ def label_result_json(result: dict) -> dict:
     out["capture_origin"] = result.get("capture_origin")
     if _next_ladder(result):
         # structured, not the rendered indentation: the ONE next step, the
-        # pr create command that stages this exact bundle and opens the PR
+        # prove command that gates CI on this bundle
         out["next_commands"] = [_pr_create_command(result)]
     return out

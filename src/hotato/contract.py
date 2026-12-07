@@ -426,7 +426,7 @@ def create_contract(
         "dir": _display_path(bundle_dir),
         "contract": contract,
         "paths": paths,
-        "next": f"hotato contract verify {shlex.quote(out_dir)}",
+        "next": f"hotato prove --contracts {shlex.quote(out_dir)}",
     }
 
 
@@ -1185,8 +1185,8 @@ def _finish_bundle(tmp_dir, contract, *, want_yield, expect, stack, category,
     os.makedirs(os.path.join(tmp_dir, _REL["traces_dir"]), exist_ok=True)
     _write_text(
         os.path.join(tmp_dir, _REL["traces_dir"], ".gitkeep"),
-        "# populated by `hotato trace attach` (see docs/TRACE.md). Empty "
-        "until a voice trace is attached.\n",
+        "# holds a hotato.voice_trace.v1 file when a voice trace is "
+        "attached; empty otherwise.\n",
     )
 
     _write_text(os.path.join(tmp_dir, _REL["reports"]["after"]),

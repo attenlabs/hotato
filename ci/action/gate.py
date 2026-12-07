@@ -3,7 +3,8 @@
 Reads the Action inputs from ``HOTATO_ACTION_*`` environment variables (the
 composite step maps ``inputs.*`` into env, so no input string is ever shell
 evaluated), validates them, installs the pinned hotato, runs exactly one
-hotato command with argv-safe construction, renders the five-lane job summary
+hotato command (the contracts gate: ``hotato prove --contracts``, or
+``hotato contract verify`` on an older pin) with argv-safe construction, renders the five-lane job summary
 from the machine JSON (pass AND fail), writes the step outputs, and exits with
 hotato's own gate code.
 
@@ -20,8 +21,9 @@ Install modes (``hotato-version`` input):
 Exit contract: the step exits with the hotato process exit code (0 pass,
 1 fail, 2 refuse/usage per the CLI's own contract). An input-validation or
 environment failure that prevents the run exits 2, with an ERROR summary.
-The advisory (model-judged) lane never changes this exit unless the consumer
-opted in with ``gate-advisory: true`` (hotato's own ``--gate-judge``).
+The suite and conversation-test modes left with hotato 2.0.0 (those runners
+moved to a private repo): the ``suite`` and ``test`` inputs are refused with
+one line saying so.
 """
 
 from __future__ import annotations
@@ -53,10 +55,14 @@ _AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RELEASE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@/-]{0,199}$")
 _VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.]{0,31}$")
 _RESULT_NAME = {
-    "suite": "suite-run.json",
-    "test": "test-run.json",
     "contracts": "contract-verify.json",
 }
+_REMOVED_INPUT = (
+    "input {name!r} was removed in hotato 2.0.0: the suite and conversation-test"
+    " runners moved to a private repo; for access write to"
+    " contact@attentionlabs.ai, or pin attenlabs/hotato@v1 and"
+    " hotato-version 1.x. Use the 'contracts' input."
+)
 
 
 class InputError(ValueError):
@@ -115,39 +121,23 @@ def _contained_path(value: str, workspace: str, *, name: str,
 def validate_inputs() -> Dict[str, Any]:
     """Validate every HOTATO_ACTION_* input BEFORE any install or run."""
     workspace = _workspace()
-    suite = _env("HOTATO_ACTION_SUITE")
-    test = _env("HOTATO_ACTION_TEST")
+    for name, env_name in (("suite", "HOTATO_ACTION_SUITE"),
+                           ("test", "HOTATO_ACTION_TEST"),
+                           ("agent", "HOTATO_ACTION_AGENT"),
+                           ("parallel", "HOTATO_ACTION_PARALLEL"),
+                           ("trace", "HOTATO_ACTION_TRACE"),
+                           ("state", "HOTATO_ACTION_STATE")):
+        if _env(env_name):
+            raise InputError(_REMOVED_INPUT.format(name=name))
+    if _bool_input("HOTATO_ACTION_GATE_ADVISORY"):
+        raise InputError(_REMOVED_INPUT.format(name="gate-advisory"))
     contracts = _env("HOTATO_ACTION_CONTRACTS")
-    modes = [m for m, v in (("suite", suite), ("test", test),
-                            ("contracts", contracts)) if v]
-    if len(modes) != 1:
-        raise InputError(
-            "exactly one of the inputs 'suite', 'test', 'contracts' is"
-            f" required; got {modes or 'none'}"
-        )
-    mode = modes[0]
+    if not contracts:
+        raise InputError("input 'contracts' is required")
+    mode = "contracts"
     cfg: Dict[str, Any] = {"mode": mode, "workspace": workspace}
-
-    if mode == "suite":
-        cfg["target"] = _contained_path(suite, workspace, name="suite",
-                                        expect="file")
-    elif mode == "test":
-        cfg["target"] = _contained_path(test, workspace, name="test",
-                                        expect="file")
-    else:
-        cfg["target"] = _contained_path(contracts, workspace,
-                                        name="contracts", expect="dir")
-
-    agent = _env("HOTATO_ACTION_AGENT")
-    if mode in ("suite", "test"):
-        if not agent:
-            raise InputError("input 'agent' is required for a suite or test run")
-        if not _AGENT_RE.match(agent):
-            raise InputError("input 'agent' must be a safe identifier"
-                             " (letters, digits, dot, underscore, hyphen)")
-        cfg["agent"] = agent
-    elif agent:
-        raise InputError("input 'agent' does not apply to a contracts run")
+    cfg["target"] = _contained_path(contracts, workspace,
+                                    name="contracts", expect="dir")
 
     release = _env("HOTATO_ACTION_RELEASE") or _env("GITHUB_SHA")
     if release:
@@ -159,25 +149,7 @@ def validate_inputs() -> Dict[str, Any]:
     cfg["output"] = _contained_path(output, workspace, name="output",
                                     expect=None)
 
-    parallel = _env("HOTATO_ACTION_PARALLEL")
-    if parallel:
-        if mode != "suite":
-            raise InputError("input 'parallel' applies only to a suite run")
-        try:
-            n = int(parallel)
-        except ValueError:
-            raise InputError("input 'parallel' must be an integer")
-        if not 1 <= n <= 64:
-            raise InputError("input 'parallel' must be between 1 and 64")
-        cfg["parallel"] = n
-
-    gate_advisory = _bool_input("HOTATO_ACTION_GATE_ADVISORY")
-    if gate_advisory and mode != "test":
-        raise InputError(
-            "input 'gate-advisory' applies only to a test run (a suite's"
-            " advisory lane never gates; see docs/CI.md)"
-        )
-    cfg["gate_advisory"] = gate_advisory
+    cfg["gate_advisory"] = False
     cfg["render_records"] = _bool_input("HOTATO_ACTION_RENDER_RECORDS")
 
     record_limit = _env("HOTATO_ACTION_RECORD_LIMIT") or "100"
@@ -191,26 +163,16 @@ def validate_inputs() -> Dict[str, Any]:
                          f" got {limit}")
     cfg["record_limit"] = limit
 
-    for name, env_name in (("transcript", "HOTATO_ACTION_TRANSCRIPT"),
-                           ("trace", "HOTATO_ACTION_TRACE"),
-                           ("state", "HOTATO_ACTION_STATE")):
-        value = _env(env_name)
-        if not value:
-            continue
-        allowed = ("test",) if name != "transcript" else ("test", "contracts")
-        if mode not in allowed:
-            raise InputError(f"input {name!r} does not apply to a"
-                             f" {mode} run")
-        cfg[name] = _contained_path(value, workspace, name=name, expect="file")
+    transcript = _env("HOTATO_ACTION_TRANSCRIPT")
+    if transcript:
+        cfg["transcript"] = _contained_path(transcript, workspace,
+                                            name="transcript", expect="file")
 
     replay_agent = _env("HOTATO_ACTION_REPLAY_AGENT")
     if replay_agent:
         # Replay lane: the pinned caller audio is replayed against the agent
         # under test and the NEW recording is scored (docs/REPLAY.md). The
         # target is passed as one argv element (never through a shell).
-        if mode != "contracts":
-            raise InputError("input 'replay-agent' applies only to a"
-                             " contracts run")
         if (not replay_agent.startswith(("cmd:", "ws://", "wss://"))
                 or any(ord(ch) < 32 or ord(ch) == 127 for ch in replay_agent)):
             raise InputError("input 'replay-agent' must be cmd:<command> or"
@@ -291,26 +253,7 @@ def hotato_version() -> str:
 
 def build_argv(cfg: Dict[str, Any]) -> List[str]:
     """The exact hotato argv (after ``hotato``), built as a list; no shell."""
-    mode, target, output = cfg["mode"], cfg["target"], cfg["output"]
-    if mode == "suite":
-        argv = ["suite", "run", target, "--agent", cfg["agent"],
-                "--format", "json", "--no-registry",
-                "--out", os.path.join(output, "artifact")]
-        if cfg.get("release"):
-            argv += ["--release", cfg["release"]]
-        if cfg.get("parallel"):
-            argv += ["--parallel", str(cfg["parallel"])]
-        return argv
-    if mode == "test":
-        argv = ["test", "run", target, "--agent", cfg["agent"],
-                "--format", "json", "--no-store",
-                "--out", os.path.join(output, "artifact")]
-        for name in ("transcript", "trace", "state"):
-            if cfg.get(name):
-                argv += [f"--{name}", cfg[name]]
-        if cfg["gate_advisory"]:
-            argv.append("--gate-judge")
-        return argv
+    target, output = cfg["target"], cfg["output"]
     if cfg.get("use_prove"):
         # `hotato prove` is the gate: the same contracts lane as `contract
         # verify` (one function call), plus proof.json. The per-contract

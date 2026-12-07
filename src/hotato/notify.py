@@ -206,7 +206,7 @@ def sweep_payload(*, stack: str, aggregate: Dict[str, Any], out_file: Optional[s
         "candidates_found": aggregate.get("total_candidates", 0),
     }
     text = (
-        f"hotato sweep {stack}: {counts['calls_scanned']} call(s) scanned, "
+        f"hotato scan {stack}: {counts['calls_scanned']} call(s) scanned, "
         f"{counts['candidates_found']} candidate moment(s)"
         + (f" -> {out_file}" if out_file else "")
     )

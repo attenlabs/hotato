@@ -38,67 +38,6 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
 
-  # The hosted team app (src/hotato/cloud) WITH its extras installed. The pytest
-  # job installs only ".[dev]", so every test that needs FastAPI/SQLAlchemy
-  # (tests/test_cloud_*.py and the console tests) skips there. This job runs the
-  # FULL suite with the cloud and SSO extras, so none of them skip, plus a
-  # Postgres service: the tests that read HOTATO_TEST_POSTGRES_URL run against a
-  # real Postgres (schema creation, worker leases) as the hosted app uses it.
-  # The database is a throwaway service container; its login is not a secret.
-  cloud:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: hotato
-          POSTGRES_DB: hotato_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U hotato -d hotato_test"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso]" pytest-xdist
-      # fail loudly if the extras did not install (the tests would skip, not fail)
-      - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc"
-      - run: python -m pytest -q -n auto
-
-  # The hosted app's image builds from Dockerfile.cloud (no push), starts, and
-  # answers /healthz with the request id it was given; the worker entry runs in it.
-  cloud-image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      HOTATO_CLOUD_SECRET: ci-only-session-key-not-a-secret
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile.cloud -t hotato-cloud:ci .
-      - name: Start the image and wait for /healthz
-        run: |
-          cid=$(docker run -d -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato \
-            -p 127.0.0.1:8080:8080 hotato-cloud:ci)
-          for i in $(seq 1 30); do
-            if curl -fsS -D headers.txt http://127.0.0.1:8080/healthz -H 'X-Request-ID: ci-smoke'; then
-              grep -qi '^x-request-id: ci-smoke' headers.txt && exit 0
-            fi
-            sleep 2
-          done
-          docker logs "$cid"
-          exit 1
-      - name: Run the worker entry once
-        run: >-
-          docker run --rm -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato
-          hotato-cloud:ci exec python -m hotato.cloud worker --phase jobs
-
   # Lint gate (RATCHET). Runs Ruff against the config baked into pyproject.toml
   # ([tool.ruff]): `ruff check` is the enforced gate. It is a deliberately GREEN
   # baseline -- never a red job -- tightened over time by shrinking
@@ -149,32 +88,6 @@ jobs:
       - run: pip install -e ".[dev,pipecat]"
       - run: python -c "import pipecat"
       - run: python -m pytest -q tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
-
-  # MCP-server contract exercised WITH the optional MCP SDK installed. The
-  # default `pytest` job installs only ".[dev]", so the MCP tool-registration
-  # and initialize/version checks in test_mcp_parity.py SKIP there (they guard
-  # on `import mcp`). This job installs the `mcp` extra so those checks actually
-  # RUN: the server imports, its twelve tools register against the in-module
-  # inventory tuple, the scoring tool's envelope matches the CLI core, and the
-  # fleet tools' shapes hold. Deterministic and fast (stdio/local, no network,
-  # no models). Separate job, ubuntu-latest, one python.
-  mcp:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: 'pip'
-      - run: pip install -e ".[dev,mcp]"
-      - run: >-
-          python -m pytest -q
-          tests/test_mcp_parity.py
-          tests/test_mcp_fleet_tools.py
-          tests/test_mcp_new_tools.py
-          tests/test_mcp_doc_inventory.py
-          tests/test_mcp_report_path.py
 
   # Cross-platform coverage, added 2026-07-10. The determinism claim in the
   # docs was previously scoped to "Linux x86_64" only because that is all this
@@ -382,27 +295,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: All-pass fixture suite through the root Action
+      # Two contract bundles pinned from the bundled example call: one that
+      # passes, and one with a zero yield budget that fails on the same audio.
+      - name: Pin the smoke contracts
+        run: |
+          python -m pip install --no-deps .
+          wav=src/hotato/data/audio/01-hard-interruption.example.wav
+          hotato pin --stereo "$wav" --onset 2.4 --expect yield \
+            --id smoke-pass-001 --out smoke/pass
+          hotato pin --stereo "$wav" --onset 2.4 --expect yield \
+            --id smoke-fail-001 --max-time-to-yield 0.0 --out smoke/mixed
+          cp -r smoke/pass/smoke-pass-001.hotato smoke/mixed/
+
+      - name: All-pass contracts through the root Action
         id: qa-pass
         uses: ./
         with:
-          suite: tests/fixtures/action-consumer/suite/pass.suite.json
-          agent: action-smoke-agent
+          contracts: smoke/pass
           output: .hotato/pass
 
-      # qa-pass ran the default 'action' mode, which is zero-egress (PYTHONPATH,
-      # no install), so hotato is not yet importable process-wide. The
-      # preinstalled scenario below needs an explicit install of the checkout.
-      - name: Install hotato for the preinstalled scenario
-        run: python -m pip install --no-deps .
-
-      - name: Mixed-fail fixture suite through the root Action
+      - name: Mixed-fail contracts through the root Action
         id: qa-mixed
         continue-on-error: true
         uses: ./
         with:
-          suite: tests/fixtures/action-consumer/suite/consumer.suite.json
-          agent: action-smoke-agent
+          contracts: smoke/mixed
           output: .hotato/mixed
           hotato-version: preinstalled
 

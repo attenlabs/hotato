@@ -1,4 +1,4 @@
-include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt server.json CITATION.cff
+include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt CITATION.cff
 # The root composite GitHub Action: the shipped tests
 # (tests/test_action_consumer.py) parse and pin-check it, so the sdist must
 # carry it or the sdist-guard reddens on a file the checkout always has.
@@ -6,18 +6,12 @@ include action.yml
 recursive-include docs *
 prune docs/assets
 # The open wire-format spec (spec/README.md, spec/contract.schema.json,
-# spec/CANONICALIZATION.md): tests/test_bench_cli.py pins the spec schema
-# byte-identical to the shipped one, so the sdist must carry both.
+# spec/CANONICALIZATION.md).
 recursive-include spec *
-recursive-include adapters *
 recursive-include scripts *
 recursive-include tests *
 recursive-include ci *
 recursive-include .github *
-
-# The `hotato init webhook` templates ship in the wheel (package-data) and the
-# sdist (here); they are rendered per stack into a generated worker project.
-recursive-include src/hotato/templates *.tmpl *.py
 
 # The claim-language contract (scripts/copy_lint.py + card.py read it at run
 # time) ships in the wheel (package-data) and the sdist (here).
@@ -38,7 +32,7 @@ recursive-include src/hotato/data/simulate/redteam *.json
 
 # The curated, deterministic assertion packs (hotato.assert_packs) ship in the
 # wheel (package-data) and the sdist (here): the manifest + each assert.v1 pack
-# file merged into a run with `hotato test run --assert PACK`.
+# file the library loads by name.
 recursive-include src/hotato/data/assertions/packs *.json
 recursive-include src/hotato/data/rubrics/packs *.json
 
@@ -55,18 +49,6 @@ recursive-include src/hotato/data/gauntlet *.json
 include src/hotato/data/silero_vad.onnx
 include src/hotato/data/silero_vad.onnx.NOTICE
 include NOTICE
-
-# Self-host deployment bundle: the Dockerfile, compose file, and deploy/
-# helpers are part of the source distribution the same way docs/, ci/, and
-# .github/ are -- the sdist is a full-repo mirror, and the shipped
-# tests/test_selfhost_config.py asserts these files exist and lint clean so a
-# broken container config fails the sdist-guard, not a customer's VPC. Without
-# these the extracted sdist has tests/ but not the files those tests check.
-include Dockerfile docker-compose.yml .dockerignore
-# The console self-host: its image, the second compose file, and the Render /
-# Railway / Fly configs that tests/test_selfhost_console.py checks.
-include Dockerfile.cloud docker-compose.cloud.yml render.yaml railway.json fly.toml
-recursive-include deploy *
 
 # Corpus and examples: ship the SMALL, non-audio test dependencies so the
 # shipped test suite collects and runs from an extracted sdist, while keeping
@@ -102,22 +84,6 @@ prune corpus/expand/build
 # heavy audio (~0.4 MB); ship it so test_corpus_validate has its example.
 include corpus/examples/sample-contribution.example.wav
 
-# Voice Failure Atlas (delta D5) typed sources: tests/test_atlas.py loads
-# every atlas/{records,contracts,implementations}/*.json directly, so the
-# sdist needs them the same way it needs corpus/ and examples/ above.
-recursive-include atlas *.json
-
-# Agent-discoverability surfaces: tests/test_agent_discoverability.py and
-# scripts/sync_core_loop.py read the Claude Code plugin + marketplace, the
-# Context7 file and the hotato-mcp shim package, so the sdist carries them.
-include context7.json
-recursive-include .claude-plugin *.json
-recursive-include plugins *
-recursive-include packages *
-# Agent Skills (tests/test_agent_native.py reads skills/ and checks the
-# plugin's mirror against it).
-recursive-include skills *
-
 global-exclude __pycache__ *.py[cod]
 
 # Internal learned-layer artifacts: never public. They may be on disk but
@@ -133,11 +99,3 @@ recursive-exclude tests test_*_card.py
 # shipped sdist (about 14 MB at 1.25.2; it would be about 26 MB with them). The wheel is about 7 MB.
 exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
-
-# The daily turn-taking benchmark (bench/): runner, call rig, schemas, the caller
-# set's manifest and the committed results, so tests/test_bench_daily.py runs from
-# an extracted sdist. The caller WAVs (rendered, sha256-pinned in the manifest) and
-# the local work dir stay out.
-recursive-include bench *.py *.json *.md
-prune bench/.work
-recursive-exclude bench *.wav
