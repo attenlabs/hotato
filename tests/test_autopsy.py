@@ -410,6 +410,8 @@ def test_reply_time_equals_the_listed_gap_for_the_same_silence(
     and a listed wait over the same silence are the same number."""
     from hotato import autopsy_view as V
 
+    if not os.path.isfile(path):
+        pytest.skip("corpus/vapi-defaults/audio not present (partial checkout / sdist)")
     monkeypatch.chdir(tmp_path)
     seen = {}
     orig = V.turn_data
