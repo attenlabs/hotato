@@ -64,8 +64,10 @@ def silences(tl: Dict[str, Any], min_s: float = SILENCE_MIN_S) -> List[Span]:
 
 
 def recording_summary(tl: Any) -> str:
-    """What the timeline measured, in words: the talk-over bands and the
-    silences, so a scenario's description can be read against the recording."""
+    """What the timeline measured, in words: the both-talking bands and the
+    silences, so a scenario's description can be read against the recording.
+    A band is overlap, not a fault: who cut in, and so whether it is a
+    talk-over or a missed interruption, is the timing layer's (timing.py)."""
     if not isinstance(tl, dict) or not tl.get("duration"):
         return ""
     over = [b - a for a, b in _spans(tl, "talkover_spans") if b - a >= 0.1]
@@ -73,9 +75,9 @@ def recording_summary(tl: Any) -> str:
     parts = []
     if over:
         each = ", ".join(f"{x:.2f} s" for x in over[:4]) + (", ..." if len(over) > 4 else "")
-        parts.append(f"{len(over)} talk-over{'s' * (len(over) != 1)} ({each})")
+        parts.append(f"{len(over)} stretch{'es' * (len(over) != 1)} of both talking ({each})")
     else:
-        parts.append("no talk-over")
+        parts.append("no overlap")
     if quiet:
         parts.append(f"{len(quiet)} silence{'s' * (len(quiet) != 1)} of 2 s or more "
                      f"(longest {max(quiet):.2f} s)")
@@ -149,7 +151,8 @@ def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
                 _talk_over_in(bands, win) or max(measured))
             lead = "did not yield" if len(overlaps) == 1 else \
                 f"did not yield to {len(missed)} of {len(overlaps)} caller onsets"
-            return [_verdict(False, f"{lead}, {over:.2f} s talk-over", category)], \
+            return [_verdict(False, f"{lead}: missed interruption, {over:.2f} s over the caller",
+                             category)], \
                 {"onset": float(missed[0]["t_sec"]), "yield_abs": None, "expect": "yield"}
         slow = max(overlaps, key=lambda c: float(reaction(c).get("after_sec") or 0))
         after = float(reaction(slow).get("after_sec") or 0)
@@ -188,8 +191,9 @@ def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
     if early:
         c = early[0]
         ov = float((c.get("durations") or {}).get("overlap_sec") or 0)
-        return [_verdict(False, f"started while the caller was mid-turn, {ov:.2f} s overlap",
-                         category)], {"onset": float(c["t_sec"]), "yield_abs": None}
+        return [_verdict(False, f"talk-over: started while the caller was mid-turn, "
+                                f"{ov:.2f} s overlap", category)], \
+            {"onset": float(c["t_sec"]), "yield_abs": None}
     return [_verdict(True, "never started while the caller was talking", category)], {}
 
 
@@ -294,7 +298,7 @@ def timeline_svg(tl: Any, uid: str = "t"):
         return _GUT + max(0.0, min(float(t), dur)) * scale
 
     desc = [f"Turn timeline of a {dur:.1f} second call"]
-    desc += [f"talk-over {b - a:.2f} s from {a:.2f} s" for a, b in over]
+    desc += [f"both talking {b - a:.2f} s from {a:.2f} s" for a, b in over]
     desc += [f"silence {b - a:.2f} s from {a:.2f} s" for a, b in quiet]
     if onset is not None:
         desc.append(f"caller onset at {float(onset):.2f} s, " + (
@@ -350,7 +354,7 @@ def timeline_svg(tl: Any, uid: str = "t"):
     for a, b, kind in sorted([(a, b, "o") for a, b in over if b - a >= 0.1]
                              + [(a, b, "s") for a, b in quiet]):
         if kind == "o":
-            label(a, b, f"Talk-over {b - a:.2f} s", _C["ember"])
+            label(a, b, f"Both talking {b - a:.2f} s", _C["ember"])
         else:
             label(a, b, f"Silence {b - a:.2f} s", _C["cream"])
 
@@ -375,7 +379,7 @@ def timeline_svg(tl: Any, uid: str = "t"):
 
     # legend, wrapped onto a second row when it does not fit
     items = [("box", _C["caller"], "Caller speaking"), ("box", _C["agent"], "Agent speaking"),
-             ("to", None, "Talk-over (both at once)"), ("si", None, "Silence (2 s or more)")]
+             ("to", None, "Both talking (overlap)"), ("si", None, "Silence (2 s or more)")]
     if onset is not None:
         items.append(("dash", _C["cream"], "Caller onset"))
     if yld is not None:
