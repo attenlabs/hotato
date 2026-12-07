@@ -109,11 +109,11 @@ def test_known_demo_calls(tmp_path):
     assert fd1["missed_interruption_s"] == 2.48 and fd1["talk_over_s"] == 0.0
     assert fd1["overlap_s"] == 2.48
     lat = timing.measure(str(FILES["autopsy-02"]))
-    # reply time is turn_data's (the CLI tile), and the one silence it measures
+    # reply time is the engine's (the CLI tile): the same silence as
     # is the CLI's 5.30 s dead air: the page's slowest reply reads 5.30 s
-    assert lat["replies"] == [{"end_s": 4.35, "onset_s": 9.49, "reply_s": 5.14,
+    assert lat["replies"] == [{"end_s": 4.19, "onset_s": 9.49, "reply_s": 5.3,
                                "gap_s": 5.3}]
-    assert lat["reply_p50_s"] == lat["reply_p95_s"] == lat["reply_max_s"] == 5.14
+    assert lat["reply_p50_s"] == lat["reply_p95_s"] == lat["reply_max_s"] == 5.3
     assert lat["slowest_reply_s"] == lat["dead_air_longest_s"] == 5.3
     # a 5.30 s gap is dead air, not a slow reply: the CLI lists no latency spike
     assert lat["slow_reply_count"] == 0 and lat["dead_air_count"] == 1
@@ -169,9 +169,9 @@ def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
     spikes = [i for i in cli["incidents"] if i["kind_key"] == "latency-spike"]
     assert got["slow_reply_count"] == len(spikes) == 2
     vals = [r["reply_s"] for r in got["replies"]]
-    # The engine reads the end of a turn on its VAD track, whose hang-over puts
-    # the caller's end a fixed few frames after the last sample; every reply
-    # carries the same offset from the written gap, so the order and spacing hold.
+    # A reply is the scanner's own gap (measured from the caller's last frame of
+    # energy), so each sits a small, fixed few frames under the written gap and
+    # the order and spacing hold.
     offsets = [g - v for v, g in zip(vals, gaps)]
     assert max(offsets) - min(offsets) <= 0.02 and 0 <= offsets[0] <= 0.25
     s = sorted(vals)
@@ -180,11 +180,11 @@ def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
         assert r["onset_s"] - r["end_s"] == pytest.approx(r["reply_s"], abs=1e-6)
     slow = [e for e in got["events"] if e["fault"] == "slow reply"]
     assert len(slow) == 2 and all(e["at_s"] is not None for e in slow)
-    # the two slow replies are the same silences as the CLI's two gaps: they
-    # carry the gap, and the page's slowest reply equals the longest gap
+    # a reply is the scanner's gap by definition: the two slow replies are the
+    # CLI's two gaps, and the page's slowest reply equals the longest gap
     gapped = [r for r in got["replies"] if "gap_s" in r]
     assert sorted(r["gap_s"] for r in gapped) == sorted(e["size_s"] for e in slow)
-    assert got["slowest_reply_s"] == max(e["size_s"] for e in slow) > got["reply_max_s"]
+    assert got["slowest_reply_s"] == max(e["size_s"] for e in slow) == got["reply_max_s"]
     [row] = [r for r in timing.fact_rows(got) if r["fault"] == "slow reply"]
     assert row["state"] == "warn"
     assert row["value"].startswith("2 response gaps of 2 to 5 s, longest "
@@ -258,7 +258,7 @@ def test_recompute_on_read_from_stored_incidents():
     fresh = _Call([], duration_s=14.0, timeline={"duration": 14.0})
     assert timing.ensure(fresh, None)["source"] == "incidents"
     got = timing.ensure(fresh, str(FILES["autopsy-02"]))
-    assert fresh.timeline["timing"] is got and got["reply_p50_s"] == 5.14
+    assert fresh.timeline["timing"] is got and got["reply_p50_s"] == 5.3
     assert fresh.timeline["duration"] == 14.0
     # a stored current block wins over the incidents
     m = timing.measure(str(FILES["autopsy-02"]))
@@ -322,7 +322,7 @@ def test_event_carries_a_validated_timing_block():
           "alerts_fired": [], "report_path": None, "scored_at": "2026-12-06T10:00:00Z",
           "timing": json.loads(json.dumps(block))}
     got = schemas.validate_event(ev)["timing"]
-    assert got["reply_p50_s"] == 5.14 and got["replies"] == block["replies"]
+    assert got["reply_p50_s"] == 5.3 and got["replies"] == block["replies"]
     assert got["faults"] == block["faults"] and got["events"] == block["events"]
     assert "timing" not in schemas.validate_event(dict(ev, timing=None))
     with pytest.raises(schemas.SchemaError, match="timing.schema"):
@@ -461,7 +461,7 @@ def test_backfill_measures_stored_recordings_once(tmp_path):
         db.commit()
         from sqlalchemy import select
         c1 = db.scalars(select(m.Call).where(m.Call.call_id == "c1")).one()
-        assert c1.timeline["timing"]["reply_p50_s"] == 5.14
+        assert c1.timeline["timing"]["reply_p50_s"] == 5.3
         assert c1.timeline["timing"]["source"] == "recording"
         assert c1.timeline["duration"] == 60.0  # the rest of the timeline is kept
         assert timing.backfill(db, str(root)) == {"measured": 0, "skipped": 2, "failed": 0}
@@ -479,7 +479,7 @@ def test_evaluators_read_the_timing_block():
     call = _Call([], duration_s=14.0, timeline={"timing": block})
     call.score = None
     vals = evaluators.call_metrics(call)
-    assert vals["reply_p50_s"] == 5.14 and vals["dead_air_longest_s"] == 5.3
+    assert vals["reply_p50_s"] == 5.3 and vals["dead_air_longest_s"] == 5.3
     evals = [dict(e) for e in evaluators.catalogue()]
     res = {r["key"]: r for r in evaluators.evaluate(evals, "call", vals)}
     # one slow-reply verdict: the CLI's latency spikes (none on autopsy-02, its
@@ -627,7 +627,7 @@ def test_upsert_call_stores_the_event_timing_block():
     result, _html = autopsy.run_autopsy(str(FILES["autopsy-02"]), embed_audio=False)
     stored, _x = core_monitor._event_incidents(result)
     event = monitoring.attach_timing(_event("c1", stored), result, str(FILES["autopsy-02"]))
-    assert event["timing"]["reply_p50_s"] == 5.14
+    assert event["timing"]["reply_p50_s"] == 5.3
     with sessions() as db:
         p = _project(db, m)
         monitoring.upsert_call(db, p, schemas.validate_event(event))
@@ -636,7 +636,7 @@ def test_upsert_call_stores_the_event_timing_block():
         from sqlalchemy import select
         by = {c.call_id: c for c in db.scalars(select(m.Call))}
         got = timing.call_timing(by["c1"])
-        assert got["source"] == "recording" and got["reply_p50_s"] == 5.14
+        assert got["source"] == "recording" and got["reply_p50_s"] == 5.3
         assert got["slowest_reply_s"] == got["dead_air_longest_s"] == 5.3
         assert timing.call_timing(by["c2"])["source"] == "incidents"
     # the hook never raises: no recording, or one it cannot read, is no block
@@ -672,13 +672,13 @@ def test_the_cloud_monitor_measures_timing_when_it_scores_a_call(tmp_path):
         from sqlalchemy import select
         call = db.scalars(select(m.Call).where(m.Call.call_id == "call-1")).one()
         t = timing.call_timing(call)
-        assert t["source"] == "recording" and t["reply_p50_s"] == 5.14
+        assert t["source"] == "recording" and t["reply_p50_s"] == 5.3
         assert t["slowest_reply_s"] == 5.3 and store.timing_by_call == {}
 
 
 @pytest.mark.parametrize("name, slow, verdict, slowest", [
     ("autopsy-02", 0, "pass", 5.3),     # 5.30 s gap: dead air, not a slow reply
-    ("mup-pause-4s", 1, "fail", 0.24),  # the CLI's 3.99 s latency spike; one 0.24 s reply
+    ("mup-pause-4s", 1, "fail", 0.39),  # the CLI latency spike of 3.99 s; one 0.39 s reply
 ])
 def test_call_page_panel_gives_the_slow_reply_verdict_of_the_fact_rows(
         name, slow, verdict, slowest, tmp_path, monkeypatch):

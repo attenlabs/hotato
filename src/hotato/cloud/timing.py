@@ -372,49 +372,21 @@ def from_event(ev_timing: Dict[str, Any], incidents: Sequence[Dict[str, Any]],
 
 
 def _replies_for(wav_path: str) -> List[Dict[str, Any]]:
-    """Per-turn reply times on the recording: ``autopsy_view.turn_data`` on the
-    activity tracks the autopsy builds (same config, same VAD), paired with the
-    caller turn each reply follows."""
+    """Per-turn reply times on the recording, from the engine's own
+    ``autopsy_view.scan_turn_data`` (the call ``hotato check`` makes), each with
+    the caller-turn end and agent onset it was measured between."""
     from .. import autopsy_view as _view
     from .._engine.score import ScoreConfig
-    from .._engine.vad import energy_vad
 
     cfg = ScoreConfig()
     rms_c, rms_a, hop, _sr, _dur = _scan.windowed_frame_rms(wav_path, 0, 1, cfg.frame_ms,
                                                              cfg.hop_ms)
-    caller = energy_vad(rms_c, hop, cfg.caller_vad).active
-    agent = energy_vad(rms_a, hop, cfg.agent_vad).active
-    td = _view.turn_data(caller, agent, hop, cfg.onset_min_run_sec)
+    td = _view.scan_turn_data(rms_c, rms_a, hop, cfg)
     values = list(td["reply_times_sec"])
-    # Place each reply on the call: the caller turn end and agent onset it was
-    # measured between, walked exactly as turn_data walks them (frames, same
-    # minimum run, same turn gap). The values stay the engine's; the times are
-    # kept only when this walk reproduces every value.
-    n = min(len(caller), len(agent))
-    caller, agent = caller[:n], agent[:n]
-    min_run = max(1, int(round(cfg.onset_min_run_sec / hop)))
-    turn_gap = max(1, int(round(TURN_GAP_SEC / hop)))
-    merged: List[List[int]] = []
-    for s, e in _view._runs(caller, min_run):
-        if merged and s - merged[-1][1] < turn_gap:
-            merged[-1][1] = e
-        else:
-            merged.append([s, e])
-    aruns = _view._runs(agent, min_run)
-    placed: List[Dict[str, Any]] = []
-    for idx, (_s, e) in enumerate(merged):
-        if e >= n or agent[e]:
-            continue
-        nxt_agent = next((a for a, _ in aruns if a >= e), None)
-        if nxt_agent is None:
-            continue
-        if idx + 1 < len(merged) and merged[idx + 1][0] < nxt_agent:
-            continue
-        placed.append({"end_s": round(e * hop, 3), "onset_s": round(nxt_agent * hop, 3),
-                       "reply_s": round((nxt_agent - e) * hop, 3)})
-    if [p["reply_s"] for p in placed] != values:
+    spans = list(td.get("reply_spans_sec") or [])
+    if len(spans) != len(values):
         return [{"end_s": None, "onset_s": None, "reply_s": v} for v in values]
-    return placed
+    return [{"end_s": s, "onset_s": o, "reply_s": v} for (s, o), v in zip(spans, values)]
 
 
 def measure(path: str, result: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
