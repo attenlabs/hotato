@@ -68,8 +68,8 @@ correctly mapped recording, so read its reason before re-running.
 
 Vapi documents its stereo recording only as the customer and the assistant on
 separate channels; it does not document which channel is which. So when a call
-carries the two parties as separate one-channel recordings, `hotato capture`
-and `hotato vapi health` download both and build the stereo file themselves,
+carries the two parties as separate one-channel recordings, `hotato scan --from vapi`
+downloads both and builds the stereo file itself,
 customer (caller) on the left, assistant (agent) on the right. The fields read,
 in order:
 
