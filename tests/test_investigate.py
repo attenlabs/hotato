@@ -127,7 +127,7 @@ def test_investigate_finds_candidates_and_persists_state(call_wav, tmp_path):
         # The ref (PATH#N) is shell-quoted so a state path with a space --
         # and the '#' itself -- survives copy-paste as one argument.
         assert n["command"] == (
-            f"hotato investigate label {shlex.quote(f'{state}#{i}')} "
+            f"hotato pin --promote {shlex.quote(f'{state}#{i}')} "
             "--expect yield"
         )
 
@@ -154,7 +154,7 @@ def test_investigate_render_text_names_the_label_command(call_wav, tmp_path):
     text = _investigate.render_text(result)
     assert "capture origin: operator-asserted local file" in text
     assert "verdict path: eligible" in text
-    assert (f"hotato investigate label {shlex.quote(f'{state}#1')} "
+    assert (f"hotato pin --promote {shlex.quote(f'{state}#1')} "
             "--expect yield") in text
 
 
@@ -319,7 +319,7 @@ def test_cli_investigate_demo_mode(tmp_path, monkeypatch, capsys):
     assert code == 0
     assert out["kind"] == "investigate"
     assert out["total_candidates"] >= 1
-    assert out["next"][0]["command"].startswith("hotato investigate label ")
+    assert out["next"][0]["command"].startswith("hotato pin --promote ")
     assert os.path.exists(tmp_path / ".hotato" / "investigate-state.json")
 
 

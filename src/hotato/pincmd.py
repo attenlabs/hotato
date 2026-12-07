@@ -301,12 +301,46 @@ def run_pin(
         "expect_source": "--expect" if expect else "incident kind",
         "max_time_to_yield_sec": max_time_to_yield_sec,
         "max_talk_over_sec": max_talk_over_sec,
+        # what check printed for this moment, kept beside the contract's own
+        # measurement so the two numbers are never read as a disagreement
+        "check_overlap_sec": (inc.get("measurements") or {}).get("overlap_sec"),
     }
     result["prove"] = f"hotato prove --contracts {shlex.quote(out_dir)}"
     result["prove_replay"] = (
         f"{result['prove']} --replay-agent "
         f"{shlex.quote(REPLAY_AGENT_PLACEHOLDER)}")
     return result
+
+
+def _measure_note(result: dict) -> list:
+    """One line when check's overlap and the contract's talk-over differ for
+    the same moment. They are two measurements, not a disagreement: check
+    counts the overlap inside the caller's own burst of speech; the contract
+    counts talk-over from the caller's onset to the agent's yield (or the end
+    of the search window), and that is the number prove re-checks."""
+    check = (result.get("pin") or {}).get("check_overlap_sec")
+    meas = (result.get("contract") or {}).get("measurement") or {}
+    talk = meas.get("talk_over_sec")
+    if check is None or talk is None or not meas.get("scorable", True):
+        return []
+    if round(float(check), 2) == round(float(talk), 2):
+        return []
+    return [f"  vs check: check printed overlap={float(check):.2f}s (inside the "
+            f"caller's burst); the contract's talk_over={float(talk):.2f}s runs "
+            "from the caller's onset to the agent's yield or the window end, "
+            "and is the number prove re-checks"]
+
+
+def _with_measure_note(text: str, result: dict) -> str:
+    """The create text with the check-vs-contract note right under its
+    ``measured:`` line (or at the end when there is no such line)."""
+    note = _measure_note(result)
+    if not note:
+        return text
+    lines = text.split("\n")
+    at = next((i + 1 for i, ln in enumerate(lines)
+               if ln.startswith("  measured:")), len(lines))
+    return "\n".join(lines[:at] + note + lines[at:])
 
 
 def render_text(result: dict) -> str:
@@ -324,7 +358,7 @@ def render_text(result: dict) -> str:
            f"talk-over at most {pin['max_talk_over_sec']:g} s "
            "(--max-time-to-yield / --max-talk-over to change)"]
           if pin.get("max_time_to_yield_sec") is not None else []),
-        _contract.render_create_text(result),
+        _with_measure_note(_contract.render_create_text(result), result),
         "",
         "test your current agent against this moment (put your agent's",
         "command in place of the placeholder; without --replay-agent this",

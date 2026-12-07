@@ -235,6 +235,14 @@ STACK_CHANNELS.update({s: ("dual" if s in _PLATFORM_DUAL else "mono")
                        for s in PLATFORM_MODULES})
 CONNECT_SPECS.update(_PLATFORM_SPECS)
 
+# How each stack's own name is written in a sentence (error messages).
+STACK_DISPLAY = {
+    "vapi": "Vapi", "retell": "Retell", "twilio": "Twilio", "telnyx": "Telnyx",
+    "elevenlabs": "ElevenLabs", "cartesia": "Cartesia", "bland": "Bland",
+    "synthflow": "Synthflow", "millis": "Millis", "livekit": "LiveKit",
+    "pipecat": "Pipecat", "plivo": "Plivo",
+}
+
 
 def _platform(stack: str):
     """The module implementing ``stack`` (imported on first use)."""

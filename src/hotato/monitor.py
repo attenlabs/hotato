@@ -1237,9 +1237,12 @@ def missing_creds_message(stack: str, command: str = "monitor") -> str:
         flag = _CRED_FLAGS.get(f)
         env = spec["env"].get(f, "")
         parts.append((f"{flag} or " if flag else "") + f"export {env}=...")
-    noun = "an API key" if list(spec["fields"]) == ["api_key"] else "credentials"
-    return (f"{command} needs {stack} {noun}: {'; '.join(parts)}; or run "
+    name = _capture.STACK_DISPLAY.get(stack, stack)
+    noun = (f"a {name} API key" if list(spec["fields"]) == ["api_key"]
+            else f"{name} credentials")
+    return (f"{command} needs {noun}: {'; '.join(parts)}; or run "
             f"hotato connect {stack}.")
+
 
 
 def _synthetic_event() -> dict:

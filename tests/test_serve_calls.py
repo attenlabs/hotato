@@ -511,7 +511,7 @@ def test_feed_states_absent_sources_explicitly(tmp_path):
     try:
         code, body, _h = _req(server.base, "/calls", token=server.token)
         assert code == 200
-        assert "hotato console" in body
+        assert "hotato ui --production-db" in body
         m = _rows(server.base, "/calls?format=json", server.token)
         assert m["configured"] is False
         assert m["rows"] == []

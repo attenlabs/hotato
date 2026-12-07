@@ -55,10 +55,10 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 
 | Flag | Meaning |
 | :-- | :-- |
-| `--last WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
+| `--since WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
-| `--output PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
+| `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
 | `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--format text\|json` | output format (default text) |

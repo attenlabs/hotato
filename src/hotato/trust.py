@@ -1399,7 +1399,7 @@ def not_scorable_message(path: str, report: dict) -> str:
     next_step = report.get("next_step")
     if next_step:
         parts.append(f"Next step: {next_step}.")
-    parts.append(f"Full input-health report: hotato trust --stereo {path}")
+    parts.append(f"Full input-health report: hotato check {path} --trust-only")
     return " ".join(parts)
 
 
@@ -1407,7 +1407,7 @@ def render_text(report: dict) -> str:
     """A compact human summary of the input-health report."""
     rec = report["recording"]
     lines = [
-        f"hotato trust: {report['source']}",
+        f"hotato check --trust-only: {report['source']}",
         f"  recording: {rec['duration_sec']:.1f}s, {rec['sample_rate']} Hz, "
         f"{rec['channels']} channel{'s' if rec['channels'] != 1 else ''}",
     ]

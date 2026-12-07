@@ -225,7 +225,7 @@ def _s(x) -> str:
 def render_text(cmp_env: dict, before_name: str, after_name: str) -> str:
     b, a = cmp_env["before"]["event"], cmp_env["after"]["event"]
     d = cmp_env["delta"]
-    lines = [f"hotato compare: {before_name} -> {after_name}"]
+    lines = [f"hotato prove: {before_name} -> {after_name}"]
     lines.append(f"  verdict:           {_verdict_word(b)} -> "
                  f"{_verdict_word(a)}")
     for side, name in ((b, "before"), (a, "after")):
