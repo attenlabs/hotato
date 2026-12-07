@@ -4,20 +4,17 @@ from a pinned real call, replayed against the agent."""
 from __future__ import annotations
 
 import hashlib
+import importlib.util as _ilu
 import json
 import math
 import os
-import shutil
 import sys
 
 import pytest
 
 from hotato import cli
 from hotato import prove as _prove
-from hotato import replay as _replay
 from hotato import variants as V
-
-import importlib.util as _ilu
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = _ilu.spec_from_file_location("_tcr", os.path.join(_HERE, "test_contract_replay.py"))
@@ -131,7 +128,9 @@ def test_byte_reproducible_and_seeded(contracts, tmp_path, monkeypatch):
     for name, seed in (("a", "5"), ("b", "5"), ("c", "6")):
         assert _run(contracts, "--fixed", tmp_path / name, n=5,
                       extra=["--variants-seed", seed]) in (0, 1)
-    h = lambda n: hashlib.sha256((tmp_path / n / "proof.json").read_bytes()).hexdigest()
+    def h(n):
+        return hashlib.sha256((tmp_path / n / "proof.json").read_bytes()).hexdigest()
+
     assert h("a") == h("b") != h("c")
 
 
