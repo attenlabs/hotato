@@ -118,11 +118,16 @@ def test_every_surface_carries_the_tagline():
     assert not missing, f"these surfaces lost the canonical tagline: {missing}"
 
 
-def test_readme_leads_with_the_find_pin_prove_loop():
+def test_readme_leads_with_the_five_step_first_run():
+    # the quickstart is the first run (decision 1 of the 7 Dec 2026 reshape):
+    # install, the demo, then Find, Pin, Prove, ending at the GitHub Action
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    loop = text.index("## The loop: Find, Pin, Prove")
-    for verb in ("Find", "Pin", "Prove"):
-        assert f"**{verb}.**" in text[loop:], f"README loop lost the {verb!r} step"
+    loop = text.index("## Quickstart")
+    end = text.index("\n## ", loop + 1)
+    steps = re.findall(r"^\d\. \*\*([A-Za-z ]+)\.\*\*", text[loop:end], re.M)
+    assert steps == ["Install", "Try the demo", "Find", "Pin", "Prove"], steps
+    assert "attenlabs/hotato@v" in text[loop:end], "the quickstart lost the GitHub Action"
+    assert "under a minute" in text[loop:end]
     # the rest of the platform sits under the loop, not beside it
     # (the simulation row and the cloud team console are retired; the local viewer replaces the console)
     for area in ("Scores calls", "Monitors production",
