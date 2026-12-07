@@ -233,18 +233,15 @@ def test_call_page_layout_waveform_transcript_and_verdicts(app, alice):
                      r'<button type="button" class="link mono" data-seek="2.00">1, 2.48 s in all', body)
     assert re.search(r'>Talk-over</span>\s*<span class="chip pass">pass</span>', body)
     assert re.search(r'>Dead air</span>\s*<span class="chip pass">pass</span>', body)
-    assert body.count("Source: the monitor") == 4
-    assert "Reply time is measured on the recording" in body
-    # the definitions every number on the page uses (timing.glossary)
-    assert "The median reply time: half the replies were this fast or faster." in body
-    # measured on the kept recording (timing.backfill), the rows name the recording
-    from hotato.cloud import timing
-    with app.state.sessions() as db:
-        assert timing.backfill(db, app.state.settings.artifact_dir)["measured"] == 1
-        db.commit()
-    body = alice.page(f"/p/{alice.pid}/calls/{pk}").text
+    # the page measured the kept recording once (timing.ensure): the rows name it
     assert body.count("Source: the recording") == 4 and "Source: the monitor" not in body
     assert "no caller turn on this call got a reply to measure" in body
+    # the definitions every number on the page uses (timing.glossary)
+    assert "The median reply time: half the replies were this fast or faster." in body
+    # stored on the call: a backfill finds nothing left to measure
+    from hotato.cloud import timing
+    with app.state.sessions() as db:
+        assert timing.backfill(db, app.state.settings.artifact_dir)["measured"] == 0
     # one-click "make this a regression test", with the CLI command kept as the secondary path
     assert f'action="/p/{alice.pid}/calls/{pk}/testset"' in body
     assert "Make this a regression test" in body and 'id="regression"' in body

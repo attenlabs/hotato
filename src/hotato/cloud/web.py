@@ -1744,11 +1744,30 @@ def writer_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
     return ctx
 
 
+def _ensure_timing(db, c: m.Call, audio: Optional[str]) -> None:
+    """Measure the reply times of a call that keeps its recording but carries
+    no timing block (a call stored by 1.26.0 lost it when its speech timeline
+    was kept), once, and store them (timing.ensure; the worker backfills the
+    rest). A recording that cannot be measured is marked, never retried."""
+    if not audio:
+        return
+    tl = c.timeline if isinstance(c.timeline, dict) else {}
+    if timing.current(tl.get("timing")) or timing.failed(c):
+        return
+    try:
+        timing.ensure(c, audio)
+        db.commit()
+    except Exception:  # noqa: BLE001 - the page shows the call without reply times
+        db.rollback()
+        log.exception("call %s: reply times not measured", c.id)
+
+
 def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
     """The call page: header, audio, the two-channel waveform with incident
     markers, the turn timeline, transcript, metric verdicts, comments, tags."""
     settings = request.app.state.settings
     audio = simrun.audio_file(settings, c.audio_path)
+    _ensure_timing(db, c, audio)
     tl = c.timeline if isinstance(c.timeline, dict) else None
     # a call is offered as a CI test when it carries a critical barge-in or
     # talk-over: the moment `hotato pin` turns into a yield contract

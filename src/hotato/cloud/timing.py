@@ -495,7 +495,7 @@ def ensure(call: Any, wav_path: Optional[str]) -> Dict[str, Any]:
 
 
 def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
-             limit: int = 500, resolve=None) -> Dict[str, int]:
+             limit: int = 500, resolve=None, unmeasured_only: bool = False) -> Dict[str, int]:
     """Measure every stored call that keeps its recording but has no current
     timing block, and store the block. ``resolve(rel)`` returns the absolute
     recording path (default: ``artifact_root``/rel when it exists inside the
@@ -503,8 +503,12 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
     whose recording is not there or that an earlier run marked as not
     measurable; failed is a recording that failed on this run (it is marked
     with the reason, so the next run skips it). Idempotent: run it again and
-    it measures nothing and fails nothing. The caller commits."""
-    from sqlalchemy import select
+    it measures nothing and fails nothing. ``unmeasured_only`` leaves out, in
+    the query, every call whose timeline already names this layer's schema (a
+    current block or a failure mark), so a periodic run over a measured
+    database reads no rows; those calls are then not counted as skipped. The
+    caller commits."""
+    from sqlalchemy import String, cast, or_, select
 
     from . import db as m
 
@@ -518,6 +522,9 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
     q = select(m.Call).where(m.Call.audio_path.is_not(None))
     if project_id:
         q = q.where(m.Call.project_id == project_id)
+    if unmeasured_only:
+        q = q.where(or_(m.Call.timeline.is_(None),
+                        ~cast(m.Call.timeline, String).contains(f'"{SCHEMA}"')))
     counts = {"measured": 0, "skipped": 0, "failed": 0}
     for call in db.scalars(q.order_by(m.Call.ts.desc())):
         if counts["measured"] + counts["failed"] >= limit:

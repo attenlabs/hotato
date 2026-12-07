@@ -762,3 +762,119 @@ def test_a_resolve_after_the_purge_removed_its_call_commits_once(tmp_path, monke
             assert [(e.state, e.call_id, e.call_pk) for e in log] == [("RESOLVED", "ok", None)]
     finally:
         rx.close()
+
+
+# ------------------------------------------------- reply times survive keep
+
+def _recent_vapi_report(call_id, started):
+    msg = VAPI_REPORT["message"]
+    iso = dt.datetime.fromtimestamp(started, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return {"message": dict(msg, timestamp=int(started * 1000) + 60000,
+                            call=dict(msg["call"], id=call_id, createdAt=iso))}
+
+
+def _webhooked_dead_air_call(tmp_path, call_id="vc-rt-1"):
+    import time
+
+    v = Recording(tmp_path)
+    app = make_app(vendor=v, artifact_dir=str(tmp_path / "art"))
+    b = owner(app)
+    save_key(b, "vapi")
+    started = time.time() - 600   # inside the Overview's and Trends' 7 days
+    v.add(call_id, started, "asst-1", DEAD)
+    r = b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {make_token(b)}"},
+                 json=_recent_vapi_report(call_id, started))
+    assert r.status_code == 202, r.text
+    return app, b
+
+
+def _reply_times_shown(b, c, p50):
+    """Reply P50 reads ``p50`` on the calls list, the call page, the Overview
+    and the Trends page."""
+    want = f"{p50:.2f}"
+    calls = b.c.get(f"/p/{b.pid}/calls?since=all").text
+    assert f'data-v-reply_p50_s="{p50:g}">{want}</td>' in calls
+    page = b.c.get(f"/p/{b.pid}/calls/{c.id}").text
+    assert re.search(r"Reply time P50.*?<div class=\"v mono\">" + re.escape(want) + " s</div>",
+                     page, re.S)
+    assert "reply times need the recording" not in page
+    ov = b.c.get(f"/p/{b.pid}/").text
+    assert re.search(r'<div class="k">Reply P50</div><div class="v">' + re.escape(want) + " s</div>",
+                     ov)
+    tr = b.c.get(f"/p/{b.pid}/trends").text
+    assert re.search(r'Reply P50</abbr></div><div class="v">' + re.escape(want) + " s</div>", tr)
+    assert "No measured calls in this period" not in tr
+
+
+def test_keeping_the_speech_timeline_keeps_the_reply_times():
+    old = {"timing": {"schema": "x", "reply_p50_s": 0.5}, "timing_error": {"reason": "r"},
+           "caller_spans": [[0, 1]]}
+    new = evidence.merged_timeline(old, {"caller_spans": [[0, 2]], "agent_spans": []})
+    assert new == {"caller_spans": [[0, 2]], "agent_spans": [],
+                   "timing": old["timing"], "timing_error": old["timing_error"]}
+    assert evidence.merged_timeline(None, {"a": 1}) == {"a": 1}
+
+
+def test_a_webhooked_call_that_keeps_its_recording_shows_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert c.audio_path and c.timeline["agent_spans"]           # the speech timeline is kept
+    t = timing.call_timing(c)
+    assert t["source"] == "recording" and t["reply_count"] and t["reply_p50_s"] is not None
+    _reply_times_shown(b, c, t["reply_p50_s"])
+
+
+def test_a_pulled_call_that_keeps_its_recording_keeps_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app = make_app(artifact_dir=str(tmp_path / "art"))
+    _, pid = _seed_project(app, "retell", "rk-1")
+    v = FakeVendor(tmp_path)
+    v.add("rc-pull-1", 1796040000.0, "agent_r", DEAD)
+    with app.state.sessions() as db:
+        monitoring.run_now(app.state, db, pid, "retell", NOW, lister=v.lister,
+                           fetcher=v.fetcher, details=Details({"rc-pull-1": RETELL_CALL}))
+    c, _ = call_row(app, pid, "rc-pull-1")
+    assert c.timeline["agent_spans"] and timing.current(c.timeline.get("timing"))
+    assert timing.call_timing(c)["reply_count"] is not None
+
+
+def _drop_timing(app, pid, call_id):
+    """The row as 1.26.0 stored it: the speech timeline, no timing block."""
+    with app.state.sessions() as db:
+        c = db.scalar(select(m.Call).where(m.Call.project_id == pid, m.Call.call_id == call_id))
+        c.timeline = {k: v for k, v in c.timeline.items() if k not in evidence.TIMING_KEYS}
+        db.commit()
+
+
+def test_the_worker_measures_calls_stored_without_their_reply_times(tmp_path):
+    from hotato.cloud import timing, worker
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    p50 = timing.call_timing(call_row(app, b.pid, "vc-rt-1")[0])["reply_p50_s"]
+    _drop_timing(app, b.pid, "vc-rt-1")
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert timing.call_timing(c)["reply_count"] is None
+    out = worker.run_once(app.state, phases=("monitor",))
+    assert out["phases"][0]["result"]["timing_backfill"] == {
+        "measured": 1, "skipped": 0, "failed": 0}
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert c.timeline["agent_spans"] and timing.call_timing(c)["reply_p50_s"] == p50
+    _reply_times_shown(b, c, p50)
+    # measured once: the next pass reads no rows
+    assert monitoring.backfill_timing(app.state) == {"measured": 0, "skipped": 0, "failed": 0}
+
+
+def test_the_call_page_measures_a_call_stored_without_its_reply_times(tmp_path):
+    from hotato.cloud import timing
+
+    app, b = _webhooked_dead_air_call(tmp_path)
+    p50 = timing.call_timing(call_row(app, b.pid, "vc-rt-1")[0])["reply_p50_s"]
+    _drop_timing(app, b.pid, "vc-rt-1")
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    page = b.c.get(f"/p/{b.pid}/calls/{c.id}").text
+    assert re.search(r"Reply time P50.*?" + re.escape(f"{p50:.2f} s"), page, re.S)
+    c, _ = call_row(app, b.pid, "vc-rt-1")
+    assert timing.current(c.timeline.get("timing")) and c.timeline["agent_spans"]

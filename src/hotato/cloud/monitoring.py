@@ -191,6 +191,26 @@ def attach_timing(event: dict, result: Optional[dict], wav: Optional[str]) -> di
     return event
 
 
+TIMING_BACKFILL_LIMIT = 50   # recordings one periodic pass measures
+
+
+def backfill_timing(state, limit: int = TIMING_BACKFILL_LIMIT) -> Dict[str, int]:
+    """Measure the reply times of stored calls that keep a recording but carry
+    no timing block (timing.backfill), at most ``limit`` a pass: the calls
+    1.26.0 stored lost their block when their speech timeline was kept. The
+    worker's monitor phase and ``monitor-tick`` run it; once every recording
+    is measured (or marked as not measurable) a pass reads no rows."""
+    from . import simrun
+
+    settings = state.settings
+    with state.sessions() as db:
+        out = timing.backfill(db, simrun.artifact_root(settings), limit=limit,
+                              resolve=lambda rel: simrun.audio_file(settings, rel),
+                              unmeasured_only=True)
+        db.commit()
+    return out
+
+
 # ------------------------------------------------------------------ rules
 
 def core_rules(raw: Any) -> Tuple[List[dict], List[str]]:
