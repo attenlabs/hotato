@@ -517,6 +517,8 @@ def test_slow_reply_is_the_cli_latency_spike_on_every_path(name, tmp_path, monke
     from hotato import monitor as core_monitor
 
     path = GAP_FILES[name]
+    if not path.is_file():
+        pytest.skip(f"{path.relative_to(ROOT)} not present (partial checkout / sdist)")
     cli = check_json(path, tmp_path, monkeypatch)
     want = sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike")
     result, _html = autopsy.run_autopsy(str(path), embed_audio=False)
@@ -689,6 +691,8 @@ def test_call_page_panel_gives_the_slow_reply_verdict_of_the_fact_rows(
     from hotato.cloud import evaluators
 
     path = GAP_FILES[name]
+    if not path.is_file():
+        pytest.skip(f"{path.relative_to(ROOT)} not present (partial checkout / sdist)")
     cli = check_json(path, tmp_path, monkeypatch)
     assert sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike") == slow
     block = timing.measure(str(path))
@@ -741,6 +745,7 @@ def test_a_saved_call_threshold_on_longest_silence_judges_dead_air():
 
 
 def test_slow_reply_detail_names_a_wait_counted_as_dead_air():
+    pytest.importorskip("sqlalchemy", minversion="2.0")
     from hotato.cloud import evaluators
 
     block = timing.measure(str(FILES["autopsy-02"]))
