@@ -1,6 +1,6 @@
 # Good first issues
 
-Ten small tasks, each found by reading the code or the docs. Every one names the
+Nine small tasks, each found by reading the code or the docs. Every one names the
 file to change and what done looks like. Pick one, say so in an issue or a
 draft pull request so two people do not collide, and send the change. Setup and
 the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
@@ -47,17 +47,9 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   variables (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `RETELL_API_KEY`) and one
   example command.
 
-### 5. Document the TypeScript SDK
-
-- **Where:** `docs/SDK.md`
-- **What:** the page covers `hotato.sdk` for Python only. `@hotato/sdk` in
-  `sdk/typescript/` is not mentioned in `docs/`.
-- **Done when:** a section shows `npm install @hotato/sdk`, one `runSuite` call
-  and one `verifyContracts` call, and links `sdk/typescript/README.md`.
-
 ## Docs that disagree with the code
 
-### 6. Reconcile what the docs say about listing Retell calls
+### 5. Reconcile what the docs say about listing Retell calls
 
 - **Where:** `docs/CONNECT.md` (around line 65), `docs/AUTOPSY.md` (the
   `--call-id` row), `AGENTS.md` ("Other ways in")
@@ -68,7 +60,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   with the code, and the edit is checked with a Retell API reference link in the
   pull request.
 
-### 7. Match the supported-Python statement to the CI matrix
+### 6. Match the supported-Python statement to the CI matrix
 
 - **Where:** `CONTRIBUTING.md` (the "Supported Python versions" paragraph),
   `.github/workflows/tests.yml`
@@ -79,7 +71,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 
 ## Code and tests
 
-### 8. Add a recording scaffold for one more stack
+### 7. Add a recording scaffold for one more stack
 
 - **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
   `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
@@ -90,7 +82,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   documented recording option, `hotato connect --setup <name>` prints it, the
   `--stack` choices include it, and a test checks the output.
 
-### 9. Test the first-run screen's colour and width handling
+### 8. Test the first-run screen's colour and width handling
 
 - **Where:** `src/hotato/intro.py`, a new `tests/test_intro.py`
 - **What:** `_use_color` (honours `NO_COLOR` and non-terminal streams) and
@@ -99,7 +91,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 - **Done when:** tests cover `NO_COLOR` set, a stream without `isatty`, a narrow
   width, a wide width, and that `render(color=False)` contains no escape codes.
 
-### 10. Pin the report palette's readable contrast
+### 9. Pin the report palette's readable contrast
 
 - **Where:** `src/hotato/theme.py`, a new `tests/test_theme_contrast.py`
 - **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every

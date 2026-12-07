@@ -546,7 +546,6 @@ CODE_ALLOW = (
     "src/hotato/",          # implementation and help text of the retired commands, which run until removal
     "llms-full.txt",        # generated from docs and the CLI by scripts/build_llms_full.py; sources are scanned
     "corpus/",              # frozen corpus and dated results records
-    "sdk/typescript/",      # client bindings for the counterexample command, retired with it
     "packages/hotato-mcp/README.md",  # lists the MCP tools that wrap retired commands until they go
     "scripts/cold_path_proof.py",     # proves the first-run paths of the retired start and demo commands
     "scripts/render_card_assets.py",  # builds the share-card assets of the retired card command
