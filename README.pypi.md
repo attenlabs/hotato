@@ -17,6 +17,10 @@
 The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
 hotato reads the call audio, finds those moments to the second, and turns each one into a test that keeps CI red until it is fixed.
 
+[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](https://raw.githubusercontent.com/attenlabs/hotato/main/docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
+
+<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
+
 ## Quickstart
 
 The first two commands need no account and run offline:
