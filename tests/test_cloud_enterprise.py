@@ -635,7 +635,9 @@ def test_sso_test_result_is_for_the_owner_who_started_it(app, alice, idp):
 def test_security_page_without_the_sso_extra(app, alice, monkeypatch):
     monkeypatch.setattr(oidc, "available", lambda: False)
     page = alice.page(f"/orgs/{alice.org}/security").text
-    assert "hotato[sso]" in page and "Retention" in page
+    # customer wording; the pip hint is operator detail and no longer printed on the page
+    assert "Single sign-on is not available on this server." in page
+    assert "hotato[sso]" not in page and "Retention" in page
     assert Browser(app).c.get("/sso").status_code == 404
 
 

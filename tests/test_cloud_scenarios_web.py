@@ -63,6 +63,7 @@ def make_app(tmp_path, *, executor=None):
     return create_app(
         Settings.from_env(secret=SECRET, database_url="sqlite://", allow_signup=True,
                           artifact_dir=str(tmp_path / "artifacts")),
+        probe=lambda provider, key: (True, "ok"),    # keys are tested on save: no live vendor call
         executor=executor or simrun.InlineExecutor(),
         case_runner=sc.EngineCaseRunner(agent_factory=lambda job: StubAgent(),
                                         phone_call=stub_phone_call))

@@ -66,6 +66,7 @@ def create_app(settings: Optional[Settings] = None, *,
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
+    plans.log_missing_checkout(settings)   # names an unset checkout link in the log, once
     queue = settings.background == "queue"
     st.executor = executor or (simrun.QueueExecutor() if queue else simrun.ThreadExecutor())
     st.case_runner = case_runner or simrun.EngineCaseRunner()

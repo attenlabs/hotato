@@ -49,7 +49,8 @@ def rx():
 def make_app(**kw):
     kw.setdefault("allow_signup", True)
     kw.setdefault("private_targets", True)   # the stub receiver listens on 127.0.0.1
-    return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", **kw))
+    return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", **kw),
+                      probe=lambda provider, key: (True, "ok"))   # keys are tested on save
 
 
 def now_utc():

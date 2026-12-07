@@ -2,7 +2,8 @@
 {% block title %}Set up - {{ project.name }} - hotato{% endblock %}
 {% block body %}
 <h1>Set up {{ project.name }}</h1>
-<p class="sub">Connect your voice platform: hotato pulls its calls, measures the timing between caller and agent on each two-channel recording and lists the incidents it finds. <a href="/p/{{ project.id }}/?setup=skip">Go to the Overview</a></p>
+<p class="sub">hotato scores every call your voice agent takes and finds the talk-over, missed interruptions, dead air and slow replies in it.{% if free_calls %} Free: {{ free_calls }} scored calls a month, no card.{% endif %} <a href="/p/{{ project.id }}/?setup=skip">Go to the Overview</a></p>
+<p><strong>Next: connect your platform.</strong> Paste its API key below; hotato tests it, pulls your recent calls and scores each new call as it ends. No platform yet? <a href="/p/{{ project.id }}/upload">Upload recordings</a> instead.</p>
 
 <section class="card" aria-labelledby="s1" id="platform">
 <h2 id="s1">1. Pick your platform</h2>
@@ -10,7 +11,7 @@
 {% for key, label in providers.items() %}
 <a class="stat" role="listitem" href="/p/{{ project.id }}/onboarding?provider={{ key }}#key" {% if key == provider %}aria-current="true"{% endif %}>
   <div class="v sm">{{ label }}</div>
-  <div class="k">{% if conns.get(key) %}<span class="chip pass">key saved</span>{% elif key == provider %}<span class="chip">selected</span>{% else %}{{ key_hints[key] }}{% endif %}</div>
+  <div class="k">{% if conns.get(key) %}<span class="chip pass">key saved</span>{% elif key == provider %}<span class="chip">selected</span>{% endif %}</div>
 </a>
 {% endfor %}
 </div>
@@ -22,7 +23,7 @@
 <p class="muted">Pick a platform above.</p>
 {% else %}
 {% if key_error %}<p class="err" role="alert">{{ key_error }}</p>{% endif %}
-{% if conn %}<p><span class="chip">key saved</span>
+{% if conn %}<p><span class="chip pass">key saved</span>
   {% if conn.last_test_at %}<span class="chip {{ 'pass' if conn.last_test_ok else 'fail' }}">{{ 'connected' if conn.last_test_ok else 'failed' }}</span>
   <span class="muted">{{ conn.last_test_detail }} ({{ fmt_ts(conn.last_test_at) }})</span>{% endif %}</p>{% endif %}
 {% if ctx.is_owner %}
@@ -63,12 +64,7 @@
 <p class="muted">The first pull takes the newest calls of the last 7 days; later pulls take the calls created since. Each call is stored; a two-channel recording is scored and counted as a scored call on the plan. Set a schedule under <a href="/p/{{ project.id }}/settings#monitor">Settings &gt; Connections</a>.</p>
 {% endif %}
 {% if provider in ingest_providers %}
-<details><summary>Send each call as it ends (webhook)</summary>
-<p>Point the platform's end-of-call webhook at this URL and send a project API token from <a href="/p/{{ project.id }}/settings">Settings</a> in a request header:</p>
-<pre>{{ base_url }}/p/{{ project.id }}/ingest/{{ provider }}</pre>
-<pre>Authorization: Bearer YOUR_API_TOKEN</pre>
-<p class="muted">Use the header. For Retell the token can be left off: hotato checks Retell's own <code>X-Retell-Signature</code> with the saved Retell key.{% if request.app.state.settings.query_tokens %} A platform that cannot set a header can still add <code>?token=YOUR_API_TOKEN</code> to the URL; this is deprecated.{% endif %} Each end-of-call event queues its recording for the same scoring as a pull, fetched with the saved key; a recording that is not ready yet is tried again over the next 30 minutes.</p>
-</details>
+{% include "_webhook_setup.html" %}
 {% endif %}
 {% if first_calls %}
 <h3 class="h3">Latest calls</h3>
