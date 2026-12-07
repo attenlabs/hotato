@@ -9,6 +9,7 @@ else 404 (ids never leak). Every POST carries ``csrf_guard``.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import secrets
 from typing import Optional
 
@@ -62,8 +63,38 @@ def _page(request: Request, db: DbSession, org: m.Org, user: m.User, status: int
         engine_pref=redact.engine_pref(), audit_count=audit.count(db, org.id),
         verified=oidc.verified_domains(db, org.id), error=None, notice=None)
     ctx.update(_identity_ctx(db, org))
+    ctx["facts"] = data_facts(request.app.state.settings, ctx["policy"], ctx["engine"])
     ctx.update(extra)
     return render(request, "org_security.html", status, **ctx)
+
+
+REGION_ENV = "HOTATO_CLOUD_REGION"   # the cloud region the operator runs the service in
+
+
+def data_facts(settings, policy, engine: str) -> dict:
+    """What the Security page says about where data lives and how long it stays: each line
+    comes from the running settings, the workspace's own policy or code that does it, so a
+    statement here is one the server keeps. Nothing about vendors, certifications or
+    sub-processors: the code cannot know them."""
+    region = os.environ.get(REGION_ENV, "").strip()[:40]
+    bucket = bool(getattr(settings, "artifact_bucket", ""))
+    pg = str(settings.database_url).startswith(("postgres", "postgresql"))
+    where = [("Account data, calls, runs",
+              "a PostgreSQL database" if pg else "a SQLite database file on this server"),
+             ("Recordings and contract bundles",
+              "a Cloud Storage bucket" if bucket else "a folder on this server's disk")]
+    if region:
+        where.insert(0, ("Service region", region))
+    days = {k: getattr(policy, k, None) if policy else None for k in retention.KINDS}
+    kept = [(retention.LABELS[k], f"deleted after {v} days" if v else "kept until you delete them")
+            for k, v in days.items()]
+    return dict(
+        region=region, where=where, kept=kept, grace_days=settings.delete_grace_days,
+        stored=[("Passwords", "stored only as an Argon2 hash"),
+                ("API tokens", "only a SHA-256 hash is stored; shown once at creation"),
+                ("Vendor API keys and webhook secrets", "encrypted with the server's secret before they are stored")],
+        redaction=("on: " + ("Microsoft Presidio" if engine == "presidio" else "pattern rules")
+                   if policy and policy.redact_transcripts else "off: transcripts are stored as sent"))
 
 
 def _identity_ctx(db: DbSession, org: m.Org) -> dict:
