@@ -598,8 +598,12 @@ def scan_recording(
     result["channel_mapping"] = _channels.mapping_block(
         caller_channel, agent_channel,
         (caller_channel, agent_channel) != (0, 1),
-        _channels.swap_check(fc if fc >= 0 else None, fa if fa >= 0 else None,
-                             sum(caller) * hop, sum(agent) * hop))
+        _channels.swap_check(
+            fc if fc >= 0 else None, fa if fa >= 0 else None,
+            sum(caller) * hop, sum(agent) * hop,
+            _channels.turn_stats(caller, hop, SPEECH_MIN_RUN_SEC),
+            _channels.turn_stats(agent, hop, SPEECH_MIN_RUN_SEC),
+            caller_channel, agent_channel))
     return result
 
 
