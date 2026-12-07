@@ -38,7 +38,7 @@
   <a href="{{ base }}/" {% if section == 'overview' %}aria-current="page"{% endif %}>Overview</a>
   <a href="{{ base }}/agents" {% if section == 'agents' %}aria-current="page"{% endif %}>Agents</a>
   <a href="{{ base }}/calls" {% if section == 'calls' %}aria-current="page"{% endif %}>Calls</a>
-  {% if request.app.routes|selectattr('path', 'equalto', '/p/{pid}/trends')|list %}<a href="{{ base }}/trends" {% if section == 'trends' %}aria-current="page"{% endif %}>Trends</a>{% endif %}
+  <a href="{{ base }}/trends" {% if section == 'trends' %}aria-current="page"{% endif %}>Trends</a>
   <a href="{{ base }}/scenarios" {% if section == 'scenarios' %}aria-current="page"{% endif %}>Scenarios</a>
   <a href="{{ base }}/tests" {% if section == 'tests' %}aria-current="page"{% endif %}>Runs</a>
   <a href="{{ base }}/evaluators" {% if section == 'evaluators' %}aria-current="page"{% endif %}>Evaluators</a>

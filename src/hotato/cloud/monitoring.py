@@ -40,12 +40,14 @@ import logging
 import os
 import socket
 import tempfile
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from sqlalchemy import or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
@@ -189,6 +191,26 @@ def attach_timing(event: dict, result: Optional[dict], wav: Optional[str]) -> di
     if block is not None:
         event["timing"] = json.loads(json.dumps(block))
     return event
+
+
+TIMING_BACKFILL_LIMIT = 50   # recordings one periodic pass measures
+
+
+def backfill_timing(state, limit: int = TIMING_BACKFILL_LIMIT) -> Dict[str, int]:
+    """Measure the reply times of stored calls that keep a recording but carry
+    no timing block (timing.backfill), at most ``limit`` a pass: the calls
+    1.26.0 stored lost their block when their speech timeline was kept. The
+    worker's monitor phase and ``monitor-tick`` run it; once every recording
+    is measured (or marked as not measurable) a pass reads no rows."""
+    from . import simrun
+
+    settings = state.settings
+    with state.sessions() as db:
+        out = timing.backfill(db, simrun.artifact_root(settings), limit=limit,
+                              resolve=lambda rel: simrun.audio_file(settings, rel),
+                              unmeasured_only=True)
+        db.commit()
+    return out
 
 
 # ------------------------------------------------------------------ rules
@@ -694,6 +716,39 @@ def due_filter(now: dt.datetime):
             or_(m.ProjectMonitor.next_run_at.is_(None), m.ProjectMonitor.next_run_at <= now))
 
 
+RUN_LOCK_S = 900        # a project run's lock lapses on its own after this (holder died)
+RUN_LOCK_POLL_S = 0.2
+
+
+@contextmanager
+def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Iterator[None]:
+    """Hold the project's run lock (a db.WorkerLease named for the project) for
+    the body: one monitor run of a project at a time, across threads and
+    processes. Every run reads the alert rule state (cooldowns, windows, open
+    incidents) at its start and writes it back at its end, so two overlapping
+    runs (end-of-call webhooks seconds apart) would each judge a rule on the
+    state from before the other fired, and both fire inside the cooldown. A
+    run waits for the one before it; a lock whose holder died lapses after
+    ``ttl_s``, so the wait is bounded."""
+    from .worker import acquire, holder_id, release
+
+    name, holder = f"monitor-run:{project_id}"[:40], holder_id()
+    deadline = time.monotonic() + ttl_s + 5
+    while True:
+        try:
+            if acquire(state.sessions, name, holder, ttl_s):
+                break
+        except OperationalError:   # SQLite busy with another writer: try again
+            pass
+        if time.monotonic() > deadline:
+            raise MonitorError("another monitor run of this project holds its lock")
+        time.sleep(RUN_LOCK_POLL_S)
+    try:
+        yield
+    finally:
+        release(state.sessions, name, holder)
+
+
 def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
                      lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
                      resolver: Callable = socket.getaddrinfo,
@@ -722,10 +777,12 @@ def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
             db.commit()
             if claimed != 1:
                 continue  # another tick took it
-            db.refresh(row)
             try:
-                res = run_project(state, db, row, now, lister=lister, fetcher=fetcher,
-                                  resolver=resolver, details=details)
+                with project_run_lock(state, pid):
+                    db.refresh(row)   # the rule state the run before this one wrote
+                    res = run_project(state, db, row, now, lister=lister, fetcher=fetcher,
+                                      resolver=resolver, details=details)
+                    db.commit()
             except Exception as exc:  # noqa: BLE001 - one project never stops the tick
                 db.rollback()
                 row = db.get(m.ProjectMonitor, pid)
@@ -762,9 +819,21 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
     schedule. Otherwise such a call is named in the result's ``waiting`` list,
     for the caller to retry (jobs.py). ``attempts`` is how many fetches of the
     ``items`` already failed: the monitor stores the call unscored once its
-    fetch attempts run out. Commits. Returns run_project's result."""
+    fetch attempts run out. Commits. Returns run_project's result.
+
+    Runs of one project take turns (:func:`project_run_lock`), so each starts
+    from the rule state the one before it wrote back."""
     now = _naive_utc(now) or m.utcnow()
-    real = db.get(m.ProjectMonitor, project_id)
+    db.commit()   # nothing of the caller's is held open while this run waits its turn
+    with project_run_lock(state, project_id):
+        return _run_now(state, db, project_id, provider, now, items=items, lister=lister,
+                        fetcher=fetcher, resolver=resolver, limit=limit, attempts=attempts,
+                        details=details)
+
+
+def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datetime, *,
+             items, lister, fetcher, resolver, limit, attempts, details) -> dict:
+    real = db.get(m.ProjectMonitor, project_id, populate_existing=True)
     if real is None:
         try:
             db.add(m.ProjectMonitor(project_id=project_id, schedule="off", state={}))

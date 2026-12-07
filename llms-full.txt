@@ -9385,6 +9385,8 @@ A JSON list (or `{"rules": [...]}`) of:
 ]
 ```
 
+A `barge-in` (or `any`) rule counts only interruptions the agent did not yield to: a barge-in whose detail reads "agent went silent after ..." is a yield, and no rule fires on it.
+
 | Field | Meaning |
 | --- | --- |
 | `id` | unique name; part of the PagerDuty dedup key |
