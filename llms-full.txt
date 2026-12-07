@@ -8183,14 +8183,12 @@ FILE: docs/INTEGRATIONS-COVERAGE.md
 
 # Voice platform coverage
 
-This page answers one question: for every voice platform that five other
-voice-agent testing tools (Coval, Cekura, Hamming, Roark, Bluejay) list as an
-integration, how does a call on that platform get into hotato? It covers
-agent platforms, telephony and contact-centre (CCaaS) systems, and realtime
-speech APIs. Each row says how calls arrive and whether the two voices come on
-separate channels. hotato's timing scores need separate channels; one mixed
-channel still scores behind `--allow-mono`, but its timing is only
-indicative.
+This page lists the voice platforms hotato covers and how a call on each one
+gets into hotato. It covers agent platforms, telephony and contact-centre
+(CCaaS) systems, and realtime speech APIs. Each row says how calls arrive and
+whether the two voices come on separate channels. hotato's timing scores need
+separate channels; one mixed channel still scores behind `--allow-mono`, but
+its timing is only indicative.
 
 Commands and environment variables for each platform are in
 [INTEGRATIONS.md](INTEGRATIONS.md) and [ADAPTER-STATUS.md](ADAPTER-STATUS.md).
@@ -8209,69 +8207,53 @@ Commands and environment variables for each platform are in
   [Pipecat observer](pipecat-observer.md)).
 - **phone number**: the platform has no public recording API. Call the
   agent's phone number from a dual-channel Twilio or Telnyx call, or record
-  it on a SIP trunk you own, then pull that recording. Exported recordings can also be scored
+  it on a SIP trunk you own, then pull that recording. Exported recordings can
+  also be scored
   directly (`hotato check call.wav`, `hotato monitor run --webhook`).
 
 ## Coverage table
-
-Incumbent columns: Y where a public page names the platform. The source lists
-were read on 2026-12-01: the llms.txt indexes of docs.coval.ai, docs.cekura.ai,
-docs.roark.ai and docs.getbluejay.ai, plus hamming.ai/integrations (Hamming's
-docs need a login).
 
 Channels: **dual** means separate caller and agent channels in a documented
 order. **mixed** means one channel, or two channels in an undocumented order,
 scored behind `--allow-mono`.
 
-| Platform | Coval | Cekura | Hamming | Roark | Bluejay | hotato | Channels |
-|---|---|---|---|---|---|---|---|
-| Vapi | | Y | Y | Y | Y | pull `vapi` | dual |
-| Retell | | Y | Y | Y | Y | pull `retell` | dual |
-| ElevenLabs Agents | | Y | Y | Y | Y | pull `elevenlabs` | mixed |
-| LiveKit | Y | Y | Y | Y | Y | in your infra | dual |
-| Pipecat | Y | Y | Y | Y | Y | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
-| Bland | | | Y | Y | Y | pull `bland` | mixed |
-| Synthflow | | | Y | | | pull `synthflow` | mixed |
-| Twilio | Y | Y | | | | pull `twilio`, `drive` | dual |
-| Plivo | | Y | | | | pull `plivo` | mixed (stereo, order undocumented) |
-| Daily | | Y | | | | pull `daily` | mixed |
-| OpenAI Realtime (and SIP) | Y | | Y | | Y | live hook `openai-realtime`; SIP calls by phone number | dual |
-| Deepgram Voice Agent | Y | | | | | live hook `deepgram`; file import `ingest --stack deepgram` | dual |
-| Gemini Live | Y | | | | | live hook `gemini-live` | dual |
-| Grok Voice (xAI) | Y | | | | | live hook `xai-realtime` | dual |
-| Genesys Cloud | | | Y | | Y | pull `genesys` | mixed |
-| Amazon Connect | | | Y | | | pull `amazon-connect` | dual |
-| Dialogflow CX | | | | | Y | pull `dialogflow-cx` | mixed |
-| Google CES / Gemini Enterprise for CX | | | Y | Y | Y | pull `dialogflow-cx` for Conversational Agents (Dialogflow CX) agents; otherwise phone number | mixed |
-| Kore.ai | | | | Y | Y | pull `kore` | mixed |
-| Five9 | | | Y | | | phone number | dual |
-| NICE CXone | | | Y | | | phone number | dual |
-| Cisco Webex | | | Y | | | phone number | dual |
-| Sierra | | | Y | | Y | phone number | dual |
-| Decagon | | | Y | | | phone number | dual |
-| Salesforce Agentforce | | | Y | | | phone number | dual |
-| IBM watsonx | | | Y | | | phone number | dual |
-| Amelia | | | | | Y | phone number | dual |
-| Leaping | | | | Y | | phone number | dual |
+| Platform | hotato | Channels |
+|---|---|---|
+| Vapi | pull `vapi` | dual |
+| Retell | pull `retell` | dual |
+| ElevenLabs Agents | pull `elevenlabs` | mixed |
+| LiveKit | in your infra | dual |
+| Pipecat | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
+| Bland | pull `bland` | mixed |
+| Synthflow | pull `synthflow` | mixed |
+| Twilio | pull `twilio`, `drive` | dual |
+| Plivo | pull `plivo` | mixed (stereo, order undocumented) |
+| Daily | pull `daily` | mixed |
+| OpenAI Realtime (and SIP) | live hook `openai-realtime`; SIP calls by phone number | dual |
+| Deepgram Voice Agent | live hook `deepgram`; file import `ingest --stack deepgram` | dual |
+| Gemini Live | live hook `gemini-live` | dual |
+| Grok Voice (xAI) | live hook `xai-realtime` | dual |
+| Genesys Cloud | pull `genesys` | mixed |
+| Amazon Connect | pull `amazon-connect` | dual |
+| Dialogflow CX | pull `dialogflow-cx` | mixed |
+| Google CES / Gemini Enterprise for CX | pull `dialogflow-cx` for Conversational Agents (Dialogflow CX) agents; otherwise phone number | mixed |
+| Kore.ai | pull `kore` | mixed |
+| Five9 | phone number | dual |
+| NICE CXone | phone number | dual |
+| Cisco Webex | phone number | dual |
+| Sierra | phone number | dual |
+| Decagon | phone number | dual |
+| Salesforce Agentforce | phone number | dual |
+| IBM watsonx | phone number | dual |
+| Amelia | phone number | dual |
+| Leaping | phone number | dual |
 
-hotato also pulls platforms that none of the five list: Telnyx (dual), and
-Ultravox, Vocode, Millis and Cartesia (mixed).
+hotato also pulls Telnyx (dual), Ultravox, Vocode, Millis and Cartesia
+(mixed).
 
 Ingestion standards: OpenTelemetry traces ([OTEL.md](OTEL.md),
 [TRACE.md](TRACE.md)) feed the say-do assertions without audio. Any
 two-channel WAV, from SIP or any other source, scores with `hotato check`.
-
-Notes on the incumbent marks:
-
-- Hamming's no-connection group (Sierra, Decagon, Genesys, Amazon Connect,
-  Gemini Enterprise for CX, Agentforce, NICE CXone, Five9, Webex, IBM watsonx,
-  OpenAI) means a user can test an agent on that platform. It does not
-  necessarily mean a built integration.
-- Cekura lists Twilio and Plivo as phone-number providers, and names Daily
-  only inside its Pipecat guide.
-- Coval's Twilio page is a ConversationRelay plus OpenTelemetry guide.
-- The marks rest on page titles and index entries, not on every page's
-  contents.
 
 ## Unconfirmed fields
 
