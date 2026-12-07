@@ -232,6 +232,24 @@ def turn_data(caller: List[bool], agent: List[bool], hop: float,
             "reply_spans_sec": spans}
 
 
+def scan_turn_data(rms_c: List[float], rms_a: List[float], hop: float,
+                   cfg=None) -> dict:
+    """``turn_data`` on the scanner's own tracks (its adaptive gate and trimmed
+    run ends) for one recording's frame RMS. The one place that decides how a
+    recording's reply times are measured: ``run_autopsy`` (``hotato check``)
+    and the cloud timing layer both call it."""
+    from ._engine.score import ScoreConfig
+
+    if cfg is None:
+        cfg = ScoreConfig()
+    scan_cfg = _scan.ScanConfig()
+    sv_c = _scan._scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
+    sv_a = _scan._scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
+    return turn_data(sv_c.active, sv_a.active, hop, cfg.onset_min_run_sec,
+                     caller_trimmed=sv_c.active_trimmed,
+                     agent_trimmed=sv_a.active_trimmed, cfg=cfg, scan_cfg=scan_cfg)
+
+
 def _tile_sev(problems: List[dict], pred) -> str:
     sel = [p for p in problems if pred(p)]
     if not sel:
