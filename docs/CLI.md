@@ -20,6 +20,8 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`contract`](#hotato-contract) | Failure-contract tooling: |
 | [`trace`](#hotato-trace) | Bridge a voice-pipeline trace (audio activity, TTS cancel/stop, ASR partials, tool calls, ...) into a failure contract's evidence, so a talk-over is not just... |
 | [`test`](#hotato-test) | The Phase-1 conversation-QA entry point: |
+| [`suite`](#hotato-suite) | Execute a named set of conversation-tests (a suite.v1) and record the Release / Suite / Scenario / Run / Conversation / Evaluation rows into the fleet regist... |
+| [`record`](#hotato-record) | Project ONE failed, inconclusive, or error result into the canonical failure-record.v1 artifact and render it as JSON, Markdown, HTML, and an SVG share card. |
 | [`check`](#hotato-check) | Check one call recording, or every recording in a folder, with zero config. |
 | [`pin`](#hotato-pin) | Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. |
 | [`scan`](#hotato-scan) | Two modes. |
@@ -127,6 +129,46 @@ Example:
 
 ```bash
 hotato test new refund-flow
+```
+
+<a id="hotato-suite"></a>
+
+## hotato suite
+
+Execute a named set of conversation-tests (a suite.v1) and record the Release / Suite / Scenario / Run / Conversation / Evaluation rows into the fleet registry so `hotato ui` renders the five views. Success is per-dimension + reliability, never a blended score.
+
+Canonical name: `hotato lab suite` (`hotato suite` is the compatibility alias).
+
+Subcommands: `suite run`.
+
+Exit codes:
+
+- `2`: no subcommand given (see hotato suite run --help)
+
+Example:
+
+```bash
+hotato suite run ci.suite.yaml --agent support-v3
+```
+
+<a id="hotato-record"></a>
+
+## hotato record
+
+Project ONE failed, inconclusive, or error result into the canonical failure-record.v1 artifact and render it as JSON, Markdown, HTML, and an SVG share card. A projection, never an evaluation: statuses are copied from the source result, the five dimensions stay separate (no blended score), the deterministic gate is reported apart from the model advisory, and the default output is share-safe (no transcript body, tool payload, state value, raw audio, credential, or absolute path).
+
+Canonical name: `hotato lab record` (`hotato record` is the compatibility alias).
+
+Subcommands: `record render`.
+
+Exit codes:
+
+- `2`: no subcommand given (see hotato record render/verify --help)
+
+Example:
+
+```bash
+hotato record render result.json --all --out records
 ```
 
 <a id="hotato-check"></a>

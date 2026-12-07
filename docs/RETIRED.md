@@ -20,6 +20,8 @@ Not retired in this release (the proof-sprint kit runs the first four, monitorin
 - `hotato contract verify`: run by the proof-sprint kit and the pytest example it ships.
 - `hotato metrics`: prints the metric catalog the metric pages are generated from; kept with it.
 - `hotato pr comment`: run by the GitHub Action (ci/action), the first-run path; the other pr commands stay retired.
+- `hotato suite run`: run by the GitHub Action (ci/action) in suite mode.
+- `hotato record render`: run by the GitHub Action (ci/action) for the Failure Record set.
 - `hotato monitor`: kept in this release; monitoring stays until its place in the one job is settled.
 
 ## Wave 1: nothing depends on them

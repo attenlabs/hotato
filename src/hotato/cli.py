@@ -4657,7 +4657,7 @@ def _cmd_suite_run(args) -> int:
             print(f"wrote {pth}", file=sys.stderr)
         if reg is not None:
             print(f"recorded runs into the fleet registry (workspace "
-                  f"{result['workspace']}); browse with `hotato serve -w "
+                  f"{result['workspace']}); browse with `hotato ui -w "
                   f"{result['workspace']}`", file=sys.stderr)
     return result["exit_code"]
 
@@ -9687,7 +9687,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Execute a named set of conversation-tests (a suite.v1) and record "
             "the Release / Suite / Scenario / Run / Conversation / Evaluation "
-            "rows into the fleet registry so `hotato serve` renders the five "
+            "rows into the fleet registry so `hotato ui` renders the five "
             "views. Success is per-dimension + reliability, never a blended "
             "score."
         ),
@@ -9750,7 +9750,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "never a silent pass) for a CI dashboard")
     sur.add_argument("--workspace", "-w", default="default", metavar="ID",
                      help="fleet-registry workspace to record into (default "
-                          "'default'); browse it with `hotato serve -w ID`")
+                          "'default'); browse it with `hotato ui -w ID`")
     sur.add_argument("--registry", default=None, metavar="PATH",
                      help="registry home directory (default ~/.hotato/fleet)")
     sur.add_argument("--no-registry", action="store_true",

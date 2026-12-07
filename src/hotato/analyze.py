@@ -803,7 +803,7 @@ def build_dashboard_html(
 
     body.append(
         '<div class="hearcap">Promote a moment that matters to a permanent '
-        'regression test with <span class="mono">hotato fixture create --onset '
+        'regression test with <span class="mono">hotato pin --stereo WAV --onset '
         '&lt;t&gt; --expect yield|hold</span>.</div>'
     )
     body.append(_report._footer())

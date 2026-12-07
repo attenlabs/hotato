@@ -44,6 +44,12 @@
   "pr": [
     "hotato pr comment result.json --out pr-report.md"
   ],
+  "suite": [
+    "hotato suite run ci.suite.yaml --agent support-v3"
+  ],
+  "record": [
+    "hotato record render result.json --all --out records"
+  ],
   "ui": [
     "hotato ui --no-open"
   ],

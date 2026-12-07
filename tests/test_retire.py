@@ -507,3 +507,30 @@ def test_pr_comment_stays_live_for_the_github_action():
     assert "usage:" in out
     assert retire.lookup("pr comment") is None
     assert retire.lookup("pr create") is not None
+
+
+def _action_commands():
+    """Every hotato command ci/action/gate.py and action.yml invoke, parsed from the files."""
+    import re
+
+    top = {a for a in _top(_parser()).choices}
+    found = set()
+    gate = open(os.path.join(ROOT, "ci", "action", "gate.py"), encoding="utf-8").read()
+    for m in re.finditer(r'\[((?:sys\.executable, "-m", "hotato",\s*)?)"([a-z][a-z-]*)"(?:,\s*"([a-z][a-z-]*)")?', gate):
+        if m.group(2) in top and (m.group(1) or m.group(3)):
+            found.add((m.group(2), m.group(3)) if m.group(3) else (m.group(2),))
+    yml = open(os.path.join(ROOT, "action.yml"), encoding="utf-8").read()
+    for m in re.finditer(r"`hotato ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?", yml):
+        if m.group(1) in top:
+            found.add((m.group(1), m.group(2)) if m.group(2) else (m.group(1),))
+    return sorted(found)
+
+
+def test_every_command_the_action_runs_prints_no_notice():
+    cmds = _action_commands()
+    assert {("suite", "run"), ("test", "run"), ("contract", "verify"), ("pr", "comment"),
+            ("record", "render")} <= set(cmds)
+    for words in cmds:
+        assert retire.lookup(" ".join(words)) is None, words
+        rc, _, err = _run(list(words) + ["--help"])
+        assert "retired" not in err.lower(), words
