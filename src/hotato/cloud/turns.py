@@ -217,10 +217,10 @@ def moments(candidates: Sequence[Dict[str, Any]], apx: Optional[str]) -> List[Di
     """The scanner's candidates as incidents, in the shape the Calls pages show
     (type, severity, at_s, detail) plus the autopsy ref ``hotato pin`` takes:
     ``hotato check`` ranks the same candidates in the same order."""
-    from ..autopsy import _incident_from_candidate
+    from ..autopsy import incidents_from_candidates
     out = []
-    for rank, c in enumerate(candidates, 1):
-        inc = _incident_from_candidate(dict(c))
+    for rank, inc in enumerate(
+            incidents_from_candidates([dict(c) for c in candidates]), 1):
         out.append({"type": inc["kind_key"], "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]), "detail": str(inc.get("detail") or ""),
                     "ref": f"{apx}#{rank}" if apx else None})

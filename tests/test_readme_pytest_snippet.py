@@ -1,5 +1,5 @@
-"""The README quickstart leads with the bundled-sample check; the Find / Pin /
-Prove loop runs check -> pin -> prove on it; its pytest example follows. Both run exactly as printed, from the repo
+"""The README quickstart is the five-step first run: install, the bundled-sample
+check, then Find / Pin / Prove (check -> pin -> prove on it); its pytest example follows. Both run exactly as printed, from the repo
 root, against the sample recording the repo ships."""
 import os
 import re
@@ -57,30 +57,33 @@ def _run(args, cwd):
 
 
 def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
-    quick = _bash_blocks()[0].strip().splitlines()
+    blocks = _bash_blocks()
+    quick = blocks[0].strip().splitlines()
     assert quick[0].split("#")[0].split() == ["pip", "install", "hotato"], quick
-    cmds = _hotato_cmds(_bash_blocks()[0])
+    cmds = _hotato_cmds(blocks[1])
     assert cmds[0][1:] == ["check", "--demo"], cmds
     r = _run(cmds[0][1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
-    loops = [b for b in _bash_blocks() if [c[1] for c in _hotato_cmds(b)] == ["check", "pin", "prove"]]
-    assert loops, "README.md lost its check -> pin -> prove block"
-    cmds = _hotato_cmds(loops[0])
-    assert cmds[0][2:] == ["--demo"]
-    r = _run(cmds[0][1:], tmp_path)
+    # the five quickstart steps: install, the demo, find (own call or pull), pin, prove
+    cmds = [c for b in _bash_blocks()[:5] for c in _hotato_cmds(b)]
+    heads = [c[1] for c in cmds]
+    assert heads == ["check", "check", "scan", "pin", "prove"], heads
+    demo, pin, prove = cmds[0], cmds[3], cmds[4]
+    assert demo[2:] == ["--demo"]
+    r = _run(demo[1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     # the id printed in the README is the one the bundled sample produces
-    assert cmds[1][2] in r.stdout, (cmds[1][2], r.stdout)
-    r = _run(cmds[1][1:], tmp_path)
+    assert pin[2] in r.stdout, (pin[2], r.stdout)
+    r = _run(pin[1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    r = _run(cmds[2][1:], tmp_path)
+    r = _run(prove[1:], tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
 
 
 def test_readme_names_the_measured_edge():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert text.index("## The loop: Find, Pin, Prove") < text.index("## Why it is different")
+    assert text.index("## Quickstart") < text.index("## Why it is different")
     assert "median error between measured caller-onset and the human word-alignment label is **20 ms**" in text

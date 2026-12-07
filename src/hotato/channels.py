@@ -7,10 +7,19 @@ critical) with no error. So every report states the mapping it used and why,
 ``--caller-channel left|right`` sets it, and :func:`swap_check` warns (never
 swaps) when the audio itself looks reversed.
 
-The swap heuristic is two measured facts that must agree: the channel mapped as
-the caller starts speaking at least ``FIRST_BY_SEC`` before the one mapped as
-the agent, AND it holds the floor longer overall. Measured over this
-repository's fixtures with both channel orders: see ``docs/CHANNELS.md``.
+The swap heuristic is two rules; either one warns:
+
+1. who speaks first: the channel mapped as the caller starts speaking at least
+   ``FIRST_BY_SEC`` before the one mapped as the agent, AND it holds the floor
+   longer overall;
+2. talk-time shape (for calls where the caller speaks first): the channel
+   mapped as the caller talks at least ``SHAPE_RATIO`` times as long as the
+   agent overall, AND its longest turn is at least ``SHAPE_RATIO`` times the
+   agent's longest turn, with at least ``SHAPE_MIN_TURNS`` turns on each side.
+   Agents hold the floor in long turns; callers answer in short ones.
+
+Measured over this repository's fixtures with both channel orders: see
+``docs/CHANNELS.md``.
 """
 
 from __future__ import annotations
@@ -21,9 +30,14 @@ from typing import List, Optional
 SIDES = ("left", "right")
 FIRST_BY_SEC = 1.0
 
+SHAPE_RATIO = 1.5
+SHAPE_MIN_TURNS = 2
+
 RULE = (
     "the channel mapped as the caller speaks first, at least 1.0 s before the "
-    "channel mapped as the agent, and also speaks for longer overall"
+    "channel mapped as the agent, and also speaks for longer overall; or it "
+    "talks at least 1.5 times as long overall and its longest turn is at "
+    "least 1.5 times the agent's longest turn, with 2 or more turns each"
 )
 
 DEFAULT_WHY = (
@@ -70,26 +84,61 @@ def settle_agent_channel(args, argv: Optional[List[str]]) -> None:
 
 
 def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[float],
-               active_caller_sec: float, active_agent_sec: float) -> dict:
-    """Does this recording look swapped under the mapping used? Warn only."""
+               active_caller_sec: float, active_agent_sec: float,
+               caller_turns: Optional[dict] = None,
+               agent_turns: Optional[dict] = None,
+               caller_channel: Optional[int] = None,
+               agent_channel: Optional[int] = None) -> dict:
+    """Does this recording look swapped under the mapping used? Warn only,
+    never swap. ``caller_turns`` / ``agent_turns`` (:func:`turn_stats` of each
+    track) turn on the talk-time shape rule; ``caller_channel`` /
+    ``agent_channel`` let the warning name the exact flag to re-run with."""
     fc, fa = first_caller_sec, first_agent_sec
     first_early = fc is not None and (fa is None or fa - fc >= FIRST_BY_SEC)
-    suspected = bool(first_early and active_caller_sec > active_agent_sec)
+    by_first = bool(first_early and active_caller_sec > active_agent_sec)
+    longest_caller_sec = (caller_turns or {}).get("longest_sec")
+    longest_agent_sec = (agent_turns or {}).get("longest_sec")
+    # Shape needs an exchange: at least SHAPE_MIN_TURNS turns on each side.
+    # A one-turn clip (an agent cut off at once by an interruption) has no
+    # turn-taking shape to read.
+    by_shape = bool(
+        caller_turns and agent_turns
+        and caller_turns.get("turns", 0) >= SHAPE_MIN_TURNS
+        and agent_turns.get("turns", 0) >= SHAPE_MIN_TURNS
+        and active_caller_sec >= SHAPE_RATIO * active_agent_sec
+        and longest_caller_sec >= SHAPE_RATIO * longest_agent_sec)
+    suspected = by_first or by_shape
+    if agent_channel is not None:
+        flag = f"--caller-channel {side_name(agent_channel)}"
+    else:
+        flag = "--caller-channel (the other side)"
     reason = None
-    if suspected:
+    if by_first:
         when = (f"{fc:.1f} s" if fa is None else
                 f"{fc:.1f} s, before the agent channel at {fa:.1f} s")
         reason = (
             f"the channel mapped as the caller speaks first ({when}) and holds "
             f"the floor {active_caller_sec:.1f} s against "
             f"{active_agent_sec:.1f} s, the reverse of the usual call; the "
-            "channels may be swapped. If they are, re-run with --caller-channel "
-            "(the other side), because a swap turns missed interruptions into "
+            f"channels may be swapped. If they are, re-run with {flag}, "
+            "because a swap turns missed interruptions into talk-over and "
+            "warnings into criticals"
+        )
+    elif by_shape:
+        reason = (
+            f"the channel mapped as the caller holds the floor "
+            f"{active_caller_sec:.1f} s against {active_agent_sec:.1f} s, in "
+            f"turns up to {longest_caller_sec:.1f} s against the agent "
+            f"channel's {longest_agent_sec:.1f} s; agents usually talk in the "
+            "long turns, so the channels may be swapped. If they are, re-run "
+            f"with {flag}, because a swap turns missed interruptions into "
             "talk-over and warnings into criticals"
         )
-    return {
+    out = {
         "suspected": suspected,
         "rule": RULE,
+        "fired": ("first-speaker" if by_first else
+                  "talk-time-shape" if by_shape else None),
         "first_speech_sec": {
             "caller": None if fc is None else round(fc, 3),
             "agent": None if fa is None else round(fa, 3),
@@ -100,6 +149,31 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
         },
         "reason": reason,
     }
+    if caller_turns and agent_turns:
+        out["turns"] = {"caller": caller_turns["turns"],
+                        "agent": agent_turns["turns"]}
+        out["longest_turn_sec"] = {"caller": round(longest_caller_sec, 3),
+                                   "agent": round(longest_agent_sec, 3)}
+    if suspected:
+        out["fix_flag"] = flag
+    return out
+
+
+def turn_stats(active, hop: float, min_run_sec: float) -> dict:
+    """One activity track's speech turns: how many runs of at least
+    ``min_run_sec`` (shorter blips are clicks or noise) and the longest, in
+    seconds."""
+    min_run = max(1, int(round(min_run_sec / hop)))
+    n = best = cur = 0
+    for a in list(active) + [False]:
+        if a:
+            cur += 1
+            continue
+        if cur >= min_run:
+            n += 1
+            best = max(best, cur)
+        cur = 0
+    return {"turns": n, "longest_sec": best * hop}
 
 
 def mapping_block(caller_channel: Optional[int], agent_channel: Optional[int],

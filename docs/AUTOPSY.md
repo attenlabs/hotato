@@ -100,11 +100,20 @@ The scanner's candidate kinds map to the incident vocabulary:
 | `TALK-OVER` | the agent started a fresh utterance over the caller (`agent_start_during_caller`) | the overlap exceeds the same 0.815 s ceiling |
 | `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more |
 | `LATENCY SPIKE` | a response gap between 2 s and 5 s (`long_response_gap`) | never (a warning) |
-| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`) | never (a caveat) |
+| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
+
+An overlap inside an echo-flagged caller run is the agent hearing itself, not
+a caller it talked over, so it is never scored as a BARGE-IN or TALK-OVER. It
+is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
+overlap, and carries `downgraded_from` (what the timing walk alone would have
+called it). It cannot be pinned as a yield/hold contract, and the
+turn-taking checks do not gate on it.
 
 Each incident block carries the severity, the timestamp, the measured
 magnitudes (`candidate_detail`), and the scanner's plain-English sentence
-(`candidate_plain_english`) -- the same measured numbers, restated once.
+(`candidate_plain_english`) -- the same measured numbers, restated once. A
+`LATENCY SPIKE` says "slow reply" in its sentence; "dead air" is kept for
+`DEAD AIR`.
 
 ## Mono: best-effort, confidence-scored
 

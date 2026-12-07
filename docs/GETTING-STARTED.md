@@ -1,114 +1,101 @@
 # Getting started
 
-One path, no forks: from first touch to a CI gate that guards every pull request.
-Follow the five steps in order. Each command prints the exact next command, so
-you can chain the whole loop from what hotato tells you.
+One path, no forks: from first touch to a CI gate that guards every pull request,
+in the same five steps as the README quickstart. A first finding takes under a
+minute: the install takes about 5 s and the demo check 0.4 s.
 
 The transcript passed and the call still failed: the agent talked over the caller,
 ran through the interruption, or left a beat of dead air handing the floor back.
 None of that is in the words. Hotato scores the turn timing between the two voices
-of a recording, freezes one caught moment as a contract, and re-runs it in CI.
+of a recording, pins one caught moment as a contract, and re-runs it in CI.
 
-## Install
+## The five steps
 
-Zero install, run it now:
+### 1. Install
 
 ```bash
-uvx hotato check --demo
+pip install hotato
 ```
 
-Keep it around for daily use:
+No account; everything below runs offline until you pull from a platform.
+
+### 2. Try the demo
 
 ```bash
-pipx install hotato        # or: uv tool install hotato, or: pip install hotato
+hotato check --demo
+```
+
+```console
+  pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+```
+
+A bundled call where the caller cuts in at 2.00 s and the agent talks over them
+for 2.48 s. The check prints the finding, writes the HTML report, and prints the
+id step 4 pins. It exits 0: the demo is setup, not a gate.
+
+### 3. Find: check your own call, or pull one
+
+```bash
+hotato check ./call.wav
 ```
 
 Scoring needs two separate channels (caller on one, agent on the other). A mono
 or mixed export is refused: marked NOT SCORABLE, exit 2. Check a file before
 you score it with `hotato check call.wav --trust-only`.
 
-## The five steps
-
-### 1. See it catch a failure
+Or pull recent calls from Vapi, Retell or Twilio and write the health report:
 
 ```bash
-hotato check --demo
+hotato scan --from vapi      # or --from retell, --from twilio
 ```
 
-Sweeps the two bundled demo calls, builds one failure contract, and runs one
-say-do check: the agent said the refund was sent; the trace decides. Exits 0
-because setup finished; `hotato contract verify contracts/` exits 1 by design.
+Export the platform's API key first (`VAPI_API_KEY`, `RETELL_API_KEY`, or
+`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`), or store it once with
+`hotato connect`. Every talk-over, missed barge-in, dead-air gap and latency
+spike is listed with its timestamp and an id.
 
-### 2. Score your own recording
+### 4. Pin: turn the finding into a contract
 
 ```bash
-hotato check ./call.wav --rank
+hotato pin apx-6b6440627a76
 ```
 
-```console
-hotato check --rank [run 1]: call.wav
-  input health: eligible for scan
-  verdict path: eligible (a labeled event here can carry a yield/hold verdict)
-  most likely failure (top-ranked candidate):
-    [1] t=7.63s agent_stop_no_caller  trailing_silence_sec=0.37, caller_proximity_sec=0.5
-  next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
-```
-
-Hotato ranks the timing moments, marks the top one `most likely failure`, and
-hands you one command to label it. It reads timing, not intent. Have a provider
-call id instead of a WAV? `hotato check --rank --stack vapi --call-id <id>` pulls
-it first, then ranks the same way.
-
-### 3. Commit the catch as a regression
-
-Yield means the agent should have stopped for the caller. Hold means it was
-right to keep talking through a backchannel or noise. The label is yours;
-hotato measures whether the timing matched it.
+This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
+is content-addressed: the clipped audio, the frame-level evidence, the policy,
+and its own attestation. Commit it:
 
 ```bash
-hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
+git add contracts/
+git commit -m 'Pin the demo talk-over as a hotato contract'
 ```
 
-```console
-created hotato contract: call-8s-yield
-  dir:      contracts/call-8s-yield.hotato
-  expect:   yield
-  passed:   False
-  measured: did_yield=False seconds_to_yield=n/a talk_over=0.00s
-next:
-  hotato contract verify contracts
-```
-
-The contract bundle is content-addressed: the clipped audio, the frame-level
-evidence, the policy, and its own attestation, committed byte-identical.
-
-### 4. Commit it to your repo
+### 5. Prove: the check, then the GitHub Action
 
 ```bash
-git add contracts/call-8s-yield.hotato
-git commit -m 'Add hotato contract call-8s-yield'
+hotato prove --contracts contracts
 ```
 
-Open the pull request yourself. The CI gate in step 5 runs on it; the
-copy-paste setup is in [`CI.md`](CI.md).
+This re-measures the stored evidence deterministically: exit 0 pass, exit 1
+while the failure reproduces. Run the same check on every pull request with the
+GitHub Action:
 
-### 5. Let the gate re-run the evidence
-
-```bash
-hotato contract verify contracts/
+```yaml
+# .github/workflows/voice-qa.yml
+on: [pull_request]
+jobs:
+  hotato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: attenlabs/hotato@v1.26.0
+        with:
+          contracts: contracts/
+          hotato-version: 1.26.0
 ```
 
-```console
-hotato contract verify: contracts (1 contract)
-  [FAIL] call-8s-yield (expect yield): did_yield=False seconds_to_yield=n/a talk_over=0.00s | integrity: intact
-  0/1 contracts pass; exit_code=1
-  These contracts pin known failures. Each stays red until you fix the agent and recapture the call, the same way a snapshot test stays red until you update the snapshot.
-  Path to green: fix the agent, then replay the pinned caller against it with `hotato contract verify --replay --agent TARGET` (docs/REPLAY.md), or recapture the call by hand (docs/RECAPTURE.md).
-```
-
-This re-measures the stored evidence deterministically. It is the CI gate: exit 0
-pass, exit 1 fail.
+Add `comment-pr: true` (with `pull-requests: write`) for one pull request
+comment, updated in place. The commit-SHA pin and the other inputs are in
+[`CI.md`](CI.md).
 
 ## When the gate is red
 

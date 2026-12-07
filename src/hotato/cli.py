@@ -708,14 +708,6 @@ _EXIT_CODES: dict = {
             "range, a call with no caller turn, or an --out that already holds "
             "files without --force"),
     ),
-    "import": (
-        (0, "the vendor's tests were mapped and written (cases, checks, rubrics) "
-            "with import-report.json listing every field that did not map"),
-        (2, "usage error / unusable input: an unknown vendor, neither or both "
-            "of FILE and --api, an unreadable or malformed export, --api with "
-            "no key in the vendor's environment variable, an API error, no "
-            "tests found, or an --out that already holds files without --force"),
-    ),
     "scenario validate": (
         (0, "every conversation-test / scenario.v1 file validated"),
         (2, "at least one file is malformed, or a usage error (no file/dir, or "
@@ -5004,22 +4996,6 @@ def _cmd_generate(args) -> int:
     return 0
 
 
-def _cmd_import(args) -> int:
-    """``hotato import <vendor> FILE|--api``."""
-    from . import importers as _imp
-
-    report = _imp.run_import(args.vendor, file=args.file, api=args.api,
-                             ids=args.ids, out=args.out, force=args.force,
-                             base_url=args.base_url)
-    if args.format == "json":
-        print(_errors.safe_json_dumps(dict(
-            report, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION),
-            indent=2))
-    else:
-        print(_imp.render_summary(report), end="")
-    return 0
-
-
 def _cmd_scenario_validate(args) -> int:
     from . import conversation_test as CT
     from . import scenario as _scn
@@ -6808,25 +6784,51 @@ _CORE_LOOP_STEPS = (
     ("hotato prove --contracts contracts/", "the gate re-runs the stored evidence"),
 )
 
-# The first-run funnel rendered atop `hotato --help`, in lockstep with the
-# README's first screenful: find what broke, then pin it.
+# The first run rendered atop `hotato --help`, in lockstep with the README
+# quickstart and docs/GETTING-STARTED.md: a finding on the bundled call, your
+# own call (or pull one), pin it, prove it in CI.
 _START_HERE_STEPS = (
-    ("hotato check ./call.wav", "drop one recording in, get the incidents out"),
-    ("hotato scan ./calls", "the folder health report over a directory"),
-    ("hotato scan --from vapi", "pull recent Vapi calls and write the health report"),
-    ("hotato pin apx-<id>", "pin an incident from step 1 as a portable check"),
-    ("hotato prove --contracts contracts", "the CI check re-runs the stored evidence"),
+    ("hotato check --demo", "a finding on a bundled call, no setup"),
+    ("hotato check ./call.wav", "your own two-channel call recording"),
+    ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
+    ("hotato pin apx-<id>", "pin the finding as a check in your repo"),
+    ("hotato prove --contracts contracts", "the CI check; the GitHub Action runs it on every pull request"),
 )
+
+#: The commands of the first run, in the order `hotato --help` lists them first;
+#: every other public command is listed under "more".
+_FIRST_RUN_COMMANDS = ("check", "scan", "pin", "prove")
 
 
 def _get_started_block() -> str:
-    """The START HERE block: the first-run funnel, numbered, one command per step."""
-    lines = ["START HERE -- find what broke, then pin it:"]
+    """The first-run block: numbered, one command per step."""
+    lines = ["THE FIRST RUN -- a first finding in under a minute (5 s install, 0.4 s check):"]
     for i, (cmd, blurb) in enumerate(_START_HERE_STEPS, 1):
         lines.append(f"  {i}  {cmd.ljust(38)} {blurb}")
-    lines.append("")
-    lines.append("New here? Run step 1 on one call recording and follow along.")
     return "\n".join(lines)
+
+
+class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Lists the first-run commands first, then every other public command
+    under "more:"."""
+
+    def _format_action(self, action):
+        if not isinstance(action, argparse._SubParsersAction):
+            return super()._format_action(action)
+        subs = list(action._choices_actions)
+        rank = {n: i for i, n in enumerate(_FIRST_RUN_COMMANDS)}
+        first = sorted((a for a in subs if a.dest in rank), key=lambda a: rank[a.dest])
+        rest = [a for a in subs if a.dest not in rank]
+        try:
+            action._choices_actions[:] = first
+            head = super()._format_action(action)
+            if not rest:
+                return head
+            action._choices_actions[:] = rest
+            tail = super()._format_action(action).split("\n", 1)[1]
+            return head + " " * self._current_indent + "more:\n" + tail
+        finally:
+            action._choices_actions[:] = subs
 
 
 # --- the public / lab surface split (1.17.0, "The Narrowing") ---------------
@@ -7008,31 +7010,16 @@ def build_parser() -> argparse.ArgumentParser:
             "with its evidence and no accuracy percentage. MIT."
         ),
         epilog=(
-            "Start here (one recording to a CI gate):\n"
-            "  check        drop one call recording in, get the incidents out\n"
-            "  scan         the folder health report over a directory of recordings\n"
-            "  scan --from vapi\n"
-            "               pull recent Vapi calls and write the health report\n"
-            "               (same shape: retell, bland, synthflow, millis, twilio, ...)\n"
-            "  pin          pin one autopsy incident as a portable failure check\n"
-            "  prove        the CI check: it passes only if every check you ran passed\n"
-            "  connect      store a stack's API key once, on this machine, mode 0600\n\n"
-            "Continuous use:\n"
-            "  scan --from vapi   run it on a schedule and watch the trend\n"
-            "  ui           the local viewer: your calls and incidents in a browser tab\n"
-            "  monitor      alert on every new Vapi, Retell, LiveKit or Pipecat call\n\n"
-            "Checks:\n"
-            "  contract     create, verify, and pack pinned failure checks\n"
-            "               (pin's artifacts verify through it)\n"
-            "  test         run conversation tests; new, from-call\n\n"
-            "Agent-native:\n"
-            "  describe     the generated machine-readable manifest of every command\n\n"
+            "Pull from a platform: hotato scan --from STACK (vapi, retell, twilio, telnyx,\n"
+            "bland, synthflow, millis, elevenlabs, cartesia); store the key once with\n"
+            "hotato connect.\n"
+            f"The GitHub Action: uses: attenlabs/hotato@v{__version__} (docs/CI.md).\n\n"
             "Commands not listed here are retired or in the lab (hotato lab --help);\n"
             "a retired command still runs and prints its replacement (docs/RETIRED.md).\n"
             + _STABILITY_STATEMENT + "\n"
             "Exit codes: 0 pass, 1 regression, 2 refuse."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=_TopHelpFormatter,
     )
     p.add_argument("--version", action="version", version=f"hotato {__version__}")
     p.add_argument("--no-attribution", action="store_true",
@@ -10342,66 +10329,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_format_arg(gen, choices=("text", "json"))
     gen.set_defaults(func=_cmd_generate)
 
-    # --- import: a vendor's test library into hotato's native files --------
-    imp = sub.add_parser(
-        "import",
-        help="import a voice-agent test library from Bluejay, Roark, Coval, "
-             "Vapi, ElevenLabs or Cekura",
-        description=(
-            "Read a vendor's exported tests (a file or directory you already "
-            "hold: the default, offline) or fetch them with --api using your "
-            "own key from the vendor's environment variable, then write them "
-            "as hotato's native files: one `hotato test run` case per test "
-            "(persona, goal, success criteria, forbidden behaviour, expected "
-            "tool calls) under scenarios/, exact-text and regex checks as an "
-            "assert.v1 assertions.json, model-judged scoring rules as "
-            "rubrics.json, and import-report.json. Every source field that "
-            "has no hotato equivalent is listed in the report with its value; "
-            "nothing is dropped silently. A test with no success condition is "
-            "written under incomplete/ with the reason. Vendors and their "
-            "inputs: bluejay (Bluejay as Code YAML), roark (Config as Code "
-            "YAML), coval (test-set CSV/XLSX or API JSON), vapi (test suite "
-            "/ simulation / eval JSON), elevenlabs (agent test JSON), cekura "
-            "(scenario JSON from `cekura scenarios list --format json`). "
-            "Full field maps: docs/IMPORT.md."
-        ),
-        epilog=(
-            _exit_codes_epilog("import") + "\n\n"
-            "Examples:\n"
-            "  hotato import bluejay bluejay/ --out tests/hotato\n"
-            "  hotato import coval test-set.csv\n"
-            "  VAPI_API_KEY=... hotato import vapi --api --id SUITE_ID\n"
-            "  hotato test run hotato-tests/bluejay/scenarios --agent chat:URL"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    imp.add_argument("vendor", choices=["bluejay", "roark", "coval", "vapi",
-                                        "elevenlabs", "cekura"],
-                     help="the tool the tests come from")
-    imp.add_argument("file", nargs="?", default=None, metavar="FILE|DIR",
-                     help="the vendor's export: a file, or a directory read "
-                          "recursively")
-    imp.add_argument("--api", action="store_true",
-                     help="fetch with the vendor's documented read API, using "
-                          "the key in its environment variable (see "
-                          "docs/IMPORT.md); the key is sent only to the "
-                          "vendor's API host")
-    imp.add_argument("--id", dest="ids", action="append", default=None,
-                     metavar="ID",
-                     help="with --api: limit to this suite / simulation / "
-                          "test set / test id (repeatable); default: every "
-                          "one the key can list")
-    imp.add_argument("--base-url", default=None, metavar="URL",
-                     help="with --api: the vendor API base URL (a regional or "
-                          "self-hosted endpoint); default: the vendor's "
-                          "documented public API")
-    imp.add_argument("--out", default=None, metavar="DIR",
-                     help="output directory (default: hotato-tests/<vendor>)")
-    imp.add_argument("--force", action="store_true",
-                     help="overwrite files an earlier import wrote in --out")
-    _add_format_arg(imp, choices=("text", "json"))
-    imp.set_defaults(func=_cmd_import)
-
     # --- conversation: verify a conversation artifact -----------------------
     cvp = sub.add_parser(
         "conversation",
@@ -13679,6 +13606,11 @@ def main(argv=None) -> int:
                 os.environ.pop(_attribution.ENV_VAR, None)
             else:
                 os.environ[_attribution.ENV_VAR] = prior
+    gone = _retire.removed_notice(raw)
+    if gone is not None:
+        # a command removed from the package: one line naming what to do instead
+        print(gone, file=sys.stderr)
+        return 2
     parser = build_parser()
     lab = _route_lab(raw, parser)
     if isinstance(lab, int):

@@ -80,10 +80,6 @@ recursive-include examples *.json *.jsonl *.py *.md *.sh *.yaml *.yml *.toml
 # The voiced examples' speech stems (small mono WAVs): tests/conftest.py re-renders
 # the pruned example clips from them, byte-identical to the committed clips.
 recursive-include examples/speech/stems *.wav
-# the TypeScript SDK: tests/test_publish_metadata.py checks its package files
-recursive-include sdk *.json *.ts *.mjs *.md LICENSE
-prune sdk/typescript/node_modules
-prune sdk/typescript/dist
 
 # Generated-at-run-time output (gitignored, regenerates on demand) that the
 # include filters above would otherwise sweep up from a working tree where
