@@ -378,7 +378,11 @@ def _attach_audio(row, env: dict, json_path: Path, artifact_root: Path) -> None:
         shutil.copyfile(str(src), str(dest))
     row.audio_path = os.path.relpath(str(dest.resolve()), str(artifact_root.resolve()))
     if dest.suffix == ".wav" and env.get("mode") != "mono":
-        row.timeline = _timeline(dest)
+        old = row.timeline if isinstance(row.timeline, dict) else {}
+        tl = _timeline(dest)
+        if old.get("timing") is not None:  # the event's measured timing block
+            tl = dict(tl or {}, timing=old["timing"])
+        row.timeline = tl
 
 
 def _event_envelope(event: dict) -> Tuple[Optional[dict], Optional[Path]]:

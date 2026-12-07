@@ -172,13 +172,35 @@ def _runs(active: List[bool], min_frames: int) -> List[Tuple[int, int]]:
 
 
 def turn_data(caller: List[bool], agent: List[bool], hop: float,
-              min_run_sec: float = 0.05) -> dict:
+              min_run_sec: float = 0.05, *,
+              caller_trimmed: Optional[List[bool]] = None,
+              agent_trimmed: Optional[List[bool]] = None,
+              cfg=None, scan_cfg=None) -> dict:
     """Caller turns and the agent's reply times, from the two activity tracks
-    the scanner already walks. A reply is measured from the end of a caller
-    turn to the start of the agent's next run, when the agent was not already
-    talking at that moment."""
+    the scanner walks. A reply is measured from the end of caller speech (the
+    caller's last frame of energy, not the VAD's padded run end) to the start
+    of the agent's next run, by the SAME walk the scanner lists
+    ``long_response_gap`` from, so a reply time and a listed gap over the same
+    silence are one number. When the agent was still talking at the turn end
+    and stopped within the caller-proximity window (both stopped together),
+    the wait runs from the agent's last frame of energy, as the scanner's
+    does. A wait the caller ended by taking the floor again, or one no agent
+    speech ever ended, is not a reply.
+
+    ``caller_trimmed`` / ``agent_trimmed`` are the tracks without the VAD's
+    tail pad (``VADResult.active_trimmed``); left out, the padded tracks are
+    read as-is (a track with no pad, e.g. a transcript quantized to frames).
+    """
+    from ._engine.score import ScoreConfig
+
+    if cfg is None:
+        cfg = ScoreConfig()
+    if scan_cfg is None:
+        scan_cfg = _scan.ScanConfig()
     n = min(len(caller), len(agent))
     caller, agent = caller[:n], agent[:n]
+    caller_ov = (caller_trimmed or caller)[:n]
+    agent_ov = (agent_trimmed or agent)[:n]
     min_run = max(1, int(round(min_run_sec / hop)))
     cruns = _runs(caller, min_run)
     aruns = _runs(agent, min_run)
@@ -190,18 +212,42 @@ def turn_data(caller: List[bool], agent: List[bool], hop: float,
         else:
             merged.append([s, e])
     turns = [(round(s * hop, 3), round(e * hop, 3)) for s, e in merged]
+    # The scanner's caller runs: a run the VAD kept alive only with its tail
+    # pad is not speech (see scan_tracks).
+    sruns = [(cs, ce) for cs, ce in cruns if sum(caller_ov[cs:ce]) >= min_run]
+    waits = _scan.response_waits(
+        caller, agent, caller_ov, agent_ov, sruns, aruns,
+        silence_frames=max(1, int(round(scan_cfg.turn_end_silence_sec / hop))),
+        proximity_frames=max(1, int(round(cfg.caller_proximity_sec / hop))),
+        backchannel_max_sec=scan_cfg.backchannel_max_sec, hop=hop)
     replies = []
-    for idx, (s, e) in enumerate(merged):
-        if e >= n or agent[e]:
-            continue
-        nxt_caller = merged[idx + 1][0] if idx + 1 < len(merged) else None
-        nxt_agent = next((a for a, _ in aruns if a >= e), None)
-        if nxt_agent is None:
-            continue
-        if nxt_caller is not None and nxt_caller < nxt_agent:
-            continue  # the caller spoke again before any reply
-        replies.append(round((nxt_agent - e) * hop, 3))
-    return {"caller_turns": turns, "reply_times_sec": replies}
+    spans = []
+    for w in waits:
+        if w["next_agent"] is None or w["end"] != w["next_agent"]:
+            continue  # no reply came, or the caller took the floor again first
+        replies.append(round(w["frames"] * hop, 3))
+        spans.append((round(w["start_t"] * hop, 3),
+                      round(w["next_agent"] * hop, 3)))
+    return {"caller_turns": turns, "reply_times_sec": replies,
+            "reply_spans_sec": spans}
+
+
+def scan_turn_data(rms_c: List[float], rms_a: List[float], hop: float,
+                   cfg=None) -> dict:
+    """``turn_data`` on the scanner's own tracks (its adaptive gate and trimmed
+    run ends) for one recording's frame RMS. The one place that decides how a
+    recording's reply times are measured: ``run_autopsy`` (``hotato check``)
+    and the cloud timing layer both call it."""
+    from ._engine.score import ScoreConfig
+
+    if cfg is None:
+        cfg = ScoreConfig()
+    scan_cfg = _scan.ScanConfig()
+    sv_c = _scan._scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
+    sv_a = _scan._scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
+    return turn_data(sv_c.active, sv_a.active, hop, cfg.onset_min_run_sec,
+                     caller_trimmed=sv_c.active_trimmed,
+                     agent_trimmed=sv_a.active_trimmed, cfg=cfg, scan_cfg=scan_cfg)
 
 
 def _tile_sev(problems: List[dict], pred) -> str:
@@ -487,8 +533,46 @@ _WHY = {
 }
 
 
+# A barge-in the agent stopped for: within the scanner's yield_ok_sec it
+# stopped promptly, so the problem is that it stopped for a short sound (the
+# scanner lists a prompt stop only for a burst of one word or less); later
+# than that it stopped, but slowly.
+_WHY_STOPPED_FAST = (
+    "The agent stopped for a short caller sound. If it was \"mhm\" or "
+    "\"okay\", the agent cut its own answer off and the caller has to wait "
+    "for it to start again.")
+_WHY_STOPPED_LATE = (
+    "The agent did stop, but late: until it did, the caller was talking over "
+    "it and may repeat themselves.")
+
+
+def _worst_barge(p: dict) -> Optional[dict]:
+    bm = [x for x in p["members"]
+          if x.get("scan_kind") == "overlap_while_agent_talking"]
+    return max(bm, key=lambda x: (_crit(x), _size(x))) if bm else None
+
+
+def _stopped(w: Optional[dict]) -> Optional[str]:
+    """``"fast"`` / ``"late"`` for a barge-in the agent stopped for, by the
+    scanner's own yield_ok_sec; None when it did not stop."""
+    r = (w or {}).get("agent_reaction") or {}
+    if not r.get("went_silent_within_search"):
+        return None
+    after = r.get("after_sec")
+    if after is not None and float(after) <= _scan.ScanConfig().yield_ok_sec:
+        return "fast"
+    return "late"
+
+
 def _why(p: dict) -> str:
-    return _WHY.get(p["representative"].get("scan_kind"), _WHY[None])
+    sk = p["representative"].get("scan_kind")
+    if sk == "overlap_while_agent_talking":
+        how = _stopped(_worst_barge(p))
+        if how == "fast":
+            return _WHY_STOPPED_FAST
+        if how == "late":
+            return _WHY_STOPPED_LATE
+    return _WHY.get(sk, _WHY[None])
 
 
 _STACK_NAMES = "livekit, pipecat, vapi, retell or twilio"
@@ -502,9 +586,15 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
     sk = inc.get("scan_kind")
     kw = dict(stack=stack)
     if sk == "overlap_while_agent_talking":
-        bm = [x for x in p["members"] if x.get("scan_kind") == sk]
-        w = max(bm, key=lambda x: (_crit(x), _size(x)))
-        if (w.get("agent_reaction") or {}).get("went_silent_within_search"):
+        how = _stopped(_worst_barge(p))
+        if how == "fast":
+            # Stopping for "mhm" is a discrimination problem with no setting
+            # that fixes it (the threshold that ignores "mhm" also ignores
+            # "stop"), so no setting is suggested.
+            fix = _fixmap.classify_event(
+                expected_yield=False, did_yield=True,
+                reasons=["backchannel treated as a bid for the floor"], **kw)
+        elif how == "late":
             fix = _fixmap.classify_event(expected_yield=True, did_yield=True,
                                          reasons=["yielded in too slowly"], **kw)
         else:

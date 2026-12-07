@@ -66,6 +66,7 @@ def create_app(settings: Optional[Settings] = None, *,
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
     st.probe = probe or connections.probe
+    plans.log_missing_checkout(settings)   # names an unset checkout link in the log, once
     queue = settings.background == "queue"
     st.executor = executor or (simrun.QueueExecutor() if queue else simrun.ThreadExecutor())
     st.case_runner = case_runner or simrun.EngineCaseRunner()
@@ -102,6 +103,8 @@ def create_app(settings: Optional[Settings] = None, *,
     app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
     from . import promptgen  # before web: /scenarios/generate ahead of /scenarios/{sid}
     app.include_router(promptgen.router)
+    from . import testset  # CI and schedule page, test-set API; before web
+    testset.install(app)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)

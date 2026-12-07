@@ -22,6 +22,7 @@ CSRF_RE = re.compile(r'name="csrf_token" value="([0-9a-f]+)"')
 
 
 def make_app(**kw):
+    kw.setdefault("probe", lambda provider, key: (True, "ok"))   # keys are tested on save
     return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://",
                                         allow_signup=kw.pop("allow_signup", True)), **kw)
 
@@ -194,6 +195,7 @@ def test_session_cookie_flags(app):
 
 def test_signup_closed_when_disabled_after_first_user():
     app = make_app(allow_signup=False)
+    app.state.local_bind = True   # `hotato cloud serve` on loopback opens the first account
     first = Browser(app)
     first.signup("first@example.com")
     r = Browser(app).c.get("/signup")

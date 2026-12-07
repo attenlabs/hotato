@@ -6,6 +6,24 @@
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
 
+<section class="card" aria-labelledby="where"><h2 id="where">Where your data lives</h2>
+<ul class="plain">
+{% for k, v in facts.where %}<li><strong>{{ k }}</strong><br>{{ v }}</li>
+{% endfor %}
+{% for k, v in facts.stored %}<li><strong>{{ k }}</strong><br>{{ v }}</li>
+{% endfor %}
+</ul>
+<h3>How long it stays</h3>
+<ul class="plain">
+{% for k, v in facts.kept %}<li><strong>{{ k }}</strong><br>{{ v }}</li>
+{% endfor %}
+<li><strong>Transcript redaction</strong><br>{{ facts.redaction }}</li>
+<li><strong>Deleted projects and workspaces</strong><br>removed with their recordings after {{ facts.grace_days }} day{{ 's' if facts.grace_days != 1 }}; you can cancel until then</li>
+<li><strong>Audit log</strong><br>kept; names and addresses can be pseudonymised after a number of days you set</li>
+</ul>
+<p class="muted">Change retention and redaction below. Export everything, or delete the workspace, from the same page.</p>
+</section>
+
 <section class="card" aria-labelledby="signin"><h2 id="signin">Sign-in policy</h2>
 <form method="post" action="/orgs/{{ sec_org.id }}/security/signin">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">

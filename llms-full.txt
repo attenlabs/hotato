@@ -1307,6 +1307,39 @@ The conformance fixture:
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
 
+## Run the project's test set from hotato Cloud
+
+If your calls are in a hotato Cloud app, the Action can run the moments you pinned there. Pin a
+failing call under **Add to test set**, create a project API token in Settings, store it as a
+repository secret, then:
+
+```yaml
+- uses: attenlabs/hotato@<full commit sha>
+  with:
+    app-url: https://your-app.example.com
+    project: <project id from Settings>
+    token: ${{ secrets.HOTATO_TOKEN }}
+    max-reply-p95-s: "1.2"          # optional gates; empty uses the app's saved limits
+    max-talk-over-per-min: "2"
+```
+
+The Action downloads the pinned moments with the token, runs them offline with `hotato contract
+verify`, and reports the run back, so it shows under **Tests** in the project.
+
+- A moment that passed when it was pinned is **expected to pass**. When it turns red the build fails.
+- A moment that was already failing when it was pinned is a **known failure**. It is listed in the job
+  summary and never fails the build; when it passes it reads "fixed".
+- The reply time P95 (end of the caller's turn to the agent's next speech, as `hotato check` reports it) and
+  the talk-over rate (seconds the agent started speaking over the caller, per minute) are measured over the
+  pinned moments' recordings. A recording that cannot be scored (for example two channels that are one
+  voice) is listed as not measured, in the job summary and in the run; a gate that measures nothing fails
+  rather than passes.
+- With `app-url` set, leave `suite`, `test` and `contracts` empty. The token is sent only to `app-url`
+  (https, or http for localhost) and is never printed. Offline mode (a bundle committed in the repo)
+  reads no token and is unchanged.
+- The test set can also run on a schedule (hourly, daily or weekly) from the Test set page; the
+  worker queues it.
+
 ## README badge
 
 `hotato badge` turns a result hotato already wrote (`hotato contract verify
@@ -7854,7 +7887,7 @@ deprecation: [VERSIONING.md](VERSIONING.md#hosted-api).
 
 ## Authentication
 
-The hotato cloud machine API: push test runs and monitor events into a project, fetch its alert rules, and attach call transcripts. Every call authenticates with a project API token (Settings > API tokens) sent as `Authorization: Bearer <token>`; a token is valid for exactly one project, and a project id it does not own answers 404. No cookies are read, so there is no CSRF surface. Errors are JSON: `{"ok": false, "error": ...}`. Versioning and deprecation policy: docs/VERSIONING.md.
+The hotato cloud machine API: push test runs and monitor events into a project, fetch its alert rules, attach call transcripts, and fetch the pinned test set for a CI gate and report the run back. Every call authenticates with a project API token (Settings > API tokens) sent as `Authorization: Bearer <token>`; a token is valid for exactly one project, and a project id it does not own answers 404. No cookies are read, so there is no CSRF surface. Errors are JSON: `{"ok": false, "error": ...}`. Versioning and deprecation policy: docs/VERSIONING.md.
 
 ```bash
 curl -sS -H "Authorization: Bearer $HOTATO_TOKEN" \
@@ -7869,6 +7902,9 @@ curl -sS -H "Authorization: Bearer $HOTATO_TOKEN" \
 | `POST` | `/api/v1/projects/{pid}/events` | Ingest Events |
 | `GET` | `/api/v1/projects/{pid}/rules` | Get Rules |
 | `POST` | `/api/v1/projects/{pid}/testruns` | Ingest Testrun |
+| `GET` | `/api/v1/projects/{pid}/testset` | Get Testset |
+| `GET` | `/api/v1/projects/{pid}/testset/bundle.zip` | Get Testset Bundle |
+| `POST` | `/api/v1/projects/{pid}/testset/runs` | Post Testset Run |
 
 ### PUT /api/v1/projects/{pid}/calls/{call_id}/transcript
 
@@ -7940,6 +7976,56 @@ Responses:
 - `413`: The body is larger than the server's limit.
 - `422`: The artifact failed validation; `detail` names the failing field.
 
+### GET /api/v1/projects/{pid}/testset
+
+The project's pinned contracts, each in its set (expected-pass or known-failing), and the gates the Action fails the build on.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Responses:
+
+- `200`: Successful Response
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+
+### GET /api/v1/projects/{pid}/testset/bundle.zip
+
+Every pinned bundle in one zip: ``contracts/`` (expected to pass), ``contracts-known-failing/``, and ``manifest.json``.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Responses:
+
+- `200`: Successful Response
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+
+### POST /api/v1/projects/{pid}/testset/runs
+
+The Action reports its run: per-contract outcomes and gates. The run shows under Tests like any other. Re-sending a run id replaces it. A run never counts against the plan's simulation minutes: nothing is simulated.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Request body (application/json): The GitHub Action's report: `{"run_id", "repo"?, "ref"?, "sha"?, "results": [{"id", "set": "expected-pass"|"known-failing", "outcome": "pass"|"fail"|"known-failing"|"fixed"|"error", "expect"?, "detail"?}], "gates": [{"name", "passed", "limit_text"?, "detail"?}]}`. The run shows under Tests; re-posting a `run_id` replaces it.
+
+Responses:
+
+- `201`: Successful Response
+- `400`: The body is not valid JSON.
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+- `413`: The body is larger than the server's limit.
+- `422`: The artifact failed validation; `detail` names the failing field.
+
 
 ================================================================================
 FILE: docs/CLOUD.md
@@ -7964,8 +8050,10 @@ read-only demo workspace and prints the URL and the first sign-in's password. Op
 upgrades and the one-click hosts: [`SELF-HOST.md`](SELF-HOST.md).
 
 Advanced: to pass every secret by hand, with no demo seed, use the manual compose file. The
-first visit to `/signup` then creates the first account and its organisation; after that
-sign-up closes unless you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
+first account then comes from `/signup` with `HOTATO_CLOUD_ADMIN_TOKEN` entered in its
+admin token field (or `hotato cloud admin create-user` on the server): only `hotato cloud
+serve` on loopback hands the first account to whoever opens `/signup` first. After that sign-up closes unless
+you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
@@ -8163,11 +8251,13 @@ private-network host is refused when saved and skipped when a run delivers.
 |---|---|
 | `HOTATO_CLOUD_SECRET` | Required, 16+ characters. Encrypts stored API keys (Fernet) and keys CSRF tokens. The app refuses to start without it. Changing it makes saved connection keys unreadable: re-enter them. |
 | `DATABASE_URL` | SQLAlchemy URL. Default `sqlite:///hotato-cloud.sqlite3`. Postgres: `postgresql://user:pw@host/db`. |
-| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false (the first account is always allowed). |
+| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false: the first account needs `HOTATO_CLOUD_ADMIN_TOKEN` when one is set (entered in the sign-up form's admin token field); with none set it is open only when `hotato cloud serve` listens on loopback, or with `HOTATO_CLOUD_OPEN_FIRST_SIGNUP=true`. Every other entrypoint stays closed. |
+| `HOTATO_CLOUD_OPEN_FIRST_SIGNUP` | `true` opens a closed install's first account to whoever opens `/signup` when no admin token is set (dev boxes only). Default false. |
+| `HOTATO_CLOUD_PROXY_SECRET` | A shared secret (16+ characters) an edge proxy sends in `X-Hotato-Proxy-Secret`. Only a request carrying it is counted by its `X-Hotato-Client-IP` address, else its `CF-Connecting-IP` (rate limits, throttles, audit log); each must be an IP address. Unset or not matched = both headers are ignored. |
 | `HOTATO_CLOUD_SECURE_COOKIES` | Force the Secure cookie flag on or off. Default: on when the request is https. |
 | `HOTATO_CLOUD_TRUST_PROXY` | `true` when behind one reverse proxy: trust `X-Forwarded-Proto` and the last `X-Forwarded-For` hop. Leave false when exposed directly. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
-| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
+| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. Form posts whose `Origin` is exactly this URL's origin are accepted as well as those matching `Host` (a proxy in front). |
 | `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
 | `HOTATO_CLOUD_QUERY_TOKENS` | `true` still accepts `?token=` on the webhook ingest URL (deprecated; answered with `Deprecation: true`). Default false: send `Authorization: Bearer`. |
 | `HOTATO_CLOUD_PWNED_CHECK` | `true` also refuses new passwords found in the Have I Been Pwned corpus (k-anonymity range API: only the first 5 hex characters of the SHA-1 leave the server). Default false. If the service cannot be reached the password is accepted. |
@@ -17467,7 +17557,8 @@ log it.
 
 `docker-compose.cloud.yml` remains for installs that pass every secret by hand
 (`HOTATO_CLOUD_SECRET` and `POSTGRES_PASSWORD` exported, no demo seed, the
-first visit to `/signup` creates the first account):
+first account comes from `/signup` with `HOTATO_CLOUD_ADMIN_TOKEN` entered, or
+`hotato cloud admin create-user`):
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")

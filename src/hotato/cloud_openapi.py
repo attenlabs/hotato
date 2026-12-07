@@ -28,7 +28,8 @@ PATH = "/api/openapi.json"
 
 DESCRIPTION = (
     "The hotato cloud machine API: push test runs and monitor events into a project, "
-    "fetch its alert rules, and attach call transcripts. Every call authenticates with "
+    "fetch its alert rules, attach call transcripts, and fetch the pinned test set for a CI "
+    "gate and report the run back. Every call authenticates with "
     "a project API token (Settings > API tokens) sent as `Authorization: Bearer <token>`; "
     "a token is valid for exactly one project, and a project id it does not own answers "
     "404. No cookies are read, so there is no CSRF surface. Errors are JSON: "
@@ -55,6 +56,12 @@ REQUEST_BODIES = {
     ("put", "/api/v1/projects/{pid}/calls/{call_id}/transcript"): (
         "`{\"transcript\": [{\"role\": \"caller\"|\"agent\", \"text\", \"t\", \"end\"?}], "
         "\"source\"?}`. A second PUT replaces the transcript."),
+    ("post", "/api/v1/projects/{pid}/testset/runs"): (
+        "The GitHub Action's report: `{\"run_id\", \"repo\"?, \"ref\"?, \"sha\"?, \"results\": "
+        "[{\"id\", \"set\": \"expected-pass\"|\"known-failing\", \"outcome\": \"pass\"|\"fail\"|"
+        "\"known-failing\"|\"fixed\"|\"error\", \"expect\"?, \"detail\"?}], \"gates\": [{\"name\", "
+        "\"passed\", \"limit_text\"?, \"detail\"?}]}`. The run shows under Tests; re-posting a "
+        "`run_id` replaces it."),
 }
 
 PARAM_TEXT = {

@@ -53,8 +53,8 @@ class Browser:
         data = dict(data, csrf_token=self.csrf(form_page or path))
         return self.c.post(path, data=data)
 
-    def signup(self, email, org="Acme"):
-        r = self.post("/signup", {"email": email, "password": PW, "org_name": org})
+    def signup(self, email, org="Acme", **extra):
+        r = self.post("/signup", {"email": email, "password": PW, "org_name": org, **extra})
         assert r.status_code == 303, r.text
         self.pid = re.search(r"/p/([0-9a-f]+)/", r.headers["location"]).group(1)
         with self.app.state.sessions() as db:
@@ -320,7 +320,7 @@ def test_signup_lands_on_free():
 
 def test_first_user_with_signup_closed_has_no_plan():
     app = make_app(allow_signup=False)
-    b = Browser(app).signup("op@example.com")
+    b = Browser(app).signup("op@example.com", token=ADMIN)   # closed: the admin token
     assert billing_row(app, b.org_id) is None
     assert Browser(app).c.post("/signup", data={"csrf_token": "x"}).status_code == 403
 
@@ -392,7 +392,10 @@ def test_empty_checkout_link_falls_back():
     app = make_app()
     b = Browser(app).signup("a@example.com")
     html = b.c.get("/billing").text
-    assert "Upgrade to Pro" not in html and "Ask the operator" in html  # never a dead button
+    assert "Upgrade to Pro" not in html  # never a dead button
+    # no route to promise: no upgrade line for the plan, no setting names, no dead contact button
+    assert "set up through our team" not in html and "Upgrade to Team" not in html
+    assert "HOTATO_CLOUD" not in html and "operator" not in html and "Contact us" not in html
 
     # a link that is not http(s) is never used
     app = make_app(checkout_pro="javascript:alert(1)", billing_url="https://example.com/b",
@@ -601,3 +604,73 @@ def test_settings_read_plan_env(monkeypatch):
     assert s.billing_email == "sales@example.com"
     monkeypatch.delenv("HOTATO_CLOUD_PLANS")
     assert Settings.from_env(secret=SECRET).plans is False
+
+
+def test_checkout_settings_name_and_validate_the_links():
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    assert plans.checkout_env("pro") == "HOTATO_CLOUD_CHECKOUT_PRO"
+    assert plans.checkout_env("team") == "HOTATO_CLOUD_CHECKOUT_TEAM"
+    with pytest.raises(KeyError):
+        plans.checkout_env("enterprise")
+    st = Settings.from_env(secret="s" * 40, checkout_pro="https://buy.example.com/p",
+                           checkout_team="javascript:alert(1)")
+    assert plans.checkout_link(st, "pro") == "https://buy.example.com/p"
+    assert plans.checkout_link(st, "team") == ""      # not an http(s) address: no link
+    assert plans.checkout_link(st, "free") == ""
+
+
+def test_upgrade_goes_from_the_usage_page_to_the_configured_link():
+    app = make_app(checkout_pro="https://buy.example.com/pro", checkout_team="https://buy.example.com/team")
+    b = Browser(app).signup("a@example.com")
+    html = b.c.get("/billing").text
+    links = {label: href for href, label in HREF_RE.findall(html)}
+    assert links["Upgrade to Pro"].startswith("https://buy.example.com/pro?")
+    assert "client_reference_id=" in links["Upgrade to Pro"]
+    assert links["Upgrade to Team"].startswith("https://buy.example.com/team?")
+    assert "set up through our team" not in html
+
+
+def test_missing_checkout_settings_are_logged_not_shown(caplog):
+    import logging
+
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    st = Settings.from_env(secret="s" * 40, plans=True, checkout_pro="https://buy.example.com/p")
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        assert plans.log_missing_checkout(st) == ["HOTATO_CLOUD_CHECKOUT_TEAM"]
+    assert "HOTATO_CLOUD_CHECKOUT_TEAM is unset" in caplog.text
+    assert plans.log_missing_checkout(Settings.from_env(secret="s" * 40)) == []
+
+
+def test_log_names_the_contact_settings_when_nothing_is_set(caplog):
+    import logging
+
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        plans.log_missing_checkout(Settings.from_env(secret="s" * 40, plans=True))
+    assert "HOTATO_CLOUD_CHECKOUT_PRO is unset; the Upgrade button for that plan is not shown" in caplog.text
+    assert "HOTATO_CLOUD_BILLING_URL and HOTATO_CLOUD_BILLING_EMAIL are unset" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        plans.log_missing_checkout(Settings.from_env(secret="s" * 40, plans=True,
+                                                     billing_email="sales@example.com"))
+    assert "falls back to the billing contact" in caplog.text
+    assert "BILLING_URL and HOTATO_CLOUD_BILLING_EMAIL" not in caplog.text
+
+
+def test_start_up_logs_the_unset_checkout_link(caplog):
+    import logging
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        make_app()
+    assert "HOTATO_CLOUD_CHECKOUT_PRO is unset" in caplog.text
+
+
+def test_limit_reached_notice_links_to_the_plans():
+    app = make_app()
+    b = Browser(app).signup("a@example.com")
+    fill_calls(app, b.org_id, b.pid, 500)
+    html = b.c.get("/billing").text
+    assert "limit reached" in html and '<a href="#up">See plans</a>' in html
+    assert 'aria-labelledby="up"' in html

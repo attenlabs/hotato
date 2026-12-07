@@ -37,8 +37,8 @@ def test_talk_over_with_no_yield_fails_with_the_measured_reason(tmp_path):
     out = phone_outcome(tmp_path, "fd-01-missed-interruption", "barge-in-missed")
     assert out.status == "failed"
     [v] = [v for v in out.verdicts if v["criterion"].startswith(turns.CRITERION)]
-    assert v["verdict"] == "fail" and v["explanation"] == "did not yield, 2.48 s talk-over"
-    assert turns.reason(out.verdicts) == "did not yield, 2.48 s talk-over"
+    assert v["verdict"] == "fail" and v["explanation"] == "did not yield: missed interruption, 2.48 s over the caller"
+    assert turns.reason(out.verdicts) == "did not yield: missed interruption, 2.48 s over the caller"
     tl = out.timeline
     assert tl["onset"] == pytest.approx(1.99, abs=0.02) and tl["yield_abs"] is None
     apx = autopsy.autopsy_id(sample("fd-01-missed-interruption"))
@@ -59,9 +59,9 @@ def test_console_talk_over_is_the_scanners_measured_overlap(tmp_path):
     assert a == pytest.approx(cand["t_sec"], abs=1e-6)
     assert round(b - a, 2) == round(want, 2)
     assert out.metrics["talk_over_seconds"] == pytest.approx(want, abs=1e-6)
-    assert turns.reason(out.verdicts) == f"did not yield, {want:.2f} s talk-over"
-    assert f"Talk-over {want:.2f} s" in str(deps.timeline_svg(out.timeline))
-    assert f"1 talk-over ({want:.2f} s)" in turns.recording_summary(out.timeline)
+    assert turns.reason(out.verdicts) == f"did not yield: missed interruption, {want:.2f} s over the caller"
+    assert f"Both talking {want:.2f} s" in str(deps.timeline_svg(out.timeline))
+    assert f"1 stretch of both talking ({want:.2f} s)" in turns.recording_summary(out.timeline)
 
 
 def test_an_agent_that_yields_passes(tmp_path):
@@ -116,7 +116,7 @@ def test_timeline_labels_bands_and_draws_markers_and_a_legend(tmp_path):
     out = phone_outcome(tmp_path, "fd-01-missed-interruption", "barge-in-missed")
     svg = str(deps.timeline_svg(out.timeline))
     assert 'class="tl-svg"' in svg and 'width="100%"' in svg
-    assert "Talk-over 2.48 s" in svg and "Caller onset" in svg and "Talk-over (both at once)" in svg
+    assert "Both talking 2.48 s" in svg and "Caller onset" in svg and "Both talking (overlap)" in svg
     assert 'stroke-dasharray="4 3"' in svg                      # the onset marker
     assert "style=" not in svg and "<script" not in svg        # presentation attributes only
     silent = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "dead-air-silence")
@@ -129,7 +129,7 @@ def test_recording_summary_says_what_was_measured():
     tl = {"duration": 6.5, "caller_spans": [[1.99, 4.65]], "agent_spans": [[0.19, 6.15]],
           "talkover_spans": [[1.99, 4.5]]}
     assert turns.recording_summary(tl) == (
-        "6.5 s call: 1 talk-over (2.51 s); no silence of 2 s or more.")
+        "6.5 s call: 1 stretch of both talking (2.51 s); no silence of 2 s or more.")
 
 
 def test_pin_commands_use_the_cli_and_quote_names():

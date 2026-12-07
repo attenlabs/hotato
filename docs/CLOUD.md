@@ -17,8 +17,10 @@ read-only demo workspace and prints the URL and the first sign-in's password. Op
 upgrades and the one-click hosts: [`SELF-HOST.md`](SELF-HOST.md).
 
 Advanced: to pass every secret by hand, with no demo seed, use the manual compose file. The
-first visit to `/signup` then creates the first account and its organisation; after that
-sign-up closes unless you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
+first account then comes from `/signup` with `HOTATO_CLOUD_ADMIN_TOKEN` entered in its
+admin token field (or `hotato cloud admin create-user` on the server): only `hotato cloud
+serve` on loopback hands the first account to whoever opens `/signup` first. After that sign-up closes unless
+you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
 
 ```bash
 export HOTATO_CLOUD_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
@@ -216,11 +218,13 @@ private-network host is refused when saved and skipped when a run delivers.
 |---|---|
 | `HOTATO_CLOUD_SECRET` | Required, 16+ characters. Encrypts stored API keys (Fernet) and keys CSRF tokens. The app refuses to start without it. Changing it makes saved connection keys unreadable: re-enter them. |
 | `DATABASE_URL` | SQLAlchemy URL. Default `sqlite:///hotato-cloud.sqlite3`. Postgres: `postgresql://user:pw@host/db`. |
-| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false (the first account is always allowed). |
+| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false: the first account needs `HOTATO_CLOUD_ADMIN_TOKEN` when one is set (entered in the sign-up form's admin token field); with none set it is open only when `hotato cloud serve` listens on loopback, or with `HOTATO_CLOUD_OPEN_FIRST_SIGNUP=true`. Every other entrypoint stays closed. |
+| `HOTATO_CLOUD_OPEN_FIRST_SIGNUP` | `true` opens a closed install's first account to whoever opens `/signup` when no admin token is set (dev boxes only). Default false. |
+| `HOTATO_CLOUD_PROXY_SECRET` | A shared secret (16+ characters) an edge proxy sends in `X-Hotato-Proxy-Secret`. Only a request carrying it is counted by its `X-Hotato-Client-IP` address, else its `CF-Connecting-IP` (rate limits, throttles, audit log); each must be an IP address. Unset or not matched = both headers are ignored. |
 | `HOTATO_CLOUD_SECURE_COOKIES` | Force the Secure cookie flag on or off. Default: on when the request is https. |
 | `HOTATO_CLOUD_TRUST_PROXY` | `true` when behind one reverse proxy: trust `X-Forwarded-Proto` and the last `X-Forwarded-For` hop. Leave false when exposed directly. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |
-| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. |
+| `HOTATO_CLOUD_PUBLIC_URL` | The console's public base URL, for example `https://hotato.example.com`. Scheduled-monitor alerts link to `<url>/p/<project>/calls/<call>`. Form posts whose `Origin` is exactly this URL's origin are accepted as well as those matching `Host` (a proxy in front). |
 | `HOTATO_CLOUD_DEMO_ORG` | The organisation `/demo` opens read-only without an account: its id, or the slug of a demo org's name (lowercased, other characters as dashes; only an org the seeder made the demo matches a slug). Unset = `/demo` answers 404. See [Public demo workspace](#public-demo-workspace). |
 | `HOTATO_CLOUD_QUERY_TOKENS` | `true` still accepts `?token=` on the webhook ingest URL (deprecated; answered with `Deprecation: true`). Default false: send `Authorization: Bearer`. |
 | `HOTATO_CLOUD_PWNED_CHECK` | `true` also refuses new passwords found in the Have I Been Pwned corpus (k-anonymity range API: only the first 5 hex characters of the SHA-1 leave the server). Default false. If the service cannot be reached the password is accepted. |

@@ -31,6 +31,10 @@ def test_document_covers_only_the_v1_machine_api():
         "/api/v1/projects/{pid}/events",
         "/api/v1/projects/{pid}/rules",
         "/api/v1/projects/{pid}/calls/{call_id}/transcript",
+        # the GitHub Action's three routes: the pinned set, its bundles, the run it reports
+        "/api/v1/projects/{pid}/testset",
+        "/api/v1/projects/{pid}/testset/bundle.zip",
+        "/api/v1/projects/{pid}/testset/runs",
     }
     assert spec["components"]["securitySchemes"]["bearerAuth"]["scheme"] == "bearer"
     assert spec["security"] == [{"bearerAuth": []}]
