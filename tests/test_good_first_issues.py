@@ -1,4 +1,4 @@
-"""docs/good-first-issues.md lists ten concrete tasks and CONTRIBUTING.md links it."""
+"""docs/good-first-issues.md lists nine concrete tasks and CONTRIBUTING.md links it."""
 
 import re
 from pathlib import Path
@@ -13,9 +13,9 @@ def _tasks():
     return parts
 
 
-def test_ten_tasks_each_with_where_what_done():
+def test_nine_tasks_each_with_where_what_done():
     tasks = _tasks()
-    assert len(tasks) == 10
+    assert len(tasks) == 9
     for body in tasks:
         assert "- **Where:**" in body
         assert "- **What:**" in body

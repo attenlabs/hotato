@@ -139,12 +139,28 @@ def _landing(request: Request) -> dict:
     return {"free_calls": free}
 
 
+#: Where the sign-in page sends visitors while sign-up is closed: the CLI's first run.
+CLI_QUICKSTART_URL = "https://github.com/attenlabs/hotato#quickstart"
+
+
+def _login_landing(request: Request, db: DbSession) -> dict:
+    """The sign-in page's landing context. While sign-up is closed
+    (HOTATO_CLOUD_ALLOW_SIGNUP off, and not a fresh install opening its first
+    account) the page offers no account and no free tier: it says invite only
+    and points to the CLI quickstart."""
+    invite_only = not signup_open(request, db)
+    ctx = _landing(request)
+    if not request.app.state.settings.allow_signup:
+        ctx["free_calls"] = None  # no free tier to offer while sign-up is closed
+    return dict(ctx, invite_only=invite_only, cli_quickstart_url=CLI_QUICKSTART_URL)
+
+
 @router.get("/login")
 def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db)):
     if session_user(request, db):
         resp = redirect(safe_next(next))
     else:
-        resp = render(request, "login.html", next=safe_next(next), error=None, **_landing(request))
+        resp = render(request, "login.html", next=safe_next(next), error=None, **_login_landing(request, db))
     end_demo(request, resp)
     return resp
 
@@ -155,13 +171,13 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
     email = email.strip().lower()[:320]
     ip_key, em_key = f"login-ip:{client_ip(request)}", "login-em:" + sha256_hex(email)[:40]
     if throttled(db, ip_key, 20, 15) or throttled(db, em_key, 8, 15):
-        return render(request, "login.html", 429, **_landing(request), next=safe_next(next),
+        return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
     u = db.scalar(select(m.User).where(m.User.email == email))
     now = m.utcnow()
     if u is not None and u.locked_until is not None and u.locked_until > now:
         note_attempt(db, ip_key)
-        return render(request, "login.html", 429, **_landing(request), next=safe_next(next),
+        return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
                       error="Too many sign-in attempts. Wait a few minutes and try again.")
     ok = verify_password(u.pw_hash if u else None, password)
     if not (u and ok):
@@ -170,7 +186,7 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
         if u is not None:
             lock_after_failure(u, now)
             db.commit()
-        return render(request, "login.html", 401, **_landing(request), next=safe_next(next),
+        return render(request, "login.html", 401, **_login_landing(request, db), next=safe_next(next),
                       error="Email or password is wrong.")
     u.failed_logins, u.locked_until = 0, None
     db.commit()

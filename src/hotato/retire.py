@@ -57,8 +57,6 @@ RETIRED: tuple = (
     _r("leaderboard", 1, None, "the public leaderboard builder is retired"),
     _r("optimize", 1, None,
        "the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts"),
-    _r("import", 1, None,
-       "the third-party test-format importers are retired; write the case as a hotato test"),
     _r("pr", 1, None,
        "the GitHub Action posts the PR comment; hotato init ci installs it"),
     _r("issue", 1, None,
@@ -164,6 +162,17 @@ RETIRED: tuple = (
     _r("fleet", 3, None, "the fleet control plane is outside the one job"),
 )
 
+#: The release that removed the commands in :data:`REMOVED`.
+REMOVED_IN = "1.27.0"
+
+#: Commands removed from the package. They are no longer registered; typing the
+#: old name prints one line to stderr saying what to do instead, and exits 2.
+REMOVED: tuple = (
+    _r("import", 1, None,
+       "the third-party test-format importers are gone; write the case as a hotato test"),
+)
+
+
 #: Commands the table does not retire yet, and why. The proof-sprint kit
 #: (fulfil.build in the private repo hotato-ops) runs these four.
 EXEMPT = {
@@ -220,6 +229,25 @@ def lookup(path, argv=()) -> Optional[Row]:
                     return var
             return row
     return None
+
+
+def removed_row(argv) -> Optional[Row]:
+    """The :data:`REMOVED` row for an argv whose first word (after an optional
+    ``lab``) names a removed command, or None."""
+    toks = list(argv)
+    if toks[:1] == ["lab"]:
+        toks = toks[1:]
+    if not toks:
+        return None
+    return next((r for r in REMOVED if r.old == toks[0]), None)
+
+
+def removed_notice(argv) -> Optional[str]:
+    """The one line printed when a removed command is typed, or None."""
+    row = removed_row(argv)
+    if row is None:
+        return None
+    return f"hotato {row.display or row.old} was removed in {REMOVED_IN}: {row.why}"
 
 
 def is_retired(path) -> bool:

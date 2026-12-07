@@ -27,6 +27,10 @@
 {% if sso_ready %}
 <p><a href="/sso?next={{ next|urlencode }}">Sign in with SSO</a></p>
 {% endif %}
+{% if invite_only %}
+<p class="muted">Invite only: open the invite link an owner sent you. To find the calls where your voice agent broke on your own machine, start with the <a href="{{ cli_quickstart_url }}">CLI quickstart</a>.</p>
+{% else %}
 <p class="muted">New here? <a href="/signup">Create an account</a>, or open the invite link an owner sent you.</p>
+{% endif %}
 </div>
 {% endblock %}
