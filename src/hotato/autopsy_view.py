@@ -452,11 +452,12 @@ def _title(p: dict) -> str:
         w = max(bm, key=lambda x: (_crit(x), _size(x)))
         ov = _size(w)
         if not (w.get("agent_reaction") or {}).get("went_silent_within_search"):
-            return f"The caller tried to interrupt; the agent kept talking {_sec(ov)}"
-        return (f"The caller interrupted; the agent talked on for {_sec(ov)} "
-                "before stopping")
+            return ("Missed barge-in: the caller tried to interrupt; the agent "
+                    f"kept talking {ov:.2f}\u00a0s")
+        return (f"Late barge-in: the caller interrupted; the agent talked on for "
+                f"{ov:.2f}\u00a0s before stopping")
     if sk == "agent_start_during_caller":
-        return "The agent started talking before the caller finished"
+        return "Talk-over: the agent started talking before the caller finished"
     if sk == "long_response_gap":
         return f'The caller waited {_sec(float(m.get("gap_sec") or 0))} for an answer'
     if sk == "agent_stop_no_caller":
@@ -895,18 +896,22 @@ def _tiles(card: dict) -> str:
     it = card.get("interruptions")
     if it:
         if it["caller_interruptions"]:
-            out.append(_tile("interruptions", it["severity"], "Agent stopped for",
+            missed = it["caller_interruptions"] - it["agent_stopped"]
+            out.append(_tile("interruptions", it["severity"],
+                             "Barge-in: agent stopped for",
                              f'{it["agent_stopped"]} of {it["caller_interruptions"]}',
-                             "caller interruptions"))
+                             f'caller interruptions; {missed} missed '
+                             f'(the agent kept talking over the caller)'))
         else:
             out.append(_tile("interruptions", it["severity"], "Interruptions",
                              "none", "the caller did not interrupt"))
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Agent talked over the caller",
+        out.append(_tile("talk_over", to["severity"], "Talk-over: agent started first",
                          f'{n} time{"" if n == 1 else "s"}',
-                         "started before the caller finished"))
+                         "the agent started while the caller was still talking; "
+                         "talking on through an interruption counts under barge-in"))
     sl = card.get("silence")
     if sl:
         n = sl["gaps"]

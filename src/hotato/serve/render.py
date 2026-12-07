@@ -182,6 +182,7 @@ _STATUS_COLOR = {"PASS": "green", "FAIL": "red", "INCONCLUSIVE": "ember",
 # (R10). The scenario matrix, the conversation inspector, a single call, and a
 # single record are drill-ins.
 _TABS = (
+    ("/local", "Your results"),
     ("/calls", "Calls"),
     ("/trends", "Trends"),
     ("/monitor", "Monitor"),
@@ -300,9 +301,8 @@ def _footer() -> str:
         '<div class="foot">'
         '<div class="fline"><b>Self-hosted.</b> Every view reads your workspace '
         'with SELECTs; the two write actions are pin-to-contract on a call\'s '
-        'candidate moments, which runs the same fleet review machinery as '
-        '<span class="mono">hotato fleet review</span> / '
-        '<span class="mono">hotato label</span>, and a review label a person '
+        'candidate moments, which writes a contract the same way '
+        '<span class="mono">hotato pin</span> does, and a review label a person '
         'submits from the review queue (one JSON file per label). Both land '
         'in the append-only audit log.</div>'
         '<div class="fline" style="color:%s">No telemetry, no external calls. '
@@ -310,6 +310,128 @@ def _footer() -> str:
         'dimension is scored separately; there is no combined number.</div>'
         '</div>' % _C["muted"]
     )
+
+
+# =========================================================================
+# View 0 -- Your results (what check / scan / pin wrote in this folder)
+# =========================================================================
+
+def _sev_chip(severity: Optional[str]) -> str:
+    """An incident severity chip: CRITICAL in the FAIL colour, WARNING in the
+    INCONCLUSIVE colour."""
+    sev = (severity or "").upper()
+    if not sev:
+        return '<span class="dash">-</span>'
+    tone = "FAIL" if sev == "CRITICAL" else "INCONCLUSIVE"
+    color = _C.get(_STATUS_COLOR.get(tone, "muted"), _C["muted"])
+    return f'<span class="chip small" style="background:{color}">{_esc(sev)}</span>'
+
+
+def _secs(x: Any) -> str:
+    try:
+        return "%.2f s" % float(x)
+    except (TypeError, ValueError):
+        return "n/a"
+
+
+def render_local_results(m: dict) -> str:
+    """The calls, incidents, scan summaries and pinned contracts that
+    ``hotato check``, ``scan`` and ``pin`` wrote in the folder the viewer was
+    started from. Read-only; every number is the one the command printed."""
+    where = _esc(m.get("results_dir"))
+    parts = ['<h2 class="vh">Your results</h2>',
+             '<p class="vsub">What <span class="mono">hotato check</span>, '
+             '<span class="mono">hotato scan</span> and <span class="mono">hotato '
+             'pin</span> wrote in <span class="mono">%s</span> (its <span class="mono">'
+             '%s/</span> and <span class="mono">%s/</span> folders). Start '
+             '<span class="mono">hotato ui</span> from another folder, or pass '
+             '<span class="mono">--results DIR</span>, to see that one.</p>'
+             % (where, _esc(m.get("output_dir")), _esc(m.get("contracts_dir")))]
+
+    calls = m.get("calls") or []
+    scans = m.get("scans") or []
+    contracts = m.get("contracts") or []
+    if not (calls or scans or contracts):
+        parts.append('<div class="notice">Nothing checked in this folder yet. Run '
+                     '<span class="mono">hotato check ./call.wav</span> (or '
+                     '<span class="mono">hotato check --demo</span>), '
+                     '<span class="mono">hotato scan ./calls</span>, then '
+                     '<span class="mono">hotato pin apx-&lt;id&gt;</span> here and '
+                     'reload this page.</div>')
+        return "".join(parts)
+
+    parts.append('<div class="cldim" style="margin-bottom:10px">'
+                 f'<span class="mono">{len(calls)}</span> call(s) &middot; '
+                 f'<span class="mono">{m.get("incident_count", 0)}</span> incident(s) '
+                 f'&middot; <span class="mono">{len(scans)}</span> scan(s) &middot; '
+                 f'<span class="mono">{len(contracts)}</span> pinned contract(s)</div>')
+
+    if calls:
+        parts.append('<section class="card"><div class="cvsub">Calls and incidents'
+                     '</div><div class="tablewrap"><table class="ws"><thead><tr>'
+                     '<th>call</th><th>incidents</th><th>at</th><th>what happened</th>'
+                     '</tr></thead><tbody>')
+        for c in calls:
+            cid = _esc(c.get("id"))
+            report = c.get("report")
+            link = (f' <a class="drill" href="/local/report/{_quote(report)}">report</a>'
+                    if report else "")
+            head = (f'<td class="mono" rowspan="{max(1, len(c["incidents"]))}">'
+                    f'{cid}{link}<div class="cldim">{_esc(c.get("source"))}</div>'
+                    f'<div class="cldim">{c["critical"]} critical, {c["warning"]} '
+                    'warning</div>'
+                    + (f'<div class="cldim mono">{_esc(c["pin_command"])}</div>'
+                       if c.get("pin_command") else "")
+                    + '</td>')
+            if not c["incidents"]:
+                parts.append(f'<tr>{head}<td colspan="3">no incidents</td></tr>')
+                continue
+            for i, inc in enumerate(c["incidents"]):
+                parts.append(
+                    '<tr>' + (head if i == 0 else "")
+                    + f'<td>{_sev_chip(inc.get("severity"))} '
+                    f'<span class="mono">{_esc(inc.get("kind"))}</span>'
+                    f'<div class="cldim mono">{_esc(inc.get("id"))}</div></td>'
+                    f'<td class="mono" style="white-space:nowrap">'
+                    f'{_secs(inc.get("t_sec"))}</td>'
+                    f'<td>{_esc(inc.get("detail"))}</td></tr>')
+        parts.append('</tbody></table></div></section>')
+
+    if scans:
+        parts.append('<section class="card"><div class="cvsub">Folder scans</div>'
+                     '<div class="tablewrap"><table class="ws"><thead><tr>'
+                     '<th>scan</th><th>folder</th><th>health</th></tr></thead><tbody>')
+        for sc in scans:
+            report = sc.get("report")
+            link = (f' <a class="drill" href="/local/report/{_quote(report)}">report</a>'
+                    if report else "")
+            parts.append(
+                f'<tr><td class="mono">{_esc(sc.get("id"))}{link}'
+                f'<div class="cldim">{_esc(sc.get("recorded_at"))}</div></td>'
+                f'<td class="mono">{_esc(sc.get("directory"))}</td>'
+                f'<td>{_esc(sc.get("headline"))}</td></tr>')
+        parts.append('</tbody></table></div></section>')
+
+    if contracts:
+        parts.append('<section class="card"><div class="cvsub">Pinned contracts '
+                     '(<span class="mono">hotato prove --contracts contracts</span> '
+                     're-checks them)</div><div class="tablewrap"><table class="ws">'
+                     '<thead><tr><th>contract</th><th>expect</th>'
+                     '<th>when pinned</th><th>measured when pinned</th></tr></thead>'
+                     '<tbody>')
+        for k in contracts:
+            passed = k.get("passed_when_pinned")
+            status = None if passed is None else ("PASS" if passed else "FAIL")
+            parts.append(
+                f'<tr><td class="mono">{_esc(k.get("id"))}'
+                f'<div class="cldim">{_esc(k.get("dir"))}</div></td>'
+                f'<td class="mono">{_esc(k.get("expect"))}</td>'
+                f'<td>{_status_chip(status)}<div class="cldim">'
+                f'{_esc(k.get("created_at"))}</div></td>'
+                f'<td class="mono">talk-over {_secs(k.get("talk_over_sec"))}, '
+                f'time to yield {_secs(k.get("seconds_to_yield"))}</td></tr>')
+        parts.append('</tbody></table></div></section>')
+    return "".join(parts)
 
 
 # =========================================================================
@@ -328,8 +450,10 @@ def render_release_readiness(m: dict) -> str:
 
     if not cur_rel:
         parts.append('<div class="notice">No releases recorded yet in this '
-                     'workspace. Add one with <span class="mono">hotato release</span> '
-                     'and attach runs to see readiness here.</div>')
+                     'workspace. Your own checks are on <a class="drill" '
+                     'href="/local">Your results</a>; gate a release on them with '
+                     '<span class="mono">hotato prove --contracts contracts</span>.'
+                     '</div>')
         return "".join(parts)
 
     sparse = ('<span class="flag">low sample, N=%d</span>' % cur["sample_n"]
@@ -468,7 +592,7 @@ def render_scenario_matrix(m: dict) -> str:
 
     if not m["rows"]:
         parts.append('<div class="notice">No scenarios match. Add scenarios with '
-                     '<span class="mono">hotato scenario init</span> or clear the '
+                     '<span class="mono">hotato test new NAME</span> or clear the '
                      'filters.</div>')
         return "".join(parts)
 
@@ -900,8 +1024,8 @@ def render_production_health(m: dict) -> str:
     production_evidence = m.get("production_evidence")
     if not m["enough_history"] and m["ingested_total"] == 0:
         parts.append('<div class="notice">No conversations ingested yet. Pull '
-                     'production calls with <span class="mono">hotato production '
-                     'ingest</span> to populate health.</div>')
+                     'production calls with <span class="mono">hotato monitor run '
+                     '--stack STACK</span> to populate health.</div>')
         if production_evidence is None:
             return "".join(parts)
 
@@ -1508,11 +1632,13 @@ def render_calls_feed(m: dict, *, etag: Optional[str] = None) -> str:
              'not a gap.</p>']
 
     if not m.get("configured"):
-        parts.append('<div class="notice">Point the workspace at a production '
-                     'evidence database to see calls here: <span class="mono">'
-                     'hotato console --production-db DB</span> (or '
-                     '<span class="mono">hotato serve --production-db DB '
-                     '--score-production</span>).</div>')
+        parts.append('<div class="notice">The calls you scored with '
+                     '<span class="mono">hotato check</span> and '
+                     '<span class="mono">hotato scan</span> are on <a class="drill" '
+                     'href="/local">Your results</a>. This feed shows production '
+                     'calls: point the viewer at a production evidence database '
+                     'with <span class="mono">hotato ui --production-db DB '
+                     '--score-production</span>.</div>')
         return "".join(parts)
 
     src = m.get("source") or {}
@@ -1525,8 +1651,8 @@ def render_calls_feed(m: dict, *, etag: Optional[str] = None) -> str:
     if not (m.get("sidecar") or {}).get("present"):
         parts.append('<div class="notice">No score sidecar beside this evidence '
                      'database yet. Start scoring with <span class="mono">hotato '
-                     'console --production-db DB</span>, or build it once with '
-                     '<span class="mono">hotato serve --production-db DB '
+                     'ui --production-db DB --score-production</span>, or build it '
+                     'once with <span class="mono">hotato ui --production-db DB '
                      '--rebuild-scores</span>.</div>')
         return "".join(parts)
 
@@ -1936,12 +2062,12 @@ def _console_unwired_notice(m: dict, what: str) -> Optional[str]:
     if not m.get("configured"):
         return ('<div class="notice">Point the workspace at a production '
                 f'evidence database to see {_esc(what)} here: <span class="mono">'
-                'hotato console --production-db DB</span>.</div>')
+                'hotato ui --production-db DB --score-production</span>.</div>')
     if not (m.get("sidecar") or {}).get("present"):
         return ('<div class="notice">No score sidecar beside this evidence '
                 'database yet. Start scoring with <span class="mono">hotato '
-                'console --production-db DB</span>, or build it once with '
-                '<span class="mono">hotato serve --production-db DB '
+                'ui --production-db DB --score-production</span>, or build it '
+                'once with <span class="mono">hotato ui --production-db DB '
                 '--rebuild-scores</span>.</div>')
     return None
 
@@ -2050,7 +2176,7 @@ def render_review_queue(m: dict) -> str:
              '<p class="vsub">Calls the scorer flagged (at least one candidate '
              'moment). Record a pass or fail per flagged rubric under your '
              'name; each label is saved as one JSON file and feeds '
-             '<span class="mono">hotato rubric calibrate --review-labels</span>.'
+             '<span class="mono">hotato test calibrate --review-labels</span>.'
              '</p>',
              '<p class="vsub"><b>pass</b> = the call meets this rubric (the '
              'flag was wrong); <b>fail</b> = the call fails this rubric (the '
@@ -2180,9 +2306,9 @@ def render_landing_html(*, workspace: str, host_display: str = "") -> str:
         'this machine and is read-only. Open it with the access link that hotato '
         'printed in your terminal.</p>'
         '<ol>'
-        '<li>Switch to the terminal where you ran <code>hotato serve</code>.</li>'
+        '<li>Switch to the terminal where you ran <code>hotato ui</code>.</li>'
         '<li>Open the link it printed (it looks like the one below), or click it.</li>'
-        '<li>Closed that terminal? Run <code>hotato serve</code> again to reprint '
+        '<li>Closed that terminal? Run <code>hotato ui</code> again to reprint '
         'the link.</li>'
         '</ol>'
         f'<div class="urlbox">http://{host}/?token=…</div>'
@@ -2232,8 +2358,8 @@ def _epoch_iso(value) -> str:
 def render_alerts(m: dict) -> str:
     parts = ['<h2 class="vh">Alerts</h2>',
              '<p class="vsub">Every stored alert transition, newest first: the '
-             'production alert rules (<span class="mono">hotato production '
-             'alerts</span>) and the call monitor\'s rules (<span class="mono">'
+             'production alert rules (stored with the production evidence) '
+             'and the call monitor\'s rules (<span class="mono">'
              'hotato monitor run</span>), each from its own source.</p>']
     prod = m.get("production") or {}
     parts.append('<section class="card"><div class="cvsub">production alert '

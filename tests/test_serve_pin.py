@@ -547,7 +547,7 @@ def test_nav_reads_as_one_product_in_order(live):
     assert code == 200
     nav = re.search(r'<nav class="tabs">(.*?)</nav>', body, re.S).group(1)
     labels = re.findall(r">([^<>]+)</a>", nav)
-    assert labels == ["Calls", "Trends", "Monitor", "Alerts", "Review",
+    assert labels == ["Your results", "Calls", "Trends", "Monitor", "Alerts", "Review",
                       "Suite health",
                       "Failure clusters", "Failure records",
                       "Release readiness"]

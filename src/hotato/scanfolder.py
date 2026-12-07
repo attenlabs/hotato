@@ -105,10 +105,10 @@ __all__ = [
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus")
 
 SCAN_FOLDER_NOTE = (
-    "The health figure is a measured share -- dual-channel calls with zero "
-    "critical incidents over dual-channel calls analyzed -- never a blended "
-    "quality score; every category and every call keeps its own measured "
-    "numbers."
+    "The score, when one is shown, is this measured share times 100 -- "
+    "dual-channel calls with zero critical incidents over dual-channel calls "
+    "analyzed -- with no weights and nothing else blended in; every category "
+    "and every call keeps its own measured numbers."
 )
 
 # The one-line derivation printed beside the Voice Stability Score in the

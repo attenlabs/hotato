@@ -979,10 +979,11 @@ def _headline(inc: dict) -> str:
     t = f'{inc["t_sec"]:.2f} s'
     sk = inc.get("scan_kind")
     if sk == "overlap_while_agent_talking":
-        return (f'Agent talked over the caller for '
-                f'{float(m.get("overlap_sec") or 0.0):.2f} s at {t}')
+        return (f'Barge-in: the agent kept talking '
+                f'{float(m.get("overlap_sec") or 0.0):.2f} s after the caller '
+                f'cut in at {t}')
     if sk == "agent_start_during_caller":
-        return (f'Agent started talking over the caller for '
+        return (f'Talk-over: the agent started over the caller for '
                 f'{float(m.get("overlap_sec") or 0.0):.2f} s at {t}')
     if sk == "long_response_gap":
         gap = float(m.get("gap_sec") or 0.0)

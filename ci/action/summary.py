@@ -19,6 +19,8 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 LANES = ("Outcome", "Policy", "Conversation", "Speech", "Reliability")
+# The lane a pinned turn-taking contract itself is scored in (contract-verify).
+TURN_TAKING = "Turn-taking"
 _DIM_KEYS = ("outcome", "policy", "conversation", "speech")
 _TITLE = "VOICE CONVERSATION REGRESSION"
 _DETAIL_CAP = 140
@@ -355,10 +357,41 @@ def _contract_lanes(doc: Dict[str, Any]) -> List[str]:
                 )
             elif status == "INCONCLUSIVE":
                 per_dim[dim]["inconclusive"] += 1
-    lines = []
+    # The contracts themselves are turn-taking checks: their own lane comes
+    # first, so a FAIL headline always has the row that failed. The five
+    # conversation lanes are shown only when an embedded check ran in them;
+    # the rest are named once as not run (absent is never PASS).
+    tt = {"pass": 0, "fail": 0, "inconclusive": 0}
+    tt_reason = ""
+    for r in doc.get("results") or []:
+        if not r.get("scorable", True) or not r.get("verdict_eligible", True):
+            tt["inconclusive"] += 1
+        elif r.get("passed"):
+            tt["pass"] += 1
+        else:
+            tt["fail"] += 1
+            if not tt_reason:
+                m = r.get("measurement") or {}
+                tt_reason = (f"{r.get('id', '?')} expect={r.get('expect', '?')}"
+                             f" talk_over={m.get('talk_over_sec')}")
+    tt_status = _lane_status(tt)
+    if tt_status == "FAIL":
+        tt_detail = tt_reason + (f" ({tt['fail']} failing contracts)"
+                                 if tt["fail"] > 1 else "")
+    elif tt_status == "INCONCLUSIVE":
+        tt_detail = f"{tt['inconclusive']} contracts not scorable or refused"
+    elif tt_status == "PASS":
+        tt_detail = f"{tt['pass']} contracts pass"
+    else:
+        tt_detail = ""
+    lines = [_lane_line(TURN_TAKING, tt_status, tt_detail)]
+    not_run = []
     for key, name in zip(_DIM_KEYS, LANES[:4]):
         counts = per_dim[key]
         status = _lane_status(counts)
+        if status == "NOT_RUN":
+            not_run.append(name)
+            continue
         detail = ""
         if status == "FAIL":
             detail = reasons.get(key, f"{counts['fail']} failing checks")
@@ -367,7 +400,9 @@ def _contract_lanes(doc: Dict[str, Any]) -> List[str]:
         elif status == "PASS":
             detail = f"{counts['pass']} embedded checks pass"
         lines.append(_lane_line(name, status, detail))
-    lines.append(_reliability_lane(None))
+    not_run.append("Reliability")
+    lines.append("Not run: " + ", ".join(not_run)
+                 + " (no check in these contracts covers them)")
     return lines
 
 
