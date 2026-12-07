@@ -10736,12 +10736,14 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--max-time-to-yield", dest="max_time_to_yield", type=float,
                     default=None, metavar="SEC",
                     help="how late the agent's yield may be before the "
-                         "contract fails (default 1.5, half the scorer's "
+                         "contract fails, in seconds; at most this passes "
+                         "(default 1.5, half the scorer's "
                          "3.0 s search window)")
     pn.add_argument("--max-talk-over", dest="max_talk_over", type=float,
                     default=None, metavar="SEC",
                     help="how long the agent may talk over the caller "
-                         "before the contract fails (default 1.5)")
+                         "before the contract fails, in seconds; at most "
+                         "this passes (default 1.5)")
     pn.add_argument("--force", action="store_true",
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(pn, choices=("text", "json"))

@@ -320,8 +320,8 @@ def render_text(result: dict) -> str:
         + ("(your --expect)" if pin["expect_source"] == "--expect"
            else "(from the incident kind; pass --expect yield|hold to "
                 "decide yourself)"),
-        *([f"  limits:   yield within {pin['max_time_to_yield_sec']:g}s, "
-           f"talk-over under {pin['max_talk_over_sec']:g}s "
+        *([f"  limits:   yield within {pin['max_time_to_yield_sec']:g} s, "
+           f"talk-over at most {pin['max_talk_over_sec']:g} s "
            "(--max-time-to-yield / --max-talk-over to change)"]
           if pin.get("max_time_to_yield_sec") is not None else []),
         _contract.render_create_text(result),

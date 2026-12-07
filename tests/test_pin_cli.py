@@ -32,6 +32,8 @@ import struct
 import wave
 from importlib import resources
 
+import pytest
+
 from hotato import cli
 
 EXAMPLES = os.path.join(
@@ -338,3 +340,71 @@ def test_pin_does_not_write_the_os_login_into_the_contract(
     assert any('"reviewer": "Ada"' in open(os.path.join(d, f)).read()
                for d, _, fs in os.walk("contracts") for f in fs
                if f.endswith(".json"))
+
+
+# --- yield timing limits: saved, refused when bad, strict boundary -----------
+
+def _pin_json(tmp_path, monkeypatch, capsys, *flags):
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / "call.wav"
+    shutil.copy(_bundled("06-double-talk"), src)
+    apx = _autopsy(src, capsys)
+    rc = cli.main(["pin", f"{apx}#1", "--format", "json", *flags])
+    return rc
+
+
+def test_pin_saves_default_and_explicit_limits(tmp_path, monkeypatch, capsys):
+    assert _pin_json(tmp_path, monkeypatch, capsys,
+                     "--max-talk-over", "0.7") == 0
+    pin = json.loads(capsys.readouterr().out)["pin"]
+    assert pin["max_talk_over_sec"] == 0.7
+    assert pin["max_time_to_yield_sec"] == 1.5
+
+
+def test_pin_saves_explicit_max_time_to_yield(tmp_path, monkeypatch, capsys):
+    assert _pin_json(tmp_path, monkeypatch, capsys, "--max-time-to-yield",
+                     "0.8", "--force") == 0
+    pin = json.loads(capsys.readouterr().out)["pin"]
+    assert pin["max_time_to_yield_sec"] == 0.8
+    assert pin["max_talk_over_sec"] == 1.5
+
+
+@pytest.mark.parametrize("flag", ["--max-time-to-yield", "--max-talk-over"])
+@pytest.mark.parametrize("bad", ["0", "-1", "nan"])
+def test_pin_refuses_non_positive_limits(tmp_path, monkeypatch, capsys,
+                                         flag, bad):
+    rc = _pin_json(tmp_path, monkeypatch, capsys, f"{flag}={bad}")
+    assert rc != 0
+    assert _no_bundles()
+
+
+@pytest.mark.parametrize("flag", ["--max-time-to-yield", "--max-talk-over"])
+def test_pin_refuses_limits_with_expect_hold(tmp_path, monkeypatch, capsys,
+                                             flag):
+    rc = _pin_json(tmp_path, monkeypatch, capsys, "--expect", "hold",
+                   flag, "1.0")
+    assert rc != 0
+    assert _no_bundles()
+
+
+def _scored(time_to_yield, talk_over):
+    from hotato._engine.score import ScoreResult
+    return ScoreResult(caller_onset_sec=1.0, agent_talking_at_onset=True,
+                       did_yield=True, time_to_yield_sec=time_to_yield,
+                       talk_over_sec=talk_over, hop_sec=0.01)
+
+
+@pytest.mark.parametrize("measure", ["time_to_yield", "talk_over"])
+def test_limit_boundary_at_limit_passes_just_over_fails(measure):
+    from hotato._engine.score import evaluate
+    limit = 1.5
+    exp = {"yield": True, "max_time_to_yield_sec": limit,
+           "max_talk_over_sec": limit}
+
+    def verdict(v):
+        kw = {"time_to_yield": 0.1, "talk_over": 0.1}
+        kw[measure] = v
+        return evaluate(_scored(kw["time_to_yield"], kw["talk_over"]), exp)
+
+    assert verdict(limit).passed
+    assert not verdict(limit + 0.01).passed
