@@ -4,7 +4,7 @@ The report is the shareable artifact, so these tests pin the properties that
 make it trustworthy and portable: it is a SINGLE self-contained file (no
 external requests of any kind), it draws a real per-event timeline, every value
 on it is a real measurement the scorer produced, and no accuracy percentage or
-competitor vendor name ever leaks onto the page.
+other vendor name ever leaks onto the page.
 """
 
 import json

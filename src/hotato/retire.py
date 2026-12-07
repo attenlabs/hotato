@@ -58,7 +58,7 @@ RETIRED: tuple = (
     _r("optimize", 1, None,
        "the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts"),
     _r("import", 1, None,
-       "the competitor test-format importers are retired; write the case as a hotato test"),
+       "the third-party test-format importers are retired; write the case as a hotato test"),
     _r("pr", 1, None,
        "the GitHub Action posts the PR comment; hotato init ci installs it"),
     _r("issue", 1, None,

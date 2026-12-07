@@ -338,7 +338,7 @@ def test_buckets_forget_old_keys():
 
 
 def test_api_gets_429_with_retry_after_per_token(tmp_path):
-    app = make_app(tmp_path, rate_limit_per_min=60, rate_limit_burst=2)
+    app = make_app(tmp_path, rate_limit_per_min=1, rate_limit_burst=2)
     c = TestClient(app)
     h1 = {"Authorization": "Bearer token-one"}
     assert c.get("/api/v1/nothing", headers=h1).status_code != 429
@@ -353,7 +353,7 @@ def test_api_gets_429_with_retry_after_per_token(tmp_path):
 
 
 def test_pages_are_limited_per_address(tmp_path):
-    app = make_app(tmp_path, rate_limit_per_min=60, rate_limit_burst=1)
+    app = make_app(tmp_path, rate_limit_per_min=1, rate_limit_burst=1)
     c = TestClient(app)
     assert c.get("/login").status_code == 200
     r = c.get("/login")

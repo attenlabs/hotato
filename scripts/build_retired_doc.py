@@ -16,7 +16,7 @@ OUT = REPO_ROOT / "docs" / "RETIRED.md"
 
 WAVES = {
     1: ("Wave 1: nothing depends on them",
-        "The hosted team app, the leaderboard builder, the prompt optimiser, the competitor "
+        "The hosted team app, the leaderboard builder, the prompt optimiser, the third-party "
         "test importers and the pull request and issue helpers."),
     2: ("Wave 2: merged into check, scan, pin, prove, test and ui",
         "Fourteen ways to look at one call are now `check`. The nine vendor commands and the "
