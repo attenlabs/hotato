@@ -8,6 +8,8 @@
 <code>hotato cloud admin create-user</code>.</p>
 <p><a href="/login">Sign in</a></p>
 {% else %}
+<p class="lead">hotato scores every call your voice agent takes and finds the talk-over, missed interruptions, dead air and slow replies in it.{% if free_calls %} Free: {{ free_calls }} scored calls a month, no card.{% endif %}</p>
+<p class="muted">Next: connect your voice platform and your calls are scored as they end.</p>
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% if email_links and not first %}
 <form method="post" action="/signup/email">
