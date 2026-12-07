@@ -14,7 +14,7 @@
 # deploy/requirements-cloud.txt, installed with --require-hashes. hotato itself
 # is then built from this source with the locked setuptools and --no-deps, so the
 # build fetches nothing unhashed. Regenerate the lock: scripts/lock_cloud_deps.sh.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 WORKDIR /src
 COPY deploy/requirements-cloud.txt /tmp/requirements-cloud.txt
 RUN python -m venv /opt/venv \
@@ -24,7 +24,7 @@ COPY src ./src
 RUN /opt/venv/bin/pip install --no-cache-dir --no-deps --no-build-isolation . \
  && /opt/venv/bin/pip check
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 # Debian security fixes published after the pinned base digest. The CI image scan
 # (.github/workflows/supply-chain.yml) fails on any fixed HIGH/CRITICAL left over.
 RUN apt-get update \
