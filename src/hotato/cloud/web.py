@@ -214,27 +214,26 @@ def create_org_with_project(db: DbSession, user: m.User, org_name: str, project_
 
 
 FIRST_TOKEN_ERROR = ("The first account on this server needs the admin token "
-                     "(HOTATO_CLOUD_ADMIN_TOKEN). Paste it below, or open /signup?token=... "
-                     "from the server's own records.")
+                     "(HOTATO_CLOUD_ADMIN_TOKEN). Paste it below.")
 
 
 def first_account_rule(request: Request) -> str:
     """How a closed install (HOTATO_CLOUD_ALLOW_SIGNUP off) with no users opens its
     first account. Anyone who can reach /signup could otherwise claim the server.
 
-    - ``token``: an admin token is set (HOTATO_CLOUD_ADMIN_TOKEN); the sign-up form
-      must carry it (form field ``token``, or ``?token=`` on /signup fills it in).
-    - ``closed``: no admin token, and ``hotato cloud serve`` listens on a
-      non-loopback address, and HOTATO_CLOUD_OPEN_FIRST_SIGNUP is off: no
-      self-serve first account (use ``hotato cloud admin create-user``).
-    - ``open``: otherwise (loopback bind, the dev flag, or an app run without the
-      serve command, such as tests): the first visitor creates it, as before."""
+    - ``token``: an admin token is set (HOTATO_CLOUD_ADMIN_TOKEN); the sign-up
+      form must carry it in its ``token`` field (POST only, never the URL).
+    - ``open``: no admin token, and the server is explicitly local:
+      ``hotato cloud serve`` on a loopback address, or HOTATO_CLOUD_OPEN_FIRST_SIGNUP
+      (``open_first_signup``) on. The first visitor creates it.
+    - ``closed``: anything else, including any entrypoint other than ``serve``
+      (fails closed): use ``hotato cloud admin create-user``."""
     st = request.app.state.settings
     if st.admin_token:
         return "token"
-    if getattr(request.app.state, "public_bind", False) and not st.open_first_signup:
-        return "closed"
-    return "open"
+    if getattr(request.app.state, "local_bind", False) or st.open_first_signup:
+        return "open"
+    return "closed"
 
 
 def signup_open(request: Request, db: DbSession) -> bool:
@@ -285,15 +284,14 @@ def signup_page(request: Request, db: DbSession, status: int = 200, **extra):
     ctx = dict(open=signup_open(request, db), error=None, first=first,
                email_links=emailauth.links_ready(st),
                password_form=password_signup_open(request, db),
-               need_token=first and not st.allow_signup and first_account_rule(request) == "token",
-               token="")
+               need_token=first and not st.allow_signup and first_account_rule(request) == "token")
     ctx.update(extra)
     return render(request, "signup.html", status, **ctx)
 
 
 @router.get("/signup")
-def signup_form(request: Request, token: str = "", db: DbSession = Depends(get_db)):
-    resp = signup_page(request, db, token=token[:200])
+def signup_form(request: Request, db: DbSession = Depends(get_db)):
+    resp = signup_page(request, db)
     end_demo(request, resp)
     return resp
 

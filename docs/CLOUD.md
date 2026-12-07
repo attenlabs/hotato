@@ -17,9 +17,9 @@ read-only demo workspace and prints the URL and the first sign-in's password. Op
 upgrades and the one-click hosts: [`SELF-HOST.md`](SELF-HOST.md).
 
 Advanced: to pass every secret by hand, with no demo seed, use the manual compose file. The
-first account then comes from `/signup?token=<HOTATO_CLOUD_ADMIN_TOKEN>` (or
-`hotato cloud admin create-user` on the server): a server listening beyond loopback never
-hands its first account to whoever opens `/signup` first. After that sign-up closes unless
+first account then comes from `/signup` with `HOTATO_CLOUD_ADMIN_TOKEN` entered in its
+admin token field (or `hotato cloud admin create-user` on the server): only `hotato cloud
+serve` on loopback hands the first account to whoever opens `/signup` first. After that sign-up closes unless
 you set `HOTATO_CLOUD_ALLOW_SIGNUP=true`.
 
 ```bash
@@ -218,8 +218,9 @@ private-network host is refused when saved and skipped when a run delivers.
 |---|---|
 | `HOTATO_CLOUD_SECRET` | Required, 16+ characters. Encrypts stored API keys (Fernet) and keys CSRF tokens. The app refuses to start without it. Changing it makes saved connection keys unreadable: re-enter them. |
 | `DATABASE_URL` | SQLAlchemy URL. Default `sqlite:///hotato-cloud.sqlite3`. Postgres: `postgresql://user:pw@host/db`. |
-| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false: the first account needs `HOTATO_CLOUD_ADMIN_TOKEN` when one is set (form field, or `/signup?token=...`); with none set it is open only when `hotato cloud serve` listens on loopback, or with `HOTATO_CLOUD_OPEN_FIRST_SIGNUP=true`. |
-| `HOTATO_CLOUD_PROXY_SECRET` | A shared secret (16+ characters) an edge proxy sends in `X-Hotato-Proxy-Secret`. Only a request carrying it is counted by its `CF-Connecting-IP` address (rate limits, throttles, audit log). Unset = that header is ignored. |
+| `HOTATO_CLOUD_ALLOW_SIGNUP` | `true` lets anyone create an organisation. Default false: the first account needs `HOTATO_CLOUD_ADMIN_TOKEN` when one is set (entered in the sign-up form's admin token field); with none set it is open only when `hotato cloud serve` listens on loopback, or with `HOTATO_CLOUD_OPEN_FIRST_SIGNUP=true`. Every other entrypoint stays closed. |
+| `HOTATO_CLOUD_OPEN_FIRST_SIGNUP` | `true` opens a closed install's first account to whoever opens `/signup` when no admin token is set (dev boxes only). Default false. |
+| `HOTATO_CLOUD_PROXY_SECRET` | A shared secret (16+ characters) an edge proxy sends in `X-Hotato-Proxy-Secret`. Only a request carrying it is counted by its `X-Hotato-Client-IP` address, else its `CF-Connecting-IP` (rate limits, throttles, audit log); each must be an IP address. Unset or not matched = both headers are ignored. |
 | `HOTATO_CLOUD_SECURE_COOKIES` | Force the Secure cookie flag on or off. Default: on when the request is https. |
 | `HOTATO_CLOUD_TRUST_PROXY` | `true` when behind one reverse proxy: trust `X-Forwarded-Proto` and the last `X-Forwarded-For` hop. Leave false when exposed directly. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | Ingest body limit, default 8 MiB. |

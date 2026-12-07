@@ -4,8 +4,13 @@
 #   export POSTGRES_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
 #   docker compose -f docker-compose.cloud.yml up -d --build
 #
-# Then open http://127.0.0.1:8080 and create the first account. Keep the secret:
-# it decrypts the stored voice-platform API keys. See docs/CLOUD.md.
+# Then create the first account, one of two ways (the server listens beyond
+# loopback inside the container, so /signup does not open it to anyone):
+#   docker compose -f docker-compose.cloud.yml exec app \
+#     hotato-console exec hotato cloud admin create-user you@example.com
+# or export HOTATO_CLOUD_ADMIN_TOKEN (16+ characters; it also turns on the
+# operator API) before `up`, open http://127.0.0.1:8080/signup and enter it there.
+# Keep the secret: it decrypts the stored voice-platform API keys. See docs/CLOUD.md.
 services:
   app:
     build:
@@ -20,6 +25,7 @@ services:
       DATABASE_URL: postgresql://hotato:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/hotato
       HOTATO_CLOUD_ALLOW_SIGNUP: ${HOTATO_CLOUD_ALLOW_SIGNUP:-false}
       HOTATO_CLOUD_TRUST_PROXY: ${HOTATO_CLOUD_TRUST_PROXY:-false}
+      HOTATO_CLOUD_ADMIN_TOKEN: ${HOTATO_CLOUD_ADMIN_TOKEN:-}
     ports:
       - "127.0.0.1:8080:8080"   # put a TLS-terminating proxy in front for anything but local use
   db:

@@ -71,11 +71,13 @@ Operation (any install):
   database's connection limit.
 - ``HOTATO_CLOUD_PROXY_SECRET``: a shared secret the edge proxy in front of the
   server (a Cloudflare Worker) sends in the ``X-Hotato-Proxy-Secret`` header.
-  A request carrying it is trusted for its ``CF-Connecting-IP`` client address;
-  without it that header is ignored. Unset (or shorter than 16 characters) = off.
+  A request carrying it is trusted for its ``X-Hotato-Client-IP`` (else
+  ``CF-Connecting-IP``) client address; without it those headers are ignored. Unset (or shorter than 16 characters) = off.
 - ``HOTATO_CLOUD_OPEN_FIRST_SIGNUP``: ``true`` lets anyone who opens /signup create
-  the first account of a closed install served on a public address with no admin
-  token set (a throwaway dev box). Default off; see web.first_account_rule.
+  the first account of a closed install with no admin token set (a dev box, or an
+  app run without ``hotato cloud serve`` on loopback). Default off: such an
+  install opens its first account only through ``hotato cloud serve`` on a
+  loopback address; see web.first_account_rule.
 - ``HOTATO_CLOUD_LOG_FORMAT``: ``json`` writes one JSON object a line, with the
   request id and the fields Cloud Logging and Error Reporting read
   (observability.py). Default: plain text.
@@ -174,10 +176,11 @@ class Settings:
     # daily job removing it (HOTATO_CLOUD_DELETE_GRACE_DAYS).
     delete_grace_days: int = 7
     # Shared secret of the edge proxy (HOTATO_CLOUD_PROXY_SECRET): with it in
-    # X-Hotato-Proxy-Secret a request's CF-Connecting-IP is its client address.
+    # X-Hotato-Proxy-Secret a request's X-Hotato-Client-IP (else CF-Connecting-IP)
+    # is its client address.
     proxy_secret: str = ""
-    # A closed install on a public address with no admin token opens its first
-    # account to anyone (HOTATO_CLOUD_OPEN_FIRST_SIGNUP). Default off.
+    # A closed install with no admin token opens its first account to anyone
+    # (HOTATO_CLOUD_OPEN_FIRST_SIGNUP). Default off: only `serve` on loopback does.
     open_first_signup: bool = False
 
     @classmethod

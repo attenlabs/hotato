@@ -276,19 +276,21 @@ def client_address(settings, header, peer: str) -> str:
     header (lowercase name, "" when absent); ``peer`` is the socket's address.
 
     1. The edge proxy's shared secret (HOTATO_CLOUD_PROXY_SECRET) in
-       X-Hotato-Proxy-Secret, compared in constant time: CF-Connecting-IP, when it
-       is an IP address. Never trusted without the secret.
+       X-Hotato-Proxy-Secret, compared in constant time: X-Hotato-Client-IP (the
+       proxy's own copy of the visitor's address; Cloudflare may overwrite
+       CF-Connecting-IP on a Worker's fetch), else CF-Connecting-IP, whichever
+       first is an IP address. Neither is trusted without the secret.
     2. HOTATO_CLOUD_TRUST_PROXY: the last X-Forwarded-For entry.
     3. The socket's peer address."""
     want = settings.proxy_secret
     if want:
         sent = header("x-hotato-proxy-secret") or ""
         if hmac.compare_digest(sent.encode("utf-8", "replace"), want.encode()):
-            cf = (header("cf-connecting-ip") or "").strip()
-            try:
-                return str(ipaddress.ip_address(cf))[:45]
-            except ValueError:
-                pass
+            for name in ("x-hotato-client-ip", "cf-connecting-ip"):
+                try:
+                    return str(ipaddress.ip_address((header(name) or "").strip()))[:45]
+                except ValueError:
+                    continue
     if settings.trust_proxy:
         fwd = header("x-forwarded-for") or ""
         if fwd:

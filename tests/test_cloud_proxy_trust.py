@@ -106,6 +106,17 @@ def test_cf_connecting_ip_ignored_when_no_secret_configured():
     assert client_address(_St(""), _hdr(h), "10.0.0.1") == "10.0.0.1"
 
 
+def test_hotato_client_ip_first_with_the_secret():
+    h = {"x-hotato-client-ip": "203.0.113.9", "cf-connecting-ip": "172.70.1.1"}
+    assert client_address(_St(PROXY), _hdr(h), "10.0.0.1") == "10.0.0.1"
+    h["x-hotato-proxy-secret"] = PROXY
+    assert client_address(_St(PROXY), _hdr(h), "10.0.0.1") == "203.0.113.9"
+    h["x-hotato-client-ip"] = "garbage"           # not an address: CF-Connecting-IP
+    assert client_address(_St(PROXY), _hdr(h), "10.0.0.1") == "172.70.1.1"
+    h["x-hotato-proxy-secret"] = "nope"
+    assert client_address(_St(PROXY), _hdr(h), "10.0.0.1") == "10.0.0.1"
+
+
 def test_cf_connecting_ip_must_be_an_address():
     h = {"cf-connecting-ip": "not-an-ip", "x-hotato-proxy-secret": PROXY}
     assert client_address(_St(PROXY), _hdr(h), "10.0.0.1") == "10.0.0.1"
@@ -123,7 +134,8 @@ def test_rate_limit_counts_the_client_not_the_proxy():
     c = client(app)
 
     def get(ip, secret=PROXY):
-        return c.get("/login", headers={"CF-Connecting-IP": ip, "X-Hotato-Proxy-Secret": secret})
+        return c.get("/login", headers={"X-Hotato-Client-IP": ip, "CF-Connecting-IP": "172.70.1.1",
+                                        "X-Hotato-Proxy-Secret": secret})
 
     assert get("203.0.113.1").status_code == 200
     assert get("203.0.113.2").status_code == 200      # a second client, own bucket
@@ -150,32 +162,38 @@ def test_closed_install_first_account_needs_admin_token():
     assert signup(client(app), "b@example.com", token=ADMIN).status_code == 403
 
 
-def test_signup_page_fills_token_from_query():
+def test_signup_page_never_takes_token_from_query():
     app = make_app(allow_signup=False, admin_token=ADMIN)
-    c = client(app)
-    page = c.get(f"/signup?token={ADMIN}").text
-    assert f'value="{ADMIN}"' in page
+    assert ADMIN not in client(app).get(f"/signup?token={ADMIN}").text
 
 
-def test_closed_install_public_bind_without_token_refuses_first_account():
+@pytest.mark.parametrize("local_bind", [None, False])
+def test_closed_install_without_token_fails_closed(local_bind):
     app = make_app(allow_signup=False)
-    app.state.public_bind = True    # what `hotato cloud serve --host 0.0.0.0` sets
+    if local_bind is not None:      # False: `hotato cloud serve --host 0.0.0.0`
+        app.state.local_bind = local_bind   # None: any other entrypoint
     c = client(app)
     page = c.get("/signup").text
     assert "hotato cloud admin create-user" in page and "HOTATO_CLOUD_ADMIN_TOKEN" in page
     assert signup(c).status_code == 403 and users(app) == 0
 
 
-def test_dev_flag_opens_first_account_on_public_bind():
+def test_dev_flag_opens_first_account():
     app = make_app(allow_signup=False, open_first_signup=True)
-    app.state.public_bind = True
     assert signup(client(app)).status_code == 303
 
 
-def test_loopback_without_token_keeps_first_account_open():
+def test_loopback_serve_without_token_keeps_first_account_open():
     app = make_app(allow_signup=False)
-    app.state.public_bind = False   # `hotato cloud serve` on 127.0.0.1 (the default)
+    app.state.local_bind = True     # `hotato cloud serve` on 127.0.0.1 (the default)
     assert signup(client(app)).status_code == 303
+
+
+def test_admin_token_beats_loopback_and_dev_flag():
+    app = make_app(allow_signup=False, admin_token=ADMIN, open_first_signup=True)
+    app.state.local_bind = True
+    assert signup(client(app)).status_code == 403
+    assert signup(client(app), token=ADMIN).status_code == 303
 
 
 def test_open_signup_ignores_the_admin_token():
@@ -194,7 +212,7 @@ def test_email_link_cannot_claim_token_gated_first_account(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_serve_marks_public_bind(monkeypatch):
+def test_serve_marks_local_bind(monkeypatch):
     import uvicorn
 
     from hotato.cloud import cli
@@ -202,5 +220,5 @@ def test_serve_marks_public_bind(monkeypatch):
     monkeypatch.setenv("HOTATO_CLOUD_SECRET", SECRET)
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app, host=kw["host"]))
-    assert cli.serve("0.0.0.0", 8080) == 0 and seen["app"].state.public_bind is True
-    assert cli.serve("127.0.0.1", 8080) == 0 and seen["app"].state.public_bind is False
+    assert cli.serve("0.0.0.0", 8080) == 0 and seen["app"].state.local_bind is False
+    assert cli.serve("127.0.0.1", 8080) == 0 and seen["app"].state.local_bind is True

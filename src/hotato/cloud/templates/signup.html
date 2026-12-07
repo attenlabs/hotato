@@ -7,7 +7,7 @@
 {% if first %}
 <p>This server has no account yet, and it does not open the first one to whoever reaches this page.
 On the server run <code>hotato cloud admin create-user</code>, or set <code>HOTATO_CLOUD_ADMIN_TOKEN</code>
-and open <code>/signup?token=...</code>.</p>
+and enter it on this page.</p>
 {% else %}
 <p>Sign-up is closed on this server. Ask an organisation owner for an invite link, or on the server run
 <code>hotato cloud admin create-user</code>.</p>
@@ -31,7 +31,7 @@ and open <code>/signup?token=...</code>.</p>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   {% if need_token %}
   <label for="token">Admin token (HOTATO_CLOUD_ADMIN_TOKEN)</label>
-  <input id="token" name="token" type="password" autocomplete="off" required value="{{ token }}">
+  <input id="token" name="token" type="password" autocomplete="off" required>
   {% endif %}
   <label for="org_name">Organisation name</label>
   <input id="org_name" name="org_name" required maxlength="200">
