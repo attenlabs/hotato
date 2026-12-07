@@ -47,6 +47,7 @@
 {% else %}<p class="muted nm small">Speech of each party from the stored timeline, with one marker per incident.</p>{% endif %}
 </section>
 {% endif %}
+{% if call.evidence_note and not has_audio %}<p role="status">{{ call.evidence_note|capitalize }}.</p>{% endif %}
 
 {% if timeline %}
 <section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>

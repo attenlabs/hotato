@@ -52,6 +52,19 @@ the event write can repeat that one alert; the cooldown and PagerDuty's dedup
 key absorb it. If more than `--limit` calls arrive between cycles the oldest are
 skipped and a warning says so.
 
+In the team app, the monitor (scheduled pulls, "Pull calls now" and the
+end-of-call webhooks) also:
+
+- skips a call that started before the workspace's calls retention window. It
+  is not fetched, scored, stored or alerted on, and opens no incident.
+- keeps a scored call's recording, speech timeline and vendor transcript on the
+  call page, under the recordings and transcripts retention windows.
+- uploads the recording to the artifact bucket when one is configured. If the
+  bucket refuses it twice, the bytes wait in the database (up to 25 MB a file
+  and 500 MB a project), and the project's next run uploads them from any
+  instance. Over those limits, or if the database write fails, the call keeps
+  no recording and its page says "Recording not kept: storage was unavailable".
+
 Mono recordings follow the project's usual rule: they are refused unless you
 pass `--allow-mono`, and are then reported best-effort (silence timing only)
 with `score: null`. Rules on `score` skip such calls; incident rules still
@@ -150,7 +163,7 @@ A JSON list (or `{"rules": [...]}`) of:
 | `when` | a metric test, an incident test, or a drift test |
 | `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
 | `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
-| `cooldown_min` | minutes before a still-matching rule alerts again (default 15) |
+| `cooldown_min` | minutes after an alert before the rule alerts again, and minutes without a match before an open incident resolves (default 15) |
 
 Metric test: `{"metric", "op", "value"}`; `op` is `<`, `>`, `<=` or `>=`.
 Metrics: `score`, `incident_count`, `critical_count`, `warning_count`,
@@ -181,14 +194,18 @@ state and shown by `hotato monitor trends`.
 
 State is per rule and agent. A rule alerts when it matches and is not within its
 cooldown; a delivery that fails does not start the cooldown, so the next call
-retries it.
+retries it. An open incident resolves once its last scored call was clean and
+`cooldown_min` has passed since the rule last matched, checked on each call and
+at the end of every cycle, so it resolves without waiting for another call. A
+rule that flaps (a match, a clean call, a match) inside its cooldown stays one
+incident.
 
 ## Channels
 
 | Channel | Destination | Behaviour |
 | --- | --- | --- |
 | `slack` | `--slack-webhook-url` or `HOTATO_SLACK_WEBHOOK_URL` | Block Kit message: rule, call id, stack and agent, score, incidents, report link |
-| `pagerduty` | `--pagerduty-routing-key` or `HOTATO_PAGERDUTY_ROUTING_KEY` (Events API v2) | `trigger` with `dedup_key` `hotato-<rule id>-<agent id>`; `resolve` with the same key when the rule stops matching |
+| `pagerduty` | `--pagerduty-routing-key` or `HOTATO_PAGERDUTY_ROUTING_KEY` (Events API v2) | `trigger` with `dedup_key` `hotato-<rule id>-<agent id>`; `resolve` with the same key when the incident resolves (see above) |
 | `webhook` | `--webhook-url` or `HOTATO_MONITOR_WEBHOOK_URL` | JSON via the same sender as `--notify`: `kind: "monitor-alert"`, rule, call, agent, score, incidents, report path |
 | `teams` | `--teams-webhook-url` or `HOTATO_TEAMS_WEBHOOK_URL` (a Teams incoming webhook) | MessageCard: rule, call id, stack and agent, score, incidents, an "Open in hotato" button when the report link is a URL |
 | `email` | `--email-to` or `HOTATO_ALERT_EMAIL_TO` (comma separated, up to 20), plus the SMTP relay below | Plain-text message, subject `Hotato alert: <rule> on call <id>`: rule, call, score, incidents, report link |
