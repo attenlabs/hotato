@@ -66,7 +66,14 @@ def score_file(state, db: DbSession, project: m.Project, path: str, filename: st
     if existing is not None:
         return {"call_id": cid, "pk": existing.id, "status": "duplicate"}
     now = now or m.utcnow()
-    real = db.get(m.ProjectMonitor, project.id)
+    db.commit()   # nothing of the caller's is held open while this waits its turn
+    with monitoring.project_run_lock(state, project.id):
+        return _score(state, db, project, path, filename, cid, now)
+
+
+def _score(state, db: DbSession, project: m.Project, path: str, filename: str, cid: str,
+           now) -> Dict[str, Any]:
+    real = db.get(m.ProjectMonitor, project.id, populate_existing=True)
     if real is None:
         real = m.ProjectMonitor(project_id=project.id, schedule="off", state={})
         db.add(real)
@@ -87,11 +94,20 @@ def score_file(state, db: DbSession, project: m.Project, path: str, filename: st
     def fetch(_stack, _cid, _creds, dest_wav, allow_mono=False):
         target = os.path.splitext(dest_wav)[0] + ext
         shutil.copyfile(path, target)
-        return target
+        if ext == ".wav":
+            return target
+        # a compressed file is decoded once, so the recording the call keeps is
+        # the WAV it was scored on (a missing ffmpeg is an unreadable upload)
+        from .. import autopsy
+
+        return autopsy._resolve_input(target, os.path.dirname(target))
 
     item = {"id": cid, "created": epoch, "agent_id": None}
     with tempfile.TemporaryDirectory(prefix="hotato-upload-") as work:
-        store = monitoring.DbStore(db, project, row, work, epoch - 60, now)
+        # with settings, the call keeps its recording, timeline and reply times
+        # (evidence.keep), as a pulled call does: playable and pinnable
+        store = monitoring.DbStore(db, project, row, work, epoch - 60, now,
+                                   settings=state.settings)
         mon = _UploadMonitor(
             STACK, store, rules, dest, creds={}, limit=1, allow_mono=True,
             lister=lambda *a, **k: [dict(item)], fetcher=fetch, clock=lambda: epoch,

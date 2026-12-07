@@ -239,10 +239,16 @@ def verify_command(item: m.TestSetItem) -> str:
 def pick_incident(incidents: Sequence[Dict[str, Any]], at_s: Optional[float] = None
                   ) -> Optional[Dict[str, Any]]:
     """The barge-in or talk-over to pin: the one at ``at_s`` when given, else
-    the first critical one, else the first one (turns.pin_target)."""
+    the first critical one, else the first one (turns.pin_target). Without
+    ``at_s`` only a failing one is picked (a talk-over or a missed
+    interruption; ``fault`` as callview.incidents_for labels it): never an
+    interruption the agent yielded to, so a call that failed for dead air or
+    a slow reply has nothing to pin rather than an unrelated moment that passes."""
     norm = [dict(i, type=str(i.get("type") or "").replace("_", "-")) for i in incidents or []]
     if at_s is not None and not math.isfinite(at_s):
         return None
+    if at_s is None:
+        norm = [i for i in norm if i.get("fault", True)]
     target = turns.pin_target(norm, at_s)
     if target is None or (at_s is not None and abs(float(target.get("at_s") or 0) - at_s) >= 0.02):
         return None

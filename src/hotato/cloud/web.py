@@ -448,10 +448,14 @@ def _base(request, ctx: ProjectCtx, user, db, section, **extra):
 def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
              user=Depends(require_user), db: DbSession = Depends(get_db)):
     ov = queries.overview(db, ctx.project.id)
-    if _needs_setup(request, db, ctx, ov):
+    n_samples = sample_calls(db, ctx)
+    # the sample calls are the demo's, not the customer's: they never stand in
+    # for a first call of their own
+    own_calls = max(0, (ov["total_calls"] or 0) - n_samples)
+    if _needs_setup(request, db, ctx, ov, own_calls):
         return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
     return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov,
-                                                    n_samples=sample_calls(db, ctx)))
+                                                    n_samples=n_samples, own_calls=own_calls))
 
 
 # ---------------------------------------------------------------------- calls
@@ -1229,10 +1233,11 @@ def _conns(db, project_id) -> dict:
         m.Connection.project_id == project_id).order_by(m.Connection.provider))}
 
 
-def _needs_setup(request, db, ctx, ov) -> bool:
-    """A project with no connection, no calls and no test runs opens on the
-    setup steps instead of an empty Overview (``?setup=skip`` shows the Overview)."""
-    if ov["total_calls"] or ov["latest_run"] or request.query_params.get("setup") == "skip":
+def _needs_setup(request, db, ctx, ov, own_calls: int) -> bool:
+    """A project with no connection, no calls of its own (sample calls do not
+    count) and no test runs opens on the setup steps instead of the Overview
+    (``?setup=skip`` shows the Overview)."""
+    if own_calls or ov["latest_run"] or request.query_params.get("setup") == "skip":
         return False
     return not _conns(db, ctx.project.id)
 
@@ -1744,11 +1749,30 @@ def writer_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
     return ctx
 
 
+def _ensure_timing(db, c: m.Call, audio: Optional[str]) -> None:
+    """Measure the reply times of a call that keeps its recording but carries
+    no timing block (a call stored by 1.26.0 lost it when its speech timeline
+    was kept), once, and store them (timing.ensure; the worker backfills the
+    rest). A recording that cannot be measured is marked, never retried."""
+    if not audio:
+        return
+    tl = c.timeline if isinstance(c.timeline, dict) else {}
+    if timing.current(tl.get("timing")) or timing.failed(c):
+        return
+    try:
+        timing.ensure(c, audio)
+        db.commit()
+    except Exception:  # noqa: BLE001 - the page shows the call without reply times
+        db.rollback()
+        log.exception("call %s: reply times not measured", c.id)
+
+
 def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
     """The call page: header, audio, the two-channel waveform with incident
     markers, the turn timeline, transcript, metric verdicts, comments, tags."""
     settings = request.app.state.settings
     audio = simrun.audio_file(settings, c.audio_path)
+    _ensure_timing(db, c, audio)
     tl = c.timeline if isinstance(c.timeline, dict) else None
     # a call is offered as a CI test when it carries a critical barge-in or
     # talk-over: the moment `hotato pin` turns into a yield contract
@@ -1895,10 +1919,20 @@ def _testset_done(ctx, request, db, added: int, notes: list, user=None):
 
 
 def _pin_call(request, ctx, user, db, c: m.Call, expect="yield", at_s=None):
-    incident = testset.pick_incident(callview.incidents_for(c, _tl(c)), at_s)
+    incidents = callview.incidents_for(c, _tl(c))
+    incident = testset.pick_incident(incidents, at_s)
+    if incident is None and at_s is None:
+        failed = sorted({i["fault"] for i in incidents if i["fault"]} - set(_PIN_FAULTS))
+        if failed:
+            raise testset.TestSetError(
+                f"This call failed for {' and '.join(failed)}, not a talk-over or missed "
+                "interruption; a contract pins one of those, so nothing was pinned.")
     return testset.add(request.app.state.settings, db, ctx.project, user, source_kind="call",
                        source_pk=c.id, label=c.call_id, audio_rel=c.audio_path,
                        incident=incident, expect=expect, agent_id=c.agent_id)
+
+
+_PIN_FAULTS = (timing.TALK_OVER, timing.MISSED)   # the faults a contract can pin
 
 
 @router.post("/p/{pid}/calls/{call_pk}/testset", dependencies=[Depends(csrf_guard)])
