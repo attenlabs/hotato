@@ -15,7 +15,9 @@ permissions:
   contents: read
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # ubuntu-latest (26.04) has no Python 3.9 for setup-python; 24.04 still ships it,
+    # and 3.9 is the requires-python floor this matrix exists to exercise.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       matrix:
