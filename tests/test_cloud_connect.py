@@ -647,13 +647,14 @@ def test_upload_is_a_plain_def_and_a_body_over_the_cap_is_refused(monkeypatch):
     assert stored(app, b.pid) == {}
 
 
-def test_the_trends_nav_link_appears_only_when_the_trends_route_exists():
+def test_every_project_page_has_a_trends_tab_that_opens_the_trends_page():
     app = make()
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
-    assert ">Trends</a>" not in b.c.get(f"{p}/alerts").text
-    app.add_api_route("/p/{pid}/trends", lambda pid: "ok", methods=["GET"])
-    assert f'<a href="{p}/trends" >Trends</a>' in b.c.get(f"{p}/alerts").text
+    for page in ("/alerts", "/calls", "/agents", "/settings", "/trends"):
+        nav = b.c.get(f"{p}{page}").text.split('<nav class="main"', 1)[1].split("</nav>", 1)[0]
+        assert f'<a href="{p}/trends"' in nav and ">Trends</a>" in nav, page
+    assert b.c.get(f"{p}/trends").status_code == 200
 
 
 def test_changing_the_monitor_connection_revokes_the_stored_webhook_token():
