@@ -38,6 +38,7 @@ from typing import Any, Callable, Dict, List, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session as DbSession
 
+from .. import errors as _errors
 from . import db as m
 
 log = logging.getLogger(__name__)
@@ -290,7 +291,7 @@ def publish_recording(settings, db: DbSession, project_id: str, call: m.Call,
             m.PendingEvidence.project_id == project_id,
             m.PendingEvidence.name != rel)) or 0
         if size <= STAGE_FILE_CAP and staged + size <= STAGE_PROJECT_CAP:
-            with open(full, "rb") as fh:
+            with _errors.open_regular(full, "rb") as fh:
                 data = fh.read()
             with db.begin_nested():
                 db.execute(delete(m.PendingEvidence).where(m.PendingEvidence.name == rel))
