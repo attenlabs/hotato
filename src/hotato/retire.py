@@ -178,6 +178,11 @@ EXEMPT = {
     "monitor": "kept in this release; monitoring stays until its place in the one job is settled",
 }
 
+#: A retired command that stays live when one of these flags is present; every other form stays retired.
+EXEMPT_WITH_FLAG = {
+    "run": ("--suite",),  # hotato's own CI (.github/workflows/hotato.yml, scripts/pr_comment.py) scores the self-test suite
+}
+
 _BY_OLD = {r.old: r for r in RETIRED if not r.when}
 _VARIANTS: dict = {}
 for _row in RETIRED:
@@ -207,6 +212,9 @@ def lookup(path, argv=()) -> Optional[Row]:
         key = " ".join(toks[:n])
         row = _BY_OLD.get(key)
         if row is not None:
+            if key in EXEMPT_WITH_FLAG and any(
+                    t == f or t.startswith(f + "=") for f in EXEMPT_WITH_FLAG[key] for t in argv):
+                return None
             for var in _VARIANTS.get(key, ()):
                 if any(t == f or t.startswith(f + "=") for f in var.when for t in argv):
                     return var

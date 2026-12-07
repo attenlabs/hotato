@@ -3,7 +3,7 @@
 # Three jobs:
 #   1. sanity ..................... build sdist + wheel from a clean checkout,
 #      confirm server.json's version matches pyproject.toml, install the built
-#      wheel into a fresh venv, and smoke-test it (`hotato bench run`).
+#      wheel into a fresh venv, and smoke-test it (`hotato run --suite barge-in`).
 #      Runs on every version tag push and on manual dispatch. PURELY A CHECK:
 #      it does not publish anything anywhere.
 #   2. publish-mcp-registry ....... runs on every version tag, see the block below. Wires
@@ -95,7 +95,7 @@ jobs:
         run: |
           python -m venv /tmp/release-venv
           /tmp/release-venv/bin/pip install dist/*.whl
-          /tmp/release-venv/bin/hotato bench run --out /tmp/release-bench.json
+          /tmp/release-venv/bin/hotato run --suite barge-in --format json > /dev/null
           /tmp/release-venv/bin/hotato --version
 
       # CycloneDX SBOM(s), generated offline straight from pyproject.toml (no

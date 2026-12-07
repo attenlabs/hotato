@@ -23,6 +23,7 @@ Not retired in this release (the proof-sprint kit runs the first four, monitorin
 - `hotato suite run`: run by the GitHub Action (ci/action) in suite mode.
 - `hotato record render`: run by the GitHub Action (ci/action) for the Failure Record set.
 - `hotato monitor`: kept in this release; monitoring stays until its place in the one job is settled.
+- `hotato run --suite`: kept while hotato's own CI scores the self-test suite with it; every other `hotato run` form is retired.
 
 ## Wave 1: nothing depends on them
 

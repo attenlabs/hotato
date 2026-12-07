@@ -163,7 +163,8 @@ def test_notice_wording_without_a_replacement():
 
 def test_a_flag_selects_the_variant_notice():
     assert "check WAV" in retire.notice("run", ["--stereo", "w.wav", "--onset", "3"])
-    assert "bench run" in retire.notice("run", ["--suite", "barge-in"])
+    assert retire.notice("run", ["--suite", "barge-in"]) is None  # kept live for hotato's own CI
+    assert "bench run" in retire.notice("run", ["--scenarios", "dir"])
     assert "two-channel WAV" in retire.notice("run", ["--caller", "c.wav", "--agent", "a.wav"])
 
 
@@ -199,10 +200,10 @@ def test_the_lab_spelling_prints_the_same_notice():
 
 
 def test_json_stdout_stays_valid_json_with_the_notice_on():
-    rc, out, err = _run(["run", "--suite", "barge-in", "--format", "json"])
+    rc, out, err = _run(["doctor", "--format", "json"])
     assert rc == 0
     json.loads(out)
-    assert "hotato run is retired" in err
+    assert "hotato doctor is retired" in err
 
 
 def test_a_kept_command_prints_no_notice():
@@ -472,7 +473,7 @@ def _teaching_lines(text):
             continue
         for m in pat.finditer(line):
             path = m.group(1) + (" " + m.group(2) if m.group(2) else "")
-            row = retire.lookup(path)
+            row = retire.lookup(path, line[m.end():].split())
             if (row and not any(path == e or path.startswith(e + " ") for e in retire.EXEMPT)
                     # a bare parent of a live subcommand (`hotato pr`, for `pr comment`) is not a teaching line
                     and not (len(path.split()) == 1 and retire._has_exempt_child([path]))):
@@ -539,9 +540,6 @@ def test_every_command_the_action_runs_prints_no_notice():
 #: the only places a retired command may still be named: its own table page and the archive
 CODE_ALLOW = (
     "docs/RETIRED.md", "docs/retired/",
-    # no live equivalent: the PR comment and gate read the `run --suite` envelope
-    # (events, exit_code) that scripts/pr_comment.py renders; bench run has another shape
-    ".github/workflows/hotato.yml",
 )
 CODE_ROOTS = ("examples", "adapters", "ci", ".github/workflows", "deploy", "Dockerfile", "docker-compose.yml")
 
@@ -567,7 +565,7 @@ def _invocations(text):
             continue
         for m in pat.finditer(line):
             path = m.group(1) + (" " + m.group(2) if m.group(2) else "")
-            row = retire.lookup(path)
+            row = retire.lookup(path, line[m.end():].split())
             if row and not any(path == e or path.startswith(e + " ") for e in retire.EXEMPT) \
                     and not (len(path.split()) == 1 and retire._has_exempt_child([path])):
                 hits.append((i, path, line.strip()[:100]))
@@ -587,3 +585,14 @@ def test_no_code_or_example_invokes_a_retired_command():
         for i, path, line in _invocations(text):
             bad.append(f"{name}:{i}: {path}: {line}")
     assert not bad, "\n".join(bad[:80])
+
+
+def test_run_suite_is_live_and_every_other_run_form_is_retired():
+    assert retire.lookup("run", ["--suite", "barge-in", "--format", "json"]) is None
+    assert retire.lookup("run", ["--suite=barge-in"]) is None
+    assert retire.lookup("run", ["call.wav"]) is not None
+    assert retire.lookup("run", ["--scenarios", "dir"]) is not None
+    assert _invocations("hotato run --suite barge-in --format json") == []
+    assert _invocations("      run: hotato run call.wav --onset 3")
+    rc, _, err = _run(["run", "--suite", "barge-in", "--format", "json", "--no-fail"])
+    assert "retired" not in err.lower()

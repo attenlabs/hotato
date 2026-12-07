@@ -66,6 +66,9 @@ def render() -> str:
     ]
     for path, why in retire.EXEMPT.items():
         lines.append(f"- `hotato {path}`: {why}.")
+    for path, flags in retire.EXEMPT_WITH_FLAG.items():
+        lines.append(f"- `hotato {path} {' '.join(flags)}`: kept while hotato's own CI scores the self-test suite with it; "
+                     f"every other `hotato {path}` form is retired.")
     lines.append("")
     for wave, (title, blurb) in WAVES.items():
         rows = [r for r in retire.RETIRED if r.wave == wave]
