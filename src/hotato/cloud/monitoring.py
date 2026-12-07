@@ -20,8 +20,11 @@ plus the Call rows make a repeated run pull nothing it already stored.
 
 A Free organisation at its scored-call allowance is skipped: the run records
 "limit", and one notice per month goes to the project's destinations, never an
-alert per call or per run. Recordings and autopsy files live in a scratch
-directory removed after each run; nothing of the audio is kept.
+alert per call or per run. Each stored call keeps its evidence (evidence.py):
+the two-channel recording under the artifact root, the speech timeline and the
+vendor transcript, under the workspace's retention settings; the autopsy files
+live in a scratch directory removed after each run. Every alert transition is
+an AlertEvent row (the project's alert log and its fired count).
 
 Email alerts go through the operator's SMTP relay, so each organisation has a
 daily cap on them (HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY, default 200, 0 = none):
@@ -47,7 +50,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
 from .. import monitor as _mon
-from . import connections, schemas, timing, usage
+from . import connections, evidence, schemas, timing, usage
 from . import db as m
 from .security import new_id
 from .simcases import _host_is_private
@@ -305,15 +308,19 @@ def smtp_ready() -> bool:
 
 class DbStore:
     """The store :class:`hotato.monitor.Monitor` writes to, over the database:
-    a stored call is a Call row, the state is the ProjectMonitor row. Audio and
-    autopsy files go to ``work_dir``, a scratch directory the caller removes.
+    a stored call is a Call row, the state is the ProjectMonitor row, an alert
+    transition is an AlertEvent row. Audio and autopsy files are scored in
+    ``work_dir``, a scratch directory the caller removes; with ``settings`` a
+    stored call keeps its recording, timeline and transcript (evidence.keep).
     ``count_usage=False`` stores calls without plan usage (the seeded demo)."""
 
     def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
                  work_dir: str, default_cursor: float, now: dt.datetime, *,
-                 count_usage: bool = True):
+                 count_usage: bool = True, settings: Any = None):
         self.db, self.project, self.row, self.now = db, project, row, now
-        self.count_usage = count_usage
+        self.count_usage, self.settings = count_usage, settings
+        self.kept = {"recording": 0, "timeline": 0, "transcript": 0}
+        self.alerts: List[dict] = []   # transitions of the call being stored
         self.root = self.events_dir = work_dir
         self.audio_dir = os.path.join(work_dir, "audio")
         self.autopsy_dir = os.path.join(work_dir, "autopsy")
@@ -353,6 +360,7 @@ class DbStore:
         # a fresh object, so the JSON column is seen as changed
         self.row.state = json.loads(json.dumps(
             dict(old, pending=st["pending"], rules=st["rules"])))
+        self._add_alerts()  # a resolve the end-of-run sweep logged
 
     def write_event(self, event: dict) -> str:
         doc = {k: v for k, v in event.items() if not k.startswith("_")}
@@ -361,12 +369,81 @@ class DbStore:
             doc["timing"] = json.loads(json.dumps(block))
         doc["report_path"] = None  # the autopsy files are scratch, removed after the run
         ev = schemas.validate_event(doc)
+        if self._past_calls_window(ev):
+            # a backfilled call the workspace's retention already removes is not
+            # stored, nor are its alert rows (they name the call)
+            self.alerts = []
+            return ev["call_id"]
         upsert_call(self.db, self.project, ev, pk=self.pks.get(ev["call_id"]),
                     count_usage=self.count_usage and bool(event.get("_analyzed")),
                     seen_at=self.now)
-        self.db.commit()
+        self._add_alerts()  # after the call row: each names it
+        self.db.commit()  # the call is stored whatever happens to its evidence
+        if self.settings is not None:
+            self._keep(ev["call_id"], event)
         self.written += 1
         return ev["call_id"]
+
+    def _past_calls_window(self, ev: dict) -> bool:
+        return self._older_than_calls_days(ev["started_at"] or ev["scored_at"])
+
+    def past_retention(self, started_at: str) -> bool:
+        """True when a call that started at ``started_at`` (ISO 8601) is already
+        past the workspace's calls retention: the monitor skips it before it
+        scores it or evaluates a rule on it."""
+        return self._older_than_calls_days(
+            schemas.parse_ts({"t": started_at}, "t", "$", nullable=True))
+
+    def _older_than_calls_days(self, ts: Optional[dt.datetime]) -> bool:
+        if self.settings is None or ts is None:
+            return False
+        from . import retention
+
+        pol = retention.policy(self.db, self.project.org_id)
+        days = pol.calls_days if pol else None
+        return bool(days) and ts < self.now - dt.timedelta(days=days)
+
+    def _keep(self, call_id: str, event: dict) -> None:
+        call = self.db.scalar(select(m.Call).where(m.Call.project_id == self.project.id,
+                                                   m.Call.call_id == call_id))
+        item = event.get("_item") if isinstance(event.get("_item"), dict) else {}
+        wav = event.get("_wav") if event.get("_analyzed") else None
+        kept: Dict[str, bool] = {}
+        rel = evidence.recording_rel(self.project.id, call.id)
+        try:
+            kept = evidence.keep(self.settings, self.db, self.project, call, wav=wav,
+                                 transcript=item.get("transcript"), now=self.now)
+            self.db.commit()
+        except Exception:  # noqa: BLE001 - evidence never loses the scored call
+            if kept.get("recording"):  # keep() succeeded, the commit did not
+                evidence.drop_recording(self.settings, rel)
+            self.db.rollback()
+            log.exception("call %s of project %s: evidence not kept", call_id, self.project.id)
+            return
+        for k, v in kept.items():
+            self.kept[k] += int(v)
+
+    def _add_alerts(self) -> None:
+        """Add the buffered alert rows, each linked to its call's row only when
+        that row exists: a resolve on a call the retention purge removed is
+        logged without a link (never a made-up id the foreign key refuses)."""
+        for row in self.alerts:
+            if row.call_id:
+                row.call_pk = self.db.scalar(select(m.Call.id).where(
+                    m.Call.project_id == self.project.id, m.Call.call_id == row.call_id))
+            self.db.add(row)
+        self.alerts = []
+
+    def append_alert(self, row: dict) -> None:
+        """One alert transition (FIRING, with whether a destination took it, or
+        RESOLVED) as an AlertEvent row, added with the call it fired on."""
+        cid = str(row.get("call_id") or "")
+        self.alerts.append(m.AlertEvent(
+            project_id=self.project.id, at=self.now, state=str(row.get("state") or "")[:10],
+            rule_id=str(row.get("rule_id") or "")[:200],
+            agent_id=(str(row["agent_id"])[:200] if row.get("agent_id") else None),
+            call_id=cid[:200], call_pk=None,   # set by _add_alerts
+            delivered=row.get("delivered"), detail=str(row.get("detail") or "")[:500]))
 
 
 class CloudMonitor(_mon.Monitor):
@@ -376,9 +453,13 @@ class CloudMonitor(_mon.Monitor):
     stacks = PROVIDERS
 
     def __init__(self, *args, link_for: Callable[[str], str], room: Optional[int] = None,
-                 email_room: Optional[int] = None, **kwargs):
+                 email_room: Optional[int] = None, details: Optional[Callable] = None,
+                 **kwargs):
         super().__init__(*args, **kwargs)
         self.link_for, self.room = link_for, room
+        # the provider's call record, for its transcript (evidence.vendor_call);
+        # None: calls keep the transcript their webhook carried, nothing more
+        self.details = details
         self.unconfigured: set = set()
         # email alerts this run may still send (the org's daily cap); None = no cap
         self.email_room, self.email_sent, self.email_capped = email_room, 0, False
@@ -395,6 +476,10 @@ class CloudMonitor(_mon.Monitor):
         self.lister = capped
 
     def _finish(self, it, st, result, report, wav):
+        if self.details is not None and "transcript" not in it:
+            lines = evidence.fetch_transcript(self.stack, it["id"], self.creds, self.details)
+            if lines:
+                it = dict(it, transcript=lines)
         # The one place a monitored call is scored with its recording: measure
         # its timing here, while the recording is on disk.
         table = getattr(self.store, "timing_by_call", None)
@@ -508,14 +593,24 @@ def _count_email(row: m.ProjectMonitor, org_id: str, day: str, mon: "CloudMonito
             "at 00:00 UTC, other channels are unaffected")
 
 
+def _details_for(fetcher: Optional[Callable], details: Optional[Callable]) -> Optional[Callable]:
+    """The transcript source: the one given, else the provider API when the
+    recordings come from it too (no stand-in fetcher), else none."""
+    if details is not None:
+        return details
+    return evidence.vendor_call if fetcher is None else None
+
+
 def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *,
                 lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
                 resolver: Callable = socket.getaddrinfo, limit: int = MAX_CALLS_PER_RUN,
-                backfill_s: Optional[float] = None) -> dict:
+                backfill_s: Optional[float] = None, details: Optional[Callable] = None) -> dict:
     """One monitor run of one project, recorded on ``row`` (the caller commits).
     Never raises for a vendor, key or delivery problem: that is the run's error.
     A row with no cursor yet starts ``backfill_s`` back (default one schedule
-    interval); ``limit`` caps the calls one run lists."""
+    interval); ``limit`` caps the calls one run lists. ``details`` fetches a
+    call's provider record for its transcript (default: the provider API when
+    ``fetcher`` is the real one)."""
     project = db.get(m.Project, row.project_id)
     settings = state.settings
     base = settings.public_url
@@ -561,12 +656,19 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     interval = schemas.SCHEDULE_SECONDS.get(row.schedule, 3600)
     day, cap = f"{now:%Y-%m-%d}", email_daily_cap()
     emailed, cap_logged = email_sent_today(db, project.org_id, day)
+    if settings is not None:
+        try:
+            with db.begin_nested():   # a failure undoes only the retry
+                evidence.retry_uploads(settings, db, project.id)   # staged recordings
+        except Exception:  # noqa: BLE001 - the rows stay staged for the next run
+            log.exception("project %s: recording upload retry failed", project.id)
     with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
-        store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now)
+        store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now,
+                        settings=settings)
         mon = CloudMonitor(
             provider, store, rules, dest, creds=creds, limit=limit,
             lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
-            email_room=max(0, cap - emailed),
+            email_room=max(0, cap - emailed), details=_details_for(fetcher, details),
             link_for=lambda cid: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
         try:
             summary = mon.run_cycle()
@@ -594,7 +696,8 @@ def due_filter(now: dt.datetime):
 
 def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
                      lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
-                     resolver: Callable = socket.getaddrinfo) -> List[dict]:
+                     resolver: Callable = socket.getaddrinfo,
+                     details: Optional[Callable] = None) -> List[dict]:
     """Run every project monitor that is due at ``now`` (naive UTC; default the
     current time). Each run is claimed first by moving its next run time one
     interval past ``now``, so overlapping ticks never run a project twice and a
@@ -622,7 +725,7 @@ def run_due_monitors(now: Optional[dt.datetime] = None, *, state=None,
             db.refresh(row)
             try:
                 res = run_project(state, db, row, now, lister=lister, fetcher=fetcher,
-                                  resolver=resolver)
+                                  resolver=resolver, details=details)
             except Exception as exc:  # noqa: BLE001 - one project never stops the tick
                 db.rollback()
                 row = db.get(m.ProjectMonitor, pid)
@@ -643,7 +746,7 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
             now: Optional[dt.datetime] = None, *, items: Optional[List[dict]] = None,
             lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
             resolver: Callable = socket.getaddrinfo, limit: int = PULL_NOW_LIMIT,
-            attempts: int = 0) -> dict:
+            attempts: int = 0, details: Optional[Callable] = None) -> dict:
     """The scheduled monitor's run, started now for one saved connection: the
     "Pull calls now" button (``items`` None: list the calls since the cursor, a
     first pull reaching back 7 days for the newest ``limit``), or the calls an
@@ -688,7 +791,7 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
                                "agent_id": it.get("agent_id")} for it in fixed})
     db.commit()  # the monitor row outlives a vendor error's rollback inside the run
     res = run_project(state, db, row, now, lister=lister, fetcher=fetcher, resolver=resolver,
-                      limit=limit, backfill_s=PULL_NOW_BACKFILL_S)
+                      limit=limit, backfill_s=PULL_NOW_BACKFILL_S, details=details)
     res["waiting"] = []
     if row is not real:
         real = db.get(m.ProjectMonitor, project_id) or real
@@ -719,12 +822,14 @@ class WebhookError(ValueError):
 
 def webhook_item(provider: str, body: Any) -> Optional[dict]:
     """The call a provider's end-of-call webhook names, as a lister item
-    (``{"id", "created", "agent_id"}``), or None for any other event the same URL
-    receives (status updates, transcripts, call started).
+    (``{"id", "created", "agent_id", "transcript"?}``), or None for any other
+    event the same URL receives (status updates, transcripts, call started).
 
     Vapi posts ``{"message": {"type": "end-of-call-report", "call": {"id",
-    "assistantId", "createdAt"}}}``; Retell posts ``{"event": "call_ended" |
-    "call_analyzed", "call": {"call_id", "agent_id", "start_timestamp"}}``."""
+    "assistantId", "createdAt"}, "artifact": {"messages"}}}``; Retell posts
+    ``{"event": "call_ended" | "call_analyzed", "call": {"call_id", "agent_id",
+    "start_timestamp", "transcript_object"}}``. The transcript the event carries
+    rides on the item (evidence.py), so storing it needs no second request."""
     from ..capture import _as_epoch
 
     if not isinstance(body, dict):
@@ -740,6 +845,7 @@ def webhook_item(provider: str, body: Any) -> Optional[dict]:
         cid = call.get("id")
         created = call.get("createdAt") or call.get("startedAt") or msg.get("startedAt")
         agent = call.get("assistantId") or assistant.get("id")
+        lines = evidence.vapi_transcript(msg) or evidence.vapi_transcript(call)
     elif provider == "retell":
         if body.get("event") not in _RETELL_END:
             if not isinstance(body.get("event"), str):
@@ -747,6 +853,7 @@ def webhook_item(provider: str, body: Any) -> Optional[dict]:
             return None
         call = body.get("call") if isinstance(body.get("call"), dict) else {}
         cid, created, agent = call.get("call_id"), call.get("start_timestamp"), call.get("agent_id")
+        lines = evidence.retell_transcript(call)
     else:
         raise WebhookError(f"no webhook receiver for {provider}")
     if not isinstance(cid, str) or not cid.strip():
@@ -754,7 +861,35 @@ def webhook_item(provider: str, body: Any) -> Optional[dict]:
     item = {"id": cid.strip()[:200], "created": _as_epoch(created)}
     if agent:
         item["agent_id"] = str(agent)[:200]
+    if lines:
+        item["transcript"] = lines
     return item
+
+
+# ---------------------------------------------------------------- alert log
+
+def alert_log(db: DbSession, project_id: str, *, limit: int = 50,
+              since: Optional[dt.datetime] = None) -> List[m.AlertEvent]:
+    """The project's alert transitions, newest first: each FIRING (``delivered``
+    says whether any destination took it) and RESOLVED, with the call it was
+    evaluated on (``call_pk`` links to the call page)."""
+    q = select(m.AlertEvent).where(m.AlertEvent.project_id == project_id)
+    if since is not None:
+        q = q.where(m.AlertEvent.at >= since)
+    return list(db.scalars(q.order_by(m.AlertEvent.at.desc(), m.AlertEvent.id.desc())
+                           .limit(limit)))
+
+
+def alerts_fired(db: DbSession, project_id: str, since: Optional[dt.datetime] = None) -> int:
+    """Alerts delivered for the project (FIRING rows a destination took), from
+    every path that evaluates rules: scheduled runs, Pull calls now, webhooks."""
+    from sqlalchemy import func
+    q = select(func.count()).select_from(m.AlertEvent).where(
+        m.AlertEvent.project_id == project_id, m.AlertEvent.state == "FIRING",
+        m.AlertEvent.delivered.is_(True))
+    if since is not None:
+        q = q.where(m.AlertEvent.at >= since)
+    return db.scalar(q) or 0
 
 
 def tick_summary(results: List[dict]) -> str:

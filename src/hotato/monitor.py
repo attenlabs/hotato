@@ -915,6 +915,8 @@ class Monitor:
             if res == "retry":
                 summary["retry"] += 1
                 continue
+            if res == "skip":
+                continue
             summary["scored" if res["_analyzed"] else "unscored"] += 1
             summary["alerts"] += len(res["alerts_fired"])
             summary["events"].append(res["call_id"])
@@ -923,11 +925,17 @@ class Monitor:
             if c is not None and (newest is None or c > newest):
                 newest = c
         st["cursor"] = newest
+        self._sweep(st, now)
         self.store.save_state(st)
         return summary
 
     def _handle(self, it: dict, st: dict):
         cid = it["id"]
+        if self._past_retention(it):
+            # the store would not keep it (a backfilled call past the workspace's
+            # calls retention): not fetched, not scored, no alert, no rule state
+            st["pending"].pop(cid, None)
+            return "skip"
         dest_wav = os.path.join(self.store.audio_dir, f"{self.stack}__{_safe(cid)}.wav")
         try:
             wav = self.fetcher(self.stack, cid, self.creds, dest_wav,
@@ -979,12 +987,22 @@ class Monitor:
             "alerts_fired": [], "report_path": report,
             "scored_at": _now_iso(self.clock()),
             "_analyzed": result is not None,
+            # for a store that keeps the evidence (the hosted console's): the scored
+            # recording, the autopsy result and the listed item; never written out
+            "_wav": wav, "_result": result, "_item": dict(it),
         }
         metrics = _metrics(event, extra)
         event["alerts_fired"] = self._evaluate(event, metrics, st)
         self.store.write_event(event)
         st["pending"].pop(cid, None)
         return event
+
+    def _past_retention(self, it: dict) -> bool:
+        check = getattr(self.store, "past_retention", None)
+        when = it.get("started", it.get("created"))
+        if check is None or when is None:
+            return False
+        return bool(check(_now_iso(when)))
 
     # -- rules
     def _evaluate(self, event: dict, metrics: dict, st: dict) -> List[str]:
@@ -1013,6 +1031,9 @@ class Monitor:
                 active = sum(hist) >= window["min_hits"]
             else:
                 active = bool(hit)
+            if hit:
+                rs["last_hit"] = now
+            rs["clean"], rs["agent"], rs["last_call"] = not active, agent, event["call_id"]
             if active:
                 cooled = (now - rs.get("last_fired", 0.0)) >= rule["cooldown_min"] * 60
                 if hit and (not rs.get("open") or cooled):
@@ -1021,11 +1042,38 @@ class Monitor:
                     if delivered:
                         rs["last_fired"], rs["open"] = now, True
                         fired.append(rule["id"])
-            elif rs.get("open"):
-                self._resolve(rule, agent)
-                rs["open"] = False
-                self._log_transition("RESOLVED", rule, event, now, None)
+            elif rs.get("open") and self._quiet(rule, rs, now):
+                self._close(rule, rs, event, now)
         return fired
+
+    @staticmethod
+    def _quiet(rule: dict, rs: dict, now: float) -> bool:
+        """An open incident resolves once its rule has not matched for the
+        cooldown: a rule that flaps (hit, clean, hit) inside it stays one open
+        incident, not a resolve and a fresh page on every re-open."""
+        last = rs.get("last_hit", rs.get("last_fired", 0.0))
+        return (now - last) >= rule["cooldown_min"] * 60
+
+    def _close(self, rule: dict, rs: dict, event: dict, now: float) -> None:
+        self._resolve(rule, rs.get("agent"))
+        rs["open"] = False
+        self._log_transition("RESOLVED", rule, event, now, None)
+
+    def _sweep(self, st: dict, now: float) -> None:
+        """Resolve each open incident whose last evaluated call was clean and
+        whose cooldown has passed since its last hit, with no new call needed
+        (a low-traffic agent would otherwise stay paged)."""
+        rules = {r["id"]: r for r in self.rules}
+        for key, rs in st["rules"].items():
+            if "agent" not in rs:
+                continue  # state from before the sweep: resolved by its next call
+            rule = rules.get(key[:len(key) - len(rs["agent"] or "") - 1])
+            if rule is None or not (rs.get("open") and rs.get("clean")):
+                continue
+            if self._quiet(rule, rs, now):
+                self._close(rule, rs, {"call_id": rs.get("last_call") or "",
+                                       "agent_id": rs.get("agent"), "stack": self.stack},
+                            now)
 
     def _log_transition(self, state: str, rule: dict, event: dict, now: float,
                         delivered: Optional[bool]) -> None:

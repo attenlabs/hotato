@@ -243,7 +243,8 @@ def _run_pull(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
     provider = str((job.payload or {}).get("provider") or "")
     return monitoring.run_now(state, db, job.project_id, provider,
                               lister=getattr(state, "monitor_lister", None),
-                              fetcher=getattr(state, "monitor_fetcher", None))
+                              fetcher=getattr(state, "monitor_fetcher", None),
+                              details=getattr(state, "monitor_details", None))
 
 
 def _run_testset(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
@@ -271,6 +272,7 @@ def _run_webhook(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
     try:
         res = monitoring.run_now(state, db, job.project_id, provider, items=[item],
                                  fetcher=getattr(state, "monitor_fetcher", None),
+                                 details=getattr(state, "monitor_details", None),
                                  attempts=max(0, job.attempt - 1))
     except Exception as exc:  # noqa: BLE001 - an unexpected error is retried like a late recording
         if job.attempt > len(RETRY_DELAYS_S):
