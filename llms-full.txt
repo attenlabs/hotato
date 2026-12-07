@@ -11034,13 +11034,13 @@ Not retired in this release (the proof-sprint kit runs the first four, monitorin
 
 ## Wave 1: nothing depends on them
 
-The hosted team app, the leaderboard builder, the prompt optimiser, the competitor test importers and the pull request and issue helpers.
+The hosted team app, the leaderboard builder, the prompt optimiser, the third-party test importers and the pull request and issue helpers.
 
 | Retired command | Use instead |
 |---|---|
 | `hotato leaderboard` | No replacement: the public leaderboard builder is retired |
 | `hotato optimize` | No replacement: the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts |
-| `hotato import` | No replacement: the competitor test-format importers are retired; write the case as a hotato test |
+| `hotato import` | No replacement: the third-party test-format importers are retired; write the case as a hotato test |
 | `hotato pr` | No replacement: the GitHub Action posts the PR comment; hotato init ci installs it |
 | `hotato issue` | No replacement: opening a GitHub issue is an outward write; open the issue yourself |
 
