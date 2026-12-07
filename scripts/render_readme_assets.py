@@ -85,9 +85,10 @@ const puppeteer = require(%(puppeteer)s);
 
 
 def build_html() -> None:
+    from importlib import resources
+
     from hotato import report as _report
     from hotato.core import SUITE_ID
-    from importlib import resources
 
     demo_root = resources.files("hotato").joinpath("data", "demo", "failing")
     os.makedirs(ASSETS, exist_ok=True)

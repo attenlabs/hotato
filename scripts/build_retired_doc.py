@@ -16,8 +16,8 @@ OUT = REPO_ROOT / "docs" / "RETIRED.md"
 
 WAVES = {
     1: ("Wave 1: nothing depends on them",
-        "The hosted team app, the leaderboard builder, the prompt optimiser, the competitor "
-        "test importers and the pull request and issue helpers."),
+        "The hosted team app, the leaderboard builder, the prompt optimiser and the pull "
+        "request and issue helpers."),
     2: ("Wave 2: merged into check, scan, pin, prove, test and ui",
         "Fourteen ways to look at one call are now `check`. The nine vendor commands and the "
         "pull, sweep and capture commands are now `scan --from`, which takes `--since` and `--out` "
@@ -48,9 +48,10 @@ def render() -> str:
         "",
         "hotato is one tool for one job: turn-taking regression tests for voice agents. This "
         "release retires the commands that sit outside that job or that another command now "
-        "covers. Nothing is removed yet. Every command listed here still runs exactly as "
-        "before, prints one line to stderr naming its replacement, and is left out of "
-        "`--help`. The commands go in the next release.",
+        "covers. Every command in the retired tables below still runs exactly as before, "
+        "prints one line to stderr naming its replacement, and is left out of `--help`. "
+        "Those commands go in the next release. The commands under \"Removed\" are gone "
+        "already.",
         "",
         "The line looks like this, and it never touches stdout (JSON output stays valid):",
         "",
@@ -69,6 +70,22 @@ def render() -> str:
     for path, flags in retire.EXEMPT_WITH_FLAG.items():
         lines.append(f"- `hotato {path} {' '.join(flags)}`: kept while hotato's own CI scores the self-test suite with it; "
                      f"every other `hotato {path}` form is retired.")
+    lines += [
+        "",
+        f"## Removed in {retire.REMOVED_IN}",
+        "",
+        "These commands are no longer in the package. Typing one prints one line to stderr "
+        "and exits 2:",
+        "",
+        "```",
+        retire.removed_notice([retire.REMOVED[0].old]),
+        "```",
+        "",
+        "| Removed command | Why, and what to do instead |",
+        "|---|---|",
+    ]
+    for r in retire.REMOVED:
+        lines.append(f"| `hotato {r.display or r.old}` | {_cell(r.why[0].upper() + r.why[1:])} |")
     lines.append("")
     for wave, (title, blurb) in WAVES.items():
         rows = [r for r in retire.RETIRED if r.wave == wave]

@@ -87,9 +87,9 @@ hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav --
 ```
 
 ```
-hotato check [run --rank 1]: fdx-02-barge-in-talk-over.example.wav
+hotato check --rank [run 1]: fdx-02-barge-in-talk-over.example.wav
   capture origin: frozen regression clip (examples/full-duplex/scenarios/fdx-02-barge-in-talk-over.json)
-    this recording is a previously-created hotato fixture clip (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
+    this recording is a clip pinned earlier (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):

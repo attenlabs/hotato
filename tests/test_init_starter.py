@@ -193,6 +193,21 @@ def test_workflow_is_valid_yaml(tmp_path, stack):
     assert "compgen -G" in run_steps or "if [ -d" in run_steps
 
 
+@pytest.mark.parametrize("stack", initcmd.STARTER_STACKS)
+def test_workflow_pins_the_running_hotato(tmp_path, stack):
+    """Every install line in the scaffolded workflow pins the release that
+    wrote the kit, so a new hotato release never changes a CI verdict until
+    the user bumps it (the 1.26.0 user-flow walk found a bare install)."""
+    from hotato import __version__
+
+    assert _scaffold(tmp_path, stack) == 0
+    text = (tmp_path / ".github" / "workflows" / "hotato-contracts.yml").read_text(
+        encoding="utf-8")
+    installs = re.findall(r"pip install (\S+)", text)
+    assert installs, "the workflow installs hotato"
+    assert all(i == "hotato==" + __version__ for i in installs), installs
+
+
 @pytest.mark.parametrize("stack", initcmd._STARTER_AUTO_PULL)
 def test_workflow_has_disabled_weekly_sweep_for_auto_pull_stacks(tmp_path, stack):
     yaml = pytest.importorskip("yaml")

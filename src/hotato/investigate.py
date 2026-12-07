@@ -240,7 +240,7 @@ def _capture_origin(path: str, *, stack: Optional[str],
         return {
             "kind": "frozen_regression",
             "note": (
-                "this recording is a previously-created hotato fixture clip "
+                "this recording is a clip pinned earlier "
                 f"({os.path.basename(frozen)}), not a live call: a pinned "
                 "regression, not fresh evidence"
             ),
@@ -601,7 +601,7 @@ def run_investigate(
         next_cmds.append({
             "rank": i,
             "ref": ref,
-            "command": (f"hotato investigate label {shlex.quote(ref)} "
+            "command": (f"hotato pin --promote {shlex.quote(ref)} "
                         "--expect yield"),
         })
 
@@ -786,7 +786,7 @@ def run_investigate_transcript(
         next_cmds.append({
             "rank": i,
             "ref": ref,
-            "command": (f"hotato investigate label {shlex.quote(ref)} "
+            "command": (f"hotato pin --promote {shlex.quote(ref)} "
                         "--expect yield"),
         })
 
@@ -934,7 +934,7 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
     from . import scan as _scan
 
     t = result["trust"]
-    lines = [f"hotato investigate [run {result['run']}]: {result['source']}"]
+    lines = [f"hotato check --rank [run {result['run']}]: {result['source']}"]
 
     # No catch to lead with (not scorable): keep the caveat-first report
     # -- capture origin, input health, the reason, and the fix.
@@ -991,8 +991,8 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
     elif len(nexts) > 1:
         more = len(nexts) - 1
         lines.append(
-            f"  {more} more candidate(s). See all: hotato investigate "
-            f"{_investigate_input_ref(result)} --all"
+            f"  {more} more candidate(s). See all: hotato check "
+            f"{_investigate_input_ref(result)} --rank --all"
         )
     lines.append(f"  state remembered at: {result['state_path']}")
     return "\n".join(lines)

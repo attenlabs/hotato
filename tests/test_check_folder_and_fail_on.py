@@ -13,11 +13,18 @@ def _bundled(sid):
         "data", "audio", sid + ".example.wav"))
 
 
+def _demo(sid):
+    return str(resources.files("hotato").joinpath(
+        "data", "demo", "failing", "audio", sid + ".example.wav"))
+
+
 def _calls(tmp_path):
     d = tmp_path / "calls"
     d.mkdir()
     shutil.copy(_bundled("06-double-talk"), d / "a.wav")
-    shutil.copy(_bundled("07-echo-bleed"), d / "b.wav")
+    # the bad-agent demo: a missed interruption, CRITICAL (the echo call used
+    # to stand in here, but its overlap is echo, so it carries no critical)
+    shutil.copy(_demo("fd-01-missed-interruption"), d / "b.wav")
     (d / "broken.wav").write_text("not audio")
     return d
 

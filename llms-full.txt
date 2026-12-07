@@ -21,50 +21,64 @@ FILE: README.md
 The caller cut in and your agent kept talking. The transcript shows two tidy turns; the audio shows the talk-over.
 hotato reads the call audio, finds those moments to the second, and turns each one into a test that keeps CI red until it is fixed.
 
+[![hotato check --demo: the caller cuts in at 0:02 and the agent keeps talking for 2.5 s](docs/assets/hotato-talkover-caught.png)](https://hotato.dev/try/)
+
+<sub>The report `hotato check --demo` writes for the bundled call. Try it on your own recording at [hotato.dev/try](https://hotato.dev/try/).</sub>
+
 ## Quickstart
 
-The first two commands need no account and run offline:
+A first finding in under a minute: the install takes about 5 s and the demo check 0.4 s. No account; it runs offline.
 
-```bash
-pip install hotato
-hotato check --demo        # bundled call: the caller cuts in at 2.00 s, the agent talks over them for 2.48 s
-hotato check ./call.wav    # your own recording
-hotato scan --from vapi         # your Vapi account's recent calls (export VAPI_API_KEY first)
-```
+1. **Install.**
 
-No install: drop a call at [hotato.dev/try](https://hotato.dev/try/).
+   ```bash
+   pip install hotato
+   ```
 
-## The loop: Find, Pin, Prove
+2. **Try the demo.** A bundled call where the caller cuts in at 2.00 s and the agent talks over them for 2.48 s:
 
-1. **Find.** `hotato check call.wav`, `hotato scan --from vapi` or `hotato scan --from retell` lists every talk-over, missed barge-in, dead-air gap and latency spike, with its timestamp and an id.
-2. **Pin.** `hotato pin apx-<id>` turns that bad call into a contract file in your repo.
-3. **Prove.** `hotato prove --contracts contracts` fails (exit 1) while the failure holds. Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](docs/REPLAY.md)).
+   ```bash
+   hotato check --demo        # prints the finding and its id: pin: apx-6b6440627a76
+   ```
 
-```bash
-hotato check --demo                  # prints: pin: apx-6b6440627a76
-hotato pin apx-6b6440627a76          # writes contracts/pin-6b6440627a76-1-barge-in.hotato
-hotato prove --contracts contracts   # exit 1 while the failure reproduces
-```
+3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id.
 
-In GitHub Actions:
+   ```bash
+   hotato check ./call.wav
+   hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
+   ```
 
-```yaml
-# .github/workflows/voice-qa.yml
-on: [pull_request]
-jobs:
-  hotato:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v1.26.0
-        with:
-          contracts: contracts/
-          hotato-version: 1.26.0
-```
+4. **Pin.** Turn the finding into a contract file in your repo:
 
-Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
+   ```bash
+   hotato pin apx-6b6440627a76          # writes contracts/pin-6b6440627a76-1-barge-in.hotato
+   ```
 
-Show the result in your README: `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown ([docs/CI.md](docs/CI.md#readme-badge)).
+5. **Prove.** The check fails (exit 1) while the failure holds, and the GitHub Action runs it on every pull request:
+
+   ```bash
+   hotato prove --contracts contracts   # exit 1 while the failure reproduces
+   ```
+
+   ```yaml
+   # .github/workflows/voice-qa.yml
+   on: [pull_request]
+   jobs:
+     hotato:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: attenlabs/hotato@v1.26.0
+           with:
+             contracts: contracts/
+             hotato-version: 1.26.0
+   ```
+
+   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](docs/REPLAY.md)).
+
+The same run, step by step: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+
+Show the result in your README: `hotato contract verify contracts --format json > contract-verify.json`, then `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown. The badge URL comes from your GitHub remote; outside a GitHub checkout add `--url` with the file's public raw URL ([docs/CI.md](docs/CI.md#readme-badge)).
 
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
@@ -76,12 +90,14 @@ def test_agent_yields_to_interruption(hotato_score):
     assert verdict["seconds_to_yield"] < 1.0
 ```
 
+The five commands, as `hotato --help` lists them:
+
 <!-- core-loop:begin (generated by scripts/sync_core_loop.py from `hotato describe`) -->
-1. `hotato check ./call.wav` -- drop one recording in, get the incidents out
-2. `hotato scan ./calls` -- the folder health report over a directory
-3. `hotato scan --from vapi` -- pull recent Vapi calls and write the health report
-4. `hotato pin apx-<id>` -- pin an incident from step 1 as a portable check
-5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
+1. `hotato check --demo` -- a finding on a bundled call, no setup
+2. `hotato check ./call.wav` -- your own two-channel call recording
+3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
+4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 
 ## What it finds
@@ -102,8 +118,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 ## Also in the box, under the same loop
 
 - **Scores calls** on outcome, policy, conversation, speech and reliability ([docs/CONVERSATION-TEST.md](docs/CONVERSATION-TEST.md)).
-- **Monitors production:** `hotato monitor run` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
-- **Local viewer:** `hotato ui` opens your calls and incidents in a browser tab, nothing to install ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
+- **Monitors production:** `hotato monitor run --stack vapi` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
+- **Local viewer:** `hotato ui` opens the calls, incidents and contracts that check, scan and pin wrote, in a browser tab, nothing to install ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
 
 **Integrations** ([per-platform detail](docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)):
@@ -131,115 +147,102 @@ FILE: docs/GETTING-STARTED.md
 
 # Getting started
 
-One path, no forks: from first touch to a CI gate that guards every pull request.
-Follow the five steps in order. Each command prints the exact next command, so
-you can chain the whole loop from what hotato tells you.
+One path, no forks: from first touch to a CI gate that guards every pull request,
+in the same five steps as the README quickstart. A first finding takes under a
+minute: the install takes about 5 s and the demo check 0.4 s.
 
 The transcript passed and the call still failed: the agent talked over the caller,
 ran through the interruption, or left a beat of dead air handing the floor back.
 None of that is in the words. Hotato scores the turn timing between the two voices
-of a recording, freezes one caught moment as a contract, and re-runs it in CI.
+of a recording, pins one caught moment as a contract, and re-runs it in CI.
 
-## Install
+## The five steps
 
-Zero install, run it now:
+### 1. Install
 
 ```bash
-uvx hotato check --demo
+pip install hotato
 ```
 
-Keep it around for daily use:
+No account; everything below runs offline until you pull from a platform.
+
+### 2. Try the demo
 
 ```bash
-pipx install hotato        # or: uv tool install hotato, or: pip install hotato
+hotato check --demo
+```
+
+```console
+  pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+```
+
+A bundled call where the caller cuts in at 2.00 s and the agent talks over them
+for 2.48 s. The check prints the finding, writes the HTML report, and prints the
+id step 4 pins. It exits 0: the demo is setup, not a gate.
+
+### 3. Find: check your own call, or pull one
+
+```bash
+hotato check ./call.wav
 ```
 
 Scoring needs two separate channels (caller on one, agent on the other). A mono
 or mixed export is refused: marked NOT SCORABLE, exit 2. Check a file before
 you score it with `hotato check call.wav --trust-only`.
 
-## The five steps
-
-### 1. See it catch a failure
+Or pull recent calls from Vapi, Retell or Twilio and write the health report:
 
 ```bash
-hotato check --demo
+hotato scan --from vapi      # or --from retell, --from twilio
 ```
 
-Sweeps the two bundled demo calls, builds one failure contract, and runs one
-say-do check: the agent said the refund was sent; the trace decides. Exits 0
-because setup finished; `hotato contract verify contracts/` exits 1 by design.
+Export the platform's API key first (`VAPI_API_KEY`, `RETELL_API_KEY`, or
+`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`), or store it once with
+`hotato connect`. Every talk-over, missed barge-in, dead-air gap and latency
+spike is listed with its timestamp and an id.
 
-### 2. Score your own recording
+### 4. Pin: turn the finding into a contract
 
 ```bash
-hotato check ./call.wav --rank
+hotato pin apx-6b6440627a76
 ```
 
-```console
-hotato check [run --rank 1]: call.wav
-  input health: eligible for scan
-  verdict path: eligible (a labeled event here can carry a yield/hold verdict)
-  most likely failure (top-ranked candidate):
-    [1] t=7.63s agent_stop_no_caller  trailing_silence_sec=0.37, caller_proximity_sec=0.5
-  next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
-```
-
-Hotato ranks the timing moments, marks the top one `most likely failure`, and
-hands you one command to label it. It reads timing, not intent. Have a provider
-call id instead of a WAV? `hotato check --rank --stack vapi --call-id <id>` pulls
-it first, then ranks the same way.
-
-### 3. Commit the catch as a regression
-
-Yield means the agent should have stopped for the caller. Hold means it was
-right to keep talking through a backchannel or noise. The label is yours;
-hotato measures whether the timing matched it.
+This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
+is content-addressed: the clipped audio, the frame-level evidence, the policy,
+and its own attestation. Commit it:
 
 ```bash
-hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
+git add contracts/
+git commit -m 'Pin the demo talk-over as a hotato contract'
 ```
 
-```console
-created hotato contract: call-8s-yield
-  dir:      contracts/call-8s-yield.hotato
-  expect:   yield
-  passed:   False
-  measured: did_yield=False seconds_to_yield=n/a talk_over=0.00s
-next:
-  hotato contract verify contracts
-```
-
-The contract bundle is content-addressed: the clipped audio, the frame-level
-evidence, the policy, and its own attestation, committed byte-identical.
-
-### 4. Commit it to your repo
+### 5. Prove: the check, then the GitHub Action
 
 ```bash
-git add contracts/call-8s-yield.hotato
-git commit -m 'Add hotato contract call-8s-yield'
+hotato prove --contracts contracts
 ```
 
-Open the pull request yourself. The CI gate in step 5 runs on it; the
-copy-paste setup is in [`CI.md`](CI.md).
+This re-measures the stored evidence deterministically: exit 0 pass, exit 1
+while the failure reproduces. Run the same check on every pull request with the
+GitHub Action:
 
-### 5. Let the gate re-run the evidence
-
-```bash
-hotato contract verify contracts/
+```yaml
+# .github/workflows/voice-qa.yml
+on: [pull_request]
+jobs:
+  hotato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: attenlabs/hotato@v1.26.0
+        with:
+          contracts: contracts/
+          hotato-version: 1.26.0
 ```
 
-```console
-hotato contract verify: contracts (1 contract)
-  [FAIL] call-8s-yield (expect yield): did_yield=False seconds_to_yield=n/a talk_over=0.00s | integrity: intact
-  0/1 contracts pass; exit_code=1
-  These contracts pin known failures. Each stays red until you fix the agent and recapture the call, the same way a snapshot test stays red until you update the snapshot.
-  Path to green: fix the agent, then replay the pinned caller against it with `hotato contract verify --replay --agent TARGET` (docs/REPLAY.md), or recapture the call by hand (docs/RECAPTURE.md).
-```
-
-This re-measures the stored evidence deterministically. It is the CI gate: exit 0
-pass, exit 1 fail.
+Add `comment-pr: true` (with `pull-requests: write`) for one pull request
+comment, updated in place. The commit-SHA pin and the other inputs are in
+[`CI.md`](CI.md).
 
 ## When the gate is red
 
@@ -346,10 +349,10 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 
 | Flag | Meaning |
 | :-- | :-- |
-| `--last WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
+| `--since WINDOW` | how far back to pull (e.g. `7d`, `12h`, `2w`; default `7d`) |
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
-| `--output PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
+| `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
 | `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--format text\|json` | output format (default text) |
@@ -391,11 +394,20 @@ The scanner's candidate kinds map to the incident vocabulary:
 | `TALK-OVER` | the agent started a fresh utterance over the caller (`agent_start_during_caller`) | the overlap exceeds the same 0.815 s ceiling |
 | `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more |
 | `LATENCY SPIKE` | a response gap between 2 s and 5 s (`long_response_gap`) | never (a warning) |
-| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`) | never (a caveat) |
+| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
+
+An overlap inside an echo-flagged caller run is the agent hearing itself, not
+a caller it talked over, so it is never scored as a BARGE-IN or TALK-OVER. It
+is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
+overlap, and carries `downgraded_from` (what the timing walk alone would have
+called it). It cannot be pinned as a yield/hold contract, and the
+turn-taking checks do not gate on it.
 
 Each incident block carries the severity, the timestamp, the measured
 magnitudes (`candidate_detail`), and the scanner's plain-English sentence
-(`candidate_plain_english`) -- the same measured numbers, restated once.
+(`candidate_plain_english`) -- the same measured numbers, restated once. A
+`LATENCY SPIKE` says "slow reply" in its sentence; "dead air" is kept for
+`DEAD AIR`.
 
 ## Mono: best-effort, confidence-scored
 
@@ -5308,21 +5320,31 @@ a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
 
 ## The swap warning
 
-hotato warns, and never swaps on its own, when both of these hold under the
-mapping used:
+hotato warns, and never swaps on its own, when either rule holds under the
+mapping used.
+
+Rule 1, who speaks first. Both of these hold:
 
 1. the channel mapped as the caller starts speaking first, at least 1.0 s before
    the channel mapped as the agent (or the agent channel never speaks), and
 2. the channel mapped as the caller speaks for longer overall.
 
-In most calls the agent greets first and holds the floor longer, so a recording
-where the "caller" does both is likely reversed. The warning names both
-measurements and the flag to re-run with. The result is in
-`channel_mapping.swap_check` (`suspected`, `rule`, `first_speech_sec`,
-`active_sec`, `reason`).
+Rule 2, talk-time shape, for calls where the caller really does speak first.
+Each channel has at least 2 speech turns, and the channel mapped as the caller:
 
-Measured on 196 two-channel recordings, each scored in its correct order and
-again with the channels swapped:
+1. speaks at least 1.5 times as long overall as the channel mapped as the agent, and
+2. has a longest turn at least 1.5 times the agent channel's longest turn.
+
+In most calls the agent greets first, holds the floor longer and talks in the
+long turns, so a recording where the "caller" does that is likely reversed. The
+warning names the measurements and the exact flag to re-run with (for example
+`--caller-channel right`). The result is in `channel_mapping.swap_check`
+(`suspected`, `fired` = `first-speaker` or `talk-time-shape`, `rule`,
+`first_speech_sec`, `active_sec`, `turns`, `longest_turn_sec`, `fix_flag`,
+`reason`).
+
+Rule 1 alone, measured on 196 two-channel recordings, each scored in its
+correct order and again with the channels swapped:
 
 | Set | Recordings | False warnings (correct order) | Warned when swapped |
 |---|---:|---:|---:|
@@ -5336,10 +5358,20 @@ again with the channels swapped:
 | Real Vapi test calls (not in the repository) | 12 | 0 | 12 (100%) |
 | **All** | **196** | **0 (0.0%)** | **161 (82.1%)** |
 
+Rule 2 added (7 Dec 2026), measured on the 164 repository recordings that
+render and pass the input-health gate here (the committed two-channel WAVs and
+the rendered `corpus/suites`), both orders: still 0 false warnings in the
+correct order; warned when swapped on 135 (82.3%), against 134 for rule 1
+alone (the `corpus/vapi-defaults` greeting overlap is the new one). Its use is
+the caller-first call rule 1 cannot see: a new user's own caller-first call,
+and a caller-first test call built from the bundled demo calls, both warn
+swapped and stay quiet in order. The 2-turn floor keeps it off one-turn clips
+where the caller cuts the agent off at once (two suite clips fire without it).
+
 Limits: all but the 12 Vapi test calls are this repository's fixtures, which
-put the agent first by design. An outbound call where the person answers and
-speaks first is not covered by these numbers; there the warning can fire on a
-correctly mapped recording, so read its reason before re-running.
+put the agent first by design. An outbound call where the person answers,
+speaks first and then talks most of the call can still trip either rule on a
+correctly mapped recording, so read the warning's reason before re-running.
 
 ## Vapi
 
@@ -5404,7 +5436,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`metrics`](#hotato-metrics) | The metric catalog: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
-| [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
+| [`ui`](#hotato-ui) | Open the local viewer on this machine. |
 | [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
@@ -5591,11 +5623,11 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the measured share of calls with no critical incidents -- never a blended quality score -- the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
+Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
-Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--from`, `--since`, `--limit`, `--dir`, `--call-id`, `--demo`, `--api-key`, `--account-sid`, `--auth-token`.
+Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--from`, `--since`, `--limit`, `--dir`, `--call-id`, `--allow-mono`, `--demo`, `--api-key`, `--account-sid`, `--auth-token`.
 
 Exit codes:
 
@@ -5654,7 +5686,7 @@ hotato analyze ./recordings
 
 ## hotato prove
 
-hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup through hotato verify (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
+hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
 Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--badge`, `--url`, `--candidate`, `--release`, `--tolerances`.
 
@@ -5758,9 +5790,9 @@ hotato pr comment result.json --out pr-report.md
 
 ## hotato ui
 
-Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
+Open the local viewer on this machine. It opens on Your results: the calls, incidents and pinned contracts that hotato check, scan and pin wrote in this folder (hotato-output/ and contracts/; --results DIR for another folder). Its other views show production calls, suite health, failure clusters, failure records and release readiness. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
 
-Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
+Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--results`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
 
 Exit codes:
 
@@ -7384,9 +7416,9 @@ hotato check examples/full-duplex/audio/fdx-02-barge-in-talk-over.example.wav --
 ```
 
 ```
-hotato check [run --rank 1]: fdx-02-barge-in-talk-over.example.wav
+hotato check --rank [run 1]: fdx-02-barge-in-talk-over.example.wav
   capture origin: frozen regression clip (examples/full-duplex/scenarios/fdx-02-barge-in-talk-over.json)
-    this recording is a previously-created hotato fixture clip (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
+    this recording is a clip pinned earlier (fdx-02-barge-in-talk-over.json), not a live call: a pinned regression, not fresh evidence
   input health: eligible for scan
   verdict path: eligible (a labeled event here can carry a real yield/hold verdict)
   most likely failure (top-ranked candidate):
@@ -8183,14 +8215,12 @@ FILE: docs/INTEGRATIONS-COVERAGE.md
 
 # Voice platform coverage
 
-This page answers one question: for every voice platform that five other
-voice-agent testing tools (Coval, Cekura, Hamming, Roark, Bluejay) list as an
-integration, how does a call on that platform get into hotato? It covers
-agent platforms, telephony and contact-centre (CCaaS) systems, and realtime
-speech APIs. Each row says how calls arrive and whether the two voices come on
-separate channels. hotato's timing scores need separate channels; one mixed
-channel still scores behind `--allow-mono`, but its timing is only
-indicative.
+This page lists the voice platforms hotato covers and how a call on each one
+gets into hotato. It covers agent platforms, telephony and contact-centre
+(CCaaS) systems, and realtime speech APIs. Each row says how calls arrive and
+whether the two voices come on separate channels. hotato's timing scores need
+separate channels; one mixed channel still scores behind `--allow-mono`, but
+its timing is only indicative.
 
 Commands and environment variables for each platform are in
 [INTEGRATIONS.md](INTEGRATIONS.md) and [ADAPTER-STATUS.md](ADAPTER-STATUS.md).
@@ -8209,69 +8239,53 @@ Commands and environment variables for each platform are in
   [Pipecat observer](pipecat-observer.md)).
 - **phone number**: the platform has no public recording API. Call the
   agent's phone number from a dual-channel Twilio or Telnyx call, or record
-  it on a SIP trunk you own, then pull that recording. Exported recordings can also be scored
+  it on a SIP trunk you own, then pull that recording. Exported recordings can
+  also be scored
   directly (`hotato check call.wav`, `hotato monitor run --webhook`).
 
 ## Coverage table
-
-Incumbent columns: Y where a public page names the platform. The source lists
-were read on 2026-12-01: the llms.txt indexes of docs.coval.ai, docs.cekura.ai,
-docs.roark.ai and docs.getbluejay.ai, plus hamming.ai/integrations (Hamming's
-docs need a login).
 
 Channels: **dual** means separate caller and agent channels in a documented
 order. **mixed** means one channel, or two channels in an undocumented order,
 scored behind `--allow-mono`.
 
-| Platform | Coval | Cekura | Hamming | Roark | Bluejay | hotato | Channels |
-|---|---|---|---|---|---|---|---|
-| Vapi | | Y | Y | Y | Y | pull `vapi` | dual |
-| Retell | | Y | Y | Y | Y | pull `retell` | dual |
-| ElevenLabs Agents | | Y | Y | Y | Y | pull `elevenlabs` | mixed |
-| LiveKit | Y | Y | Y | Y | Y | in your infra | dual |
-| Pipecat | Y | Y | Y | Y | Y | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
-| Bland | | | Y | Y | Y | pull `bland` | mixed |
-| Synthflow | | | Y | | | pull `synthflow` | mixed |
-| Twilio | Y | Y | | | | pull `twilio`, `drive` | dual |
-| Plivo | | Y | | | | pull `plivo` | mixed (stereo, order undocumented) |
-| Daily | | Y | | | | pull `daily` | mixed |
-| OpenAI Realtime (and SIP) | Y | | Y | | Y | live hook `openai-realtime`; SIP calls by phone number | dual |
-| Deepgram Voice Agent | Y | | | | | live hook `deepgram`; file import `ingest --stack deepgram` | dual |
-| Gemini Live | Y | | | | | live hook `gemini-live` | dual |
-| Grok Voice (xAI) | Y | | | | | live hook `xai-realtime` | dual |
-| Genesys Cloud | | | Y | | Y | pull `genesys` | mixed |
-| Amazon Connect | | | Y | | | pull `amazon-connect` | dual |
-| Dialogflow CX | | | | | Y | pull `dialogflow-cx` | mixed |
-| Google CES / Gemini Enterprise for CX | | | Y | Y | Y | pull `dialogflow-cx` for Conversational Agents (Dialogflow CX) agents; otherwise phone number | mixed |
-| Kore.ai | | | | Y | Y | pull `kore` | mixed |
-| Five9 | | | Y | | | phone number | dual |
-| NICE CXone | | | Y | | | phone number | dual |
-| Cisco Webex | | | Y | | | phone number | dual |
-| Sierra | | | Y | | Y | phone number | dual |
-| Decagon | | | Y | | | phone number | dual |
-| Salesforce Agentforce | | | Y | | | phone number | dual |
-| IBM watsonx | | | Y | | | phone number | dual |
-| Amelia | | | | | Y | phone number | dual |
-| Leaping | | | | Y | | phone number | dual |
+| Platform | hotato | Channels |
+|---|---|---|
+| Vapi | pull `vapi` | dual |
+| Retell | pull `retell` | dual |
+| ElevenLabs Agents | pull `elevenlabs` | mixed |
+| LiveKit | in your infra | dual |
+| Pipecat | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
+| Bland | pull `bland` | mixed |
+| Synthflow | pull `synthflow` | mixed |
+| Twilio | pull `twilio`, `drive` | dual |
+| Plivo | pull `plivo` | mixed (stereo, order undocumented) |
+| Daily | pull `daily` | mixed |
+| OpenAI Realtime (and SIP) | live hook `openai-realtime`; SIP calls by phone number | dual |
+| Deepgram Voice Agent | live hook `deepgram`; file import `ingest --stack deepgram` | dual |
+| Gemini Live | live hook `gemini-live` | dual |
+| Grok Voice (xAI) | live hook `xai-realtime` | dual |
+| Genesys Cloud | pull `genesys` | mixed |
+| Amazon Connect | pull `amazon-connect` | dual |
+| Dialogflow CX | pull `dialogflow-cx` | mixed |
+| Google CES / Gemini Enterprise for CX | pull `dialogflow-cx` for Conversational Agents (Dialogflow CX) agents; otherwise phone number | mixed |
+| Kore.ai | pull `kore` | mixed |
+| Five9 | phone number | dual |
+| NICE CXone | phone number | dual |
+| Cisco Webex | phone number | dual |
+| Sierra | phone number | dual |
+| Decagon | phone number | dual |
+| Salesforce Agentforce | phone number | dual |
+| IBM watsonx | phone number | dual |
+| Amelia | phone number | dual |
+| Leaping | phone number | dual |
 
-hotato also pulls platforms that none of the five list: Telnyx (dual), and
-Ultravox, Vocode, Millis and Cartesia (mixed).
+hotato also pulls Telnyx (dual), Ultravox, Vocode, Millis and Cartesia
+(mixed).
 
 Ingestion standards: OpenTelemetry traces ([OTEL.md](OTEL.md),
 [TRACE.md](TRACE.md)) feed the say-do assertions without audio. Any
 two-channel WAV, from SIP or any other source, scores with `hotato check`.
-
-Notes on the incumbent marks:
-
-- Hamming's no-connection group (Sierra, Decagon, Genesys, Amazon Connect,
-  Gemini Enterprise for CX, Agentforce, NICE CXone, Five9, Webex, IBM watsonx,
-  OpenAI) means a user can test an agent on that platform. It does not
-  necessarily mean a built integration.
-- Cekura lists Twilio and Plivo as phone-number providers, and names Daily
-  only inside its Pipecat guide.
-- Coval's Twilio page is a ConversationRelay plus OpenTelemetry guide.
-- The marks rest on page titles and index entries, not on every page's
-  contents.
 
 ## Unconfirmed fields
 
@@ -9138,7 +9152,11 @@ Windows.
 ## The plain viewer: hotato ui
 
 `hotato ui` opens a viewer on your own machine over what hotato has already
-written: calls, suite health, failure clusters, failure records, review
+written. It opens on **Your results**: the calls, incidents and pinned
+contracts that `hotato check`, `hotato scan` and `hotato pin` wrote in the
+folder you start it from (`hotato-output/` and `contracts/`; `--results DIR`
+for another folder), each call linked to its report. Its other pages hold
+production calls, suite health, failure clusters, failure records, review
 labels, alerts and trends. It uses the Python standard library only, so there
 is nothing to install, no account and no database server.
 
@@ -9153,7 +9171,7 @@ server with Ctrl-C.
 ```text
   hotato workspace  ·  'default'  ·  self-hosted
   Open this in your browser:
-    http://127.0.0.1:8321/?token=...
+    http://127.0.0.1:8321/local?token=...
   listening: http://127.0.0.1:8321
   stop:      press Ctrl-C
 ```
@@ -9162,7 +9180,8 @@ server with Ctrl-C.
 
 | Page | What it holds |
 |---|---|
-| `/calls` | calls and their findings |
+| `/local` | Your results: what check, scan and pin wrote in this folder |
+| `/calls` | production calls and their findings (with `--production-db`) |
 | `/health` | suite health; with `--production-db`, project manifests and alerts from a production database |
 | `/clusters` | failure clusters |
 | `/records` | failure records |
@@ -10294,7 +10313,6 @@ name that worked before 1.17 still runs unchanged.
 ### Test and simulate
 
 - [TESTS.md](TESTS.md) - persona-driven simulated chat conversations with per-criterion verdicts and pass rates
-- [IMPORT.md](retired/IMPORT.md) - bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, with a report of every field not mapped
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) - one file, one call, a per-dimension scorecard
 - [SUITES.md](SUITES.md) - four tiered deterministic corpus suites
 - [SUITE-RUN.md](SUITE-RUN.md) - execute a suite, per-dimension report
@@ -11035,7 +11053,7 @@ FILE: docs/RETIRED.md
 
 <!-- Generated by scripts/build_retired_doc.py from src/hotato/retire.py. Edit the table there, then rerun the script. -->
 
-hotato is one tool for one job: turn-taking regression tests for voice agents. This release retires the commands that sit outside that job or that another command now covers. Nothing is removed yet. Every command listed here still runs exactly as before, prints one line to stderr naming its replacement, and is left out of `--help`. The commands go in the next release.
+hotato is one tool for one job: turn-taking regression tests for voice agents. This release retires the commands that sit outside that job or that another command now covers. Every command in the retired tables below still runs exactly as before, prints one line to stderr naming its replacement, and is left out of `--help`. Those commands go in the next release. The commands under "Removed" are gone already.
 
 The line looks like this, and it never touches stdout (JSON output stays valid):
 
@@ -11058,15 +11076,26 @@ Not retired in this release (the proof-sprint kit runs the first four, monitorin
 - `hotato monitor`: kept in this release; monitoring stays until its place in the one job is settled.
 - `hotato run --suite`: kept while hotato's own CI scores the self-test suite with it; every other `hotato run` form is retired.
 
+## Removed in 1.27.0
+
+These commands are no longer in the package. Typing one prints one line to stderr and exits 2:
+
+```
+hotato import was removed in 1.27.0: the third-party test-format importers are gone; write the case as a hotato test
+```
+
+| Removed command | Why, and what to do instead |
+|---|---|
+| `hotato import` | The third-party test-format importers are gone; write the case as a hotato test |
+
 ## Wave 1: nothing depends on them
 
-The hosted team app, the leaderboard builder, the prompt optimiser, the competitor test importers and the pull request and issue helpers.
+The hosted team app, the leaderboard builder, the prompt optimiser and the pull request and issue helpers.
 
 | Retired command | Use instead |
 |---|---|
 | `hotato leaderboard` | No replacement: the public leaderboard builder is retired |
 | `hotato optimize` | No replacement: the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts |
-| `hotato import` | No replacement: the competitor test-format importers are retired; write the case as a hotato test |
 | `hotato pr` | No replacement: the GitHub Action posts the PR comment; hotato init ci installs it |
 | `hotato issue` | No replacement: opening a GitHub issue is an outward write; open the issue yourself |
 
@@ -11092,7 +11121,7 @@ Fourteen ways to look at one call are now `check`. The nine vendor commands and 
 | `hotato plan` | `hotato check --fix-plan RESULT.json`. Check writes the fix plan |
 | `hotato explain` | `hotato check --explain RESULT.json`. Check explains a result |
 | `hotato investigate` | `hotato check WAV --rank`. Check ranks the moments |
-| `hotato investigate label` | No replacement: label a moment with hotato pin |
+| `hotato investigate label` | `hotato pin --promote CANDIDATE_REF --expect yield`. Pin saves the ranked moment |
 | `hotato trust` | `hotato check WAV --trust-only`. Check runs the input-health gate |
 | `hotato autopsy` | `hotato check`. The same command under its one name |
 | `hotato capture` | `hotato scan --from STACK --call-id ID`. Scan pulls one call |
@@ -14454,7 +14483,7 @@ Clean two-channel export, caller on ch0, agent on ch1. `trust` clears it.
 
 ```text
 $ hotato check 01-hard-interruption.example.wav --trust-only
-hotato trust: 01-hard-interruption.example.wav
+hotato check --trust-only: 01-hard-interruption.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.46s speech, first at 2.39s, peak -4.4 dBFS
   agent  (ch1): 2.71s speech, first at 0.19s, peak -4.4 dBFS
@@ -14475,7 +14504,7 @@ The caller channel carries no speech (a dead leg, a wrong export, a muted line).
 
 ```text
 $ hotato check silent-caller.wav --trust-only
-hotato trust: silent-caller.wav
+hotato check --trust-only: silent-caller.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 0.00s speech, -, peak -120.0 dBFS
   agent  (ch1): 5.76s speech, first at 0.19s, peak -9.1 dBFS
@@ -14498,7 +14527,7 @@ The agent channel is empty. There is no floor for the caller to barge into.
 
 ```text
 $ hotato check silent-agent.wav --trust-only
-hotato trust: silent-agent.wav
+hotato check --trust-only: silent-agent.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 2.16s speech, first at 0.99s, peak -9.1 dBFS
   agent  (ch1): 0.00s speech, -, peak -120.0 dBFS
@@ -14524,7 +14553,7 @@ the verdict until the mapping is confirmed.
 
 ```text
 $ hotato check swapped-warn.wav --trust-only
-hotato trust: swapped-warn.wav
+hotato check --trust-only: swapped-warn.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.76s speech, first at 0.19s, peak -9.1 dBFS
   agent  (ch1): 0.66s speech, first at 1.99s, peak -9.1 dBFS
@@ -14552,7 +14581,7 @@ pegs at 1.0 and the measured leakage is -9.1 dB.
 
 ```text
 $ hotato check 07-echo-bleed.example.wav --trust-only
-hotato trust: 07-echo-bleed.example.wav
+hotato check --trust-only: 07-echo-bleed.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
   caller (ch0): 5.69s speech, first at 0.31s, peak -13.5 dBFS
   agent  (ch1): 5.81s speech, first at 0.19s, peak -4.4 dBFS
@@ -14578,7 +14607,7 @@ A single channel. The caller and the agent are mixed into one track.
 
 ```text
 $ hotato check mono-mixed.wav --trust-only
-hotato trust: mono-mixed.wav
+hotato check --trust-only: mono-mixed.wav
   recording: 6.0s, 16000 Hz, 1 channel
   scorability: separated tracks no, caller activity no, agent activity no
   => NOT SCORABLE: the recording has a single channel, so the caller and the agent cannot be told apart
@@ -14774,7 +14803,7 @@ hotato check your-call.wav --trust-only
 ```
 
 ```text
-hotato trust: your-call.wav
+hotato check --trust-only: your-call.wav
   recording: 32.0s, 44100 Hz, 2 channels
   caller (ch0): 3.32s speech, first at 3.27s, peak -2.1 dBFS
   agent  (ch1): 23.30s speech, first at 0.45s, peak -0.9 dBFS
@@ -15705,7 +15734,7 @@ FILE: docs/good-first-issues.md
 
 # Good first issues
 
-Ten small tasks, each found by reading the code or the docs. Every one names the
+Nine small tasks, each found by reading the code or the docs. Every one names the
 file to change and what done looks like. Pick one, say so in an issue or a
 draft pull request so two people do not collide, and send the change. Setup and
 the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
@@ -15752,17 +15781,9 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   variables (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `RETELL_API_KEY`) and one
   example command.
 
-### 5. Document the TypeScript SDK
-
-- **Where:** `docs/SDK.md`
-- **What:** the page covers `hotato.sdk` for Python only. `@hotato/sdk` in
-  `sdk/typescript/` is not mentioned in `docs/`.
-- **Done when:** a section shows `npm install @hotato/sdk`, one `runSuite` call
-  and one `verifyContracts` call, and links `sdk/typescript/README.md`.
-
 ## Docs that disagree with the code
 
-### 6. Reconcile what the docs say about listing Retell calls
+### 5. Reconcile what the docs say about listing Retell calls
 
 - **Where:** `docs/CONNECT.md` (around line 65), `docs/AUTOPSY.md` (the
   `--call-id` row), `AGENTS.md` ("Other ways in")
@@ -15773,7 +15794,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   with the code, and the edit is checked with a Retell API reference link in the
   pull request.
 
-### 7. Match the supported-Python statement to the CI matrix
+### 6. Match the supported-Python statement to the CI matrix
 
 - **Where:** `CONTRIBUTING.md` (the "Supported Python versions" paragraph),
   `.github/workflows/tests.yml`
@@ -15784,7 +15805,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 
 ## Code and tests
 
-### 8. Add a recording scaffold for one more stack
+### 7. Add a recording scaffold for one more stack
 
 - **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
   `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
@@ -15795,7 +15816,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
   documented recording option, `hotato connect --setup <name>` prints it, the
   `--stack` choices include it, and a test checks the output.
 
-### 9. Test the first-run screen's colour and width handling
+### 8. Test the first-run screen's colour and width handling
 
 - **Where:** `src/hotato/intro.py`, a new `tests/test_intro.py`
 - **What:** `_use_color` (honours `NO_COLOR` and non-terminal streams) and
@@ -15804,7 +15825,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 - **Done when:** tests cover `NO_COLOR` set, a stream without `isatty`, a narrow
   width, a wide width, and that `render(color=False)` contains no escape codes.
 
-### 10. Pin the report palette's readable contrast
+### 9. Pin the report palette's readable contrast
 
 - **Where:** `src/hotato/theme.py`, a new `tests/test_theme_contrast.py`
 - **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every

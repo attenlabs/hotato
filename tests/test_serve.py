@@ -310,7 +310,7 @@ def test_root_without_token_is_friendly_landing(live):
     assert code == 200
     assert "text/html" in headers.get("Content-Type", "")
     assert "hotato workspace" in body
-    assert "hotato serve" in body               # tells the user how to get in
+    assert "hotato ui" in body                  # tells the user how to get in
     assert "Release readiness" not in body      # shares no workspace data
     assert "cancel-after-cutoff" not in body
     assert live.token not in body               # never reveals the token

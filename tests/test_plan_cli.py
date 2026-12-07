@@ -123,7 +123,7 @@ def test_plans_carry_kind_and_platform_mutation_false(tmp_path):
         assert rc == 0
         assert plan["kind"] == "fix-plan"
         assert plan["platform_mutation"] == {
-            "performed": False, "reason": "hotato plan is read-only"}
+            "performed": False, "reason": "hotato check --fix-plan is read-only"}
 
 
 def test_propose_one_step_carries_evidence_risks_and_next_commands(tmp_path,
@@ -139,7 +139,7 @@ def test_propose_one_step_carries_evidence_risks_and_next_commands(tmp_path,
     assert plan["evidence"][0]["event_id"] == "a"
     assert plan["evidence"][0]["measured"]["talk_over_sec"] == 2.5
     assert plan["risks"] == [c["risk"] for c in plan["changes"]]
-    assert any("hotato compare" in cmd for cmd in plan["next_commands"])
+    assert any("hotato prove --before" in cmd for cmd in plan["next_commands"])
     out = capsys.readouterr().out
     assert "platform mutation: performed=false" in out
     assert "next:" in out
@@ -156,7 +156,7 @@ def test_funnel_refusal_still_carries_the_read_only_blocks(tmp_path):
     assert plan["risks"] == [
         "any single-threshold change trades the two failing axes against "
         "each other"]
-    assert any("hotato compare" in cmd for cmd in plan["next_commands"])
+    assert any("hotato prove --before" in cmd for cmd in plan["next_commands"])
 
 
 def test_no_failures_reads_no_fix_needed(tmp_path, capsys):

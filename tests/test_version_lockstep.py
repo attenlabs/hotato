@@ -218,6 +218,17 @@ def test_ci_md_adoption_example_pins_match_pyproject():
     )
 
 
+def test_getting_started_action_pin_matches_the_release():
+    """docs/GETTING-STARTED.md teaches the same five steps as the README,
+    GitHub Action included: its pins move with the release."""
+    with open(os.path.join(ROOT, "docs", "GETTING-STARTED.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    pins = re.findall(r"attenlabs/hotato@v(\d+\.\d+\.\d+)", text)
+    versions = re.findall(r"hotato-version: (\d+\.\d+\.\d+)", text)
+    assert pins, "docs/GETTING-STARTED.md lost its attenlabs/hotato@vX.Y.Z Action pin"
+    assert set(pins + versions) == {_pyproject_version()}, (pins, versions)
+
+
 def test_readme_action_pin_is_an_existing_tag():
     """P0 sentinel for the 1.9.0 drift: the README advertised
     `attenlabs/hotato@v1.9.0` for days while the newest pushed tag was

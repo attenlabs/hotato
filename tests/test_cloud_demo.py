@@ -493,6 +493,9 @@ def test_demo_seed_has_calls_on_every_one_of_the_last_7_days(seeded):
         assert sum(1 for c in per_day if c >= 4) >= 6, (name, per_day)
         # the six complete days carry the trend; today's thin bucket can score 100
         got = [v for v in score[:-1] if v is not None]
-        assert len(got) >= 5 and all(50 <= v < 100 for v in got), (name, score)
+        # echo overlaps are warnings, not critical, so a clean day can score 100;
+        # the demo still has to show failures on most days
+        assert len(got) >= 5 and all(50 <= v <= 100 for v in got), (name, score)
+        assert sum(1 for v in got if v < 100) >= 4, (name, score)
         assert score[-1] is None or 0 <= score[-1] <= 100, (name, score)
         assert len({round(v) for v in got}) >= 4        # a trend, not a zigzag

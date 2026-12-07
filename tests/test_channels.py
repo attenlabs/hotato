@@ -169,6 +169,89 @@ def test_swap_check_rule_edges():
     assert not swap_check(2.0, 0.5, 20.0, 10.0)["suspected"]  # agent first: the usual call
 
 
+def test_swap_check_talk_time_shape_rule_edges():
+    two = {"turns": 2, "longest_sec": 2.0}
+    long_ = {"turns": 2, "longest_sec": 6.0}
+    one_long = {"turns": 1, "longest_sec": 6.0}
+    # caller speaks second, but talks 1.5x as long in turns 1.5x as long
+    sc = swap_check(2.0, 0.3, 9.0, 6.0, long_, two, 0, 1)
+    assert sc["suspected"] and sc["fired"] == "talk-time-shape"
+    assert sc["fix_flag"] == "--caller-channel right"
+    assert "--caller-channel right" in sc["reason"]
+    assert not swap_check(2.0, 0.3, 8.9, 6.0, long_, two)["suspected"]  # under 1.5x
+    assert not swap_check(2.0, 0.3, 9.0, 6.0, {"turns": 2, "longest_sec": 2.9},
+                          two)["suspected"]  # longest turn under 1.5x
+    # a one-turn clip has no turn-taking shape to read
+    assert not swap_check(2.0, 0.3, 9.0, 6.0, one_long, two)["suspected"]
+    assert not swap_check(2.0, 0.3, 9.0, 6.0, long_, {"turns": 1, "longest_sec": 2.0})["suspected"]
+    # without turn stats the rule stays off (the old two-fact rule only)
+    assert not swap_check(2.0, 0.3, 9.0, 6.0)["suspected"]
+
+
+def _stitched_caller_first(dst, swap):
+    """A caller-first call built from the bundled demo calls: the caller's turn
+    from 01-hard-interruption on its own, then 08-rapid-turn-taking, then
+    02-backchannel-mhm. The caller speaks first, so the who-speaks-first rule
+    cannot see a swap; only the talk-time shape can."""
+    def read(name):
+        with wave.open(os.path.join(AUDIO, name)) as w:
+            a = array.array("h")
+            a.frombytes(w.readframes(w.getnframes()))
+            return w.getframerate(), a
+
+    sr, a01 = read("01-hard-interruption.example.wav")
+    _, a08 = read("08-rapid-turn-taking.example.wav")
+    _, a02 = read("02-backchannel-mhm.example.wav")
+    s, e = int(2.4 * sr), int(4.7 * sr)
+    first = array.array("h", [0] * (2 * (e - s)))
+    first[0::2] = a01[2 * s:2 * e:2]
+    out = first + a08 + a02
+    if swap:
+        b = array.array("h", out)
+        b[0::2], b[1::2] = out[1::2], out[0::2]
+        out = b
+    with wave.open(dst, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(out.tobytes())
+    return dst
+
+
+def test_caller_first_call_in_its_own_order_does_not_warn(tmp_path):
+    p = _stitched_caller_first(str(tmp_path / "ok.wav"), swap=False)
+    res, _ = autopsy.run_autopsy(p, embed_audio=False)
+    sc = res["channel_mapping"]["swap_check"]
+    assert sc["first_speech_sec"]["caller"] < sc["first_speech_sec"]["agent"]
+    assert sc["suspected"] is False
+    assert "WARNING" not in autopsy.render_text(res)
+
+
+def test_caller_first_call_swapped_warns_by_talk_time_shape(tmp_path):
+    p = _stitched_caller_first(str(tmp_path / "sw.wav"), swap=True)
+    res, html = autopsy.run_autopsy(p, embed_audio=False)
+    sc = res["channel_mapping"]["swap_check"]
+    assert sc["suspected"] and sc["fired"] == "talk-time-shape"
+    # warn only, never swap
+    assert res["channel_mapping"]["caller_channel"] == 0
+    text = autopsy.render_text(res)
+    assert "WARNING" in text and "--caller-channel right" in text
+    assert "Check the channels" in html
+    # the stereo scanner (scan --stereo) carries the same warning
+    sres = scan.scan_recording(p)
+    assert sres["channel_mapping"]["swap_check"]["suspected"]
+    # and the flag it names gives the original order's answer, with no warning
+    fixed, _ = autopsy.run_autopsy(p, embed_audio=False, caller_channel=1,
+                                   channel_explicit=True)
+    assert fixed["channel_mapping"]["swap_check"]["suspected"] is False
+
+
+def test_shape_rule_adds_no_warning_on_bundled_calls_in_order():
+    for name in CALLS:
+        res, _ = autopsy.run_autopsy(os.path.join(AUDIO, name), embed_audio=False)
+        assert res["channel_mapping"]["swap_check"]["fired"] is None, name
+
+
 def test_id_follows_the_mapping_and_pin_uses_it(tmp_path, calls, monkeypatch):
     _src, swapped = calls[CALLS[5]]
     a, _ = autopsy.run_autopsy(swapped, embed_audio=False)

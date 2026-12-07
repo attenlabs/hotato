@@ -12,7 +12,7 @@ hotato check your-call.wav --trust-only
 ```
 
 ```text
-hotato trust: your-call.wav
+hotato check --trust-only: your-call.wav
   recording: 32.0s, 44100 Hz, 2 channels
   caller (ch0): 3.32s speech, first at 3.27s, peak -2.1 dBFS
   agent  (ch1): 23.30s speech, first at 0.45s, peak -0.9 dBFS
