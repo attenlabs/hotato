@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Container HEALTHCHECK for ``hotato serve``: authenticate to the running
+"""Container HEALTHCHECK for ``hotato ui``: authenticate to the running
 workspace and confirm a view returns 200.
 
 The workspace requires a bearer token on every request, so a health probe must

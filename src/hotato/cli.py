@@ -6484,6 +6484,10 @@ def _describe_subcommand(name: str, parser: argparse.ArgumentParser, prefix: str
             out["surface"] = "public"
             out["canonical"] = name
             out["compat_alias"] = None
+        elif name in _INTERNAL_COMMANDS:
+            out["surface"] = "internal"
+            out["canonical"] = name
+            out["compat_alias"] = None
         elif name in _retire.retired_top_level():
             # retired: still runs, prints its replacement, leaves the next release
             out["surface"] = "retired"
@@ -6827,6 +6831,10 @@ def _get_started_block() -> str:
 # use), so both spellings run one parser. ``hotato lab --help`` renders the
 # lab listing from the help lines this layer collects at registration time,
 # and ``hotato describe`` records both spellings per command.
+#: Routing names behind a public command (``hotato ui --demo`` reaches
+#: ``ui-console``): they run, but are listed nowhere.
+_INTERNAL_COMMANDS = frozenset({"ui-console"})
+
 _PUBLIC_SURFACE = frozenset({
     # Start here
     "check", "scan", "pin", "prove", "connect",
@@ -6868,7 +6876,7 @@ class _SurfaceRouter:
         if name not in _PUBLIC_SURFACE:
             help_line = kwargs.pop("help", None) or ""
             # a retired command is hidden from every listing (the lab one too)
-            if name not in _retire.retired_top_level():
+            if name not in _retire.retired_top_level() and name not in _INTERNAL_COMMANDS:
                 self.lab_commands.append((name, " ".join(help_line.split())))
             else:
                 self.retired_help[name] = " ".join(help_line.split())
@@ -13457,7 +13465,13 @@ def build_parser() -> argparse.ArgumentParser:
             "the old serve and console commands."),
         epilog=_exit_codes_epilog("serve") + "\n\nExamples:\n  hotato ui\n"
                "  hotato ui --port 8400 --no-open\n"
-               "  hotato ui --production-db prod.sqlite3 --score-production",
+               "  hotato ui --production-db prod.sqlite3 --score-production\n"
+               "\nThe console on this machine (SQLite, no account; needs the cloud extra):\n"
+               "  hotato ui --demo                       fill the demo workspace\n"
+               "  hotato ui --watch ./calls-out          import reports from another folder\n"
+               "  hotato ui --dir DIR                    workspace directory (default ~/.hotato/console)\n"
+               "  hotato ui import hotato-output/        import reports once, without the server\n"
+               "See docs/LOCAL-UI.md.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _add_serve_args(uip)

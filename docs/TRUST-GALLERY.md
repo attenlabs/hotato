@@ -181,7 +181,7 @@ lists that stop:
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```

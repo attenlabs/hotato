@@ -10,8 +10,8 @@ Two entry points, one shared implementation (single-sourced in `hotato.capture`)
 
 ```bash
 # installed (recommended)
-hotato capture --stack vapi --call-id <id>          # + VAPI_API_KEY
-hotato setup   --stack livekit                       # scaffold the recording config
+hotato scan --from vapi --call-id <id>              # + VAPI_API_KEY
+hotato connect --setup livekit                       # scaffold the recording config
 
 # or run the standalone adapter file from a checkout
 PYTHONPATH=src python adapters/vapi_capture.py --call-id <id>
@@ -21,21 +21,22 @@ PYTHONPATH=src python adapters/vapi_capture.py --call-id <id>
 
 | Stack | How Hotato gets the two channels | Command |
 | --- | --- | --- |
-| **Vapi** (flagship) | Downloads the call's stereo recording. API key only. | `hotato capture --stack vapi --call-id <id>` |
-| **Retell** | Downloads the call's multi-channel recording. API key only. | `hotato capture --stack retell --call-id <id>` |
-| **Twilio** | Downloads the dual-channel media (`.wav?RequestedChannels=2`). | `hotato capture --stack twilio --recording-sid RE...` |
-| **LiveKit** | `HotatoReporter` in your agent writes the two-channel session WAV. | `hotato setup --stack livekit`, then `hotato check hotato-output/livekit-*/livekit-*.wav` |
-| **Pipecat** | `HotatoObserver` on your pipeline task writes the two-channel session WAV. | `hotato setup --stack pipecat`, then `hotato check hotato-output/pipecat-*/session.wav` |
+| **Vapi** (flagship) | Downloads the call's stereo recording. API key only. | `hotato scan --from vapi --call-id <id>` |
+| **Retell** | Downloads the call's multi-channel recording. API key only. | `hotato scan --from retell --call-id <id>` |
+| **Twilio** | Downloads the dual-channel media (`.wav?RequestedChannels=2`). | `hotato scan --from twilio --call-id RE...` |
+| **LiveKit** | `HotatoReporter` in your agent writes the two-channel session WAV. | `hotato connect --setup livekit`, then `hotato check hotato-output/livekit-*/livekit-*.wav` |
+| **Pipecat** | `HotatoObserver` on your pipeline task writes the two-channel session WAV. | `hotato connect --setup pipecat`, then `hotato check hotato-output/pipecat-*/session.wav` |
 
-`--stack {vapi,twilio,livekit,pipecat,retell}`. Every stack also accepts an
-already-captured file via `--stereo file.wav` (caller on ch0) or
-`--caller a.wav --agent b.wav`, so you can score any recording you already have.
+`scan --from` takes `vapi`, `retell`, `twilio` and the other vendor stacks; LiveKit
+and Pipecat record inside your own infra. Any already-captured two-channel file
+(caller on ch0) scores with `hotato check file.wav`, so you can score any recording
+you already have. Two mono files join into one two-channel WAV first.
 
 ### Vapi: near-zero friction
 
 ```bash
 export VAPI_API_KEY=<your private key>
-hotato capture --stack vapi --call-id <call-id> --expect yield
+hotato scan --from vapi --call-id <call-id>
 ```
 
 Under the hood: `GET https://api.vapi.ai/call/<id>` returns the call's separate
@@ -51,7 +52,7 @@ The only network is the direct download from Vapi to your machine.
 
 ```bash
 export RETELL_API_KEY=<your api key>
-hotato capture --stack retell --call-id <call-id> --expect yield
+hotato scan --from retell --call-id <call-id>
 ```
 
 Under the hood: `GET https://api.retellai.com/v2/get-call/<call-id>` (Bearer auth)
@@ -68,14 +69,14 @@ mix cannot attribute talk-over to caller vs agent; `--allow-mono` (adapter) or
 # 1) record dual-channel:  record-from-answer-dual / RecordingChannels=dual
 # 2) then:
 export TWILIO_ACCOUNT_SID=AC...  TWILIO_AUTH_TOKEN=...
-hotato capture --stack twilio --recording-sid RE... --expect yield
+hotato scan --from twilio --call-id RE...
 ```
 
 `GET .../Accounts/<sid>/Recordings/<RE...>.wav?RequestedChannels=2` (HTTP Basic
 auth); appending `?RequestedChannels=2` is Twilio's documented way to request the
 dual-channel media. If dual-channel is unavailable Twilio returns `400 Bad
 Request` and Hotato stops with a clear message (mono cannot attribute talk-over)
-unless you pass `--allow-mono`. Twilio documents the channel order only for
+unless you set `HOTATO_ALLOW_MONO=1` (or pass `--allow-mono` to the standalone adapter). Twilio documents the channel order only for
 conferences (first participant to join on the first channel;
 twilio.com/docs/voice/api/recording). For two-party calls Hotato assumes
 caller=ch0, agent=ch1, which Twilio does not document; if caller and agent look
@@ -83,13 +84,14 @@ swapped, add `--caller-channel` / `--agent-channel`.
 
 ### LiveKit: capture two tracks, then score
 
-`hotato setup --stack livekit` prints the one-line `HotatoReporter` integration.
+`hotato connect --setup livekit` prints the one-line `HotatoReporter` integration.
 Without session recording, RoomComposite mixes both parties into one channel, so
 run two audio-only Track egresses (one per participant; recipe in
 `docs/integrations-pipecat-livekit.md`), convert to WAV, and score:
 
 ```bash
-hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec>
+# join the two mono files into one two-channel WAV (caller on ch0), then:
+hotato check call.wav --onset <sec> --expect yield
 ```
 
 `adapters/livekit_capture.py` also carries an inline `AgentSession` live-capture
@@ -97,12 +99,12 @@ template with three `# ADJUST:` points for recording in-process.
 
 ### Pipecat: a 2-channel recorder you drop in
 
-`hotato setup --stack pipecat` prints the one-line `HotatoObserver` integration,
+`hotato connect --setup pipecat` prints the one-line `HotatoObserver` integration,
 which writes `[caller, agent]` as a two-channel `session.wav`. The in-process
 template in `pipecat_capture.py` uses `AudioBufferProcessor(num_channels=2)`. Then:
 
 ```bash
-hotato capture --stack pipecat --stereo captured.wav --expect yield
+hotato check captured.wav --onset <sec> --expect yield
 ```
 
 `adapters/pipecat_capture.py` has the same recorder wired into a live pipeline
@@ -117,19 +119,16 @@ party and assert the turn-taking checks with one added line
 
 ## One-command demo (offline)
 
-Prove the capture-then-score loop before wiring anything. `--demo` copies a bundled
-two-channel reference and runs it through the scorer:
+Prove the capture-then-score loop before wiring anything. `--demo` uses bundled
+calls and runs them through the scorer:
 
 ```bash
-hotato capture --stack vapi   --demo
-hotato capture --stack twilio --demo
-hotato capture --stack livekit --demo
-hotato capture --stack pipecat --demo
-hotato capture --stack retell --demo
+hotato scan --from vapi --demo
+hotato check --demo
 # or the standalone file:  PYTHONPATH=src python adapters/vapi_capture.py --demo
 ```
 
-Each prints the three timing signals and a verdict, and exits `0`.
+Each scores the bundled calls offline and exits `0`.
 
 ## Separated channels are the required input
 

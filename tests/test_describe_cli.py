@@ -229,12 +229,14 @@ def test_describe_json_classifies_every_top_level_command_by_surface(capsys):
     manifest = json.loads(capsys.readouterr().out)
 
     surfaces = {c["name"]: c for c in manifest["subcommands"]}
-    assert {c["surface"] for c in surfaces.values()} == {"public", "lab", "retired"}
+    assert {c["surface"] for c in surfaces.values()} == {"public", "lab", "retired", "internal"}
     for name, c in surfaces.items():
         if c["surface"] == "public":
             assert name in cli._PUBLIC_SURFACE
             assert c["canonical"] == name
             assert c["compat_alias"] is None
+        elif c["surface"] == "internal":
+            assert name in cli._INTERNAL_COMMANDS and name not in cli._PUBLIC_SURFACE
         elif c["surface"] == "retired":
             assert name not in cli._PUBLIC_SURFACE
             assert c["canonical"] == name and c["compat_alias"] is None

@@ -15,7 +15,7 @@
 #                     as --token-file so it is never an argv the host can see)
 #   3. none           -> the server generates + persists one
 #
-# The base command comes from the image CMD (hotato serve ...); this script only
+# The base command comes from the image CMD (hotato ui ...); this script only
 # appends the token flag when a token was provided.
 set -eu
 

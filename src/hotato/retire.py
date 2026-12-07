@@ -172,6 +172,7 @@ EXEMPT = {
     "contract create": "run by the proof-sprint kit; replaced by pin once the kit moves",
     "contract verify": "run by the proof-sprint kit and the pytest example it ships",
     "metrics": "prints the metric catalog the metric pages are generated from; kept with it",
+    "pr comment": "run by the GitHub Action (ci/action), the first-run path; the other pr commands stay retired",
     "monitor": "kept in this release; monitoring stays until its place in the one job is settled",
 }
 
@@ -199,6 +200,8 @@ def lookup(path, argv=()) -> Optional[Row]:
     (the tokens after the path) selects a variant row when it carries one of its flags."""
     toks = path.split() if isinstance(path, str) else list(path)
     for n in range(len(toks), 0, -1):
+        if " ".join(toks[:n]) in EXEMPT:
+            return None
         key = " ".join(toks[:n])
         row = _BY_OLD.get(key)
         if row is not None:

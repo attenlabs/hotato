@@ -473,7 +473,9 @@ def _teaching_lines(text):
         for m in pat.finditer(line):
             path = m.group(1) + (" " + m.group(2) if m.group(2) else "")
             row = retire.lookup(path)
-            if row and not any(path == e or path.startswith(e + " ") for e in retire.EXEMPT):
+            if (row and not any(path == e or path.startswith(e + " ") for e in retire.EXEMPT)
+                    # a bare parent of a live subcommand (`hotato pr`, for `pr comment`) is not a teaching line
+                    and not (len(path.split()) == 1 and retire._has_exempt_child([path]))):
                 hits.append((i, path, line.strip()[:100]))
     return hits
 
@@ -495,3 +497,13 @@ def test_retired_doc_lists_every_row():
         assert f"hotato {row.display or row.old}" in text, row.old
     for path in retire.EXEMPT:
         assert path in text, path
+
+
+def test_pr_comment_stays_live_for_the_github_action():
+    """ci/action calls `hotato pr comment` on every run: no notice, still works."""
+    rc, out, err = _run(["pr", "comment", "--help"])
+    assert rc == 0
+    assert "retired" not in err.lower()
+    assert "usage:" in out
+    assert retire.lookup("pr comment") is None
+    assert retire.lookup("pr create") is not None

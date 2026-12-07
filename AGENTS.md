@@ -22,34 +22,30 @@ and llms.txt carry:
 5. `hotato prove --contracts contracts` -- the CI check re-runs the stored evidence
 <!-- core-loop:end -->
 
-The deeper path below (`start --demo`, `investigate`, `pr create`) is the
-`deep_loop` in the same describe output: first touch to a pull request that adds
-the CI gate, one command per step, each printing the next.
+The deeper path below (`check --demo`, `pin`, `init ci`) is the
+`deep_loop` in the same describe output: first touch to a CI gate, one command
+per step, each printing the next.
 
 ## The deep loop (first touch to a CI gate)
 
 ```text
-1  hotato check --demo                    see it catch a failure on two bundled calls
-2  hotato check ./call.wav --rank          score your own two-channel recording
-3  hotato pin <ref>         commit the caught moment as a regression
-4  hotato pr create --fixtures <bundle>   open the pull request that adds the CI gate
-5  hotato contract verify contracts/      the gate re-runs the stored evidence
+1  hotato check --demo                    see it catch a failure on the bundled calls
+2  hotato check ./call.wav                 score your own two-channel recording
+3  hotato pin apx-<id>                     commit the caught moment as a regression
+4  hotato init ci                          add the CI gate to your repository
+5  hotato prove --contracts contracts/     the gate re-runs the stored evidence
 ```
 
-- **Step 1** sweeps the two bundled demo calls, builds one failure contract, and
-  runs one say-do conversation check. It exits 0 because setup finished; the
-  gate command it points at exits 1.
+- **Step 1** scores the bundled demo calls and prints the incidents it finds.
+  It exits 0 because the analysis finished; the incidents are in the report.
 - **Step 2** opens a local dual-channel WAV (or pulls one live with
-  `--stack vapi --call-id ID`), authenticates its capture origin, runs the
-  input-health gate, and ranks the timing moments. It marks the top-ranked one
-  `most likely failure` and prints one `investigate label` command for it. No
-  intent is inferred; a suspected channel swap refuses the verdict path.
+  `hotato scan --from vapi --call-id ID`), authenticates its capture origin, runs
+  the input-health gate, and lists the timing moments. No intent is inferred; a
+  suspected channel swap refuses the verdict path.
 - **Step 3** writes a content-addressed contract bundle to `contracts/<id>.hotato/` from the
-  candidate ref (`.hotato/investigate-state.json#N`) and the `--expect yield|hold`
-  label you supply. The label is the human decision; hotato measures whether the
-  timing matched it.
-- **Step 4** stages that bundle byte-identical under `tests/hotato/contracts/` and
-  opens the PR (dry run by default; `--yes` runs git and gh).
+  incident id (`apx-<id>`) and the `--expect yield|hold` label you supply. The
+  label is the human decision; hotato measures whether the timing matched it.
+- **Step 4** writes the CI workflow that runs the gate on every pull request.
 - **Step 5** re-measures the stored evidence deterministically. This is the CI
   gate: exit 0 pass, exit 1 fail.
 
@@ -97,7 +93,7 @@ each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 
    ```bash
    hotato trace ingest --otel traces.jsonl --out voice_trace.jsonl
-   hotato assert init --from-trace voice_trace.jsonl   # starter assertions.yaml from the spans
+   # write assertions.yaml by hand (docs/ASSERTIONS.md)
    hotato test run --assert assertions.yaml --trace voice_trace.jsonl --transcript call.transcript.json
    ```
 
@@ -113,14 +109,6 @@ each of these feeds the same offline scoring and the same 0/1/2 exit contract.
 
    ```bash
    hotato scan --from vapi --limit 10
-   ```
-
-3. **Scripted fixtures.** A deterministic scripted caller renders a
-   `scenario.v1` into `origin=simulated` conversation artifacts; a seeded
-   replay is byte-identical, so regression fixtures need no production audio.
-
-   ```bash
-   hotato simulate --init demo.scenario.json && hotato simulate demo.scenario.json --out ./sim
    ```
 
 ## Is it worth wiring in?

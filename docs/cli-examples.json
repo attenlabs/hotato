@@ -38,6 +38,12 @@
   "init": [
     "hotato init --agents"
   ],
+  "cloud": [
+    "hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token \"$HOTATO_TOKEN\""
+  ],
+  "pr": [
+    "hotato pr comment result.json --out pr-report.md"
+  ],
   "ui": [
     "hotato ui --no-open"
   ],

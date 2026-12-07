@@ -28,9 +28,9 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`prove`](#hotato-prove) | hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: |
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
+| [`pr`](#hotato-pr) | Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression te... |
 | [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
 | [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
-| [`ui-console`](#hotato-ui-console) | Run the console on this machine (needs pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
 
@@ -296,6 +296,26 @@ Example:
 hotato init --agents
 ```
 
+<a id="hotato-pr"></a>
+
+## hotato pr
+
+Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression tests (see hotato pr create --help).
+
+Canonical name: `hotato lab pr` (`hotato pr` is the compatibility alias).
+
+Subcommands: `pr comment`.
+
+Exit codes:
+
+- `2`: no subcommand given (see hotato pr create --help or hotato pr comment --help)
+
+Example:
+
+```bash
+hotato pr comment result.json --out pr-report.md
+```
+
 <a id="hotato-ui"></a>
 
 ## hotato ui
@@ -332,26 +352,5 @@ Exit codes:
 Example:
 
 ```bash
-```
-
-<a id="hotato-ui-console"></a>
-
-## hotato ui-console
-
-Run the console on this machine (needs pip install 'hotato[cloud]'). The first run creates the workspace directory, a local owner and a project; the browser is signed in through the link printed at start. Reports of hotato check / autopsy under ./hotato-output and every --watch folder appear as calls. See docs/LOCAL-UI.md.
-
-Canonical name: `hotato lab ui-console` (`hotato ui-console` is the compatibility alias).
-
-Subcommands: `ui-console import`.
-
-Flags: `--port`, `--dir`, `--host`, `--no-open`, `--demo`, `--watch`.
-
-Exit codes:
-
-- `0`: the console ran and shut down cleanly
-- `2`: the [cloud] extra is not installed, the port is taken, or the workspace directory is unusable
-
-Example:
-
-```bash
+hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token "$HOTATO_TOKEN"
 ```

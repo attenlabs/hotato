@@ -84,7 +84,7 @@ def parse_error(example: str):
 def live(man: dict) -> list:
     """The commands the reference teaches: retired ones are left out (they run, print
     their replacement, and are listed in docs/RETIRED.md)."""
-    return [c for c in man["subcommands"] if c.get("surface") != "retired"]
+    return [c for c in man["subcommands"] if c.get("surface") not in ("retired", "internal")]
 
 
 def _live_subs(c: dict) -> list:

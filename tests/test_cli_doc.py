@@ -31,6 +31,9 @@ def test_every_describe_command_has_a_section_and_an_example():
     examples = mod.load_examples()
     page = open(os.path.join(ROOT, "docs", "CLI.md"), encoding="utf-8").read()
     for cmd in man["subcommands"]:
+        if cmd.get("surface") == "internal":
+            assert f"## hotato {cmd['name']}\n" not in page
+            continue
         if cmd.get("surface") == "retired":
             # retired commands run and print their replacement; the reference
             # leaves them out (docs/RETIRED.md lists them)

@@ -6053,6 +6053,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`metrics`](#hotato-metrics) | The metric catalog: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
+<<<<<<< HEAD
 | [`issue`](#hotato-issue) | Turn a sweep result into a GitHub issue that asks a human to confirm or ignore each candidate (see hotato issue create --help). |
 | [`pr`](#hotato-pr) | Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression te... |
 | [`fleet`](#hotato-fleet) | A private, self-hosted control plane that registers voice agents (no product-level cap), ingests completed calls, discovers candidate turn-taking failures, h... |
@@ -6154,6 +6155,11 @@ Example:
 ```bash
 hotato setup --stack livekit
 ```
+=======
+| [`pr`](#hotato-pr) | Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression te... |
+| [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
+| [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 
 <a id="hotato-connect"></a>
 
@@ -7575,7 +7581,31 @@ Example:
 hotato init --agents
 ```
 
+<<<<<<< HEAD
 <a id="hotato-issue"></a>
+=======
+<a id="hotato-pr"></a>
+
+## hotato pr
+
+Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression tests (see hotato pr create --help).
+
+Canonical name: `hotato lab pr` (`hotato pr` is the compatibility alias).
+
+Subcommands: `pr comment`.
+
+Exit codes:
+
+- `2`: no subcommand given (see hotato pr create --help or hotato pr comment --help)
+
+Example:
+
+```bash
+hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-ui"></a>
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 
 ## hotato issue
 
@@ -7767,6 +7797,7 @@ Example:
 
 ```bash
 hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token "$HOTATO_TOKEN"
+<<<<<<< HEAD
 ```
 
 <a id="hotato-ui"></a>
@@ -7831,6 +7862,8 @@ Example:
 
 ```bash
 hotato leaderboard example-targets
+=======
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 ```
 
 
@@ -13573,7 +13606,151 @@ first later successful lifecycle observation and stays separate from quality.
 FILE: docs/LOCAL-UI.md
 ================================================================================
 
+<<<<<<< HEAD
 # hotato ui: the console on your laptop
+=======
+# hotato ui: the viewer and the console on your laptop
+
+`hotato ui` has two parts. `hotato ui --demo`, `--watch`, `--dir` and `hotato ui import`
+run the hotato console on your own machine: calls, the turn
+timeline with incident markers, tests, alerts and settings, on a SQLite file.
+No Docker, no account, no environment variables.
+
+```bash
+pip install 'hotato[cloud]'
+hotato ui --demo
+```
+
+The browser opens already signed in, on the demo workspace: calls with their
+timelines, failing calls to pin, test runs and alerts. Open a failing call,
+press **Add to test set**, then **Run test set**: the pinned failure becomes a
+CI contract. Stop it with Ctrl-C; the next `hotato ui` picks up where you left
+off.
+
+Plain `hotato ui` starts with your own empty project. Its first call is one
+command away: in the folder where `hotato ui` runs, `hotato check --demo`
+writes a scored report to `hotato-output/`, which the console watches. Port
+8765 taken? `hotato ui --demo --port 8766`.
+
+## What the first run creates
+
+Everything lives in one workspace directory (default `~/.hotato/console`,
+change it with `--dir`; created readable by your user only on Linux and macOS):
+
+| File | What it holds |
+|---|---|
+| `console.sqlite3` | the console database |
+| `secret` | a random key (file mode 0600 on Linux and macOS) that encrypts stored provider keys and signs forms |
+| `artifacts/` | recordings the console plays, including the ones attached to imported calls |
+
+It also creates one local owner with an organisation ("Local workspace") and a
+first project. The owner has no password. Each start mints a new sign-in token
+and prints a link that carries it:
+
+```text
+  hotato ui  ·  /home/you/.hotato/console
+  sign in:  http://127.0.0.1:8765/local/login?token=...
+  watching: /home/you/project/hotato-output
+  first run: the workspace is empty. Run `hotato check --demo` in /home/you/project for one scored call, or restart with `hotato ui --demo` for the demo workspace.
+  stop:     press Ctrl-C
+```
+
+The `first run` line shows on the first start without `--demo` only. The
+browser is pointed at that link (skipped with `--no-open`, when stdout is
+not a terminal, in CI, or when `HOTATO_NO_BROWSER` is set). Opening the link
+signs the browser in for 14 days. Signing out, or a new browser, needs the link
+again; `hotato ui` prints a fresh one on every start.
+
+## Your reports become calls
+
+Every report under the watched folders appears on the Calls page within a few
+seconds of being written. `./hotato-output` (where `hotato check` writes) is always watched; add more with `--watch`, as many
+times as you need:
+
+```bash
+hotato check ./call.wav          # writes hotato-output/autopsy-<id>.json
+hotato ui --watch ./monitor-store/events
+```
+
+Two kinds of file are imported, and every other JSON file is passed over:
+
+- the `hotato check` envelope (`autopsy-<id>.json`);
+- a `hotato.monitorevent.v1` document, the file `hotato monitor` writes per
+  call and `hotato cloud push` sends.
+
+Each report is one call, keyed by its report id (`apx-` plus the start of the
+recording's sha256). Running `hotato check` on the same recording again updates
+that call; it never adds a second one.
+
+The call page shows the recording and its two-track timeline when the
+recording can be found: at the envelope's `source_path`, or beside the
+envelope (in its folder or the folder above). A `hotato monitor` event gets the
+same through the envelope beside its `report_path` in the monitor store, so a
+monitored LiveKit, Pipecat, Vapi or Retell call shows its recording; the
+Calls and Agents pages name the platform (LiveKit, Pipecat, Vapi, Retell).
+Watch the store's `events` folder, not the whole store: the envelopes under
+`autopsy/` would otherwise import a second time as local calls. A file is attached only when its
+bytes hash to the report id, so a different recording under the same name is
+never shown against the wrong report.
+
+To import once without running the server:
+
+```bash
+hotato ui import ./hotato-output
+hotato ui import ./old-reports/autopsy-0123456789ab.json
+```
+
+Exit codes: 0 every report is in the console, 1 at least one report was
+rejected (the reason is printed), 2 the path does not exist or holds no report.
+
+How a report becomes a call: the envelope is mapped to a monitor event by the
+same functions the scheduled monitor uses, then validated and stored by the
+same code that takes `hotato cloud push` uploads. The console measures nothing
+new: incidents, severities and the stability score are the ones in the report.
+
+## The demo workspace
+
+```bash
+hotato ui --demo
+```
+
+fills a second organisation, "Demo workspace", with the hosted demo's content:
+two projects on two stacks, production calls from the bundled recordings with
+their alerts, and three finished test runs. The browser lands on its first
+project. Your own workspace and its calls are left as they are; switch between
+them with "Switch project". Running `--demo` again refreshes the demo data in
+place.
+
+## Console network
+
+The console binds `127.0.0.1` and answers only requests addressed to this
+machine (`127.0.0.1`, `localhost`, `::1`). A request with any other Host header
+is refused with HTTP 403, so a web page on another site cannot reach the
+console by pointing its own domain name at your machine.
+
+`--host ADDR` binds another address (for example `--host 0.0.0.0` to reach the
+console from another device on your network). It prints a warning, accepts
+any Host header, and still needs the sign-in link: anyone you give the link to
+can open the console while it runs.
+
+## Console options
+
+| Flag | Default | |
+|---|---|---|
+| `--port` | `8765` | listen port |
+| `--dir` | `~/.hotato/console` | workspace directory |
+| `--host` | `127.0.0.1` | bind address; any other address prints a warning |
+| `--no-open` | off | print the sign-in link without opening a browser |
+| `--demo` | off | fill the demo workspace |
+| `--watch PATH` | `./hotato-output` | another folder to import reports from (repeatable) |
+
+Paths go through Python's `pathlib`, and the folder watcher polls (no
+filesystem-event API), so `hotato ui` behaves the same on Linux, macOS and
+Windows.
+
+
+## The plain viewer: hotato ui
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 
 `hotato ui` runs the hotato console on your own machine: calls, the turn
 timeline with incident markers, tests, alerts and settings, on a SQLite file.
@@ -13626,10 +13803,28 @@ again; `hotato ui` prints a fresh one on every start.
 
 ## Your reports become calls
 
+<<<<<<< HEAD
 Every report under the watched folders appears on the Calls page within a few
 seconds of being written. `./hotato-output` (where `hotato check` and
 `hotato autopsy` write) is always watched; add more with `--watch`, as many
 times as you need:
+=======
+Every view reads with SELECTs. Two routes write: pin-to-contract (`POST /calls/<id>/pin`) and review
+labels (`POST /review/<id>/label`). Both are CSRF-fenced and audited.
+
+## Viewer access and network
+
+The server binds `127.0.0.1` and nothing leaves the machine: no telemetry and
+no external calls. A bearer token is generated on first start and stored with
+file mode 0600; every request is authenticated and written to an append-only
+audit log.
+
+`--host ADDR` binds another address (for example `--host 0.0.0.0` to reach the
+viewer from another device on your network). A non-loopback host exposes the
+workspace to your network and prints a warning.
+
+## Production data
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 
 ```bash
 hotato check ./call.wav          # writes hotato-output/autopsy-<id>.json
@@ -13697,7 +13892,7 @@ console from another device on your network). It prints a warning, accepts
 any Host header, and still needs the sign-in link: anyone you give the link to
 can open the console while it runs.
 
-## Options
+## Viewer options
 
 | Flag | Default | |
 |---|---|---|
@@ -13716,6 +13911,13 @@ Windows.
 
 The local console is the same application as the team console in
 [CLOUD.md](CLOUD.md). When a team needs shared accounts, Postgres and a public
+address, self-host it with [SELF-HOST.md](SELF-HOST.md) and send the same
+reports with `hotato cloud push`.
+
+## From laptop to team
+
+The local console is the same application as the team console in
+[CLOUD-API.md](CLOUD-API.md). When a team needs shared accounts, Postgres and a public
 address, self-host it with [SELF-HOST.md](SELF-HOST.md) and send the same
 reports with `hotato cloud push`.
 
@@ -16608,6 +16810,150 @@ summary and returned manifest, never in the CSVs or envelope file.
 
 
 ================================================================================
+<<<<<<< HEAD
+=======
+FILE: docs/RETIRED.md
+================================================================================
+
+# Retired commands
+
+<!-- Generated by scripts/build_retired_doc.py from src/hotato/retire.py. Edit the table there, then rerun the script. -->
+
+hotato is one tool for one job: turn-taking regression tests for voice agents. This release retires the commands that sit outside that job or that another command now covers. Nothing is removed yet. Every command listed here still runs exactly as before, prints one line to stderr naming its replacement, and is left out of `--help`. The commands go in the next release.
+
+The line looks like this, and it never touches stdout (JSON output stays valid):
+
+```
+hotato run is retired and goes in the next release; use: hotato check WAV --onset SECONDS --expect yield
+```
+
+Set `HOTATO_NO_RETIRE_NOTICE=1` to silence it. Where the replacement is a different command, the old form is rewritten to the existing code, so the output is the same.
+
+Not retired in this release (the proof-sprint kit runs the first four, monitoring stays):
+
+- `hotato analyze`: run by the proof-sprint kit; replaced by check FOLDER once the kit moves.
+- `hotato init starter`: run by the proof-sprint kit.
+- `hotato contract create`: run by the proof-sprint kit; replaced by pin once the kit moves.
+- `hotato contract verify`: run by the proof-sprint kit and the pytest example it ships.
+- `hotato metrics`: prints the metric catalog the metric pages are generated from; kept with it.
+- `hotato pr comment`: run by the GitHub Action (ci/action), the first-run path; the other pr commands stay retired.
+- `hotato monitor`: kept in this release; monitoring stays until its place in the one job is settled.
+
+## Wave 1: nothing depends on them
+
+The hosted team app, the leaderboard builder, the prompt optimiser, the competitor test importers and the pull request and issue helpers.
+
+| Retired command | Use instead |
+|---|---|
+| `hotato leaderboard` | No replacement: the public leaderboard builder is retired |
+| `hotato optimize` | No replacement: the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts |
+| `hotato import` | No replacement: the competitor test-format importers are retired; write the case as a hotato test |
+| `hotato pr` | No replacement: the GitHub Action posts the PR comment; hotato init ci installs it |
+| `hotato issue` | No replacement: opening a GitHub issue is an outward write; open the issue yourself |
+
+## Wave 2: merged into check, scan, pin, prove, test and ui
+
+Fourteen ways to look at one call are now `check`. The nine vendor commands and the pull, sweep and capture commands are now `scan --from`, which takes `--since` and `--out` where the vendor commands took `--last` and `--output`. Saving and re-checking a moment is `pin` and `prove`.
+
+| Retired command | Use instead |
+|---|---|
+| `hotato run` | `hotato check WAV --onset SECONDS --expect yield`. Check scores one moment of a call |
+| `hotato run` with `--suite` or `--scenarios` | No replacement: scoring a scenario folder or the self-test battery is retired; hotato bench run scores the frozen batteries |
+| `hotato run` with `--caller` or `--agent` | No replacement: join the two mono files into one two-channel WAV first, then use hotato check |
+| `hotato report` | `hotato check WAV --out report.html`. Check writes the report |
+| `hotato report` with `--suite` or `--scenarios` | No replacement: scoring a scenario folder or the self-test battery is retired; hotato bench run scores the frozen batteries |
+| `hotato report` with `--caller` or `--agent` | No replacement: join the two mono files into one two-channel WAV first, then use hotato check |
+| `hotato export` | `hotato check WAV --format csv --out DIR`. Check writes the event and frame CSV |
+| `hotato export` with `--suite` or `--scenarios` | No replacement: scoring a scenario folder or the self-test battery is retired; hotato bench run scores the frozen batteries |
+| `hotato export` with `--caller` or `--agent` | No replacement: join the two mono files into one two-channel WAV first, then use hotato check |
+| `hotato doctor` | `hotato check WAV`. Check is the one front door |
+| `hotato demo` | `hotato check --demo --all`. Check runs the demo calls |
+| `hotato start` | `hotato check --demo`. Check --demo is the first run |
+| `hotato diagnose` | `hotato check --diagnose RESULT.json`. Check explains a result |
+| `hotato plan` | `hotato check --fix-plan RESULT.json`. Check writes the fix plan |
+| `hotato explain` | `hotato check --explain RESULT.json`. Check explains a result |
+| `hotato investigate` | `hotato check WAV --rank`. Check ranks the moments |
+| `hotato investigate label` | No replacement: label a moment with hotato pin |
+| `hotato trust` | `hotato check WAV --trust-only`. Check runs the input-health gate |
+| `hotato autopsy` | `hotato check`. The same command under its one name |
+| `hotato capture` | `hotato scan --from STACK --call-id ID`. Scan pulls one call |
+| `hotato pull` | `hotato scan --from STACK --since WINDOW --limit N --dir DIR`. Scan pulls and scores recent calls |
+| `hotato sweep` | `hotato scan --from STACK`. Scan pulls, scores and reports |
+| `hotato vapi` | `hotato scan --from vapi`. --last is now --since, --output is now --out |
+| `hotato retell` | `hotato scan --from retell`. --last is now --since, --output is now --out |
+| `hotato bland` | `hotato scan --from bland`. --last is now --since, --output is now --out |
+| `hotato synthflow` | `hotato scan --from synthflow`. --last is now --since, --output is now --out |
+| `hotato millis` | `hotato scan --from millis`. --last is now --since, --output is now --out |
+| `hotato twilio` | `hotato scan --from twilio`. --last is now --since, --output is now --out |
+| `hotato telnyx` | `hotato scan --from telnyx`. --last is now --since, --output is now --out |
+| `hotato elevenlabs` | `hotato scan --from elevenlabs`. --last is now --since, --output is now --out |
+| `hotato cartesia` | `hotato scan --from cartesia`. --last is now --since, --output is now --out |
+| `hotato fixture` | No replacement: hotato pin saves a moment as a check |
+| `hotato fixture create` | `hotato pin --stereo WAV --onset SECONDS --expect yield --id ID --out DIR`. Pin saves the moment |
+| `hotato fixture promote` | `hotato pin --promote CANDIDATE_REF --expect yield --id ID --out DIR`. Pin saves the candidate moment |
+| `hotato contract inspect` | `hotato pin --inspect PATH`. Pin opens a saved check |
+| `hotato contract pack` | `hotato pin --pack BUNDLE_DIR`. Pin packs saved checks |
+| `hotato contract unpack` | `hotato pin --unpack ARCHIVE --out DIR`. Pin unpacks saved checks |
+| `hotato badge` | `hotato prove --badge RESULT.json`. Prove writes the badge |
+| `hotato gauntlet` | `hotato prove --gauntlet`. Prove runs the stress suite |
+| `hotato gauntlet badge` | `hotato prove --gauntlet --badge FILE`. Prove writes the badge |
+| `hotato suite` | `hotato prove --suite SUITE.yaml --agent ID`. Prove runs the suite |
+| `hotato release` | `hotato prove --release BASELINE CANDIDATE`. Prove compares two releases |
+| `hotato baseline` | `hotato prove --tolerances TOLERANCES.yaml --before BASELINE.json --after CANDIDATE.json`. Prove checks a candidate against the baseline |
+| `hotato compare` | `hotato prove --before BEFORE.wav --after AFTER.wav`. Prove compares before and after |
+| `hotato verify` | `hotato prove --before RUN.json --after RUN.json`. Prove compares before and after |
+| `hotato candidate` | `hotato prove --candidate hash/verify`. Prove binds the candidate identity |
+| `hotato regression` | No replacement: pin saves a moment; regression prepare was one step around it |
+| `hotato record` | No replacement: a label record is internal to pin |
+| `hotato assert` | No replacement: hotato test runs assertions |
+| `hotato assert run` | `hotato test run --assert FILE/PACK`. Test runs assertions |
+| `hotato assert packs` | `hotato test packs`. Test lists the packs |
+| `hotato assert init` | No replacement: write the assertion file by hand; hotato test new scaffolds a test |
+| `hotato assert metrics` | No replacement: metric listing is retired |
+| `hotato rubric` | No replacement: hotato test runs rubrics |
+| `hotato rubric run` | `hotato test run --rubric FILE/PACK`. Test runs a rubric |
+| `hotato rubric calibrate` | `hotato test calibrate`. Test calibrates a rubric |
+| `hotato rubric packs` | `hotato test packs --rubric`. Test lists the rubric packs |
+| `hotato scenario` | No replacement: hotato test holds scenarios |
+| `hotato scenario init` | `hotato test new NAME`. Test new scaffolds a test |
+| `hotato scenario generate` | `hotato test generate`. Test generates scenarios |
+| `hotato scenario validate` | `hotato test validate PATH`. Test validates a scenario file |
+| `hotato generate` | `hotato test new --from-prompt FILE`. Test new drafts a test from a prompt |
+| `hotato conversation` | `hotato test verify DIR`. Test verifies a conversation artifact |
+| `hotato ingest` | `hotato monitor run --webhook --stack STACK`. Monitor run takes the webhook |
+| `hotato serve` | `hotato ui`. Ui is the one local viewer |
+| `hotato console` | `hotato ui --production-db PATH --score-production`. Ui is the one local viewer |
+| `hotato setup` | `hotato connect --setup STACK`. Connect prints the capture setup |
+| `hotato team` | No replacement: scan shows the trend across runs |
+| `hotato benchmark` | No replacement: hotato bench scores the frozen set |
+| `hotato card` | No replacement: the share card is retired |
+| `hotato inspect` | No replacement: reading a vendor's turn-taking config is retired |
+| `hotato observe` | No replacement: cost lines are behind check --cost-config |
+| `hotato synth` | No replacement: synthetic clip generation is retired; hotato bench holds the frozen set |
+| `hotato battery` | No replacement: the robustness sweep is retired; prove --gauntlet is the stress suite |
+| `hotato patch` | No replacement: writing to a vendor's config is an outward write; edit it yourself |
+| `hotato apply` | No replacement: writing to a vendor's config is an outward write; edit it yourself |
+| `hotato fix` | No replacement: the fix ladder is retired; run check, pin, then prove |
+| `hotato loop` | No replacement: run check, then pin, then prove |
+| `hotato production` | No replacement: the production store is internal; hotato monitor writes it and hotato ui shows it |
+
+## Wave 3: outside the one job
+
+hotato is one tool for one job: turn-taking regression tests for voice agents. Simulation, placing calls, load tests, the fleet control plane and the counterexample search are outside it.
+
+| Retired command | Use instead |
+|---|---|
+| `hotato simulate` | No replacement: persona simulation is a separate product |
+| `hotato drive` | No replacement: re-running the live agent is an outward write |
+| `hotato telephony` | No replacement: placing calls is outside the one job |
+| `hotato caller` | No replacement: scripted callers are outside the one job |
+| `hotato load` | No replacement: load tests are outside the one job |
+| `hotato counterexample` | No replacement: the counterexample search is outside the one job |
+| `hotato fleet` | No replacement: the fleet control plane is outside the one job |
+
+
+================================================================================
+>>>>>>> 8e6f8df (Fix retire review: cloud example, hide ui-console, restore ui console docs and help, retire stale doc references, keep pr comment live)
 FILE: docs/RFC-ROLEPLAY-FIXTURES.md
 ================================================================================
 
@@ -20857,7 +21203,7 @@ lists that stop:
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```

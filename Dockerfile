@@ -1,4 +1,4 @@
-# hotato self-host workspace — the team workspace (`hotato serve`) in a container.
+# hotato self-host workspace — the team workspace (`hotato ui`) in a container.
 #
 # Multi-stage, slim Python base, non-root, installs hotato FROM THE LOCAL SOURCE
 # (pip install .). The core is stdlib-only (zero runtime dependencies), so the
@@ -88,4 +88,4 @@ HEALTHCHECK --interval=30s --timeout=6s --start-period=25s --retries=5 \
 # The entrypoint injects the token flag (from a secret / env) without putting the
 # secret on the command line, then execs the CMD below.
 ENTRYPOINT ["/opt/hotato-deploy/entrypoint.sh"]
-CMD ["hotato", "serve", "--workspace", "default", "--host", "0.0.0.0", "--port", "8321", "--registry", "/data"]
+CMD ["hotato", "ui", "--workspace", "default", "--host", "0.0.0.0", "--port", "8321", "--registry", "/data"]
