@@ -43,10 +43,10 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
    hotato check --demo        # prints the finding and its id: pin: apx-6b6440627a76
    ```
 
-3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id.
+3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id. Add `--platform` and each one gets a fix line: the setting to change, which way, and why ([docs/FIX.md](docs/FIX.md)).
 
    ```bash
-   hotato check ./call.wav
+   hotato check ./call.wav --platform vapi   # change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; ...
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
 
@@ -76,7 +76,7 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
              hotato-version: 2.0.0
    ```
 
-   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](docs/REPLAY.md)).
+   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your changed agent: this is how the setting change is proven, and CI stays red until it works ([docs/REPLAY.md](docs/REPLAY.md)).
 
 The same run, step by step: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
 
@@ -1840,6 +1840,11 @@ or [Pipecat](#pipecat), which install the extra.
 `hotato prove --contracts DIR --replay-agent TARGET` runs the contracts lane
 the same way; its claim scope is then `test_suite` (a test executed against
 the agent), not `captured_evidence`.
+
+This is how a setting change from `hotato check --platform` is proven: pin
+the incident, change the setting [FIX.md](FIX.md) names, and run
+`prove --replay-agent` against the changed agent. It stays red until the
+change works.
 
 ## What replay proves, and what it does not
 
@@ -4099,7 +4104,7 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--agent-id`, `--config`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`.
 
 Exit codes:
 
@@ -4111,6 +4116,7 @@ Example:
 
 ```bash
 hotato check --demo
+hotato check --demo --platform vapi
 ```
 
 <a id="hotato-pin"></a>
@@ -6500,6 +6506,7 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 
 ## Find, pin, prove
 
+- [FIX.md](FIX.md) - `check --platform`: which setting to change for each incident, and how `prove --replay-agent` proves the change
 - [AUTOPSY.md](AUTOPSY.md) - `check` and `scan`: one recording (or a folder, or your platform's recent calls) in, the incident list out; `pin` turns an incident into a check
 - [INVESTIGATE.md](INVESTIGATE.md) - `check --rank`: one recording in, ranked candidate moments out
 - [ANALYZE.md](ANALYZE.md) - a folder of recordings in, the worst moments ranked

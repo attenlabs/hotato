@@ -6,7 +6,8 @@
     "hotato contract verify contracts"
   ],
   "check": [
-    "hotato check --demo"
+    "hotato check --demo",
+    "hotato check --demo --platform vapi"
   ],
   "pin": [
     "hotato pin apx-cc33f46fad58"

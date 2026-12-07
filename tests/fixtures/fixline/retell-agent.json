@@ -1,0 +1,10 @@
+{
+  "agent_id": "agent_fixture",
+  "version": 3,
+  "responsiveness": 0.8,
+  "interruption_sensitivity": 0.6,
+  "enable_dynamic_responsiveness": false,
+  "reminder_trigger_ms": 10000,
+  "reminder_max_count": 0,
+  "denoising_mode": "noise-cancellation"
+}

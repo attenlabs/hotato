@@ -18,6 +18,7 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 
 ## Find, pin, prove
 
+- [FIX.md](FIX.md) - `check --platform`: which setting to change for each incident, and how `prove --replay-agent` proves the change
 - [AUTOPSY.md](AUTOPSY.md) - `check` and `scan`: one recording (or a folder, or your platform's recent calls) in, the incident list out; `pin` turns an incident into a check
 - [INVESTIGATE.md](INVESTIGATE.md) - `check --rank`: one recording in, ranked candidate moments out
 - [ANALYZE.md](ANALYZE.md) - a folder of recordings in, the worst moments ranked

@@ -577,6 +577,8 @@ def _why(p: dict) -> str:
 
 
 _STACK_NAMES = "livekit, pipecat, vapi, retell or twilio"
+_PLATFORM_NAMES = {"vapi": "Vapi", "retell": "Retell", "livekit": "LiveKit",
+                   "pipecat": "Pipecat"}
 
 
 def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
@@ -946,7 +948,15 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         parts.append(f'<div class="clip"><div class="mini">{mini}'
                      f'<div class="ax"><span>{clock(w0)}</span><span>{clock(w1)}</span></div></div></div>')
     parts.append(f'<div class="row"><b>Why it matters.</b> {_esc(_why(p))}</div>')
-    fx = _fix(p, stack)
+    platform_fixes = inc.get("fix") or []
+    for f in platform_fixes:
+        name = _PLATFORM_NAMES.get(f["platform"], f["platform"])
+        line = f["text"].split(": ", 1)[1] if ": " in f["text"] else f["text"]
+        parts.append(f'<div class="row fixline" data-platform="{_esc(f["platform"])}">'
+                     f'<b>Change this ({_esc(name)}).</b> {_esc(line[0].upper() + line[1:])}.'
+                     + (f' <a href="{_esc(f["doc"])}" rel="noopener">Docs</a>' if f.get("doc") else "")
+                     + '</div>')
+    fx = None if platform_fixes else _fix(p, stack)
     if fx:
         text, trade, generic = fx
         parts.append(f'<div class="row"><b>What to change.</b> {_esc(text)} {_esc(trade[0].upper() + trade[1:])}</div>')

@@ -8,6 +8,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Added
+- `hotato check --platform vapi|retell|livekit|pipecat`: one "change this" line per incident and platform, with the setting, the direction, a suggested value and why, tied to the incident's measured numbers. The HTML report shows it on each problem card; `--format json` carries it as a `fix` list per incident. Setting names and defaults come from each platform's public docs (read 7 Dec 2026). See `docs/FIX.md`.
+- `hotato check --from vapi|retell --agent-id ID` (or `--call-id ID`): with the API key, reads the agent's live config with GET requests and says from what value to what value. Never writes to the platform.
+
 ## [2.0.0] - 2026-12-07
 
 hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `init`. Your voice agent cuts callers off; hotato finds where on your real calls, names the setting to change, and holds a pinned failure red in CI until it is fixed. To keep any removed command, stay on 1.x: `pip install 'hotato<2'`.

@@ -602,6 +602,9 @@ def run_autopsy(
     agent_channel: Optional[int] = None,
     channel_explicit: bool = False,
     channel_note: Optional[str] = None,
+    platforms: Optional[List[str]] = None,
+    live: Optional[dict] = None,
+    fix_notes: Optional[List[str]] = None,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
@@ -618,7 +621,12 @@ def run_autopsy(
 
     ``embed_audio`` puts one short clip per problem into the report (capped
     at 2 MB in all); ``stack`` names the voice platform so the suggested
-    setting is that platform's own."""
+    setting is that platform's own.
+
+    ``platforms`` (vapi, retell, livekit, pipecat) adds a ``fix`` list to
+    every incident: one "change this" entry per platform from
+    :mod:`hotato.fixline`; ``live`` is the agent's live config read with
+    ``check --from``, so an entry says from what value to what value."""
     from . import autopsy_view as _view
     from . import scan as _scan
     from . import trust as _trust
@@ -712,6 +720,10 @@ def run_autopsy(
             atlas = atlas_for_kind(inc["kind_key"])
             if atlas:
                 inc["atlas"] = atlas
+        if platforms:
+            from . import fixline as _fixline
+
+            _fixline.attach(incidents, list(platforms), live)
         # The presentation layer over the incidents above: merged problems,
         # the scorecard, and one clip per problem (read while the decoded
         # WAV still exists). Detection is untouched.
@@ -769,6 +781,13 @@ def run_autopsy(
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
     }
+    if platforms:
+        result["fix_context"] = {
+            "platforms": list(platforms),
+            "live": {p: {"target": r.get("target"), "source": r.get("source")}
+                     for p, r in (live or {}).items()},
+            "notes": list(fix_notes or []),
+        }
     if trace is not None:
         from . import autopsy_trace as _at
 
@@ -788,9 +807,10 @@ def envelope_dict(result: dict) -> dict:
     kind / scan_kind -- so its bytes are the same whatever flags rendered
     the run: content-addressed and deterministic, the offline store a later
     ``hotato pin <id>`` resolves without re-running the analysis."""
-    env = {k: v for k, v in result.items() if k != "cost"}
+    env = {k: v for k, v in result.items()
+           if k not in ("cost", "fix_context")}
     env["incidents"] = [
-        {k: v for k, v in inc.items() if k != "est_cost"}
+        {k: v for k, v in inc.items() if k not in ("est_cost", "fix")}
         for inc in result["incidents"]
     ]
     return env
@@ -822,6 +842,8 @@ def render_text(result: dict) -> str:
             lines.append(f"      atlas: {inc['atlas']['id']}  {inc['atlas']['url']}")
         if inc.get("trace_evidence"):
             lines.append(f"      trace: {inc['trace_evidence']}")
+        for fx in inc.get("fix") or []:
+            lines.append(f"      {fx['text']}")
         if result["mode"] == "mono":
             lines.append(
                 f"      confidence {inc['confidence']:.2f} "
@@ -851,6 +873,8 @@ def render_text(result: dict) -> str:
             f"{'s' if cost['priced_incidents'] != 1 else ''}; "
             f"your figures from {cost['source']})"
         )
+    for note in (result.get("fix_context") or {}).get("notes") or []:
+        lines.append(f"  fix: {note}")
     lines.append(f"  report: {result['report_path']}")
     lines.append(
         f"  pin: {result['id']}"

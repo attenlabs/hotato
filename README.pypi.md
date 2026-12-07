@@ -39,10 +39,10 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
    hotato check --demo        # prints the finding and its id: pin: apx-6b6440627a76
    ```
 
-3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id.
+3. **Find.** Check your own call, or pull recent calls from Vapi, Retell or Twilio. Every talk-over, missed barge-in, dead-air gap and latency spike is listed with its timestamp and an id. Add `--platform` and each one gets a fix line: the setting to change, which way, and why ([docs/FIX.md](https://github.com/attenlabs/hotato/blob/main/docs/FIX.md)).
 
    ```bash
-   hotato check ./call.wav
+   hotato check ./call.wav --platform vapi   # change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; ...
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
 
@@ -72,7 +72,7 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
              hotato-version: 2.0.0
    ```
 
-   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your new agent: CI stays red until the fix makes it green ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
+   Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)). Add `--replay-agent 'cmd:python agent.py'` to `prove` to replay the pinned caller against your changed agent: this is how the setting change is proven, and CI stays red until it works ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
 
 The same run, step by step: [docs/GETTING-STARTED.md](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
 

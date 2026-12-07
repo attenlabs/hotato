@@ -1991,12 +1991,27 @@ def _cmd_autopsy(args) -> int:
         # Validated up front, with trace attach's own loader: an invalid
         # trace is exit 2 before any audio is read.
         trace_vt = _autopsy_trace.load_trace(args.trace)
+    from . import fixline as _fixline
+
+    from_platform = getattr(args, "from_platform", None)
+    if (getattr(args, "agent_id", None) or getattr(args, "call_id", None)) \
+            and not from_platform:
+        raise ValueError("--agent-id and --call-id need --from vapi|retell.")
+    platforms = _fixline.resolve_platforms(
+        getattr(args, "platform", None), from_platform,
+        getattr(args, "stack", None))
+    live, fix_notes = {}, []
+    if platforms:
+        live, fix_notes = _fixline.live_context(
+            from_platform, agent_id=getattr(args, "agent_id", None),
+            call_id=getattr(args, "call_id", None))
     result, html_str = _autopsy.run_autopsy(
         args.recording, cost_config=cost_config, trace=trace_vt,
         embed_audio=not getattr(args, "no_audio", False),
         stack=getattr(args, "stack", None),
         caller_channel=args.caller_channel, agent_channel=args.agent_channel,
-        channel_explicit=getattr(args, "channel_explicit", False))
+        channel_explicit=getattr(args, "channel_explicit", False),
+        platforms=platforms, live=live, fix_notes=fix_notes)
     report_dir = os.path.dirname(result["report_path"])
     if report_dir:
         os.makedirs(report_dir, exist_ok=True)
@@ -4116,6 +4131,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  hotato check call.wav --cost-config costs.json\n"
             "  hotato check call.wav --otel\n"
             "  hotato check call.wav --trace voice_trace.jsonl\n"
+            "  hotato check call.wav --platform vapi\n"
+            "  hotato check call.wav --from vapi --call-id CALL_ID\n"
             "  hotato check --demo"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -4176,6 +4193,27 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the voice platform the call came from, so the "
                          "report names that platform's own setting for each "
                          "fix (default: the generic setting).")
+    au.add_argument("--platform", action="append", default=None,
+                    metavar="vapi|retell|livekit|pipecat",
+                    help="print one 'change this' line per incident for this "
+                         "platform: the setting, the direction, a suggested "
+                         "value and why. Repeat it (or comma-separate) for "
+                         "several. Default: the --from platform. See "
+                         "docs/FIX.md.")
+    au.add_argument("--from", dest="from_platform", default=None,
+                    choices=["vapi", "retell"],
+                    help="the platform the call came from. With --agent-id "
+                         "or --call-id and the API key (VAPI_API_KEY, "
+                         "RETELL_API_KEY or hotato connect), the agent's "
+                         "live config is read (GET only, never written), so "
+                         "each fix says from what value to what value.")
+    au.add_argument("--agent-id", default=None, metavar="ID",
+                    help="with --from: the Vapi assistant id or Retell "
+                         "agent id whose config to read (with --fix-plan: "
+                         "read this agent's current setting first)")
+    au.add_argument("--call-id", default=None, metavar="ID",
+                    help="with --from: the call id; its config is read as "
+                         "it ran (Vapi call overrides, Retell agent version)")
     _add_format_arg(au, choices=("text", "json"))
     au.set_defaults(func=_cmd_autopsy)
 

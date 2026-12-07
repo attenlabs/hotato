@@ -1,0 +1,9 @@
+{
+  "id": "asst_fixture",
+  "name": "fixture assistant",
+  "startSpeakingPlan": {
+    "waitSeconds": 0.6,
+    "transcriptionEndpointingPlan": {"onNoPunctuationSeconds": 2.1}
+  },
+  "stopSpeakingPlan": {"numWords": 0, "voiceSeconds": 0.3, "backoffSeconds": 1}
+}

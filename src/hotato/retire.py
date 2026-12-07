@@ -446,6 +446,10 @@ def fold(parser, argv):
     return None
 
 
+# check's own fix-line flags (docs/FIX.md): a run carrying them stays in check.
+_FIX_FLAGS = ("--platform", "--from", "--call-id")
+
+
 def _fold_check(a, vf):
     for flag, old in (("--explain", "explain"), ("--diagnose", "diagnose"),
                       ("--fix-plan", "plan")):
@@ -475,6 +479,9 @@ def _fold_check(a, vf):
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
             return ["analyze", pos[0]] + rest
+        if any(_has(a, f) for f in _FIX_FLAGS):
+            # the fix line lives in check itself, which writes --out too
+            return None
         return ["report", "--stereo", pos[0]] + rest
     if _has(a, "--onset"):
         pos = _positionals(a, vf)
