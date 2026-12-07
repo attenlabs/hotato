@@ -448,10 +448,14 @@ def _base(request, ctx: ProjectCtx, user, db, section, **extra):
 def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
              user=Depends(require_user), db: DbSession = Depends(get_db)):
     ov = queries.overview(db, ctx.project.id)
-    if _needs_setup(request, db, ctx, ov):
+    n_samples = sample_calls(db, ctx)
+    # the sample calls are the demo's, not the customer's: they never stand in
+    # for a first call of their own
+    own_calls = max(0, (ov["total_calls"] or 0) - n_samples)
+    if _needs_setup(request, db, ctx, ov, own_calls):
         return render(request, "onboarding.html", **_onboarding_ctx(request, ctx, user, db))
     return render(request, "overview.html", **_base(request, ctx, user, db, "overview", ov=ov,
-                                                    n_samples=sample_calls(db, ctx)))
+                                                    n_samples=n_samples, own_calls=own_calls))
 
 
 # ---------------------------------------------------------------------- calls
@@ -1229,10 +1233,11 @@ def _conns(db, project_id) -> dict:
         m.Connection.project_id == project_id).order_by(m.Connection.provider))}
 
 
-def _needs_setup(request, db, ctx, ov) -> bool:
-    """A project with no connection, no calls and no test runs opens on the
-    setup steps instead of an empty Overview (``?setup=skip`` shows the Overview)."""
-    if ov["total_calls"] or ov["latest_run"] or request.query_params.get("setup") == "skip":
+def _needs_setup(request, db, ctx, ov, own_calls: int) -> bool:
+    """A project with no connection, no calls of its own (sample calls do not
+    count) and no test runs opens on the setup steps instead of the Overview
+    (``?setup=skip`` shows the Overview)."""
+    if own_calls or ov["latest_run"] or request.query_params.get("setup") == "skip":
         return False
     return not _conns(db, ctx.project.id)
 

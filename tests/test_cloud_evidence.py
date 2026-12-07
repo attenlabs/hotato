@@ -608,6 +608,43 @@ def test_a_new_self_serve_project_gets_the_demos_failing_calls(tmp_path):
         assert samples.seed_new_project(no_demo.state.settings, db, "newproj") == 0
 
 
+def test_sample_calls_do_not_hide_the_setup_steps(tmp_path):
+    """A new customer whose project holds only the sample calls still opens on
+    the setup steps, and the Overview offers the next step; a call of their own
+    then opens the Overview."""
+    art = str(tmp_path / "art")
+    app = make_app(artifact_dir=art, demo_org="demo-org")
+    with app.state.sessions() as db:
+        db.add(m.Org(id="demo-org", name="Demo"))
+        db.flush()
+        db.add(m.Project(id="demoproj", org_id="demo-org", name="Demo"))
+        db.flush()
+        db.add(m.Connection(project_id="demoproj", provider="vapi",
+                            secret_enc=app.state.vault.encrypt("k")))
+        db.commit()
+    v = FakeVendor(tmp_path)
+    v.add("vc-demo-1", 1796040000.0, "a", BARGE)
+    with app.state.sessions() as db:
+        monitoring.run_now(app.state, db, "demoproj", "vapi", NOW, lister=v.lister,
+                           fetcher=v.fetcher, details=Details())
+    b = owner(app)
+    p = f"/p/{b.pid}"
+    with app.state.sessions() as db:
+        assert samples.seed_new_project(app.state.settings, db, b.pid) == 1
+    page = b.c.get(f"{p}/").text
+    assert "1. Pick your platform" in page and "2. Paste your platform key" in page
+    overview = b.c.get(f"{p}/?setup=skip").text
+    assert "Get your first calls" in overview and "Pull calls now" in overview
+    assert 'id="samples"' in overview
+    with app.state.sessions() as db:   # a call of the customer's own
+        db.add(m.Call(project_id=b.pid, call_id="own-1", stack="vapi", incidents=[],
+                      alerts_fired=[], ts=m.utcnow(), scored_at=m.utcnow()))
+        db.commit()
+    page = b.c.get(f"{p}/").text
+    assert "1. Pick your platform" not in page and "Get your first calls" not in page
+    assert 'id="samples"' in page
+
+
 def test_email_link_sign_up_calls_the_sample_seed(tmp_path, monkeypatch):
     from tests.test_cloud_emailauth import first_owner, link_signup
     from tests.test_cloud_emailauth import make_app as email_app
