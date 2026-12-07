@@ -199,7 +199,7 @@ inputs:
   token:
     description: >-
       App mode. A project API token (scopes ingest and read) from a secret, for
-      example ${{ secrets.HOTATO_TOKEN }}. Sent only to app-url as a bearer
+      example the secret HOTATO_TOKEN passed as token. Sent only to app-url as a bearer
       header; never printed.
     required: false
     default: ""
