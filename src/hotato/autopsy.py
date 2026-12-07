@@ -48,6 +48,10 @@ scanner's ``candidate_plain_english`` sentence rides along unchanged):
                   or the mono equivalent).
   ECHO SUSPECTED  the caller channel tracks the agent's own audio (scan:
                   ``echo_correlated_activity``); always a WARNING caveat.
+                  A BARGE-IN or TALK-OVER whose onset falls inside a caller
+                  run the echo check flags is the agent hearing itself, so it
+                  is listed as ECHO SUSPECTED too (same rank, measured
+                  overlap kept, ``downgraded_from`` says what it was).
 
 The AUTOPSY ID is content-derived: ``apx-`` + the first 12 hex chars of the
 sha256 of the INPUT file's bytes, so the same recording gets the same id on
@@ -98,6 +102,8 @@ __all__ = [
     "MONO_SCOPE_NOTE",
     "COST_KIND_KEYS",
     "autopsy_id",
+    "echo_covered",
+    "incidents_from_candidates",
     "load_cost_config",
     "run_autopsy",
     "envelope_dict",
@@ -359,15 +365,98 @@ def _mono_findings(
 
 # --- stereo: the existing deterministic scan path, relabeled -----------------
 
+# The overlap kinds an echo run can produce. When the echo detector flags the
+# caller run an overlap sits in, the "caller" is the agent's own leaked audio,
+# so the overlap is not a person talked over and is never scored as one.
+_ECHO_DOWNGRADABLE = ("overlap_while_agent_talking", "agent_start_during_caller")
+_ECHO_SLACK_SEC = 0.05  # one frame either side of the echo run
+
+
+def echo_covered(candidates: List[dict]) -> dict:
+    """``{candidate index: echo lag sec}`` for every overlap candidate whose
+    onset falls inside a caller run the echo detector flagged
+    (``echo_correlated_activity``). The caller channel there carries the
+    agent's own audio, so the overlap is an echo finding, not a barge-in or
+    a talk-over. Indexes, not a filtered list, so every surface keeps the
+    scanner's ranks."""
+    runs = []
+    for c in candidates:
+        if c.get("kind") == "echo_correlated_activity":
+            d = c.get("durations") or {}
+            t0 = float(c["t_sec"])
+            runs.append((t0, t0 + float(d.get("activity_sec") or 0.0),
+                         d.get("lag_sec")))
+    out = {}
+    if not runs:
+        return out
+    for i, c in enumerate(candidates):
+        if c.get("kind") not in _ECHO_DOWNGRADABLE:
+            continue
+        t = float(c["t_sec"])
+        for a, b, lag in runs:
+            if a - _ECHO_SLACK_SEC <= t <= b + _ECHO_SLACK_SEC:
+                out[i] = lag
+                break
+    return out
+
+
+def _echo_downgraded_incident(c: dict, echo_lag_sec) -> dict:
+    """An overlap inside an echo-flagged caller run, reported as what it is:
+    an ECHO SUSPECTED warning. The measured overlap rides along, and
+    ``downgraded_from`` names what the timing walk alone would have called
+    it, so nothing is hidden."""
+    from . import scan as _scan
+
+    d = c.get("durations") or {}
+    overlap = float(d.get("overlap_sec") or 0.0)
+    was_key = ("barge-in" if c["kind"] == "overlap_while_agent_talking"
+               else "talk-over")
+    measurements = {"overlap_sec": overlap, "activity_sec": overlap}
+    if echo_lag_sec is not None:
+        measurements["lag_sec"] = echo_lag_sec
+    return {
+        "t_sec": c["t_sec"],
+        "kind_key": "echo-suspected",
+        "severity": "WARNING",
+        "measurements": measurements,
+        "detail": (f"overlap={overlap:.2f}s  on a caller-channel run the echo "
+                   "check flags as the agent's own audio; not scored as "
+                   f"{_KIND_LABELS[was_key]}"),
+        "plain_english": (
+            "the caller channel here is a lag-shifted copy of the agent's own "
+            f"audio, so this {overlap:.2f} s overlap is the agent hearing "
+            "itself, not a caller it talked over; keeping talking is correct"),
+        "scan_kind": "echo_correlated_activity",
+        "downgraded_from": {
+            "kind_key": was_key,
+            "scan_kind": c["kind"],
+            "detail": _scan.candidate_detail(c),
+        },
+        "agent_reaction": c.get("agent_reaction"),
+    }
+
+
+def incidents_from_candidates(candidates: List[dict]) -> List[dict]:
+    """Every scan candidate as an incident, in the scanner's order, with any
+    overlap the echo check covers downgraded to an echo finding."""
+    cov = echo_covered(candidates)
+    return [_echo_downgraded_incident(c, cov[i]) if i in cov
+            else _incident_from_candidate(c)
+            for i, c in enumerate(candidates)]
+
+
 def _incident_from_candidate(c: dict) -> dict:
     """Map one scan candidate to an autopsy incident: severity + display kind
     from the measured numbers, with the scanner's own detail and plain-English
-    sentence riding along unchanged."""
+    sentence riding along unchanged (a slow reply's sentence says so). One
+    candidate alone cannot see the echo check; :func:`incidents_from_candidates`
+    applies it."""
     from . import scan as _scan
 
     kind = c["kind"]
     d = c.get("durations") or {}
     r = c.get("agent_reaction") or {}
+    plain = None
     if kind == "overlap_while_agent_talking":
         overlap = float(d.get("overlap_sec") or 0.0)
         # BOTH, not either. `or` made magnitude optional: any overlap of any
@@ -388,6 +477,12 @@ def _incident_from_candidate(c: dict) -> dict:
         gap = float(d.get("gap_sec") or 0.0)
         critical = gap >= DEAD_AIR_CRITICAL_SEC
         kind_key = "dead-air" if critical else "latency-spike"
+        if not critical:
+            # A gap under the dead-air bar is a slow reply: say so, so the
+            # label (LATENCY SPIKE) and the sentence under it agree.
+            plain = (f"the caller finished and the agent took {gap:.2f} s to "
+                     f"respond: a slow reply, under the "
+                     f"{DEAD_AIR_CRITICAL_SEC:.1f} s dead-air bar")
     elif kind == "agent_stop_no_caller":
         # An unbounded tail -- silence that runs to the end of the recording
         # with nothing after it on either track -- is not critical on
@@ -405,7 +500,7 @@ def _incident_from_candidate(c: dict) -> dict:
         "severity": "CRITICAL" if critical else "WARNING",
         "measurements": d,
         "detail": _scan.candidate_detail(c),
-        "plain_english": _scan.candidate_plain_english(c),
+        "plain_english": plain or _scan.candidate_plain_english(c),
         "scan_kind": kind,
         # What the agent did after the moment (did it go quiet within the
         # search window, and when): the scorecard's "agent stopped" count
@@ -565,8 +660,7 @@ def run_autopsy(
                 caller_channel=caller_channel, agent_channel=agent_channel,
                 frames=frames)
             duration = scan_result["duration_sec"]
-            incidents = [_incident_from_candidate(c)
-                         for c in scan_result["candidates"]]
+            incidents = incidents_from_candidates(scan_result["candidates"])
             rms_c, rms_a, _hop, _sr, _dur = frames
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = _scan.SCAN_NOTE
@@ -585,7 +679,12 @@ def run_autopsy(
                 _channels.swap_check(
                     first_c if first_c >= 0 else None,
                     first_a if first_a >= 0 else None,
-                    sum(act_c) * _hop, sum(act_a) * _hop),
+                    sum(act_c) * _hop, sum(act_a) * _hop,
+                    _channels.turn_stats(act_c, _hop,
+                                         _trust.SPEECH_MIN_RUN_SEC),
+                    _channels.turn_stats(act_a, _hop,
+                                         _trust.SPEECH_MIN_RUN_SEC),
+                    caller_channel, agent_channel),
                 channel_note)
         else:
             mode = "mono"

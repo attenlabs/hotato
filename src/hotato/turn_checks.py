@@ -286,7 +286,7 @@ def check_recording(
     from . import scan as _scan
     from . import trust as _trust
     from ._engine.score import ScoreConfig
-    from .autopsy import _incident_from_candidate
+    from .autopsy import incidents_from_candidates
 
     limits = _resolve_limits({
         "max_talk_over_sec": max_talk_over_sec,
@@ -323,9 +323,14 @@ def check_recording(
     barge_in: List[tuple] = []
     dead_air: List[tuple] = []
     unbounded: List[Dict[str, Any]] = []
-    for cand in scan["candidates"]:
-        inc = _incident_from_candidate(cand)
+    # The same incidents `hotato check` lists: an overlap inside a caller run
+    # the echo check flags is the agent hearing itself, so it is an echo
+    # finding and gates neither talk-over nor barge-in.
+    for cand, inc in zip(scan["candidates"],
+                         incidents_from_candidates(scan["candidates"])):
         incidents.append({k: v for k, v in inc.items() if k != "plain_english"})
+        if inc.get("downgraded_from"):
+            continue
         d = cand.get("durations") or {}
         r = cand.get("agent_reaction") or {}
         t = float(cand["t_sec"])

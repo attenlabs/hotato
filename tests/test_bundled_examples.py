@@ -101,7 +101,11 @@ def test_double_talk_lists_the_slower_yield():
 def test_echo_bleed_is_flagged_as_suspected_echo():
     result, _ = run_autopsy(_audio("07-echo-bleed"), embed_audio=False)
     kinds = [i["kind"] for i in result["incidents"]]
-    assert kinds == ["BARGE-IN", "ECHO SUSPECTED"]
+    # the overlap sits inside the echo-flagged caller run: it is the agent
+    # hearing itself, so it is an echo finding, never a CRITICAL barge-in
+    assert kinds == ["ECHO SUSPECTED", "ECHO SUSPECTED"]
+    assert result["summary"]["critical"] == 0
+    assert result["incidents"][0]["downgraded_from"]["kind_key"] == "barge-in"
 
 
 def test_demo_calls_keep_their_faults():
