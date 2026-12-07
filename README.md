@@ -7,13 +7,11 @@
 
 # hotato
 
-**Your voice agent cuts callers off.**
+**Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.**
 
 ![hotato check --demo finds the moment in under a second](docs/media/hotato-check-demo.gif)
 
 ![The report: the incident list, the two-track call drawer with the tagged turns and the verdict](docs/media/hotato-report-drawer.gif)
-
-Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)

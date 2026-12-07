@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+from importlib import resources
 
 from hotato import autopsy as A
 from hotato import autopsy_view as V
-from hotato import prove_view as PV
 from hotato import cli
-from importlib import resources
+from hotato import prove_view as PV
 
 DEMO = str(resources.files("hotato").joinpath(
     "data", "demo", "failing", "audio", "fd-01-missed-interruption.example.wav"))
