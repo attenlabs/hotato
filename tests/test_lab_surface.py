@@ -65,10 +65,12 @@ def test_every_registered_command_is_public_or_lab_never_both():
     registered = set(_top_subparsers(parser).choices)
     lab = _lab_names(parser)
     retired = retire.retired_top_level()
-    # a retired command is neither public nor in the lab listing: it is hidden
-    assert lab == registered - cli._PUBLIC_SURFACE - retired
+    internal = cli._INTERNAL_COMMANDS
+    # a retired or internal command is neither public nor in the lab listing: it is hidden
+    assert lab == registered - cli._PUBLIC_SURFACE - retired - internal
     assert not (lab & cli._PUBLIC_SURFACE)
     assert not (lab & retired)
+    assert not (lab & internal)
     # the public surface is fully registered, not aspirational
     assert cli._PUBLIC_SURFACE <= registered
 
