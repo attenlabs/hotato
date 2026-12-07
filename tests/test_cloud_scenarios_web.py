@@ -24,8 +24,8 @@ from sqlalchemy import select  # noqa: E402
 
 from hotato import sim_test  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
-from hotato.cloud import simcases as sc  # noqa: E402
 from hotato.cloud import jobs, simrun  # noqa: E402
+from hotato.cloud import simcases as sc  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import hash_password  # noqa: E402
