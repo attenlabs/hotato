@@ -12958,12 +12958,12 @@ def build_parser() -> argparse.ArgumentParser:
     # --- pr: open a pull request that adds promoted fixtures ----------------
     prp = sub.add_parser(
         "pr",
-        help="open a pull request that adds promoted fixtures or contract "
-             "bundles (hotato pr create)",
+        help="render the pull request comment for a check result "
+             "(hotato pr comment)",
         description=(
-            "Turn a directory of promoted fixtures, or a .hotato contract "
-            "bundle from hotato investigate label, into a GitHub pull request "
-            "that adds them as regression tests (see hotato pr create --help)."
+            "Render one pull request comment from a check result: verdict, "
+            "the cases that did not pass, and the evidence paths (see "
+            "hotato pr comment --help). The other pr commands are retired."
         ),
         epilog=_exit_codes_epilog("pr"),
         formatter_class=argparse.RawDescriptionHelpFormatter,

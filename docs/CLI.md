@@ -30,7 +30,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`prove`](#hotato-prove) | hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: |
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
-| [`pr`](#hotato-pr) | Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression te... |
+| [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
 | [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
 | [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
 
@@ -342,7 +342,7 @@ hotato init --agents
 
 ## hotato pr
 
-Turn a directory of promoted fixtures, or a .hotato contract bundle from hotato investigate label, into a GitHub pull request that adds them as regression tests (see hotato pr create --help).
+Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). The other pr commands are retired.
 
 Canonical name: `hotato lab pr` (`hotato pr` is the compatibility alias).
 

@@ -537,19 +537,28 @@ def test_every_command_the_action_runs_prints_no_notice():
         assert "retired" not in err.lower(), words
 
 
-#: the only places a retired command may still be named: its own table page and the archive
+#: Files that may name a retired command, each with its reason. Everything else tracked is scanned.
 CODE_ALLOW = (
-    "docs/RETIRED.md", "docs/retired/",
+    "docs/RETIRED.md",      # the table of retired commands, generated from retire.py
+    "docs/retired/",        # archived pages of the retired commands
+    "tests/",               # tests drive retired commands on purpose
+    "CHANGELOG.md",         # dated release history
+    "src/hotato/",          # implementation and help text of the retired commands, which run until removal
+    "llms-full.txt",        # generated from docs and the CLI by scripts/build_llms_full.py; sources are scanned
+    "corpus/",              # frozen corpus and dated results records
+    "sdk/typescript/",      # client bindings for the counterexample command, retired with it
+    "packages/hotato-mcp/README.md",  # lists the MCP tools that wrap retired commands until they go
+    "scripts/cold_path_proof.py",     # proves the first-run paths of the retired start and demo commands
+    "scripts/render_card_assets.py",  # builds the share-card assets of the retired card command
+    "docs/assets/",         # generated report snapshots
 )
-CODE_ROOTS = ("examples", "adapters", "ci", ".github/workflows", "deploy", "Dockerfile", "docker-compose.yml")
+CODE_ALLOW_SUFFIX = (".html", ".json")  # generated reports, schemas and data; prose inside is not a command line
 
 
 def _tracked_code():
-    names = subprocess.run(["git", "ls-files", *CODE_ROOTS], cwd=ROOT, capture_output=True,
+    names = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
                            text=True).stdout.split("\n")
-    return [n for n in names if n and not n.startswith(CODE_ALLOW)
-            and n.endswith((".py", ".sh", ".yml", ".yaml", ".md", ".txt", ".toml", ".json", ".cfg",
-                            "Makefile", "Dockerfile"))]
+    return [n for n in names if n and not n.startswith(CODE_ALLOW) and not n.endswith(CODE_ALLOW_SUFFIX)]
 
 
 def _invocations(text):
