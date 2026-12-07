@@ -1919,10 +1919,20 @@ def _testset_done(ctx, request, db, added: int, notes: list, user=None):
 
 
 def _pin_call(request, ctx, user, db, c: m.Call, expect="yield", at_s=None):
-    incident = testset.pick_incident(callview.incidents_for(c, _tl(c)), at_s)
+    incidents = callview.incidents_for(c, _tl(c))
+    incident = testset.pick_incident(incidents, at_s)
+    if incident is None and at_s is None:
+        failed = sorted({i["fault"] for i in incidents if i["fault"]} - set(_PIN_FAULTS))
+        if failed:
+            raise testset.TestSetError(
+                f"This call failed for {' and '.join(failed)}, not a talk-over or missed "
+                "interruption; a contract pins one of those, so nothing was pinned.")
     return testset.add(request.app.state.settings, db, ctx.project, user, source_kind="call",
                        source_pk=c.id, label=c.call_id, audio_rel=c.audio_path,
                        incident=incident, expect=expect, agent_id=c.agent_id)
+
+
+_PIN_FAULTS = (timing.TALK_OVER, timing.MISSED)   # the faults a contract can pin
 
 
 @router.post("/p/{pid}/calls/{call_pk}/testset", dependencies=[Depends(csrf_guard)])

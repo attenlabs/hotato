@@ -438,10 +438,10 @@ def test_add_to_test_set_hold_label_and_refusals(app, alice):
     gone = f"/p/{alice.pid}/calls/{call_pk(app, 'gone-2')}"
     r = alice.post(f"{gone}/testset", {"expect": "yield"}, form_page=gone)
     assert r.status_code == 400 and "not kept on the server" in r.text
-    # no barge-in or talk-over to pin
+    # failed for a slow reply, no barge-in or talk-over to pin: says so, pins nothing
     quiet = f"/p/{alice.pid}/calls/{call_pk(app, 'quiet-3')}"
     r = alice.post(f"{quiet}/testset", {"expect": "yield"}, form_page=quiet)
-    assert r.status_code == 400 and "no barge-in or talk-over" in r.text
+    assert r.status_code == 400 and "failed for slow reply" in r.text
     # a viewer cannot pin
     vic = member(app, alice, role="viewer", email="vic@example.com")
     assert vic.post(f"{page}/testset", {"expect": "yield"}, form_page=page).status_code == 403
@@ -713,3 +713,38 @@ def test_empty_project_points_to_connect_and_has_a_loading_note(alice):
     push(alice, event("l-1"))
     body = alice.page(f"/p/{alice.pid}/calls").text
     assert "data-loading-note hidden" in body and "data-loading-form" in body
+
+
+YIELDED = {"type": "barge-in", "severity": "warning", "at_s": 2.0,
+           "detail": "overlap=0.95s  agent went silent after 0.91s"}
+DEADAIR = {"type": "dead-air", "severity": "critical", "at_s": 6.0, "detail": "gap=5.81s"}
+
+
+def test_pick_incident_picks_only_a_failing_interruption():
+    rows = [dict(i, fault=callview.timing.fault_of(i)) for i in (YIELDED, DEADAIR)]
+    assert testset.pick_incident(rows) is None
+    assert testset.pick_incident(rows + [dict(BARGE, fault="missed interruption")])["at_s"] == 1.99
+    # a moment picked on the page is pinned as asked
+    assert testset.pick_incident(rows, 2.0)["at_s"] == 2.0
+
+
+def test_add_to_test_set_on_a_dead_air_failure_pins_nothing_and_says_why(app, alice):
+    # the walkthrough's call: failed on 5.81 s of dead air, with an interruption
+    # at 2.00 s the agent yielded to (a pass), which used to be pinned
+    push(alice, event("dead-1", score=50.0, incidents=[YIELDED, DEADAIR]))
+    keep_recording(app, "dead-1")
+    with app.state.sessions() as db:
+        c = db.scalar(select(m.Call).where(m.Call.call_id == "dead-1"))
+        c.timeline = dict(c.timeline, incidents=[YIELDED, DEADAIR])
+        db.commit()
+    pk = call_pk(app, "dead-1")
+    page = alice.page(f"/p/{alice.pid}/calls/{pk}").text
+    assert f'action="/p/{alice.pid}/calls/{pk}/testset"' not in page
+    r = alice.post(f"/p/{alice.pid}/calls/testset", {"call": pk}, form_page=f"/p/{alice.pid}/calls")
+    loc = r.headers["location"]
+    assert r.status_code == 303 and "added=0" in loc and "dead+air" in loc, loc
+    r = alice.post(f"/p/{alice.pid}/calls/{pk}/testset", {"expect": "yield"},
+                   form_page=f"/p/{alice.pid}/calls/{pk}")
+    assert r.status_code == 400 and "This call failed for dead air, not a talk-over" in r.text
+    with app.state.sessions() as db:
+        assert testset.items(db, alice.pid) == []
