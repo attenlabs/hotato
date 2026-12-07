@@ -32,7 +32,7 @@ tests/golden/pr_report/** text eol=lf
 src/hotato/data/demo/saydo/** text eol=lf
 
 # --- GitHub Linguist: language-statistics accuracy ---------------------------
-# hotato is a Python + TypeScript SDK. A few large HTML files are committed for
+# hotato is a Python package. A few large HTML files are committed for
 # convenience but are rendered build output (sample/demo failure reports) or
 # presentation assets (social-preview cards), not source code. Exclude them so
 # the repository language bar reflects the actual codebase instead of reading as

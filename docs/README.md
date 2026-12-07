@@ -106,7 +106,6 @@ name that worked before 1.17 still runs unchanged.
 ### Test and simulate
 
 - [TESTS.md](TESTS.md) - persona-driven simulated chat conversations with per-criterion verdicts and pass rates
-- [IMPORT.md](retired/IMPORT.md) - bring tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura, with a report of every field not mapped
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) - one file, one call, a per-dimension scorecard
 - [SUITES.md](SUITES.md) - four tiered deterministic corpus suites
 - [SUITE-RUN.md](SUITE-RUN.md) - execute a suite, per-dimension report

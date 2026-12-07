@@ -242,7 +242,7 @@ def login_email(request: Request, email: str = Form(""), next: str = Form("/"),
     email = email.strip().lower()[:320]
     if not web._email_ok(email):
         return render(request, "login.html", 400, next=safe_next(next),
-                      error="Enter a valid email address.")
+                      error="Enter a valid email address.", **web._login_landing(request, db))
     return _request_link(request, db, email, "login", next_path=next)
 
 
