@@ -146,11 +146,31 @@ def test_summary_contract_verify():
     doc = _recorded("contract-verify.pass.json")
     md, status = _render(doc, doc["exit_code"])
     assert status == "pass"
-    # no embedded assertion lane in this bundle: NOT_RUN, never PASS
+    # the contract's own lane leads; lanes with no embedded check are named
+    # once as not run (never PASS) instead of five NOT_RUN rows
+    assert "PASS" in _lane_line(md, "Turn-taking")
     for lane in ("Outcome", "Policy", "Conversation", "Speech", "Reliability"):
-        assert "NOT_RUN" in _lane_line(md, lane)
+        with pytest.raises(AssertionError):
+            _lane_line(md, lane)
+    assert ("Not run: Outcome, Policy, Conversation, Speech, Reliability"
+            in md)
     assert "fixture-yield-001 PASS" in md
     assert "1 contracts" in md
+
+
+def test_summary_contract_verify_fail_names_the_failing_lane():
+    """A FAIL headline sits over a row that says FAIL (the 1.26.0 user-flow
+    walk found FAIL above five NOT_RUN rows)."""
+    doc = _recorded("contract-verify.pass.json")
+    doc = json.loads(json.dumps(doc))
+    for r in doc["results"]:
+        r["passed"] = False
+        r.setdefault("measurement", {})["talk_over_sec"] = 2.5
+    md, status = _render(doc, 1)
+    assert status == "fail"
+    tt = _lane_line(md, "Turn-taking")
+    assert "FAIL" in tt and "talk_over=2.5" in tt
+    assert "NOT_RUN" not in md
 
 
 def test_summary_malformed_result_is_error_never_pass():

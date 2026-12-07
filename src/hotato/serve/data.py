@@ -1057,7 +1057,7 @@ def _verify_console_schema(db: sqlite3.Connection) -> None:
         raise ValueError(
             "console sidecar schema version " + repr(observed) + " does not "
             "match " + repr(_CONSOLE_SCHEMA_VERSION) + "; the sidecar is "
-            "derived data -- regenerate it with hotato serve --production-db "
+            "derived data -- regenerate it with hotato ui --production-db "
             "DB --rebuild-scores"
         )
     try:
@@ -1881,7 +1881,7 @@ def build_review_queue(ws: str, production_db: Optional[str], labels_dir: str,
             "schema": _rl.SCHEMA,
             "count": len(loaded["labels"]),
             "unreadable": loaded["unreadable"],
-            "calibrate": "hotato rubric calibrate --review-labels "
+            "calibrate": "hotato test calibrate --review-labels "
                          + shlex.quote(labels_dir),
         },
         "limit": page_limit,

@@ -315,10 +315,10 @@ _TWILIO_CHECKLIST = [
     "active while the agent speaks.",
     "Identify the upstream voice-agent stack behind this number (for example "
     "Vapi, Retell, LiveKit, or Pipecat) and re-plan against it: "
-    "hotato plan result.json --stack STACK with its target flag.",
+    "hotato check --fix-plan result.json --stack STACK with its target flag.",
 ]
 
-_READ_ONLY_REASON = "hotato plan is read-only"
+_READ_ONLY_REASON = "hotato check --fix-plan is read-only"
 
 
 def _base_plan(*, target: dict, finding: str, hypothesis: str,
@@ -354,12 +354,12 @@ def _next_commands(plan: dict) -> list:
         )
     cmds.append(
         "re-capture the same call moment through your stack, then verify the "
-        "movement: hotato compare --before before.wav --after after.wav "
+        "movement: hotato prove --before before.wav --after after.wav "
         "--onset 42.18 --expect yield  (use --expect hold if a hold was right)"
     )
     cmds.append(
         "re-run the battery and re-diagnose: hotato run --suite barge-in "
-        "--format json > result.json && hotato diagnose result.json"
+        "--format json > result.json && hotato check --diagnose result.json"
     )
     return cmds
 
@@ -734,7 +734,7 @@ def advisory_sentence(finding: str) -> str:
 
 def render_text(plan: dict) -> str:
     lines = [
-        f"hotato plan [{plan['target'].get('stack')}] finding={plan['finding']} "
+        f"hotato check --fix-plan [{plan['target'].get('stack')}] finding={plan['finding']} "
         f"decision={plan['decision']}",
         f"  config_only_safe={str(plan['config_only_safe']).lower()}  "
         f"production_apply={str(plan['approval']['production_apply']).lower()} "

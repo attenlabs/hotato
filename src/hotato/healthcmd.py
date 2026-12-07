@@ -94,13 +94,14 @@ def default_download_dir(stack: str) -> str:
 def missing_key_message(stack: str) -> str:
     """The one actionable line for a missing credential."""
     spec = _capture.CONNECT_SPECS[stack]
+    name = _capture.STACK_DISPLAY.get(stack, stack)
     if list(spec["fields"]) == ["api_key"]:
         env = spec["env"]["api_key"]
-        return (f"{stack} health needs an API key: export {env}=YOUR_KEY or run "
-                f"hotato connect {stack}.")
+        return (f"hotato scan --from {stack} needs a {name} API key: export "
+                f"{env}=YOUR_KEY or run hotato connect {stack}.")
     envs = " and ".join(f"export {spec['env'][f]}=..." for f in spec["fields"])
-    return (f"{stack} health needs credentials: {envs}, or run hotato "
-            f"connect {stack}.")
+    return (f"hotato scan --from {stack} needs {name} credentials: {envs}, or "
+            f"run hotato connect {stack}.")
 
 
 def retell_ids_message() -> str:

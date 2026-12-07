@@ -74,7 +74,7 @@ A first finding in under a minute: the install takes about 5 s and the demo chec
 
 The same run, step by step: [docs/GETTING-STARTED.md](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
 
-Show the result in your README: `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md#readme-badge)).
+Show the result in your README: `hotato contract verify contracts --format json > contract-verify.json`, then `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown. The badge URL comes from your GitHub remote; outside a GitHub checkout add `--url` with the file's public raw URL ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md#readme-badge)).
 
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
@@ -114,8 +114,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https
 ## Also in the box, under the same loop
 
 - **Scores calls** on outcome, policy, conversation, speech and reliability ([docs/CONVERSATION-TEST.md](https://github.com/attenlabs/hotato/blob/main/docs/CONVERSATION-TEST.md)).
-- **Monitors production:** `hotato monitor run` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md)).
-- **Local viewer:** `hotato ui` opens your calls and incidents in a browser tab, nothing to install ([docs/LOCAL-UI.md](https://github.com/attenlabs/hotato/blob/main/docs/LOCAL-UI.md)).
+- **Monitors production:** `hotato monitor run --stack vapi` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md)).
+- **Local viewer:** `hotato ui` opens the calls, incidents and contracts that check, scan and pin wrote, in a browser tab, nothing to install ([docs/LOCAL-UI.md](https://github.com/attenlabs/hotato/blob/main/docs/LOCAL-UI.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](https://github.com/attenlabs/hotato/blob/main/docs/MCP.md)).
 
 **Integrations** ([per-platform detail](https://github.com/attenlabs/hotato/blob/main/docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](https://github.com/attenlabs/hotato/blob/main/docs/INTEGRATIONS.md)):

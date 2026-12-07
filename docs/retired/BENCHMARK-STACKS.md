@@ -35,7 +35,7 @@ the call dual-channel (caller on channel 0, agent on channel 1):
 - `hotato setup --stack livekit` or `--stack pipecat` prints the exact
   dual-channel recording scaffold for your infra.
 - `hotato scan --from vapi --call-id <id>` or
-  `hotato scan --from twilio --recording-sid RE...` pulls the finished
+  `hotato scan --from twilio --call-id CA...` pulls the finished
   dual-channel recording for you.
 
 Name each recording by its scenario id, one directory per stack:

@@ -28,6 +28,11 @@ def _stub_browser(monkeypatch):
     import webbrowser
 
     monkeypatch.setattr(webbrowser, "open", fake_open)
+    # these tests check what WOULD be opened, so the no-browser switches that
+    # a developer shell or CI may export are cleared for them
+    monkeypatch.delenv("HOTATO_NO_BROWSER", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
     return opened
 
 
