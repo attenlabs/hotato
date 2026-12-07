@@ -1,12 +1,9 @@
 """The hotato-mcp (PyPI) package carries publishable metadata.
 
-Stdlib only: pyproject.toml is read with tomllib (3.11+) or the tiny fallback in
-the repo's own tests; package.json is validated for shape because `npm pack` is
-not assumed to be installed. Nothing here publishes or touches the network.
+Stdlib only: pyproject.toml is read with tomllib (3.11+). Nothing here publishes
+or touches the network.
 """
 
-import json
-import re
 import sys
 from pathlib import Path
 
