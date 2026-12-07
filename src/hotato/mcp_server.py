@@ -1424,7 +1424,11 @@ def _cli_json(argv: list) -> dict:
     import json as _json
 
     from . import cli as _cli
+    from . import retire as _retire
 
+    # a tool that still runs a retired command must not carry the terminal
+    # notice into the error text it returns (docs/RETIRED.md)
+    os.environ.setdefault(_retire.ENV_SILENCE, "1")
     out, err = io.StringIO(), io.StringIO()
     with _cli_lock(), contextlib.redirect_stdout(out), \
             contextlib.redirect_stderr(err):

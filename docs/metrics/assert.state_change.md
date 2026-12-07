@@ -13,7 +13,7 @@ A value in the system of record changed as expected.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: state_change)` |
+| Produced by | `hotato test run --assert FILE (kind: state_change)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

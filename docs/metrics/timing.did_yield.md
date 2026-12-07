@@ -13,7 +13,7 @@ Whether the agent stopped talking after the caller took the floor.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | bool |
-| Produced by | `hotato run --stereo call.wav --format json` |
+| Produced by | `hotato check call.wav --onset SECONDS --expect yield --format json` |
 | Registry | `envelope.v1 events[].verdict.did_yield` |
 
 ## How it is produced

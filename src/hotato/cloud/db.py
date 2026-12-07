@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -254,13 +255,51 @@ class Call(Base):
     incidents: Mapped[Any] = mapped_column(JSON)
     alerts_fired: Mapped[Any] = mapped_column(JSON)
     report_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    # The call's recording under the artifact root and its two-track timeline,
-    # when they were kept (the demo seed keeps both; the hosted monitor removes
-    # its scratch recordings after scoring, so its calls have neither).
+    # The call's recording under the artifact root and its two-track timeline
+    # (evidence.py: every scored call keeps both, under the workspace's retention;
+    # the demo seed sets its own).
     audio_path: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     timeline: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # why a scored call has no recording, for the call page (evidence.py)
+    evidence_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     n_incidents: Mapped[int] = mapped_column(Integer, default=0)
     incident_types: Mapped[str] = mapped_column(Text, default=",")  # ",a,b," for filtering
+
+
+class AlertEvent(Base):
+    """One alert transition of a project's rules (monitoring.DbStore.append_alert):
+    ``state`` FIRING (``delivered``: a destination took it) or RESOLVED, on the
+    call ``call_id`` (``call_pk``: its row; the rows go with the call). The alert
+    log and the fired count read these; a new table, so create_all adds it."""
+    __tablename__ = "alert_events"
+    __table_args__ = (Index("ix_alert_events_project_at", "project_id", "at"),)
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    state: Mapped[str] = mapped_column(String(10))
+    rule_id: Mapped[str] = mapped_column(String(200))
+    agent_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    call_id: Mapped[str] = mapped_column(String(200))
+    call_pk: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("calls.id", ondelete="CASCADE"), nullable=True, index=True)
+    delivered: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    detail: Mapped[str] = mapped_column(String(500), default="")
+
+
+class PendingEvidence(Base):
+    """A kept recording the artifact bucket refused (evidence.publish_recording):
+    its bytes wait here, so any instance or the worker uploads it on the
+    project's next monitor run (evidence.retry_uploads) and deletes the row. A
+    new table, so create_all adds it."""
+    __tablename__ = "pending_evidence"
+    id: Mapped[str] = _pk()
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    call_pk: Mapped[str] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(300))   # the path under the artifact root
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class ProjectRules(Base):
@@ -446,6 +485,7 @@ ADDED_COLUMNS = (
     ("org_billing", "plan", f"VARCHAR(20) NOT NULL DEFAULT '{LEGACY_PLAN}'"),
     ("calls", "audio_path", "TEXT"),
     ("calls", "timeline", "JSON"),
+    ("calls", "evidence_note", "TEXT"),
     # identity and access (deps, mfa, access, scim): every one nullable or with a
     # default that keeps what an existing row could do before.
     ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),

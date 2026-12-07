@@ -35,7 +35,7 @@ hotato scan --stereo ~/Projects/hotato-recordings/data/01-hard-interruption.wav
 
 ```
 hotato scan: 01-hard-interruption.wav  (32.0s, 0 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato fixture create --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
@@ -46,7 +46,7 @@ same scan printed four moments, three of them the agent pausing between
 sentences.) The scripted interruption at 21.41 s is therefore scored directly
 with `--onset`, below.
 
-Note on auto-onset: running `hotato run` without `--onset` auto-detects 3.27 s,
+Note on auto-onset: running `hotato check` without `--onset` auto-detects 3.27 s,
 which is the caller's first energy (the initial question), not the interruption. At
 3.27 s the agent is not yet talking, so a should-yield verdict is not scorable there
 (`scorable: false`, exit code 2). The onset must be the interruption at 21.41 s.
@@ -54,7 +54,7 @@ which is the caller's first energy (the initial question), not the interruption.
 ## Step 2, score the moment (real run output)
 
 ```bash
-hotato run --stereo ~/Projects/hotato-recordings/data/01-hard-interruption.wav \
+hotato check ~/Projects/hotato-recordings/data/01-hard-interruption.wav \
     --onset 21.41 --expect yield --format json
 ```
 

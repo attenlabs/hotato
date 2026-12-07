@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Seed a self-hosted hotato workspace with a small, clearly-labelled EXAMPLE
-dataset so the five ``hotato serve`` views render with content on first boot.
+dataset so the five ``hotato ui`` views render with content on first boot.
 
-Why this exists (and why not ``hotato start --demo``): ``hotato start --demo``
+Why this exists (and why not ``hotato check --demo``): ``hotato scan --from vapi --demo``
 writes a *sweep report* (``hotato-sweep.json`` + an HTML dashboard) into a
 directory; it does not populate the fleet registry's 8-entity model, which is
-what the team workspace (``hotato serve``) reads. To make the workspace show
+what the team workspace (``hotato ui``) reads. To make the workspace show
 release readiness, a scenario matrix, failure clusters, and production health
 immediately, this script writes a handful of Agent / Release / Suite / Scenario
 / Run / Conversation / Evaluation / Review / assertion-run rows through the

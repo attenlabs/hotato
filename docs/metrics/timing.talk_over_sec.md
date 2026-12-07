@@ -13,7 +13,7 @@ Seconds both voices were active at once after the caller's onset.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | s |
-| Produced by | `hotato run --stereo call.wav --format json` |
+| Produced by | `hotato check call.wav --onset SECONDS --expect yield --format json` |
 | Registry | `envelope.v1 events[].verdict.talk_over_sec` |
 
 ## How it is produced

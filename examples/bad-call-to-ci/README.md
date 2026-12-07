@@ -23,7 +23,7 @@ In `fd-01` the caller takes the floor at 2.00s and the agent never stops.
 ## 1. Turn the moment into a fixture
 
 ```bash
-hotato fixture create --stereo "$BAD" \
+hotato pin --stereo "$BAD" \
     --id missed-interruption-001 \
     --onset 2.00 --expect yield --max-talk-over 0.8 \
     --out tests/hotato
@@ -35,7 +35,7 @@ lists candidate moments as timing facts; you pick one and label it.
 ## 2. Run it (it fails, by design)
 
 ```bash
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+hotato prove --contracts tests/hotato
 # exit code 1: the regression is pinned
 ```
 
@@ -46,7 +46,7 @@ kind of moment (caller onset 2.40s), so it stands in for the after take:
 
 ```bash
 GOOD=$(python3 -c "from importlib import resources; print(resources.files('hotato').joinpath('data', 'audio', '01-hard-interruption.example.wav'))")
-hotato compare --before "$BAD" --after "$GOOD" \
+hotato prove --before "$BAD" --after "$GOOD" \
     --before-onset 2.00 --after-onset 2.40 --expect yield
 # verdict: FAIL -> PASS, result: fixed
 ```
@@ -65,15 +65,15 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install hotato
-      - run: hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio --format json
+      - run: hotato prove --contracts tests/hotato --format json
 ```
 
 ## 5. Plan the fix when it fails
 
 ```bash
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio \
+hotato prove --contracts tests/hotato \
     --format json > result.json
-hotato plan result.json
+hotato check --fix-plan result.json
 ```
 
 The plan is read-only (`platform_mutation.performed` is always false): at

@@ -268,14 +268,14 @@ output with the CLI's, key for key.
 | --- | --- | --- |
 | `check` | `hotato check` | incidents in one recording (barge-in, talk-over, dead air, latency) plus the HTML report; `demo=true` uses the bundled call |
 | `scan` | `hotato scan` | folder health report over a directory of recordings; `against` + `fail_on_worse` gates build against build |
-| `pull` | `hotato lab pull` | download a stack's recent recordings with the credentials `hotato connect` stored (never passed as a tool argument) |
-| `health` | `hotato <stack> health` | pull recent calls from vapi, retell, twilio, telnyx, elevenlabs, cartesia, bland, synthflow or millis and write the health report |
+| `pull` | `hotato scan --from STACK --since WINDOW` | download a stack's recent recordings with the credentials `hotato connect` stored (never passed as a tool argument) |
+| `health` | `hotato scan --from <stack>` | pull recent calls from vapi, retell, twilio, telnyx, elevenlabs, cartesia, bland, synthflow or millis and write the health report |
 | `pin` | `hotato pin` | pin one incident (`apx-<id>#<rank>`) as a portable failure contract; `expect` is the human yield/hold label |
 | `prove` | `hotato prove` | the CI gate: re-measure pinned contracts and any other activated check into one proof |
-| `run_scenarios` | `hotato lab simulate` | run a scenario file or bundled scenario with the deterministic scripted caller |
-| `list_scenarios` | `hotato lab simulate --list` | the bundled scenario packs, red-team probes included |
-| `generate_scenarios` | `hotato lab scenario generate` | a scenario suite from an agent's system prompt file |
-| `describe_metrics` | `hotato lab metrics` | the metric catalog |
+| `run_scenarios` | MCP only | run a scenario file or bundled scenario with the deterministic scripted caller |
+| `list_scenarios` | MCP only | the bundled scenario packs, red-team probes included |
+| `generate_scenarios` | `hotato test generate` | a scenario suite from an agent's system prompt file |
+| `describe_metrics` | MCP only | the metric catalog |
 | `describe` | `hotato describe` | the CLI's generated capability manifest |
 | `list_incidents` | reads `check` output | stored incidents, each as `check` returned it plus its call and whether `pin` accepts it |
 
@@ -345,8 +345,7 @@ error with a stable `error_code` and message; see below.
 
 ## The counterexample tools
 
-These three tools call the same stdlib-only core as `hotato counterexample
-...`. A capsule is one reduced failing case on disk. `HOTATO_MCP_INPUT_DIR`
+These three tools call a stdlib-only core. A capsule is one reduced failing case on disk. `HOTATO_MCP_INPUT_DIR`
 confines scenario, test, and capsule reads; `HOTATO_MCP_REPORT_DIR` confines
 new capsule writes; with neither set, both stay under the working directory
 or the OS temp directory. Compilation never overwrites an existing path.
@@ -386,7 +385,7 @@ parses one contract across both surfaces.
 ## The fleet tools
 
 Eleven tools drive the fleet workspace
-([`GUARDIAN-FLEET.md`](GUARDIAN-FLEET.md)): your local store of agents, calls,
+([`GUARDIAN-FLEET.md`](retired/GUARDIAN-FLEET.md)): your local store of agents, calls,
 contracts, and before/after trials; a person labels the findings and deploys.
 
 | Tool | Scope | Does |

@@ -13,7 +13,7 @@ Seconds the agent started before the caller finished.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | s |
-| Produced by | `hotato run --stereo call.wav --format json` |
+| Produced by | `hotato check call.wav --onset SECONDS --expect yield --format json` |
 | Registry | `envelope.v1 events[].signals.latency.premature_start_sec` |
 
 ## How it is produced

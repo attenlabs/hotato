@@ -5,7 +5,7 @@ Score a REAL Retell call's turn-taking with one command and only an API key:
 
     export RETELL_API_KEY=<your api key>
     python adapters/retell_capture.py --call-id <call-id>
-    # or, installed:  hotato capture --stack retell --call-id <call-id>
+    # or, installed:  hotato scan --from retell --call-id <call-id>
 
 No SDK, no export step. Retell exposes per-party (multi-channel) recordings on
 the call object after the call ends; this adapter downloads the 2-channel WAV,

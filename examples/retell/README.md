@@ -7,8 +7,8 @@ call bundled in the hotato install, so it needs no Retell account and no key.
 ## Try it offline
 
 ```bash
-hotato setup --stack retell
-hotato autopsy --demo
+hotato connect --setup retell
+hotato check --demo
 hotato pin apx-6b6440627a76
 ```
 
@@ -28,7 +28,7 @@ Pull a call by its id:
 
 ```bash
 export RETELL_API_KEY=your-api-key
-hotato pull --stack retell --call-id CALL_ID   # into hotato-pull-retell/
+hotato scan --from retell --call-id CALL_ID   # into hotato-pull-retell/
 hotato check hotato-pull-retell/CALL_ID.wav
 ```
 

@@ -24,8 +24,8 @@ from sqlalchemy import select  # noqa: E402
 
 from hotato import sim_test  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
+from hotato.cloud import jobs, simrun  # noqa: E402
 from hotato.cloud import simcases as sc  # noqa: E402
-from hotato.cloud import simrun  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import hash_password  # noqa: E402
@@ -65,6 +65,10 @@ def make_app(tmp_path, *, executor=None):
                           artifact_dir=str(tmp_path / "artifacts")),
         probe=lambda provider, key: (True, "ok"),    # keys are tested on save: no live vendor call
         executor=executor or simrun.InlineExecutor(),
+        # The in-memory database is one connection shared by every thread, so the
+        # pull job a key save starts would commit and roll back inside a request's
+        # transaction. Jobs stay queued: nothing runs beside the test.
+        job_runner=jobs.QueueJobRunner(),
         case_runner=sc.EngineCaseRunner(agent_factory=lambda job: StubAgent(),
                                         phone_call=stub_phone_call))
 

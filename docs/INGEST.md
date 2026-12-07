@@ -1,10 +1,10 @@
-# `hotato ingest` -- the composable passive on-ramp
+# `hotato monitor run --webhook` -- the composable passive on-ramp
 
-Wire a webhook to `hotato ingest` once, and every completed call is
+Wire a webhook to `hotato monitor run --webhook` once, and every completed call is
 scanned for **candidate** turn-taking moments, automatically.
 
 `ingest` surfaces candidates; you decide which matter and promote them
-with `hotato fixture create` -- the yield/hold label always comes from
+with `hotato pin` -- the yield/hold label always comes from
 you.
 
 Built by **composition**, adding only a per-stack webhook parser:
@@ -20,18 +20,18 @@ write a candidate report     ->  JSON always; --out an HTML report (optional)
 
 - **You own the trigger.** Wire it to a webhook handler, a serverless
   function, or a cron over your call log. It runs offline, self-hosted;
-  the only network call is the same fetch `hotato capture` already makes.
+  the only network call is the same fetch `hotato scan --from` makes.
 - **You own the label.** A candidate is a timing event. Only you know
   whether a caller sound was "mhm" or "stop," so the label is yours.
 
 ## Contract
 
 ```
-hotato ingest --stack {vapi|retell|twilio|livekit|pipecat} \
+hotato monitor run --webhook --stack {vapi|retell|twilio|livekit|pipecat} \
     (--event PAYLOAD.json | --call-id ID | --recording-sid RE...) \
     [--out report.html] [--format text|json] [--allow-mono] [--top N] [--min-gap S]
 
-hotato ingest --stack deepgram --event EVENTS.jsonl \
+hotato monitor run --webhook --stack deepgram --event EVENTS.jsonl \
     (--stereo CALL.wav | --caller CALLER.wav --agent AGENT.wav) \
     [--keep DIR] [--out report.html] [--format text|json] [--top N] [--min-gap S]
 ```
@@ -46,7 +46,7 @@ hotato ingest --stack deepgram --event EVENTS.jsonl \
 candidate. A webhook payload is **untrusted DATA**: `ingest` reads only
 the named locator fields.
 
-## Wire your webhook -> `hotato ingest`
+## Wire your webhook -> `hotato monitor run --webhook`
 
 Point your platform's call-completed webhook at a small handler that saves
 the payload and shells out to `ingest` -- identical for every stack:
@@ -63,7 +63,7 @@ def on_call_completed(request):
         event_path = fh.name
     # ingest is one process; run it out-of-band so the webhook returns fast.
     subprocess.Popen([
-        "hotato", "ingest", "--stack", "vapi",
+        "hotato", "monitor", "run", "--webhook", "--stack", "vapi",
         "--event", event_path,
         "--out", f"candidates/{request_id}.html",
     ], env={**os.environ, "VAPI_API_KEY": os.environ["VAPI_API_KEY"]})
@@ -75,7 +75,7 @@ A cron over your call log works just as well when you'd rather batch:
 ```bash
 # nightly: scan yesterday's calls for candidates
 for id in $(your-call-log --since yesterday --ids); do
-  hotato ingest --stack vapi --call-id "$id" \
+  hotato monitor run --webhook --stack vapi --call-id "$id" \
       --format json --out "candidates/$id.html" >> candidates/$id.json
 done
 ```
@@ -95,7 +95,7 @@ unconfirmed field is parsed **defensively** -- missing, never fabricated.
 | **deepgram** | none (no webhook, no call history) | the agent's own event log of Deepgram server messages (`--event`) | none -- you recorded the audio |
 
 For **vapi / retell / twilio**, `ingest` extracts the identifier and
-delegates the fetch to the same adapter `hotato capture` uses
+delegates the fetch to the same adapter `hotato scan --from` uses
 ([ADAPTER-STATUS.md](ADAPTER-STATUS.md)) -- the recording URL always comes
 from that validated fetch, not the raw payload.
 
@@ -110,9 +110,9 @@ event carries the locator directly: `recording_url` (downloaded) or
 Or skip the payload entirely with a direct id:
 
 ```bash
-hotato ingest --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_API_KEY
-hotato ingest --stack twilio --recording-sid RE... --format json       # + TWILIO_*
-hotato ingest --stack pipecat --event event.json                        # local file
+hotato monitor run --webhook --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_API_KEY
+hotato monitor run --webhook --stack twilio --recording-sid RE... --format json       # + TWILIO_*
+hotato monitor run --webhook --stack pipecat --event event.json                        # local file
 ```
 
 ### Deepgram Voice Agent: the agent's own recording and event log
@@ -131,7 +131,7 @@ received, logged one JSON object per line with a client timestamp
 ```
 
 ```bash
-hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+hotato monitor run --webhook --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
 ```
 
 The scan runs on the two-channel WAV as for any other stack. With `--keep`,
@@ -150,10 +150,10 @@ freeze it:
 ```bash
 # 1. ingest surfaces a candidate at t=42.18s in a call recording
 # 2. you listen, decide the agent should have yielded, and promote it:
-hotato fixture create --stereo call.wav --onset 42.18 \
+hotato pin --stereo call.wav --onset 42.18 \
     --expect yield --id refund-cutoff-001 --out tests/hotato
 # 3. it is now a permanent test:
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+hotato prove --contracts tests/hotato
 ```
 
 See [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) for the full loop.
@@ -162,6 +162,6 @@ See [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) for the full loop.
 
 Discovery needs one party per channel to attribute overlap. `--allow-mono`
 (or `HOTATO_ALLOW_MONO=1`) lets the *fetch* pull a mono-only recording on
-retell/twilio (matching `hotato capture`), but a mono mix still reports
+retell/twilio (matching `hotato scan --from`), but a mono mix still reports
 **not-scorable** (exit 2): overlap can't split between caller and agent.
 Record dual-channel for candidates.

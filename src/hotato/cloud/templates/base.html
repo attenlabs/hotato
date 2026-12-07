@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
+<div class="wrap{% block wrapclass %}{% endblock %}">
 <header class="top">
   <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>hotato</a>
   {% if user and project is defined %}

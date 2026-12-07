@@ -33,7 +33,7 @@ body:
     attributes:
       label: Command you ran
       description: The exact invocation, credentials removed. Optional, but it helps us reproduce.
-      placeholder: "hotato investigate --stack vapi --call-id <id>"
+      placeholder: "hotato scan --from vapi --call-id <id>"
     validations:
       required: false
   - type: textarea
@@ -53,8 +53,8 @@ body:
     attributes:
       label: Card or report
       description: >-
-        Drag in the SVG from `hotato card .hotato/investigate-state.json#1
-        --out card.svg`, or paste the text report block. Timings and
+        Drag in the HTML report `hotato check` writes under hotato-output/,
+        or paste the text report block. Timings and
         measurements only; no audio, call ids, phone numbers, or names.
     validations:
       required: true
@@ -63,7 +63,7 @@ body:
     attributes:
       label: Where it went next
       options:
-        - Labeled into a contract (investigate label / contract create)
+        - Pinned as a check (hotato pin)
         - Promoted to a fixture (fixture promote)
         - Gating a branch in CI (contract verify)
         - Still a candidate, deciding

@@ -47,8 +47,8 @@ GUARD_OUT="$(mktemp -d)"
 LOG="$(mktemp)"
 {
   uvx hotato scan --stereo "$CLIP"
-  uvx hotato run --stereo "$CLIP" --onset 2.00 --expect yield
-  uvx hotato fixture create --stereo "$CLIP" --onset 2.00 --expect yield \
+  uvx hotato check "$CLIP" --onset 2.00 --expect yield
+  uvx hotato pin --stereo "$CLIP" --onset 2.00 --expect yield \
     --id demo-missed-interrupt --out "$GUARD_OUT/f"
 } >"$LOG" 2>&1 || { echo "GUARD FAILED: battery exited nonzero:" >&2; cat "$LOG" >&2; exit 1; }
 

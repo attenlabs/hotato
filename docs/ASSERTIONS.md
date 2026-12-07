@@ -210,7 +210,7 @@ from hotato's existing primitives:
   `hotato.voice_trace.v1` spans `tool_call` reads (`name`, `arguments`, and --
   when the source trace carries them -- `result`/`error`) and `http_result`
   reads (`method`, `url`, `status_code`, `response`).
-- **timing**: a scoring run's own envelope (`hotato run --format json`,
+- **timing**: a scoring run's own envelope (`hotato check --onset 3 --format json`,
   [`docs/API.md`](API.md)) passed straight through as read-only context for
   `outcome`'s `field_present` sub-predicate. Nothing here recomputes it.
 
@@ -348,7 +348,7 @@ assertions:
 or override the document's key from the CLI (the flag wins):
 
 ```bash
-hotato assert run --assertions assertions.yaml --transcript call.json \
+hotato test run --assert assertions.yaml --transcript call.json \
     --inconclusive-policy refuse
 ```
 
@@ -387,7 +387,7 @@ PY
 ```
 
 A gate on `assert.v1` and a gate on the timing scorer's `exit_code`
-(`hotato run` / `hotato verify`, [`docs/CI.md`](CI.md)) are two different,
+(`hotato check` / `hotato prove`, [`docs/CI.md`](CI.md)) are two different,
 composable guarantees: one gates turn-taking timing, the other gates
 transcript/trace content. Run both; neither exit code substitutes for the
 other's.

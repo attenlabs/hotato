@@ -13,7 +13,7 @@ A named tool call with matching arguments, from the trace.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: tool_call)` |
+| Produced by | `hotato test run --assert FILE (kind: tool_call)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

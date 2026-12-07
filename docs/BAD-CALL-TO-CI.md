@@ -1,36 +1,23 @@
 # From a bad call to a CI gate
 
-Turn one bad call into a permanent, offline regression test. Five steps,
+Turn one bad call into a permanent, offline regression test. Four steps,
 audio included, all local.
 
 ## Start from your own provider call
 
-Have a call id instead of a WAV? Pull, review, label, and open the pull
-request in three commands:
+Have a call id instead of a WAV? Pull and rank the moments, then label the
+one that is wrong:
 
 ```bash
-hotato investigate --stack vapi --call-id <id>
-hotato investigate label .hotato/investigate-state.json#<n> --expect yield --reviewer you
-hotato pr create --fixtures contracts/<contract-id>.hotato --repo you/your-repo --title "Add hotato contract <contract-id>"
+hotato check --rank --stack vapi --call-id <id>
+hotato pin --promote .hotato/investigate-state.json#<n> --expect yield --reviewer you --out contracts
 ```
 
-`investigate` prints a ranked candidate for each timing moment with the exact
-label command. `investigate label` writes a signed contract bundle to
-`contracts/<contract-id>.hotato/` and prints the exact `pr create` command
-for it. `pr create` accepts that bundle directly: it stages the bundle
-byte-identical under `tests/hotato/contracts/` and opens the pull request
-(dry run by default; `--yes` runs git and gh). CI then gates on
-`hotato contract verify tests/hotato/contracts/`, which exits non-zero when
-a contract regresses.
-
-Prefer a plain scenario + audio fixture over a contract bundle? The same
-labeled moment lands as one through the alternate sequence, and the
-`hotato run` CI gate below applies to it:
-
-```bash
-hotato fixture promote .hotato/investigate-state.json#<n> --expect yield --out tests/hotato
-hotato pr create --fixtures tests/hotato --repo you/your-repo --title "Add turn-taking regression fixtures"
-```
+`check --rank` prints a ranked candidate for each timing moment with the
+exact label command. `pin` writes a signed contract bundle to
+`contracts/<contract-id>.hotato/`. Commit it, and CI gates on
+`hotato prove --contracts contracts/`, which exits non-zero when a contract
+regresses.
 
 ## The label comes from you
 
@@ -50,18 +37,16 @@ mono WAVs, enough to attribute talk-over reliably.
 Say the agent talked over a caller at 42.18 seconds. Label it:
 
 ```bash
-hotato fixture create --stereo bad-call.wav \
+hotato pin --stereo bad-call.wav \
     --id refund-interruption-001 \
     --onset 42.18 --expect yield \
     --max-talk-over 0.6 --max-time-to-yield 1.0 \
     --out tests/hotato
 ```
 
-Writes the labeled scenario with provenance
-(`tests/hotato/scenarios/refund-interruption-001.json`) and a two-channel
-audio clip (`tests/hotato/audio/refund-interruption-001.example.wav`),
-scored on creation. An unjudgeable input is refused with the reason, exit
-code 2.
+Writes the contract bundle `tests/hotato/refund-interruption-001.hotato/`:
+the labeled moment with provenance and a two-channel audio clip, scored on
+creation. An unjudgeable input is refused with the reason, exit code 2.
 
 Don't know the onset? List the candidates first:
 
@@ -76,7 +61,7 @@ supply the label.
 ## Step 2: run it
 
 ```bash
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+hotato prove --contracts tests/hotato
 ```
 
 The bad take fails, by design: that's the regression you're pinning. Exit
@@ -87,12 +72,12 @@ codes are the contract: 0 all pass, 1 a regression, 2 unusable input.
 Change the setting, re-capture the same scenario, let the numbers speak:
 
 ```bash
-hotato compare --before bad-call.wav --after new-take.wav \
+hotato prove --before bad-call.wav --after new-take.wav \
     --onset 42.18 --expect yield
 ```
 
 ```
-hotato compare: bad-call.wav -> new-take.wav
+hotato prove : bad-call.wav -> new-take.wav
   verdict:           FAIL -> PASS
   did_yield:         false -> true
   seconds_to_yield:  - -> 0.42s
@@ -119,32 +104,14 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install hotato
-      - run: hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio --format json
+      - run: hotato prove --contracts tests/hotato
 ```
 
-`hotato run` exits 1 on a regression, failing the job, and exits 2 when the
-battery could not tell anything: an empty `--scenarios` directory, or a
-battery whose every event is not scorable (a wrong `--audio` path, audio
-artifacts the job never fetched). Both read red -- a battery that scored
-nothing gates exactly like `hotato prove`'s "a proof of nothing is refused".
-Already running pytest? `pytest --hotato-suite --hotato-suite-scenarios
-tests/hotato/scenarios --hotato-suite-audio tests/hotato/audio` adds the
-same gate (see [PYTEST.md](PYTEST.md)). The richer PR check with a sticky
-results comment is in [CI.md](CI.md).
-
-## Step 5: when it fails, plan the fix
-
-```bash
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio \
-    --format json > result.json
-hotato plan result.json --stack vapi --assistant-id <id>
-```
-
-`plan` is read-only and guarded: one bounded step on one setting at most,
-never a single-threshold fix when the battery fails on both axes at once,
-and a checklist when the evidence can't isolate the layer. It only proposes
--- `platform_mutation.performed` is always false. Details:
-[FIX-PLANS.md](FIX-PLANS.md).
+`hotato prove` exits 1 on a regression, failing the job, and exits 2 when
+the run could not tell anything: an empty `tests/hotato` directory, or
+contracts whose every event is not scorable. Both read red -- a proof of
+nothing is refused. Already running pytest? See [PYTEST.md](PYTEST.md). The
+richer PR check with a sticky results comment is in [CI.md](CI.md).
 
 ## Use Hotato when
 

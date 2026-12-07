@@ -7,9 +7,9 @@ vendor's own API documentation on the date shown.
 Terms:
 
 - **auto-pull**: Hotato fetches the recording itself with your API key
-  (`hotato capture` / `hotato pull` / `hotato sweep`).
+  (`hotato scan --from`).
 - **capture-in-your-infra**: there is no vendor recording API; Hotato prints
-  the recording config (`hotato setup`) and scores the file your deployment
+  the recording config (`hotato connect --setup STACK`) and scores the file your deployment
   writes.
 - **mono / mixed**: a single combined channel. Attributing overlap to
   caller or agent needs separated tracks, so Hotato scores a combined
@@ -43,9 +43,8 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
   - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
-  - Outbound: `hotato drive --stack telnyx` places a TeXML call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md))
 - **LiveKit**
-  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit` (prints the `HotatoReporter` one-liner)
+  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
   - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
   - Channel basis: separated by running one Track egress per participant
 - **Pipecat**
@@ -121,7 +120,7 @@ described in [`MONITOR.md`](MONITOR.md).
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
   is never stored vendor-side. Record it in the agent process instead and
-  import it with `hotato ingest --stack deepgram --event events.jsonl
+  import it with `hotato monitor run --webhook --stack deepgram --event events.jsonl
   --stereo call.wav`: the agent's own two-channel recording plus its log of
   Deepgram server messages becomes a WAV and a `hotato.call-record.v1`
   record (see [`INTEGRATIONS.md`](INTEGRATIONS.md)).

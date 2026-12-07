@@ -30,13 +30,13 @@ hotato connect vapi
 
 Other stacks: `retell`, `twilio`, `telnyx`, `bland`, `elevenlabs`, `synthflow`,
 `millis`, `cartesia`. LiveKit and Pipecat record inside your own infrastructure.
-For those, `hotato lab setup --stack livekit` prints the two-channel capture
-config, and you check the files it writes.
+For those, record two channels in your own infrastructure (docs/STARTER.md has
+the per-stack setting), and check the files it writes.
 
 ## 2. Pull recent calls
 
 ```bash
-hotato lab pull --stack vapi --limit 20 --out calls --format json
+hotato scan --from vapi --limit 20 --out calls --format json
 ```
 
 This is the only network step: it downloads the recordings from the
@@ -47,7 +47,7 @@ Mono calls give dead air and latency only.
 One-step alternative that pulls and writes the health report:
 
 ```bash
-hotato vapi health --limit 20 --format json
+hotato scan --from vapi --limit 20 --format json
 ```
 
 ## 3. Check the calls

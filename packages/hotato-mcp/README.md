@@ -59,13 +59,13 @@ command prints with `--format json`, plus four control keys
 |---|---|---|
 | `check` | `hotato check` | incidents in one recording, plus an HTML report |
 | `scan` | `hotato scan` | folder health report over a directory of recordings |
-| `pull` | `hotato lab pull` | download a stack's recent recordings (stored credentials) |
+| `pull` | `hotato scan --from STACK` | download a stack's recent recordings (stored credentials) |
 | `health` | `hotato <stack> health` | pull recent calls and write the health report |
 | `pin` | `hotato pin` | pin one incident as a portable failure contract |
 | `prove` | `hotato prove` | the CI gate over pinned contracts and other checks |
 | `run_scenarios` | `hotato lab simulate` | run a scenario with the deterministic scripted caller |
 | `list_scenarios` | `hotato lab simulate --list` | bundled scenario packs and red-team probes |
-| `generate_scenarios` | `hotato lab scenario generate` | scenario suite from an agent's system prompt |
+| `generate_scenarios` | `hotato test generate` | scenario suite from an agent's system prompt |
 | `describe_metrics` | `hotato lab metrics` | the metric catalog |
 | `describe` | `hotato describe` | the CLI's generated capability manifest |
 | `list_incidents` | reads `check` output | stored incidents, with which ones `pin` accepts |

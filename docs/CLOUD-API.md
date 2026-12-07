@@ -91,7 +91,7 @@ Parameters:
 
 - `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
 
-Request body (application/json): One `hotato.testrun.v1` artifact, as written by `hotato test run` / `hotato suite run`. Re-posting the same `run_id` replaces the earlier record.
+Request body (application/json): One `hotato.testrun.v1` artifact, as written by `hotato test run`. Re-posting the same `run_id` replaces the earlier record.
 
 Responses:
 

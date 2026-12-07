@@ -23,14 +23,14 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .github/workflows/hotato-contracts.yml   # the CI gate
 fixtures/
   README.md
-  scenarios/.gitkeep                     # -> hotato fixture create --out fixtures
+  scenarios/.gitkeep                     # -> hotato pin --out fixtures
   audio/.gitkeep
 contracts/
   README.md
   .gitkeep                               # -> hotato contract create --out contracts
 reports/
   README.md
-  .gitkeep                               # local/CI scratch: doctor/report/sweep output
+  .gitkeep                               # local/CI scratch: check/scan output
 ```
 
 Each file writes only when it doesn't already exist (`--force` to
@@ -49,7 +49,7 @@ exact variable(s) (`VAPI_API_KEY`; `RETELL_API_KEY`; `TWILIO_ACCOUNT_SID`
 
 **Capture-in-your-infra** (`livekit`, `pipecat`): capture happens inside
 your own deployment, so no credentials are needed. `credentials.env` is
-`[]`, `recording.access` is `capture-in-your-infra`; `hotato setup --stack
+`[]`, `recording.access` is `capture-in-your-infra`; `hotato connect --setup
 <stack>` prints the one-line integration (`HotatoReporter` for LiveKit,
 `HotatoObserver` for Pipecat) that records each session, and you point
 `hotato contract create --stereo` at the WAV it writes.
@@ -62,7 +62,7 @@ capture through CI.
 
 ### LiveKit
 
-1. **Capture.** `hotato setup --stack livekit` prints the two lines that
+1. **Capture.** `hotato connect --setup livekit` prints the two lines that
    record each session (`HotatoReporter(...).attach(session, ctx)` and
    `record=RECORD_AUDIO_ONLY`); the WAV lands at
    `hotato-output/livekit-*/livekit-*.wav`. Without `AgentSession` recording,
@@ -74,19 +74,18 @@ capture through CI.
    (`inference.TurnDetector()` / `"realtime_llm"` / `"vad"` / `"stt"` /
    `"manual"`), `endpointing` (`min_delay`, `max_delay`), and
    `interruption` (`enabled`, `mode`, `min_duration`, `min_words`,
-   `false_interruption_timeout`, `resume_false_interruption`). Check what
-   an agent file runs, statically:
-   `hotato inspect --stack livekit --config agent.py`.
+   `false_interruption_timeout`, `resume_false_interruption`).
 3. **Score it.**
    `hotato check hotato-output/livekit-*/livekit-*.wav`, or for two egress
-   files `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
+   files join them into one two-channel WAV first, then
+   `hotato check call.wav --onset <sec> --expect yield`
    (convert the egress output to WAV first: `ffmpeg -i caller.ogg caller.wav`).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
    bad call into a contract" below.
 
 ### Pipecat
 
-1. **Capture.** `hotato setup --stack pipecat` prints the one observer
+1. **Capture.** `hotato connect --setup pipecat` prints the one observer
    (`HotatoObserver(out_dir=...)`) that records the user on channel 0 and the
    bot on channel 1; the WAV lands at `hotato-output/pipecat-*/session.wav`.
    `adapters/pipecat_capture.py` is the older in-process template.
@@ -98,19 +97,16 @@ capture through CI.
    (`SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=...)`,
    `TurnAnalyzerUserTurnStopStrategy(turn_analyzer=...)`) --
    `MinWordsInterruptionStrategy` is deprecated since pipecat 0.0.99 in
-   favor of `MinWordsUserTurnStartStrategy`. Check what a bot file runs,
-   statically: `hotato inspect --stack pipecat --config bot.py`.
+   favor of `MinWordsUserTurnStartStrategy`.
 3. **Score it.**
-   `hotato capture --stack pipecat --stereo captured.wav --expect yield`
+   `hotato check captured.wav --onset <sec> --expect yield`
    (write the WAV from `AudioBufferProcessor`'s `on_audio_data` handler
    first).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
    bad call into a contract" below.
 
-Both APIs move; `hotato setup` and `hotato inspect` print the
-verified-against date. Full field-level detail:
-[`ADAPTER-STATUS.md`](ADAPTER-STATUS.md) (capture) and
-[`FIX-PLANS.md`](FIX-PLANS.md) (inspect, Level 1 of the fix ladder).
+Both APIs move. Full field-level detail, with the verified-against date:
+[`ADAPTER-STATUS.md`](ADAPTER-STATUS.md) (capture).
 
 ## The CI gate
 
@@ -120,14 +116,15 @@ first contract or fixture (a fresh scaffold's normal starting state):
 
 ```bash
 hotato contract verify contracts --junit hotato.xml --format json > contracts-verify.json
-hotato run --scenarios fixtures/scenarios --audio fixtures/audio --format json > fixtures-run.json
 ```
+
+A second step scores the fixtures directory the same way.
 
 The JUnit file publishes as a build artifact on every run (`always()`),
 whether the gate passed, failed, or had nothing to check yet.
 
 The three auto-pull stacks also get a `weekly-sweep` job: a passive,
-candidate-only sweep of recent calls (`hotato sweep --stack <stack>`),
+candidate-only sweep of recent calls (`hotato scan --from <stack>`),
 ranked by salience for you to review and label. It ships disabled (`if:
 false`) -- flip it to `true` once the stack's credential env var(s) are
 repo secrets (Settings -> Secrets and variables -> Actions). A live pull
@@ -140,15 +137,14 @@ deployment.
 ```bash
 # auto-pull stacks
 hotato connect vapi --api-key <key>
-hotato sweep --stack vapi --out hotato-sweep.html
+hotato scan --from vapi --out hotato-sweep.html
 # open hotato-sweep.html, pick a candidate moment, then:
-hotato contract create --from-candidate hotato-sweep.json#1 \
+hotato pin --promote hotato-sweep.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 
 # capture-in-your-infra stacks
-hotato setup --stack livekit
 # once your deployment writes a two-channel WAV:
-hotato contract create --stereo call.wav --onset 42.18 \
+hotato pin --stereo call.wav --onset 42.18 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 

@@ -459,14 +459,17 @@ def test_production_call_shows_timeline_audio_and_an_honest_score(seeded, visito
     worst = next(c for c in calls if c.audio_path and "fd-01" in c.audio_path)
     page = visitor.get(f"/p/{pid}/calls/{worst.id}").text
     assert 'class="tl-svg"' in page and f"/calls/{worst.id}/audio" in page
-    assert "Stability score" in page and "critical incident" in page
+    # the four fault rows, each naming its source, and reply time; no stability score
+    assert "Stability score" not in page and "Reply time P95" in page
+    assert "Missed interruption" in page and page.count("Source: the ") >= 4
     assert "The monitor did not write a report" not in page
     assert re.search(r"hotato pin apx-[0-9a-f]{12}#1 --expect yield", page)
     r = visitor.get(f"/p/{pid}/calls/{worst.id}/audio")
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
-    # a 100 with warnings is labelled as what it is
+    # the list shows the timing columns and fault chips instead of the retired score
     lst = visitor.get(f"/p/{pid}/calls?since=30d").text
-    assert "100 when a call has no critical incident" in lst and "warning" in lst
+    assert "Stability score" not in lst and "Reply P95" in lst and "Missed interruptions" in lst
+    assert "chip fault f-missed-interruption crit" in lst
 
 
 def test_overview_names_the_latest_run_and_lists_recent_incidents(seeded, visitor):

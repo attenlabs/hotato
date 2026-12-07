@@ -79,15 +79,15 @@ Each task is worth one pull request. Run `python -m pytest -q` and
 
 ## Code and tests
 
-### 8. Add a `setup` scaffold for one more stack
+### 8. Add a recording scaffold for one more stack
 
 - **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
   `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
-- **What:** `hotato setup --stack` accepts vapi, twilio, livekit, pipecat and
-  retell, while `hotato pull --stack` also accepts bland, elevenlabs, synthflow,
+- **What:** `hotato connect --setup` accepts vapi, twilio, livekit, pipecat and
+  retell, while `hotato scan --from` also accepts bland, elevenlabs, synthflow,
   millis and cartesia. Those five have no copy-paste recording scaffold.
 - **Done when:** one of them has a template that names the vendor's own
-  documented recording option, `hotato setup --stack <name>` prints it, the
+  documented recording option, `hotato connect --setup <name>` prints it, the
   `--stack` choices include it, and a test checks the output.
 
 ### 9. Test the first-run screen's colour and width handling

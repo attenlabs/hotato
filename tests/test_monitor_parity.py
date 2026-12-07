@@ -81,7 +81,7 @@ def test_drift_is_inconclusive_then_fires_then_resolves(tmp_path, clean_wav):
     v = FakeVendor(tmp_path)
     rx = Receiver()
     try:
-        m, store = _mk(tmp_path, v, _rules(tmp_path, [DRIFT_RULE]),
+        m, store = _mk(tmp_path, v, _rules(tmp_path, [dict(DRIFT_RULE, cooldown_min=0)]),
                        mon.Destinations(webhook_url=rx.url + "/h"))
         for i in range(3):
             v.add(f"ok{i}", T0 + i, "agent-a", clean_wav)

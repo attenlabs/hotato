@@ -10,11 +10,28 @@ if _SRC not in sys.path:
 import pathlib
 import subprocess
 
+import pytest
+
 # The "made with hotato" footer link (hotato.attribution) is switched off for
 # the suite so the many self-containment and byte-stable HTML checks read the
 # report body alone. tests/test_attribution.py clears this per test and checks
 # the footer on real rendered pages.
 os.environ["HOTATO_NO_ATTRIBUTION"] = "1"
+
+# The one-line retirement notice (hotato.retire) goes to stderr when a retired
+# command runs; the suite switches it off so tests that read stderr see only the
+# command's own output. tests/test_retire.py clears this where it tests the notice.
+os.environ["HOTATO_NO_RETIRE_NOTICE"] = "1"
+
+
+@pytest.fixture(autouse=True)
+def _cloud_artifacts_in_tmp(monkeypatch, tmp_path_factory):
+    """A cloud app built without an artifact dir keeps the call recordings it
+    stores (cloud/evidence.py) in a temporary folder, never in the checkout."""
+    if "HOTATO_CLOUD_ARTIFACT_DIR" not in os.environ:
+        monkeypatch.setenv("HOTATO_CLOUD_ARTIFACT_DIR",
+                           str(tmp_path_factory.mktemp("cloud-artifacts")))
+
 
 _SUITES = pathlib.Path(_ROOT) / "corpus" / "suites"
 _CLASSES = pathlib.Path(_ROOT) / "corpus" / "classes"

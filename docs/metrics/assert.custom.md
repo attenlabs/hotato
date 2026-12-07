@@ -13,7 +13,7 @@ A team's own deterministic metric, written as a Python function.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE --metrics PATH (kind: custom)` |
+| Produced by | `hotato test run --assert FILE --metrics PATH (kind: custom)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

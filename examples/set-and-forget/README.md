@@ -10,10 +10,10 @@ pointing it at your own stack.
 ## 0. Try it now, no stack connected
 
 ```bash
-hotato sweep --demo --format json > hotato-sweep.json
-hotato fixture promote hotato-sweep.json#2 --expect yield \
+hotato scan --from vapi --demo --format json > hotato-sweep.json
+hotato pin --promote hotato-sweep.json#2 --expect yield \
     --id demo-missed-interruption --out tests/hotato
-hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio
+hotato prove --contracts tests/hotato
 # exit code 1: a real missed-interruption moment from the demo battery is now pinned
 ```
 
@@ -23,7 +23,7 @@ Swap `--demo` for `--stack vapi` (or any connected stack) once you have run
 ## 1. Nightly cron: sweep, don't watch
 
 [`sweep-nightly.sh`](sweep-nightly.sh) pulls the last day of calls, writes a
-dated HTML dashboard, and writes the JSON candidate list `fixture promote`
+dated HTML dashboard, and writes the JSON candidate list `hotato pin --promote`
 reads. Run it once yourself:
 
 ```bash
@@ -37,25 +37,25 @@ Crontab entry, 03:00 daily, at the repo root:
 0 3 * * * cd /path/to/repo && HOTATO_STACK=vapi HOTATO_SINCE=1d examples/set-and-forget/sweep-nightly.sh >> reports/sweep.log 2>&1
 ```
 
-Nothing here writes a fixture or fails a build by itself. `sweep` only ever
+Nothing here pins a check or fails a build by itself. The nightly scan only ever
 reports candidates. Read `reports/sweep-<date>.html` in the morning, and
 promote the ones that are real:
 
 ```bash
-hotato fixture promote "reports/sweep-2026-07-08.json#3" --expect yield \
+hotato pin --promote "reports/sweep-2026-07-08.json#3" --expect yield \
     --id refund-cutoff-002 --out tests/hotato
 ```
 
 ## 2. CI: gate on what you have promoted
 
-Once you have promoted at least one fixture into `tests/hotato/`, gate every
-pull request on it. This reuses the exact pattern in
+Once you have pinned at least one check into `tests/hotato/`, gate every
+pull request on it with `hotato prove --contracts`. This reuses the exact pattern in
 [`docs/CI.md`](../../docs/CI.md) / [`.github/workflows/hotato.yml`](../../.github/workflows/hotato.yml),
-pointed at your own fixtures instead of the bundled self-test suite:
+pointed at your own pinned checks instead of the bundled self-test suite:
 
 ```yaml
 # .github/workflows/hotato-fixtures.yml
-name: hotato fixture regressions
+name: hotato pinned-check regressions
 on: [pull_request]
 jobs:
   turn-taking:
@@ -65,13 +65,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: python -m pip install .
-      - run: |
-          hotato run --scenarios tests/hotato/scenarios \
-              --audio tests/hotato/audio --format json --no-fail > result.json
-      - run: python -c "import json,sys; sys.exit(json.load(open('result.json'))['exit_code'])"
+      - run: hotato prove --contracts tests/hotato
 ```
 
-Every fixture promoted from a nightly sweep now fails the build if the same
+Every moment pinned from a nightly scan now fails the build if the same
 moment ever comes back, whether it resurfaces in production first or a
 reviewer reproduces it locally.
 
@@ -80,7 +77,7 @@ reviewer reproduces it locally.
 ```
 cron: sweep-nightly.sh --since 1d     (candidates, never a verdict)
   -> you read reports/sweep-*.html    (decide: real bug, or noise)
-  -> fixture promote                  (freeze the real ones)
-  -> git commit tests/hotato/         (the fixture ships with the fix)
-  -> CI: hotato run on every PR       (fails if the bug ever comes back)
+  -> hotato pin --promote             (freeze the real ones)
+  -> git commit tests/hotato/         (the pinned check ships with the fix)
+  -> CI: hotato prove on every PR     (fails if the bug ever comes back)
 ```

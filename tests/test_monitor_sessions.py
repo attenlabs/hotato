@@ -172,7 +172,7 @@ def test_clean_session_sends_nothing_and_resolves(tmp_path, rx):
     rp = _rules(tmp_path, [{"id": "dead-air",
                             "when": {"incident_type": "dead-air",
                                      "severity_at_least": "critical"},
-                            "channels": ["pagerduty"]}])
+                            "channels": ["pagerduty"], "cooldown_min": 0}])
     dest = mon.Destinations(pagerduty_key="KEY", pagerduty_url=rx.url + "/pd")
     assert mon.run_monitor("pipecat", once=True, rules_path=rp, store=str(tmp_path / "s"),
                            dest=dest, sessions=str(sessions)) == 0

@@ -30,7 +30,7 @@ Then it emits three things.
 
 ### 1. A ranked dashboard
 
-One card per top moment, in the [`hotato report`](REPORTS.md) house
+One card per top moment, in the [report](REPORTS.md) house
 style: the call file, timestamp, candidate kind, measured number, and a
 to-scale caller/agent timeline (activity spans, the talk-over band, the
 onset marker, and a yield marker where the agent went silent).
@@ -64,7 +64,7 @@ number, not a verdict on intent. Energy sounds the same whether a caller
 said "mhm" or "stop," so you decide and label the moments that matter:
 
 ```bash
-hotato fixture create --stereo <call>.wav --onset <t> \
+hotato pin --stereo <call>.wav --onset <t> \
     --expect yield|hold --id found-moment-001 --out tests/hotato
 ```
 

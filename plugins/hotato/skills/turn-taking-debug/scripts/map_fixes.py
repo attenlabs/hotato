@@ -6,8 +6,8 @@ Usage:
     python3 map_fixes.py check.json result.json [fixplan.json] [--json]
 
 check.json    `hotato check call.wav --format json` (the incidents)
-result.json   `hotato lab run --stereo call.wav ... --format json` (fix_map)
-fixplan.json  `hotato lab plan result.json --format json` (optional)
+result.json   `hotato check call.wav --format json` (fix_map)
+fixplan.json  `hotato check --fix-plan result.json --format json` (optional)
 
 Prints one row per incident with the fix_map entry for the scored event and
 the plan's decision. Nothing here invents a setting: every value is copied

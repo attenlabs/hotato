@@ -10,7 +10,7 @@ into the trace, and the assertion becomes a far-end check.
 ## The dtmf assertion, end to end
 
 DTMF evidence enters hotato through two doors. The scripted live caller
-([`hotato caller run`](../GENERATIVE-CALLER.md), driving a session over
+([the generative caller](../GENERATIVE-CALLER.md), driving a session over
 `--target-ws` or a LiveKit room) has a `dtmf` action whose every send is
 recorded as an evidence row naming the digits and the authority that observed
 it; where the transport carries no delivery receipt, the row says so

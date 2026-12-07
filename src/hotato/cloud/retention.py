@@ -4,7 +4,7 @@ A workspace owner sets, under Security, how many days each kind of data is
 kept (``OrgDataPolicy``; empty keeps it):
 
 - calls: the call row with its transcript, comments, tags, traces, review
-  items and recording;
+  items, alert log rows and recording;
 - recordings: only the audio file (scores, incidents and transcript stay);
 - transcripts: only the transcript;
 - test runs: the run with its cases, simulated calls and their recordings.
@@ -102,7 +102,8 @@ def _purge_calls(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
         return {"calls": len(rows)}
     pks = [pk for pk, _ in rows]
     for part in _chunks(pks):
-        for model in (m.CallComment, m.CallTag, m.CallTranscript, m.CallTrace, m.CallTraceId):
+        for model in (m.CallComment, m.CallTag, m.CallTranscript, m.CallTrace, m.CallTraceId,
+                      m.AlertEvent, m.PendingEvidence):
             db.execute(delete(model).where(model.call_pk.in_(part)))
         db.execute(delete(m.ReviewItem).where(m.ReviewItem.source == "call",
                                               m.ReviewItem.ref_pk.in_(part)))
@@ -119,6 +120,7 @@ def _purge_recordings(settings, db: DbSession, pids: List[str], cutoff: dt.datet
         return {"recordings": len(rows)}
     for part in _chunks([pk for pk, _ in rows]):
         db.execute(update(m.Call).where(m.Call.id.in_(part)).values(audio_path=None))
+        db.execute(delete(m.PendingEvidence).where(m.PendingEvidence.call_pk.in_(part)))
     db.commit()
     return {"recordings": len(rows),
             "files": _remove_files(settings, (a for _, a in rows), db)}

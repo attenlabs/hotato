@@ -13,7 +13,7 @@ Speech-frame RMS against noise-floor-frame RMS, per channel.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | dB |
-| Produced by | `hotato report --stereo call.wav (acoustic table)` |
+| Produced by | `hotato check call.wav --out report.html (acoustic table)` |
 | Registry | `acoustic.channel_acoustics` |
 
 ## How it is produced

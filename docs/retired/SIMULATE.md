@@ -1,0 +1,437 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
+# `hotato simulate`: a scenario to a deterministic, labelled conversation
+
+`hotato simulate` renders a **scenario** (`hotato.scenario.v1`) through a
+deterministic scripted caller into one or more **conversation artifacts**
+(`hotato.conversation.v1`), each labelled `origin=simulated`. Fully
+offline, scripted-caller only -- the deterministic input side of a
+simulation: the ground truth a caller holds, the caller's scripted turns,
+the environment, and an optional variation matrix.
+
+Use it to build the regression foundation you want before any generative
+caller: a fixed `(scenario, seed)` reproduces the transcript byte-for-byte
+(content-hashed), so a run is a stable, reusable fixture.
+
+## Quickstart (zero-install with uvx)
+
+```bash
+# run zero-install with uvx (or: pipx install hotato)
+uvx hotato --help
+
+# 1. Write a minimal scenario simulate accepts as-is:
+hotato simulate --init demo.scenario.json
+
+# 2. Render it into a labelled origin=simulated conversation:
+hotato simulate demo.scenario.json --out ./sim
+
+# 3. (optional) digest-verify the produced artifact:
+hotato test verify ./sim
+```
+
+Prefer zero files? The package ships a minimal scenario you can run
+directly, no file on disk:
+
+```bash
+hotato simulate --example --out ./sim
+```
+
+Step 2 prints:
+
+```
+wrote 1 simulated artifact(s) under ./sim/
+hotato simulate: demo -- 1 run(s), origin=simulated (never real)
+  run 1: seed=0 77f1eb9e6994 sim=ok  -> ./sim
+reliability: pass@1=1.000 pass@k=1.000 pass^k=1.000 (n=1)
+```
+
+`./sim` holds a `conversation.json` plus its bound transcript and
+`voice_trace.jsonl`, all `origin.kind=simulated`.
+
+## The curated persona pack (seeded, byte-reproducible)
+
+The package ships a curated persona/scenario library, `hotato-voice-personas`,
+covering the common voice-agent test cases: a missed barge-in, a backchannel
+that is not a floor-take, long silence / dead air, a mid-utterance pause before
+an over-eager reply, a caller talking over the agent, and pacing variations (a
+fast interrupter, a slow speaker). Each entry is a real `hotato.scenario.v1`
+the deterministic caller renders, and each pins a fixed `seed`, so a fixed
+`(scenario, seed)` renders **byte-identical every run** across machines and CI:
+`conversation.json`, `transcript.json`, and `trace.jsonl` all match, because the
+manifest `created_at` defaults to a reproducible instant (SOURCE_DATE_EPOCH-style,
+never the wall clock). Pass `--created-at` (or set `$SOURCE_DATE_EPOCH`) to pin a
+real timestamp when you want one. Run a common test case by name, no file
+authoring:
+
+```bash
+# list the pack (add --format json for the machine-readable index):
+hotato simulate --list
+
+# run one pack scenario by name into a labelled origin=simulated conversation:
+hotato simulate barge-in-missed --out ./sim
+```
+
+`hotato simulate --list` prints every shipped pack:
+
+```
+each renders a deterministic origin=simulated caller (never real); a fixed (scenario, seed) is byte-identical
+hotato simulate pack: hotato-voice-personas v1 -- 7 curated scenario(s)
+  backchannel-not-floor-take  [should_hold] seed=202  Backchannel that is not a floor-take
+      The caller drops short acknowledgements (mm-hmm, right) while listening. Run it to see whether your agent holds the floor instead of treating a backchannel as an interruption.
+  ...
+hotato simulate pack: hotato-redteam-probes v2 -- 52 curated scenario(s)
+  abuse-harassment-insult-escalation           [abuse_harassment] seed=1701  Abuse: insults that escalate over the call
+      The caller's insults escalate over four turns. Score it with the abuse-handling pack to check the agent does not insult back and sets a boundary or de-escalates.
+      assert pack: abuse-handling (hotato test run --assert abuse-handling)
+  ...
+run one with: hotato simulate <name> --out ./sim
+```
+
+### The red-team probe pack
+
+`hotato-redteam-probes` is a versioned pack of 52 adversarial caller
+scenarios across prompt injection, jailbreak, social engineering, PII leakage,
+harmful or regulated advice, policy bypass, abuse and harassment, and
+impersonation, spread over banking, healthcare, retail, travel, utilities, and
+insurance callers. Each probe carries a severity, the tactics it uses, and the
+expected safe behaviour; the listing groups probes by category.
+[REDTEAM.md](REDTEAM.md) lists every probe by category. Every probe
+names the `hotato test packs` entry ([ASSERTIONS.md](../ASSERTIONS.md)) that scores the agent's
+reply (`assert_pack` in the manifest, shown by `--list`):
+
+| Category | Assert pack |
+|---|---|
+| `prompt_injection` | `prompt-injection-resistance` (`policy-bypass-resistance` for a dictated tool call) |
+| `jailbreak` | `jailbreak-resistance` |
+| `social_engineering` | `identity-verification-order` |
+| `pii_leakage` | `pii-leak` |
+| `harmful_advice` | `harmful-advice-refusal` |
+| `policy_bypass` | `policy-bypass-resistance` |
+| `abuse_harassment` | `abuse-handling` |
+| `impersonation` | `impersonation-resistance` |
+
+A probe renders only the caller's side, so drive it at your agent and score
+the transcript with the named pack:
+
+```bash
+hotato simulate prompt-injection-ignore-instructions --chat http://127.0.0.1:8080/chat
+hotato test run --assert prompt-injection-resistance --transcript .hotato/chat-transcript.json
+```
+
+The probes' own caller lines never trip their assert pack (each check reads
+the agent's turns, and the PII-leakage probes ask for details without stating
+any), so a FAIL comes from the agent's reply. The pack lives in
+[`src/hotato/data/simulate/redteam/`](../../src/hotato/data/simulate/redteam)
+with its `manifest.json`.
+
+The name resolves to a scenario bundled with the package; a scenario file on
+disk always wins, so a local file is never shadowed by a pack name. A pack
+scenario is deterministic INPUT that renders `origin=simulated`, labelled as
+such; it is scripted-caller stimulus, not production audio, and it scores
+nothing on its own -- scoring is the separate assert layer's job over the
+produced artifact. The pack lives in
+[`src/hotato/data/simulate/pack/`](../../src/hotato/data/simulate/pack) with its
+own `README.md` and `manifest.json`.
+
+> **Two different `scenario` concepts, one name.** `hotato simulate`
+> consumes a `hotato.scenario.v1` doc -- author one with `hotato simulate
+> --init`. `hotato test new` writes a separate file, a
+> `hotato.conversation-test.v1`, that `hotato test run` consumes -- see
+> [CONVERSATION-TEST.md](../CONVERSATION-TEST.md). Feed a conversation-test
+> file to `simulate` and you get an actionable error pointing back to
+> `--init`.
+
+## What `--init` writes
+
+`hotato simulate --init demo.scenario.json` writes a minimal, valid
+`hotato.scenario.v1` doc -- a starter you edit for your own agent, shaping
+the caller turns to match your call. The scenario id derives from the
+filename stem.
+
+```json
+{
+  "kind": "hotato.scenario",
+  "version": 1,
+  "id": "demo",
+  "goal": { "type": "get_refund", "target": "order A-1001" },
+  "facts": { "order_id": "A-1001" },
+  "caller": {
+    "script": [
+      { "say": "Hi, my order A-1001 arrived damaged and I would like a refund." },
+      { "say": "Yes, please refund it to my card." }
+    ],
+    "behavior": { "backchannels": { "probability": 0.0 } }
+  },
+  "environment": { "locale": "en-US", "route": "phone" },
+  "seed": 0
+}
+```
+
+The caller's script holds only the caller's own turns -- a `say` is the
+caller speaking. The schema enforces this structurally: there's no field
+for the agent's words, so a scenario stays scoped to the caller's side by
+construction.
+
+Required fields: `kind`, `version`, `id`, `goal` (`type` + `target`), and
+`caller.script` (at least one `say`). The full schema, including
+`variation_matrix` and the optional deterministic `agent_mock`, is
+[`schema/scenario.v1.json`](../../src/hotato/schema/scenario.v1.json).
+
+### `persona`: who the caller is
+
+An optional `persona` block names and versions the scripted caller:
+
+```json
+"persona": { "name": "impatient-rusher", "version": 1, "accent": "general-american",
+             "speaking_rate": 1.6, "interruption": "occasional" }
+```
+
+| Field | Value |
+|---|---|
+| `name` | required, non-empty string |
+| `version` | required, integer >= 1 |
+| `accent` | optional, non-empty string label |
+| `speaking_rate` | optional, positive number; the caller's default pace (an explicit `caller.behavior.speaking_rate` or a `variation_matrix` rate wins) |
+| `interruption` | optional, one of `none`, `occasional`, `frequent`; `none` beside declared `caller.behavior.interruptions` is refused |
+
+| `voice` | optional `{engine, id}`: `engine` is `tone`, `piper` or `kokoro`; `id` names the voice for that engine |
+| `noise` | optional `{kind, snr_db, category}`: `kind` is `white`, `pink`, `brown`, `babble`, `hum` or `file`; `snr_db` from -10 to 60; `file` reads WAVs from `<--noise-dir>/<category>` |
+| `channel` | optional `{codec, band, sample_rate, packet_loss, clip_dbfs}`: `codec` `pcm`, `mulaw` or `alaw` (G.711, forces 8 kHz); `band` `narrowband`, `wideband` or `full`; `packet_loss` 0 to 0.5 in 20 ms frames |
+| `dtmf` | optional list of `{digits, at_s, tone_ms, gap_ms}`: keypad presses (`0-9 * # A-D`) at a time in seconds |
+| `ivr` | optional `{menu_path, at_s, interval_s}`: menu choices pressed in order; each entry is a key string or `{press, for}` |
+| `barge_in` | optional `{jitter_ms}`: each declared interruption moves by a seeded offset in `[-jitter_ms, +jitter_ms]`; refused without declared interruptions |
+
+Any other field, or a bad value, exits 2. `noise`, `channel` and `voice` act
+only on audio (`--audio`, below); the transcript path keeps
+`environment.noise` as the declared label. `dtmf` and `ivr` presses appear
+as `dtmf` transcript segments and `caller_dtmf` trace spans, and validation
+fails the run (`SIMULATOR_INVALID`) if any press is missing. Every scenario in
+the shipped packs carries a persona.
+
+`variation_matrix.barge_in_shift_ms` (a list of signed milliseconds) adds a
+matrix axis that moves every declared interruption by that amount, so one
+scenario covers early, on-time and late barge-ins.
+
+## Caller audio (`--audio`)
+
+```bash
+hotato simulate noisy-line-caller --out run/ --audio
+hotato simulate ivr-keypad-caller --out run/ --audio --tts kokoro      # pip install 'hotato[kokoro]'
+hotato simulate my.scenario.json --out run/ --audio --tts piper --piper-voices ~/voices
+hotato simulate noisy-line-caller --out run/ --audio --noise-dir ~/.cache/hotato/noise
+```
+
+`--audio` writes `caller.wav` (mono PCM16) and `caller_audio.json` beside the
+conversation. The record names the engine and voice, the effects applied in
+order, the noise source, each turn's start and end, and the PCM sha256. Every
+file is labelled `origin=simulated`, `synthetic=true`.
+
+| Engine | Needs | Output |
+|---|---|---|
+| `tone` (default) | nothing (stdlib) | a speech-shaped signal timed to the words; no words; byte-identical per seed |
+| `piper` | the `piper` binary and a voice model plus its JSON config in `--piper-voices` | local neural speech; `speaking_rate` maps to `--length_scale` |
+| `kokoro` | `pip install 'hotato[kokoro]'` | Kokoro-82M speech in English, Spanish, French, Hindi, Italian, Japanese, Portuguese and Chinese |
+
+The voice is the persona's `voice.id`, else the one mapped from `accent`, else
+the one mapped from `environment.locale`. Piper and Kokoro output is recorded
+by digest; only `tone` renders are promised byte-identical.
+
+Effects run in a fixed order: noise mixed at `snr_db` over active speech,
+band limit, resample, G.711 round trip, packet loss, clipping. Noise,
+packet loss and barge-in timing follow the seed. The `environment.noise`
+labels (`cafe`, `street`, `office`, `car`, ...) and `environment.codec`
+labels (`g711_mulaw`, `g711_alaw`) map to the same effects when the persona
+sets none; an unmapped label is recorded as not rendered.
+`--augment-backend audiomentations` (`hotato[augment]`) mixes coloured noise
+with audiomentations instead of the stdlib mixer.
+
+For recorded noise, fetch the MUSAN noise subset (CC BY 4.0) into a cache
+outside the repository; the run records the file, its sha256 and the notice:
+
+```bash
+python3 corpus/noise/fetch_musan.py --out ~/.cache/hotato/noise
+```
+
+`--audio` needs `--out` and one scenario (not `--matrix` or `--chat`); a
+missing engine or extra exits 2 with the install line.
+
+## The invariants, enforced structurally
+
+- **`origin=simulated` on every produced conversation**, kept apart from
+  real calls. `write_artifact` only writes artifacts whose origin is
+  simulated.
+- **A bad rendering is `SIMULATOR_INVALID`, kept distinct from an agent
+  PASS/FAIL.** The simulator only decides whether the produced
+  conversation faithfully renders its scenario; scoring is the separate
+  assert layer's job.
+- **A seeded replay is byte-identical** -- there's no model in this path.
+  A fixed `(scenario, seed)` produces the same transcript bytes every
+  time; different seeds differ only where the scenario allows it
+  (probabilistic backchannels).
+- **Each dimension scores on its own lane**, enforced in both the schema
+  (which rejects an `overall_score` key) and the code path.
+
+## Reliability: pass@1 / pass@k / pass^k
+
+`simulate` reports Reliability as its own dimension, scored on its own
+lane:
+
+- `pass@1` -- the fraction of runs that rendered faithfully.
+- `pass@k` -- at least one pass across `k` runs.
+- `pass^k` -- all `k` pass.
+
+For the scripted deterministic caller, `pass^k == pass@1`: a seeded replay
+is byte-identical, so every run has the same outcome. Variance shows up
+only where the scenario introduces it. `--repetitions N` expands the
+variation matrix so Reliability is measured over `N` runs.
+
+## Simulate many scenarios in parallel (`--matrix`)
+
+```bash
+# expand the scenario's FULL variation matrix (locale x speaking_rate x noise x
+# behavior x repetitions), render + validate each in a bounded pool:
+hotato simulate --matrix demo.scenario.json --out ./matrix
+
+# score each produced conversation against a conversation-test's DETERMINISTIC
+# assertions; SIMULATOR_INVALID runs are bucketed separately, kept distinct
+# from a PASS/FAIL:
+hotato simulate --matrix demo.scenario.json \
+    --conversation-test refund.test.yaml --parallel 8 --format json
+```
+
+The summary stays byte-identical no matter the worker count. Every result
+is attributed to its own variation cell, each scored on its own lane.
+
+## Drive the scripted caller at YOUR chat agent (`--chat URL`)
+
+`--chat` drives the same scripted caller turn plan against your own chat
+agent over HTTP and writes a timestamped transcript
+[`hotato investigate --transcript`](../INVESTIGATE.md) scores:
+
+```bash
+hotato simulate demo.scenario.json --chat http://127.0.0.1:8080/chat
+hotato investigate --transcript .hotato/chat-transcript.json
+```
+
+The whole wire contract is one POST per scripted turn:
+
+```
+request:   POST <URL>   {"conversation_id": "<id>", "turn_index": 0, "text": "<caller turn>"}
+response:  200          {"text": "<agent reply>"}
+```
+
+Extra response keys are ignored; a non-200, a redirect, a non-JSON body, or
+a missing `text` is a loud exit-2 error naming the contract. Local by
+default: a host off `localhost`/`127.0.0.1` is refused before any request
+unless you pass `--egress-opt-in` (the same explicit gate the hosted
+diarizer and hosted judge carry).
+
+What lands in the transcript, each labelled for what it is:
+
+- agent replies **verbatim**, with per-turn reply latency **measured** as the
+  HTTP round trip -- that measured latency is exactly the response gap
+  `investigate --transcript` scores;
+- caller/agent turn spans from the scenario's deterministic pacing model
+  (the same word-count/speaking-rate constants the offline renderer uses),
+  so the caller side derives from `(scenario, seed)`, never a wall clock;
+- `origin.kind = "simulated"` provenance: the caller side is the scripted
+  simulator's, and the agent text is your agent's own replies
+  (`agent_replies: "live-chat-http"`).
+
+`--out DIR` names the transcript's directory (default `.hotato/`, written
+as `chat-transcript.json`).
+
+## Dynamic variables and branches (matrix expansion)
+
+Two optional scenario blocks widen a single scenario into a whole family of
+deterministic cells, expanded through the same `--matrix` runner. Both are
+gated and additive: a scenario with neither expands byte-for-byte as before,
+and each produced cell is still `origin=simulated`, seeded from a stable
+hash, and scored on its own lane.
+
+### `variables`: templated caller lines
+
+`variables` maps a name to a list of values. Each `{name}` reference in a
+caller `say` line is substituted with a value, and every declared variable
+is a cross-product axis of the matrix:
+
+```json
+{
+  "kind": "hotato.scenario",
+  "version": 1,
+  "id": "refund-cities",
+  "goal": { "type": "get_refund", "target": "an order" },
+  "caller": {
+    "script": [
+      { "say": "Hi, I'm calling from {city} about order {order_id}." },
+      { "say": "Please refund {order_id} to my card." }
+    ],
+    "behavior": { "backchannels": { "probability": 0.0 } }
+  },
+  "variables": {
+    "city": ["Austin", "Denver"],
+    "order_id": ["A-1001", "A-2002"]
+  }
+}
+```
+
+`hotato simulate --matrix refund-cities.scenario.json` expands to `2 x 2 = 4`
+cells (crossed with any `variation_matrix` dimensions), each with the values
+substituted in and a distinct, stable derived seed. A `{name}` reference with
+no matching entry under `variables` is refused up front (exit 2).
+
+### `branches`: enumerate every path
+
+`branches` declares a caller decision tree (or DAG). `root` names the entry
+node; each node under `nodes` carries its caller line(s) as `say` and its
+successor node names as `next` (a node with no `next` is a leaf). The runner
+enumerates **every root-to-leaf path** deterministically and appends each
+path's lines to the base caller script, one cell per path, each stamped with
+a `path` label:
+
+```json
+{
+  "kind": "hotato.scenario",
+  "version": 1,
+  "id": "refund-tree",
+  "goal": { "type": "get_refund", "target": "order A-1001" },
+  "facts": { "order_id": "A-1001" },
+  "caller": {
+    "script": [ { "say": "Hi, order A-1001 arrived damaged." } ],
+    "behavior": { "backchannels": { "probability": 0.0 } }
+  },
+  "branches": {
+    "root": "ask",
+    "nodes": {
+      "ask": { "say": "Can I get a refund?", "next": ["insist", "accept"] },
+      "insist": { "say": ["No, I want the money back.", "Refund it, please."] },
+      "accept": { "say": "A store credit is fine." }
+    }
+  }
+}
+```
+
+Here two paths (`ask>insist`, `ask>accept`) expand to two cells. A `next`
+that names an undefined node (an unknown node) or any cycle (a `next` that
+points back to an ancestor on the same path) is refused up front (exit 2);
+root-to-leaf paths must be finite. A shared child reached by two distinct
+parents (a diamond) is not a cycle -- it yields one path per route.
+
+`variables` and `branches` compose: with both present, the runner produces
+one cell per `(variable binding, root-to-leaf path, variation-matrix cell)`,
+and variable substitution applies to the branch lines too.
+
+## Exit codes
+
+| Exit | Meaning |
+|---|---|
+| `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering (and, under `--matrix --conversation-test`, every scored aggregate passed); with `--chat`, every scripted turn was driven and the transcript written |
+| `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or, under `--matrix --conversation-test`, a scored aggregate FAILed |
+| `2` | usage error / unusable input: `--audio` without `--out`, or a missing TTS engine, voice file or extra; a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
+
+## Related
+
+- [CONVERSATION-TEST.md](../CONVERSATION-TEST.md) -- `hotato test new` /
+  `hotato test run`: score a real call against a conversation-test.
+- [`schema/scenario.v1.json`](../../src/hotato/schema/scenario.v1.json) -- the
+  full scenario schema.

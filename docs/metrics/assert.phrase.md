@@ -13,7 +13,7 @@ A phrase or pattern is (or is not) said, optionally by role and position.
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: phrase)` |
+| Produced by | `hotato test run --assert FILE (kind: phrase)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

@@ -72,7 +72,7 @@ configured (`gh`, a Slack token), and only for actions you invoked.
 The root GitHub Action (`action.yml`, outside `src/hotato/`) adds one opt-in
 call: with `comment-pr: true`, `ci/action/pr_comment_post.py` lists the pull
 request's comments and creates or updates one comment through the GitHub REST
-API, with the workflow token. What leaves: the rendered `hotato pr comment`
+API, with the workflow token. What leaves: the rendered report
 Markdown. It is skipped on a fork pull request, and it never changes the gate
 exit code.
 
@@ -84,7 +84,7 @@ exit code.
 | `hotato[transcribe]` (`run --transcribe`) | nothing at inference -- a local `faster-whisper` ASR pass over the same recording, fully offline once the model is cached. First use of an uncached model name downloads its weights once (like installing any pip package with model weights); every run after opens no socket. Context only, kept separate from the score | N/A |
 | `hotato[livekit]` / `hotato[pipecat]` | nothing from Hotato directly -- these SDKs run YOUR live capture infra; Hotato scores the file that infra writes. The test integrations (`hotato.integrations.livekit` / `.pipecat`) read the recording your framework wrote and open no socket of their own | N/A |
 | `hotato[otel]` (`autopsy --otel`, `HOTATO_OTEL_EXPORT=1`, `report.to_otel()`) | sends ONE trace per call to the OTLP endpoint in `--otel-endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` (Langfuse, Phoenix, LangSmith, a collector). What leaves: incident kinds, timestamps, measured seconds, severities, check results, the recording's file name. Audio and transcripts stay out of it | off by default; only the flag, `HOTATO_OTEL_EXPORT=1`, or an explicit `to_otel()` call sends. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never does. See `integrations/otel.py` and `docs/OTEL-EXPORT.md` |
-| `--diarizer pyannoteai` (`contract create --mono --diarize`, `run --mono --diarize`) | uploads the mono audio to `pyannote.ai` for diarization | requires `--egress-opt-in` (exit 2 without it); the default diarizer (`pyannote`, local) stays offline. See `diarize.py`: `build_pyannoteai_backend` |
+| `--diarizer pyannoteai` (`pin --mono --diarize`) | uploads the mono audio to `pyannote.ai` for diarization | requires `--egress-opt-in` (exit 2 without it); the default diarizer (`pyannote`, local) stays offline. See `diarize.py`: `build_pyannoteai_backend` |
 | `hotato[judge]` (`rubric run`, `rubric calibrate`, `test run` rubric lane) | nothing on the default path -- the judge is a LOCAL Ollama model (`http://localhost:11434`), reached with only the stdlib (`urllib`). The transcript stays on your machine | N/A on the default (local) path. `rubric.py`: `OllamaJudge` |
 | `--judge-provider hosted --judge-endpoint URL` (any rubric command) | sends the transcript + rubric criterion to a hosted OpenAI/Anthropic-compatible `/chat/completions` endpoint you name | requires `--judge-egress-opt-in` (exit 2 without it); the default local judge stays on your machine. `rubric.py`: `HostedJudge` (raises `EgressRefused` without the flag) |
 | `--judge openai-compat:<base_url>#<model>` (vLLM, llama.cpp server, LM Studio, Ollama `/v1`) | nothing when `base_url` is `localhost`/`127.0.0.1`/`::1`: the transcript goes only to that server on your machine, and an ambient `HTTP_PROXY` is skipped for it | a non-local `base_url` requires `--judge-egress-opt-in` (exit 2 without it). `rubric.py`: `OpenAICompatJudge` |
@@ -135,4 +135,4 @@ The recording download reuses `capture.py`'s validated fetch (scheme
 allowlist, default-deny SSRF, cross-host credential strip, atomic write); a
 local test recording server on `127.0.0.1` needs
 `HOTATO_ALLOW_PRIVATE_URLS=1` like every other download. Full walkthrough:
-[`docs/DRIVE-A-CALL.md`](DRIVE-A-CALL.md).
+[`docs/DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md).

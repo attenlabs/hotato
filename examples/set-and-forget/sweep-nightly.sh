@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly sweep: pull the last day of calls, write a dated dashboard plus the
-# machine-readable candidate list `hotato fixture promote` reads. Meant to run
+# machine-readable candidate list `hotato pin --promote` reads. Meant to run
 # from cron at the repo root; see README.md in this directory for the
 # crontab entry and the CI half of the loop.
 #
@@ -20,12 +20,12 @@ if [ "${DEMO:-0}" = "1" ]; then
   SWEEP_ARGS=(--demo)
   echo "sweep-$DATE: demo mode, no credentials, no network"
 else
-  SWEEP_ARGS=(--stack "$STACK" --since "$SINCE")
+  SWEEP_ARGS=(--from "$STACK" --since "$SINCE")
   echo "sweep-$DATE: stack=$STACK since=$SINCE"
 fi
 
-hotato sweep "${SWEEP_ARGS[@]}" --format json > "$OUT_DIR/sweep-$DATE.json"
-hotato sweep "${SWEEP_ARGS[@]}" --out "$OUT_DIR/sweep-$DATE.html" --no-open
+hotato scan "${SWEEP_ARGS[@]}" --format json > "$OUT_DIR/sweep-$DATE.json"
+hotato scan "${SWEEP_ARGS[@]}" --out "$OUT_DIR/sweep-$DATE.html" --no-open
 
 python3 -c "
 import json
@@ -37,4 +37,4 @@ print(f\"sweep-$DATE: {data['total_candidates']} candidate moments across \"
 
 echo "dashboard: $OUT_DIR/sweep-$DATE.html"
 echo "promote a confirmed one with:"
-echo "  hotato fixture promote $OUT_DIR/sweep-$DATE.json#N --expect yield|hold --id <slug> --out tests/hotato"
+echo "  hotato pin --promote $OUT_DIR/sweep-$DATE.json#N --expect yield|hold --id <slug> --out tests/hotato"

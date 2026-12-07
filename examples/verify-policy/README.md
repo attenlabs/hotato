@@ -1,10 +1,10 @@
 # verify policy example
 
-`hotato.verify.yaml` turns the measured before/after rollup from `hotato verify`
+`hotato.verify.yaml` turns the measured before/after rollup from `hotato prove`
 into a PASS/FAIL gate you can drop into CI.
 
 ```
-hotato verify --before before.json --after after.json --policy hotato.verify.yaml
+hotato prove --before before.json --after after.json --policy hotato.verify.yaml
 ```
 
 The policy has two parts, and **both** must hold for the check to pass:

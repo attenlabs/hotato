@@ -47,7 +47,7 @@ users exposed; the CHANGELOG says so when it happens.
 ## Hosted API
 
 The console's machine API is versioned in its path: `/api/v1/...`. Its
-reference is [`CLOUD-API.md`](CLOUD-API.md), generated from the OpenAPI
+reference is [`CLOUD-API.md`](retired/CLOUD-API.md), generated from the OpenAPI
 document.
 
 Within `v1` we only make additive changes: new endpoints, new optional request

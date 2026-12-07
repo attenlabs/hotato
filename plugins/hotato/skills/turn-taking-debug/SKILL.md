@@ -22,7 +22,7 @@ For each `incidents[]` entry, read `kind`, `t_sec`, `measurements` and
 channels, check it first:
 
 ```bash
-hotato lab trust --stereo call.wav --format json
+hotato check call.wav --trust-only --format json
 ```
 
 ## 2. Score the moment against the expected behaviour
@@ -33,7 +33,7 @@ should have kept talking through a backchannel. `--stack` takes `vapi`,
 `retell`, `twilio`, `livekit`, `pipecat` or `generic`.
 
 ```bash
-hotato lab run --stereo call.wav --onset 1.99 --expect yield --stack vapi --format json > result.json
+hotato check call.wav --onset 1.99 --expect yield --stack vapi --format json > result.json
 ```
 
 Exit 1 means the event failed. Read `fix_map[]`:
@@ -46,8 +46,8 @@ Exit 1 means the event failed. Read `fix_map[]`:
 ## 3. Build the fix plan
 
 ```bash
-hotato lab diagnose result.json --format json
-hotato lab plan result.json --stack vapi --format json > fixplan.json
+hotato check --diagnose result.json --format json
+hotato check --fix-plan result.json --stack vapi --format json > fixplan.json
 ```
 
 Read `decision`, `changes[]`, `required_verification[]`,
@@ -57,8 +57,7 @@ connected, the plan can read the current value first and give a concrete
 from-to change:
 
 ```bash
-hotato lab inspect --stack vapi --assistant-id ASSISTANT_ID --format json
-hotato lab plan result.json --stack vapi --assistant-id ASSISTANT_ID --format json
+hotato check --fix-plan result.json --stack vapi --assistant-id ASSISTANT_ID --format json
 ```
 
 Print one table (incident, setting, direction, trade-off, plan decision):

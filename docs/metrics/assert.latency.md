@@ -13,7 +13,7 @@ A timing field, or the slowest matching span, stays under a maximum.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: latency)` |
+| Produced by | `hotato test run --assert FILE (kind: latency)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

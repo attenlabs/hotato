@@ -13,7 +13,7 @@ Judges whether the agent follows the instructions that apply to the call: its ow
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack instruction-following --transcript call.json --knowledge FILE` |
+| Produced by | `hotato test run --rubric instruction-following --transcript call.json --knowledge FILE` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

@@ -1419,7 +1419,7 @@ need the call id + your private API key. Near-zero friction: no SDK, no export s
     2. After the call ENDS, grab its call id (dashboard, or the end-of-call webhook).
     3. Score it:
          export VAPI_API_KEY=YOUR_API_KEY
-         hotato capture --stack vapi --call-id CALL_ID --expect yield
+         hotato scan --from vapi --call-id CALL_ID
 
 Under the hood: GET https://api.vapi.ai/call/<id> -> the separate customer and
 assistant recordings (artifact.recording.mono, else the presigned fields), merged
@@ -1441,7 +1441,7 @@ Twilio -- record DUAL-CHANNEL so caller and agent land on separate channels.
     2. After the recording completes, grab its Recording SID (RE...).
     3. Score it:
          export TWILIO_ACCOUNT_SID=AC...  TWILIO_AUTH_TOKEN=...
-         hotato capture --stack twilio --recording-sid RE... --expect yield
+         hotato scan --from twilio
 
 Under the hood: GET .../Accounts/<sid>/Recordings/<RE...>.wav?RequestedChannels=2
 (HTTP Basic auth; appending ?RequestedChannels=2 is the documented way to request
@@ -1468,7 +1468,7 @@ plus your API key. No SDK, no export step.
     2. Grab the call id (dashboard, or the call webhook payload).
     3. Score it:
          export RETELL_API_KEY=YOUR_API_KEY
-         hotato capture --stack retell --call-id CALL_ID --expect yield
+         hotato scan --from retell --call-id CALL_ID
 
 Under the hood: GET https://api.retellai.com/v2/get-call/<call-id> (Bearer auth)
 -> scrubbed_recording_multi_channel_url (PII scrubbed, preferred) or

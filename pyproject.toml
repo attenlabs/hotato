@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato"
-version = "1.25.2"
+version = "1.26.0"
 description = "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
@@ -78,7 +78,7 @@ redact = ["presidio-analyzer>=2.2", "presidio-anonymizer>=2.2"]
 dev = ["pytest>=7", "jsonschema>=4", "setuptools>=77"]
 
 # Per-stack capture extras. Vapi and Twilio capture use only stdlib (urllib +
-# your API key), so `uvx hotato capture --stack vapi --call-id <id>` needs
+# your API key), so `uvx hotato scan --from vapi --call-id <id>` needs
 # NOTHING extra -- these two extras are intentionally empty and exist so the
 # documented `uvx 'hotato[vapi]'` / `hotato[twilio]` install still resolves.
 # LiveKit and Pipecat LIVE capture run inside your own pipeline and genuinely
@@ -90,7 +90,7 @@ twilio = []
 # captures the session audio per party and asserts the turn-taking checks.
 livekit = ["livekit", "livekit-agents"]
 pipecat = ["pipecat-ai"]
-# OPTIONAL OpenTelemetry export (hotato.integrations.otel, `hotato autopsy
+# OPTIONAL OpenTelemetry export (hotato.integrations.otel, `hotato check
 # --otel`): findings as OTLP spans for Langfuse, Arize Phoenix, LangSmith or
 # any collector. Opt-in per run; timing findings only, never audio. Imported
 # lazily. Licenses: opentelemetry-sdk and the OTLP exporter are Apache-2.0.
@@ -115,7 +115,7 @@ neural = ["onnxruntime>=1.16", "numpy>=1.21"]
 # License: cryptography is dual-licensed Apache-2.0 OR BSD-3-Clause.
 sign = ["cryptography>=41"]
 # OPTIONAL, NON-REFERENCE mono-scorability front-end (speaker diarization).
-# Strictly opt-in via `hotato run --mono call.wav --diarize`; the zero-dependency
+# Strictly opt-in (hotato.diarize); the zero-dependency
 # energy core AND the dual-channel path stay the gold reference and are never
 # affected by these extras. Diarization models are GATED (pyannote on Hugging
 # Face / Sortformer on NGC) and need a one-time token + conditions/license
@@ -142,8 +142,8 @@ diarize-hosted = ["pyannoteai-sdk>=0.3"]                                        
 # Whisper model weights MIT (OpenAI).
 transcribe = ["faster-whisper>=1.0"]
 # OPTIONAL model-judge (rubric.v1) lane (hotato.rubric). The DEFAULT judge is a
-# LOCAL Ollama daemon reached with only the stdlib (urllib) -- so `hotato rubric
-# run` and the conversation-test rubric lane need NOTHING extra; this extra is
+# LOCAL Ollama daemon reached with only the stdlib (urllib) -- so `hotato test run
+# --rubric` and the conversation-test rubric lane need NOTHING extra; this extra is
 # intentionally empty and exists so the documented `uvx 'hotato[judge]'` install
 # still resolves and to name the capability. Zero egress on the default path;
 # the hosted judge (--judge-egress-opt-in) is also stdlib-only. Optionally
@@ -151,7 +151,7 @@ transcribe = ["faster-whisper>=1.0"]
 # cryptography (Ed25519); absent it, an HMAC 'human-shared' tier (stdlib) or an
 # unsigned verdict is used -- never a hollow signature.
 judge = []
-# OPTIONAL simulated-caller voices and noise for `hotato simulate --audio`. The
+# OPTIONAL simulated-caller voices and noise for the scripted caller's `--audio`. The
 # default caller engine ('tone') is stdlib and byte-deterministic; these extras
 # only add engines. [kokoro]: Kokoro-82M multilingual TTS (Apache-2.0 code and
 # weights; weights download on first use, so tests never touch it). Piper needs
@@ -195,8 +195,8 @@ hotato = [
     # the package) so a type checker reads the installed wheel as typed.
     "py.typed",
     "data/evidence_language.json",
-    # The starter per-model price table for `hotato observe cost --prices
-    # starter`: a LOCAL estimate input the user edits, never a fetched rate.
+    # The starter per-model price table for `hotato check
+    # --cost-config`: a LOCAL estimate input the user edits, never a fetched rate.
     "data/prices.yaml",
     # Atlas id snapshot (scripts/build_atlas_modes.py): finding kind -> failure mode.
     "data/atlas_modes.json",
@@ -215,20 +215,20 @@ hotato = [
     # probe scenario.v1, each naming the assert pack that scores it.
     "data/simulate/redteam/*.json",
     # The bundled turn-taking gauntlet suite (hotato.gauntlet): the manifest of
-    # standardized stress cases `hotato gauntlet` scores over the packaged
+    # standardized stress cases `hotato prove --gauntlet` scores over the packaged
     # reference audio. The stimuli reuse data/audio/*.wav (already shipped).
     "data/gauntlet/*.json",
     # The curated, deterministic assertion packs (hotato.assert_packs): the
     # manifest + each assert.v1 pack file merged into a run with
-    # `hotato assert run --pack`.
+    # `hotato test run --assert PACK`.
     "data/assertions/packs/*.json",
     # The judge rubric packs (hotato.rubric): the manifest + each rubric.v1
-    # pack file run with `hotato rubric run --pack`.
+    # pack file run with `hotato test run --rubric PACK`.
     "data/rubrics/packs/*.json",
     "data/audio/*.wav",
     "data/demo/failing/scenarios/*.json",
     "data/demo/failing/audio/*.wav",
-    # Act two of `hotato start --demo`: the scripted say-do conversation
+    # Act two of `hotato check --demo`: the scripted say-do conversation
     # (transcript + trace + state + test), content-hashed by its manifest.
     "data/demo/saydo/*.json",
     "data/demo/saydo/*.jsonl",

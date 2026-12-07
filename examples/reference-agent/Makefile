@@ -19,7 +19,7 @@ run: generate
 	PYTHONPATH=$(PYTHONPATH) $(PY) run_reference.py
 
 serve:
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m hotato serve --workspace reference --registry ./.workspace
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m hotato ui --workspace reference --registry ./.workspace
 
 clean:
 	rm -rf ./.workspace ./.out

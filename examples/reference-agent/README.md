@@ -27,7 +27,7 @@ and its evidence is labelled the simulator's.
 
 ```bash
 make reference          # regenerate the files, run the 375-run suite, print counts + wall time
-make serve              # browse the recorded workspace (hotato serve)
+make serve              # browse the recorded workspace (hotato ui )
 make clean              # remove ./.workspace and ./.out
 ```
 
@@ -36,7 +36,7 @@ Or directly:
 ```bash
 python generate.py                       # write scenarios/, tests/, suite.json
 python run_reference.py --parallel 8     # run the suite; record a browsable workspace
-hotato serve --workspace reference --registry ./.workspace
+hotato ui --workspace reference --registry ./.workspace
 ```
 
 `run_reference.py` prints the real counts (runs, valid, per-dimension
@@ -84,7 +84,7 @@ material for the failure-cluster view and the production-to-regression flow:
 - `payment-declined-handled-wrong` - the charge errored but the flow required no
   error → **policy** FAIL (`tool_error`).
 
-The suite therefore exits non-zero, and `hotato serve` clusters these failures by
+The suite therefore exits non-zero, and `hotato ui` clusters these failures by
 observable signature.
 
 ## Determinism - what is byte-identical, and what is not
