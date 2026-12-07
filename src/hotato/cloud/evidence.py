@@ -207,6 +207,21 @@ def _older_than(call: m.Call, days: Optional[int], now: dt.datetime) -> bool:
     return bool(days) and call.ts is not None and call.ts < now - dt.timedelta(days=days)
 
 
+# Keys of Call.timeline that are not the speech timeline: the reply-time block
+# the scoring step stored (timing.store, timing.mark_failed). A new speech
+# timeline keeps them.
+TIMING_KEYS = ("timing", "timing_error")
+
+
+def merged_timeline(old: Any, tl: Dict[str, Any]) -> Dict[str, Any]:
+    """The speech timeline ``tl`` with the timing keys of the call's ``old``
+    timeline carried over (a new dict, so the JSON column is seen as changed)."""
+    prev = old if isinstance(old, dict) else {}
+    out = dict(tl)
+    out.update({k: prev[k] for k in TIMING_KEYS if k in prev})
+    return out
+
+
 def keep(settings, db: DbSession, project: m.Project, call: m.Call, *,
          wav: Optional[str], transcript: Optional[List[dict]],
          now: Optional[dt.datetime] = None) -> Dict[str, bool]:
@@ -226,7 +241,7 @@ def keep(settings, db: DbSession, project: m.Project, call: m.Call, *,
     if wav and os.path.isfile(wav):
         tl = timeline_for(wav)
         if tl:
-            call.timeline, kept["timeline"] = tl, True
+            call.timeline, kept["timeline"] = merged_timeline(call.timeline, tl), True
         if not _older_than(call, pol.recordings_days if pol else None, now):
             root = simrun.artifact_root(settings)
             rel = recording_rel(project.id, call.id)
