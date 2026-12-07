@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ agent_id or 'No agent id' }} - Agents - {{ project.name }} - hotato{% endblock %}
 {% block body %}
+<link rel="stylesheet" href="/static/trends.css">
 <p><a href="/p/{{ project.id }}/agents">&larr; Agents</a></p>
 <h1 class="mono">{{ agent_id or 'No agent id' }}</h1>
 <p class="sub">{{ platform }}</p>
@@ -9,6 +10,12 @@
   <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ stats.calls_7d }}</div></div>
   <div class="stat"><div class="k">Pass rate, 7 days</div><div class="v">{{ fmt_pct(stats.pass_rate) if stats.pass_rate is not none else '-' }}</div></div>
 </div>
+{% if agent_id %}{% set tt = timing_tiles(project.id, agent_id) %}
+<section class="card" aria-labelledby="timing">
+<h2 id="timing">Turn timing, last 7 days</h2>
+<div class="tiles">{% for t in tt %}<div class="stat" title="{{ t.tip }}"><div class="k">{{ t.label }}</div><div class="v">{{ t.value }}</div></div>{% endfor %}</div>
+<p><a href="/p/{{ project.id }}/trends?period=7d&amp;agent={{ agent_id|urlencode }}">See this agent's trends</a></p>
+</section>{% endif %}
 <section class="card" aria-labelledby="recent">
 <h2 id="recent">Recent calls</h2>
 {% if calls %}

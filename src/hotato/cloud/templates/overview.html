@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Overview - {{ project.name }} - hotato{% endblock %}
 {% block body %}
+<link rel="stylesheet" href="/static/trends.css">
 <h1>Overview</h1>
 <p class="sub">{{ project.name }}</p>
 {% if ov.total_calls == 0 and not ov.latest_run %}
@@ -28,6 +29,14 @@
     <span class="muted">{{ fmt_ts(ov.latest_run.started_at) }}</span>
     {% else %}<div class="v">-</div>{% endif %}</div>
 </div>
+<section class="card" aria-labelledby="timing">
+  <h2 id="timing">Turn timing, last 7 days</h2>
+  {% if ov.timing_7d and ov.timing_7d.calls %}
+  <div class="tiles">{% for t in timing_overview_tiles(ov.timing_7d) %}
+    <a class="stat" href="/p/{{ project.id }}/trends?period=7d" title="{{ t.tip }}"><div class="k">{{ t.label }}</div><div class="v">{{ t.value }}</div></a>{% endfor %}</div>
+  <p><a href="/p/{{ project.id }}/trends?period=7d">See the trends</a></p>
+  {% else %}<p class="muted">No calls measured in the last 7 days. <a href="/p/{{ project.id }}/trends">Open trends</a></p>{% endif %}
+</section>
 <section class="card" aria-labelledby="recent">
   <h2 id="recent">Latest turn-taking incidents</h2>
   {% if ov.recent_incidents %}
