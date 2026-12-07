@@ -101,6 +101,25 @@ def test_turn_data_reply_times_and_turns():
     assert len(td["caller_turns"]) == 2
 
 
+def test_turn_data_reads_reply_from_the_trimmed_caller_end():
+    """The padded caller track runs 0.15 s past the caller's last frame of
+    energy; the reply is measured from that last frame, not the pad."""
+    hop = 0.01
+    caller = [False] * 800
+    agent = [False] * 800
+    for i in range(100, 315):
+        caller[i] = True          # padded run 1.00-3.15
+    trimmed = [i < 300 and c for i, c in enumerate(caller)]  # energy to 3.00
+    for i in range(500, 700):
+        agent[i] = True           # agent starts 5.00
+    td = V.turn_data(caller, agent, hop, caller_trimmed=trimmed,
+                     agent_trimmed=list(agent))
+    assert td["reply_times_sec"] == [2.0]
+    assert td["reply_spans_sec"] == [(3.0, 5.0)]
+    # without the trimmed track the pad is read as speech
+    assert V.turn_data(caller, agent, hop)["reply_times_sec"] == [1.85]
+
+
 def test_scorecard_values():
     incs = [barge(10.0, 1.5, rank=1), barge(40.0, 0.2, crit=False, rank=2, stopped=True),
             talk(20.0, 0.5, 3), wait(30.0, 3.0, 4), quiet(50.0, 2.4, 5)]
