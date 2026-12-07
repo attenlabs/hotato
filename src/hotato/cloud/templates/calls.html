@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Calls - {{ project.name }} - hotato{% endblock %}
+{% block wrapclass %} wide{% endblock %}
 {% block body %}
 <div class="pagehead"><div><h1>Calls</h1>
 <p class="sub">{{ total }} call{{ '' if total == 1 else 's' }} match.</p></div>
 <span class="grow"></span><a class="btn secondary" href="/p/{{ project.id }}/testset">Test set</a></div>
 {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
 {% if n_samples|default(0) %}{% include "_samples_note.html" %}{% endif %}
-<form method="get" class="card filters" aria-label="Search and filter calls">
+{% if rows.project_total %}
+<form method="get" class="card filters" aria-label="Search and filter calls" data-loading-form>
   <div class="search"><label for="q">Search</label>
     <input id="q" name="q" type="search" value="{{ f.q }}" placeholder="Transcript text, call id or agent"></div>
   <div class="inline">
@@ -14,50 +16,90 @@
     <select id="agent" name="agent"><option value="">all</option>{% for a in agents %}<option value="{{ a }}" {% if a == f.agent %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>
   <div><label for="verdict">Verdict</label>
     <select id="verdict" name="verdict"><option value="">all</option>{% for v in ('pass', 'fail') %}<option value="{{ v }}" {% if v == f.verdict %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-  <div><label for="it">Metric failed</label>
-    <select id="it" name="incident_type"><option value="">any</option>{% for t in metrics %}<option value="{{ t }}" {% if t == f.incident_type %}selected{% endif %}>{{ t }}</option>{% endfor %}{% if f.incident_type and f.incident_type not in metrics %}<option value="{{ f.incident_type }}" selected>{{ f.incident_type }}</option>{% endif %}</select></div>
+  <div><label for="it">Fault</label>
+    <select id="it" name="incident_type"><option value="">any</option>{% for t in metrics %}<option value="{{ t }}" {% if t == f.incident_type %}selected{% endif %}>{{ rows.label(t) }}</option>{% endfor %}{% if f.incident_type and f.incident_type not in metrics %}<option value="{{ f.incident_type }}" selected>{{ rows.label(f.incident_type) }}</option>{% endif %}</select></div>
   <div><label for="tag">Tag</label>
     <select id="tag" name="tag"><option value="">any</option>{% for t in tags_all %}<option value="{{ t }}" {% if t == f.tag %}selected{% endif %}>{{ t }}</option>{% endfor %}{% if f.tag and f.tag not in tags_all %}<option value="{{ f.tag }}" selected>{{ f.tag }}</option>{% endif %}</select></div>
   <div><label for="since">Period</label>
     <select id="since" name="since">{% for s in since_options %}<option value="{{ s }}" {% if s == f.since %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
-  <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ f.date_from }}"></div>
-  <div><label for="dto">To</label><input id="dto" name="date_to" type="date" value="{{ f.date_to }}"></div>
-  <div><label for="sb">Score below</label><input id="sb" name="score_below" inputmode="decimal" value="{{ f.score_below }}"></div>
-  <div class="fit"><label><input type="checkbox" name="only_incidents" value="1" class="auto" {% if f.only_incidents %}checked{% endif %}> With incidents</label></div>
+  <div class="date"><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ f.date_from }}"></div>
+  <div class="date"><label for="dto">To</label><input id="dto" name="date_to" type="date" value="{{ f.date_to }}"></div>
+  <div class="fit"><label><input type="checkbox" name="only_incidents" value="1" class="auto" {% if f.only_incidents %}checked{% endif %}> With faults</label></div>
+  {% if f.sort %}<input type="hidden" name="sort" value="{{ f.sort }}">{% endif %}
   <div class="fit"><button type="submit">Filter</button></div>
   </div>
   <p class="muted nm small">A from or to date replaces the period.</p>
 </form>
+{% endif %}
+<p class="loading muted" role="status" aria-live="polite" data-loading-note hidden>Loading calls...</p>
 {% if rows %}
+{% set keep = {} %}{% for k, val in f.items() if val and k != 'sort' %}{% set _ = keep.update({k: val}) %}{% endfor %}
+{% set keep_qs = keep|urlencode %}
+{% set any_tags = tags.values()|select|list %}
+{% macro sorthead(key, label, cls='', tip='') -%}
+<th class="{{ cls }}" aria-sort="{{ rows.sorted_as(key) }}"{% if tip %} title="{{ tip }}"{% endif %}>
+{%- if rows.server_sort %}<a class="sorter" href="?{{ keep_qs }}{{ '&' if keep_qs }}sort={{ rows.sort_href(key)|urlencode }}" data-loading-link>{{ label }}</a>
+{%- else %}<button type="button" class="sorter" data-sort-key="{{ key }}">{{ label }}</button>{% endif %}</th>
+{%- endmacro %}
 <form method="post" action="/p/{{ project.id }}/calls/testset" id="bulk">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
 {% if ctx.can_run %}<div class="bulkbar"><button type="submit" class="secondary" data-needs-checked="call">Add to test set</button>
-<span class="muted small">Pins each selected call's top barge-in or talk-over as a CI contract.</span></div>{% endif %}
-<div class="card tablewrap"><table class="calls">
-<thead><tr>{% if ctx.can_run %}<th class="sel"><input type="checkbox" class="auto" data-check-all="call" aria-label="Select every call on this page"></th>{% endif %}<th>Time</th><th>Agent</th><th class="num">Duration</th><th>Status</th><th class="num">Stability score</th><th>Metrics</th><th>Tags</th></tr></thead>
+<span class="muted small">Pins each selected call's worst talk-over or missed interruption as a regression test.</span></div>{% endif %}
+<p class="muted small swipe">Swipe the table sideways for every column.</p>
+<div class="card tablewrap callsview" data-loading-target>
+<table class="calls" data-sortable>
+<caption class="vh">Calls with their turn-timing numbers. Select a column heading to sort.</caption>
+<thead><tr>
+{{ sorthead('time', 'Call', 'first') }}
+{{ sorthead('verdict', 'Verdict') }}
+{% for col in rows.columns %}{{ sorthead(col.key, col.label, 'num', col.definition) }}
+{% endfor %}
+<th>Faults</th>
+{{ sorthead('agent', 'Agent') }}
+{{ sorthead('duration', 'Length', 'num') }}
+{% if any_tags %}<th>Tags</th>{% endif %}</tr></thead>
 <tbody>
 {% for c in rows %}
 {% set v = verdict_of(c) %}
-<tr>{% if ctx.can_run %}<td class="sel"><input type="checkbox" class="auto" name="call" value="{{ c.id }}" aria-label="Select call {{ c.call_id }}"></td>{% endif %}
-<td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a><div class="muted mono small">{{ c.call_id }}</div></td>
-<td>{{ c.agent_id or '-' }} <span class="muted">{{ stack_label(c.stack) }}</span></td>
-<td class="num">{{ fmt_dur(c.duration_s) }}</td>
+<tr data-v-time="{{ c.ts.timestamp() if c.ts else '' }}" data-v-agent="{{ c.agent_id or '' }}" data-v-verdict="{{ {'fail': 2, 'pass': 1}.get(v, 0) }}" data-v-duration="{{ c.duration_s if c.duration_s is not none else '' }}">
+<td class="first">{% if ctx.can_run %}<input type="checkbox" class="auto sel" name="call" value="{{ c.id }}" aria-label="Select call {{ c.call_id }}"> {% endif %}<a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a><div class="muted mono small">{{ c.call_id }}</div></td>
 <td><span class="chip {{ v }}">{{ 'not scored' if v == 'unscored' else v }}</span></td>
-<td class="num">{{ fmt_num(c.score) }}</td>
-<td>{% for ch in chips_of(c) %}<span class="chip {{ 'fail' if ch.critical else 'unknown' }}">{{ ch.label }}{% if ch.n > 1 %} &times;{{ ch.n }}{% endif %}</span> {% else %}<span class="muted">all passed</span>{% endfor %}</td>
-<td>{% for t in tags.get(c.id, []) %}<a class="chip tag" href="?tag={{ t|urlencode }}&amp;since=all">{{ t }}</a> {% endfor %}</td></tr>
+{% for cell in rows.cells(c) %}<td class="num mono{{ ' hot' if cell.hot }}{{ ' zero' if cell.value == 0 }}" data-v-{{ cell.key }}="{{ '' if cell.value is none else cell.value }}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{{ cell.text }}</td>
+{% endfor %}
+<td class="faults">{% for ch in chips_of(c) %}<span class="chip fault f-{{ ch.key }}{{ ' crit' if ch.critical }}">{{ ch.label }}{% if ch.n > 1 %} &times;{{ ch.n }}{% endif %}</span> {% else %}<span class="muted">none</span>{% endfor %}</td>
+<td class="agent" title="{{ c.agent_id or '' }}">{{ c.agent_id or '-' }}<div class="muted small">{{ stack_label(c.stack) }}</div></td>
+<td class="num">{{ fmt_dur(c.duration_s) }}</td>
+{% if any_tags %}<td>{% for t in tags.get(c.id, []) %}<a class="chip tag" href="?tag={{ t|urlencode }}&amp;since=all">{{ t }}</a> {% endfor %}</td>{% endif %}</tr>
 {% endfor %}
 </tbody></table></div>
 </form>
-<p class="muted small">Status fails on a critical incident. Stability score: 100 when a call has no critical incident, 0 when it has one. Warnings do not lower it: a warning shows as an amber chip under Metrics, a critical incident as a red one.</p>
+<details class="defs"><summary>What the columns measure</summary>
+<dl class="kv">
+<dt>Verdict</dt><dd>Fail when the call has a critical fault, else pass.</dd>
+{% for col in rows.columns %}<dt>{{ col.label }}</dt><dd>{{ col.definition }}</dd>
+{% endfor %}
+<dt>Faults</dt><dd>Talk-over, missed interruption, dead air and slow reply found on the call; a filled chip is critical, an outlined one a warning.</dd>
+</dl>
+{% if not rows.server_sort %}<p class="muted nm small">A column heading sorts the calls on this page.</p>{% elif rows.truncated %}<p class="muted nm small">Sorted across the newest {{ rows|length }} matching calls.</p>{% endif %}
+</details>
 <div class="pager">
-  {% if page > 1 %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page - 1 }}">Newer</a>{% endif %}
+  {% if page > 1 %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page - 1 }}">Previous</a>{% endif %}
   <span class="muted">Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page + 1 }}">Older</a>{% endif %}
+  {% if page < pages %}<a class="btn secondary" href="?{{ qs }}{{ '&' if qs }}page={{ page + 1 }}">Next</a>{% endif %}
 </div>
+{% elif rows.project_total %}
+<div class="card empty"><h2>No calls match</h2>
+<p>{{ rows.project_total }} call{{ '' if rows.project_total == 1 else 's' }} in this project; none match these filters.</p>
+<p class="actions"><a class="btn secondary" href="/p/{{ project.id }}/calls?since=all">Show every call</a></p></div>
 {% else %}
-<div class="card"><h2>No calls here</h2>
-<p>Widen the period or clear the search.</p>
-{% set push_path = './monitor-events' %}{% include "_next_step.html" %}</div>
+<div class="card empty"><h2>No calls yet</h2>
+<p>Calls land here once a voice platform is connected: each new call is scored for talk-over, missed interruptions, dead air and slow replies.</p>
+{% if not is_demo(request) %}
+{% if ctx.is_owner %}<p class="actions"><a class="btn" href="/p/{{ project.id }}/settings#con">Connect a platform</a></p>{% endif %}
+<details><summary>Send calls from the command line</summary>
+{% set push_path = './monitor-events' %}{% include "_next_step.html" %}
+</details>
+{% endif %}
+</div>
 {% endif %}
 {% endblock %}

@@ -280,7 +280,8 @@ def test_ingest_events_and_call_pages(alice):
     assert r.json() == {"ok": True, "created": 1, "updated": 1}
     calls = alice.page(f"{p}/calls").text
     assert "agent-a" in calls and "barge_in" in calls
-    assert "0.10" in calls
+    # the retired score column is gone; the timing columns replace it
+    assert "Reply P95" in calls and "0.10" not in calls
     cid = re.search(rf"{p}/calls/([0-9a-f]+)", calls).group(1)
     assert alice.page(f"{p}/calls/{cid}").status_code == 200
     ov = alice.page(f"{p}/").text
@@ -289,7 +290,7 @@ def test_ingest_events_and_call_pages(alice):
     only = alice.page(f"{p}/calls?only_incidents=1&incident_type=barge_in&score_below=0.5").text
     assert "agent-a" in only
     none = alice.page(f"{p}/calls?incident_type=nothing_like_this").text
-    assert "No calls here" in none
+    assert "No calls match" in none
     assert alice.page(f"{p}/calls?agent=agent-a&since=all&page=3").status_code == 200
 
 
@@ -327,7 +328,7 @@ def test_ingest_validation_rejects(alice):
         assert r.status_code == 422, (url, body, r.text)
         assert r.json()["error"] == "invalid_artifact"
     # the all-or-nothing batch left nothing behind
-    assert "No calls here" in alice.page(f"/p/{alice.pid}/calls?since=all").text
+    assert "No calls yet" in alice.page(f"/p/{alice.pid}/calls?since=all").text
     assert alice.c.post(ev_url, content=b"{not json", headers=h).status_code == 400
 
 
@@ -520,12 +521,12 @@ def test_one_org_cannot_read_or_write_another(app, alice):
                         headers=auth(a_tok)).status_code == 404
     assert "evil" not in alice.page(f"{p}/calls?since=all").text
     # same call_id in two projects is two rows, not a collision
-    alice.c.post(f"/api/v1/projects/{alice.pid}/events", json=make_event("shared", score=0.11),
+    alice.c.post(f"/api/v1/projects/{alice.pid}/events", json=make_event("shared", agent_id="agent-of-alice"),
                  headers=auth(a_tok))
-    bob.c.post(f"/api/v1/projects/{bob.pid}/events", json=make_event("shared", score=0.99),
+    bob.c.post(f"/api/v1/projects/{bob.pid}/events", json=make_event("shared", agent_id="agent-of-bob"),
                headers=auth(b_tok))
-    assert "0.11" in alice.page(f"{p}/calls?since=all").text
-    assert "0.99" not in alice.page(f"{p}/calls?since=all").text
+    assert "agent-of-alice" in alice.page(f"{p}/calls?since=all").text
+    assert "agent-of-bob" not in alice.page(f"{p}/calls?since=all").text
 
 
 # ------------------------------------------------------------ invites + roles
