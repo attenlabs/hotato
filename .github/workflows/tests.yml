@@ -18,7 +18,7 @@ jobs:
     # ubuntu-latest (26.04) has no Python 3.9 for setup-python; 24.04 still ships it,
     # and 3.9 is the requires-python floor this matrix exists to exercise.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40  # the serial suite takes 13-25 min a version; devops-lean shards it
     strategy:
       matrix:
         # Docs (VALIDATION.md, COMPARE.md, CONTRACTS.md, SUITES.md, BENCHMARK.md)
