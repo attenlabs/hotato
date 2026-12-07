@@ -40,8 +40,9 @@ class QueueOnly(simrun.RunExecutor):
 def make_app(vendor=None, agents_by_provider=None, **kw):
     kw.setdefault("allow_signup", True)
     kw.setdefault("private_targets", True)
+    kw.setdefault("database_url", "sqlite://")
     ex = QueueOnly()
-    app = create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", **kw),
+    app = create_app(Settings.from_env(secret=SECRET, **kw),
                      probe=lambda provider, key: (True, f"{provider} answered HTTP 200"),
                      executor=ex, job_runner=jobs.InlineJobRunner())
     app.state.test_executor = ex

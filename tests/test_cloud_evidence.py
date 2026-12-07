@@ -878,3 +878,59 @@ def test_the_call_page_measures_a_call_stored_without_its_reply_times(tmp_path):
     assert re.search(r"Reply time P50.*?" + re.escape(f"{p50:.2f} s"), page, re.S)
     c, _ = call_row(app, b.pid, "vc-rt-1")
     assert timing.current(c.timeline.get("timing")) and c.timeline["agent_spans"]
+
+
+def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path):
+    """Three end-of-call webhooks for one agent, delivered at once on separate
+    workers: each run waits for the one before it, so the rule fires once and
+    the cooldown holds the other two (the walkthrough saw three alerts in three
+    minutes)."""
+    import threading
+    import time
+
+    rx = Receiver()
+    try:
+        app = make_app(artifact_dir=str(tmp_path / "art"),
+                       database_url=f"sqlite:///{tmp_path / 'cloud.db'}")
+        _, pid = _seed_project(app, "vapi")
+        rules = [dict(RULES[0], cooldown_min=15)]
+        with app.state.sessions() as db:
+            db.add(m.ProjectRules(project_id=pid, rules=schemas.validate_rules(rules)))
+            row = m.ProjectMonitor(project_id=pid, schedule="off", provider="vapi", state={})
+            monitoring.save_destinations(app.state.vault, row, schemas.validate_destinations(
+                {"webhook_url": rx.url + "/hook"}))
+            db.add(row)
+            db.commit()
+        v = FakeVendor(tmp_path)
+        for i in range(3):
+            v.add(f"h{i}", 1796040000.0 + i, "a", DEAD)
+
+        def slow_fetch(*a, **k):   # every run holds the state it read while it fetches
+            time.sleep(0.3)
+            return v.fetcher(*a, **k)
+
+        errors = []
+
+        def deliver(i):
+            try:
+                with app.state.sessions() as db:
+                    monitoring.run_now(app.state, db, pid, "vapi", NOW + dt.timedelta(seconds=i),
+                                       fetcher=slow_fetch, details=Details(), items=[
+                                           {"id": f"h{i}", "created": 1796040000.0 + i,
+                                            "agent_id": "a"}])
+            except Exception as exc:  # noqa: BLE001 - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=deliver, args=(i,)) for i in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        assert not errors, errors
+        with app.state.sessions() as db:
+            assert len(list(db.scalars(select(m.Call).where(m.Call.project_id == pid)))) == 3
+            assert monitoring.alerts_fired(db, pid) == 1
+            assert db.get(m.WorkerLease, f"monitor-run:{pid}") is None   # every lock released
+        assert len(rx.bodies("/hook")) == 1
+    finally:
+        rx.close()
