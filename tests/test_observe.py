@@ -322,7 +322,7 @@ def test_report_writes_self_contained_html(tmp_path):
     # fully self-contained: no external fetch of any kind
     assert "http://" not in html and "https://" not in html
     assert "src=" not in html and "<script" not in html
-    # honest counter-position copy, no competitor names
+    # honest counter-position copy, no vendor names
     assert "derived on your machine" in html
 
 
