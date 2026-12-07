@@ -6768,25 +6768,51 @@ _CORE_LOOP_STEPS = (
     ("hotato prove --contracts contracts/", "the gate re-runs the stored evidence"),
 )
 
-# The first-run funnel rendered atop `hotato --help`, in lockstep with the
-# README's first screenful: find what broke, then pin it.
+# The first run rendered atop `hotato --help`, in lockstep with the README
+# quickstart and docs/GETTING-STARTED.md: a finding on the bundled call, your
+# own call (or pull one), pin it, prove it in CI.
 _START_HERE_STEPS = (
-    ("hotato check ./call.wav", "drop one recording in, get the incidents out"),
-    ("hotato scan ./calls", "the folder health report over a directory"),
-    ("hotato scan --from vapi", "pull recent Vapi calls and write the health report"),
-    ("hotato pin apx-<id>", "pin an incident from step 1 as a portable check"),
-    ("hotato prove --contracts contracts", "the CI check re-runs the stored evidence"),
+    ("hotato check --demo", "a finding on a bundled call, no setup"),
+    ("hotato check ./call.wav", "your own two-channel call recording"),
+    ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
+    ("hotato pin apx-<id>", "pin the finding as a check in your repo"),
+    ("hotato prove --contracts contracts", "the CI check; the GitHub Action runs it on every pull request"),
 )
+
+#: The commands of the first run, in the order `hotato --help` lists them first;
+#: every other public command is listed under "more".
+_FIRST_RUN_COMMANDS = ("check", "scan", "pin", "prove")
 
 
 def _get_started_block() -> str:
-    """The START HERE block: the first-run funnel, numbered, one command per step."""
-    lines = ["START HERE -- find what broke, then pin it:"]
+    """The first-run block: numbered, one command per step."""
+    lines = ["THE FIRST RUN -- a first finding in under a minute (5 s install, 0.4 s check):"]
     for i, (cmd, blurb) in enumerate(_START_HERE_STEPS, 1):
         lines.append(f"  {i}  {cmd.ljust(38)} {blurb}")
-    lines.append("")
-    lines.append("New here? Run step 1 on one call recording and follow along.")
     return "\n".join(lines)
+
+
+class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Lists the first-run commands first, then every other public command
+    under "more:"."""
+
+    def _format_action(self, action):
+        if not isinstance(action, argparse._SubParsersAction):
+            return super()._format_action(action)
+        subs = list(action._choices_actions)
+        rank = {n: i for i, n in enumerate(_FIRST_RUN_COMMANDS)}
+        first = sorted((a for a in subs if a.dest in rank), key=lambda a: rank[a.dest])
+        rest = [a for a in subs if a.dest not in rank]
+        try:
+            action._choices_actions[:] = first
+            head = super()._format_action(action)
+            if not rest:
+                return head
+            action._choices_actions[:] = rest
+            tail = super()._format_action(action).split("\n", 1)[1]
+            return head + " " * self._current_indent + "more:\n" + tail
+        finally:
+            action._choices_actions[:] = subs
 
 
 # --- the public / lab surface split (1.17.0, "The Narrowing") ---------------
@@ -6964,31 +6990,16 @@ def build_parser() -> argparse.ArgumentParser:
             "with its evidence and no accuracy percentage. MIT."
         ),
         epilog=(
-            "Start here (one recording to a CI gate):\n"
-            "  check        drop one call recording in, get the incidents out\n"
-            "  scan         the folder health report over a directory of recordings\n"
-            "  scan --from vapi\n"
-            "               pull recent Vapi calls and write the health report\n"
-            "               (same shape: retell, bland, synthflow, millis, twilio, ...)\n"
-            "  pin          pin one autopsy incident as a portable failure check\n"
-            "  prove        the CI check: it passes only if every check you ran passed\n"
-            "  connect      store a stack's API key once, on this machine, mode 0600\n\n"
-            "Continuous use:\n"
-            "  scan --from vapi   run it on a schedule and watch the trend\n"
-            "  ui           the local viewer: your calls and incidents in a browser tab\n"
-            "  monitor      alert on every new Vapi, Retell, LiveKit or Pipecat call\n\n"
-            "Checks:\n"
-            "  contract     create, verify, and pack pinned failure checks\n"
-            "               (pin's artifacts verify through it)\n"
-            "  test         run conversation tests; new, from-call\n\n"
-            "Agent-native:\n"
-            "  describe     the generated machine-readable manifest of every command\n\n"
+            "Pull from a platform: hotato scan --from STACK (vapi, retell, twilio, telnyx,\n"
+            "bland, synthflow, millis, elevenlabs, cartesia); store the key once with\n"
+            "hotato connect.\n"
+            f"The GitHub Action: uses: attenlabs/hotato@v{__version__} (docs/CI.md).\n\n"
             "Commands not listed here are retired or in the lab (hotato lab --help);\n"
             "a retired command still runs and prints its replacement (docs/RETIRED.md).\n"
             + _STABILITY_STATEMENT + "\n"
             "Exit codes: 0 pass, 1 regression, 2 refuse."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=_TopHelpFormatter,
     )
     p.add_argument("--version", action="version", version=f"hotato {__version__}")
     p.add_argument("--no-attribution", action="store_true",
