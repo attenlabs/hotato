@@ -159,7 +159,7 @@ def test_webhooked_vapi_call_keeps_recording_timeline_and_transcript(tmp_path):
     audio = b.c.get(f"/p/{b.pid}/calls/{c.id}/audio")
     assert audio.status_code == 200 and audio.content[:4] == b"RIFF"
     # the list search finds a word of the transcript
-    assert "vc-ev-1" in b.c.get(f"/p/{b.pid}/calls?q=booking").text
+    assert "vc-ev-1" in b.c.get(f"/p/{b.pid}/calls?q=booking&since=all").text
     # and the failure pins into the test set, from the customer's own recording
     form = b.c.get(f"/p/{b.pid}/calls/{c.id}").text
     csrf = re.search(r'name="csrf_token" value="([0-9a-f]+)"', form).group(1)
