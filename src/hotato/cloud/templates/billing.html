@@ -23,7 +23,7 @@
   {% if mt.limit is not none %}{{ mt.used }} of {{ mt.limit }}{% else %}{{ mt.used }}, no limit{% endif %}</label>
   {% if mt.limit is not none %}<progress id="m-{{ mt.metric }}" max="{{ mt.limit }}" value="{{ [mt.used, mt.limit]|min }}">{{ mt.used }} of {{ mt.limit }}</progress>{% endif %}
   {% if mt.over %}<p><span class="chip unknown">overage</span> {{ mt.over }} {{ mt.label }} past the allowance, billed at ${{ '%.2f'|format(mt.rate) }} each.</p>
-  {% elif plan and plan.hard_limits and mt.limit is not none and mt.used >= mt.limit %}<p><span class="chip fail">limit reached</span> New {{ mt.label }} are refused until the next period or an upgrade.</p>{% endif %}
+  {% elif plan and plan.hard_limits and mt.limit is not none and mt.used >= mt.limit %}<p><span class="chip fail">limit reached</span> New {{ mt.label }} are refused until the next period or an upgrade. <a href="#up">See plans</a></p>{% endif %}
 </div>
 {% endfor %}
 </section>
@@ -41,7 +41,7 @@
   </ul>
   {% if u.current %}<span class="chip pass">Current plan</span>
   {% elif u.href %}<a class="btn" href="{{ u.href }}">Upgrade to {{ u.plan.name }}</a>
-  {% else %}<p class="muted">Ask the operator of this service to change the plan.</p>{% endif %}
+  {% else %}<p role="status">{{ u.plan.name }} is set up through our team.</p>{% endif %}
   </div>
 {% endfor %}
   <div class="stat"><div class="k">Enterprise</div><div class="v sm">Priced by contract</div>

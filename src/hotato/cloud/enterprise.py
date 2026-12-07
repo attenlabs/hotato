@@ -28,6 +28,8 @@ AUDIT_PAGE = 100
 
 def install(app) -> None:
     """Routes and the two middlewares; the one call app.py makes."""
+    from . import plans
+    plans.log_missing_checkout(app.state.settings)
     app.include_router(router)
     app.include_router(oidc.router)
     app.add_middleware(oidc.SsoEnforceMiddleware, state_getter=lambda: app.state)
@@ -56,7 +58,7 @@ def _page(request: Request, db: DbSession, org: m.Org, user: m.User, status: int
         user=user, sec_org=org, conn=conn, domains=domains, projects=projects,
         policy=retention.policy(db, org.id), kinds=retention.LABELS,
         max_days=retention.MAX_DAYS, sso_ready=oidc.available(),
-        sso_missing=oidc.missing_message(), redirect_uri=oidc.redirect_uri(request),
+        sso_missing="Single sign-on is not available on this server.", redirect_uri=oidc.redirect_uri(request),
         txt_prefix=oidc.TXT_PREFIX, txt_value=oidc.TXT_VALUE,
         sso_link=oidc.sign_in_link(org.id), engine=redact.active_engine(),
         engine_pref=redact.engine_pref(), audit_count=audit.count(db, org.id),

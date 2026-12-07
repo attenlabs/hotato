@@ -66,3 +66,36 @@ def is_plan(key) -> bool:
 def get(key: Optional[str]) -> Plan:
     """The named plan; an unknown or empty key reads as the default."""
     return PLANS.get(key or DEFAULT_PLAN, PLANS[DEFAULT_PLAN])
+
+
+def checkout_env(key: str) -> str:
+    """The setting that holds the checkout link of an upgrade target, e.g.
+    ``HOTATO_CLOUD_CHECKOUT_PRO``; the billing page names it when the link is unset so the
+    operator knows what to fill in."""
+    if key not in UPGRADES:
+        raise KeyError(key)
+    return "HOTATO_CLOUD_CHECKOUT_" + key.upper()
+
+
+def checkout_link(settings, key: str) -> str:
+    """The configured checkout link of an upgrade target, "" when the operator set none or
+    set something that is not an http(s) address. Never a made-up address."""
+    from urllib.parse import urlsplit
+    link = {"pro": getattr(settings, "checkout_pro", ""),
+            "team": getattr(settings, "checkout_team", "")}.get(key, "") or ""
+    p = urlsplit(link)
+    return link if p.scheme in ("http", "https") and p.netloc else ""
+
+
+def log_missing_checkout(settings) -> list:
+    """Log, once at start-up, each upgrade target whose checkout link is unset while plans are
+    on, naming the setting the operator fills in. Customers never see setting names; the
+    billing page just says the plan is changed through us. Returns the names logged."""
+    import logging
+    if not getattr(settings, "plans", False):
+        return []
+    missing = [checkout_env(k) for k in UPGRADES if not checkout_link(settings, k)]
+    for name in missing:
+        logging.getLogger(__name__).warning(
+            "billing: %s is unset; the Upgrade button for that plan shows a contact link", name)
+    return missing

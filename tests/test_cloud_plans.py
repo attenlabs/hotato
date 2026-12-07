@@ -392,7 +392,10 @@ def test_empty_checkout_link_falls_back():
     app = make_app()
     b = Browser(app).signup("a@example.com")
     html = b.c.get("/billing").text
-    assert "Upgrade to Pro" not in html and "Ask the operator" in html  # never a dead button
+    assert "Upgrade to Pro" not in html  # never a dead button
+    # customers read that the plan goes through the team; operator setting names stay in the log
+    assert "Pro is set up through our team." in html and "Team is set up through our team." in html
+    assert "HOTATO_CLOUD" not in html and "operator" not in html
 
     # a link that is not http(s) is never used
     app = make_app(checkout_pro="javascript:alert(1)", billing_url="https://example.com/b",
@@ -601,3 +604,40 @@ def test_settings_read_plan_env(monkeypatch):
     assert s.billing_email == "sales@example.com"
     monkeypatch.delenv("HOTATO_CLOUD_PLANS")
     assert Settings.from_env(secret=SECRET).plans is False
+
+
+def test_checkout_settings_name_and_validate_the_links():
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    assert plans.checkout_env("pro") == "HOTATO_CLOUD_CHECKOUT_PRO"
+    assert plans.checkout_env("team") == "HOTATO_CLOUD_CHECKOUT_TEAM"
+    with pytest.raises(KeyError):
+        plans.checkout_env("enterprise")
+    st = Settings.from_env(secret="s" * 40, checkout_pro="https://buy.example.com/p",
+                           checkout_team="javascript:alert(1)")
+    assert plans.checkout_link(st, "pro") == "https://buy.example.com/p"
+    assert plans.checkout_link(st, "team") == ""      # not an http(s) address: no link
+    assert plans.checkout_link(st, "free") == ""
+
+
+def test_upgrade_goes_from_the_usage_page_to_the_configured_link():
+    app = make_app(checkout_pro="https://buy.example.com/pro", checkout_team="https://buy.example.com/team")
+    b = Browser(app).signup("a@example.com")
+    html = b.c.get("/billing").text
+    links = {label: href for href, label in HREF_RE.findall(html)}
+    assert links["Upgrade to Pro"].startswith("https://buy.example.com/pro?")
+    assert "client_reference_id=" in links["Upgrade to Pro"]
+    assert links["Upgrade to Team"].startswith("https://buy.example.com/team?")
+    assert "set up through our team" not in html
+
+
+def test_missing_checkout_settings_are_logged_not_shown(caplog):
+    import logging
+
+    from hotato.cloud import plans
+    from hotato.cloud.config import Settings
+    st = Settings.from_env(secret="s" * 40, plans=True, checkout_pro="https://buy.example.com/p")
+    with caplog.at_level(logging.WARNING, logger="hotato.cloud.plans"):
+        assert plans.log_missing_checkout(st) == ["HOTATO_CLOUD_CHECKOUT_TEAM"]
+    assert "HOTATO_CLOUD_CHECKOUT_TEAM is unset" in caplog.text
+    assert plans.log_missing_checkout(Settings.from_env(secret="s" * 40)) == []
