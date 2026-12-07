@@ -13,7 +13,7 @@ Tool arguments match the reference entities.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: entity_accuracy)` |
+| Produced by | `hotato test run --assert FILE (kind: entity_accuracy)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

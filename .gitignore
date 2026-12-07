@@ -67,7 +67,7 @@ _atlas_site/
 # local QA/scratch artifacts
 .hotato/
 hotato-output/
-# the CLI's default report filename: `hotato report` with no --out drops these
+# the CLI's default report filename: `hotato check` with no --out drops these
 # in the working directory, so a run at the repo root must not become a commit.
 # The published sample reports live in docs/assets/ and corpus/*/ instead.
 hotato-report.html
@@ -95,7 +95,7 @@ sdk/typescript/dist/
 # (python3 -m venv .v && .v/bin/pip install -e .)
 .v/
 
-# `hotato start --demo` output, when run from the repo root (matches the
+# `hotato check --demo` output, when run from the repo root (matches the
 # literal names in src/hotato/start.py: _SWEEP_JSON/_SWEEP_HTML/_FUNNEL_CARD/
 # _CONTRACTS_DIR/_DEMO_RECORD_DIR)
 hotato-sweep.json

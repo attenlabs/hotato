@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pytest
 
-from hotato import cli, pincmd
+from hotato import cli, pincmd, retire
 from hotato import mcp_server as m
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,7 +56,6 @@ EXPECTED_SKILLS = {
     "test-my-voice-agent",
     "turn-taking-debug",
     "add-voice-ci",
-    "red-team-my-agent",
     "generate-scenarios",
 }
 ALLOWED_FRONTMATTER = {"name", "description", "license", "compatibility",
@@ -265,10 +264,13 @@ def test_every_skill_script_is_referenced_and_compiles():
 def test_top_level_and_lab_help_list_commands():
     top = _help_commands(["--help"])
     lab = _help_commands(["lab", "--help"])
-    for name in ("check", "scan", "pin", "prove", "connect", "vapi", "describe", "lab"):
+    for name in ("check", "scan", "pin", "prove", "connect", "describe", "test", "ui", "lab"):
         assert name in top or name == "lab", name
-    for name in ("pull", "simulate", "scenario", "plan", "run", "init", "assert"):
+    for name in ("init", "bench", "trace", "analyze"):
         assert name in lab, name
+    # retired commands still run but are listed nowhere (docs/RETIRED.md)
+    for name in ("vapi", "pull", "simulate", "scenario", "plan", "run", "assert"):
+        assert name not in top and name not in lab, name
 
 
 @pytest.mark.parametrize("path", _all_skill_files(), ids=lambda p: str(p.relative_to(ROOT)))
@@ -316,6 +318,8 @@ def test_core_tool_command_and_flags_exist_in_the_cli(tool):
     listed = _help_commands(["lab", "--help"] if command[0] == "lab" else ["--help"])
     if command[0] == "lab":
         command = command[1:]
+    # a tool may still run a retired command: it works, it is just hidden from the listings
+    listed = listed | set(retire.retired_top_level())
     paths = ([[s if t == "{stack}" else t for t in command] for s in m.HEALTH_STACKS]
              if "{stack}" in command else [command])
     for path in paths:

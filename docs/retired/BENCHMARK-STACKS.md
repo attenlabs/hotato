@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Benchmarking voice stacks with hotato
 
 `hotato benchmark` runs one fixed scenario battery through your configured
@@ -32,8 +34,8 @@ the call dual-channel (caller on channel 0, agent on channel 1):
   scenario's transcript and `caller_onset_sec`.
 - `hotato setup --stack livekit` or `--stack pipecat` prints the exact
   dual-channel recording scaffold for your infra.
-- `hotato capture --stack vapi --call-id <id>` or
-  `hotato capture --stack twilio --recording-sid RE...` pulls the finished
+- `hotato scan --from vapi --call-id <id>` or
+  `hotato scan --from twilio --recording-sid RE...` pulls the finished
   dual-channel recording for you.
 
 Name each recording by its scenario id, one directory per stack:

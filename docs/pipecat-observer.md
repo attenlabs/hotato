@@ -34,7 +34,7 @@ observer is cleaned up at shutdown), it writes, under
 
 | File | What it holds |
 | --- | --- |
-| `session.wav` | two channels on one timeline: what the user sent (channel 0) and what the bot played (channel 1); `hotato autopsy` opens it |
+| `session.wav` | two channels on one timeline: what the user sent (channel 0) and what the bot played (channel 1); `hotato check` opens it |
 | `turn-taking.json` | the turn-taking report: `talk_over`, `barge_in`, `dead_air` and `response_latency`, each measured and checked against its limit, plus every incident with its time |
 | `events.jsonl` | user and bot speaking starts and stops, interruptions, function calls and errors, each with `t_sec` on the recording's timeline |
 | `summary.txt` | the PASS/FAIL summary, also logged on the `hotato.pipecat` logger |

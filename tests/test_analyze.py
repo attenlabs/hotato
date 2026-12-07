@@ -158,7 +158,7 @@ def test_no_failure_verdict_or_accuracy_percentage_anywhere(corpus_folder, tmp_p
     assert re.search(r"\d\s*%", html) is None
     # framed as measured candidate moments you label, never a decided outcome
     assert "candidate moment" in low
-    assert "fixture create" in html
+    assert "hotato pin --stereo WAV --onset" in html
 
 
 # --- skipped, never a crash -------------------------------------------------
@@ -221,7 +221,7 @@ def test_json_format_has_a_stable_shape(corpus_folder, capsys):
         "window",
     }
     # the note is the honest label contract, never a verdict
-    assert "fixture create" in doc["note"]
+    assert "hotato pin --stereo WAV --onset" in doc["note"]
 
 
 # --- salience ordering: echo caveat never outranks a real overlap ----------

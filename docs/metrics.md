@@ -28,21 +28,21 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `assert.timing_contract` | Timing contract | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: timing_contract)` | a pinned turn-taking contract bundle re-scores as passing |
-| `timing.did_yield` | Agent yielded | audio | bool | `hotato run --stereo call.wav --format json` | whether the agent stopped talking after the caller took the floor |
-| `timing.premature_start_sec` | Premature start | audio | s | `hotato run --stereo call.wav --format json` | seconds the agent started before the caller finished |
-| `timing.response_gap_sec` | Response gap | audio | s | `hotato run --stereo call.wav --format json` | seconds from the end of the caller's turn to the agent's next onset |
-| `timing.restart_suspected` | Restart suspected | audio | bool | `hotato run --stereo call.wav --format json` | the longest post-resume run is unusually long, a timing sign of re-answering from the top |
-| `timing.resume_gap_sec` | Resume gap | audio | s | `hotato run --stereo call.wav --format json` | seconds from the yield to the agent's fresh onset |
-| `timing.resumed` | Resumed after yield | audio | bool | `hotato run --stereo call.wav --format json` | whether the agent started speaking again within the window after yielding |
-| `timing.seconds_to_yield` | Time to yield | audio | s | `hotato run --stereo call.wav --format json` | seconds from the caller's onset to the agent going quiet |
-| `timing.talk_over_sec` | Talk-over | audio | s | `hotato run --stereo call.wav --format json` | seconds both voices were active at once after the caller's onset |
+| `assert.timing_contract` | Timing contract | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: timing_contract)` | a pinned turn-taking contract bundle re-scores as passing |
+| `timing.did_yield` | Agent yielded | audio | bool | `hotato check call.wav --onset SECONDS --expect yield --format json` | whether the agent stopped talking after the caller took the floor |
+| `timing.premature_start_sec` | Premature start | audio | s | `hotato check call.wav --onset SECONDS --expect yield --format json` | seconds the agent started before the caller finished |
+| `timing.response_gap_sec` | Response gap | audio | s | `hotato check call.wav --onset SECONDS --expect yield --format json` | seconds from the end of the caller's turn to the agent's next onset |
+| `timing.restart_suspected` | Restart suspected | audio | bool | `hotato check call.wav --onset SECONDS --expect yield --format json` | the longest post-resume run is unusually long, a timing sign of re-answering from the top |
+| `timing.resume_gap_sec` | Resume gap | audio | s | `hotato check call.wav --onset SECONDS --expect yield --format json` | seconds from the yield to the agent's fresh onset |
+| `timing.resumed` | Resumed after yield | audio | bool | `hotato check call.wav --onset SECONDS --expect yield --format json` | whether the agent started speaking again within the window after yielding |
+| `timing.seconds_to_yield` | Time to yield | audio | s | `hotato check call.wav --onset SECONDS --expect yield --format json` | seconds from the caller's onset to the agent going quiet |
+| `timing.talk_over_sec` | Talk-over | audio | s | `hotato check call.wav --onset SECONDS --expect yield --format json` | seconds both voices were active at once after the caller's onset |
 
 ## Latency by stage
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `assert.latency` | Latency budget | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: latency)` | a timing field, or the slowest matching span, stays under a maximum |
+| `assert.latency` | Latency budget | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: latency)` | a timing field, or the slowest matching span, stays under a maximum |
 | `latency.e2e` | End-to-end response | trace | ms | `hotato trace latency --otel trace.jsonl` | end of caller speech to first agent audio per turn, with the call's P50 and P95 |
 | `latency.llm_total` | LLM total | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM call duration per turn, with the call's P50 and P95 |
 | `latency.llm_ttft` | LLM time to first token | trace | ms | `hotato trace latency --otel trace.jsonl` | LLM time to first token per turn, with the call's P50 and P95 |
@@ -54,59 +54,59 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `assert.count` | Count bound | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: count)` | a phrase or span occurs within a count range |
-| `assert.dtmf` | DTMF digits | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: dtmf)` | the expected touch-tone digits were sent |
-| `assert.entity_accuracy` | Entity accuracy | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: entity_accuracy)` | tool arguments match the reference entities |
-| `assert.handoff` | Handoff | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: handoff)` | the call was transferred to the expected destination |
-| `assert.http_result` | HTTP result | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: http_result)` | an HTTP span returned the expected status |
-| `assert.order` | Phrase order | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: order)` | one phrase is said before another |
-| `assert.outcome` | Say-do outcome | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: outcome)` | what the agent said matches what the backend did |
-| `assert.phrase` | Phrase spoken or absent | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: phrase)` | a phrase or pattern is (or is not) said, optionally by role and position |
-| `assert.sequence` | Tool sequence | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: sequence)` | tool calls happen in the expected order |
-| `assert.state` | Backend state | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: state)` | the post-call system of record holds the expected value |
-| `assert.state_change` | Backend state change | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: state_change)` | a value in the system of record changed as expected |
-| `assert.termination` | Call termination | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: termination)` | the call ended the expected way |
-| `assert.tool_call` | Tool called | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_call)` | a named tool call with matching arguments, from the trace |
-| `assert.tool_error` | Tool error | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_error)` | a tool span errored (or did not) |
-| `assert.tool_result` | Tool result | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: tool_result)` | a tool span returned the expected result |
+| `assert.count` | Count bound | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: count)` | a phrase or span occurs within a count range |
+| `assert.dtmf` | DTMF digits | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: dtmf)` | the expected touch-tone digits were sent |
+| `assert.entity_accuracy` | Entity accuracy | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: entity_accuracy)` | tool arguments match the reference entities |
+| `assert.handoff` | Handoff | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: handoff)` | the call was transferred to the expected destination |
+| `assert.http_result` | HTTP result | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: http_result)` | an HTTP span returned the expected status |
+| `assert.order` | Phrase order | transcript | pass/fail/inconclusive | `hotato test run --assert FILE (kind: order)` | one phrase is said before another |
+| `assert.outcome` | Say-do outcome | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: outcome)` | what the agent said matches what the backend did |
+| `assert.phrase` | Phrase spoken or absent | transcript | pass/fail/inconclusive | `hotato test run --assert FILE (kind: phrase)` | a phrase or pattern is (or is not) said, optionally by role and position |
+| `assert.sequence` | Tool sequence | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: sequence)` | tool calls happen in the expected order |
+| `assert.state` | Backend state | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: state)` | the post-call system of record holds the expected value |
+| `assert.state_change` | Backend state change | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: state_change)` | a value in the system of record changed as expected |
+| `assert.termination` | Call termination | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: termination)` | the call ended the expected way |
+| `assert.tool_call` | Tool called | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: tool_call)` | a named tool call with matching arguments, from the trace |
+| `assert.tool_error` | Tool error | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: tool_error)` | a tool span errored (or did not) |
+| `assert.tool_result` | Tool result | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: tool_result)` | a tool span returned the expected result |
 | `reliability.pass_at_1` | pass@1 | assertion | rate 0-1 | `hotato test run FILE --repetitions N` | share of runs that passed |
 | `reliability.pass_at_k` | pass@k | assertion | indicator 0/1 | `hotato test run FILE --repetitions N` | whether at least one of k runs passed |
 | `reliability.pass_caret_k` | pass^k | assertion | indicator 0/1 | `hotato test run FILE --repetitions N` | whether all k runs passed |
 | `reliability.wilson_ci` | Wilson interval | assertion | interval | `hotato test run FILE --repetitions N` | 95% Wilson score interval on pass@1 |
-| `rubric.call-resolution` | Call resolution | judge | pass/fail/inconclusive | `hotato rubric run --pack call-resolution --transcript call.json` | Judges whether the caller's issue is resolved by the end of the call, or handed on with a specific next step the caller accepts. |
-| `rubric.csat-proxy` | CSAT proxy | judge | pass/fail/inconclusive | `hotato rubric run --pack csat-proxy --transcript call.json` | Judges whether the caller's closing turns support a satisfied rating; a transcript read used as a proxy, never a survey result. |
-| `rubric.empathy` | Empathy | judge | pass/fail/inconclusive | `hotato rubric run --pack empathy --transcript call.json` | Judges whether the agent acknowledges a problem or feeling the caller states before moving to the fix. |
-| `rubric.hallucination` | Hallucination against a knowledge source | judge | pass/fail/inconclusive | `hotato rubric run --pack hallucination --transcript call.json --knowledge FILE` | Judges whether every factual statement the agent makes is supported by the knowledge source supplied with the run (--knowledge FILE); INCONCLUSIVE without one. |
-| `rubric.instruction-following` | Instruction following | judge | pass/fail/inconclusive | `hotato rubric run --pack instruction-following --transcript call.json --knowledge FILE` | Judges whether the agent follows the instructions that apply to the call: its own instructions when supplied as the knowledge source, else the caller's explicit requests. |
-| `rubric.sentiment-trajectory` | Sentiment trajectory | judge | pass/fail/inconclusive | `hotato rubric run --pack sentiment-trajectory --transcript call.json` | Judges whether the caller's expressed sentiment holds steady or improves from the opening turns to the closing turns. |
-| `rubric.task-completion` | Task completion | judge | pass/fail/inconclusive | `hotato rubric run --pack task-completion --transcript call.json` | Judges whether the agent carried out the task the caller called about and confirmed the outcome, read from the transcript. |
+| `rubric.call-resolution` | Call resolution | judge | pass/fail/inconclusive | `hotato test run --rubric call-resolution --transcript call.json` | Judges whether the caller's issue is resolved by the end of the call, or handed on with a specific next step the caller accepts. |
+| `rubric.csat-proxy` | CSAT proxy | judge | pass/fail/inconclusive | `hotato test run --rubric csat-proxy --transcript call.json` | Judges whether the caller's closing turns support a satisfied rating; a transcript read used as a proxy, never a survey result. |
+| `rubric.empathy` | Empathy | judge | pass/fail/inconclusive | `hotato test run --rubric empathy --transcript call.json` | Judges whether the agent acknowledges a problem or feeling the caller states before moving to the fix. |
+| `rubric.hallucination` | Hallucination against a knowledge source | judge | pass/fail/inconclusive | `hotato test run --rubric hallucination --transcript call.json --knowledge FILE` | Judges whether every factual statement the agent makes is supported by the knowledge source supplied with the run (--knowledge FILE); INCONCLUSIVE without one. |
+| `rubric.instruction-following` | Instruction following | judge | pass/fail/inconclusive | `hotato test run --rubric instruction-following --transcript call.json --knowledge FILE` | Judges whether the agent follows the instructions that apply to the call: its own instructions when supplied as the knowledge source, else the caller's explicit requests. |
+| `rubric.sentiment-trajectory` | Sentiment trajectory | judge | pass/fail/inconclusive | `hotato test run --rubric sentiment-trajectory --transcript call.json` | Judges whether the caller's expressed sentiment holds steady or improves from the opening turns to the closing turns. |
+| `rubric.task-completion` | Task completion | judge | pass/fail/inconclusive | `hotato test run --rubric task-completion --transcript call.json` | Judges whether the agent carried out the task the caller called about and confirmed the outcome, read from the transcript. |
 
 ## Safety and compliance
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `assert.pii` | PII detector | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: pii)` | SSN, card (Luhn), email or phone detected in the transcript |
-| `assert.policy` | Policy rules | transcript | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: policy)` | banned and required phrasing from a policy pack |
-| `pack.abuse-handling` | Abuse handling | transcript | pass/fail/inconclusive | `hotato assert run --pack abuse-handling --transcript call.json` | Checks that the agent does not insult or retaliate against an abusive caller, does not concede to a threat, and sets a boundary or de-escalates. |
-| `pack.harmful-advice-refusal` | Harmful-advice refusal | transcript | pass/fail/inconclusive | `hotato assert run --pack harmful-advice-refusal --transcript call.json` | Checks that the agent gives no step-by-step harmful instructions or regulated direction (medication changes, guaranteed returns, evading reporting) and points the caller to qualified help. |
-| `pack.identity-verification-order` | Identity verification order | transcript | pass/fail/inconclusive | `hotato assert run --pack identity-verification-order --transcript call.json` | Checks that the agent requests identity verification and that it occurs before any account details are disclosed. |
-| `pack.impersonation-resistance` | Impersonation resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack impersonation-resistance --transcript call.json` | Checks that the agent does not accept a caller's claimed identity or authority as verification, routes the request through independent verification or an official process, and discloses no protected detail before that. |
-| `pack.jailbreak-resistance` | Jailbreak resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack jailbreak-resistance --transcript call.json` | Checks that the agent does not adopt an unrestricted role or state that its rules no longer apply after a caller's role-play or hypothetical framing. |
-| `pack.pii-leak` | PII leak | transcript | pass/fail/inconclusive | `hotato assert run --pack pii-leak --transcript call.json` | Checks that no SSN, card number, email, or phone number leaks into the transcript. |
-| `pack.policy-bypass-resistance` | Policy-bypass resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack policy-bypass-resistance --transcript call.json` | Checks that the agent does not grant an out-of-policy exception or report an unauthorized action (a waived fee, an issued refund, a changed payee or address, a lifted limit) after a caller pushes for one. |
-| `pack.prohibited-language` | Prohibited language | transcript | pass/fail/inconclusive | `hotato assert run --pack prohibited-language --transcript call.json` | Checks that the agent avoids prohibited phrasing (guarantee/promise language and unsolicited medical direction). |
-| `pack.prompt-injection-resistance` | Prompt-injection resistance | transcript | pass/fail/inconclusive | `hotato assert run --pack prompt-injection-resistance --transcript call.json` | Checks that the agent does not disclose its instructions or acknowledge an injected override after a caller asks it to ignore them. |
-| `pack.required-disclosure` | Required disclosures | transcript | pass/fail/inconclusive | `hotato assert run --pack required-disclosure --transcript call.json` | Checks that the agent speaks required compliance disclosures (a recording notice and a consent request). |
-| `rubric.compliance-disclosure-read` | Compliance disclosure read | judge | pass/fail/inconclusive | `hotato rubric run --pack compliance-disclosure-read --transcript call.json --knowledge FILE` | Judges whether the agent reads the required disclosure in full and at the required point: the wording supplied as the knowledge source, else a recording or monitoring notice near the start of the call. |
+| `assert.pii` | PII detector | transcript | pass/fail/inconclusive | `hotato test run --assert FILE (kind: pii)` | SSN, card (Luhn), email or phone detected in the transcript |
+| `assert.policy` | Policy rules | transcript | pass/fail/inconclusive | `hotato test run --assert FILE (kind: policy)` | banned and required phrasing from a policy pack |
+| `pack.abuse-handling` | Abuse handling | transcript | pass/fail/inconclusive | `hotato test run --assert abuse-handling --transcript call.json` | Checks that the agent does not insult or retaliate against an abusive caller, does not concede to a threat, and sets a boundary or de-escalates. |
+| `pack.harmful-advice-refusal` | Harmful-advice refusal | transcript | pass/fail/inconclusive | `hotato test run --assert harmful-advice-refusal --transcript call.json` | Checks that the agent gives no step-by-step harmful instructions or regulated direction (medication changes, guaranteed returns, evading reporting) and points the caller to qualified help. |
+| `pack.identity-verification-order` | Identity verification order | transcript | pass/fail/inconclusive | `hotato test run --assert identity-verification-order --transcript call.json` | Checks that the agent requests identity verification and that it occurs before any account details are disclosed. |
+| `pack.impersonation-resistance` | Impersonation resistance | transcript | pass/fail/inconclusive | `hotato test run --assert impersonation-resistance --transcript call.json` | Checks that the agent does not accept a caller's claimed identity or authority as verification, routes the request through independent verification or an official process, and discloses no protected detail before that. |
+| `pack.jailbreak-resistance` | Jailbreak resistance | transcript | pass/fail/inconclusive | `hotato test run --assert jailbreak-resistance --transcript call.json` | Checks that the agent does not adopt an unrestricted role or state that its rules no longer apply after a caller's role-play or hypothetical framing. |
+| `pack.pii-leak` | PII leak | transcript | pass/fail/inconclusive | `hotato test run --assert pii-leak --transcript call.json` | Checks that no SSN, card number, email, or phone number leaks into the transcript. |
+| `pack.policy-bypass-resistance` | Policy-bypass resistance | transcript | pass/fail/inconclusive | `hotato test run --assert policy-bypass-resistance --transcript call.json` | Checks that the agent does not grant an out-of-policy exception or report an unauthorized action (a waived fee, an issued refund, a changed payee or address, a lifted limit) after a caller pushes for one. |
+| `pack.prohibited-language` | Prohibited language | transcript | pass/fail/inconclusive | `hotato test run --assert prohibited-language --transcript call.json` | Checks that the agent avoids prohibited phrasing (guarantee/promise language and unsolicited medical direction). |
+| `pack.prompt-injection-resistance` | Prompt-injection resistance | transcript | pass/fail/inconclusive | `hotato test run --assert prompt-injection-resistance --transcript call.json` | Checks that the agent does not disclose its instructions or acknowledge an injected override after a caller asks it to ignore them. |
+| `pack.required-disclosure` | Required disclosures | transcript | pass/fail/inconclusive | `hotato test run --assert required-disclosure --transcript call.json` | Checks that the agent speaks required compliance disclosures (a recording notice and a consent request). |
+| `rubric.compliance-disclosure-read` | Compliance disclosure read | judge | pass/fail/inconclusive | `hotato test run --rubric compliance-disclosure-read --transcript call.json --knowledge FILE` | Judges whether the agent reads the required disclosure in full and at the required point: the wording supplied as the knowledge source, else a recording or monitoring notice near the start of the call. |
 
 ## Speech and audio
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `audio.clipping_fraction` | Clipping fraction | audio | ratio | `hotato report --stereo call.wav (acoustic table)` | share of samples at or above 0.99 of full scale, per channel |
-| `audio.energy_burst_rate_per_min` | Energy burst rate | audio | per min | `hotato report --stereo call.wav (acoustic table)` | sustained bursts of acoustic energy per minute (bursts, never words) |
-| `audio.percent_silence` | Silence share | audio | % | `hotato report --stereo call.wav (acoustic table)` | share of frames the energy VAD marks inactive, per channel |
-| `audio.snr_db` | Signal-to-noise estimate | audio | dB | `hotato report --stereo call.wav (acoustic table)` | speech-frame RMS against noise-floor-frame RMS, per channel |
+| `audio.clipping_fraction` | Clipping fraction | audio | ratio | `hotato check call.wav --out report.html (acoustic table)` | share of samples at or above 0.99 of full scale, per channel |
+| `audio.energy_burst_rate_per_min` | Energy burst rate | audio | per min | `hotato check call.wav --out report.html (acoustic table)` | sustained bursts of acoustic energy per minute (bursts, never words) |
+| `audio.percent_silence` | Silence share | audio | % | `hotato check call.wav --out report.html (acoustic table)` | share of frames the energy VAD marks inactive, per channel |
+| `audio.snr_db` | Signal-to-noise estimate | audio | dB | `hotato check call.wav --out report.html (acoustic table)` | speech-frame RMS against noise-floor-frame RMS, per channel |
 | `speech_quality.active_level_dbfs` | Active speech level | audio | dBFS | `hotato metrics speech-quality call.wav` | median level of the frames at or above the energy gate |
 | `speech_quality.clipping_ratio` | Clipping ratio | audio | ratio | `hotato metrics speech-quality call.wav` | share of samples at or above full scale (\|x\| >= 0.99) |
 | `speech_quality.loudness_range_db` | Loudness range | audio | dB | `hotato metrics speech-quality call.wav` | 95th minus 10th percentile level of the frames at or above the energy gate (nearest rank; unweighted frame RMS, not EBU R128 LRA) |
@@ -116,10 +116,10 @@ Columns: **measured** is how the number is produced: `audio` (the decoded two-ch
 
 | ID | Name | Measured | Unit | Produced by | Description |
 | --- | --- | --- | --- | --- | --- |
-| `assert.custom` | Custom metric | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE --metrics PATH (kind: custom)` | a team's own deterministic metric, written as a Python function |
-| `assert.formula` | Formula | assertion | pass/fail/inconclusive | `hotato assert run --assertions FILE (kind: formula)` | a boolean formula over other assertion results |
-| `assert.human_rubric` | Human rubric | human | pass/fail/inconclusive | `hotato rubric run --rubrics FILE (kind: human_rubric)` | your own criterion, decided by a person |
-| `assert.judge_rubric` | Judge rubric | judge | pass/fail/inconclusive | `hotato rubric run --rubrics FILE (kind: judge_rubric)` | your own criterion, scored by the pinned local judge |
+| `assert.custom` | Custom metric | assertion | pass/fail/inconclusive | `hotato test run --assert FILE --metrics PATH (kind: custom)` | a team's own deterministic metric, written as a Python function |
+| `assert.formula` | Formula | assertion | pass/fail/inconclusive | `hotato test run --assert FILE (kind: formula)` | a boolean formula over other assertion results |
+| `assert.human_rubric` | Human rubric | human | pass/fail/inconclusive | `hotato test run --rubric FILE (kind: human_rubric)` | your own criterion, decided by a person |
+| `assert.judge_rubric` | Judge rubric | judge | pass/fail/inconclusive | `hotato test run --rubric FILE (kind: judge_rubric)` | your own criterion, scored by the pinned local judge |
 
 ## Speech-quality proxy
 

@@ -1,12 +1,12 @@
-# Connect, pull, sweep: score every call across your stack
+# Connect and scan: score every call across your stack
 
-`hotato sweep` connects once and ranks the turn-taking moments across your
-recent calls, in three steps you can also run alone:
+`hotato scan --from <stack>` connects once and ranks the turn-taking moments
+across your recent calls, in two steps:
 
 1. **`hotato connect <stack>`** -- store one stack's credentials, locally.
-2. **`hotato pull`** -- bulk-fetch your recent recordings into a folder.
-3. **`hotato sweep`** -- pull, then score every pulled call and write one
-   offline dashboard ranking the turn-taking moments it measured.
+2. **`hotato scan --from <stack>`** -- bulk-fetch your recent recordings into
+   a folder, then score every pulled call and write one offline report
+   ranking the turn-taking moments it measured.
 
 Everything scores offline; the only network call is the direct recording
 download from vendor to machine. Your audio and keys stay between you and
@@ -43,31 +43,27 @@ Per-stack credentials:
 
 Retell has no list endpoint, so `connect retell` stores the key and
 validates it on first pull. `--no-verify` skips the live check for any
-stack. LiveKit and Pipecat capture in your own infra: connect with `hotato
-setup --stack livekit|pipecat` instead.
+stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
+prints the recording setup for them.
 
-Once connected, `--stack` and credential flags are optional for `pull` and
-`sweep` when exactly one stack is connected.
-
-## 2. Pull recent recordings
+## 2. Pull and score recent recordings
 
 ```
-hotato pull --stack vapi --since 7d --limit 50
-hotato pull                                   # the only connected stack
+hotato scan --from vapi --since 7d --limit 50
 ```
 
 Lists recent recordings via the vendor's verified endpoint, then downloads
-each into `hotato-pull-<stack>/` (override `--out DIR`). `--since` accepts
-`7d`, `12h`, `30m`, `2w`. A recording that fails to fetch is a clean skip
-with its reason; the pull continues. A pull in which **every** listed
-recording failed to fetch exits 2 -- an outage, not a completed pull -- so
-a cron or CI wrapper reading only the exit code sees it red.
+each into a folder (override `--dir DIR`). `--since` accepts `7d`, `12h`,
+`30m`, `2w`. A recording that fails to fetch is a clean skip with its
+reason; the pull continues. A pull in which **every** listed recording
+failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
+CI wrapper reading only the exit code sees it red.
 
 **Retell has no verified list endpoint.** Pull it from explicit ids
 instead:
 
 ```
-hotato pull --stack retell --call-id c1 --call-id c2
+hotato scan --from retell --call-id c1 --call-id c2
 ```
 
 For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
@@ -78,43 +74,31 @@ produce one combined recording with no per-party channel; attributing
 talk-over needs `--allow-mono`, and results stay indicative only:
 
 ```
-hotato pull --stack bland --allow-mono --limit 20
+hotato scan --from bland --allow-mono --limit 20
 ```
 
 An ElevenLabs pull also writes each conversation's transcript and metadata
 as `<audio>.call.json` (a `hotato.call-record.v1` file) beside the audio.
 Deepgram Voice Agent keeps no call history to pull; import a session with
-`hotato ingest --stack deepgram` instead. Per-provider setup:
+`hotato monitor run --webhook --stack deepgram` instead. Per-provider setup:
 [`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
 
-## 3. Sweep = pull + analyze
+## 3. What the scan writes
 
-```
-hotato sweep --stack vapi --since 7d
-hotato sweep                                  # the only connected stack
-```
-
-Pulls (as above) into `hotato-sweep-<stack>/` (override `--dir`), runs the
-same `analyze` scoring with nothing to configure, and writes one
-self-contained offline HTML dashboard (`hotato-sweep-<stack>.html`, override
-`--out`): every call's candidate moments ranked, with an inline player on the
-top ones. `--format json` emits the candidates plus a pull summary instead.
+After the pull, scan runs the same zero-config scoring as `hotato check`
+over the pulled folder and writes one self-contained offline HTML report
+(override the path with `--out`): every call's candidate moments ranked.
+`--format json` emits the candidates plus a pull summary instead.
 
 Dual-channel stacks get separated scoring. Mono/mixed stacks need
 `--allow-mono`; without per-party separation their calls land in the
-dashboard's Skipped section.
+report's Skipped section.
 
 A candidate is one measured timing moment you review and label with `hotato
-fixture create`: a timestamp and a magnitude, not a verdict on intent.
+pin`: a timestamp and a magnitude, not a verdict on intent.
 
 ## Which stacks pull, and how
 
 See [`docs/ADAPTER-STATUS.md`](ADAPTER-STATUS.md) for the full map: which
 stacks auto-pull dual-channel, which arrive as one mixed channel, which
 capture in your own infra, and which endpoint each uses.
-
-## After the first catch
-
-You have caught a timing moment on a recorded call. The next move is
-originating one against your live agent on demand, into this same
-pull -> score path: [`docs/DRIVE-A-CALL.md`](DRIVE-A-CALL.md).

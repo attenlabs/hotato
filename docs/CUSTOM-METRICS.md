@@ -2,7 +2,7 @@
 
 A custom metric is a plain Python function that reads a call and returns
 pass, fail or unknown with evidence. It runs next to hotato's built-in
-assertion kinds and shows up in the same places: `hotato assert run`, both
+assertion kinds and shows up in the same places: `hotato test run --assert`, both
 lanes of a conversation test, the HTML and Markdown reports, and CI exit codes.
 
 hotato's rules still apply to a custom metric. hotato checks them itself
@@ -130,8 +130,7 @@ assertions:
 
 ```bash
 cd examples/custom-metrics
-hotato assert metrics                       # list what hotato found
-hotato assert run --assertions assertions.yaml \
+hotato test run --assert assertions.yaml \
   --transcript call.transcript.json --trace voice_trace.jsonl
 ```
 
@@ -174,8 +173,8 @@ with a `custom` block that says where it came from:
 ```
 
 The same assertions work inside a conversation test
-(`assertions.deterministic`). `hotato test run`, `hotato assert run` and
-`hotato rubric run` all accept `--metrics PATH` for plugins kept somewhere
+(`assertions.deterministic`). `hotato test run`, `hotato test run --assert` and
+`hotato test run --rubric` all accept `--metrics PATH` for plugins kept somewhere
 other than `./hotato_metrics/`.
 
 ## 4. How hotato checks a metric
@@ -228,7 +227,7 @@ rubrics:
 ```
 
 The result is `deterministic: false` and advisory unless the run gates
-(`hotato rubric run --gate`, or `hotato test run --gate-judge`). The plugin
+(`hotato test run --rubric --gate`, or `hotato test run --gate-judge`). The plugin
 is shown as the judge (`provider: custom`). The model and temperature are
 listed under `declared_by_plugin`, because hotato did not watch the call to
 the model. A judged metric that raises is an ERROR, the same as a model judge
@@ -253,6 +252,6 @@ deterministic checks.
    ```
 
 hotato loads plugin code only when a document references `kind: custom`, or
-when you run `hotato assert metrics`. Loading runs the file, the same way
+when you run `hotato test run --assert`. Loading runs the file, the same way
 pytest imports a test module, so point hotato only at code you trust. hotato's
 core still depends only on the standard library; a plugin can import anything.

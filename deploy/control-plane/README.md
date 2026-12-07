@@ -44,9 +44,9 @@ container copies each host-private file into a service-specific named volume,
 so non-root service users can read their own config without making the source
 files world-readable or exposing one service's secrets to another. The production
 gateway reads its bearer token from that private volume through
-`hotato production serve --token-file`. The same volume carries a non-secret
+its `--token-file` flag. The same volume carries a non-secret
 maintenance policy rendered from the declared interval, quiescence, evidence
-lanes, and retention values. `production serve --maintenance-policy` performs
+lanes, and retention values. The gateway's `--maintenance-policy` flag performs
 continuous finalization, persisted alert evaluation, and retention. Neither secret value is placed in
 Compose interpolation, the container environment, or process arguments.
 
@@ -134,18 +134,13 @@ conversation-quality pass.
 
 ## Operational flow
 
-1. `hotato caller run` executes one bounded caller graph through the selected
-   sidecar or direct LiveKit transport.
-2. `hotato load caller run` schedules closed or open caller-program workloads
-   and preserves one child package per started call. `hotato load telephony
-   run` schedules provider-lifecycle workloads without claiming media delivery.
-3. Agents export CloudEvents or OTLP/HTTP JSON to `hotato production serve`.
-4. Finalization preserves missing, unavailable, unsupported, and conflicted
+1. Agents export CloudEvents or OTLP/HTTP JSON to the production evidence
+   gateway on `127.0.0.1:8432`.
+2. Finalization preserves missing, unavailable, unsupported, and conflicted
    evidence separately.
-5. `hotato production export-regression` produces an offline-verifiable
-   candidate from a production failure.
-6. The candidate is promoted into the existing evidence/chaos/CI path after a
-   human confirms its share and retention policy.
+3. A production failure is saved as a check with `hotato pin`, after a human
+   confirms its share and retention policy, and gated in CI with
+   `hotato prove --contracts`.
 
 The control plane supplies self-hosted QA orchestration, load scheduling,
 production evidence assembly, and caller-generation primitives. Whether it

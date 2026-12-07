@@ -19,7 +19,7 @@ Then, in a test or after the run:
     from hotato.turn_checks import check_recording
     check_recording("hotato-output/session.wav", max_dead_air_sec=4.0).assert_ok()
 
-or from a shell:  hotato autopsy hotato-output/session.wav
+or from a shell:  hotato check hotato-output/session.wav
 
 The recording reads a session that ran at real time (a transport). Frames
 pushed by pipecat.tests.utils.run_test arrive faster than real time, so their

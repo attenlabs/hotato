@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Hotato Guardian / Fleet
 
 Guardian/Fleet runs Hotato's capture → scan → trust → label → contract →

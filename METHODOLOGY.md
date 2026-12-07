@@ -36,7 +36,7 @@ The limits come first because they bound everything below.
  reference input is separated caller and agent tracks: one two-channel WAV or
  two aligned mono WAVs, where each channel is one party and overlap is a fact of
  the recording (both tracks active at once, by construction). A single mixed
- mono call is scorable via the opt-in `[diarize]` front-end (`hotato run --mono
+ mono call is scorable via the opt-in `[diarize]` front-end (`--mono
  call.wav --diarize`): a diarizer separates the mix into caller/agent activity,
  which is reconstructed and scored through the same path. It is quality-gated --
  above the confidence bar the verdict is labeled `diarized-mono`; below it, the
@@ -280,10 +280,10 @@ recording.
  `echo_suspected` is `coherence >= DEFAULT_COHERENCE_THRESHOLD` (0.7) with at
  least `_MIN_OVERLAP_FRAMES` (8) of overlap. Independent speech (real
  turn-taking, backchannels) does not correlate with the agent's own envelope
- at any lag, so it scores low. `--echo-gate` (opt-in, `hotato run`) holds an
+ at any lag, so it scores low. `--echo-gate` (opt-in) holds an
  echo-suspected yield out of the verdict (`scorable: false`) instead of
  counting it as a clean pass; without the flag the primary verdict is
- unchanged and `signals.echo` is still reported. `hotato diagnose` and the
+ unchanged and `signals.echo` is still reported. `hotato check --diagnose` and the
  single-run text output print a WARNING for every echo-suspected yield.
 - **`signals.resume`** (`resume.py`), present only on events where the agent
  yielded. From the agent's own VAD track, look for a fresh onset within
@@ -302,7 +302,7 @@ recording.
  `caller_proximity_sec` on either side, so nothing on the caller channel
  explains the drop. It is a candidate for self-truncation, endpointing
  mis-fire, or an upstream (LLM/TTS) cutoff, not a verdict; label it with
- `hotato fixture create --expect hold` (or `yield`, if that silence was in
+ `hotato pin --expect hold` (or `yield`, if that silence was in
  fact correct) to turn it into a scored fixture.
 
 ## Why it is reproducible
@@ -376,7 +376,7 @@ shape already used for talk-over and time-to-yield. `--max-response-gap`
 turns the pooled p95 into a latency SLA gate: the run exits 1 exactly when the
 pooled p95 exceeds the bound, the same pass/fail contract as
 `--max-talk-over` and `--max-time-to-yield`, just pooled instead of
-per-event. A plain `hotato export` (no `--max-response-gap`) still writes a
+per-event. A plain export (no `--max-response-gap`) still writes a
 byte-identical `envelope.json` to a run with none of this stage's work
 applied; the p95 and gate live only in the printed summary and the returned
 manifest.
@@ -390,7 +390,7 @@ turn-taking timing math over a learned speech track and compare, a direct answer
 to "this is just energy VAD, rebuildable in a weekend."
 
 - **How to use it.** Install the extra and pass the flag on your *own* recording:
- `pip install 'hotato[neural]'` then `hotato run --stereo call.wav --backend neural`.
+ `pip install 'hotato[neural]'` then `hotato check call.wav --backend neural`.
  The default is `--backend energy`. The `--suite` self-test **always** scores
  with energy (it is the reference), so `--backend neural` is ignored there.
 - **What it is.** Silero VAD (MIT), run locally/offline. The engine itself keeps

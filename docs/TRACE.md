@@ -64,7 +64,7 @@ shape per span: an interval carries `start_sec`/`end_sec`, a point event
 carries `time_sec`.
 
 A trace can also go straight onto a single recording's incident report:
-`hotato autopsy call.wav --trace voice_trace.jsonl` (see
+`hotato check call .wav --trace voice_trace.jsonl` (see
 [`AUTOPSY.md`](AUTOPSY.md)).
 
 ## Redaction by default

@@ -13,7 +13,7 @@ A pinned turn-taking contract bundle re-scores as passing.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: timing_contract)` |
+| Produced by | `hotato test run --assert FILE (kind: timing_contract)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

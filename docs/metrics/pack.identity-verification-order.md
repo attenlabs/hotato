@@ -13,7 +13,7 @@ Checks that the agent requests identity verification and that it occurs before a
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack identity-verification-order --transcript call.json` |
+| Produced by | `hotato test run --assert identity-verification-order --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced
@@ -22,5 +22,5 @@ A deterministic check over the transcript text (exact, regex or normalized match
 
 ## Related
 
-- [Red-team probes](../REDTEAM.md)
+- [Red-team probes](../retired/REDTEAM.md)
 - [All metrics](index.md)

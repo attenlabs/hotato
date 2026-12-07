@@ -13,7 +13,7 @@ The longest post-resume run is unusually long, a timing sign of re-answering fro
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | bool |
-| Produced by | `hotato run --stereo call.wav --format json` |
+| Produced by | `hotato check call.wav --onset SECONDS --expect yield --format json` |
 | Registry | `envelope.v1 events[].signals.resume.restart_suspected` |
 
 ## How it is produced

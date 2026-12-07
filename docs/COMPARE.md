@@ -52,7 +52,7 @@ from the recording and the trace: it measures what happened, pins what must not
 happen again, and proves a candidate against it. Run the runtime layer that
 makes your median call good; run hotato so the failure a caller hit last week
 stays fixed on every push. The frozen moment a runtime layer got wrong is
-exactly what `hotato investigate label` pins and `hotato prove` re-verifies.
+exactly what `hotato pin` pins and `hotato prove` re-verifies.
 
 ## What the scoring claims, precisely
 

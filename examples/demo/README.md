@@ -58,6 +58,6 @@ PYTHONPATH=src python3 -m hotato.cli run --suite barge-in \
 PYTHONPATH=src python3 -m hotato.cli run --suite barge-in --format text
 ```
 
-The published equivalents are `uvx hotato run …` (once the package is
+The published equivalents are `uvx hotato check …` (once the package is
 installed); this script uses the in-repo module form so it runs straight from a
 checkout.

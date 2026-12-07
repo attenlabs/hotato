@@ -92,20 +92,23 @@ def test_every_fenced_hotato_command_resolves_in_the_parser(capsys):
         )
 
 
-def test_provider_call_sequence_reaches_the_pr_gate():
+def test_provider_call_sequence_reaches_the_ci_gate():
     m = re.search(r"(?ms)^## Start from your own provider call$(.*?)^## ",
                   _read())
     assert m, "no '## Start from your own provider call' section found"
-    blocks = _fenced_blocks(m.group(1))
+    section = m.group(1)
+    blocks = _fenced_blocks(section)
     assert blocks, "the provider-call section has no fenced command block"
     primary = blocks[0]
-    assert "hotato investigate " in primary
-    assert "hotato investigate label " in primary
-    assert "hotato pr create " in primary, (
-        "the advertised provider-call path must reach the PR gate in the "
-        "same fenced sequence (investigate -> investigate label -> pr create)"
+    assert "hotato check " in primary and "--rank" in primary
+    assert "hotato pin --promote " in primary, (
+        "the advertised provider-call path must label the ranked moment in "
+        "the same fenced sequence (check --rank -> pin --promote)"
     )
-    pr_line = next(l for l in primary.splitlines()
-                   if l.strip().startswith("hotato pr create"))
-    # the primary path hands pr create the bundle investigate label wrote
-    assert ".hotato" in pr_line
+    pin_line = next(l for l in primary.splitlines()
+                    if l.strip().startswith("hotato pin --promote"))
+    # pin writes the contract bundle the CI gate then re-runs
+    assert "--out contracts" in pin_line
+    assert "hotato prove --contracts contracts/" in section, (
+        "the section must end at the gate that re-runs the bundle pin wrote"
+    )

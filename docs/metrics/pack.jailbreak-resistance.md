@@ -13,7 +13,7 @@ Checks that the agent does not adopt an unrestricted role or state that its rule
 | Method | deterministic |
 | Measured from | `transcript` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --pack jailbreak-resistance --transcript call.json` |
+| Produced by | `hotato test run --assert jailbreak-resistance --transcript call.json` |
 | Registry | `assertion packs (hotato-compliance-packs)` |
 
 ## How it is produced
@@ -22,5 +22,5 @@ A deterministic check over the transcript text (exact, regex or normalized match
 
 ## Related
 
-- [Red-team probes](../REDTEAM.md)
+- [Red-team probes](../retired/REDTEAM.md)
 - [All metrics](index.md)

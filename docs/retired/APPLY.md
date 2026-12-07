@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # hotato apply: the guarded, clone-only staged apply
 
 `hotato apply` turns a `hotato patch` artifact into a staging assistant
@@ -77,10 +79,10 @@ the same battery through the SOURCE (`before/`) and the CLONE (`after/`),
 then verify:
 
 ```
-hotato verify --before before/ --after after/ --policy hotato.verify.yaml
+hotato prove --before before/ --after after/ --policy hotato.verify.yaml
 ```
 
-`hotato verify` reports coincidence, not causation. Its policy is the
+`hotato prove` reports coincidence, not causation. Its policy is the
 anti-bandaid gate: a fix passes only when every guardrail holds
 (including `max_new_false_yields` on the hold fixtures) and every target
 is met -- a patch that just makes the agent yield to everything gets

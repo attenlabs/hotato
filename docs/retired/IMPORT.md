@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Import tests from another platform
 
 `hotato import <vendor>` reads tests written for another voice-agent testing
@@ -22,10 +24,10 @@ Under `--out` (default `hotato-tests/<vendor>`):
 
 | File | What it holds | Used by |
 |---|---|---|
-| `scenarios/NNN-<name>.yaml` | one test case each: persona, goal, success criteria, forbidden behaviours, expected tool calls, variables, repeat, max turns | `hotato test run` ([TESTS.md](TESTS.md)) |
+| `scenarios/NNN-<name>.yaml` | one test case each: persona, goal, success criteria, forbidden behaviours, expected tool calls, variables, repeat, max turns | `hotato test run` ([TESTS.md](../TESTS.md)) |
 | `incomplete/<name>.json` | cases with no success criterion; add one, then move the file into `scenarios/` | edit by hand |
-| `assertions.json` | exact and regex transcript checks (`assert.v1`) | `hotato assert run --assertions` ([ASSERTIONS.md](ASSERTIONS.md)) |
-| `rubrics.json` | LLM-judged metrics as judge rubrics (`rubric.v1`) | `hotato rubric run --rubrics` ([RUBRIC.md](RUBRIC.md)) |
+| `assertions.json` | exact and regex transcript checks (`assert.v1`) | `hotato assert run --assertions` ([ASSERTIONS.md](../ASSERTIONS.md)) |
+| `rubrics.json` | LLM-judged metrics as judge rubrics (`rubric.v1`) | `hotato rubric run --rubrics` ([RUBRIC.md](../RUBRIC.md)) |
 | `import-report.json` | every mapped field, every unmapped field with its value and reason, warnings | you |
 
 Each case keeps a `notes` list (for example "the persona is generic; Coval keeps
@@ -176,7 +178,7 @@ API: `GET /test_framework/v2/scenarios/`, `/test_framework/v2/metrics/`,
 | `expected_outcome_prompt` | success criteria |
 | `dynamic_variable_values` | case variables |
 | LLM metrics (`prompt`, `description`) | judge rubric |
-| Python metrics (`custom_code`) | not mapped; the code is kept in the report to port to a custom metric ([CUSTOM-METRICS.md](CUSTOM-METRICS.md)) |
+| Python metrics (`custom_code`) | not mapped; the code is kept in the report to port to a custom metric ([CUSTOM-METRICS.md](../CUSTOM-METRICS.md)) |
 | conditional actions, `max_duration`, telephony, mocked tools | not mapped, kept in the report |
 
 ## Notes

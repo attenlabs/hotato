@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Counterexamples: reduce one scripted failure to a verified repro
 
 `hotato counterexample` takes one failing deterministic scripted scenario,
@@ -43,27 +45,13 @@ the behavior of a deployed agent.
 
 ## Run the example
 
-The repository example: three caller turns, two mock tools, two state
-records. The selected assertion fails because order `A-1` remains `pending`
-instead of `posted`.
-
-```bash
-sh examples/counterexample/run.sh
-```
-
-The script compiles a private capsule in a new temporary directory, verifies
-the proof, reproduces the reduced fixture, checks predicate semantics, and
-exports a non-runnable share-safe projection, leaving both directories in
-place and printing their paths.
-
-Run the steps directly:
+The repository example (examples/counterexample/) was removed with the retirement of this command. The steps below name its files as a template for your own scenario and test files.
 
 ```bash
 hotato counterexample compile \
-  --scenario examples/counterexample/refund-not-posted.scenario.json \
-  --test examples/counterexample/refund-not-posted.test.json \
+  --scenario refund-not-posted.scenario.json \
+  --test refund-not-posted.test.json \
   --target refund-posted \
-  --workspace examples/counterexample \
   --out /tmp/refund-not-posted.hotato-repro
 
 hotato counterexample verify /tmp/refund-not-posted.hotato-repro
@@ -511,5 +499,4 @@ The JSON carries the command kind, exit code, capsule/failure identities, and
 the command-specific proof or reduction fields. `predicate` communicates only
 through its process exit.
 
-See the complete runnable fixture in
-[`examples/counterexample/`](../examples/counterexample/).
+The runnable example that used to live in `examples/counterexample/` was removed.

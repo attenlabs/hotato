@@ -216,7 +216,7 @@ self-contained file with inline CSS and SVG, per-event timelines, analytics,
 a frame inspector, and print CSS for PDF. `build_report_md` mirrors it as
 Markdown tables. `write_report` builds in `fmt` (`"html"` or `"md"`), writes
 to `path`, and returns the envelope. Pass `base` (a prior envelope, e.g.
-loaded from `hotato run --format json`) to render per-scenario regression
+loaded from `hotato check --onset 3 --format json`) to render per-scenario regression
 deltas; `base_label` names it on the page.
 
 ```python
@@ -420,7 +420,7 @@ The v1 source is the base scripted scenario at the selected seed. A
 `variation_matrix` is recorded as unapplied and may be removed during
 reduction; compile a concrete scenario when a specific expanded run matters.
 Full scope, artifacts, commands, and claim ceiling:
-[`COUNTEREXAMPLES.md`](COUNTEREXAMPLES.md).
+[`COUNTEREXAMPLES.md`](retired/COUNTEREXAMPLES.md).
 
 ## MCP tool
 

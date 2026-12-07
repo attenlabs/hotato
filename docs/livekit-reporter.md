@@ -42,7 +42,7 @@ Per session, under `hotato-output/<label>/` (the label defaults to
 | --- | --- |
 | `turn-taking.json` | the turn-taking report: `talk_over`, `barge_in`, `dead_air` and `response_latency`, each measured and checked against its limit, plus every incident with its time |
 | `events.jsonl` | one line per session event (user and agent state changes, false interruptions, overlapping speech, tool batches, errors, close), each with `t_sec` on the recording's timeline |
-| `livekit-<sha>.wav` | the decoded recording; `hotato autopsy` opens it as an HTML report |
+| `livekit-<sha>.wav` | the decoded recording; `hotato check` opens it as an HTML report |
 | `summary.txt` | the PASS/FAIL summary, also logged on the `hotato.livekit` logger |
 
 The checks and their default limits are the ones in

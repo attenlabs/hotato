@@ -13,7 +13,7 @@ Share of samples at or above 0.99 of full scale, per channel.
 | Method | deterministic |
 | Measured from | `audio` |
 | Unit | ratio |
-| Produced by | `hotato report --stereo call.wav (acoustic table)` |
+| Produced by | `hotato check call.wav --out report.html (acoustic table)` |
 | Registry | `acoustic.channel_acoustics` |
 
 ## How it is produced

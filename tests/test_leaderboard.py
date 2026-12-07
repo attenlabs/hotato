@@ -524,7 +524,7 @@ def test_cli_usage_errors_exit_2(tmp_path, capsys):
 # --- method doc lockstep -------------------------------------------------------------
 
 def test_method_doc_names_the_battery_version_scenarios_and_metrics():
-    text = open(os.path.join(ROOT, "docs", "LEADERBOARD-METHOD.md"), encoding="utf-8").read()
+    text = open(os.path.join(ROOT, "docs", "retired", "LEADERBOARD-METHOD.md"), encoding="utf-8").read()
     assert f"Battery version: `{B.BATTERY_VERSION}`" in text
     assert f"default is {H.DEFAULT_REPEATS}" in text
     for sid in B.scenario_ids():

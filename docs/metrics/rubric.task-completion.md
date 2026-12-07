@@ -13,7 +13,7 @@ Judges whether the agent carried out the task the caller called about and confir
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --pack task-completion --transcript call.json` |
+| Produced by | `hotato test run --rubric task-completion --transcript call.json` |
 | Registry | `rubric packs (hotato-rubric-packs)` |
 
 ## How it is produced

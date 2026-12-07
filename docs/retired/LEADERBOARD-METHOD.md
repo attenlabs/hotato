@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Turn-taking leaderboard: method
 
 The turn-taking leaderboard ranks voice-agent platforms on how they handle the

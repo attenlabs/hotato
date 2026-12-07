@@ -10,7 +10,7 @@ conversation artifacts + suite report under ``--out``, and prints the REAL count
 (runs, valid, pass/fail/inconclusive per dimension, SIMULATOR_INVALID) and the
 wall time.
 
-Browse the result:  ``hotato serve --workspace reference --registry <registry>``
+Browse the result:  ``hotato ui --workspace reference --registry <registry>``
 
 Usage:
     python examples/reference-agent/run_reference.py
@@ -84,7 +84,7 @@ def main(argv=None) -> int:
           f"(the reference agent carries 4 intentional defects, so the suite "
           f"gates: exit_code=1 is expected)")
     print()
-    print(f"browse: hotato serve --workspace {args.workspace} --registry {args.registry}")
+    print(f"browse: hotato ui --workspace {args.workspace} --registry {args.registry}")
     # Demo default: exit 0 (the run succeeded). --gate mirrors the suite's exit
     # code so this doubles as a CI gate.
     return result["exit_code"] if args.gate else 0

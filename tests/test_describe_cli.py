@@ -43,6 +43,7 @@ _ALL_SUBCOMMANDS = [
     "observe report",
     "assert", "assert init", "assert run", "assert packs", "assert metrics",
     "test", "test run", "test new", "test from-call",
+    "test packs", "test verify", "test validate", "test generate", "test calibrate",
     "suite", "suite run",
     "release", "release compare",
     "baseline", "baseline check",
@@ -51,7 +52,7 @@ _ALL_SUBCOMMANDS = [
     "scenario", "scenario init", "scenario generate", "scenario validate",
     "generate", "import",
     "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
-    "ui", "ui import",
+    "ui", "ui-console", "ui-console import",
     "optimize",
     "leaderboard",
     "conversation", "conversation verify",
@@ -228,12 +229,18 @@ def test_describe_json_classifies_every_top_level_command_by_surface(capsys):
     manifest = json.loads(capsys.readouterr().out)
 
     surfaces = {c["name"]: c for c in manifest["subcommands"]}
-    assert {c["surface"] for c in surfaces.values()} == {"public", "lab"}
+    assert {c["surface"] for c in surfaces.values()} == {"public", "lab", "retired", "internal"}
     for name, c in surfaces.items():
         if c["surface"] == "public":
             assert name in cli._PUBLIC_SURFACE
             assert c["canonical"] == name
             assert c["compat_alias"] is None
+        elif c["surface"] == "internal":
+            assert name in cli._INTERNAL_COMMANDS and name not in cli._PUBLIC_SURFACE
+        elif c["surface"] == "retired":
+            assert name not in cli._PUBLIC_SURFACE
+            assert c["canonical"] == name and c["compat_alias"] is None
+            assert "retired" in c and c["retired"]["wave"] in (1, 2, 3)
         else:
             assert name not in cli._PUBLIC_SURFACE
             assert c["canonical"] == f"lab {name}"
@@ -266,12 +273,13 @@ def test_describe_text_is_readable_and_deterministic(capsys):
     assert "hotato" in first
     # Lab commands render under their canonical `hotato lab` spelling, with
     # the still-working top-level spelling stated beside them.
-    assert "hotato lab run" in first
-    assert "hotato lab benchmark compare" in first
-    assert "hotato lab fixture create" in first
-    assert "(also invocable as: hotato run)" in first
+    assert "hotato lab bench run" in first
+    assert "hotato lab trace ingest" in first
+    assert "(also invocable as: hotato bench)" in first
+    # A retired command renders at the top level with its replacement named.
+    assert "(retired, goes in the next release; use: hotato check WAV" in first
     # Public commands render at the top level, unprefixed.
-    assert "hotato autopsy" in first
+    assert "hotato check" in first
     assert "exit codes:" in first
 
     cli.main(["describe", "--format", "text"])

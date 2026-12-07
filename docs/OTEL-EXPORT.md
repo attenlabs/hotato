@@ -15,7 +15,7 @@ pip install 'hotato[otel]'        # opentelemetry-sdk + OTLP/HTTP exporter (Apac
 
 | Where | How |
 | --- | --- |
-| CLI | `hotato autopsy call.wav --otel` (or `HOTATO_OTEL_EXPORT=1`), optional `--otel-endpoint URL` |
+| CLI | `hotato check call .wav --otel` (or `HOTATO_OTEL_EXPORT=1`), optional `--otel-endpoint URL` |
 | Python | `report.to_otel()` on a turn-taking report, or `hotato.integrations.otel.export_report(result)` |
 | Pytest | `check_recording(path).to_otel()` before `.assert_ok()` |
 
@@ -93,7 +93,7 @@ call's real start instead, so the spans line up with the agent's own trace.
 
 ## Delivery
 
-`hotato autopsy --otel` prints the trace id and the endpoint it handed the
+`hotato check --otel` prints the trace id and the endpoint it handed the
 spans to. The OpenTelemetry SDK logs a delivery error (a wrong key, an
 unreachable host) rather than raising it, so check the tool's UI or the
 logged warning when a trace does not appear. `docs/EGRESS.md` lists this

@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # One pull-request comment per CI run: `hotato pr comment`
 
 When hotato gates a pull request, the review page should show what broke
@@ -163,5 +165,5 @@ login `GET /user` returns for a personal access token, or the Actions bot for
 the workflow token. A comment by anyone else that quotes the marker is left
 alone, and a new comment is created instead.
 
-Related: [CI.md](CI.md) (the root Action), [CARDS.md](CARDS.md)
-(evidence cards), [REPORTS.md](REPORTS.md) (Failure Records and reports).
+Related: [CI.md](../CI.md) (the root Action), [CARDS.md](CARDS.md)
+(evidence cards), [REPORTS.md](../REPORTS.md) (Failure Records and reports).

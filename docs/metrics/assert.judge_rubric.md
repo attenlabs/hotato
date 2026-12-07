@@ -13,7 +13,7 @@ Your own criterion, scored by the pinned local judge.
 | Method | judged |
 | Measured from | `judge` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato rubric run --rubrics FILE (kind: judge_rubric)` |
+| Produced by | `hotato test run --rubric FILE (kind: judge_rubric)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

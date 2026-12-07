@@ -8,9 +8,9 @@
 #
 # Real-call flow, not the synthetic battery: hotato scan finds candidate
 # turn-taking moments in a real recorded call (an operator-recorded probe
-# against a voice agent on default interruption settings), hotato run scores
+# against a voice agent on default interruption settings), hotato check scores
 # the missed-interruption moment against a yield expectation and reports the
-# measured FAIL, then hotato fixture create promotes that exact real moment
+# measured FAIL, then hotato pin promotes that exact real moment
 # into a permanent regression fixture. Same recording, same GIF, every time:
 # this tape is the deterministic source for the README's animated proof. The
 # final frame is always the fixture-create SUCCESS, never an error.
@@ -39,10 +39,10 @@ Type "uvx hotato scan --stereo corpus/vapi-defaults/audio/vapi-default-10-quiet-
 Enter
 Sleep 1000ms
 
-Type "uvx hotato run --stereo corpus/vapi-defaults/audio/vapi-default-10-quiet-interrupt.example.wav --onset 2.00 --expect yield"
+Type "uvx hotato check corpus/vapi-defaults/audio/vapi-default-10-quiet-interrupt.example.wav --onset 2.00 --expect yield"
 Enter
 Sleep 1300ms
 
-Type "uvx hotato fixture create --stereo corpus/vapi-defaults/audio/vapi-default-10-quiet-interrupt.example.wav --onset 2.00 --expect yield --id demo-missed-interrupt --out /tmp/hotato-demo-fixture"
+Type "uvx hotato pin --stereo corpus/vapi-defaults/audio/vapi-default-10-quiet-interrupt.example.wav --onset 2.00 --expect yield --id demo-missed-interrupt --out /tmp/hotato-demo-fixture"
 Enter
 Sleep 2000ms

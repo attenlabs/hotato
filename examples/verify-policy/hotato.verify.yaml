@@ -1,6 +1,6 @@
-# hotato.verify.yaml -- the policy that gates `hotato verify`.
+# hotato.verify.yaml -- the policy that gates `hotato prove`.
 #
-#   hotato verify --before before.json --after after.json --policy hotato.verify.yaml
+#   hotato prove --before before.json --after after.json --policy hotato.verify.yaml
 #
 # The check passes only if EVERY guardrail holds AND EVERY target is met, so a
 # fix cannot pass by improving one axis while regressing (or never testing) the

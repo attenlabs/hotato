@@ -242,12 +242,12 @@ recording. Its threat surface, and the controls on it:
   redirect, and atomic write. The API key is never attached to a
   pre-signed media URL from the vendor's JSON response.
 
-See [`docs/DRIVE-A-CALL.md`](DRIVE-A-CALL.md) and the drive-a-call rows in
+See [`docs/DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md) and the drive-a-call rows in
 [`docs/EGRESS.md`](EGRESS.md).
 
-## Team workspace (`hotato serve`): a new local listening socket
+## Team workspace (`hotato ui`): a new local listening socket
 
-`hotato serve` (`src/hotato/serve/`, wired into the CLI) opens a new local
+`hotato ui` (`src/hotato/serve/`, wired into the CLI) opens a new local
 HTTP listening socket to serve the conversation-QA views over the
 fleet registry and evidence store. Its threat surface, and the controls on
 it:

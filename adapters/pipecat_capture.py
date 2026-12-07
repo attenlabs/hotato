@@ -189,7 +189,7 @@ def capture_to_wav(
 # The public `capture(...)` this adapter exposes: inject a caller stimulus into
 # your pipeline, record the agent's TTS via a 2-channel AudioBufferProcessor, and
 # write the two-channel WAV. For the one-line observer that records each call
-# in production, run:  hotato setup --stack pipecat
+# in production, run:  hotato connect --setup pipecat
 capture = capture_to_wav
 
 

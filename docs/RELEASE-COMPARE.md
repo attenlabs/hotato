@@ -1,11 +1,11 @@
-# `hotato release compare`: diff two releases, per dimension
+# `hotato prove --release`: diff two releases, per dimension
 
-`hotato release compare BASELINE CANDIDATE` reads two releases from the fleet
+`hotato prove --release BASELINE CANDIDATE` reads two releases from the fleet
 registry and reports what moved between them -- `BASELINE` first, `CANDIDATE`
 second. It reports movement only; gating a release on that movement is a
 separate step (a `required_for_release` suite).
 
-Each release is a snapshot recorded by [`hotato suite run`](SUITE-RUN.md).
+Each release is a snapshot recorded by [`hotato prove --suite`](SUITE-RUN.md).
 Run the same suite twice under two stable `--release` ids in the same
 workspace and registry, then diff them.
 
@@ -42,7 +42,7 @@ releases ran.
 ## Compare
 
 ```bash
-hotato release compare reference-agent-v1 reference-agent-rc2
+hotato prove --release reference-agent-v1 reference-agent-rc2
 ```
 
 `--workspace`/`-w ID` selects the fleet-registry workspace (default `default`);
@@ -66,7 +66,7 @@ python run_reference.py --release reference-agent-v1
 python run_reference.py --generate --release reference-agent-rc2
 
 # diff them (same workspace + registry both runs recorded into)
-hotato release compare reference-agent-v1 reference-agent-rc2 \
+hotato prove --release reference-agent-v1 reference-agent-rc2 \
     --workspace reference --registry ./.workspace
 ```
 
@@ -77,7 +77,7 @@ two runs to see movement.
 The text output follows this shape (counts here are illustrative placeholders):
 
 ```
-hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace reference)
+hotato prove --release : baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace reference)
 baseline runs=375 conv=375 eval=...  candidate runs=375 conv=375 eval=...
 per-dimension counts (baseline -> candidate, delta; never blended):
   outcome       ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
@@ -104,4 +104,4 @@ all per-scenario status changes:
 
 - [SUITE-RUN.md](SUITE-RUN.md) -- records the releases this command diffs.
 - [CONVERSATION-TEST.md](CONVERSATION-TEST.md) -- the per-dimension scorecard model.
-- [WORKSPACE.md](WORKSPACE.md) -- browse the releases and their runs with `hotato serve`.
+- [WORKSPACE.md](WORKSPACE.md) -- browse the releases and their runs with `hotato ui`.

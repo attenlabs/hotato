@@ -81,8 +81,18 @@ def parse_error(example: str):
     return None
 
 
+def live(man: dict) -> list:
+    """The commands the reference teaches: retired ones are left out (they run, print
+    their replacement, and are listed in docs/RETIRED.md)."""
+    return [c for c in man["subcommands"] if c.get("surface") not in ("retired", "internal")]
+
+
+def _live_subs(c: dict) -> list:
+    return [s for s in (c.get("subcommands") or []) if "retired" not in s]
+
+
 def problems(man: dict, examples: dict) -> list:
-    names = [c["name"] for c in man["subcommands"]]
+    names = [c["name"] for c in live(man)]
     out = []
     for name in names:
         if not examples.get(name):
@@ -107,7 +117,7 @@ def _anchor(name: str) -> str:
 def _purpose(cmd: dict) -> str:
     p = " ".join((cmd.get("purpose") or "").split())
     if p.startswith("usage:"):
-        subs = [s["name"].split()[-1] for s in cmd.get("subcommands", [])]
+        subs = [s["name"].split()[-1] for s in _live_subs(cmd)]
         return ("Subcommands: " + ", ".join(f"`{s}`" for s in subs) + ".") if subs else ""
     return p
 
@@ -121,7 +131,7 @@ def _first_sentence(text: str) -> str:
 
 
 def render(man: dict, examples: dict) -> str:
-    cmds = man["subcommands"]
+    cmds = live(man)
     lines = [
         "# Command reference",
         "",
@@ -152,7 +162,7 @@ def render(man: dict, examples: dict) -> str:
         if c.get("canonical") and c["canonical"] != c["name"]:
             lines += [f"Canonical name: `hotato {c['canonical']}` (`hotato {c['name']}` is the "
                       "compatibility alias).", ""]
-        subs = c.get("subcommands") or []
+        subs = _live_subs(c)
         if subs:
             lines.append("Subcommands: " + ", ".join(
                 f"`{s['name']}`" for s in subs) + ".")
@@ -196,7 +206,7 @@ def main(argv=None) -> int:
             print(b, file=sys.stderr)
         if bad:
             return 1
-        print(f"{args.out} is up to date; {len(man['subcommands'])} commands, each with an example.")
+        print(f"{args.out} is up to date; {len(live(man))} commands, each with an example.")
         return 0
     for b in bad:
         print(b, file=sys.stderr)

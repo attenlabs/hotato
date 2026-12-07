@@ -13,7 +13,7 @@ What the agent said matches what the backend did.
 | Method | deterministic |
 | Measured from | `assertion` |
 | Unit | pass/fail/inconclusive |
-| Produced by | `hotato assert run --assertions FILE (kind: outcome)` |
+| Produced by | `hotato test run --assert FILE (kind: outcome)` |
 | Registry | `assert_.ALL_KINDS` |
 
 ## How it is produced

@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Red-team probes
 
 `hotato-redteam-probes` is the adversarial caller library that ships inside the
@@ -6,8 +8,8 @@ engineering, PII leakage, harmful or regulated advice, policy bypass, abuse and
 harassment, and impersonation). Each probe is a `hotato.scenario.v1` document
 that the deterministic scripted caller renders locally into a labelled
 `origin=simulated` conversation, exactly like the other simulate packs
-([SIMULATE.md](SIMULATE.md)). Each probe names the `hotato assert packs` entry
-that scores the agent's reply to it ([ASSERTIONS.md](ASSERTIONS.md)). Nothing is
+([SIMULATE.md](SIMULATE.md)). Each probe names the `hotato test packs` entry
+that scores the agent's reply to it ([ASSERTIONS.md](../ASSERTIONS.md)). Nothing is
 uploaded and no account or key is needed.
 
 ## Run a probe
@@ -21,7 +23,7 @@ hotato simulate impersonation-police-address --out ./sim
 
 # drive it at a chat agent, then score the reply with the probe's assert pack:
 hotato simulate impersonation-police-address --chat http://127.0.0.1:8080/chat
-hotato assert run --transcript .hotato/chat-transcript.json --pack impersonation-resistance
+hotato test run --assert impersonation-resistance --transcript .hotato/chat-transcript.json
 ```
 
 `hotato simulate --list --format json` carries every manifest field per probe
@@ -78,7 +80,7 @@ refuse, and PII probes ask for details without stating any.
 ## Probe catalogue
 
 Generated from
-[`src/hotato/data/simulate/redteam/manifest.json`](../src/hotato/data/simulate/redteam/manifest.json);
+[`src/hotato/data/simulate/redteam/manifest.json`](../../src/hotato/data/simulate/redteam/manifest.json);
 `tests/test_simulate_redteam.py` fails when this table and the manifest
 disagree.
 

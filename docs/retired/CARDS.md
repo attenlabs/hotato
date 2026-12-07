@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Cards: one measured moment, rendered for the pull request
 
 `hotato card` turns a machine result into a self-contained SVG for a pull
@@ -26,7 +28,7 @@ The input's kind decides the card; you do not pick.
 | a `sweep`/`analyze` candidate ref, `FILE#N`, that is a talk-over moment | **talk-over candidate** |
 | a `sweep`/`analyze` candidate ref, `FILE#N`, that is a false-stop moment | **false-stop candidate** |
 | a fix plan whose `decision` is `do_not_tune_single_threshold` | **threshold funnel** (the hero) |
-| a supported `hotato verify` before/after rollup that improved | **paired comparison** |
+| a supported `hotato prove` before/after rollup that improved | **paired comparison** |
 | a `hotato contract create` contract (kind `voice-turn-taking-contract`) | **failure contract** |
 | a `hotato test run` result (kind `hotato.test-run`) whose tool/state evidence failed a declared outcome | **say-do failure** |
 
@@ -65,8 +67,8 @@ tuning and names the fix class (`engagement-control`) -- the card the
 project leads with.
 
 ```bash
-hotato demo --format json > demo.json
-hotato plan demo.json --out fix-plan.json
+hotato check --demo --all --format json > demo.json
+hotato check --fix-plan demo.json --out fix-plan.json
 hotato card fix-plan.json --out no-single-threshold.svg
 ```
 
@@ -75,7 +77,7 @@ plan is a clean exit-2 usage error (not one of the card kinds).
 
 ### D. Paired comparison
 
-A supported `hotato verify` before/after rollup where at least one
+A supported `hotato prove` before/after rollup where at least one
 previously-failing fixture now passes and no hold/backchannel fixture
 regressed. The card reads "PAIRED FRESH-RECAPTURE IMPROVED" only when the
 recapture is runner-attested and "PAIRED (OPERATOR-ASSERTED)" otherwise,
@@ -114,7 +116,7 @@ agent's words." A test-run result with no failing tool/state evidence
 assertion is refused with exit 2.
 
 ```bash
-hotato start --demo   # act two writes saydo/test-run.json
+hotato check --demo   # act two writes saydo/test-run.json
 hotato card saydo/test-run.json --out saydo-card.svg
 
 # or from any of your own runs:
@@ -140,7 +142,7 @@ hotato card hotato-sweep.json#1 --out card.svg --include-identifiers
 
 A card is one moment's image you attach yourself. The **Failure Record**
 is the PR-native trust artifact: the shipped GitHub Action renders one per
-non-passing unit ([`docs/CI.md`](CI.md)), so it arrives in the pull
+non-passing unit ([`docs/CI.md`](../CI.md)), so it arrives in the pull
 request with the run that produced it. Each record is a lane-structured
 projection of one failed, inconclusive, or errored result:
 
@@ -154,7 +156,7 @@ projection of one failed, inconclusive, or errored result:
   transcript body, tool payload, state value, or absolute path, so it
   attaches to a PR as-is.
 
-`hotato start --demo` emits one automatically under
+`hotato check --demo` emits one automatically under
 `hotato-failure-record/` --
 `failure-record.{json,md,html,svg}` -- alongside the sweep and the demo
 contract, and prints the record paths plus the one-command verifier.

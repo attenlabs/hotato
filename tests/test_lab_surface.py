@@ -19,7 +19,7 @@ import argparse
 
 import pytest
 
-from hotato import cli
+from hotato import cli, retire
 
 
 def _top_subparsers(parser):
@@ -45,7 +45,7 @@ def _lab_names(parser):
 #: second spelling of it, not a second command. argparse gives an alias its own
 #: entry in ``choices`` but no line of its own in ``--help``, which is what we
 #: want: one command, one line, either spelling accepted.
-_PUBLIC_ALIASES = {"autopsy": "check"}
+_PUBLIC_ALIASES = {}
 
 
 def test_top_level_help_lists_exactly_the_public_surface():
@@ -64,8 +64,11 @@ def test_every_registered_command_is_public_or_lab_never_both():
     parser = cli.build_parser()
     registered = set(_top_subparsers(parser).choices)
     lab = _lab_names(parser)
-    assert lab == registered - cli._PUBLIC_SURFACE
+    retired = retire.retired_top_level()
+    # a retired command is neither public nor in the lab listing: it is hidden
+    assert lab == registered - cli._PUBLIC_SURFACE - retired
     assert not (lab & cli._PUBLIC_SURFACE)
+    assert not (lab & retired)
     # the public surface is fully registered, not aspirational
     assert cli._PUBLIC_SURFACE <= registered
 

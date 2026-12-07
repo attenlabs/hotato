@@ -1,10 +1,10 @@
 # explain: root-cause-by-layer, composed from what already exists
 
-`hotato explain` reads a finished result and produces a root-cause
+`hotato check --explain` reads a finished result and produces a root-cause
 attribution: which layer likely failed, whether a fix is safe to try, the
 opposite-risk tradeoff, and a plain next command. It's compositional, not
-a new scoring engine: it reframes `hotato diagnose`'s per-event findings
-and `hotato plan`'s policy gate (a mapped knob, one bounded step, a
+a new scoring engine: it reframes `hotato check --diagnose`'s per-event findings
+and `hotato check --fix-plan`'s policy gate (a mapped knob, one bounded step, a
 passing opposite-risk fixture, config-only-safe), plus, for a contract
 bundle, its own trust report, policy bounds, and an attached voice trace
 when present.
@@ -13,17 +13,17 @@ When the evidence can't support picking ONE root cause, explain states
 the reason plainly.
 
 ```bash
-hotato run --suite barge-in --format json > result.json
-hotato explain result.json
+hotato check call.wav --onset 3 --expect yield --format json > result.json
+hotato check --explain result.json
 ```
 
 ## Three input shapes, auto-detected
 
 | Input | Example | Behavior |
 | --- | --- | --- |
-| Run envelope | `hotato explain result.json` | Full diagnose + policy-gate attribution, per failing event. |
-| Sweep/analyze candidate ref | `hotato explain hotato-sweep.json#1` | ALWAYS refused: a candidate carries no human label. |
-| Contract bundle directory | `hotato explain contracts/refund-cutoff-001.hotato` | Attributed from the contract's own measurement and policy bounds, or refused when it needs a signal the bundle lacks. |
+| Run envelope | `hotato check --explain result.json` | Full diagnose + policy-gate attribution, per failing event. |
+| Sweep/analyze candidate ref | `hotato check --explain hotato-sweep.json#1` | ALWAYS refused: a candidate carries no human label. |
+| Contract bundle directory | `hotato check --explain contracts/refund-cutoff-001.hotato` | Attributed from the contract's own measurement and policy bounds, or refused when it needs a signal the bundle lacks. |
 
 ## The attribution shape
 
@@ -48,11 +48,11 @@ a version bump.
  "safe_next_action": one concrete next command, never an auto-apply}
 ```
 
-`fixability` reuses the SAME gate `hotato plan` already enforces:
+`fixability` reuses the SAME gate `hotato check --fix-plan` already enforces:
 
 * `safe_to_patch` -- the failure maps to one setting AND the battery
   already has a passing opposite-risk fixture on that axis (the same
-  coverage `hotato plan` requires before proposing a change).
+  coverage `hotato check --fix-plan` requires before proposing a change).
 * `insufficient_evidence` -- the failure maps to one setting but the
   opposite-risk fixture is missing, so a change couldn't be verified; or
   a contract bundle's policy-bound comparison found a violation with no
@@ -83,8 +83,8 @@ root cause:
   a `contract.json` carries a narrower signal set than a run envelope's
   `diagnose`, so a false stop on `hold` could be a
   backchannel-discrimination miss, ambient noise, or echo bleed. Explain
-  names the ambiguity and points at `hotato run --dump-frames` / `hotato
-  diagnose` on the original envelope for a definitive read.
+  names the ambiguity and points at `hotato check --diagnose` on the
+  original envelope for a definitive read.
 
 ```
 {"event_id":         the refused event, or null,
@@ -141,5 +141,5 @@ Every attribution here is evidence-based: a measurement scoped to root
 cause, with its `evidence_against` and `unknowns` stated on every record.
 `explain` is read-only, like `diagnose` and `plan` -- applying a change
 stays a human decision in your own stack. See
-[`FIX-PLANS.md`](FIX-PLANS.md) and [`FIX-LOOP.md`](FIX-LOOP.md) for the
+[`FIX-PLANS.md`](retired/FIX-PLANS.md) and [`FIX-LOOP.md`](retired/FIX-LOOP.md) for the
 guarded ladder from a plan to a proven fix.

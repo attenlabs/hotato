@@ -5,7 +5,7 @@ Score a REAL Vapi call's turn-taking with one command and only an API key:
 
     export VAPI_API_KEY=<your private key>
     python adapters/vapi_capture.py --call-id <call-id>
-    # or, installed:  hotato capture --stack vapi --call-id <call-id>
+    # or, installed:  hotato scan --from vapi --call-id <call-id>
 
 No SDK, no export step. Vapi produces a two-channel (stereo) recording for
 recorded calls (customer and assistant on separate channels; Vapi does not

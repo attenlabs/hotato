@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Local Piper caller speech
 
 `hotato.piper_tts.PiperCallerTTS` turns caller `say` actions into mono PCM16LE

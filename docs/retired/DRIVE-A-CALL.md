@@ -1,3 +1,5 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # Drive-a-call: originate a call against a live agent, then score it
 
 `hotato capture` scores a call you already ran. Drive-a-call places the
@@ -8,7 +10,7 @@ and unscripted, so it scores unchanged.
 ## The second move, after a first catch on captured calls
 
 You have seen a catch on a recorded call -- a pulled recording
-([`docs/CONNECT.md`](CONNECT.md)), a sweep candidate, or a trace
+([`docs/CONNECT.md`](../CONNECT.md)), a sweep candidate, or a trace
 assertion. Drive-a-call is the next move: instead of waiting for
 production traffic to reproduce the moment, place a call against your
 live agent on demand and score the recording the same way. It reaches the
@@ -96,7 +98,7 @@ the environment:
   (`HOTATO_DRIVE_CUSTOMER_NUMBER`).
 
 The recording download reuses `capture`'s validated, SSRF-safe path. See
-[`docs/EGRESS.md`](EGRESS.md) and [`docs/THREAT-MODEL.md`](THREAT-MODEL.md)
+[`docs/EGRESS.md`](../EGRESS.md) and [`docs/THREAT-MODEL.md`](../THREAT-MODEL.md)
 for the per-command rows.
 
 ## What it costs, and what it proves

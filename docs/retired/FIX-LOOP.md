@@ -1,6 +1,8 @@
+> Retired: this page documents a command that goes in the next release. See [RETIRED.md](../RETIRED.md).
+
 # The closed loop: find -> fix -> prove it's fixed
 
-`hotato diagnose` / `inspect` / `plan` (see [FIX-PLANS.md](FIX-PLANS.md))
+`hotato check --diagnose` / `inspect` / `plan` (see [FIX-PLANS.md](FIX-PLANS.md))
 end at a **proposal**. The closed loop carries it the rest of the way, with
 the two irreversible decisions kept in human hands:
 
@@ -8,7 +10,7 @@ the two irreversible decisions kept in human hands:
    **literal, paste-ready artifact** for your platform. It produces the
    artifact; applying it is your call.
 2. You apply it, in your own stack, and re-capture the failing moments.
-3. **`hotato verify`** scores the old and new runs against each other: a
+3. **`hotato prove`** scores the old and new runs against each other: a
    **battery-scale before/after proof** -- *N of M fixtures that used to
    fail now pass, K of L hold fixtures still pass.*
 4. **`hotato loop`** orchestrates the whole thing and **remembers where it
@@ -26,7 +28,7 @@ Reads a fix plan (schema `hotato.fixplan.v1`) and renders it per platform:
   using the exact field names the plan carries.
 
   ```
-  hotato plan result.json --stack vapi --assistant-id <id> --out fixplan.json
+  hotato check --fix-plan result.json --stack vapi --assistant-id <id> --out fixplan.json
   hotato patch fixplan.json
   ```
   ```
@@ -61,7 +63,7 @@ change) likewise emits no patch, the reason pointing back at the plan.
 false. `--format json` emits the full artifact; `--out PATH` also writes
 it.
 
-## `hotato verify --before <old> --after <new>`: the proof
+## `hotato prove --before <old> --after <new>`: the proof
 
 After you apply the change and re-capture the same fixtures, verify scores
 the old and new run envelopes against each other. Each side is a single
@@ -74,10 +76,10 @@ hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio \
 # ... apply the patch, re-capture the fixtures ...
 hotato run --scenarios tests/hotato/scenarios --audio tests/hotato/audio-new \
     --format json > after.json
-hotato verify --before before.json --after after.json
+hotato prove --before before.json --after after.json
 ```
 
-It reuses the `hotato compare` taxonomy per fixture (`fixed`, `regressed`,
+It reuses the `hotato prove` taxonomy per fixture (`fixed`, `regressed`,
 `improved`, `worse`, `unchanged`, `still_pass`, `not_scorable`) and
 aggregate's pooled-distribution definitions for the before/after talk-over
 and time-to-yield shift. Two axes matter:
@@ -119,7 +121,7 @@ guardrails:
 ```
 
 ```
-hotato verify --before before.json --after after.json --policy hotato.verify.yaml
+hotato prove --before before.json --after after.json --policy hotato.verify.yaml
 ```
 
 - **`target.improve`** is the success criteria: a signed number is a
@@ -158,7 +160,7 @@ default):
 
   > you have N candidate moment(s) awaiting your label.
 
-- **You label the ones that matter** with `hotato fixture create` -- the
+- **You label the ones that matter** with `hotato pin` -- the
   yield/hold intent always comes from a human.
 
 - **Next run, with those fixtures present** (`--fixtures DIR`): runs them,
@@ -166,11 +168,11 @@ default):
   a guarded fix. Stage `awaiting_verify`:
 
   > a fix plan is ready; apply it with hotato patch, then prove it with
-  > hotato verify.
+  > hotato prove .
 
 ```
 hotato loop ./recordings                          # run 1: discover
-hotato fixture create --stereo rec.wav --onset 12.4 \
+hotato pin --stereo rec.wav --onset 12.4 \
     --expect yield --id refund-001 --out tests/hotato
 hotato loop ./recordings --fixtures tests/hotato   # run 2: plan
 ```
@@ -187,8 +189,8 @@ real, and whether to fix it.
 |---|---|---|
 | `hotato patch` | `0` | a patch (config artifact or the engagement-control pointer) was produced |
 | `hotato patch` | `2` | input is not a fix plan, or is unreadable |
-| `hotato verify` | `0` | the rollup was produced (a low-n claim is refused but still exits 0) |
-| `hotato verify` | `1` | a gate you opted into failed: `--fail-on-regression` and a fixture regressed or got worse, or `--policy` and a guardrail was violated or a `target.improve` criterion wasn't met |
-| `hotato verify` | `2` | usage error, unreadable input, an invalid `--policy` file, or no fixtures pair |
+| `hotato prove` | `0` | the rollup was produced (a low-n claim is refused but still exits 0) |
+| `hotato prove` | `1` | a gate you opted into failed: `--fail-on-regression` and a fixture regressed or got worse, or `--policy` and a guardrail was violated or a `target.improve` criterion wasn't met |
+| `hotato prove` | `2` | usage error, unreadable input, an invalid `--policy` file, or no fixtures pair |
 | `hotato loop` | `0` | advanced or re-reported state |
 | `hotato loop` | `2` | no folder on the first run, an unreadable state file, or a path that isn't a folder |
