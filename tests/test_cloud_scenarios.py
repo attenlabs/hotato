@@ -572,6 +572,7 @@ def test_evaluators_review_and_alerts_templates_render(tmp_path):
                                                           detail=None, **common))
     assert "Nothing to review" in html
     from hotato import monitor as mon
+    from hotato.cloud import web
     html = env.get_template("alerts.html").render(**_page(
         text="[]", rules=[{"id": "r1", "when": {"metric": "score", "op": "<", "value": 0.5},
                            "window": None, "channels": ["slack"], "cooldown_min": 5}],
@@ -580,7 +581,9 @@ def test_evaluators_review_and_alerts_templates_render(tmp_path):
         dest_fields=[], dest_set={}, email_to="", smtp_ready=False, dest_error=None,
         dest_saved=None, channels=("slack", "email"), rule_metrics=mon.METRICS,
         rule_ops=tuple(mon.OPS), rule_incidents=("any",), rule_severities=mon.SEVERITIES,
-        rule_error="Rule: bad.", rule_v={"kind": "metric", "channels": ["slack"]}))
+        rule_error="Rule: bad.", rule_v={"kind": "metric", "channels": ["slack"]},
+        rule_kind="metric", history=[], fired_total=0, test_alerts=[], tested=None,
+        metric_label=web.metric_label, fault_names=web.FAULT_NAMES))
     assert "Add rule" in html and "Advanced: edit the rules as JSON" in html
     assert "/alerts/rules/r1/delete" in html and "Rule: bad." in html
 
