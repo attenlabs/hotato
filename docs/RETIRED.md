@@ -27,7 +27,6 @@ The hosted team app, the leaderboard builder, the prompt optimiser, the competit
 
 | Retired command | Use instead |
 |---|---|
-| `hotato cloud` | No replacement: the hosted team app is retired; hotato ui is the local viewer |
 | `hotato leaderboard` | No replacement: the public leaderboard builder is retired |
 | `hotato optimize` | No replacement: the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts |
 | `hotato import` | No replacement: the competitor test-format importers are retired; write the case as a hotato test |

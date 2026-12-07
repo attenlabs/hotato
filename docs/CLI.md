@@ -29,6 +29,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
+| [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
 | [`ui-console`](#hotato-ui-console) | Run the console on this machine (needs pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
@@ -312,6 +313,25 @@ Example:
 
 ```bash
 hotato ui --no-open
+```
+
+<a id="hotato-cloud"></a>
+
+## hotato cloud
+
+The team web app (optional extra: pip install 'hotato[cloud]'). One docker compose command self-hosts it. See docs/CLOUD.md.
+
+Canonical name: `hotato lab cloud` (`hotato cloud` is the compatibility alias).
+
+Subcommands: `cloud serve`, `cloud push`, `cloud admin`.
+
+Exit codes:
+
+- `2`: no subcommand given (see hotato cloud serve --help)
+
+Example:
+
+```bash
 ```
 
 <a id="hotato-ui-console"></a>

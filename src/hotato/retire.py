@@ -49,13 +49,11 @@ _BATTERY_WHY = ("scoring a scenario folder or the self-test battery is retired; 
 _SPLIT_WHY = "join the two mono files into one two-channel WAV first, then use hotato check"
 
 
-_GONE_CLOUD = "the hosted team app is retired; hotato ui is the local viewer"
 
 #: Every retired command path. A row also retires every path beneath it unless
 #: a longer row names that path (longest match wins).
 RETIRED: tuple = (
     # ---- wave 1: nothing depends on them ---------------------------------
-    _r("cloud", 1, None, _GONE_CLOUD),
     _r("leaderboard", 1, None, "the public leaderboard builder is retired"),
     _r("optimize", 1, None,
        "the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts"),

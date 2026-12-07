@@ -167,9 +167,17 @@ def test_a_flag_selects_the_variant_notice():
     assert "two-channel WAV" in retire.notice("run", ["--caller", "c.wav", "--agent", "a.wav"])
 
 
+def test_cloud_commands_are_live_and_print_no_retirement_notice():
+    for argv in (["cloud", "serve", "--help"], ["cloud", "admin", "--help"],
+                 ["cloud", "admin", "create-user", "--help"], ["cloud", "push", "--help"]):
+        rc, out, err = _run(argv)
+        assert rc == 0, argv
+        assert "retired" not in (out + err).lower(), argv
+
+
 def test_a_path_under_a_retired_row_is_retired_longest_row_wins():
     assert retire.lookup("fixture create").old == "fixture create"
-    assert retire.lookup("cloud serve").old == "cloud"
+    assert retire.lookup("cloud serve") is None
     assert retire.lookup("vapi health").old == "vapi"
     assert retire.lookup("contract create") is None
     assert retire.lookup("check") is None
