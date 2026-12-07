@@ -128,10 +128,10 @@ def test_webhook_items_carry_the_transcript_the_event_holds():
 
 def test_webhooked_vapi_call_keeps_recording_timeline_and_transcript(tmp_path):
     v = Recording(tmp_path)
-    v.add("vc-ev-1", 1796040000.0, "asst-1", BARGE)
     app = make_app(vendor=v, artifact_dir=str(tmp_path / "art"))
     b = owner(app)
-    save_key(b, "vapi")
+    save_key(b, "vapi")  # saving a key pulls recent calls: the call ends after it
+    v.add("vc-ev-1", 1796040000.0, "asst-1", BARGE)
     tok = make_token(b)
     r = b.c.post(f"/p/{b.pid}/ingest/vapi", headers={"Authorization": f"Bearer {tok}"},
                  json=VAPI_REPORT)
