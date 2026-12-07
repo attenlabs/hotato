@@ -37,6 +37,13 @@
 #     the job summary, falls back to the job summary alone on a fork or a
 #     token without write access, and exits 0 on every path, so a comment
 #     failure never changes the gate.
+#   - app mode (app-url + project + token): the Action fetches the project's pinned test
+#     set from a hotato Cloud app with the project API token, runs it, and reports the
+#     run back so it shows under Tests. Moments that passed when pinned (contracts/) fail
+#     the build when they turn red; moments that already failed when pinned
+#     (contracts-known-failing/) are listed and never fail the build. The reply-time
+#     P95 and talk-over gates fail the build too. Offline mode (suite, test, contracts
+#     from the repo) is unchanged and reads no token. See docs/CI.md.
 #   - every input is passed to python through the environment and used as an
 #     argv token; no input string is ever shell evaluated.
 name: hotato conversation QA
@@ -177,6 +184,39 @@ inputs:
       summary. Committing the file is the workflow's choice.
     required: false
     default: ""
+  app-url:
+    description: >-
+      App mode. The https address of a hotato Cloud app (plain http only for
+      localhost). With app-url set, leave suite, test and contracts empty: the
+      project's pinned test set is fetched from the app, run, and the run is
+      reported back. Empty (default) is offline mode and contacts no app.
+    required: false
+    default: ""
+  project:
+    description: App mode. The project id shown in the app's Settings.
+    required: false
+    default: ""
+  token:
+    description: >-
+      App mode. A project API token (scopes ingest and read) from a secret, for
+      example ${{ secrets.HOTATO_TOKEN }}. Sent only to app-url as a bearer
+      header; never printed.
+    required: false
+    default: ""
+  max-reply-p95-s:
+    description: >-
+      App mode gate. Fail the build when the reply time P95 (seconds, caller
+      stops to agent speaks) over the pinned moments' recordings is above this.
+      Empty uses the limit saved in the app's test-set page, if any.
+    required: false
+    default: ""
+  max-talk-over-per-min:
+    description: >-
+      App mode gate. Fail the build when talk-over (seconds the agent started
+      speaking over the caller, per minute of recording) over the pinned moments' recordings is above this.
+      Empty uses the limit saved in the app, if any.
+    required: false
+    default: ""
   github-token:
     description: >-
       Token used ONLY by the opt-in PR-comment step (comment-pr: true); the
@@ -236,6 +276,15 @@ outputs:
       contracts run (else empty). Presentation only; posting it is the opt-in
       comment step.
     value: ${{ steps.gate.outputs.pr-comment }}
+  app-verdict:
+    description: >-
+      App mode: pass or fail, the verdict over the pinned moments and the gates
+      (else empty). The step also exits 1 on fail.
+    value: ${{ steps.appreport.outputs.verdict }}
+  app-run-url:
+    description: >-
+      App mode: the address of the run in the project, when the app recorded it.
+    value: ${{ steps.appreport.outputs.run-url }}
   pr-report:
     description: >-
       Workspace-relative path of the rendered PR report (the sticky comment
@@ -249,12 +298,27 @@ runs:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
+    # App mode only: fetch the project's pinned test set (two folders, expected-pass and
+    # known-failing) with the project token. Fails closed (exit 2) when the app refuses.
+    - id: appfetch
+      if: ${{ inputs.app-url != '' }}
+      shell: bash
+      env:
+        HOTATO_APP_URL: ${{ inputs.app-url }}
+        HOTATO_APP_PROJECT: ${{ inputs.project }}
+        HOTATO_APP_TOKEN: ${{ inputs.token }}
+        HOTATO_APP_SUITE: ${{ inputs.suite }}
+        HOTATO_APP_TEST: ${{ inputs.test }}
+        HOTATO_APP_CONTRACTS: ${{ inputs.contracts }}
+        HOTATO_APP_OUT: .hotato/app-set
+      run: python "${GITHUB_ACTION_PATH}/ci/action/app_ci.py" fetch
     - id: gate
+      if: ${{ inputs.app-url == '' || steps.appfetch.outputs.contracts != '' }}
       shell: bash
       env:
         HOTATO_ACTION_SUITE: ${{ inputs.suite }}
         HOTATO_ACTION_TEST: ${{ inputs.test }}
-        HOTATO_ACTION_CONTRACTS: ${{ inputs.contracts }}
+        HOTATO_ACTION_CONTRACTS: ${{ inputs.contracts || steps.appfetch.outputs.contracts }}
         HOTATO_ACTION_AGENT: ${{ inputs.agent }}
         HOTATO_ACTION_RELEASE: ${{ inputs.release }}
         HOTATO_ACTION_OUTPUT: ${{ inputs.output }}
@@ -298,3 +362,20 @@ runs:
         GITHUB_EVENT_PATH: ${{ github.event_path }}
         GITHUB_API_URL: ${{ github.api_url }}
       run: python "${GITHUB_ACTION_PATH}/ci/action/pr_comment_post.py"
+    # App mode only: measure the stated gates, post the run back to the project, and fail
+    # the build when a moment that passed when pinned turned red or a gate is breached.
+    # Runs on pass and on failure of the gate step; a failure to post never changes the verdict.
+    - id: appreport
+      if: ${{ always() && inputs.app-url != '' && steps.appfetch.outcome == 'success' }}
+      shell: bash
+      env:
+        HOTATO_APP_URL: ${{ inputs.app-url }}
+        HOTATO_APP_PROJECT: ${{ inputs.project }}
+        HOTATO_APP_TOKEN: ${{ inputs.token }}
+        HOTATO_APP_OUT: .hotato/app-set
+        HOTATO_APP_MAX_REPLY_P95_S: ${{ inputs.max-reply-p95-s }}
+        HOTATO_APP_MAX_TALK_OVER_PER_MIN: ${{ inputs.max-talk-over-per-min }}
+        HOTATO_APP_REPLAY_AGENT: ${{ inputs.replay-agent }}
+        HOTATO_APP_INSTALL: ${{ inputs.hotato-version }}
+        HOTATO_ACTION_PATH: ${{ github.action_path }}
+      run: python "${GITHUB_ACTION_PATH}/ci/action/app_ci.py" report

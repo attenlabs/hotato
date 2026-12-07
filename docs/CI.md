@@ -174,6 +174,39 @@ The conformance fixture:
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
 
+## Run the project's test set from hotato Cloud
+
+If your calls are in a hotato Cloud app, the Action can run the moments you pinned there. Pin a
+failing call under **Add to test set**, create a project API token in Settings, store it as a
+repository secret, then:
+
+```yaml
+- uses: attenlabs/hotato@<full commit sha>
+  with:
+    app-url: https://your-app.example.com
+    project: <project id from Settings>
+    token: ${{ secrets.HOTATO_TOKEN }}
+    max-reply-p95-s: "1.2"          # optional gates; empty uses the app's saved limits
+    max-talk-over-per-min: "2"
+```
+
+The Action downloads the pinned moments with the token, runs them offline with `hotato contract
+verify`, and reports the run back, so it shows under **Tests** in the project.
+
+- A moment that passed when it was pinned is **expected to pass**. When it turns red the build fails.
+- A moment that was already failing when it was pinned is a **known failure**. It is listed in the job
+  summary and never fails the build; when it passes it reads "fixed".
+- The reply time P95 (end of the caller's turn to the agent's next speech, as `hotato check` reports it) and
+  the talk-over rate (seconds the agent started speaking over the caller, per minute) are measured over the
+  pinned moments' recordings. A recording that cannot be scored (for example two channels that are one
+  voice) is listed as not measured, in the job summary and in the run; a gate that measures nothing fails
+  rather than passes.
+- With `app-url` set, leave `suite`, `test` and `contracts` empty. The token is sent only to `app-url`
+  (https, or http for localhost) and is never printed. Offline mode (a bundle committed in the repo)
+  reads no token and is unchanged.
+- The test set can also run on a schedule (hourly, daily or weekly) from the Test set page; the
+  worker queues it.
+
 ## README badge
 
 `hotato badge` turns a result hotato already wrote (`hotato contract verify

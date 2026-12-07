@@ -14,7 +14,7 @@ deprecation: [VERSIONING.md](VERSIONING.md#hosted-api).
 
 ## Authentication
 
-The hotato cloud machine API: push test runs and monitor events into a project, fetch its alert rules, and attach call transcripts. Every call authenticates with a project API token (Settings > API tokens) sent as `Authorization: Bearer <token>`; a token is valid for exactly one project, and a project id it does not own answers 404. No cookies are read, so there is no CSRF surface. Errors are JSON: `{"ok": false, "error": ...}`. Versioning and deprecation policy: docs/VERSIONING.md.
+The hotato cloud machine API: push test runs and monitor events into a project, fetch its alert rules, attach call transcripts, and fetch the pinned test set for a CI gate and report the run back. Every call authenticates with a project API token (Settings > API tokens) sent as `Authorization: Bearer <token>`; a token is valid for exactly one project, and a project id it does not own answers 404. No cookies are read, so there is no CSRF surface. Errors are JSON: `{"ok": false, "error": ...}`. Versioning and deprecation policy: docs/VERSIONING.md.
 
 ```bash
 curl -sS -H "Authorization: Bearer $HOTATO_TOKEN" \
@@ -29,6 +29,9 @@ curl -sS -H "Authorization: Bearer $HOTATO_TOKEN" \
 | `POST` | `/api/v1/projects/{pid}/events` | Ingest Events |
 | `GET` | `/api/v1/projects/{pid}/rules` | Get Rules |
 | `POST` | `/api/v1/projects/{pid}/testruns` | Ingest Testrun |
+| `GET` | `/api/v1/projects/{pid}/testset` | Get Testset |
+| `GET` | `/api/v1/projects/{pid}/testset/bundle.zip` | Get Testset Bundle |
+| `POST` | `/api/v1/projects/{pid}/testset/runs` | Post Testset Run |
 
 ### PUT /api/v1/projects/{pid}/calls/{call_id}/transcript
 
@@ -89,6 +92,56 @@ Parameters:
 - `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
 
 Request body (application/json): One `hotato.testrun.v1` artifact, as written by `hotato test run` / `hotato suite run`. Re-posting the same `run_id` replaces the earlier record.
+
+Responses:
+
+- `201`: Successful Response
+- `400`: The body is not valid JSON.
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+- `413`: The body is larger than the server's limit.
+- `422`: The artifact failed validation; `detail` names the failing field.
+
+### GET /api/v1/projects/{pid}/testset
+
+The project's pinned contracts, each in its set (expected-pass or known-failing), and the gates the Action fails the build on.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Responses:
+
+- `200`: Successful Response
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+
+### GET /api/v1/projects/{pid}/testset/bundle.zip
+
+Every pinned bundle in one zip: ``contracts/`` (expected to pass), ``contracts-known-failing/``, and ``manifest.json``.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Responses:
+
+- `200`: Successful Response
+- `401`: Missing, invalid or revoked bearer token.
+- `402`: The organisation is suspended, or the request would pass its plan allowance.
+- `404`: The project (or call) is not one this token can see.
+
+### POST /api/v1/projects/{pid}/testset/runs
+
+The Action reports its run: per-contract outcomes and gates. The run shows under Tests like any other. Re-sending a run id replaces it. A run never counts against the plan's simulation minutes: nothing is simulated.
+
+Parameters:
+
+- `pid` (path, string, required): The project id (shown in Settings). The token must belong to this project.
+
+Request body (application/json): The GitHub Action's report: `{"run_id", "repo"?, "ref"?, "sha"?, "results": [{"id", "set": "expected-pass"|"known-failing", "outcome": "pass"|"fail"|"known-failing"|"fixed"|"error", "expect"?, "detail"?}], "gates": [{"name", "passed", "limit_text"?, "detail"?}]}`. The run shows under Tests; re-posting a `run_id` replaces it.
 
 Responses:
 
