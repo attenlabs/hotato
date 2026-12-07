@@ -240,7 +240,7 @@ def test_trends_states_absent_sources(tmp_path):
         assert m["days"] == []
         code, body, _h = _req(server.base, "/trends", token=server.token)
         assert code == 200
-        assert "hotato console" in body
+        assert "hotato ui --production-db" in body
     finally:
         server.stop()
 

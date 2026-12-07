@@ -6757,6 +6757,7 @@ def _cmd_serve(args) -> int:
         open_browser=not args.no_open, production_db=args.production_db,
         score_production=args.score_production,
         monitor_store=args.monitor_store,
+        landing="/local", results_dir=getattr(args, "results", None),
     )
 
 
@@ -6928,6 +6929,10 @@ def _add_serve_args(srv) -> None:
                      help="listen port (default 8321)")
     srv.add_argument("--registry", default=None, metavar="PATH",
                      help="registry home directory (default ~/.hotato/fleet)")
+    srv.add_argument("--results", default=None, metavar="DIR",
+                     help="the folder whose hotato-output/ and contracts/ the "
+                          "Your results view shows: what check, scan and pin "
+                          "wrote (default: the current directory)")
     srv.add_argument(
         "--production-db",
         default=None,
@@ -10853,8 +10858,9 @@ def build_parser() -> argparse.ArgumentParser:
             "pass. hotato scan DIRECTORY runs the autopsy engine over every "
             "recording in the folder (stereo deterministic, mono "
             "best-effort, unreadable files refused with the reason) and "
-            "writes the folder health report: the measured share of calls "
-            "with no critical incidents -- never a blended quality score -- "
+            "writes the folder health report: the Voice Stability Score, "
+            "which is the measured share of calls with no critical incidents "
+            "times 100 (no weights, nothing else blended in), "
             "the per-category breakdown with worst measured magnitudes, and "
             "the worst-calls ranking linking to each call's own autopsy "
             "report, plus a machine-readable summary envelope and a "
@@ -13456,9 +13462,12 @@ def build_parser() -> argparse.ArgumentParser:
         "ui",
         help="open the local viewer: your calls, incidents and checks in a browser tab",
         description=(
-            "Open the local viewer on this machine: calls, suite health, failure "
-            "clusters, failure records and release readiness over what hotato has "
-            "written. Standard library only, nothing to install. Binds 127.0.0.1 "
+            "Open the local viewer on this machine. It opens on Your results: "
+            "the calls, incidents and pinned contracts that hotato check, scan "
+            "and pin wrote in this folder (hotato-output/ and contracts/; "
+            "--results DIR for another folder). Its other views show production "
+            "calls, suite health, failure clusters, failure records and release "
+            "readiness. Standard library only, nothing to install. Binds 127.0.0.1 "
             "by default; a bearer token is generated and stored 0600 on first start "
             "and printed in the link; every request is authenticated and audited; "
             "nothing leaves the machine. It is the one local viewer: the server behind "

@@ -53,8 +53,10 @@ from urllib.parse import (
     urlunsplit,
 )
 
+from ..errors import open_regular
 from ..fleet.registry import DEFAULT_HOME, Registry
 from . import data as _data
+from . import local_results as _local
 from . import render as _render
 from .security import (
     AuditLog,
@@ -102,7 +104,8 @@ class ServeContext:
     def __init__(self, *, home: str, workspace: str, store_root: str, token: str,
                  state_dir: str, audit: AuditLog, sessions: SessionStore,
                  bind_host: str, production_db: Optional[str] = None,
-                 monitor_store: Optional[str] = None) -> None:
+                 monitor_store: Optional[str] = None,
+                 results_dir: Optional[str] = None) -> None:
         self.home = home
         self.workspace = workspace
         self.store_root = store_root
@@ -113,6 +116,9 @@ class ServeContext:
         self.bind_host = bind_host
         self.production_db = production_db
         self.monitor_store = monitor_store
+        # The folder whose hotato-output/ and contracts/ the "Your results"
+        # view reads (where check, scan and pin wrote); the cwd by default.
+        self.results_dir = os.path.abspath(results_dir or os.getcwd())
 
     def open_registry(self) -> Registry:
         """A fresh registry connection for this request's thread. Read-only in
@@ -486,6 +492,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _route(self, ctx, path, query, fmt):
         if path == "/":
             return self._view(ctx, "readiness", query, fmt)
+        if path == "/local":
+            return self._local_results(ctx, fmt)
+        if path.startswith("/local/report/"):
+            return self._local_report(ctx, unquote(path[len("/local/report/"):]), fmt)
         if path == "/scenarios":
             return self._view(ctx, "matrix", query, fmt)
         if path == "/clusters":
@@ -550,6 +560,30 @@ class _Handler(BaseHTTPRequestHandler):
             return 200, _json_bytes(model), "application/json; charset=utf-8", {}
         doc = _render.page(title, active, html, workspace=ctx.workspace)
         return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
+    def _local_results(self, ctx, fmt):
+        """What check / scan / pin wrote under the results folder: read fresh
+        from the files on every request, nothing imported or written."""
+        model = _local.build_local_results(ctx.results_dir)
+        if fmt == "json":
+            return 200, _json_bytes(model), "application/json; charset=utf-8", {}
+        doc = _render.page("Your results", "/local",
+                           _render.render_local_results(model),
+                           workspace=ctx.workspace)
+        return 200, doc.encode("utf-8"), "text/html; charset=utf-8", {}
+
+    def _local_report(self, ctx, name, fmt):
+        """A self-contained HTML report check or scan wrote in hotato-output/.
+        Only the exact report file names resolve (see local_results.report_path)."""
+        path = _local.report_path(ctx.results_dir, name)
+        if path is None:
+            return self._not_found(ctx, fmt, "No such report: %r" % name)
+        try:
+            with open_regular(path, "rb") as fh:
+                body = fh.read()
+        except (OSError, ValueError):
+            return self._not_found(ctx, fmt, "No such report: %r" % name)
+        return 200, body, "text/html; charset=utf-8", {}
 
     def _inspector(self, ctx, conversation_id, fmt):
         reg = ctx.open_registry()
@@ -864,7 +898,8 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
               production_db: Optional[str] = None,
               score_production: bool = False,
               landing: str = "/",
-              monitor_store: Optional[str] = None) -> int:
+              monitor_store: Optional[str] = None,
+              results_dir: Optional[str] = None) -> int:
     """Start the workspace server and serve until interrupted. Returns 0 on a
     clean shutdown. Raises ``ValueError``/``OSError`` (HANDLED -> exit 2) on a bad
     registry, an unusable token, or an unavailable port.
@@ -913,6 +948,7 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
         token=tok, state_dir=state_dir, audit=audit, sessions=SessionStore(),
         bind_host=host, production_db=resolved_production_db,
         monitor_store=resolved_monitor_store,
+        results_dir=results_dir,
     )
     server = build_server(ctx, host, port)
 
@@ -959,7 +995,7 @@ def run_serve(*, workspace: str, host: str = "127.0.0.1", port: int = 8321,
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nhotato serve: shutting down.", file=sys.stderr)
+        print("\nhotato ui: shutting down.", file=sys.stderr)
     finally:
         server.server_close()
         if score_worker is not None:
@@ -1013,6 +1049,8 @@ def _print_banner(ctx, host, port, *, source, generated, state_dir, url,
     print("    %s" % url, file=out)
     print(bar, file=out)
     print("  listening: %s" % base, file=out)
+    print("  results:   %s   (what check, scan and pin wrote here: the "
+          "Your results view)" % ctx.results_dir, file=out)
     print("  registry:  %s" % ctx.home, file=out)
     if ctx.production_db:
         print("  production evidence: %s   (separate SQLite source, mode=ro; "

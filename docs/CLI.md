@@ -32,7 +32,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`metrics`](#hotato-metrics) | The metric catalog: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
-| [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
+| [`ui`](#hotato-ui) | Open the local viewer on this machine. |
 | [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
@@ -219,7 +219,7 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the measured share of calls with no critical incidents -- never a blended quality score -- the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
+Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
@@ -386,9 +386,9 @@ hotato pr comment result.json --out pr-report.md
 
 ## hotato ui
 
-Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
+Open the local viewer on this machine. It opens on Your results: the calls, incidents and pinned contracts that hotato check, scan and pin wrote in this folder (hotato-output/ and contracts/; --results DIR for another folder). Its other views show production calls, suite health, failure clusters, failure records and release readiness. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
 
-Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
+Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--results`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
 
 Exit codes:
 

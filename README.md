@@ -60,7 +60,7 @@ jobs:
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
-Show the result in your README: `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown ([docs/CI.md](docs/CI.md#readme-badge)).
+Show the result in your README: `hotato contract verify contracts --format json > contract-verify.json`, then `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown. The badge URL comes from your GitHub remote; outside a GitHub checkout add `--url` with the file's public raw URL ([docs/CI.md](docs/CI.md#readme-badge)).
 
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 
@@ -98,8 +98,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 ## Also in the box, under the same loop
 
 - **Scores calls** on outcome, policy, conversation, speech and reliability ([docs/CONVERSATION-TEST.md](docs/CONVERSATION-TEST.md)).
-- **Monitors production:** `hotato monitor run` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
-- **Local viewer:** `hotato ui` opens your calls and incidents in a browser tab, nothing to install ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
+- **Monitors production:** `hotato monitor run --stack vapi` scores each new call and alerts Slack, PagerDuty, Teams, email or a webhook ([docs/MONITOR.md](docs/MONITOR.md)).
+- **Local viewer:** `hotato ui` opens the calls, incidents and contracts that check, scan and pin wrote, in a browser tab, nothing to install ([docs/LOCAL-UI.md](docs/LOCAL-UI.md)).
 - **MCP for coding agents:** `uvx --from "hotato[mcp]" hotato-mcp` ([docs/MCP.md](docs/MCP.md)).
 
 **Integrations** ([per-platform detail](docs/ADAPTER-STATUS.md), [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)):
