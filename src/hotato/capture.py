@@ -1336,96 +1336,76 @@ def capture(stack: str, **kwargs) -> str:
 # --- setup scaffolds (copy-paste recording config per runtime) ------------
 
 _LIVEKIT_EGRESS_TEMPLATE = '''\
-LiveKit -- capture each participant's audio on its OWN track via Egress, then
-score the two tracks. RoomComposite mixes both parties into one channel and
-cannot attribute overlap, so use TWO audio-only Track egresses (one per party).
+LiveKit Agents -- two lines in your agent's entrypoint, nothing to export or
+convert. hotato reads LiveKit's own two-channel session recording (the caller
+on channel 0, the agent's played audio on channel 1) and writes the
+turn-taking report when the session ends.
 
-    # Python (livekit-api): one audio-only Track egress per participant.
-    from livekit import api
+    pip install 'hotato[livekit]'
 
-    lkapi = api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+    from hotato.integrations.livekit import RECORD_AUDIO_ONLY
+    from hotato.integrations.livekit_reporter import HotatoReporter
 
-    async def egress_track(track_sid, out_name):
-        req = api.TrackEgressRequest(
-            room_name="my-room",
-            track_id=track_sid,                       # the participant's AUDIO track sid
-            file=api.DirectFileOutput(
-                filepath=out_name,                    # + your s3=/gcp=/azure= storage
-            ),
-        )
-        return await lkapi.egress.start_track_egress(req)
+    async def entrypoint(ctx: JobContext):
+        session = AgentSession(stt=..., llm=..., tts=..., vad=...)
+        HotatoReporter(out_dir="hotato-output").attach(session, ctx)   # added
+        await session.start(agent=MyAgent(), room=ctx.room,
+                            record=RECORD_AUDIO_ONLY)                  # added
 
-    await egress_track(CALLER_AUDIO_TRACK_SID, "caller.ogg")   # the human/customer
-    await egress_track(AGENT_AUDIO_TRACK_SID,  "agent.ogg")    # your agent
+In a pytest of your agent, one line at the end of the audio test instead:
 
-    # Convert to PCM WAV (the scorer reads WAV) and score the two mono tracks:
-    #   ffmpeg -i caller.ogg caller.wav ; ffmpeg -i agent.ogg agent.wav
-    #   hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset 42.18 --expect yield
+    from hotato.integrations.livekit import RECORD_AUDIO_ONLY, assert_turn_taking
+    await session.start(agent=MyAgent(), room=room, record=RECORD_AUDIO_ONLY)
+    ...                                              # the conversation
+    await assert_turn_taking(session, max_dead_air_sec=4.0)
 
-What you are testing (current Agents API, verified docs.livekit.io/agents/logic/
-turns/, 2026-07-06): turn taking is configured on
-AgentSession(turn_handling=TurnHandlingOptions(...)) --
-    turn_detection   = inference.TurnDetector() | "realtime_llm" | "vad" | "stt" | "manual"
-    endpointing      = {"min_delay": ..., "max_delay": ...}
-    interruption     = {"enabled": True, "mode": "adaptive" | "vad",
-                        "min_duration": ..., "min_words": ...,
-                        "false_interruption_timeout": ...,
-                        "resume_false_interruption": ...}
-(The older flat AgentSession kwargs allow_interruptions / min_interruption_duration /
-min_interruption_words / min_endpointing_delay / max_endpointing_delay are not in
-the current docs; use the turn_handling options above.)
+Then open the recording and turn a bad moment into a test:
 
-Notes: this is real infra on your side (needs LIVEKIT_URL + API key/secret). The
-Egress API evolves -- verify TrackEgressRequest / DirectFileOutput against your
-LiveKit server version. audio_only keeps the files small. You can also enable
-automatic egress at room creation. adapters/livekit_capture.py has an inline
-AgentSession live-capture template with the three ADJUST points.
+    hotato check hotato-output/livekit-*/livekit-*.wav
+    hotato pin <id printed by check>
+    hotato prove --contracts contracts
+
+To replay the pinned caller against the agent itself (so a fix turns the gate
+green), add --replay-agent 'livekit:ws://127.0.0.1:7880' (a running LiveKit
+Agents worker) or 'cmd:<a command that speaks hotato.replay.v1>' (docs/REPLAY.md).
+If your agent cannot be reached that way, the frozen re-score is all prove can do.
+
+Guides: docs/livekit-reporter.md, docs/integrations-pipecat-livekit.md.
 '''
 
 _PIPECAT_PROCESSOR_TEMPLATE = '''\
-Pipecat -- record caller + agent as a 2-channel WAV in-pipeline with a
-2-channel AudioBufferProcessor, then score it. Channel 0 = user/caller (input),
-channel 1 = bot/agent (output).
+Pipecat -- one observer on your pipeline task, no audio tap to wire
+and no WAV to write. hotato records the user on channel 0 and the bot on
+channel 1 on one timeline and writes the turn-taking report when the call ends.
 
-    from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
-    from hotato._engine.audio import write_wav   # stdlib WAV writer the scorer reads
+    pip install 'hotato[pipecat]'
 
-    # num_channels=2 keeps the two parties on SEPARATE channels (do not mix down).
-    audiobuffer = AudioBufferProcessor(sample_rate=16000, num_channels=2)
+    from hotato.integrations.pipecat_observer import HotatoObserver
 
-    pipeline = Pipeline([
-        transport.input(),
-        stt, llm, tts,          # <- your turn-taking config UNDER TEST
-        transport.output(),
-        audiobuffer,            # <- taps both directions
-    ])
+    worker = PipelineWorker(pipeline,
+                            observers=[HotatoObserver(out_dir="hotato-output")])
+    await runner.run(worker)
 
-    # The knobs under test live on PipelineTask's user-turn strategies
-    # (current API, verified docs.pipecat.ai, 2026-07-06). Start strategies:
-    # VADUserTurnStartStrategy, TranscriptionUserTurnStartStrategy,
-    # MinWordsUserTurnStartStrategy(min_words=...),
-    # KrispVivaIPUserTurnStartStrategy(...)  # model-based, backchannel-aware
-    # Stop strategies: SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=...),
-    # TurnAnalyzerUserTurnStopStrategy(turn_analyzer=...).
-    # (MinWordsInterruptionStrategy is deprecated since pipecat 0.0.99; use
-    # MinWordsUserTurnStartStrategy via turn_start_strategies instead.)
+(Before Pipecat 1.3 the worker is called PipelineTask; the observers argument
+is the same.) In a Pipecat Evals test, one line around the run instead:
 
-    caller_ch, agent_ch = [], []
+    from hotato.integrations.pipecat import turn_taking
+    with turn_taking(max_dead_air_sec=4.0):          # the added line
+        ...                                          # run the eval
 
-    @audiobuffer.event_handler("on_audio_data")
-    async def _on_audio(buf, pcm, sample_rate, num_channels):
-        # pcm is interleaved int16 [caller, agent]; split into two float channels.
-        import array
-        frames = array.array("h"); frames.frombytes(pcm)
-        caller_ch.extend(frames[0::2][i] / 32768.0 for i in range(len(frames) // 2))
-        agent_ch.extend(frames[1::2][i] / 32768.0 for i in range(len(frames) // 2))
+Then open the recording and turn a bad moment into a test:
 
-    # When the session ends, write the 2-channel WAV and score it:
-    #   write_wav("captured.wav", 16000, [caller_ch, agent_ch])
-    #   hotato capture --stack pipecat --stereo captured.wav --expect yield
+    hotato check hotato-output/pipecat-*/session.wav
+    hotato pin <id printed by check>
+    hotato prove --contracts contracts
 
-A ready-to-copy version lives in adapters/pipecat_capture.py. Pipecat's frame /
-transport APIs move -- verify AudioBufferProcessor against your installed version.
+To replay the pinned caller against the bot itself (so a fix turns the gate
+green), add --replay-agent 'pipecat:ws://127.0.0.1:8765' (a bot on a WebSocket
+transport with ProtobufFrameSerializer) or 'cmd:<a command that speaks
+hotato.replay.v1>' (docs/REPLAY.md). If your bot cannot be reached that way,
+the frozen re-score is all prove can do.
+
+Guides: docs/pipecat-observer.md, docs/integrations-pipecat-livekit.md.
 '''
 
 _VAPI_SETUP_TEMPLATE = '''\
@@ -1708,15 +1688,15 @@ def run_capture(
     # livekit / pipecat: no direct fetch -- point at setup + the file path.
     hint = {
         "livekit": (
-            "LiveKit capture runs in YOUR deployment via egress. Run "
-            "`hotato setup --stack livekit` for the two-track egress scaffold, then "
-            "score the tracks:\n"
-            "  hotato capture --stack livekit --caller caller.wav --agent agent.wav"
+            "LiveKit capture runs in YOUR agent: `hotato setup --stack livekit` "
+            "prints the two lines (HotatoReporter) that record each session. "
+            "To score a recording you already have:\n"
+            "  hotato capture --stack livekit --stereo session.wav"
         ),
         "pipecat": (
-            "Pipecat capture runs INSIDE your pipeline via a 2-channel "
-            "AudioBufferProcessor. Run `hotato setup --stack pipecat` for the "
-            "drop-in processor, then score the WAV it writes:\n"
+            "Pipecat capture runs INSIDE your pipeline: `hotato setup --stack "
+            "pipecat` prints the one observer (HotatoObserver) that records "
+            "each call. To score a recording you already have:\n"
             "  hotato capture --stack pipecat --stereo captured.wav"
         ),
     }[stack]

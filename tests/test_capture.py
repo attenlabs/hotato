@@ -134,16 +134,20 @@ def test_cli_setup_exits_zero_and_prints(stack, capsys):
     assert len(out.strip()) > 0
 
 
-def test_setup_livekit_uses_two_track_egress_not_mix():
+def test_setup_livekit_prints_the_one_line_integration_not_egress():
     text = cap.setup_text("livekit")
-    assert "TrackEgress" in text
-    assert "RoomComposite" in text  # names the mix path it warns against
+    assert "HotatoReporter(out_dir=" in text and ".attach(session, ctx)" in text
+    assert "assert_turn_taking(session" in text
+    assert "--replay-agent" in text
+    assert "TrackEgress" not in text and "ffmpeg" not in text
 
 
-def test_setup_pipecat_two_channel_audiobufferprocessor():
+def test_setup_pipecat_prints_the_observer_not_a_buffer_processor():
     text = cap.setup_text("pipecat")
-    assert "AudioBufferProcessor" in text
-    assert "num_channels=2" in text
+    assert "HotatoObserver(out_dir=" in text
+    assert "turn_taking(" in text
+    assert "--replay-agent" in text
+    assert "AudioBufferProcessor" not in text
 
 
 def test_setup_retell_names_multichannel_fields():
@@ -191,3 +195,24 @@ def test_no_accuracy_claim_in_setup_scaffolds():
     for stack in STACKS:
         text = cap.setup_text(stack).lower()
         assert "accuracy" not in text or "no accuracy" in text, stack
+
+
+def test_setup_check_paths_match_what_the_reporters_really_write(tmp_path):
+    """The `hotato check` path each setup text prints matches the file name
+    the LiveKit reporter and the Pipecat observer actually produce."""
+    import fnmatch
+    import re
+
+    from hotato.integrations import livekit as lk
+
+    src = tmp_path / "audio.ogg"
+    src.write_bytes(b"x")
+    real = f"livekit-{'0' * 12}"  # label prefix the reporter uses
+    kept = lk._kept_name(str(src))
+    live = re.search(r"hotato check (\S+)", cap.setup_text("livekit")).group(1)
+    assert fnmatch.fnmatch(f"hotato-output/{real}-20261206T000000Z/{kept}", live)
+    pipe = re.search(r"hotato check (\S+)", cap.setup_text("pipecat")).group(1)
+    assert fnmatch.fnmatch("hotato-output/pipecat-20261206T000000Z/session.wav", pipe)
+    for stack in ("livekit", "pipecat"):
+        text = cap.setup_text(stack)
+        assert "docs/REPLAY.md" in text and "cmd:python agent.py" not in text

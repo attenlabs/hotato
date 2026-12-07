@@ -45,12 +45,12 @@ separated turn-taking without `--allow-mono`.
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
   - Outbound: `hotato drive --stack telnyx` places a TeXML call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md))
 - **LiveKit**
-  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit`
-  - Fetch recording: two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
+  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit` (prints the `HotatoReporter` one-liner)
+  - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
   - Channel basis: separated by running one Track egress per participant
 - **Pipecat**
   - List recent calls: **capture-in-your-infra** -- Pipecat Cloud session-list has no recording field; OSS has no list at all
-  - Fetch recording: `AudioBufferProcessor(num_channels=2)` in-pipeline (user left, bot right); you write the WAV
+  - Fetch recording: `HotatoObserver` writes `session.wav` (user left, bot right); or `AudioBufferProcessor(num_channels=2)` in-pipeline, where you write the WAV
   - Channel basis: 2-channel in-pipeline
 
 ## Mono / mixed: auto-pull, `--allow-mono`, indicative only

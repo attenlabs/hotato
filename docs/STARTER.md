@@ -50,8 +50,9 @@ exact variable(s) (`VAPI_API_KEY`; `RETELL_API_KEY`; `TWILIO_ACCOUNT_SID`
 **Capture-in-your-infra** (`livekit`, `pipecat`): capture happens inside
 your own deployment, so no credentials are needed. `credentials.env` is
 `[]`, `recording.access` is `capture-in-your-infra`; `hotato setup --stack
-<stack>` prints the two-track capture scaffold, and you point `hotato
-contract create --stereo` at the WAV your deployment writes.
+<stack>` prints the one-line integration (`HotatoReporter` for LiveKit,
+`HotatoObserver` for Pipecat) that records each session, and you point
+`hotato contract create --stereo` at the WAV it writes.
 
 ## LiveKit and Pipecat runbook
 
@@ -61,11 +62,13 @@ capture through CI.
 
 ### LiveKit
 
-1. **Capture.** Two audio-only Track egresses, one per participant --
-   RoomComposite mixes both parties into one channel and can't attribute
-   overlap. `hotato setup --stack livekit` prints the scaffold (Python
-   `livekit-api`, `TrackEgressRequest` + `DirectFileOutput`); a
-   ready-to-copy version lives at `adapters/livekit_capture.py`.
+1. **Capture.** `hotato setup --stack livekit` prints the two lines that
+   record each session (`HotatoReporter(...).attach(session, ctx)` and
+   `record=RECORD_AUDIO_ONLY`); the WAV lands at
+   `hotato-output/livekit-*/livekit-*.wav`. Without `AgentSession` recording,
+   use two audio-only Track egresses (recipe in
+   [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md#livekit-track-egress-two-mono-files));
+   `adapters/livekit_capture.py` is the older in-process template.
 2. **Find the turn-taking config.** On `AgentSession(turn_handling=
    TurnHandlingOptions(...))`: `turn_detection`
    (`inference.TurnDetector()` / `"realtime_llm"` / `"vad"` / `"stt"` /
@@ -75,17 +78,18 @@ capture through CI.
    an agent file runs, statically:
    `hotato inspect --stack livekit --config agent.py`.
 3. **Score it.**
-   `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
+   `hotato check hotato-output/livekit-*/livekit-*.wav`, or for two egress
+   files `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
    (convert the egress output to WAV first: `ffmpeg -i caller.ogg caller.wav`).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
    bad call into a contract" below.
 
 ### Pipecat
 
-1. **Capture.** A 2-channel `AudioBufferProcessor` in-pipeline (channel 0
-   = user/caller, channel 1 = bot/agent) -- don't mix down to one channel.
-   `hotato setup --stack pipecat` prints the scaffold; a ready-to-copy
-   version lives at `adapters/pipecat_capture.py`.
+1. **Capture.** `hotato setup --stack pipecat` prints the one observer
+   (`HotatoObserver(out_dir=...)`) that records the user on channel 0 and the
+   bot on channel 1; the WAV lands at `hotato-output/pipecat-*/session.wav`.
+   `adapters/pipecat_capture.py` is the older in-process template.
 2. **Find the turn-taking config.** On `PipelineTask`'s user-turn
    strategies: start (`VADUserTurnStartStrategy`,
    `TranscriptionUserTurnStartStrategy`,

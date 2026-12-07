@@ -5,12 +5,21 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
-Two ways to gate on a pinned contract:
+`hotato pin` saves timing limits in every yield contract (a yield later than
+1.5 s, or talk-over longer than 1.5 s, fails), so a very late yield is a
+failure, not a pass. Override per pin with `--max-time-to-yield` and
+`--max-talk-over`.
 
-- **Frozen** (default): `hotato contract verify contracts/` re-scores the
+Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
+CI run also writes `proof.json`, and its text says which one it was ("tested
+your agent" or "(FROZEN CLIP)"):
+
+- **Frozen** (default): `hotato prove --contracts contracts/` re-scores the
   recording each contract was created from. It catches evidence, policy and
-  scorer drift, and a pinned bad call stays red whatever you change.
-- **Replay**: `hotato contract verify contracts/ --replay --agent TARGET`
+  scorer drift, and a pinned bad call stays red whatever you change. It does
+  not test the agent, and says so ("(FROZEN CLIP)", also in proof.md;
+  proof.json marks the contracts lane `mode: frozen`).
+- **Replay**: `hotato prove --contracts contracts/ --replay-agent TARGET`
   replays each contract's caller audio against the agent built from the pull
   request, records the new call and scores it with the same policy. The pull
   request stays red until the call passes, and turns green when the agent is
@@ -135,6 +144,15 @@ Everything else is optional:
 A range or `latest` is refused, so the pin always names one exact
 revision. Suite policy lives in the committed suite file -- the Action
 never overrides a suite's `inconclusive_policy`.
+
+### Annotations
+
+Every failing contract of a contracts run is also a GitHub error annotation on
+`<bundle>/contract.json` (`::error file=...,line=1,title=hotato contract
+failed: <id>::the agent did not yield to the caller`), so it shows on the pull
+request's Files tab and the checks list, next to the job summary. A tampered,
+refused or not-scorable contract is a failing row too. Annotations change
+nothing about the exit code.
 
 ### Outputs and the exit contract
 
@@ -284,9 +302,16 @@ Point the contracts run at the agent built from the pull request instead:
 Or from a shell step:
 
 ```bash
-hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay' \
-    --junit contracts-junit.xml
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' \
+    --contracts-junit contracts-junit.xml
 ```
+
+A layout that works from day one: contracts for moments the agent already
+handles (green on the frozen clip) in `contracts/`, and the known-failing
+moments in a folder you verify only with the replay agent. A fixed agent turns
+the replay green; an agent that still talks over the caller, yields later than
+the saved limit, or never speaks stays red (a silent agent is not scorable,
+which fails closed).
 
 For each contract, hotato streams the pinned caller channel into the agent in
 20 ms frames, takes one frame of agent audio back per caller frame, writes the

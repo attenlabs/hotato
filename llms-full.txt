@@ -1113,12 +1113,21 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
-Two ways to gate on a pinned contract:
+`hotato pin` saves timing limits in every yield contract (a yield later than
+1.5 s, or talk-over longer than 1.5 s, fails), so a very late yield is a
+failure, not a pass. Override per pin with `--max-time-to-yield` and
+`--max-talk-over`.
 
-- **Frozen** (default): `hotato contract verify contracts/` re-scores the
+Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
+CI run also writes `proof.json`, and its text says which one it was ("tested
+your agent" or "(FROZEN CLIP)"):
+
+- **Frozen** (default): `hotato prove --contracts contracts/` re-scores the
   recording each contract was created from. It catches evidence, policy and
-  scorer drift, and a pinned bad call stays red whatever you change.
-- **Replay**: `hotato contract verify contracts/ --replay --agent TARGET`
+  scorer drift, and a pinned bad call stays red whatever you change. It does
+  not test the agent, and says so ("(FROZEN CLIP)", also in proof.md;
+  proof.json marks the contracts lane `mode: frozen`).
+- **Replay**: `hotato prove --contracts contracts/ --replay-agent TARGET`
   replays each contract's caller audio against the agent built from the pull
   request, records the new call and scores it with the same policy. The pull
   request stays red until the call passes, and turns green when the agent is
@@ -1243,6 +1252,15 @@ Everything else is optional:
 A range or `latest` is refused, so the pin always names one exact
 revision. Suite policy lives in the committed suite file -- the Action
 never overrides a suite's `inconclusive_policy`.
+
+### Annotations
+
+Every failing contract of a contracts run is also a GitHub error annotation on
+`<bundle>/contract.json` (`::error file=...,line=1,title=hotato contract
+failed: <id>::the agent did not yield to the caller`), so it shows on the pull
+request's Files tab and the checks list, next to the job summary. A tampered,
+refused or not-scorable contract is a failing row too. Annotations change
+nothing about the exit code.
 
 ### Outputs and the exit contract
 
@@ -1392,9 +1410,16 @@ Point the contracts run at the agent built from the pull request instead:
 Or from a shell step:
 
 ```bash
-hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay' \
-    --junit contracts-junit.xml
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' \
+    --contracts-junit contracts-junit.xml
 ```
+
+A layout that works from day one: contracts for moments the agent already
+handles (green on the frozen clip) in `contracts/`, and the known-failing
+moments in a folder you verify only with the replay agent. A fixed agent turns
+the replay green; an agent that still talks over the caller, yields later than
+the saved limit, or never speaks stays red (a silent agent is not scorable,
+which fails closed).
 
 For each contract, hotato streams the pinned caller channel into the agent in
 20 ms frames, takes one frame of agent audio back per caller frame, writes the
@@ -2782,12 +2807,12 @@ separated turn-taking without `--allow-mono`.
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
   - Outbound: `hotato drive --stack telnyx` places a TeXML call (see [`DRIVE-A-CALL.md`](DRIVE-A-CALL.md))
 - **LiveKit**
-  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit`
-  - Fetch recording: two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
+  - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato setup --stack livekit` (prints the `HotatoReporter` one-liner)
+  - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
   - Channel basis: separated by running one Track egress per participant
 - **Pipecat**
   - List recent calls: **capture-in-your-infra** -- Pipecat Cloud session-list has no recording field; OSS has no list at all
-  - Fetch recording: `AudioBufferProcessor(num_channels=2)` in-pipeline (user left, bot right); you write the WAV
+  - Fetch recording: `HotatoObserver` writes `session.wav` (user left, bot right); or `AudioBufferProcessor(num_channels=2)` in-pipeline, where you write the WAV
   - Channel basis: 2-channel in-pipeline
 
 ## Mono / mixed: auto-pull, `--allow-mono`, indicative only
@@ -6974,7 +6999,7 @@ Turn one autopsy incident into a portable .hotato failure contract through the e
 
 Arguments: `ref`.
 
-Flags: `--from`, `--out`, `--expect`, `--id`, `--reviewer`, `--force`, `--format`.
+Flags: `--from`, `--out`, `--expect`, `--id`, `--reviewer`, `--max-time-to-yield`, `--max-talk-over`, `--force`, `--format`.
 
 Exit codes:
 
@@ -7414,9 +7439,9 @@ hotato fix trial patch.json --before before.json --after after.json
 
 ## hotato prove
 
-hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-measures stored evidence and reads as 'Captured Evidence', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup through hotato verify (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
+hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup through hotato verify (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--format`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`.
 
 Exit codes:
 
@@ -18941,8 +18966,9 @@ exact variable(s) (`VAPI_API_KEY`; `RETELL_API_KEY`; `TWILIO_ACCOUNT_SID`
 **Capture-in-your-infra** (`livekit`, `pipecat`): capture happens inside
 your own deployment, so no credentials are needed. `credentials.env` is
 `[]`, `recording.access` is `capture-in-your-infra`; `hotato setup --stack
-<stack>` prints the two-track capture scaffold, and you point `hotato
-contract create --stereo` at the WAV your deployment writes.
+<stack>` prints the one-line integration (`HotatoReporter` for LiveKit,
+`HotatoObserver` for Pipecat) that records each session, and you point
+`hotato contract create --stereo` at the WAV it writes.
 
 ## LiveKit and Pipecat runbook
 
@@ -18952,11 +18978,13 @@ capture through CI.
 
 ### LiveKit
 
-1. **Capture.** Two audio-only Track egresses, one per participant --
-   RoomComposite mixes both parties into one channel and can't attribute
-   overlap. `hotato setup --stack livekit` prints the scaffold (Python
-   `livekit-api`, `TrackEgressRequest` + `DirectFileOutput`); a
-   ready-to-copy version lives at `adapters/livekit_capture.py`.
+1. **Capture.** `hotato setup --stack livekit` prints the two lines that
+   record each session (`HotatoReporter(...).attach(session, ctx)` and
+   `record=RECORD_AUDIO_ONLY`); the WAV lands at
+   `hotato-output/livekit-*/livekit-*.wav`. Without `AgentSession` recording,
+   use two audio-only Track egresses (recipe in
+   [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md#livekit-track-egress-two-mono-files));
+   `adapters/livekit_capture.py` is the older in-process template.
 2. **Find the turn-taking config.** On `AgentSession(turn_handling=
    TurnHandlingOptions(...))`: `turn_detection`
    (`inference.TurnDetector()` / `"realtime_llm"` / `"vad"` / `"stt"` /
@@ -18966,17 +18994,18 @@ capture through CI.
    an agent file runs, statically:
    `hotato inspect --stack livekit --config agent.py`.
 3. **Score it.**
-   `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
+   `hotato check hotato-output/livekit-*/livekit-*.wav`, or for two egress
+   files `hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset <sec> --expect yield`
    (convert the egress output to WAV first: `ffmpeg -i caller.ogg caller.wav`).
 4. **Fixture, contract, CI.** Same as every stack -- see "Turn your first
    bad call into a contract" below.
 
 ### Pipecat
 
-1. **Capture.** A 2-channel `AudioBufferProcessor` in-pipeline (channel 0
-   = user/caller, channel 1 = bot/agent) -- don't mix down to one channel.
-   `hotato setup --stack pipecat` prints the scaffold; a ready-to-copy
-   version lives at `adapters/pipecat_capture.py`.
+1. **Capture.** `hotato setup --stack pipecat` prints the one observer
+   (`HotatoObserver(out_dir=...)`) that records the user on channel 0 and the
+   bot on channel 1; the WAV lands at `hotato-output/pipecat-*/session.wav`.
+   `adapters/pipecat_capture.py` is the older in-process template.
 2. **Find the turn-taking config.** On `PipelineTask`'s user-turn
    strategies: start (`VADUserTurnStartStrategy`,
    `TranscriptionUserTurnStartStrategy`,
@@ -22271,6 +22300,43 @@ with fake_job_context(room=room):
 accepts a file path too. Full example: `examples/livekit-pytest/`. To drive
 the caller side from hotato instead of your own participant, see
 `docs/LIVEKIT-CALLER-SESSION.md`.
+
+## LiveKit Track Egress: two mono files
+
+When you cannot record the session with `AgentSession` (an agent you do not
+control, or a room recorded by the server), capture each participant's audio
+on its own track. RoomComposite mixes both parties into one channel and cannot
+attribute overlap, so use two audio-only Track egresses, one per party:
+
+```python
+from livekit import api
+
+lkapi = api.LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+
+async def egress_track(track_sid, out_name):
+    req = api.TrackEgressRequest(
+        room_name="my-room",
+        track_id=track_sid,                       # the participant's AUDIO track sid
+        file=api.DirectFileOutput(
+            filepath=out_name,                    # + your s3=/gcp=/azure= storage
+        ),
+    )
+    return await lkapi.egress.start_track_egress(req)
+
+await egress_track(CALLER_AUDIO_TRACK_SID, "caller.ogg")   # the human/customer
+await egress_track(AGENT_AUDIO_TRACK_SID,  "agent.ogg")    # your agent
+```
+
+Convert to PCM WAV (the scorer reads WAV) and score the two mono tracks:
+
+```bash
+ffmpeg -i caller.ogg caller.wav ; ffmpeg -i agent.ogg agent.wav
+hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset 42.18 --expect yield
+```
+
+This needs `LIVEKIT_URL` and an API key and secret. The Egress API evolves:
+check `TrackEgressRequest` and `DirectFileOutput` against your LiveKit server
+version. Egress can also start automatically at room creation.
 
 ## Any recording: the pytest fixture
 

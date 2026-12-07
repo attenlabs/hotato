@@ -103,7 +103,7 @@ def test_green_contracts_lane_passes_and_writes_both_files(tmp_path, capsys):
     # The text surface carries the lane table, the overall verdict, the
     # content address, and where the proof landed; proof.md mirrors it.
     text = capsys.readouterr().out
-    assert "overall PASS" in text
+    assert any(ln.startswith("PASS (FROZEN CLIP): ") for ln in text.splitlines())
     assert proof["content_id"] in text
     assert "proof.json" in text
     md = (out / "proof.md").read_text(encoding="utf-8")
@@ -293,7 +293,8 @@ def test_contracts_only_is_captured_evidence_not_a_release_proof(
     assert proof["evidence_authority"] == "measured"
 
     text = capsys.readouterr().out
-    assert "Captured Evidence" in text
+    assert ("PASS (FROZEN CLIP): this re-scored the frozen clip; it did "
+            "not test your agent.") in text.splitlines()
     assert "release proof" not in text.lower()
     # the JSON "headline" is the claim_scope field itself
     assert proof["claim_scope"] == "captured_evidence"
