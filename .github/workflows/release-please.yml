@@ -6,11 +6,11 @@
 # docker-cloud.yml) then run as before. Publishing to PyPI stays the dispatch of
 # publish-pypi-oidc.yml. See CONTRIBUTING.md "How a release happens".
 #
-# RELEASE_PLEASE_TOKEN (a fine-grained token or GitHub App token with contents and pull
-# requests write on this repository) lets the release pull request run CI and the tag start
-# the tag workflows. Without it the action uses GITHUB_TOKEN, whose events start no workflows:
-# the release pull request then has no checks until someone pushes to it, and the tag
-# workflows are started here by workflow_dispatch instead.
+# RELEASE_PLEASE_TOKEN is REQUIRED (a fine-grained token or GitHub App token with contents,
+# pull requests and issues write on this repository): events made with GITHUB_TOKEN start no
+# workflows, so without it the release pull request never gets the required fast-lane check
+# and cannot merge. The job fails visibly while the secret is missing. (The tag workflows are
+# also started here by workflow_dispatch in that case, so a tag cut without it still builds.)
 name: release-please
 on:
   push:
@@ -18,6 +18,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
   actions: write
 concurrency:
   group: release-please
@@ -46,6 +47,11 @@ jobs:
           gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "$TAG"
           gh workflow run docker.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
           gh workflow run docker-cloud.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+      - name: The release pull request needs RELEASE_PLEASE_TOKEN to get its checks
+        if: steps.rp.outputs.pr && env.HAS_TOKEN != 'true'
+        run: |
+          echo "::error::RELEASE_PLEASE_TOKEN is not set: the release pull request was made with GITHUB_TOKEN and gets no CI checks. Add the secret (see the header of this workflow)."
+          exit 1
 
   # The version release-please wrote into pyproject.toml goes to every other site that names
   # the current release, the Atlas records are re-minted with the packaged wheel, and the
@@ -68,7 +74,7 @@ jobs:
       - run: make release-sync PY=python
       - name: Commit the synced sites to the release pull request
         run: |
-          git add -u
+          git add -A   # new generated files too (.gitignore keeps build output out)
           if git diff --cached --quiet; then echo "already in step"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "chore: carry the release version to every lockstep site"

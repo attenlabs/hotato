@@ -26,8 +26,13 @@ GENERATORS := sync_core_loop sync_skills build_cli_doc build_retired_doc build_m
 ready: clean-stamp
 	@test -z "$$(git status --porcelain --untracked-files=no)" || \
 	  { echo "make ready: commit or stash tracked changes first (the stamp names a commit)"; exit 1; }
+	@git rev-parse HEAD > "$$(git rev-parse --absolute-git-dir)/hotato-ready.pending"
 	$(MAKE) lint gen-check test smoke
-	@git rev-parse HEAD > "$$(git rev-parse --absolute-git-dir)/hotato-ready"
+	@d="$$(git rev-parse --absolute-git-dir)"; \
+	  test "$$(git rev-parse HEAD)" = "$$(cat "$$d/hotato-ready.pending")" && \
+	  test -z "$$(git status --porcelain --untracked-files=no)" || \
+	  { echo "make ready: HEAD moved or the run changed tracked files; not stamped"; exit 1; }; \
+	  mv "$$d/hotato-ready.pending" "$$d/hotato-ready"
 	@echo "ready: $$(git rev-parse --short HEAD) stamped"
 
 clean-stamp:

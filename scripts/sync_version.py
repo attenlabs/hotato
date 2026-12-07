@@ -59,7 +59,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     rx = re.compile(r"(?<![\d.])" + re.escape(old) + r"(?!\.?\d)")
     stale = []
-    for rel in SITES:
+    # server.json holds the previous version, so it is written last: a run that dies part
+    # way can simply be run again
+    for rel in SITES[1:] + SITES[:1]:
         path = ROOT / rel
         if not path.is_file():
             continue
