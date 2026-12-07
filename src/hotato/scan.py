@@ -469,6 +469,82 @@ def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
     return None
 
 
+def response_waits(caller: List[bool], agent: List[bool],
+                   caller_ov: List[bool], agent_ov: List[bool],
+                   caller_runs: List[Tuple[int, int]],
+                   agent_runs: List[Tuple[int, int]], *,
+                   silence_frames: int, proximity_frames: int,
+                   backchannel_max_sec: float, hop: float) -> List[dict]:
+    """Every wait after a caller turn end, before any minimum-gap filter: the
+    walk behind ``long_response_gap``, shared with the report's reply-time
+    tile so a reply time and a listed gap are one measurement of one silence.
+
+    Each wait is a dict of frame indices: ``turn_end`` (the caller's last
+    frame of energy), ``start`` (the padded point the wait is listed from:
+    the caller's run end, or the agent's when it was still talking at the
+    turn end), ``start_t`` (``start`` pulled back to its last frame of
+    energy), ``end`` (the agent's onset or the caller's next turn; ``None``
+    when nothing follows), ``next_agent``, ``frames`` (``end - start_t``, to
+    the end of the tape when ``end`` is ``None``), ``padded_frames`` (the
+    same from ``start``) and ``from_agent_stop``. A wait ended by the agent's
+    onset after a caller turn the agent was not talking over is a reply."""
+    n = min(len(caller), len(agent))
+    waits: List[dict] = []
+    covered_until = -1
+    for idx, (cs, ce) in enumerate(caller_runs):
+        if ce >= n:
+            continue  # caller still talking at end of recording
+        if ce < covered_until:
+            continue  # inside a wait already reported (a "hello?" in dead air)
+        nxt_caller = (caller_runs[idx + 1][0]
+                      if idx + 1 < len(caller_runs) else None)
+        if nxt_caller is not None and nxt_caller - ce < silence_frames:
+            continue  # not a turn end, the same turn resumes
+        start = ce
+        if agent[ce]:
+            # The agent was still talking at the turn end. When its run goes on
+            # past the caller's proximity window, a silence after it is block
+            # 4's agent_stop_no_caller. When it stops INSIDE that window, block
+            # 4 skips it (caller energy is nearby) and this block skipped it
+            # too, so a call where both parties stop together and then nobody
+            # speaks again (fd-02: caller ends at 2.32 s, agent at 2.34 s, then
+            # 5.66 s of silence) produced no candidate at all. The silence is
+            # measured from the agent's stop instead.
+            a_end = next((e for s, e in agent_runs if s <= ce < e), None)
+            if a_end is None or a_end >= n or a_end - ce > proximity_frames:
+                continue  # the agent kept the floor; block 4 owns any later stop
+            start = a_end
+        next_agent = next((s for s, _ in agent_runs if s >= start), None)
+        # The wait ends when the agent speaks OR when the caller takes the floor
+        # again: a caller who pauses and resumes before the agent answers has not
+        # been left waiting for the whole stretch to the agent's eventual reply.
+        end_wait = next_agent
+        if nxt_caller is not None and (end_wait is None or nxt_caller < end_wait):
+            # ... but only when the caller goes on with a turn. A "hello?" or a
+            # click (all the caller's sound before the agent answers together no
+            # longer than backchannel_max_sec) is the caller still waiting: the
+            # agent's silence goes on, and it is one wait, reported once.
+            stop = next_agent if next_agent is not None else n
+            talk = sum(1 for k in range(start, stop) if caller_ov[k]) * hop
+            if talk > backchannel_max_sec:
+                end_wait = nxt_caller
+            else:
+                covered_until = stop
+        stop_at = end_wait if end_wait is not None else n
+        start_t = _trim_back(agent_ov if start != ce else caller_ov, start, 0)
+        waits.append({
+            "turn_end": _trim_back(caller_ov, ce, cs),
+            "start": start,
+            "start_t": start_t,
+            "end": end_wait,
+            "next_agent": next_agent,
+            "frames": stop_at - start_t,
+            "padded_frames": stop_at - start,
+            "from_agent_stop": start != ce,
+        })
+    return waits
+
+
 def scan_recording(
     path: str,
     *,
@@ -830,62 +906,24 @@ def scan_tracks(
         })
 
     # 3. the caller finished a turn and the agent's next utterance came late.
-    covered_until = -1
-    for idx, (cs, ce) in enumerate(caller_runs):
-        if ce >= n:
-            continue  # caller still talking at end of recording
-        if ce < covered_until:
-            continue  # inside a wait already reported (a "hello?" in dead air)
-        nxt_caller = (caller_runs[idx + 1][0]
-                      if idx + 1 < len(caller_runs) else None)
-        if nxt_caller is not None and nxt_caller - ce < silence_frames:
-            continue  # not a turn end, the same turn resumes
-        start = ce
-        if agent[ce]:
-            # The agent was still talking at the turn end. When its run goes on
-            # past the caller's proximity window, a silence after it is block
-            # 4's agent_stop_no_caller. When it stops INSIDE that window, block
-            # 4 skips it (caller energy is nearby) and this block skipped it
-            # too, so a call where both parties stop together and then nobody
-            # speaks again (fd-02: caller ends at 2.32 s, agent at 2.34 s, then
-            # 5.66 s of silence) produced no candidate at all. The silence is
-            # measured from the agent's stop instead.
-            a_end = next((e for s, e in agent_runs if s <= ce < e), None)
-            if a_end is None or a_end >= n or a_end - ce > proximity_frames:
-                continue  # the agent kept the floor; block 4 owns any later stop
-            start = a_end
-        next_agent = next((s for s, _ in agent_runs if s >= start), None)
-        # The wait ends when the agent speaks OR when the caller takes the floor
-        # again: a caller who pauses and resumes before the agent answers has not
-        # been left waiting for the whole stretch to the agent's eventual reply.
-        end_wait = next_agent
-        if nxt_caller is not None and (end_wait is None or nxt_caller < end_wait):
-            # ... but only when the caller goes on with a turn. A "hello?" or a
-            # click (all the caller's sound before the agent answers together no
-            # longer than backchannel_max_sec) is the caller still waiting: the
-            # agent's silence goes on, and it is one wait, reported once.
-            stop = next_agent if next_agent is not None else n
-            talk = sum(1 for k in range(start, stop) if caller_ov[k]) * hop
-            if talk > scan_cfg.backchannel_max_sec:
-                end_wait = nxt_caller
-            else:
-                covered_until = stop
-        gap = ((end_wait - start) if end_wait is not None else (n - start)) * hop
-        if gap < min_gap_sec:
+    for w in response_waits(caller, agent, caller_ov, agent_ov, caller_runs,
+                            agent_runs, silence_frames=silence_frames,
+                            proximity_frames=proximity_frames,
+                            backchannel_max_sec=scan_cfg.backchannel_max_sec,
+                            hop=hop):
+        # The listing decision reads the padded start; the reported gap is
+        # measured from the last frame of energy.
+        if w["padded_frames"] * hop < min_gap_sec:
             continue
-        # Reported from the last frame of energy, not the padded run end (the
-        # listing decision above is unchanged).
-        start_t = _trim_back(agent_ov if start != ce else caller_ov, start, 0)
-        gap = ((end_wait - start_t) if end_wait is not None else (n - start_t)) * hop
         candidates.append({
-            "t_sec": round(_trim_back(caller_ov, ce, cs) * hop, 3),
+            "t_sec": round(w["turn_end"] * hop, 3),
             "kind": "long_response_gap",
-            "durations": {"gap_sec": round(gap, 3)},
+            "durations": {"gap_sec": round(w["frames"] * hop, 3)},
             "agent_reaction": {
-                "next_agent_onset_sec": (round(next_agent * hop, 3)
-                                         if next_agent is not None else None),
+                "next_agent_onset_sec": (round(w["next_agent"] * hop, 3)
+                                         if w["next_agent"] is not None else None),
             },
-            "_salience": gap,
+            "_salience": w["frames"] * hop,
         })
 
     # 4. the agent went quiet mid-run with no caller energy anywhere nearby
