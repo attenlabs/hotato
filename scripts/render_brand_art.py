@@ -149,8 +149,8 @@ def social(bold: Face, mid: Face, mono: Face) -> str:
         f'<rect width="{W}" height="{H}" fill="url(#g)"/>',
         potato(pad - 6, 70, 96),
         f'<path d="{bold.path("hotato", pad + 104, 146, 84, -0.035)}" fill="{ink}"/>',
-        f'<path d="{bold.path("Simulate, monitor and gate", pad, 262, 60, -0.03)}" fill="{ink}"/>',
-        f'<path d="{bold.path("voice agents in CI.", pad, 334, 60, -0.03)}" fill="{ink}"/>',
+        f'<path d="{bold.path("Regression tests for", pad, 262, 60, -0.03)}" fill="{ink}"/>',
+        f'<path d="{bold.path("voice agents.", pad, 334, 60, -0.03)}" fill="{ink}"/>',
     ]
     # a terminal strip: the tool's own output for its bundled demo call, after
     # `hotato pin` has saved the incident as a contract (as on hotato.dev)
@@ -160,9 +160,9 @@ def social(bold: Face, mid: Face, mono: Face) -> str:
     fs, lh, tx = 24, 40, left + 32
     y = top + 50
     line1 = [("$ ", theme.EMBER), ("hotato check --demo", ink)]
-    line2 = [("[CRITICAL] BARGE-IN", theme.RED), ("  t=1.99s  overlap=2.51s", ink)]
+    line2 = [("[CRITICAL] BARGE-IN", theme.RED), ("  t=2.00s  overlap=2.48s", ink)]
     line3 = [("$ ", theme.EMBER), ("hotato prove --contracts contracts", ink),
-             ("  overall ", muted), ("FAIL (exit 1)", theme.RED)]
+             ("  ", muted), ("FAIL (exit 1)", theme.RED)]
     for line in (line1, line2, line3):
         x = tx
         for text, colour in line:
