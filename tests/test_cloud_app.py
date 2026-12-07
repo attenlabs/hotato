@@ -195,6 +195,7 @@ def test_session_cookie_flags(app):
 
 def test_signup_closed_when_disabled_after_first_user():
     app = make_app(allow_signup=False)
+    app.state.local_bind = True   # `hotato cloud serve` on loopback opens the first account
     first = Browser(app)
     first.signup("first@example.com")
     r = Browser(app).c.get("/signup")

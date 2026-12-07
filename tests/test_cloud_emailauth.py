@@ -80,10 +80,11 @@ class Browser:
 
 
 def first_owner(app):
-    """The always-allowed first account (password form), so later sign-ups are self-serve."""
+    """The first account (password form, with the admin token a closed install asks
+    for), so later sign-ups are self-serve."""
     b = Browser(app)
     r = b.post("/signup", {"email": "op@example.com", "password": "correct horse battery",
-                           "org_name": "Operator"}, "/signup")
+                           "org_name": "Operator", "token": ADMIN}, "/signup")
     assert r.status_code == 303
     return b
 
