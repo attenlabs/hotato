@@ -183,7 +183,10 @@ def report_path(results_dir: str, name: str) -> Optional[str]:
     if not _REPORT_NAME.match(name or ""):
         return None
     out_dir = os.path.realpath(os.path.join(os.path.abspath(results_dir), OUTPUT_DIR))
-    path = os.path.realpath(os.path.join(out_dir, name))
+    path = os.path.normpath(os.path.join(out_dir, name))
+    if not path.startswith(out_dir + os.sep):
+        return None
+    path = os.path.realpath(path)
     if os.path.dirname(path) != out_dir or not os.path.isfile(path):
         return None
     return path
