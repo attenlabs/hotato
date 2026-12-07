@@ -6,6 +6,7 @@ a test alert. Fully offline: vendor HTTP is a fake, recordings are the bundled W
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 
@@ -674,3 +675,25 @@ def test_changing_the_monitor_connection_revokes_the_stored_webhook_token():
         (tok,) = db.scalars(select(m.ApiToken).where(m.ApiToken.project_id == b.pid))
         assert tok.revoked_at is not None
         assert "webhook_tokens" not in db.get(m.ProjectMonitor, b.pid).state
+
+
+def test_an_uploaded_failure_keeps_its_recording_so_it_plays_and_pins():
+    from hotato.cloud import timing
+
+    app = make()
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    r = b.c.post(f"{p}/upload", data={"csrf_token": b.csrf(f"{p}/upload")},
+                 files=[("files", ("barge.wav", wav(BARGE), "audio/wav"))])
+    assert r.status_code == 200 and "scored" in r.text
+    c = next(iter(stored(app, b.pid).values()))
+    # the recording, its speech timeline and its reply times, like a pulled call
+    assert c.audio_path and c.timeline["agent_spans"] and timing.current(c.timeline["timing"])
+    audio = b.c.get(f"{p}/calls/{c.id}/audio")
+    assert audio.status_code == 200 and audio.content == wav(BARGE)
+    page = b.c.get(f"{p}/calls/{c.id}").text
+    assert 'id="call-audio"' in page and "stored without one" not in page
+    assert f'action="{p}/calls/{c.id}/testset"' in page
+    form = re.search(r'name="csrf_token" value="([0-9a-f]+)"', page).group(1)
+    r = b.c.post(f"{p}/calls/{c.id}/testset", data={"expect": "yield", "csrf_token": form})
+    assert r.status_code == 303 and "added=1" in r.headers["location"], r.text
