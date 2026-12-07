@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import time
 from typing import Optional
 from urllib.parse import urlparse
@@ -333,6 +334,13 @@ def member_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
     return ctx
 
 
+def writer_ctx(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
+    """Owners and members comment, tag and pin; a viewer only reads."""
+    if not ctx.can_run:
+        raise HTTPException(403, "a viewer can read this project but not change it")
+    return ctx
+
+
 def user_projects(db: DbSession, user: m.User):
     """(project, org, effective role) of every project the account can open."""
     rows = db.execute(
@@ -477,6 +485,9 @@ def safe_href(url: Optional[str]) -> Optional[str]:
     return None
 
 
+PARTIAL_HEADER = "X-Hotato-Partial"
+
+
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     st = request.app.state
     binding = csrf_binding(request)
@@ -487,8 +498,13 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     ctx.setdefault("user", None)
     ctx["csrf"] = st.vault.csrf_token(binding)
     ctx["request"] = request
+    # In-place navigation (base.html, the shell script in style.py): a request
+    # with this header gets only the page's <main> when the page sits in the
+    # project shell; every URL still answers a full page without it.
+    ctx["partial_request"] = request.headers.get(PARTIAL_HEADER) == "1"
     html = st.templates.get_template(name).render(**ctx)
     resp = HTMLResponse(html, status_code=status_code)
+    resp.headers["Vary"] = PARTIAL_HEADER
     if fresh_anon:
         set_cookie(request, resp, ANON_COOKIE, fresh_anon, max_age=86400)
     return resp
@@ -500,3 +516,31 @@ def redirect(url: str, status: int = 303) -> RedirectResponse:
 
 def pretty_json(v) -> str:
     return json.dumps(v, indent=2, ensure_ascii=False)
+
+
+# ------------------------------------------- shared by every page's router
+
+def base_ctx(request: Request, ctx: ProjectCtx, user, db: DbSession, section: str, **extra) -> dict:
+    """The template context every project page starts from: the signed-in user,
+    the project, its org, the nav ``section`` to mark current, and the projects
+    the account can switch to."""
+    from . import nav
+
+    extra.setdefault("nav_agents", nav.agent_links(db, ctx.project))
+    return dict(user=user, ctx=ctx, project=ctx.project, org=ctx.org, section=section,
+                projects=user_projects(db, user), **extra)
+
+
+def float_or_none(v: str) -> Optional[float]:
+    """A form field as a finite float; blank, unparsable or infinite is None."""
+    try:
+        f = float(v) if v.strip() else None
+    except ValueError:
+        return None
+    return f if f is None or math.isfinite(f) else None
+
+
+def public_base(request: Request) -> str:
+    """HOTATO_CLOUD_PUBLIC_URL, else the address the request came in on."""
+    st = request.app.state.settings
+    return (st.public_url or str(request.base_url)).rstrip("/")

@@ -1,0 +1,11 @@
+{# Settings section: delete the project; owners only (settingsroutes.SECTIONS). #}
+{% if ctx.is_owner %}
+<section class="card" aria-labelledby="del"><h2 id="del">Delete this project</h2>
+<p>Schedules the project, its calls, recordings and runs for deletion after {{ delete_grace_days }} days. An owner can cancel it on the workspace Security page until then.</p>
+<form method="post" action="/p/{{ project.id }}/settings/delete" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="del-name">Type the project name to confirm</label><input id="del-name" name="confirm" autocomplete="off" required></div>
+  <div class="fit"><button type="submit" class="danger">Delete project</button></div>
+</form>
+</section>
+{% endif %}

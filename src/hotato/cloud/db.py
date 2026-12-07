@@ -264,6 +264,20 @@ class Call(Base):
     evidence_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     n_incidents: Mapped[int] = mapped_column(Integer, default=0)
     incident_types: Mapped[str] = mapped_column(Text, default=",")  # ",a,b," for filtering
+    # When the reply-time backfill (timing.backfill) last looked at this call's
+    # recording: measured, marked unmeasurable, or found missing. NULL = not yet,
+    # so a periodic pass reads only new or changed calls (an index, not a scan of
+    # every timeline). A new recording or timeline clears it (_recheck_timing).
+    timing_checked_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True,
+                                                                      index=True)
+
+
+@event.listens_for(Call.audio_path, "set")
+@event.listens_for(Call.timeline, "set")
+def _recheck_timing(target, value, oldvalue, initiator):  # noqa: ANN001
+    """A call whose recording or timeline changes is looked at again by the
+    reply-time backfill."""
+    target.timing_checked_at = None
 
 
 class AlertEvent(Base):
@@ -509,6 +523,12 @@ ADDED_COLUMNS = (
     ("connections", "webhook_secret_enc", "TEXT"),
     ("sso_connections", "recheck_minutes", "INTEGER"),
     ("audit_events", "pii_commit", "VARCHAR(64)"),
+    ("calls", "timing_checked_at", "TIMESTAMP"),
+)
+# Indexes on ADDED_COLUMNS (create_all makes them on a new database; an older one
+# gets them here): (index name, table, column).
+ADDED_INDEXES = (
+    ("ix_calls_timing_checked_at", "calls", "timing_checked_at"),
 )
 
 
@@ -522,7 +542,7 @@ def ensure_schema(engine) -> list:
     ``table.column`` names it added."""
     Base.metadata.create_all(engine)
     added = []
-    for table, column, ddl in ADDED_COLUMNS:
+    for table, column, ddl in ADDED_COLUMNS + models_ext.added_columns():
         if column in _columns(engine, table):
             continue
         try:
@@ -533,6 +553,9 @@ def ensure_schema(engine) -> list:
                 raise
             continue  # another process added it between the inspection and the ALTER
         added.append(f"{table}.{column}")
+    for name, table, column in ADDED_INDEXES + models_ext.added_indexes():
+        with engine.begin() as conn:
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({column})"))
     return added
 
 
@@ -1034,3 +1057,25 @@ class ScimGroupMember(Base):
                                           index=True)
     scim_user_id: Mapped[str] = mapped_column(ForeignKey("scim_users.id", ondelete="CASCADE"),
                                               index=True)
+
+
+class LlmUsage(Base):
+    """One call to the language-model seam (llm.py): who asked, for what, on
+    which model, and its token counts. No prompt or reply text is kept."""
+    __tablename__ = "llm_usage"
+    id: Mapped[str] = _pk()
+    org_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    project_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    feature: Mapped[str] = mapped_column(String(40))
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(200), default="")
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    ms: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+# The build fields' own tables and columns (models_ext/f1.py ... f5.py), last,
+# so each can subclass Base and reference every table above.
+from . import models_ext  # noqa: E402

@@ -494,6 +494,9 @@ def ensure(call: Any, wav_path: Optional[str]) -> Dict[str, Any]:
     return block
 
 
+BACKFILL_READ_FACTOR = 20   # rows one unmeasured-only pass reads, per recording it may measure
+
+
 def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
              limit: int = 500, resolve=None, unmeasured_only: bool = False) -> Dict[str, int]:
     """Measure every stored call that keeps its recording but has no current
@@ -503,12 +506,16 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
     whose recording is not there or that an earlier run marked as not
     measurable; failed is a recording that failed on this run (it is marked
     with the reason, so the next run skips it). Idempotent: run it again and
-    it measures nothing and fails nothing. ``unmeasured_only`` leaves out, in
-    the query, every call whose timeline already names this layer's schema (a
-    current block or a failure mark), so a periodic run over a measured
-    database reads no rows; those calls are then not counted as skipped. The
-    caller commits."""
-    from sqlalchemy import String, cast, or_, select
+    it measures nothing and fails nothing.
+
+    Every call looked at is stamped (Call.timing_checked_at). ``unmeasured_only``
+    reads only calls not stamped yet (an indexed column; a new recording or
+    timeline clears the stamp), at most ``limit * BACKFILL_READ_FACTOR`` a pass,
+    so a periodic run over a measured database reads no rows, and a call whose
+    recording is missing is counted once, not on every tick. In that mode a call
+    that already has a current block or a failure mark is stamped and not
+    counted. The caller commits."""
+    from sqlalchemy import select
 
     from . import db as m
 
@@ -523,29 +530,35 @@ def backfill(db: Any, artifact_root: str, *, project_id: Optional[str] = None,
     if project_id:
         q = q.where(m.Call.project_id == project_id)
     if unmeasured_only:
-        q = q.where(or_(m.Call.timeline.is_(None),
-                        ~cast(m.Call.timeline, String).contains(f'"{SCHEMA}"')))
+        q = q.where(m.Call.timing_checked_at.is_(None)).limit(
+            max(1, limit) * BACKFILL_READ_FACTOR)
     counts = {"measured": 0, "skipped": 0, "failed": 0}
+    now = m.utcnow()
     for call in db.scalars(q.order_by(m.Call.ts.desc())):
         if counts["measured"] + counts["failed"] >= limit:
             break
         tl = call.timeline if isinstance(call.timeline, dict) else {}
         if current(tl.get("timing")):
+            call.timing_checked_at = now
             continue
         if failed(call):
-            counts["skipped"] += 1
+            call.timing_checked_at = now
+            if not unmeasured_only:
+                counts["skipped"] += 1
             continue
         path = resolve(call.audio_path)
         if not path:
+            call.timing_checked_at = now
             counts["skipped"] += 1
             continue
         block, reason = _measure_or_reason(path)
         if block is None:
             mark_failed(call, reason)
             counts["failed"] += 1
-            continue
-        store(call, block)
-        counts["measured"] += 1
+        else:
+            store(call, block)
+            counts["measured"] += 1
+        call.timing_checked_at = now   # after the timeline change, which clears it
     db.flush()
     return counts
 

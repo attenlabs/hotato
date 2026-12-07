@@ -1,0 +1,22 @@
+{#- The shell's overlays, outside <main> so a navigation never replaces them:
+    the loading bar, the side drawer, the modal, the toasts and the command
+    palette. The shell script (style.py) drives them; fields open them with
+    data-drawer / data-modal links or window.hotato.drawer / .modal / .toast. -#}
+<div class="navbar-progress" id="nav-progress" hidden></div>
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" hidden>
+  <div class="drawer-head"><h2 id="drawer-title" class="nm">Details</h2><span class="grow"></span>
+    <a class="btn secondary drawer-open" id="drawer-full" href="#">Open page</a>
+    <button class="secondary" type="button" data-drawer-close aria-label="Close panel">Close</button></div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+<dialog class="modal" id="modal" aria-labelledby="modal-title">
+  <div class="drawer-head"><h2 id="modal-title" class="nm">&nbsp;</h2><span class="grow"></span>
+    <button class="secondary" type="button" data-modal-close aria-label="Close">Close</button></div>
+  <div class="modal-body" id="modal-body"></div>
+</dialog>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<dialog class="palette" id="palette" aria-label="Command palette">
+  <input id="palette-q" type="search" autocomplete="off" placeholder="Go to a page or search calls" aria-controls="palette-list">
+  <ul id="palette-list" class="palette-list" role="listbox"></ul>
+  <p class="muted small palette-foot">Enter opens, arrows move, Esc closes. Ctrl K or Cmd K opens this anywhere.</p>
+</dialog>

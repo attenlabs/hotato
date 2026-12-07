@@ -234,6 +234,9 @@ hotato = [
     "data/demo/saydo/*.jsonl",
     "schema/*.json",
     "cloud/templates/*.html",
+    # Each build field's own stylesheet and script (served at /static/<name>).
+    "cloud/static/*.css",
+    "cloud/static/*.js",
     "templates/webhook/*.tmpl",
     "templates/webhook/fragments/*.py",
 ]

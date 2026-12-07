@@ -1,0 +1,54 @@
+{# Settings section: platform connections (settingsroutes.SECTIONS). #}
+<section class="card" aria-labelledby="con"><h2 id="con">Connections</h2>
+<p class="muted">Voice-platform API keys are tested with the platform when you save them, encrypted at rest and never shown again.</p>
+{% for key, label in providers.items() %}
+{% set c = conns.get(key) %}
+<div class="conn">
+<strong>{{ label }}</strong>
+{% if c %}
+  <span class="chip">key saved</span>
+  {% if c.last_test_at %}<span class="chip {{ 'pass' if c.last_test_ok else 'fail' }}">{{ 'connected' if c.last_test_ok else 'failed' }}</span>
+  <span class="muted">{{ c.last_test_detail }} ({{ fmt_ts(c.last_test_at) }})</span>{% endif %}
+  {% if ctx.is_owner %}
+  <form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/test" class="di"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Test connection</button></form>
+  <form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/delete" class="di"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove key</button></form>
+  {% endif %}
+{% else %}<span class="muted">no key saved</span>{% endif %}
+{% if key_error and key_error_provider == key %}<p class="err" role="alert">{{ key_error }}</p>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/connections" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ key }}">
+  <div><label for="k-{{ key }}">{{ 'Replace' if c else 'Save' }} {{ label }} API key ({{ key_hints[key] }})</label>
+  <input id="k-{{ key }}" name="api_key" type="password" autocomplete="off" required></div>
+  <div class="fit"><button type="submit">Save key</button></div>
+</form>
+{% endif %}
+{% if c %}
+{% if pull_provider == key %}{% include "_pull_job.html" %}{% endif %}
+{% if pull_result and pull_provider == key %}
+{% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ label }}. <a href="/p/{{ project.id }}/calls">Open Calls</a></p>
+{% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
+{% if pull_result.notes %}<ul class="muted">{% for n in pull_result.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if key in pull_providers and ctx.can_run %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/pull" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="settings">
+  <p><button class="secondary" type="submit">Pull calls now</button></p>
+</form>
+{% endif %}
+{% if key in ingest_providers %}
+{% set provider = key %}{% set wh_back = 'settings' %}
+{% include "_webhook_setup.html" %}
+{% if key == 'vapi' and c and ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/vapi/webhook-secret" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="vapi-ws">Vapi server URL secret{% if c.webhook_secret_enc %} <span class="chip">saved</span>{% endif %}</label><input id="vapi-ws" name="secret" type="password" autocomplete="off" maxlength="500" placeholder="The secret set on the Vapi assistant; blank removes it"></div>
+  <div class="fit"><button type="submit" class="secondary">Save secret</button></div>
+</form>
+<p class="muted">Once saved, each Vapi webhook must carry it in <code>X-Vapi-Secret</code>.</p>
+{% endif %}
+{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+</section>

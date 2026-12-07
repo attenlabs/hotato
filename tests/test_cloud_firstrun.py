@@ -102,22 +102,29 @@ def make_token(b):
 # ------------------------------------------------------------------------ nav
 
 def test_nav_order_matches_the_converged_layout():
+    # The sidebar is grouped (Monitor, Test, Configure, Organisation) since the
+    # one-app shell: entries keep their labels and URLs, the order follows
+    # the groups, and Test set joins the Test group.
     app = make_app(plans=True)
     b = owner(app)
     p = f"/p/{b.pid}"
     page = b.c.get(f"{p}/calls").text
     nav = page.split('<nav class="main"', 1)[1].split("</nav>", 1)[0]
+    groups = re.findall(r'class="navh">([A-Za-z ]+)<', nav)
+    assert groups == ["Monitor", "Test", "Configure", "Organisation"]
     labels = re.findall(r">([A-Za-z ]+)</a>", nav)
-    assert labels[:11] == ["Overview", "Agents", "Calls", "Trends", "Scenarios", "Runs",
-                           "Evaluators", "Review", "Alerts", "Settings", "Billing"]
+    assert labels[:13] == ["Overview", "Calls", "Agents", "Trends", "Alerts",
+                           "Scenarios", "Runs", "Test set", "Review",
+                           "Evaluators", "Settings", "Billing", "Security"]
     for path in ("/", "/agents", "/calls", "/trends", "/scenarios", "/tests", "/evaluators",
-                 "/review", "/alerts", "/settings"):
+                 "/review", "/alerts", "/settings", "/testset"):
         assert f'href="{p}{path}"' in nav
     assert ">Tests<" not in nav
     assert b.c.get(f"{p}/tests").status_code == 200        # the Runs URL is unchanged
     assert 'aria-current="page">Runs' in b.c.get(f"{p}/tests").text
     assert 'aria-current="page">Agents' in b.c.get(f"{p}/agents").text
     assert 'aria-current="page">Trends' in b.c.get(f"{p}/trends").text
+    assert 'aria-current="page">Test set' in b.c.get(f"{p}/testset").text
 
 
 # ----------------------------------------------------------------- onboarding
@@ -346,7 +353,8 @@ def test_agents_page_merges_platform_agents_calls_and_connections(tmp_path):
     assert ("vapi", "asst-9", "Billing line") in names         # listed, no calls yet
     assert ("twilio", "-", "Twilio connection") in names       # one row for the connection
     assert ("retell", "-", "Retell connection") in names
-    row = page.split("Front desk", 1)[1].split("</tr>", 1)[0]
+    # the table row, not the header's agent menu (which also names the agent)
+    row = page.split("<main", 1)[1].split("Front desk", 1)[1].split("</tr>", 1)[0]
     assert '<td class="num">2</td>' in row and '<td class="num">0%</td>' in row  # both critical
     # the agent page lists its calls
     page = b.c.get(f"{p}/agents/vapi/asst-1").text

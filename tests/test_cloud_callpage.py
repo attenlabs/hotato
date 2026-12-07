@@ -254,7 +254,8 @@ def test_call_page_without_transcript_or_recording(app, alice):
     pk = call_pk(app, "bare-1")
     body = alice.page(f"/p/{alice.pid}/calls/{pk}").text
     assert ">Transcript<" not in body                   # no placeholder panel
-    assert 'id="call-audio"' not in body and "/testset\"" not in body
+    main = body.split("<main", 1)[1]                    # the sidebar links the Test set page
+    assert 'id="call-audio"' not in main and "/testset\"" not in main
     # the fault markers still draw on the call's duration, from the stored incidents
     assert 'class="wave"' in body and 'data-seek="1.99"' in body and "#1 Missed interruption" in body
     assert "Reply time is measured on the recording" in body

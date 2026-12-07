@@ -1,0 +1,11 @@
+{# Settings section: the project and its workspace (settingsroutes.SECTIONS). #}
+<section class="card" aria-labelledby="gen"><h2 id="gen">General</h2>
+<dl class="kv">
+  <dt>Project</dt><dd>{{ project.name }}</dd>
+  <dt>Project id</dt><dd><code>{{ project.id }}</code></dd>
+  <dt>Workspace</dt><dd>{{ org.name }}</dd>
+  <dt>Your role</dt><dd>{{ ctx.role }}</dd>
+</dl>
+{% set org_links = settings_org_links(request, ctx, org) %}
+{% if org_links %}<p class="actions">{% for label, href in org_links %}<a class="btn secondary" href="{{ href }}">{{ label }}</a>{% endfor %}</p>{% endif %}
+</section>

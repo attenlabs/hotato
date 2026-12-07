@@ -21,8 +21,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
-import os
-from email.message import EmailMessage
 from typing import Optional
 from urllib.parse import quote
 
@@ -129,23 +127,10 @@ def _base_url(request: Request) -> str:
 
 
 def send(settings, to: str, subject: str, body: str) -> bool:
-    """Deliver one plain-text message; False when it could not be handed over."""
-    if settings.mail_outbox:
-        os.makedirs(settings.mail_outbox, exist_ok=True)
-        msg = EmailMessage()
-        msg["To"], msg["Subject"] = to, subject
-        msg["From"] = "hotato <no-reply@localhost>"
-        msg.set_content(body)
-        stamp = m.utcnow().strftime("%Y%m%dT%H%M%S%f")
-        path = os.path.join(settings.mail_outbox, f"{stamp}-{sha256_hex(to)[:12]}.eml")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(msg.as_string())
-        return True
-    try:
-        smtp = _mon.SmtpSettings.from_env()
-    except ValueError:
-        return False
-    return _mon.send_email(smtp, [to], subject, body)
+    """Deliver one plain-text message; False when it could not be handed over
+    (mail.send, the server's one sender)."""
+    from . import mail
+    return mail.send(settings, to, subject, body)
 
 
 def issue(db: DbSession, email: str, purpose: str, org_name: str = "",

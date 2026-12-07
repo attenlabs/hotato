@@ -40,11 +40,11 @@ import logging
 import os
 import socket
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
-from urllib.parse import urlsplit
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -52,45 +52,42 @@ from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
 from .. import monitor as _mon
-from . import connections, evidence, schemas, timing, usage
+from . import alerting, connections, evidence, providers, schemas, timing, usage
 from . import db as m
 from .security import new_id
-from .simcases import _host_is_private
 
-PROVIDERS = ("vapi", "retell", "twilio")
+PROVIDERS = providers.names()   # the platforms a scheduled run pulls from (providers.py)
 MAX_CALLS_PER_RUN = 100
-# Cloud rules use the ingest severities; the monitor compares warning and critical.
-SEVERITY_FLOOR = {"info": "warning", "low": "warning", "medium": "warning",
-                  "warning": "warning", "high": "critical", "critical": "critical"}
 STATUSES = ("ok", "error", "limit", "skipped")
-ENV_EMAIL_DAILY_CAP = "HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY"
-DEFAULT_EMAIL_DAILY_CAP = 200
+
+# Rules, destinations, the email count and the alert log live in alerting.py;
+# these names stay importable from here.
+from .alerting import (  # noqa: E402,F401
+    DEFAULT_EMAIL_DAILY_CAP,
+    ENV_EMAIL_DAILY_CAP,
+    SECRET_KEYS,
+    SECRET_OVERLAP_HOURS,
+    SEVERITY_FLOOR,
+    URL_KEYS,
+    alert_log,
+    alerts_fired,
+    build_destinations,
+    core_rules,
+    email_daily_cap,
+    email_sent_today,
+    load_destinations,
+    public_url_ok,
+    rotate_webhook_secret,
+    save_destinations,
+    smtp_ready,
+    webhook_secrets,
+)
 
 log = logging.getLogger(__name__)
 
 
-def email_daily_cap() -> int:
-    """Email alerts one organisation may send through the SMTP relay per UTC day
-    (HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY; unset or not a number = 200, 0 = none)."""
-    raw = (os.environ.get(ENV_EMAIL_DAILY_CAP) or "").strip()
-    try:
-        return max(0, int(raw)) if raw else DEFAULT_EMAIL_DAILY_CAP
-    except ValueError:
-        return DEFAULT_EMAIL_DAILY_CAP
 
 
-def email_sent_today(db: DbSession, org_id: str, day: str) -> Tuple[int, bool]:
-    """(email alerts sent, cap already logged) for ``org_id`` on UTC ``day``,
-    summed over its projects' monitor rows (each keeps its own day count)."""
-    sent, capped = 0, False
-    for st in db.scalars(select(m.ProjectMonitor.state)
-                         .join(m.Project, m.Project.id == m.ProjectMonitor.project_id)
-                         .where(m.Project.org_id == org_id)):
-        e = st.get("email") if isinstance(st, dict) else None
-        if isinstance(e, dict) and e.get("day") == day:
-            sent += int(e.get("sent") or 0)
-            capped = capped or bool(e.get("capped"))
-    return sent, capped
 
 
 @dataclass
@@ -215,115 +212,28 @@ def backfill_timing(state, limit: int = TIMING_BACKFILL_LIMIT) -> Dict[str, int]
 
 # ------------------------------------------------------------------ rules
 
-def core_rules(raw: Any) -> Tuple[List[dict], List[str]]:
-    """The project's saved rules (schemas.validate_rules shape) as the monitor's
-    normalised rules. A rule the monitor cannot evaluate (an unknown metric or
-    severity, no channel) is left out and its id returned in ``skipped``."""
-    rules: List[dict] = []
-    skipped: List[str] = []
-    seen: set = set()
-    for i, r in enumerate(raw if isinstance(raw, list) else [], 1):
-        try:
-            when = dict(r.get("when") or {})
-            if "incident_type" in when:
-                when["incident_type"] = str(when.get("incident_type") or "").replace("_", "-")
-                sev = str(when.get("severity_at_least") or "warning").lower()
-                when["severity_at_least"] = SEVERITY_FLOOR.get(sev, sev)
-            rules.append(_mon._validate_rule(dict(r, when=when), i, seen))
-        except (ValueError, TypeError, AttributeError):
-            skipped.append(str(r.get("id")) if isinstance(r, dict) else f"#{i}")
-    return rules, skipped
 
 
 # ------------------------------------------------------------- destinations
 
-def load_destinations(vault, row: Optional[m.ProjectMonitor]) -> Dict[str, Any]:
-    if row is None or not row.destinations_enc:
-        return {}
-    return json.loads(vault.decrypt(row.destinations_enc))
 
 
-def save_destinations(vault, row: m.ProjectMonitor, dest: Dict[str, Any]) -> None:
-    row.destinations_enc = vault.encrypt(json.dumps(dest, sort_keys=True)) if dest else None
 
 
-def public_url_ok(url: str, resolver: Callable = socket.getaddrinfo) -> bool:
-    """False when the URL's host is loopback or private, by name or by any
-    address it resolves to (checked right before a run delivers to it)."""
-    try:
-        parts = urlsplit(url)
-        host = (parts.hostname or "").lower()
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-    except ValueError:
-        return False
-    if not host or host == "localhost" or host.endswith(".localhost") or _host_is_private(host):
-        return False
-    try:
-        infos = resolver(host, port)
-    except OSError:
-        return False
-    return not any(_host_is_private(str(i[4][0])) for i in infos)
 
 
-URL_KEYS = ("slack_url", "teams_url", "webhook_url")
 
 
-def build_destinations(settings, saved: Dict[str, Any], *,
-                       resolver: Callable = socket.getaddrinfo) -> Tuple[_mon.Destinations, List[str]]:
-    """The monitor's Destinations from what the project saved; never the server
-    environment, except the SMTP relay. Without private targets a webhook URL
-    that reaches a loopback or private host is dropped and its key returned."""
-    refused, urls = [], {}
-    for key in URL_KEYS:
-        url = saved.get(key)
-        if url and not settings.private_targets and not public_url_ok(url, resolver):
-            refused.append(key)
-            continue
-        urls[key] = url
-    dest = _mon.Destinations(
-        slack_url=urls.get("slack_url"), teams_url=urls.get("teams_url"),
-        webhook_url=urls.get("webhook_url"), pagerduty_key=saved.get("pagerduty_key"),
-        email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False,
-        webhook_secrets=webhook_secrets(saved))
-    return dest, refused
 
 
-SECRET_OVERLAP_HOURS = 24
 
 
-def webhook_secrets(saved: Dict[str, Any], now: Optional[dt.datetime] = None) -> List[str]:
-    """The JSON webhook's signing secrets: the current one, plus the previous
-    one for SECRET_OVERLAP_HOURS after a rotation."""
-    out = [saved["webhook_secret"]] if saved.get("webhook_secret") else []
-    until = saved.get("webhook_secret_prev_until")
-    if saved.get("webhook_secret_prev") and until:
-        now = now or m.utcnow()
-        if dt.datetime.fromisoformat(until) > now:
-            out.append(saved["webhook_secret_prev"])
-    return out
 
 
-def rotate_webhook_secret(saved: Dict[str, Any], now: Optional[dt.datetime] = None) -> str:
-    """A new signing secret; the old one keeps signing alongside for a day."""
-    from .security import new_secret_token
-    now = now or m.utcnow()
-    new = new_secret_token("whsec_")
-    if saved.get("webhook_secret"):
-        saved["webhook_secret_prev"] = saved["webhook_secret"]
-        saved["webhook_secret_prev_until"] = (
-            now + dt.timedelta(hours=SECRET_OVERLAP_HOURS)).isoformat()
-    saved["webhook_secret"] = new
-    return new
 
 
-SECRET_KEYS = ("webhook_secret", "webhook_secret_prev", "webhook_secret_prev_until")
 
 
-def smtp_ready() -> bool:
-    try:
-        return _mon.SmtpSettings.from_env().configured
-    except ValueError:
-        return False
 
 
 # ------------------------------------------------------------------ store
@@ -446,45 +356,30 @@ class DbStore:
             self.kept[k] += int(v)
 
     def _add_alerts(self) -> None:
-        """Add the buffered alert rows, each linked to its call's row only when
-        that row exists: a resolve on a call the retention purge removed is
-        logged without a link (never a made-up id the foreign key refuses)."""
-        for row in self.alerts:
-            if row.call_id:
-                row.call_pk = self.db.scalar(select(m.Call.id).where(
-                    m.Call.project_id == self.project.id, m.Call.call_id == row.call_id))
-            self.db.add(row)
+        """Add the buffered alert rows (alerting.link_alert_rows)."""
+        alerting.link_alert_rows(self.db, self.project.id, self.alerts)
         self.alerts = []
 
     def append_alert(self, row: dict) -> None:
-        """One alert transition (FIRING, with whether a destination took it, or
-        RESOLVED) as an AlertEvent row, added with the call it fired on."""
-        cid = str(row.get("call_id") or "")
-        self.alerts.append(m.AlertEvent(
-            project_id=self.project.id, at=self.now, state=str(row.get("state") or "")[:10],
-            rule_id=str(row.get("rule_id") or "")[:200],
-            agent_id=(str(row["agent_id"])[:200] if row.get("agent_id") else None),
-            call_id=cid[:200], call_pk=None,   # set by _add_alerts
-            delivered=row.get("delivered"), detail=str(row.get("detail") or "")[:500]))
+        """One alert transition as an AlertEvent row (alerting.alert_row), added
+        with the call it fired on."""
+        self.alerts.append(alerting.alert_row(self.project.id, self.now, row))
 
 
-class CloudMonitor(_mon.Monitor):
-    """The monitor with the cloud's stacks, a console link per alert, and a cap
-    on how many new calls one run takes (the Free plan's room)."""
+class CloudMonitor(alerting.AlertingMonitor):
+    """The monitor with the cloud's stacks and a cap on how many new calls one
+    run takes (the Free plan's room). Rules, delivery and the email cap are
+    alerting.AlertingMonitor's."""
 
     stacks = PROVIDERS
 
-    def __init__(self, *args, link_for: Callable[[str], str], room: Optional[int] = None,
-                 email_room: Optional[int] = None, details: Optional[Callable] = None,
+    def __init__(self, *args, room: Optional[int] = None, details: Optional[Callable] = None,
                  **kwargs):
         super().__init__(*args, **kwargs)
-        self.link_for, self.room = link_for, room
+        self.room = room
         # the provider's call record, for its transcript (evidence.vendor_call);
         # None: calls keep the transcript their webhook carried, nothing more
         self.details = details
-        self.unconfigured: set = set()
-        # email alerts this run may still send (the org's daily cap); None = no cap
-        self.email_room, self.email_sent, self.email_capped = email_room, 0, False
         base = self.lister
 
         def capped(stack, creds, since=None, limit=50):
@@ -510,22 +405,6 @@ class CloudMonitor(_mon.Monitor):
             if block is not None:
                 table[it["id"]] = block
         return super()._finish(it, st, result, report, wav)
-
-    def _deliver(self, rule: dict, event: dict) -> bool:
-        ref = self.link_for(event["call_id"])
-        ok = False
-        for ch in rule["channels"]:
-            if not self.dest.configured(ch):
-                self.unconfigured.add(ch)
-                continue
-            if ch == "email" and self.email_room is not None:
-                if self.email_sent >= self.email_room:
-                    self.email_capped = True  # over the org's daily cap: skip, others still go
-                    continue
-                self.email_sent += 1  # an attempt reaches the relay, delivered or not
-            if _mon._send_channel(self.dest, ch, rule, event, ref):
-                ok = True
-        return ok
 
 
 # -------------------------------------------------------------------- runs
@@ -593,26 +472,6 @@ def _limit_text(project: m.Project, plan, used: int, lim: int) -> str:
             "renews next month or is upgraded.")
 
 
-def _count_email(row: m.ProjectMonitor, org_id: str, day: str, mon: "CloudMonitor",
-                 cap: int, logged: bool) -> Optional[str]:
-    """Add this run's email alerts to the row's count for ``day``; when the cap was
-    hit, mark it and log once per organisation and day. Returns a run note."""
-    if not (mon.email_sent or mon.email_capped):
-        return None
-    st = row.state if isinstance(row.state, dict) else {}
-    e = st.get("email")
-    e = dict(e) if isinstance(e, dict) and e.get("day") == day else {"day": day, "sent": 0}
-    e["sent"] = int(e.get("sent") or 0) + mon.email_sent
-    if mon.email_capped:
-        e["capped"] = True
-    row.state = json.loads(json.dumps(dict(st, email=e)))  # a fresh object: seen as changed
-    if not mon.email_capped:
-        return None
-    if not logged:
-        log.warning("email alerts for organisation %s reached the daily cap of %d; email "
-                    "delivery is skipped until 00:00 UTC, other channels continue", org_id, cap)
-    return (f"email alerts reached this organisation's daily cap of {cap}; email resumes "
-            "at 00:00 UTC, other channels are unaffected")
 
 
 def _details_for(fetcher: Optional[Callable], details: Optional[Callable]) -> Optional[Callable]:
@@ -684,6 +543,9 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
                 evidence.retry_uploads(settings, db, project.id)   # staged recordings
         except Exception:  # noqa: BLE001 - the rows stay staged for the next run
             log.exception("project %s: recording upload retry failed", project.id)
+    puller = providers.get(provider)   # a registered puller's functions, unless given
+    if puller is not None:
+        lister, fetcher = lister or puller.lister, fetcher or puller.fetcher
     with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
         store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now,
                         settings=settings)
@@ -696,10 +558,10 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
             summary = mon.run_cycle()
         except Exception as exc:  # noqa: BLE001 - a vendor outage is this run's error
             db.rollback()
-            note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
+            note = alerting.count_email(row, project.org_id, day, mon, cap, cap_logged)
             return _record(row, now, "error", calls=store.written,
                            error=_safe_error(exc, secret), notes=notes + ([note] if note else []))
-    note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
+    note = alerting.count_email(row, project.org_id, day, mon, cap, cap_logged)
     if note:
         notes.append(note)
     notes += [f"a rule sends to {ch} but no {ch} destination is saved"
@@ -718,6 +580,22 @@ def due_filter(now: dt.datetime):
 
 RUN_LOCK_S = 900        # a project run's lock lapses on its own after this (holder died)
 RUN_LOCK_POLL_S = 0.2
+RUN_LOCK_RENEW_FRACTION = 3   # a live holder renews its lock every ttl / this
+_held_locks = threading.local()   # the run locks this thread holds: name -> depth
+
+
+def _renew_until(stop: threading.Event, sessions, name: str, holder: str, ttl_s: float,
+                 every_s: float) -> None:
+    """Keep renewing the lease while its run is alive, so a run longer than
+    ``ttl_s`` keeps its turn; a renewal that fails (SQLite busy, a blip) is
+    tried again at the next beat."""
+    from .worker import acquire
+
+    while not stop.wait(every_s):
+        try:
+            acquire(sessions, name, holder, ttl_s)
+        except Exception:  # noqa: BLE001 - the next beat tries again
+            log.debug("run lock %s: renewal failed, retrying", name, exc_info=True)
 
 
 @contextmanager
@@ -729,10 +607,24 @@ def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Itera
     runs (end-of-call webhooks seconds apart) would each judge a rule on the
     state from before the other fired, and both fire inside the cooldown. A
     run waits for the one before it; a lock whose holder died lapses after
-    ``ttl_s``, so the wait is bounded."""
+    ``ttl_s``, so the wait is bounded. While the body runs the lock is renewed
+    every ``ttl_s / RUN_LOCK_RENEW_FRACTION``, so a long run keeps it. The lock
+    is reentrant on one thread: a run that calls another path taking the same
+    project's lock goes straight in."""
     from .worker import acquire, holder_id, release
 
-    name, holder = f"monitor-run:{project_id}"[:40], holder_id()
+    name = f"monitor-run:{project_id}"[:40]
+    held = getattr(_held_locks, "depth", None)
+    if held is None:
+        held = _held_locks.depth = {}
+    if held.get(name):
+        held[name] += 1
+        try:
+            yield
+        finally:
+            held[name] -= 1
+        return
+    holder = holder_id()
     deadline = time.monotonic() + ttl_s + 5
     while True:
         try:
@@ -743,9 +635,18 @@ def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Itera
         if time.monotonic() > deadline:
             raise MonitorError("another monitor run of this project holds its lock")
         time.sleep(RUN_LOCK_POLL_S)
+    stop = threading.Event()
+    beat = threading.Thread(target=_renew_until, name=f"run-lock-{project_id[:12]}",
+                            args=(stop, state.sessions, name, holder, ttl_s,
+                                  ttl_s / RUN_LOCK_RENEW_FRACTION), daemon=True)
+    beat.start()
+    held[name] = 1
     try:
         yield
     finally:
+        held.pop(name, None)
+        stop.set()
+        beat.join(timeout=5)
         release(state.sessions, name, holder)
 
 
@@ -937,28 +838,8 @@ def webhook_item(provider: str, body: Any) -> Optional[dict]:
 
 # ---------------------------------------------------------------- alert log
 
-def alert_log(db: DbSession, project_id: str, *, limit: int = 50,
-              since: Optional[dt.datetime] = None) -> List[m.AlertEvent]:
-    """The project's alert transitions, newest first: each FIRING (``delivered``
-    says whether any destination took it) and RESOLVED, with the call it was
-    evaluated on (``call_pk`` links to the call page)."""
-    q = select(m.AlertEvent).where(m.AlertEvent.project_id == project_id)
-    if since is not None:
-        q = q.where(m.AlertEvent.at >= since)
-    return list(db.scalars(q.order_by(m.AlertEvent.at.desc(), m.AlertEvent.id.desc())
-                           .limit(limit)))
 
 
-def alerts_fired(db: DbSession, project_id: str, since: Optional[dt.datetime] = None) -> int:
-    """Alerts delivered for the project (FIRING rows a destination took), from
-    every path that evaluates rules: scheduled runs, Pull calls now, webhooks."""
-    from sqlalchemy import func
-    q = select(func.count()).select_from(m.AlertEvent).where(
-        m.AlertEvent.project_id == project_id, m.AlertEvent.state == "FIRING",
-        m.AlertEvent.delivered.is_(True))
-    if since is not None:
-        q = q.where(m.AlertEvent.at >= since)
-    return db.scalar(q) or 0
 
 
 def tick_summary(results: List[dict]) -> str:

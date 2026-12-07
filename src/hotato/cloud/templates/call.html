@@ -5,6 +5,7 @@
 {% set facts = evaluators %}
 {% set g = facts.glossary %}
 <p><a href="/p/{{ project.id }}/calls">&larr; Calls</a></p>
+{% include "_call_issue_banner.html" %}
 <div class="pagehead">
 <div><h1>Call <span class="mono">{{ call.call_id }}</span></h1>
 <p class="sub callmeta"><span class="chip {{ verdict }}">{{ 'not scored' if verdict == 'unscored' else verdict }}</span>

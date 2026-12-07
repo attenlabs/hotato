@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ status }} - hotato{% endblock %}
 {% block body %}
-<div class="card"><h1>{{ status }}</h1><p>{{ message }}</p><p><a href="/">Back to your projects</a></p></div>
+<div class="card errpage">
+<p class="errcode mono">{{ status }}</p>
+<h1>{{ message }}</h1>
+<p><a class="btn" href="/">Back to your projects</a></p>
+{% set rid = request_id() %}
+{% if rid %}<p class="muted small">Request id <span class="mono">{{ rid }}</span>: quote it when you report this.</p>{% endif %}
+</div>
 {% endblock %}

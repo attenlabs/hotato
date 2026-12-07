@@ -110,6 +110,28 @@ audio{width:100%%}
 """ % _C
 
 APP_JS = """
+// The page runtime. In-place navigation (the shell section at the end) swaps
+// <main> without reloading the document, so code that wires up the content of
+// a page registers with hotato.onPage(fn): fn(root) runs for the page loaded
+// first and again for each page swapped in, with root = that page's <main>.
+// Listeners belong on root (it is replaced on the next navigation, so they go
+// with it); listeners on document are for the shell and run once. A field's
+// own script (static/fN.js) does the same.
+window.hotato = window.hotato || {};
+(function (h) {
+  var pages = [];
+  h.root = function () { return document.getElementById('main') || document.body; };
+  h.onPage = function (fn) {
+    pages.push(fn);
+    try { fn(h.root()); } catch (err) { if (window.console) console.error(err); }
+  };
+  h.reload = function () { location.reload(); };   // the shell reloads just <main>
+  h.runPage = function (root) {
+    pages.forEach(function (fn) {
+      try { fn(root); } catch (err) { if (window.console) console.error(err); }
+    });
+  };
+})(window.hotato);
 document.addEventListener('click', function (e) {
   var c = e.target.closest('[data-copy]');
   if (c) {
@@ -128,9 +150,9 @@ document.addEventListener('click', function (e) {
   var src = document.getElementById(b.getAttribute('data-from'));
   if (t && src) { t.value = src.textContent; t.focus(); }
 });
-(function () {
+hotato.onPage(function (root) {
   // Run detail: poll the status JSON while calls are queued or running.
-  var live = document.querySelector('[data-poll]');
+  var live = root.querySelector('[data-poll]');
   if (!live) return;
   var url = live.getAttribute('data-poll');
   var ran = {passed: 1, failed: 1, completed: 1, error: 1};
@@ -139,9 +161,11 @@ document.addEventListener('click', function (e) {
     return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + (s % 60)).slice(-2) + 's' : s + 's';
   }
   function tick() {
+    if (!live.isConnected) return;     // the page was navigated away from
     fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
+        if (!live.isConnected) return;
         d.cases.forEach(function (c) {
           var el = document.getElementById('st-' + c.id);
           if (el && el.textContent !== c.status) { el.textContent = c.status; el.className = 'chip ' + c.status; }
@@ -153,12 +177,12 @@ document.addEventListener('click', function (e) {
         var s = document.getElementById('run-status');
         if (s) { s.textContent = d.status; s.className = 'chip ' + d.status; }
         if (d.status === 'queued' || d.status === 'running') setTimeout(tick, 2000);
-        else location.reload();
+        else hotato.reload();
       })
       .catch(function () { setTimeout(tick, 5000); });
   }
   setTimeout(tick, 2000);
-})();
+});
 """
 
 # ------------------------------------------------- call list and call page
@@ -209,18 +233,18 @@ ol.comments{list-style:none;padding:0;margin:0 0 12px}
 """ % _C
 
 APP_JS += """
-(function () {
+hotato.onPage(function (root) {
   // Call page: one playhead on the waveform and the turn timeline, seek from
   // a marker, a transcript line, a comment or the waveform, and the
   // transcript line under the playhead highlighted.
-  var audio = document.getElementById('call-audio');
-  var view = document.querySelector('[data-callview]');
+  var audio = root.querySelector('#call-audio');
+  var view = root.querySelector('[data-callview]');
   function num(el, k) { return parseFloat(el.getAttribute(k)) || 0; }
   var dur = view ? num(view, 'data-dur') : 0;
   var x0 = view ? num(view, 'data-x0') : 0, pw = view ? num(view, 'data-pw') : 0;
   var vw = view ? num(view, 'data-vw') : 0;
-  var heads = [].slice.call(document.querySelectorAll('svg.wave line.ph'));
-  var tl = document.querySelector('[data-playhead] svg');
+  var heads = [].slice.call(root.querySelectorAll('svg.wave line.ph'));
+  var tl = root.querySelector('[data-playhead] svg');
   if (tl && dur) {
     var holder = tl.parentNode, ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     ln.setAttribute('class', 'ph');
@@ -230,8 +254,8 @@ APP_JS += """
     ln.setAttribute('visibility', 'hidden');
     tl.appendChild(ln); heads.push(ln);
   }
-  var lines = [].slice.call(document.querySelectorAll('.tline[data-t]'));
-  var list = document.querySelector('ol.transcript');
+  var lines = [].slice.call(root.querySelectorAll('.tline[data-t]'));
+  var list = root.querySelector('ol.transcript');
   var current = null;
   function seek(t) {
     if (!audio || isNaN(t)) return;
@@ -264,7 +288,7 @@ APP_JS += """
     }
   }
   if (audio) { audio.addEventListener('timeupdate', paint); audio.addEventListener('seeked', paint); }
-  document.addEventListener('click', function (e) {
+  root.addEventListener('click', function (e) {
     var s = e.target.closest('[data-seek]');
     if (s) { e.preventDefault(); seek(parseFloat(s.getAttribute('data-seek'))); return; }
     var w = e.target.closest('svg.wave');
@@ -276,30 +300,30 @@ APP_JS += """
     }
     var n = e.target.closest('[data-now-into]');
     if (n && audio) {
-      var inp = document.getElementById(n.getAttribute('data-now-into'));
+      var inp = root.querySelector('#' + n.getAttribute('data-now-into'));
       if (inp) { inp.value = audio.currentTime.toFixed(2); inp.focus(); }
     }
   });
-  document.addEventListener('keydown', function (e) {
+  root.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     var s = e.target.closest('[data-seek][role=button]');
     if (s) { e.preventDefault(); seek(parseFloat(s.getAttribute('data-seek'))); }
   });
   // Call list: select every row, and no bulk submit with nothing selected.
-  document.addEventListener('change', function (e) {
+  root.addEventListener('change', function (e) {
     var all = e.target.closest('[data-check-all]');
     if (!all) return;
     var name = all.getAttribute('data-check-all');
-    [].slice.call(document.querySelectorAll('input[type=checkbox][name="' + name + '"]'))
+    [].slice.call(root.querySelectorAll('input[type=checkbox][name="' + name + '"]'))
       .forEach(function (b) { b.checked = all.checked; });
   });
-  document.addEventListener('submit', function (e) {
+  root.addEventListener('submit', function (e) {
     var btn = e.target.querySelector('[data-needs-checked]');
     if (!btn) return;
     var name = btn.getAttribute('data-needs-checked');
     if (!e.target.querySelector('input[name="' + name + '"]:checked')) e.preventDefault();
   });
-})();
+});
 """
 
 # ------------------------------------------- calls list and call page, timing
@@ -370,11 +394,11 @@ for _k, _col in FAULT_COLORS.items():
                 % {"k": _k, "c": _col, "on": _C["on_accent"]})
 
 APP_JS += """
-(function () {
+hotato.onPage(function (root) {
   // Calls list: a header sorts the rows shown (unless the server sorts the
   // whole match: then the header is a link), empty values last; and a
   // loading note while a filter or a sort link loads.
-  var table = document.querySelector('table[data-sortable]');
+  var table = root.querySelector('table[data-sortable]');
   if (table) {
     var body = table.tBodies[0];
     table.addEventListener('click', function (e) {
@@ -407,25 +431,25 @@ APP_JS += """
     });
   }
   function busy() {
-    var t = document.querySelector('[data-loading-target]');
-    var n = document.querySelector('[data-loading-note]');
+    var t = root.querySelector('[data-loading-target]');
+    var n = root.querySelector('[data-loading-note]');
     if (t) { t.classList.add('busy'); t.setAttribute('aria-busy', 'true'); }
     if (n) n.hidden = false;
   }
-  document.addEventListener('submit', function (e) {
+  root.addEventListener('submit', function (e) {
     if (e.target.matches('[data-loading-form]')) busy();
   });
-  document.addEventListener('click', function (e) {
+  root.addEventListener('click', function (e) {
     var a = e.target.closest('a[data-loading-link]');
     if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) busy();
   });
-  window.addEventListener('pageshow', function () {
+  if (!hotato.pageshowBound) { hotato.pageshowBound = true; window.addEventListener('pageshow', function () {
     var t = document.querySelector('[data-loading-target]');
     var n = document.querySelector('[data-loading-note]');
     if (t) { t.classList.remove('busy'); t.removeAttribute('aria-busy'); }
     if (n) n.hidden = true;
-  });
-})();
+  }); }
+});
 """
 
 # ------------------------------------------------------------ background jobs
@@ -437,11 +461,12 @@ APP_CSS += """
 """ % _C
 
 APP_JS += """
-(function () {
-  var live = document.querySelector('[data-job]');
+hotato.onPage(function (root) {
+  var live = root.querySelector('[data-job]');
   if (!live) return;
   var url = live.getAttribute('data-job');
   function tick() {
+    if (!live.isConnected) return;
     fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
@@ -450,10 +475,530 @@ APP_JS += """
         var s = live.querySelector('[data-job-status]');
         if (s) s.textContent = d.status;
         if (d.status === 'queued' || d.status === 'running') setTimeout(tick, 2000);
-        else location.reload();
+        else hotato.reload();
       })
       .catch(function () { setTimeout(tick, 5000); });
   }
   setTimeout(tick, 1500);
+});
+"""
+
+# --------------------------------------------------------- the app shell
+# (base.html, nav.py): the grouped sidebar beside the page, the header's
+# project, agent and help menus, and the Menu button that opens the sidebar
+# on a narrow screen. Also the error page and the loading skeleton.
+
+APP_CSS += """
+.wrap.app{max-width:1320px}
+.wrap.app.wide{max-width:1480px}
+.shell{display:grid;grid-template-columns:196px minmax(0,1fr);gap:28px;align-items:start}
+.shell>nav.main{display:flex;flex-direction:column;gap:14px;margin:0;position:sticky;top:12px;
+ max-height:calc(100vh - 24px);overflow-y:auto;padding:4px 0 12px}
+.shell>nav.main .grp{display:flex;flex-direction:column;gap:1px}
+.shell>nav.main .navh{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+ color:%(muted)s;padding:0 12px 4px}
+.shell>nav.main a{padding:6px 12px}
+.menubtn{display:none}
+details.hmenu{position:relative}
+details.hmenu>summary{list-style:none;padding:6px 10px;border:1px solid %(line)s;border-radius:9px;
+ background:%(card)s}
+details.hmenu>summary::-webkit-details-marker{display:none}
+details.hmenu>summary::after{content:" \\25BE";color:%(muted)s}
+details.hmenu[open]>summary{border-color:%(muted)s}
+details.hmenu .menu{position:absolute;z-index:20;top:calc(100%% + 6px);left:0;min-width:220px;max-width:320px;
+ max-height:60vh;overflow-y:auto;background:%(card)s;border:1px solid %(line)s;border-radius:12px;
+ padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column}
+details.hmenu.right .menu{left:auto;right:0}
+details.hmenu .menu a{color:%(cream)s;text-decoration:none;padding:7px 10px;border-radius:8px;overflow-wrap:anywhere}
+details.hmenu .menu a:hover,details.hmenu .menu a.on{background:%(card2)s}
+.errpage{max-width:560px;margin:8vh auto;text-align:center;padding:28px 24px}
+.errpage .errcode{font-size:13px;color:%(ember)s;margin:0 0 6px;font-weight:700}
+.errpage h1{margin-bottom:16px}.errpage h1::first-letter{text-transform:uppercase}
+.skeleton{position:relative;overflow:hidden;background:%(card2)s;border-radius:8px;min-height:14px;color:transparent}
+.skeleton::after{content:"";position:absolute;inset:0;transform:translateX(-100%%);
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent);animation:sk 1.4s infinite}
+@keyframes sk{to{transform:translateX(100%%)}}
+@media (prefers-reduced-motion:reduce){.skeleton::after{animation:none}}
+@media (max-width:860px){
+ .shell{grid-template-columns:minmax(0,1fr);gap:0}
+ .menubtn{display:inline-block;padding:6px 12px}
+ .shell>nav.main{display:none;position:static;max-height:none;border:1px solid %(line)s;border-radius:12px;
+  background:%(card)s;padding:10px 4px;margin:0 0 16px}
+ .shell>nav.main.open{display:flex}
+ header.top{gap:8px 10px}
+ details.hmenu .menu{max-width:calc(100vw - 32px)}
+}
+@media print{.shell>nav.main,.menubtn,details.hmenu{display:none}.shell{display:block}}
+""" % _C
+
+APP_JS += """
+(function () {
+  // The Menu button opens and closes the sidebar on a narrow screen.
+  var btn = document.querySelector('[data-nav-toggle]');
+  var nav = document.getElementById('sidenav');
+  if (btn && nav) {
+    btn.addEventListener('click', function () {
+      var open = nav.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  // A header menu closes on a click outside it, on Escape, and when another opens.
+  var menus = document.querySelectorAll('details[data-menu]');
+  function closeAll(except) {
+    menus.forEach(function (d) { if (d !== except) d.removeAttribute('open'); });
+  }
+  menus.forEach(function (d) {
+    d.addEventListener('toggle', function () { if (d.open) closeAll(d); });
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('details[data-menu]')) closeAll(null);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAll(null);
+  });
 })();
+"""
+
+# ---------------------------------------------------------- settings sections
+# (settings.html, settingsroutes.SECTIONS): the section menu beside the cards.
+
+APP_CSS += """
+.settings{display:grid;grid-template-columns:170px minmax(0,1fr);gap:20px;align-items:start}
+.secmenu{display:flex;flex-direction:column;gap:2px;position:sticky;top:12px}
+.secmenu a{color:%(muted)s;text-decoration:none;padding:6px 10px;border-radius:8px}
+.secmenu a:hover{color:%(cream)s;background:%(card2)s}
+.secs>section{scroll-margin-top:12px}
+@media (max-width:860px){.settings{grid-template-columns:minmax(0,1fr)}
+ .secmenu{position:static;flex-direction:row;flex-wrap:wrap}}
+""" % _C
+
+# ------------------------------------------- one application: the shell
+# (base.html, _shell_overlays.html, deps.PARTIAL_HEADER). Inside a project the
+# header and sidebar stay put: a link or a GET form under /p/<project>/ fetches
+# only the next page's <main> (the server renders just that block for a request
+# with the X-Hotato-Partial header) and swaps it in, with the address bar, the
+# title, the current sidebar entry and Back/Forward kept. Anything else (another
+# project, an organisation page, a download, a link with data-full, a POST form
+# without data-partial) is an ordinary page load, and every URL still answers a
+# full page on its own. Also the shell's primitives the pages reuse: a side
+# drawer (data-drawer links, hotato.drawer), a modal (data-modal links,
+# hotato.modal), toasts (hotato.toast, or a page's toast= context), the command
+# palette (Ctrl K / Cmd K; hotato.palette.register adds results) and the
+# loading bar and dimmed page while the next page loads.
+
+APP_CSS += """
+.palbtn{padding:6px 10px}.palbtn kbd{font:inherit;font-size:11px;color:%(muted)s;border:1px solid %(line)s;
+ border-radius:5px;padding:0 5px;margin-left:6px}
+.navbar-progress{position:fixed;top:0;left:0;height:3px;width:0;background:%(ember)s;z-index:60;
+ transition:width 8s cubic-bezier(.1,.7,.2,1),opacity .2s}
+.navbar-progress.run{width:85%%}.navbar-progress.done{width:100%%;opacity:0;transition:width .15s,opacity .25s .1s}
+#main{outline:none;transition:opacity .12s}
+#main.is-loading{opacity:.55;pointer-events:none}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);z-index:40;background:%(card)s;
+ border-left:1px solid %(line)s;box-shadow:-12px 0 32px rgba(0,0,0,.45);display:flex;flex-direction:column;
+ transform:translateX(100%%);transition:transform .18s ease-out}
+.drawer.open{transform:none}.drawer[hidden]{display:none}
+.drawer-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid %(line)s}
+.drawer-body{overflow-y:auto;padding:16px;flex:1}
+dialog.modal,dialog.palette{background:%(card)s;color:%(cream)s;border:1px solid %(line)s;border-radius:14px;
+ padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 48px)}
+dialog.modal::backdrop,dialog.palette::backdrop{background:rgba(0,0,0,.55)}
+.modal-body{padding:16px;overflow-y:auto;max-height:calc(100vh - 140px)}
+dialog.palette{margin-top:12vh;padding:10px}
+dialog.palette input{font-size:16px}
+.palette-list{list-style:none;margin:8px 0 0;padding:0;max-height:50vh;overflow-y:auto}
+.palette-list li{display:flex;gap:10px;align-items:baseline;padding:8px 10px;border-radius:8px;cursor:pointer}
+.palette-list li .hint{margin-left:auto;color:%(muted)s;font-size:12px}
+.palette-list li[aria-selected=true]{background:%(card2)s;outline:1px solid %(line)s}
+.palette-foot{margin:8px 4px 2px}
+.toasts{position:fixed;right:16px;bottom:16px;z-index:70;display:flex;flex-direction:column;gap:8px;
+ max-width:min(380px,calc(100vw - 32px))}
+.toast{background:%(card2)s;border:1px solid %(line)s;border-left:4px solid %(green)s;border-radius:10px;
+ padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:opacity .25s,transform .25s}
+.toast.error{border-left-color:%(red)s}.toast.out{opacity:0;transform:translateY(6px)}
+@media (max-width:860px){.palbtn kbd{display:none}}
+@media (prefers-reduced-motion:reduce){.drawer,.navbar-progress,#main,.toast{transition:none}}
+""" % _C
+
+APP_JS += r"""
+(function (h) {
+  var first = document.getElementById('main');
+  var toasts = document.getElementById('toasts');
+  h.toast = function (text, kind) {
+    if (!toasts || !text) return;
+    var el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+    toasts.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('out');
+      setTimeout(function () { el.remove(); }, 300);
+    }, 4500);
+  };
+  function pageToast(root) {
+    var t = root && root.getAttribute && root.getAttribute('data-toast');
+    if (t) h.toast(t);
+  }
+  pageToast(first);
+  var shell = first && first.getAttribute('data-shell');
+  if (!shell || !window.fetch || !window.history.pushState) return;   // outside a project
+
+  var HEADER = 'X-Hotato-Partial';
+  var bar = document.getElementById('nav-progress');
+  var wrap = document.querySelector('.wrap');
+  var sidenav = document.getElementById('sidenav');
+  var wrapExtra = (first.getAttribute('data-wrap') || '').split(/\s+/).filter(Boolean);
+  var current = location.pathname + location.search;
+  var ctl = null, seq = 0;
+  var FILE = /\.(json|csv|wav|mp3|zip|yaml|yml|pdf|txt|eml|xml|png|svg)$/i;
+  var RAW = /\/(audio|trace|upload)$/;
+
+  function inShell(url) {
+    return url.origin === location.origin && url.pathname.indexOf('/p/' + shell + '/') === 0 &&
+      !FILE.test(url.pathname) && !RAW.test(url.pathname);
+  }
+  h.inShell = function (href) { return inShell(new URL(href, location.href)); };
+
+  function busy(on) {
+    var m = h.root();
+    if (on) {
+      m.setAttribute('aria-busy', 'true');
+      m.classList.add('is-loading');
+      if (bar) {
+        bar.hidden = false; bar.classList.remove('done');
+        void bar.offsetWidth; bar.classList.add('run');
+      }
+    } else {
+      m.removeAttribute('aria-busy');
+      m.classList.remove('is-loading');
+      if (bar) {
+        bar.classList.add('done');
+        setTimeout(function () { bar.hidden = true; bar.classList.remove('run', 'done'); }, 300);
+      }
+    }
+  }
+  h.busy = busy;
+
+  // GET (or POST) a URL as a partial; resolves {res, main}: main is the
+  // response's <main> element, or null when the answer is not an HTML page.
+  function fetchPartial(href, opts) {
+    opts = opts || {};
+    var headers = {Accept: 'text/html'};
+    headers[HEADER] = '1';
+    return fetch(href, {method: opts.method || 'GET', body: opts.body, credentials: 'same-origin',
+                        headers: headers, signal: opts.signal})
+      .then(function (res) {
+        var ct = res.headers.get('content-type') || '';
+        if (ct.indexOf('text/html') < 0) return {res: res, main: null};
+        return res.text().then(function (text) {
+          var doc = new DOMParser().parseFromString(text, 'text/html');
+          return {res: res, main: doc.getElementById('main')};
+        });
+      });
+  }
+  h.fetchPartial = fetchPartial;
+
+  function markNav(section) {
+    if (!sidenav) return;
+    // a project entry's key is its path segment under /p/<id>/ (empty: overview)
+    [].slice.call(sidenav.querySelectorAll('a[href^="/p/"]')).forEach(function (a) {
+      var key = a.pathname.split('/')[3] || 'overview';
+      if (section && key === section) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  function swap(m, url, o) {
+    var old = h.root();
+    var fresh = document.importNode(m, true);
+    old.replaceWith(fresh);
+    document.title = fresh.getAttribute('data-title') || document.title;
+    if (wrap) {
+      wrapExtra.forEach(function (c) { wrap.classList.remove(c); });
+      wrapExtra = (fresh.getAttribute('data-wrap') || '').split(/\s+/).filter(Boolean);
+      wrapExtra.forEach(function (c) { wrap.classList.add(c); });
+    }
+    markNav(fresh.getAttribute('data-section'));
+    if (o.push) history.pushState({hotato: 1}, '', url.href);
+    else if (o.replace) history.replaceState({hotato: 1}, '', url.href);
+    current = url.pathname + url.search;
+    if (sidenav) sidenav.classList.remove('open');
+    [].slice.call(document.querySelectorAll('details[data-menu][open]')).forEach(function (d) {
+      d.removeAttribute('open');
+    });
+    var target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    if (target) target.scrollIntoView();
+    else if (o.push) window.scrollTo(0, 0);
+    if (o.push) fresh.focus({preventScroll: true});
+    busy(false);
+    h.runPage(fresh);
+    pageToast(fresh);
+    document.dispatchEvent(new CustomEvent('hotato:page', {detail: {root: fresh, url: url.href}}));
+  }
+
+  // Open href in place: o.push (default true) adds a history entry; o.method
+  // and o.body send a form.
+  h.navigate = function (href, o) {
+    o = o || {};
+    var push = o.push !== false;
+    var url = new URL(href, location.href);
+    if (!inShell(url)) { location.assign(url.href); return; }
+    if (ctl) ctl.abort();
+    ctl = window.AbortController ? new AbortController() : null;
+    var mine = ++seq;
+    busy(true);
+    fetchPartial(url.href, {method: o.method, body: o.body, signal: ctl && ctl.signal})
+      .then(function (r) {
+        if (mine !== seq) return;
+        var final = new URL(r.res.url || url.href);
+        if (url.hash && !final.hash) final.hash = url.hash;
+        if (!r.main || r.main.getAttribute('data-shell') !== shell) {
+          location.assign(final.href);         // not a page of this project's shell
+          return;
+        }
+        var posted = (o.method || 'GET').toUpperCase() !== 'GET';
+        swap(r.main, final, {push: push && (!posted || r.res.redirected),
+                             replace: !push || (posted && !r.res.redirected)});
+      })
+      .catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        location.assign(url.href);
+      });
+  };
+  h.reload = function () { h.navigate(location.href, {push: false}); };
+
+  history.replaceState({hotato: 1}, '', location.href);
+  window.addEventListener('popstate', function () {
+    if (location.pathname + location.search === current) return;   // a hash change only
+    h.navigate(location.href, {push: false});
+  });
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest('a[href]');
+    if (!a) return;
+    if (a.hasAttribute('data-drawer') || a.hasAttribute('data-modal')) return;
+    if ((a.target && a.target !== '_self') || a.hasAttribute('download') || a.hasAttribute('data-full')) return;
+    var url = new URL(a.href, location.href);
+    if (url.pathname + url.search === location.pathname + location.search && url.hash) return;
+    if (!inShell(url)) return;
+    e.preventDefault();
+    h.navigate(url.href);
+  });
+
+  document.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;
+    var f = e.target;
+    if (f.hasAttribute('data-full') || f.closest('#drawer, #modal')) return;
+    var method = (f.getAttribute('method') || 'get').toLowerCase();
+    var url = new URL(f.getAttribute('action') || location.href, location.href);
+    if (!inShell(url)) return;
+    var fd = new FormData(f);
+    if (e.submitter && e.submitter.name) fd.append(e.submitter.name, e.submitter.value);
+    if (method === 'get') {
+      e.preventDefault();
+      url.search = new URLSearchParams(fd).toString();
+      h.navigate(url.href);
+    } else if (f.hasAttribute('data-partial') && !f.querySelector('input[type=file]')) {
+      e.preventDefault();
+      [].slice.call(f.querySelectorAll('button[type=submit], button:not([type])')).forEach(function (b) {
+        b.disabled = true; b.setAttribute('aria-busy', 'true');
+      });
+      h.navigate(url.href, {method: 'POST', body: new URLSearchParams(fd)});
+    }
+  });
+
+  // ------------------------------------------------- drawer and modal
+  function loadInto(href, body, title, done) {
+    var box = document.createElement('div');
+    box.className = 'skeleton';
+    box.textContent = 'Loading';
+    body.replaceChildren(box);
+    fetchPartial(href).then(function (r) {
+      if (!r.main) { location.assign(href); return; }
+      var fresh = document.createElement('div');
+      [].slice.call(document.importNode(r.main, true).childNodes).forEach(function (n) {
+        fresh.appendChild(n);
+      });
+      body.replaceChildren(fresh);
+      title.textContent = (r.main.getAttribute('data-title') || '').split(' - ')[0] || title.textContent;
+      h.runPage(fresh);
+      if (done) done(fresh);
+    }).catch(function () { location.assign(href); });
+  }
+  function showNode(body, title, node, label) {
+    var fresh = document.createElement('div');
+    fresh.appendChild(node);
+    body.replaceChildren(fresh);
+    if (label) title.textContent = label;
+    h.runPage(fresh);
+  }
+
+  var drawer = document.getElementById('drawer');
+  var dBody = document.getElementById('drawer-body');
+  var dTitle = document.getElementById('drawer-title');
+  var dFull = document.getElementById('drawer-full');
+  var dBack = null;
+  h.drawer = {
+    open: function (what, label) {
+      if (!drawer) return;
+      dBack = document.activeElement;
+      if (typeof what === 'string') {
+        dFull.hidden = false; dFull.href = what;
+        loadInto(what, dBody, dTitle);
+      } else {
+        dFull.hidden = true;
+        showNode(dBody, dTitle, what, label);
+      }
+      drawer.hidden = false;
+      void drawer.offsetWidth;
+      drawer.classList.add('open');
+      drawer.querySelector('[data-drawer-close]').focus();
+    },
+    close: function () {
+      if (!drawer || drawer.hidden) return;
+      drawer.classList.remove('open');
+      setTimeout(function () { drawer.hidden = true; dBody.replaceChildren(); }, 200);
+      if (dBack && dBack.focus) dBack.focus();
+    }
+  };
+  var modal = document.getElementById('modal');
+  var mBody = document.getElementById('modal-body');
+  var mTitle = document.getElementById('modal-title');
+  h.modal = {
+    open: function (what, label) {
+      if (!modal || !modal.showModal) return;
+      if (typeof what === 'string') loadInto(what, mBody, mTitle);
+      else showNode(mBody, mTitle, what, label);
+      if (!modal.open) modal.showModal();
+    },
+    close: function () { if (modal && modal.open) modal.close(); }
+  };
+  if (modal) modal.addEventListener('close', function () { mBody.replaceChildren(); });
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    var a = e.target.closest('a[data-drawer], a[data-modal]');
+    if (a) {
+      e.preventDefault();
+      if (a.hasAttribute('data-drawer')) h.drawer.open(a.href); else h.modal.open(a.href);
+      return;
+    }
+    if (e.target.closest('[data-drawer-close]')) h.drawer.close();
+    if (e.target.closest('[data-modal-close]')) h.modal.close();
+    if (dFull && e.target.closest('#drawer-full')) h.drawer.close();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drawer && !drawer.hidden && !(modal && modal.open)) h.drawer.close();
+  });
+
+  // ------------------------------------------------- command palette
+  var pal = document.getElementById('palette');
+  var q = document.getElementById('palette-q');
+  var list = document.getElementById('palette-list');
+  var providers = [];
+  var items = [], active = 0, ask = 0;
+  h.palette = {
+    // fn(query) returns [{label, href, hint}] or a Promise of it; an item
+    // may carry run() instead of href.
+    register: function (fn) { providers.push(fn); },
+    open: function () {
+      if (!pal || !pal.showModal) return;
+      q.value = '';
+      render('');
+      if (!pal.open) pal.showModal();
+      q.focus();
+    },
+    close: function () { if (pal && pal.open) pal.close(); }
+  };
+  function words(s) { return s.toLowerCase().split(/\s+/).filter(Boolean); }
+  function matches(label, query) {
+    var l = label.toLowerCase();
+    return words(query).every(function (w) { return l.indexOf(w) >= 0; });
+  }
+  // Built in: every page in the sidebar and the header's menus, and a search
+  // of the project's calls.
+  h.palette.register(function (query) {
+    var out = [], seen = {};
+    [].slice.call(document.querySelectorAll('#sidenav a[href], header.top .menu a[href]'))
+      .forEach(function (a) {
+        var label = a.textContent.replace(/\s+/g, ' ').trim();
+        var grp = a.closest('.grp');
+        var hint = grp && grp.querySelector('.navh') ? grp.querySelector('.navh').textContent
+          : (a.closest('details') ? a.closest('details').querySelector('summary').textContent.trim() : '');
+        var key = a.getAttribute('href');
+        if (!label || seen[key] || !matches(label + ' ' + hint, query)) return;
+        seen[key] = 1;
+        out.push({label: label, href: a.href, hint: hint});
+      });
+    if (query.trim()) {
+      out.push({label: 'Search calls for "' + query.trim() + '"',
+                href: '/p/' + shell + '/calls?q=' + encodeURIComponent(query.trim()), hint: 'Calls'});
+    }
+    return out;
+  });
+  function paint() {
+    list.replaceChildren();
+    items.forEach(function (it, i) {
+      var li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', i === active ? 'true' : 'false');
+      var t = document.createElement('span');
+      t.textContent = it.label;
+      li.appendChild(t);
+      if (it.hint) {
+        var hnt = document.createElement('span');
+        hnt.className = 'hint'; hnt.textContent = it.hint;
+        li.appendChild(hnt);
+      }
+      li.addEventListener('click', function () { go(i); });
+      list.appendChild(li);
+    });
+  }
+  function render(query) {
+    var mine = ++ask;
+    items = []; active = 0;
+    providers.forEach(function (fn) {
+      var got;
+      try { got = fn(query); } catch (err) { got = []; }
+      if (got && typeof got.then === 'function') {
+        got.then(function (more) {
+          if (mine !== ask || !more) return;
+          items = items.concat(more); paint();
+        }, function () {});
+      } else if (got) {
+        items = items.concat(got);
+      }
+    });
+    paint();
+  }
+  function go(i) {
+    var it = items[i];
+    if (!it) return;
+    h.palette.close();
+    if (it.run) it.run(); else if (it.href) h.navigate(it.href);
+  }
+  if (pal) {
+    q.addEventListener('input', function () { render(q.value); });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (items.length) active = (active + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+        paint();
+      } else if (e.key === 'Enter') {
+        e.preventDefault(); go(active);
+      }
+    });
+    pal.addEventListener('click', function (e) { if (e.target === pal) h.palette.close(); });
+  }
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      if (pal && pal.open) h.palette.close(); else h.palette.open();
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-palette-open]')) h.palette.open();
+  });
+})(window.hotato);
 """

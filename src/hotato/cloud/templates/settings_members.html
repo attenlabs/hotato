@@ -1,0 +1,23 @@
+{# Settings section: members of the workspace (settingsroutes.SECTIONS). #}
+<section class="card" aria-labelledby="mem"><h2 id="mem">Members of {{ org.name }}</h2>
+<p class="muted">Roles: owner (everything), member (work in projects), viewer (read only), auditor (read only plus the audit log). A project role narrows or widens one person's access to this project only; owners always keep full access.</p>
+<div class="tablewrap"><table><thead><tr><th>Email</th><th>Workspace role</th><th>This project</th><th></th></tr></thead><tbody>
+{% for mem, u in members %}<tr><td>{{ u.email }}</td>
+<td>{% if ctx.is_owner %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/role" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<select name="role" aria-label="Workspace role for {{ u.email }}">{% for r in roles %}<option value="{{ r }}" {% if r == mem.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select> <button class="secondary" type="submit">Set</button></form>
+{% else %}<span class="chip">{{ mem.role }}</span>{% endif %}</td>
+<td>{% if ctx.is_owner and mem.role != 'owner' %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/project-role" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<select name="role" aria-label="Project role for {{ u.email }}"><option value="">same as workspace</option>{% for r in project_role_choices %}<option value="{{ r }}" {% if project_roles.get(u.id) == r %}selected{% endif %}>{{ 'no access' if r == 'none' else r }}</option>{% endfor %}</select> <button class="secondary" type="submit">Set</button></form>
+{% else %}{{ project_roles.get(u.id) or 'same as workspace' }}{% endif %}</td>
+<td>{% if ctx.is_owner %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/remove" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove</button></form>
+<form method="post" action="/orgs/{{ org.id }}/members/{{ u.id }}/sessions/revoke" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Sign out everywhere</button></form>
+<a href="/orgs/{{ org.id }}/members/{{ u.id }}/export.json">Data export</a>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/invites" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="role">Invite as</label><select id="role" name="role"><option value="member">member</option><option value="viewer">viewer (read only)</option><option value="auditor">auditor (read only + audit log)</option><option value="owner">owner</option></select></div>
+  <div class="fit"><button type="submit">Create invite link</button></div>
+</form>
+{% endif %}
+</section>

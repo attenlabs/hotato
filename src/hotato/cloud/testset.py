@@ -762,12 +762,12 @@ def _writer(ctx: ProjectCtx = Depends(project_ctx)) -> ProjectCtx:
 
 def _settings_page(request: Request, ctx: ProjectCtx, user, db: DbSession, status: int = 200,
                    **extra):
-    from .web import _base
+    from .deps import base_ctx as _base
     runs = list(db.scalars(select(m.TestRun).where(
         m.TestRun.project_id == ctx.project.id, m.TestRun.agent_stack == CI_STACK)
         .order_by(m.TestRun.started_at.desc()).limit(10)))
     return render(request, "testset_ci.html", status, **_base(
-        request, ctx, user, db, "tests", cfg=config(db, ctx.project.id), schedules=list(SCHEDULES),
+        request, ctx, user, db, "testset", cfg=config(db, ctx.project.id), schedules=list(SCHEDULES),
         ci_runs=runs, n_items=len(items(db, ctx.project.id)), can_write=ctx.can_run,
         app_url=str(request.base_url).rstrip("/"),
         **{"error": None, "saved": request.query_params.get("saved") == "1", **extra}))

@@ -437,7 +437,7 @@ class AuditMiddleware:
                 if tok[0] == "token" or kind == "anonymous":
                     kind, uid, label = tok
             ep = scope.get("endpoint")
-            name = (f"{ep.__module__.rsplit('.', 1)[-1]}.{ep.__name__}" if ep is not None
+            name = (f"{_action_module(ep)}.{ep.__name__}" if ep is not None
                     else f"{method.lower()} {path}")[:80]
             if method == "GET":
                 name = "download." + name.split(".", 1)[-1]
@@ -448,6 +448,18 @@ class AuditMiddleware:
                 target["query"] = q[:200]
             record(db, orgs, name, actor_kind=kind, actor_id=uid, actor_label=label,
                    target=target, **common)
+
+
+# The page routers split out of web.py by area: their actions keep the
+# ``web.<handler>`` names the audit log has always used, so an export or a filter
+# written against those names reads the same after the move.
+PAGE_ROUTER_MODULES = frozenset({"callroutes", "reviewroutes", "alertroutes", "simroutes",
+                                 "teamroutes", "billingroutes", "settingsroutes"})
+
+
+def _action_module(endpoint) -> str:
+    mod = endpoint.__module__.rsplit(".", 1)[-1]
+    return "web" if mod in PAGE_ROUTER_MODULES else mod
 
 
 async def _buffer(receive):

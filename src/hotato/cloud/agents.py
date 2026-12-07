@@ -63,6 +63,7 @@ def platform_agents(db: DbSession, vault, pid: str,
         label = connections.PROVIDERS.get(c.provider, c.provider)
         try:
             found[c.provider] = list(lister(c.provider, vault.decrypt(c.secret_enc)) or [])
+            remember_names(pid, c.provider, found[c.provider])
         except ValueError as exc:
             found[c.provider] = []
             notes.append(f"{label} agents could not be listed: {exc}")
@@ -108,6 +109,37 @@ def recent_calls(db: DbSession, pid: str, stack: str, agent_id: Optional[str],
     who = m.Call.agent_id.is_(None) if agent_id is None else m.Call.agent_id == agent_id
     return list(db.scalars(select(m.Call).where(m.Call.project_id == pid, m.Call.stack == stack,
                                                 who).order_by(m.Call.ts.desc()).limit(limit)))
+
+
+# ------------------------------------------------------------- agent names
+# The names the platforms gave each agent, as last listed in this process
+# (platform_agents fills it whenever a page lists a connection's agents), so
+# any page can name an agent without calling the platform.
+
+_NAMES: Dict[Tuple[str, str, str], str] = {}
+_NAMES_MAX = 20000
+
+
+def remember_names(pid: str, stack: str, agents) -> None:
+    """Keep the names of ``agents`` ({"id", "name"} rows) of a project's platform."""
+    if len(_NAMES) > _NAMES_MAX:
+        _NAMES.clear()
+    for a in agents or []:
+        aid, name = a.get("id"), (a.get("name") or "").strip()
+        if aid and name:
+            _NAMES[(pid, stack, str(aid))] = name
+
+
+def display_name(db: Optional[DbSession], project, stack: str, ref: Optional[str]) -> str:
+    """The agent's name on its platform, from the agent lists already fetched
+    (never a platform call), else its id; "no agent id" for calls without one.
+    ``project`` is the project row or its id; ``ref`` the agent id or its URL
+    segment (:func:`ref`). ``db`` is accepted for a stored-name source later and
+    is not read today."""
+    if not ref or ref == NONE_REF:
+        return "no agent id"
+    pid = getattr(project, "id", project)
+    return _NAMES.get((str(pid), stack, str(ref))) or str(ref)
 
 
 # ------------------------------------------------------- the agent-list cache

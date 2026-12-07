@@ -12,19 +12,28 @@ from starlette.exceptions import HTTPException
 from . import (
     admin,
     agents,
+    alertroutes,
     api,
+    assets,
+    billingroutes,
+    callroutes,
     connections,
     demo,
     deps,
     emailauth,
     enterprise,
     jobs,
+    nav,
     observability,
     oidc,
     plans,
     ratelimit,
+    reviewroutes,
     runs,
+    settingsroutes,
+    simroutes,
     simrun,
+    teamroutes,
     trends,
     usage,
     web,
@@ -33,6 +42,10 @@ from . import db as m
 from .config import Settings
 from .security import Vault
 from .style import APP_CSS, APP_JS
+
+# The page routers by area, included right after web.router in this order.
+PAGE_ROUTERS = (callroutes, reviewroutes, alertroutes, simroutes, teamroutes, billingroutes,
+                settingsroutes)
 
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
        "media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -62,7 +75,10 @@ def create_app(settings: Optional[Settings] = None, *,
                        timeline_svg=deps.timeline_svg, is_demo=deps.is_demo,
                        stack_label=connections.stack_label,
                        email_links=emailauth.links_ready(settings),
-                       sso_ready=oidc.available())
+                       sso_ready=oidc.available(),
+                       nav_groups=nav.groups, help_links=nav.help_links,
+                       field_assets=assets.field_assets,
+                       request_id=observability.REQUEST_ID.get)
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
@@ -103,12 +119,18 @@ def create_app(settings: Optional[Settings] = None, *,
                            label=plans.METRIC_LABELS[exc.metric])
 
     app.include_router(runs.router)  # before web: /tests/new ahead of /tests/{run_pk}
-    from . import promptgen  # before web: /scenarios/generate ahead of /scenarios/{sid}
+    from . import promptgen  # before simroutes: /scenarios/generate ahead of /scenarios/{sid}
     app.include_router(promptgen.router)
     from . import testset  # CI and schedule page, test-set API; before web
     testset.install(app)
     app.include_router(trends.router)
+    # The pages, by area. web keeps sign-in, sign-up, home, onboarding,
+    # connections, agents, upload, invites and health; each area router after it
+    # holds its own pages. No two of them match the same method and path, so
+    # their order among themselves never decides a match (test_cloud_routes_stable).
     app.include_router(web.router)
+    for area in PAGE_ROUTERS:
+        app.include_router(area.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)
     app.include_router(api.router)
@@ -125,6 +147,7 @@ def create_app(settings: Optional[Settings] = None, *,
         cloud_openapi = None
     if cloud_openapi is not None:
         cloud_openapi.install(app)
+    app.include_router(assets.router)   # last: /static/<field file>, after every named file
     # Outermost to innermost: request id and logs (observability), security
     # headers, the rate limit, then the audit log and SSO enforcement
     # (enterprise.install above). A 429 carries the request id and the security
