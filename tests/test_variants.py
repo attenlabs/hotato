@@ -76,9 +76,21 @@ def test_summarize_is_pure():
         {"contract": "c", "id": "v01-a", "kind": "a", "held": True, "why": []},
         {"contract": "c", "id": "v02-b", "kind": "b", "held": False, "why": ["x"]}]}
     s = V.summarize(res)
-    assert s["headline"] == "held on 1 of 2 variants"
+    assert s["headline"] == "held on 1 of 2 scored variants"
     assert s["failed"] == [{"contract": "c", "id": "v02-b", "kind": "b", "why": ["x"]}]
     assert V.summarize(res) == s
+
+
+def test_not_scorable_is_not_a_failure():
+    rows = [{"contract": "c", "id": f"v0{i}-line_noise", "kind": "line_noise",
+             "held": True, "why": []} for i in range(1, 8)]
+    rows.append({"contract": "c", "id": "v05-line_noise", "kind": "line_noise",
+                 "held": False, "scored": False,
+                 "why": ["agent not talking at caller onset"]})
+    s = V.summarize({"variants": rows})
+    assert s["failed"] == [] and s["scored"] == 7
+    assert s["headline"] == ("held on 7 of 7 scored variants (1 not scorable: "
+                             "v05 line_noise, agent not talking at caller onset)")
 
 
 @pytest.fixture(scope="module")
@@ -109,9 +121,9 @@ def test_fixed_agent_holds_buggy_agent_fails(contracts, tmp_path, capsys, monkey
     bad = json.loads((tmp_path / "bad" / "proof.json").read_text())
     lane = next(l for l in bad["lanes"] if l["lane"] == "variants")
     s = V.summarize(lane)
-    assert s["headline"] == "held on 0 of 4 variants"
+    assert s["headline"] == "held on 0 of 4 scored variants"
     assert all(f["why"] for f in s["failed"])
-    assert "held on 0 of 4 variants" in _prove.render_text(bad)
+    assert "held on 0 of 4 scored variants" in _prove.render_text(bad)
 
 
 def test_byte_reproducible_and_seeded(contracts, tmp_path, monkeypatch):

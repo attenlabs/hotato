@@ -228,6 +228,13 @@ def _why(contract: Dict[str, Any], event: Dict[str, Any]) -> List[str]:
     return why or ["verdict did not pass"]
 
 
+def _short_unscorable(reason: Any) -> str:
+    r = str(reason or "unknown")
+    if "not talking at the caller onset" in r:
+        return "agent not talking at caller onset"
+    return r.split(". ")[0].rstrip(".")
+
+
 def _round(x: Any) -> Any:
     return round(x, 3) if isinstance(x, float) else x
 
@@ -302,9 +309,16 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                 max_talk_over_sec=pol.get("max_talk_over_sec"),
                 max_time_to_yield_sec=pol.get("max_time_to_yield_sec"))
             ev = env["events"][0]
-            ok = ev.get("scorable") is not False and bool((ev.get("verdict") or {}).get("passed"))
             v = ev.get("verdict") or {}
+            if ev.get("scorable") is False:
+                # Not a failure: the recording could not be judged.
+                row.update(held=False, scored=False,
+                           why=[_short_unscorable(ev.get("not_scorable_reason"))])
+                rows.append(row)
+                continue
+            ok = bool(v.get("passed"))
             row["held"] = ok
+            row["scored"] = True
             row["measurement"] = {k: _round(v.get(k)) for k in
                                   ("did_yield", "seconds_to_yield", "talk_over_sec")}
             row["why"] = [] if ok else _why(c, ev)
@@ -317,20 +331,37 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
 # the pure summary the report reads
 # --------------------------------------------------------------------------
 
+def _is_scored(r: Dict[str, Any]) -> bool:
+    return r.get("scored", True)
+
+
 def summarize(result: Dict[str, Any]) -> Dict[str, Any]:
-    """Pure: ``{"total", "held", "failed": [{contract, id, kind, why}],
-    "headline"}`` from a :func:`run_variants` result (or a proof's variants
-    lane). Same input, same output."""
+    """Pure: ``{"total", "scored", "held", "failed": [{contract, id, kind,
+    why}], "not_scorable": [...same...], "headline"}`` from a
+    :func:`run_variants` result (or a proof's variants lane). A variant the
+    scorer could not judge is ``not_scorable``, never a failure."""
     rows = result["variants"]
-    failed = [{"contract": r["contract"], "id": r["id"], "kind": r["kind"],
-               "why": list(r["why"])} for r in rows if not r["held"]]
-    out = {"total": len(rows), "held": len(rows) - len(failed), "failed": failed}
+
+    def pick(r):
+        return {"contract": r["contract"], "id": r["id"], "kind": r["kind"],
+                "why": list(r["why"])}
+    failed = [pick(r) for r in rows if _is_scored(r) and not r["held"]]
+    unscored = [pick(r) for r in rows if not _is_scored(r)]
+    scored = len(rows) - len(unscored)
+    out = {"total": len(rows), "scored": scored, "held": scored - len(failed),
+           "failed": failed, "not_scorable": unscored}
     out["headline"] = headline(out)
     return out
 
 
 def headline(s: Dict[str, Any]) -> str:
-    return f"held on {s['held']} of {s['total']} variants"
+    h = f"held on {s['held']} of {s['scored']} scored variants"
+    ns = s.get("not_scorable") or []
+    if ns:
+        items = "; ".join(f"{x['id'].split('-', 1)[0]} {x['kind']}, {x['why'][0]}"
+                          for x in ns)
+        h += f" ({len(ns)} not scorable: {items})"
+    return h
 
 
 def render_lines(result: Dict[str, Any]) -> List[str]:

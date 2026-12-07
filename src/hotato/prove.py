@@ -11,6 +11,13 @@ gauntlet`` (the bundled stress suite, via
 same module functions those commands dispatch to; it never recomputes or
 re-implements a verdict.
 
+The optional ``variants`` lane (``--variants N``, with ``--contracts`` and
+``--replay-agent``) replays N caller-timing variants built from each pinned
+call (:mod:`hotato.variants`). Its counts are ``variants``, ``scored``,
+``held``, ``failed`` and ``not_scorable``; it fails only on a scored variant
+that did not hold, and a variant the scorer could not judge is not a failure
+(docs/REPLAY.md).
+
 The verdict is FAIL-CLOSED:
 
 * ``pass`` -- EVERY activated lane passed. This is the only exit-0 outcome.
@@ -328,9 +335,16 @@ def _lane_variants(path: str, replay: Dict[str, Any], n: int,
         return _lane("variants", VERDICT_REFUSED, {}, evidence,
                      refusal="no two-channel contract to build variants from")
     s = _variants.summarize(res)
-    entry = _lane("variants", VERDICT_PASS if not s["failed"] else VERDICT_FAIL,
-                  {"variants": s["total"], "held": s["held"],
-                   "failed": len(s["failed"])}, evidence)
+    if s["failed"]:
+        verdict = VERDICT_FAIL
+    elif s["scored"] == 0:
+        verdict = VERDICT_INCONCLUSIVE  # nothing could be scored: not a pass
+    else:
+        verdict = VERDICT_PASS
+    entry = _lane("variants", verdict,
+                  {"variants": s["total"], "scored": s["scored"],
+                   "held": s["held"], "failed": len(s["failed"]),
+                   "not_scorable": len(s["not_scorable"])}, evidence)
     entry["mode"] = "replay"
     entry["variants"] = res["variants"]
     entry["skipped"] = res["skipped"]
