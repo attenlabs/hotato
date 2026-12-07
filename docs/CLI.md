@@ -29,6 +29,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`analyze`](#hotato-analyze) | Zero-config discovery over a whole FOLDER of dual-channel call recordings. |
 | [`prove`](#hotato-prove) | hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: |
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
+| [`metrics`](#hotato-metrics) | The metric catalog: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
 | [`ui`](#hotato-ui) | Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. |
@@ -38,11 +39,11 @@ that reach a voice platform need the credentials `hotato connect` stores.
 
 ## hotato connect
 
-Capture a voice stack's API credentials ONCE, run a lightweight live auth check (list one recent call, unless --no-verify), and store them in ~/.hotato/connections.json with file mode 0600. The credentials stay on this machine and are sent only to the vendor's own API, never to Hotato. After connecting, `hotato pull` / `hotato sweep` need no --api-key, and --stack is optional when exactly one stack is connected. Connectable stacks are the vendor-hosted-recording ones (vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato setup`).
+Capture a voice stack's API credentials ONCE, run a lightweight live auth check (list one recent call, unless --no-verify), and store them in ~/.hotato/connections.json with file mode 0600. The credentials stay on this machine and are sent only to the vendor's own API, never to Hotato. After connecting, `hotato scan --from STACK` needs no --api-key. Connectable stacks are the vendor-hosted-recording ones (vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato connect --setup livekit`).
 
 Arguments: `stack`.
 
-Flags: `--api-key`, `--account-sid`, `--auth-token`, `--model-id`, `--agent-id`, `--base-url`, `--no-verify`, `--format`.
+Flags: `--api-key`, `--account-sid`, `--auth-token`, `--model-id`, `--agent-id`, `--base-url`, `--no-verify`, `--setup`, `--format`.
 
 Exit codes:
 
@@ -119,7 +120,7 @@ hotato trace latency --otel trace.json
 
 The Phase-1 conversation-QA entry point: one conversation-test file drives a deterministic evaluation of a supplied call, producing a per-dimension scorecard and a digest-bound conversation artifact. Success is a boolean over named conditions -- never a blended score.
 
-Subcommands: `test run`, `test new`, `test from-call`.
+Subcommands: `test run`, `test new`, `test from-call`, `test packs`, `test verify`, `test validate`, `test generate`, `test calibrate`.
 
 Exit codes:
 
@@ -201,7 +202,7 @@ Turn one autopsy incident into a portable .hotato failure contract through the e
 
 Arguments: `ref`.
 
-Flags: `--from`, `--out`, `--expect`, `--id`, `--reviewer`, `--max-time-to-yield`, `--max-talk-over`, `--force`, `--format`.
+Flags: `--from`, `--out`, `--expect`, `--id`, `--reviewer`, `--max-time-to-yield`, `--max-talk-over`, `--force`, `--format`, `--stereo`, `--caller`, `--agent`, `--onset`, `--promote`, `--inspect`, `--pack`, `--unpack`.
 
 Exit codes:
 
@@ -218,11 +219,11 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato fixture create. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the measured share of calls with no critical incidents -- never a blended quality score -- the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
+Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the measured share of calls with no critical incidents -- never a blended quality score -- the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
-Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`.
+Flags: `--stereo`, `--cost-config`, `--against`, `--fail-on-worse`, `--tolerance`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--from`, `--since`, `--limit`, `--dir`, `--call-id`, `--demo`, `--api-key`, `--account-sid`, `--auth-token`.
 
 Exit codes:
 
@@ -258,7 +259,7 @@ hotato monitor pin CALL_ID --store ./monitor
 
 ## hotato analyze
 
-Zero-config discovery over a whole FOLDER of dual-channel call recordings. No scenarios, no labels, no onset, no flags required: just point it at the folder. Every WAV is walked label-free with the same whole-call scanner as `hotato scan`; the candidate turn-taking moments are aggregated across all calls and ranked by the scanner's own salience (overlap seconds, gap seconds, echo coherence) so the worst moments float to the top. It writes ONE self-contained, offline HTML dashboard: each top moment shows the call file, the timestamp, the candidate kind, the measured number, and a to-scale caller/agent timeline. For the top moments the REAL audio around the moment is embedded inline (base64, nothing uploaded) with a PLAYHEAD that sweeps the timeline in sync with playback, so you press play and HEAR the overlap or gap land where the chart marks it. Candidates are MEASURED timing moments, never verdicts and never intent: you decide the expected behavior and label the ones that matter with `hotato fixture create`. Non-dual-channel or unreadable files are reported cleanly as skipped with their reason, never a crash. Offline; no accuracy percentage anywhere.
+Zero-config discovery over a whole FOLDER of dual-channel call recordings. No scenarios, no labels, no onset, no flags required: just point it at the folder. Every WAV is walked label-free with the same whole-call scanner as `hotato scan`; the candidate turn-taking moments are aggregated across all calls and ranked by the scanner's own salience (overlap seconds, gap seconds, echo coherence) so the worst moments float to the top. It writes ONE self-contained, offline HTML dashboard: each top moment shows the call file, the timestamp, the candidate kind, the measured number, and a to-scale caller/agent timeline. For the top moments the REAL audio around the moment is embedded inline (base64, nothing uploaded) with a PLAYHEAD that sweeps the timeline in sync with playback, so you press play and HEAR the overlap or gap land where the chart marks it. Candidates are MEASURED timing moments, never verdicts and never intent: you decide the expected behavior and label the ones that matter with `hotato pin`. Non-dual-channel or unreadable files are reported cleanly as skipped with their reason, never a crash. Offline; no accuracy percentage anywhere.
 
 Canonical name: `hotato lab analyze` (`hotato analyze` is the compatibility alias).
 
@@ -283,7 +284,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup through hotato verify (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--badge`, `--url`, `--candidate`, `--release`, `--tolerances`.
 
 Exit codes:
 
@@ -313,6 +314,29 @@ Example:
 
 ```bash
 hotato describe --format json
+```
+
+<a id="hotato-metrics"></a>
+
+## hotato metrics
+
+The metric catalog: every metric hotato computes or judges, with its family (timing and turn-taking, latency by stage, conversation and task, safety and compliance, speech and audio, custom), how it is measured (audio, trace, transcript, assertion, judge, human), its unit, and the command or config that produces it. Read from hotato's own registries, so it matches the installed version. --metrics PATH also lists your custom metric plugins (loading runs their code). See docs/metrics.md.
+
+Canonical name: `hotato lab metrics` (`hotato metrics` is the compatibility alias).
+
+Subcommands: `metrics speech-quality`.
+
+Flags: `--family`, `--metrics`, `--format`, `--json`.
+
+Exit codes:
+
+- `0`: the metric catalog was printed
+- `2`: usage error: an unknown --family, or a --metrics plugin path that is missing or failed to load
+
+Example:
+
+```bash
+hotato metrics --format json
 ```
 
 <a id="hotato-init"></a>
@@ -362,7 +386,7 @@ hotato pr comment result.json --out pr-report.md
 
 ## hotato ui
 
-Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. Replaces hotato serve and hotato console (hotato ui --production-db PATH --score-production).
+Open the local viewer on this machine: calls, suite health, failure clusters, failure records and release readiness over what hotato has written. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
 
 Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
 

@@ -168,11 +168,13 @@ await egress_track(CALLER_AUDIO_TRACK_SID, "caller.ogg")   # the human/customer
 await egress_track(AGENT_AUDIO_TRACK_SID,  "agent.ogg")    # your agent
 ```
 
-Convert to PCM WAV (the scorer reads WAV) and score the two mono tracks:
+Convert to PCM WAV (the scorer reads WAV), join the two mono tracks into one
+two-channel WAV (caller on channel 0) and score it:
 
 ```bash
 ffmpeg -i caller.ogg caller.wav ; ffmpeg -i agent.ogg agent.wav
-hotato capture --stack livekit --caller caller.wav --agent agent.wav --onset 42.18 --expect yield
+ffmpeg -i caller.wav -i agent.wav -filter_complex "[0:a][1:a]join=inputs=2:channel_layout=stereo" call.wav
+hotato check call.wav --onset 42.18 --expect yield
 ```
 
 This needs `LIVEKIT_URL` and an API key and secret. The Egress API evolves:
