@@ -19,7 +19,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.0.0
+> Version 1.27.0
 
 ## Start here
 
@@ -53,7 +53,7 @@ takes; `prove` passes only when every stored check passed, and a check whose
 evidence cannot back its claim exits non-zero as inconclusive, so CI never reads
 "could not tell" as green.
 
-Commands removed in 2.0.0 print one line naming what replaced them; the list is
+Commands removed in hotato 2.0 print one line naming what replaced them; the list is
 docs/RETIRED.md.
 
 ## The evidence contract: four tiers, one policy
@@ -165,7 +165,7 @@ build an outreach list.
 - docs/CI.md: the GitHub PR check and the `hotato init ci` gate configs.
 - docs/REPLAY.md: `prove --replay-agent`: replay a pinned caller
   against the agent under test so the PR stays red until the call passes.
-- docs/RETIRED.md: every command removed in 2.0.0 and what replaced it.
+- docs/RETIRED.md: every command removed in hotato 2.0 and what replaced it.
 - docs/CONNECT.md: connect-once bulk pull across your own calls, per-stack
   credentials.
 - docs/ADAPTER-STATUS.md: the per-stack map, each with its verified endpoint.
