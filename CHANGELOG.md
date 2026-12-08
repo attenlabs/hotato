@@ -13,6 +13,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations.
 - `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; with no server it exits 2 and says how to start one.
 - Extras for the command packages: `sim`, `redact`, `monitor`, `ui`, `sso`, `cloud`, `scenarios`, `load`, `redteam`, `improve` and `integrations`. The core still installs no third-party dependency.
+## [2.0.2](https://github.com/attenlabs/hotato/compare/v2.0.1...v2.0.2) (2026-12-08)
+
+### Fixed
+- `hotato check --demo --format csv --out DIR` writes `events.csv`, `frames.csv` and `envelope.json` into `DIR` for the bundled demo battery, as the docs and 2.0.0 notes promise; it exited 2 with a usage error before.
 
 ## [2.0.1](https://github.com/attenlabs/hotato/compare/v2.0.0...v2.0.1) (2026-12-08)
 

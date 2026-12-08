@@ -55,3 +55,21 @@ def test_scan_from_vendor_with_allow_mono_reaches_the_credential_check(
     assert "unrecognized arguments" not in err
     assert "ElevenLabs API key" in err
     assert not os.path.exists(tmp_path / "hotato-output" / "elevenlabs-calls")
+
+
+def test_check_demo_format_csv_writes_the_csvs_to_out_dir(tmp_path, capsys):
+    out = tmp_path / "csv-out"
+    assert cli.main(["check", "--demo", "--format", "csv", "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == [
+        "envelope.json", "events.csv", "frames.csv"]
+    # overwrite in place, same as the WAV form
+    assert cli.main(["check", "--demo", "--format", "csv", "--out", str(out)]) == 0
+    assert len((out / "events.csv").read_text(encoding="utf-8").splitlines()) > 2
+
+
+def test_check_format_csv_without_demo_or_wav_is_still_a_usage_error(tmp_path):
+    import pytest
+
+    with pytest.raises(SystemExit) as e:
+        cli.main(["check", "--format", "csv", "--out", str(tmp_path / "d")])
+    assert e.value.code == 2
