@@ -20,6 +20,11 @@ Two more things live here so the table and the code cannot drift apart:
   stays byte-identical. The internal names are no longer typed by users.
 * :data:`EXEMPT` -- hidden commands that still run as typed, with the reason.
 
+A command a package registers through :mod:`hotato.commands` shadows a
+:data:`REMOVED` row of the same name: the row stops printing and the command
+runs (:func:`shadowed`, :func:`active_removed`). That is how the commands the
+parity plan brings back (:data:`REEXPOSED`) return without editing this table.
+
 Standard library only.
 """
 
@@ -221,6 +226,38 @@ def lookup(path, argv=()) -> Optional[Row]:
     return None
 
 
+#: Top-level names the parity plan (Dec 2026) brings back as registered
+#: commands. Each keeps its REMOVED row until a module in hotato/commands/
+#: registers the name; from then on the row is shadowed and the command runs.
+REEXPOSED: frozenset = frozenset({
+    "simulate", "drive", "telephony", "caller", "load",             # simulated callers, load
+    "rubric", "metrics", "assert", "judge",                         # judges and metrics
+    "monitor", "ingest", "production", "trace",                     # production monitor
+    "ui", "serve", "console", "ui-console", "cloud",                # local console
+    "scenario", "generate", "suite", "test", "conversation",        # scenarios and datasets
+    "redteam", "improve",                                           # red team, self-improve
+})
+# `compare` is not here: it is the internal path `prove --before/--after` folds
+# into (a built-in parser), so A/B comparison returns as a prove form.
+
+
+def _registered() -> frozenset:
+    from . import commands as _commands  # lazy: commands imports nothing from here
+    return _commands.registered_names()
+
+
+def shadowed(row: Row, registered=None) -> bool:
+    """True when a registered command owns this row's first word."""
+    names = _registered() if registered is None else registered
+    return row.old.split()[0] in names
+
+
+def active_removed(registered=None) -> tuple:
+    """The REMOVED rows that still print (no registered command shadows them)."""
+    names = _registered() if registered is None else registered
+    return tuple(r for r in REMOVED if not shadowed(r, names))
+
+
 def _flag_in(argv, flags) -> bool:
     return any(t == f or t.startswith(f + "=") for f in flags for t in argv)
 
@@ -235,6 +272,9 @@ def removed_row(argv) -> Optional[Row]:
             return next(r for r in REMOVED if r.old == "lab")
     if not toks:
         return None
+    if toks[0] in _registered():
+        # a package registered this name: it runs as `hotato NAME` (hotato.commands)
+        return next(r for r in REMOVED if r.old == "lab") if list(argv)[:1] == ["lab"] else None
     if toks[0] in EXEMPT_WITH_FLAG and _flag_in(toks[1:], EXEMPT_WITH_FLAG[toks[0]]):
         return None
     two = " ".join(toks[:2])

@@ -19,6 +19,7 @@ import tempfile
 
 from . import __version__
 from . import capture as _capture
+from . import commands as _commands
 from . import errors as _errors
 from . import retire as _retire
 from ._engine.score import ScoreConfig
@@ -2585,6 +2586,7 @@ def build_capability_manifest() -> dict:
     from importlib import resources
 
     parser = build_parser()
+    registered = _commands.registered_names()
     subs_action = None
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
@@ -2595,7 +2597,7 @@ def build_capability_manifest() -> dict:
     subcommands = [
         _describe_subcommand(name, sub_parser, "")
         for name, sub_parser in (subs_action.choices.items() if subs_action else ())
-        if name in _PUBLIC_SURFACE or name in _HIDDEN_COMMANDS
+        if name in _PUBLIC_SURFACE or name in _HIDDEN_COMMANDS or name in registered
     ]
 
     def _schema_id(filename: str) -> str:
@@ -2856,15 +2858,18 @@ class _SurfaceRouter:
     Wraps the top-level subparsers action. A public command registers
     untouched (and so is listed in ``hotato --help``). Any other command has
     its ``help=`` stripped, so argparse registers the parser without listing
-    it. Everything else delegates to the wrapped action.
+    it. A command a package registers (hotato.commands) passes ``listed=``
+    to decide for itself. Everything else delegates to the wrapped action.
     """
 
     def __init__(self, action: argparse._SubParsersAction):
         self._action = action
         self.hidden_help = {}  # hidden top-level name -> its one-line help (never listed)
 
-    def add_parser(self, name: str, **kwargs) -> argparse.ArgumentParser:
-        if name not in _PUBLIC_SURFACE:
+    def add_parser(self, name: str, *, listed=None, **kwargs) -> argparse.ArgumentParser:
+        if listed is None:
+            listed = name in _PUBLIC_SURFACE
+        if not listed:
             help_line = kwargs.pop("help", None) or ""
             self.hidden_help[name] = " ".join(help_line.split())
         return self._action.add_parser(name, **kwargs)
@@ -2873,7 +2878,9 @@ class _SurfaceRouter:
         return getattr(self._action, attr)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(include_registered: bool = True) -> argparse.ArgumentParser:
+    """The whole CLI. ``include_registered=False`` leaves out the commands
+    packages register through hotato.commands (the built-ins only)."""
     p = argparse.ArgumentParser(
         prog="hotato",
         description=(
@@ -5516,6 +5523,12 @@ def build_parser() -> argparse.ArgumentParser:
             epilog=_exit_codes_epilog(dotted),
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
+
+    # Commands packages add by dropping a module into hotato/commands/ (or a
+    # hotato.commands entry point): registered after the built-ins, which
+    # they may not shadow. See docs/CONTRIBUTING-PACKAGES.md.
+    if include_registered:
+        _commands.register_into(sub)
 
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.

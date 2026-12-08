@@ -125,8 +125,10 @@ def _listed(parser):
     return [ca.dest.split(" ")[0] for ca in top._choices_actions]
 
 
-def test_help_lists_the_five_public_commands_only():
-    assert sorted(_listed(_parser())) == sorted(PUBLIC)
+def test_help_lists_the_five_public_commands_and_the_registered_ones_only():
+    from hotato import commands
+    listed = sorted(PUBLIC + tuple(c.name for c in commands.discover() if c.listed))
+    assert sorted(_listed(_parser())) == listed
     rc, out, _ = _run(["--help"])
     assert rc == 0
     assert "Your voice agent cuts callers off." in out
@@ -136,7 +138,7 @@ def test_help_lists_the_five_public_commands_only():
 def test_top_level_help_text_names_no_removed_command():
     rc, out, _ = _run(["--help"])
     assert rc == 0
-    for row in retire.REMOVED:
+    for row in retire.active_removed():  # a registered command shadows its row
         if " " in row.old:
             continue
         for line in out.splitlines():
@@ -147,7 +149,7 @@ def test_top_level_help_text_names_no_removed_command():
 
 def test_removed_moved_commands_are_not_registered():
     registered = {" ".join(p) for p in _walk_paths(_parser())}
-    for row in retire.REMOVED:
+    for row in retire.active_removed():  # a registered command shadows its row
         if row.wave == 3:
             assert row.old not in registered, row.old
 
@@ -164,7 +166,7 @@ def test_describe_lists_only_commands_a_user_can_type():
 
 @pytest.mark.parametrize("prefix", [[], ["lab"]])
 def test_a_removed_command_prints_one_line_and_exits_2(prefix):
-    for row in retire.REMOVED:
+    for row in retire.active_removed():  # a registered command shadows its row
         for tail in ([], ["--help"], ["bluejay", "x.yaml"]):
             rc, out, err = _run(prefix + row.old.split() + tail)
             assert rc == 2, row.old
@@ -386,7 +388,7 @@ def test_no_doc_teaches_a_removed_command():
 
 def test_retired_doc_lists_every_row():
     text = open(os.path.join(ROOT, "docs", "RETIRED.md"), encoding="utf-8").read()
-    for row in retire.REMOVED:
+    for row in retire.active_removed():  # a registered command shadows its row
         assert f"`hotato {row.display or row.old}`" in text, row.old
         assert retire.removed_notice(row.old.split()) in text
     for path in retire.EXEMPT:

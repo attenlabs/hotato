@@ -143,6 +143,39 @@ judge = []
 # line; nothing falls back silently to another engine.
 kokoro = ["kokoro>=0.9"]
 augment = ["audiomentations>=0.35", "numpy>=1.21"]
+# ---- the parity packages (Dec 2026): one extra per command they register ----
+# Each command a package registers (hotato/commands/, docs/CONTRIBUTING-PACKAGES.md)
+# names its extra; the core above stays standard-library only. Every model these
+# pull runs locally (hotato.llm: Ollama or llama.cpp); none is a paid per-call API.
+# An empty extra means the package needs only the standard library; it exists so
+# `pip install 'hotato[NAME]'` resolves the same way for every command.
+# [sim] simulated callers: Kokoro-82M voices (Apache-2.0), faster-whisper ears (MIT),
+# Pipecat caller pipeline for web calls (BSD-2), audiomentations noise (MIT).
+sim = ["kokoro>=0.9", "faster-whisper>=1.0", "pipecat-ai", "audiomentations>=0.35", "numpy>=1.21"]
+# [redact] PII leakage checks and redaction: Presidio (MIT).
+redact = ["presidio-analyzer>=2.2", "presidio-anonymizer>=2.2"]
+# [monitor] production monitor: pullers, rules, webhook/Slack/email alerts are stdlib.
+monitor = []
+# [ui] the local console (SQLite, one command): the 1.27 team app's web stack.
+# Licenses: FastAPI MIT, Uvicorn BSD-3, Jinja2 BSD-3, SQLAlchemy MIT, argon2-cffi MIT,
+# cryptography Apache-2.0/BSD-3, python-multipart Apache-2.0, httpx BSD-3.
+ui = ["fastapi>=0.110", "uvicorn>=0.29", "jinja2>=3.1", "sqlalchemy>=2.0", "argon2-cffi>=23.1",
+      "cryptography>=41", "python-multipart>=0.0.9", "httpx>=0.27"]
+# [sso] single sign-on for the console: joserfc (BSD-3), dnspython (ISC).
+sso = ["joserfc>=1.0", "dnspython>=2.4"]
+# [cloud] the self-hosted team server: the console on Postgres (psycopg LGPL-3.0, used unmodified).
+cloud = ["fastapi>=0.110", "uvicorn>=0.29", "jinja2>=3.1", "sqlalchemy>=2.0", "argon2-cffi>=23.1",
+         "cryptography>=41", "python-multipart>=0.0.9", "httpx>=0.27", "psycopg[binary]>=3.1"]
+# [scenarios] scenario generation and CSV/JSONL datasets: stdlib + the local LLM seam.
+scenarios = []
+# [load] load tests: aiortc (BSD-3) for the SIP/WebRTC caller; SIPp is an external binary.
+load = ["aiortc>=1.9"]
+# [redteam] red-team packs: probe text ships as data; scored by the local judge.
+redteam = []
+# [improve] A/B and the self-improve loop: stdlib.
+improve = []
+# [integrations] platform integrations (ElevenLabs two-channel, HTTP API): stdlib.
+integrations = []
 # Everything a contributor might want to exercise the live capture paths locally.
 all = ["livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
 
