@@ -67,8 +67,9 @@ def test_check_demo_format_csv_writes_the_csvs_to_out_dir(tmp_path, capsys):
     assert len((out / "events.csv").read_text(encoding="utf-8").splitlines()) > 2
 
 
-def test_check_format_csv_without_demo_or_wav_is_still_a_usage_error():
-    import argparse
+def test_check_format_csv_without_demo_or_wav_is_still_a_usage_error(tmp_path):
+    import pytest
 
-    assert retire.fold(argparse.ArgumentParser(),
-                       ["check", "--format", "csv", "--out", "d"]) is None
+    with pytest.raises(SystemExit) as e:
+        cli.main(["check", "--format", "csv", "--out", str(tmp_path / "d")])
+    assert e.value.code == 2
