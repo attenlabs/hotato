@@ -4,6 +4,15 @@
 
 hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
+![hotato check --demo finds the moment in under a second](docs/media/hotato-check-demo.gif)
+
+![The report: the incident list, the two-track call drawer with the tagged turns and the verdict](docs/media/hotato-report-drawer.gif)
+
+[![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
+[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
+[![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
+
 ## Quickstart
 
 A first finding in under a minute.

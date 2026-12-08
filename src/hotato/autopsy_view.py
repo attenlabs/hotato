@@ -723,23 +723,64 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13px}
 .facts th{color:var(--muted);font-weight:600}
 .note{color:var(--muted);font-size:12.5px;margin:6px 0}
 .hotato-attribution{color:var(--muted)!important}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font:700 11.5px/18px ui-sans-serif,system-ui,sans-serif;
+letter-spacing:.05em;color:var(--on);background:var(--muted);white-space:nowrap}
+.chip.fail{background:var(--red)}.chip.warn{background:var(--amber)}.chip.pass,.chip.fixed{background:var(--green)}
+.chip.new{background:var(--agent)}
+table.ilist{width:100%;border-collapse:collapse;font-size:14px}
+.ilist th{color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:4px 10px 6px 0}
+.ilist td{padding:7px 10px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+.ilist a{color:var(--ink);text-decoration:none;font-weight:600}
+.ilist a:hover{text-decoration:underline}
+.num.critical{background:var(--red)}
+.ilist .num{display:inline-block;width:22px;height:22px;line-height:22px;font-size:12px;margin-right:6px}
+.ilist .at{font-variant-numeric:tabular-nums;color:var(--muted)}
+details.drawer{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+details.drawer>summary{cursor:pointer;font-weight:650;font-size:14px;list-style:none;display:flex;gap:8px;align-items:center}
+details.drawer>summary::-webkit-details-marker{display:none}
+details.drawer>summary::before{content:"▸";color:var(--muted)}
+details.drawer[open]>summary::before{content:"▾"}
+.dgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;margin-top:10px}
+.dwave svg{display:block;width:100%;background:var(--card2);border-radius:8px}
+.wgrid{display:grid;grid-template-columns:56px minmax(0,1fr);column-gap:8px}
+.wlab span{display:flex;align-items:center;font-size:12px;font-weight:700}
+.waxis{position:relative;height:18px;margin-top:3px}
+.waxis span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--muted);white-space:nowrap}
+.dhead{display:flex;gap:10px;align-items:center;width:100%}
+.dhead .play{padding:7px 14px;min-height:34px;font-size:13px}
+.dleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 0}
+.tlog{margin:10px 0 0;font-size:13.5px}
+.tr{display:grid;grid-template-columns:44px 56px 1fr;gap:6px;padding:3px 0;border-top:1px solid var(--line)}
+.tr .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.tr .who{font-weight:700}.tr .who.caller{color:var(--caller)}.tr .who.agent{color:var(--agent)}
+.tr.tag .what{color:var(--ink)}
+.tg{display:inline-block;border-radius:5px;padding:0 7px;font:700 11.5px/18px ui-sans-serif,system-ui,sans-serif;
+letter-spacing:.04em;color:var(--on);background:var(--red)}
+.tg.sil{background:var(--amber)}
+.vpanel{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13.5px;min-width:0}
+.vpanel .vh{display:flex;gap:8px;align-items:center;margin:0 0 6px;font-weight:700}
+.vpanel .meas{margin:8px 0 0;padding:0;list-style:none;color:var(--muted);font-size:12.5px}
+.vpanel .meas b{color:var(--ink)}
+.fixslot{margin-top:10px;border-left:3px solid var(--ember);padding:6px 10px;background:var(--card);border-radius:6px;font-size:13.5px}
+.fixslot b{color:var(--ember)}
+@media (max-width:640px){.dgrid{grid-template-columns:minmax(0,1fr)}.ilist .kind{display:none}}
 @media (max-width:640px){.tiles{grid-template-columns:repeat(2,1fr)}h1{font-size:21px}
 .tlgrid{grid-template-columns:40px 1fr}.clip{flex-wrap:wrap}.mini{flex-basis:100%}}
 """
 
 _JS = """
 (function(){var cur=null;
-function stop(){if(cur){cur.a.pause();cur.b.textContent='Play the moment';cur.p.style.display='none';cur=null}}
+function stop(){if(cur){cur.a.pause();cur.b.textContent='Play the moment';cur=null}}
 function play(card){var a=card.querySelector('audio');if(!a)return;
-var b=card.querySelector('.play'),p=card.querySelector('.ph');
+var b=card.querySelector('.play');
 if(cur&&cur.a===a){stop();return}
-stop();cur={a:a,b:b,p:p};a.currentTime=0;p.style.display='block';b.textContent='Stop';
+stop();cur={a:a,b:b};a.currentTime=0;b.textContent='Stop';
 var r=a.play();if(r&&r.catch)r.catch(function(){stop()})}
 document.querySelectorAll('.pcard').forEach(function(c){
 var a=c.querySelector('audio');if(!a)return;
-var b=c.querySelector('.play'),p=c.querySelector('.ph');
-b.addEventListener('click',function(){play(c)});
-a.addEventListener('timeupdate',function(){if(a.duration)p.style.left='calc(40px + (100% - 40px) * '+(a.currentTime/a.duration)+')'});
+var b=c.querySelector('.play');
+b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();play(c)});
 a.addEventListener('ended',function(){stop()})});
 document.querySelectorAll('a.pin').forEach(function(l){l.addEventListener('click',function(e){
 var c=document.getElementById(l.getAttribute('href').slice(1));if(!c)return;
@@ -925,7 +966,7 @@ def _tiles(card: dict) -> str:
 
 def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
                   tracks, hop_by_track, duration: float, cost_text: str,
-                  seen: set) -> str:
+                  seen: set, speech=None, words=None) -> str:
     sev = "critical" if _crit(p) else "warning"
     inc = p["representative"]
     head = (f'<div class="phead"><span class="num">{p["number"]}</span><div>'
@@ -935,18 +976,6 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     head += "</div></div>"
     parts = [f'<section class="card pcard {sev}" id="p{p["number"]}" data-incidents="'
              f'{_esc(" ".join(p["incident_ids"]))}" data-family="{p["family"]}">', head]
-    w0, w1 = clip_window(p, duration)
-    mini = _mini(p, tracks, hop_by_track, w0, w1)
-    if clip:
-        b64 = clip["b64"]
-        parts.append(
-            '<div class="clip"><button class="play" type="button">Play the moment</button>'
-            f'<div class="mini">{mini}<div class="ph"></div>'
-            f'<div class="ax"><span>{clock(w0)}</span><span>{clock(w1)}</span></div></div>'
-            f'<audio preload="none" src="data:audio/wav;base64,{b64}"></audio></div>')
-    else:
-        parts.append(f'<div class="clip"><div class="mini">{mini}'
-                     f'<div class="ax"><span>{clock(w0)}</span><span>{clock(w1)}</span></div></div></div>')
     parts.append(f'<div class="row"><b>Why it matters.</b> {_esc(_why(p))}</div>')
     platform_fixes = inc.get("fix") or []
     for f in platform_fixes:
@@ -972,14 +1001,226 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     if inc.get("atlas"):
         learn = (f' <a href="{_esc(inc["atlas"]["url"])}" rel="noopener">Learn more</a>')
     parts.append(f'<div class="small">{_esc(small)}.{learn}</div>')
+    parts.append(_drawer(p, tracks, hop_by_track, duration, speech, words, clip))
     parts.append("</section>")
     return "".join(parts)
+
+
+# --- call drawer, status chips (report UI) -----------------------------------
+
+DRAWER_PAD_SEC = 3.0
+DRAWER_MAX_SEC = 14.0
+SPEECH_GAP_SEC = 0.4        # speech runs closer than this read as one line
+SPEECH_MIN_SEC = 0.15
+
+
+def speech_spans(active: List[bool], hop: float) -> List[Tuple[float, float]]:
+    """Speech runs (seconds) from one track's activity frames, short
+    gaps closed and blips dropped. Presentation only: the same activity the
+    scanner walked, never a new detection."""
+    out: List[List[float]] = []
+    for s, e in _runs(active, 1):
+        a, b = s * hop, e * hop
+        if out and a - out[-1][1] < SPEECH_GAP_SEC:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return [(round(a, 3), round(b, 3)) for a, b in out if b - a >= SPEECH_MIN_SEC]
+
+
+def drawer_window(p: dict, duration: float) -> Tuple[float, float]:
+    w0 = max(0.0, p["t_sec"] - DRAWER_PAD_SEC)
+    w1 = min(duration, p["end_sec"] + DRAWER_PAD_SEC)
+    if w1 - w0 > DRAWER_MAX_SEC:
+        w1 = w0 + DRAWER_MAX_SEC
+    if w1 - w0 < 2.0:
+        w1 = min(duration, w0 + 2.0)
+    return round(w0, 3), round(w1, 3)
+
+
+def problem_status(p: dict) -> Tuple[str, str]:
+    """(css class, label) for the chip on a problem. A problem found by
+    ``check`` is a failure; a caller or a later step (pin, prove) may set
+    ``status`` to ``fixed`` / ``new`` / ``pass``."""
+    st = str(p.get("status") or "").lower()
+    if st in ("fixed", "pass", "new"):
+        return st, st.upper()
+    return ("fail", "FAIL") if _crit(p) else ("warn", "WARN")
+
+
+def _tags_for(p: dict) -> List[Tuple[float, str, str]]:
+    """(t, tag text, css) for each member incident, from measurements."""
+    out = []
+    for m in p["members"]:
+        sk = m.get("scan_kind")
+        ms = m.get("measurements") or {}
+        t = float(m["t_sec"])
+        if sk == "overlap_while_agent_talking":
+            out.append((t, f"INTERRUPT, agent talked on {_sec(_span(m))}", ""))
+        elif sk == "agent_start_during_caller":
+            out.append((t, f"TALK-OVER {_sec(_span(m))}", ""))
+        elif sk == "long_response_gap":
+            out.append((t, f"{_sec(float(ms.get('gap_sec') or 0))} silence", "sil"))
+        elif sk == "agent_stop_no_caller":
+            out.append((t, f"{_sec(float(ms.get('trailing_silence_sec') or 0))} silence", "sil"))
+        elif sk == "echo_correlated_activity":
+            out.append((t, "ECHO", ""))
+        else:
+            out.append((t, f"{_sec(float(ms.get('silence_sec') or 0))} silence", "sil"))
+    return out
+
+
+def _drawer_wave(p, tracks, hop_by_track, w0: float, w1: float) -> str:
+    """Waveform svg (no text inside, so nothing shrinks with the width) with
+    the track labels and time axis as HTML outside the plot."""
+    W, LH = 640, 56
+    n = len(tracks)
+    span = max(0.001, w1 - w0)
+    cols = {"caller": "var(--caller)", "agent": "var(--agent)", "audio": "var(--caller)"}
+
+    def X(t):
+        return max(0.0, min(W, (t - w0) / span * W))
+
+    col = "var(--red)" if _crit(p) else "var(--amber)"
+    x1 = X(p["t_sec"])
+    x2 = max(x1 + 3, X(p["end_sec"]))
+    out = [f'<svg viewBox="0 0 {W} {n * LH}" preserveAspectRatio="none" '
+           f'style="height:{n * LH}px" role="img" aria-label="Waveform of the '
+           f'{"caller and agent tracks" if n > 1 else "mixed track"} from '
+           f'{clock(w0)} to {clock(w1)}">']
+    out.append(f'<rect x="{x1:.1f}" y="0" width="{x2 - x1:.1f}" height="{n * LH}" '
+               f'fill="{col}" fill-opacity="0.2"/>')
+    for ti, (name, rms) in enumerate(tracks):
+        hop = hop_by_track[name]
+        a, b = int(w0 / hop), max(int(w0 / hop) + 1, int(w1 / hop))
+        peak = max(rms) if rms else 1.0
+        mid = ti * LH + LH / 2
+        out.append(f'<line x1="0" x2="{W}" y1="{mid}" y2="{mid}" stroke="var(--line)"/>')
+        out.append(_bars(rms, a, b, 200, peak, 0, W, mid, LH / 2, cols[name]))
+    out.append(f'<line x1="{x1:.1f}" x2="{x1:.1f}" y1="0" y2="{n * LH}" stroke="{col}" '
+               'stroke-width="1.6" stroke-dasharray="3 3"/>')
+    out.append("</svg>")
+    labels = "".join(
+        f'<span style="color:{cols[name]};height:{LH}px">{"mixed" if name == "audio" else name}</span>'
+        for name, _r in tracks)
+    step = 1.0 if span <= 8 else 2.0
+    ticks = []
+    k = int(w0 / step) + 1
+    while k * step < w1:
+        ticks.append(f'<span style="left:{(k * step - w0) / span * 100:.2f}%">{clock(k * step)}</span>')
+        k += 1
+    return (f'<div class="wgrid"><div class="wlab">{labels}</div><div>{"".join(out)}'
+            f'<div class="waxis">{"".join(ticks)}</div></div></div>')
+
+
+def _transcript_rows(p, speech, w0: float, w1: float, words) -> str:
+    rows = []   # (t, order, html)
+    for who in ("caller", "agent"):
+        for a, b in (speech or {}).get(who, []):
+            if b >= w0 and a <= w1:
+                txt = f'speaks {_sec(b - a)}'
+                rows.append((a, 1, f'<div class="tr"><span class="t">{clock(a)}</span>'
+                                   f'<span class="who {who}">{who}</span>'
+                                   f'<span class="what">{txt}</span></div>'))
+    for seg in words or []:
+        if w0 <= seg["start"] <= w1:
+            who = seg.get("who") or "caller"
+            rows.append((seg["start"], 0, f'<div class="tr"><span class="t">{clock(seg["start"])}</span>'
+                         f'<span class="who {_esc(who)}">{_esc(who)}</span>'
+                         f'<span class="what">{_esc(seg["text"])}</span></div>'))
+    for t, text, css in _tags_for(p):
+        rows.append((t, 2, f'<div class="tr tag"><span class="t">{clock(t)}</span><span></span>'
+                           f'<span class="what"><span class="tg {css}">{_esc(text)}</span></span></div>'))
+    if not rows:
+        return '<div class="note">No speech runs in this stretch.</div>'
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return f'<div class="tlog">{"".join(r[2] for r in rows)}</div>'
+
+
+def _fix_slot(p: dict) -> str:
+    """SLOT: "Change this setting: X -> Y". Rendered only when the incident
+    data carries a ``fix`` field (another builder fills it). A dict reads
+    ``setting``/``from``/``to``; a string is shown as-is."""
+    fx = p["representative"].get("fix")
+    if not fx:
+        return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
+    if isinstance(fx, dict):
+        name = fx.get("setting") or fx.get("parameter") or ""
+        a, b = fx.get("from"), fx.get("to")
+        line = f"{name} {a} → {b}" if (a is not None and b is not None) else str(name)
+        if fx.get("why"):
+            line += f" ({fx['why']})"
+    else:
+        line = str(fx)
+    return ('<!-- SLOT change-this-setting -->'
+            f'<div class="fixslot" data-slot="change-this-setting"><b>Change this setting:</b> {_esc(line)}</div>')
+
+
+def _drawer(p, tracks, hop_by_track, duration, speech, words, clip=None) -> str:
+    w0, w1 = drawer_window(p, duration)
+    cls, label = problem_status(p)
+    measured = []
+    for m in p["members"][:4]:
+        for k, v in (m.get("measurements") or {}).items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                name = k[:-4] if k.endswith("_sec") else k
+                unit = " s" if k.endswith("_sec") else ""
+                measured.append(f'<li>{_esc(name.replace("_", " "))} <b>{_esc(f"{v:g}")}{unit}</b></li>')
+    measured = measured[:3]
+    legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
+              '<span><span class="sw" style="background:var(--agent)"></span>agent</span>'
+              if len(tracks) > 1 else
+              '<span><span class="sw" style="background:var(--caller)"></span>mixed audio</span>')
+    legend += '<span><span class="sw" style="background:var(--red);opacity:.5"></span>the problem</span>'
+    play = ""
+    if clip:
+        play = ('<button class="play" type="button">Play the moment</button>'
+                f'<audio preload="none" src="data:audio/wav;base64,{clip["b64"]}"></audio>')
+    opened = " open" if p["number"] == 1 else ""
+    return (
+        f'<details class="drawer" id="d{p["number"]}"{opened}><summary><span class="dhead">'
+        f'<span>Call drawer: {clock(w0)} to {clock(w1)}</span>{play}</span></summary>'
+        f'<div class="dgrid"><div>'
+        f'<div class="dwave">{_drawer_wave(p, tracks, hop_by_track, w0, w1)}</div>'
+        f'<div class="dleg">{legend}</div>'
+        f'{_transcript_rows(p, speech, w0, w1, words)}</div>'
+        f'<div class="vpanel"><div class="vh"><span class="chip {cls}">{label}</span></div>'
+        f'<ul class="meas">{"".join(measured)}</ul>{_fix_slot(p)}</div></div></details>')
+
+
+def _incident_list(problems: List[dict]) -> str:
+    """The incident list: one row per problem with a status chip, linked to
+    its card. Chip counts on top."""
+    if not problems:
+        return ('<section class="card" id="incidents"><div class="chips">'
+                '<span class="chip pass">PASS</span><span>no problems found</span></div></section>')
+    counts: Dict[str, int] = {}
+    for p in problems:
+        cls, label = problem_status(p)
+        counts[label] = counts.get(label, 0) + 1
+    chips = "".join(f'<span class="chip {c}">{_esc(l)} {counts[l]}</span>'
+                    for c, l in (("fail", "FAIL"), ("warn", "WARN"), ("fixed", "FIXED"),
+                                 ("new", "NEW"), ("pass", "PASS")) if l in counts)
+    rows = []
+    for p in problems:
+        cls, label = problem_status(p)
+        sev = "critical" if _crit(p) else "warning"
+        rows.append(
+            f'<tr><td><span class="chip {cls}">{label}</span></td>'
+            f'<td class="at">{clock(p["t_sec"])}</td>'
+            f'<td class="kind">{_esc(_family_name(p))}</td>'
+            f'<td><a href="#p{p["number"]}"><span class="num {sev}">{p["number"]}</span>'
+            f'{_esc(_title(p))}</a></td></tr>')
+    return ('<section class="card" id="incidents"><div class="chips">' + chips + '</div>'
+            '<table class="ilist"><thead><tr><th>Status</th><th>At</th><th class="kind">Kind</th>'
+            '<th>Moment</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table></section>')
 
 
 def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                 clips: Dict[int, str], left_out: int, *, version: str,
                 stack: Optional[str] = None, trace: Optional[dict] = None,
-                attribution: str = "", money=None) -> str:
+                attribution: str = "", money=None, speech=None,
+                words=None) -> str:
     dur = result["duration_sec"] or 1.0
     n = len(problems)
     if n:
@@ -1011,6 +1252,7 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
             body.append('<p class="note"><b>Check the channels.</b> '
                         f'{_esc(swap["reason"])}.</p>')
     body.append(_tiles(scorecard))
+    body.append(_incident_list(problems))
     # timeline
     legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
               '<span><span class="sw" style="background:var(--agent)"></span>agent</span>'
@@ -1035,7 +1277,8 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
             if amts:
                 cost = "est. cost " + money(sum(a["amount"] for a in amts), amts[0]["currency"])
         body.append(_problem_card(p, stack, clips.get(p["number"]) and {"b64": clips[p["number"]]},
-                                  tracks, hop_by_track, dur, cost, seen))
+                                  tracks, hop_by_track, dur, cost, seen,
+                                  speech, words))
     cost = result.get("cost")
     if cost and cost["priced_incidents"] and money:
         body.append(f'<section class="card"><b>est. cost total: '
