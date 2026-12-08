@@ -2200,10 +2200,7 @@ Hidden commands that still run as typed, and why:
 | `hotato test` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato assert` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato rubric` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato scenario` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato generate` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato conversation` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato suite` | nothing | The scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato monitor` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato ingest` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
@@ -2289,10 +2286,7 @@ hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the
 hotato test was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato assert was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato rubric was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato scenario was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato generate was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato conversation was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato suite was removed in 2.0.0: the scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato monitor was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato ingest was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
@@ -4268,6 +4262,9 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
+| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
 
 <a id="hotato-connect"></a>
 
@@ -4488,6 +4485,48 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-generate"></a>
+
+## hotato generate
+
+write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call
+
+Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`, `--knowledge`, `--max`, `--name`, `--call-id`, `--out`, `--force`, `--llm`, `--format`.
+
+Example:
+
+```bash
+hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
+```
+
+<a id="hotato-scenario"></a>
+
+## hotato scenario
+
+write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files
+
+Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
+
+Example:
+
+```bash
+hotato scenario generate --prompt agent-prompt.txt --out scenarios
+```
+
+<a id="hotato-suite"></a>
+
+## hotato suite
+
+run a suite.v1 of conversation-tests and write a per-dimension report
+
+Subcommands: `suite run`.
+
+Example:
+
+```bash
+hotato suite run smoke.suite.json --agent support-v3 --out suite-out
 ```
 
 

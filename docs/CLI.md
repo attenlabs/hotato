@@ -26,6 +26,9 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
+| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
 
 <a id="hotato-connect"></a>
 
@@ -246,4 +249,46 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-generate"></a>
+
+## hotato generate
+
+write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call
+
+Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`, `--knowledge`, `--max`, `--name`, `--call-id`, `--out`, `--force`, `--llm`, `--format`.
+
+Example:
+
+```bash
+hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
+```
+
+<a id="hotato-scenario"></a>
+
+## hotato scenario
+
+write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files
+
+Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
+
+Example:
+
+```bash
+hotato scenario generate --prompt agent-prompt.txt --out scenarios
+```
+
+<a id="hotato-suite"></a>
+
+## hotato suite
+
+run a suite.v1 of conversation-tests and write a per-dimension report
+
+Subcommands: `suite run`.
+
+Example:
+
+```bash
+hotato suite run smoke.suite.json --agent support-v3 --out suite-out
 ```
