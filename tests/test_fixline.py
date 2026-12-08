@@ -8,8 +8,7 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
-from hotato import fixline
+from hotato import cli, fixline
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "fixline")
 
