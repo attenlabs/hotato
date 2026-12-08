@@ -334,7 +334,11 @@ COMMAND = Command(
     description=("Model-judged rubrics (task completion, hallucination against a knowledge "
                  "file, sentiment) and deterministic assertions on "
                  "a transcript. " + NOTE + "."),
-    epilog=("Examples:\n"
+    epilog=("Exit codes: 0 = ran (judged runs are advisory), 1 = with --gate a rubric FAIL, "
+            "or an assertion failed, 2 = unusable input, no local model server, a judge host "
+            "off this machine without --judge-egress-opt-in, or with --gate the judge could "
+            "not run.\n\n"
+            "Examples:\n"
             "  hotato judge packs\n"
             "  hotato judge run --pack task-completion --transcript call.json\n"
             "  hotato judge run --pack hallucination --transcript call.json --knowledge policy.md\n"
