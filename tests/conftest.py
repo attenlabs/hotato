@@ -66,3 +66,20 @@ def pytest_sessionstart(session):
         if any(s.is_dir() and not (s.parent / "audio").is_dir()
                for s in example_scen_dirs):
             subprocess.run([sys.executable, str(_RENDER)], check=True, cwd=_ROOT)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Flake record. CI runs with one rerun (pytest-rerunfailures); a test that
+    failed and then passed on its rerun is a flake. Its node id is appended to
+    $HOTATO_FLAKE_LOG, which CI uploads and annotates, and the test goes into
+    tests/QUARANTINE.md with an owner. A flake does not fail the run; it is
+    named on every run until it is fixed."""
+    path = os.environ.get("HOTATO_FLAKE_LOG")
+    reruns = terminalreporter.stats.get("rerun", [])
+    if not path or not reruns or os.environ.get("PYTEST_XDIST_WORKER"):
+        return
+    failed = {r.nodeid for r in terminalreporter.stats.get("failed", [])}
+    flakes = sorted({r.nodeid for r in reruns} - failed)
+    if flakes:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.writelines(n + "\n" for n in flakes)
