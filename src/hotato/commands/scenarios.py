@@ -26,6 +26,27 @@ def _fmt(p) -> None:
                    help="output format (default text)")
 
 
+def _record(kind: str, label: str, payload: dict, ok: bool) -> None:
+    """Write one run and its result to the shared local store. A store that
+    cannot be opened or written warns on stderr and never changes the exit code."""
+    try:
+        from .. import store
+        with store.open_store() as db:
+            run = db.start_run(kind, label=label)
+            db.add_result(run, None, payload, kind=kind, ok=ok)
+            db.finish_run(run, "done" if ok else "failed")
+    except Exception as exc:  # sqlite3.Error, OSError, ValueError: never fail the command
+        print(f"warning: could not record the {kind} run in the results store: {exc}",
+              file=sys.stderr)
+
+
+def _record_suite(suite, mode: str, paths) -> None:
+    _record("generate", mode, {
+        "mode": mode, "source": suite.get("source"), "model": suite.get("model"),
+        "scenarios": [i["case"]["name"] for i in suite["scenarios"]],
+        "evaluators": [e["key"] for e in suite["evaluators"]], "paths": paths}, True)
+
+
 # --- scenario -----------------------------------------------------------------
 
 def _scenario_configure(p: argparse.ArgumentParser) -> None:
@@ -252,6 +273,9 @@ def _generate_run(args) -> int:
         doc = P.parse_transcript_text(_read_text_arg(args.from_call))
         replay = P.replay_call(doc, name=args.name, source_id=args.call_id)
         paths = P.write_replay(replay, args.out, force=args.force)
+        _record("generate", "from-call", {
+            "mode": "from-call", "paths": paths, "scenario_id": replay["scenario"]["id"],
+            "masked": replay["masked"]}, True)
         if args.format == "json":
             print(_errors.safe_json_dumps({
                 "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
@@ -270,6 +294,7 @@ def _generate_run(args) -> int:
         else:
             suite = SL.from_dataset(args.from_dataset, tools=tools)
         paths = P.write_suite(suite, args.out, force=args.force)
+        _record_suite(suite, "describe" if args.describe else "from-dataset", paths)
         if args.format == "json":
             print(_errors.safe_json_dumps(dict(
                 suite, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION,
@@ -282,6 +307,7 @@ def _generate_run(args) -> int:
     suite = P.generate(_read_text_arg(args.from_prompt), tools=tools,
                        knowledge=knowledge, llm=llm, max_cases=args.max)
     paths = P.write_suite(suite, args.out, force=args.force)
+    _record_suite(suite, "from-prompt", paths)
     if args.format == "json":
         print(_errors.safe_json_dumps(dict(
             suite, tool=_errors.TOOL, schema_version=_errors.SCHEMA_VERSION,
@@ -347,6 +373,8 @@ def _suite_run(args) -> int:
     if args.junit:
         cli._atomic_write_text(args.junit, SR.render_report_junit(result))
         print(f"wrote {args.junit}", file=sys.stderr)
+    _record("suite", result.get("suite_id") or args.suite_file, result,
+            result["exit_code"] == 0)
     if args.format == "json":
         print(_errors.safe_json_dumps({"tool": _errors.TOOL,
                                        "schema_version": _errors.SCHEMA_VERSION, **result},

@@ -228,3 +228,74 @@ def test_suite_run_passes_the_offline_fixture_suite(tmp_path, capsys):
 def test_suite_run_missing_file_exits_2(tmp_path):
     assert cli.main(["suite", "run", str(tmp_path / "none.json"), "--agent", "a",
                      "--no-registry"]) == 2
+
+
+# --- the shared results store -------------------------------------------------
+
+@pytest.fixture
+def store_path(monkeypatch, tmp_path):
+    p = tmp_path / "s.db"
+    monkeypatch.setenv("HOTATO_STORE", str(p))
+    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("HOTATO_NO_RETIRE_NOTICE", "1")
+    return str(p)
+
+
+def _payload(row):
+    p = row["payload"]
+    return json.loads(p) if isinstance(p, str) else p
+
+
+def test_generate_dataset_records_a_run(store_path, tmp_path):
+    from hotato import store
+    f = tmp_path / "d.csv"
+    f.write_text(CSV)
+    assert cli.main(["generate", "--from-dataset", str(f), "--out", str(tmp_path / "o")]) == 0
+    with store.open_store() as db:
+        runs = db.runs(kind="generate")
+        assert len(runs) == 1 and runs[0]["status"] == "done"
+        res = db.results(run_id=runs[0]["id"])
+        assert len(res) == 1
+        payload = _payload(res[0])
+        assert payload["mode"] == "from-dataset" and payload["scenarios"] == ["refund", "hours"]
+
+
+def test_describe_records_the_model(server, store_path, tmp_path):
+    from hotato import store
+    assert cli.main(["generate", "--describe", "interrupt", "--out", str(tmp_path / "o")]) == 0
+    with store.open_store() as db:
+        payload = _payload(db.results(kind="generate")[0])
+        assert payload["mode"] == "describe" and "fake-7b" in payload["model"]
+
+
+def test_suite_run_records_a_run(store_path, tmp_path):
+    import os
+    import shutil
+
+    from hotato import store
+    dst = tmp_path / "suite"
+    shutil.copytree(os.path.join(os.path.dirname(__file__), "fixtures", "action-consumer",
+                                 "suite"), dst)
+    assert cli.main(["suite", "run", str(dst / "pass.suite.json"), "--agent", "a1",
+                     "--no-registry"]) == 0
+    with store.open_store() as db:
+        runs = db.runs(kind="suite")
+        assert len(runs) == 1 and runs[0]["label"] == "action-consumer-pass-suite"
+        assert runs[0]["status"] == "done"
+        assert db.results(run_id=runs[0]["id"])[0]["ok"] in (1, True)
+
+
+def test_an_unwritable_store_only_warns(monkeypatch, tmp_path, capsys):
+    (tmp_path / "nodir").write_text("a file, not a directory")
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "nodir" / "x" / "s.db"))
+    monkeypatch.setenv("HOTATO_NO_RETIRE_NOTICE", "1")
+    f = tmp_path / "d.csv"
+    f.write_text(CSV)
+    assert cli.main(["generate", "--from-dataset", str(f), "--out", str(tmp_path / "o")]) == 0
+    assert "could not record" in capsys.readouterr().err
+
+
+def test_scenario_llm_has_no_transport_of_its_own():
+    import inspect
+    src = inspect.getsource(SL)
+    assert "urllib" not in src and "socket" not in src and "http.client" not in src
