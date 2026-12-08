@@ -124,7 +124,8 @@ def load_rows(path: str) -> List[Dict[str, Any]]:
     ext = os.path.splitext(path)[1].lower()
     if ext not in (".csv", ".jsonl", ".ndjson"):
         raise ValueError(f"{path}: a dataset is a .csv or .jsonl file")
-    with open(path, "r", encoding="utf-8-sig", newline="") as fh:
+    from .errors import open_regular
+    with open_regular(path, "r", encoding="utf-8-sig", newline="") as fh:
         text = fh.read()
     rows: List[Dict[str, Any]] = []
     if ext == ".csv":
