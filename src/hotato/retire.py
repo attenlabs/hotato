@@ -472,6 +472,17 @@ def _fold_check(a, vf):
     if _has(a, "--out"):
         pos = _positionals(a, vf)
         if not pos:
+            if _has(a, "--demo"):
+                # `check --demo --format csv --out DIR`: the packaged demo
+                # battery through the same export path as a WAV.
+                fmt, r2 = _take(a, "--format")
+                if fmt == ["csv"]:
+                    from importlib import resources
+                    root = resources.files("hotato").joinpath("data", "demo", "failing")
+                    _, r2 = _take(r2, "--demo", 0)
+                    return ["export", "--suite", "--no-fail", "--scenarios",
+                            str(root.joinpath("scenarios")), "--audio",
+                            str(root.joinpath("audio"))] + r2
             return None
         rest = _drop_positional(a, pos[0], vf)
         fmt, r2 = _take(rest, "--format")
