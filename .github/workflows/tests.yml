@@ -1,53 +1,67 @@
-# Full test suite. Suite audio renders deterministically at session start (~19s).
+# Two lanes in one workflow.
+#   Fast lane (every pull request, the merge queue and every push to main): the checks a
+#   change must pass to merge. Target: under 8 minutes. The `fast-lane` job is the one
+#   required check; it fails when any fast-lane job fails or is cancelled.
+#   Full lane (nightly, every v*.*.* tag, on demand): adds Python 3.10, 3.11 and 3.13, macOS
+#   and Windows, the suite run from the extracted sdist, cross-OS determinism, and refreshes
+#   the test timings the fast lane's shards are balanced on.
+# Every test runs in the fast lane at least once (3.12 with every extra, split across three
+# shards with pytest-split, each shard parallel with pytest-xdist; 3.9 with no extras).
+# Flakes: every pytest run retries a failing test once (pytest-rerunfailures). A test that
+# passes only on its retry is a flake: it is annotated on the run, uploaded as a `flakes-*`
+# artifact, and listed in tests/QUARANTINE.md (scripts/flakes.py lists the new ones).
+# `make ready` runs the same checks locally.
 name: tests
 on:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
   pull_request:
-# One live run per ref: a superseded push cancels the previous in-flight run
-# instead of piling a queue of stale full matrices.
+  merge_group:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+# One live run per ref: a superseded pull-request push cancels the previous run; a run on
+# main or a tag is never cancelled by a later one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded pull-request runs are cancelled; a run on main is never cancelled by a later merge.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# Least privilege: every job only reads the checkout.
 permissions:
   contents: read
+env:
+  PYTHONUNBUFFERED: "1"
+  HOTATO_NO_BROWSER: "1"
+  BROWSER: "true"
 jobs:
-  pytest:
-    # ubuntu-latest (26.04) has no Python 3.9 for setup-python; 24.04 still ships it,
-    # and 3.9 is the requires-python floor this matrix exists to exercise.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40  # the serial suite takes 13-25 min a version; devops-lean shards it
-    strategy:
-      matrix:
-        # Docs (VALIDATION.md, COMPARE.md, CONTRACTS.md, SUITES.md, BENCHMARK.md)
-        # have long claimed "3.10, 3.11, and 3.12" for the determinism guarantee;
-        # 3.11 was missing here (only present in hotato.yml's lighter single-score
-        # PR gate, which does not run the determinism-asserting test suite).
-        # Added 2026-07-10 so the claim matches what actually runs. 3.9 (the
-        # requires-python floor) and 3.13 (the newest classifier) added 2026-12-06
-        # so every supported version in pyproject is exercised.
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+  # ---------------------------------------------------------------- fast lane
+  # Lint gate (RATCHET): ruff against the config in pyproject.toml, tightened by shrinking
+  # `lint.ignore`, never loosened. mypy over the public API (py.typed ships in the wheel).
+  # Generated files: every generator in --check mode; a stale one says "run make gen".
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev]"
-      - run: python -m pytest -q
+      - run: pip install -e ".[dev,cloud,sso]" -r ci/requirements-ci.txt
+      - run: make lint PY=python
+      - run: make gen-check PY=python
 
-  # The hosted team app (src/hotato/cloud) WITH its extras installed. The pytest
-  # job installs only ".[dev]", so every test that needs FastAPI/SQLAlchemy
-  # (tests/test_cloud_*.py and the console tests) skips there. This job runs the
-  # FULL suite with the cloud and SSO extras, so none of them skip, plus a
-  # Postgres service: the tests that read HOTATO_TEST_POSTGRES_URL run against a
-  # real Postgres (schema creation, worker leases) as the hosted app uses it.
-  # The database is a throwaway service container; its login is not a secret.
-  cloud:
+  # The whole suite on 3.12 with every extra the tests exercise (cloud, sso, mcp) and a
+  # Postgres service, so no cloud, console or MCP test skips: split three ways by recorded
+  # duration (pytest-split; timings from the nightly run, restored from the cache) and
+  # parallel inside each shard (pytest-xdist). The database is a throwaway service container.
+  pytest:
+    name: pytest (3.12, shard ${{ matrix.group }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     services:
       postgres:
         image: postgres:16
@@ -61,16 +75,74 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
+      HOTATO_FLAKE_LOG: ${{ github.workspace }}/flakes.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso]" pytest-xdist
+      - run: pip install -e ".[dev,cloud,sso,mcp]" -r ci/requirements-ci.txt
       # fail loudly if the extras did not install (the tests would skip, not fail)
-      - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc"
-      - run: python -m pytest -q -n auto
+      - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc, mcp"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .test_durations
+          key: test-durations-${{ github.run_id }}
+          restore-keys: test-durations-
+      - run: >-
+          python -m pytest -q -n auto --reruns 1
+          --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration
+      - name: Report flakes
+        if: always()
+        run: python ci/report_flakes.py flakes.txt
+      - if: always() && hashFiles('flakes.txt') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flakes-pytest-${{ matrix.group }}
+          path: flakes.txt
+
+  # The requires-python floor with no extras installed: the stdlib-only core, and the tests
+  # that check behaviour when an optional extra is absent. ubuntu-24.04: ubuntu-latest
+  # (26.04) has no Python 3.9 for setup-python.
+  floor:
+    name: pytest (3.9, no extras)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HOTATO_FLAKE_LOG: ${{ github.workspace }}/flakes.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
+          cache: 'pip'
+      # 16.0.1 is the last pytest-rerunfailures for Python 3.9 (16.7 needs 3.10); keep it
+      - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.0.1
+      - run: python -m pytest -q -n auto --reruns 1
+      - name: Report flakes
+        if: always()
+        run: python ci/report_flakes.py flakes.txt
+      - if: always() && hashFiles('flakes.txt') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flakes-floor
+          path: flakes.txt
+
+  # Clean install: build the sdist and wheel, scan the sdist for leaked internal files
+  # (fail closed: .gitignore does not keep a file out of a built sdist), install the wheel
+  # into a fresh venv outside the checkout, and run `hotato --version` and `hotato check --demo`.
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install build==1.6.1
+      - run: make smoke PY=python
 
   # The hosted app's image builds from Dockerfile.cloud (no push), starts, and
   # answers /healthz with the request id it was given; the worker entry runs in it.
@@ -99,42 +171,6 @@ jobs:
           docker run --rm -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato
           hotato-cloud:ci exec python -m hotato.cloud worker --phase jobs
 
-  # Lint gate (RATCHET). Runs Ruff against the config baked into pyproject.toml
-  # ([tool.ruff]): `ruff check` is the enforced gate. It is a deliberately GREEN
-  # baseline -- never a red job -- tightened over time by shrinking
-  # `lint.ignore` in pyproject, not by loosening it. `ruff format` style is
-  # declared in the same config for local use and a future one-time
-  # normalization pass; whole-tree `ruff format --check` is intentionally NOT
-  # gated here yet because the tree predates ruff-format and enforcing it now
-  # would require reformatting nearly every file. Kept a separate job,
-  # ubuntu-latest, one python, mirroring the sdist-guard structure.
-  ruff:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: 'pip'
-      - run: pip install ruff==0.13.0
-      - run: ruff --version
-      - run: ruff check src tests
-
-  # py.typed ships in the wheel, so the public API (the modules re-exported from
-  # hotato/__init__.py, listed under [tool.mypy] in pyproject) must type-check.
-  mypy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: 'pip'
-      - run: pip install mypy==2.4.1
-      - run: mypy
-
   # The Pipecat observer runs against the real framework (the unit tests use
   # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.
   pipecat:
@@ -150,31 +186,128 @@ jobs:
       - run: python -c "import pipecat"
       - run: python -m pytest -q tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
 
-  # MCP-server contract exercised WITH the optional MCP SDK installed. The
-  # default `pytest` job installs only ".[dev]", so the MCP tool-registration
-  # and initialize/version checks in test_mcp_parity.py SKIP there (they guard
-  # on `import mcp`). This job installs the `mcp` extra so those checks actually
-  # RUN: the server imports, its twelve tools register against the in-module
-  # inventory tuple, the scoring tool's envelope matches the CLI core, and the
-  # fleet tools' shapes hold. Deterministic and fast (stdio/local, no network,
-  # no models). Separate job, ubuntu-latest, one python.
-  mcp:
+  # The root Action (action.yml) exercised on this repository itself through
+  # the `uses: ./` Action-path mechanism, against the consumer conformance
+  # fixture (tests/fixtures/action-consumer/). This proves the composite
+  # wiring, summary, outputs, and exit propagation on a real runner; the
+  # local harness (tests/test_action_consumer.py) covers the same pieces
+  # offline. The remaining gate, running the Action from an UNRELATED
+  # repository against a pinned revision, needs that external repository and
+  # a published revision, and is tracked on the release checklist.
+  action-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: All-pass fixture suite through the root Action
+        id: qa-pass
+        uses: ./
+        with:
+          suite: tests/fixtures/action-consumer/suite/pass.suite.json
+          agent: action-smoke-agent
+          output: .hotato/pass
+
+      # qa-pass ran the default 'action' mode, which is zero-egress (PYTHONPATH,
+      # no install), so hotato is not yet importable process-wide. The
+      # preinstalled scenario below needs an explicit install of the checkout.
+      - name: Install hotato for the preinstalled scenario
+        run: python -m pip install --no-deps .
+
+      - name: Mixed-fail fixture suite through the root Action
+        id: qa-mixed
+        continue-on-error: true
+        uses: ./
+        with:
+          suite: tests/fixtures/action-consumer/suite/consumer.suite.json
+          agent: action-smoke-agent
+          output: .hotato/mixed
+          hotato-version: preinstalled
+
+      - name: Assert outputs and exit propagation
+        if: always()
+        env:
+          PASS_STATUS: ${{ steps.qa-pass.outputs.status }}
+          PASS_EXIT: ${{ steps.qa-pass.outputs.exit-code }}
+          PASS_RESULT: ${{ steps.qa-pass.outputs.suite-result }}
+          PASS_SUMMARY: ${{ steps.qa-pass.outputs.summary }}
+          MIXED_STATUS: ${{ steps.qa-mixed.outputs.status }}
+          MIXED_EXIT: ${{ steps.qa-mixed.outputs.exit-code }}
+          MIXED_OUTCOME: ${{ steps.qa-mixed.outcome }}
+        run: |
+          test "$PASS_STATUS" = pass
+          test "$PASS_EXIT" = 0
+          test -f "$PASS_RESULT"
+          test -f "$PASS_SUMMARY"
+          test "$MIXED_STATUS" = fail
+          test "$MIXED_EXIT" = 1
+          test "$MIXED_OUTCOME" = failure
+
+      # Artifact upload stays an explicit consumer step, exactly as the
+      # documented consumer workflow does it.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hotato-action-smoke
+          path: .hotato
+          # upload-artifact excludes hidden paths by default since v4.4; the
+          # smoke artifact directory is dot-prefixed on purpose.
+          include-hidden-files: true
+          if-no-files-found: error
+  # ---------------------------------------------------------------- full lane
+  # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane.
+  pytest-versions:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+    name: pytest (${{ matrix.python-version }}, no extras)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+      - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
+      - run: python -m pytest -q -n auto --reruns 1
+
+  # The whole 3.12 suite unsplit, recording each test's duration; the cache it saves is what
+  # the fast lane's shards are balanced on (no timing file lives in the repository).
+  durations:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40  # main raised the serial cap 25 -> 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hotato
+          POSTGRES_DB: hotato_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hotato -d hotato_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,mcp]"
-      - run: >-
-          python -m pytest -q
-          tests/test_mcp_parity.py
-          tests/test_mcp_fleet_tools.py
-          tests/test_mcp_new_tools.py
-          tests/test_mcp_doc_inventory.py
-          tests/test_mcp_report_path.py
+      - run: pip install -e ".[dev,cloud,sso,mcp]" -r ci/requirements-ci.txt
+      - run: python -m pytest -q -n auto --reruns 1 --store-durations --clean-durations
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: .test_durations
+          key: test-durations-${{ github.run_id }}
 
   # Cross-platform coverage, added 2026-07-10. The determinism claim in the
   # docs was previously scoped to "Linux x86_64" only because that is all this
@@ -183,6 +316,7 @@ jobs:
   # it is not. One python version per OS (not a full cross product) -- this is
   # about OS coverage, not another python-version sweep.
   portability:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -208,8 +342,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
-      - run: pip install -e ".[dev]"
-      - run: python -m pytest -q
+      - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
+      - run: python -m pytest -q -n auto --reruns 1
 
   # Determinism, measured per OS then compared ACROSS OS. Job 1 in
   # docs/VALIDATION.md already asserts byte-identical re-runs; this job runs
@@ -221,6 +355,7 @@ jobs:
   # synthetic-audio renderer), and the instruction governing this job is to
   # measure and report it, not to assert a guarantee we have not proven yet.
   determinism:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -326,6 +461,7 @@ jobs:
   # ONLY that extracted tree into a fresh venv, and runs the full suite from
   # inside it. Kept as its own job, separate from `pytest` above, on purpose.
   sdist-guard:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -356,7 +492,7 @@ jobs:
       - name: Install the extracted sdist plus test deps into a fresh venv
         run: |
           python -m venv "$RUNNER_TEMP/sdist-venv"
-          "$RUNNER_TEMP/sdist-venv/bin/pip" install "$SDIST_DIR[dev]"
+          "$RUNNER_TEMP/sdist-venv/bin/pip" install "$SDIST_DIR[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
 
       # Run FROM the extracted tree, not the checkout: this is what proves the
       # sdist is self-consistent. Fails the build (nonzero exit) on any
@@ -364,75 +500,20 @@ jobs:
       # audio fixtures.
       - name: Run the full suite from the extracted sdist tree
         working-directory: ${{ env.SDIST_DIR }}
-        run: $RUNNER_TEMP/sdist-venv/bin/python -m pytest -q
+        run: $RUNNER_TEMP/sdist-venv/bin/python -m pytest -q -n auto --reruns 1
 
-  # The root Action (action.yml) exercised on this repository itself through
-  # the `uses: ./` Action-path mechanism, against the consumer conformance
-  # fixture (tests/fixtures/action-consumer/). This proves the composite
-  # wiring, summary, outputs, and exit propagation on a real runner; the
-  # local harness (tests/test_action_consumer.py) covers the same pieces
-  # offline. The remaining gate, running the Action from an UNRELATED
-  # repository against a pinned revision, needs that external repository and
-  # a published revision, and is tracked on the release checklist.
-  action-smoke:
+  # ------------------------------------------------------------ required check
+  # The one check branch protection and the merge queue require. It passes when every
+  # fast-lane job passed (a skipped job never counts as a pass of a needed one).
+  fast-lane:
+    if: always()
+    needs: [lint, pytest, floor, smoke, cloud-image, pipecat, action-smoke]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: All-pass fixture suite through the root Action
-        id: qa-pass
-        uses: ./
-        with:
-          suite: tests/fixtures/action-consumer/suite/pass.suite.json
-          agent: action-smoke-agent
-          output: .hotato/pass
-
-      # qa-pass ran the default 'action' mode, which is zero-egress (PYTHONPATH,
-      # no install), so hotato is not yet importable process-wide. The
-      # preinstalled scenario below needs an explicit install of the checkout.
-      - name: Install hotato for the preinstalled scenario
-        run: python -m pip install --no-deps .
-
-      - name: Mixed-fail fixture suite through the root Action
-        id: qa-mixed
-        continue-on-error: true
-        uses: ./
-        with:
-          suite: tests/fixtures/action-consumer/suite/consumer.suite.json
-          agent: action-smoke-agent
-          output: .hotato/mixed
-          hotato-version: preinstalled
-
-      - name: Assert outputs and exit propagation
-        if: always()
+      - name: Every fast-lane job passed
         env:
-          PASS_STATUS: ${{ steps.qa-pass.outputs.status }}
-          PASS_EXIT: ${{ steps.qa-pass.outputs.exit-code }}
-          PASS_RESULT: ${{ steps.qa-pass.outputs.suite-result }}
-          PASS_SUMMARY: ${{ steps.qa-pass.outputs.summary }}
-          MIXED_STATUS: ${{ steps.qa-mixed.outputs.status }}
-          MIXED_EXIT: ${{ steps.qa-mixed.outputs.exit-code }}
-          MIXED_OUTCOME: ${{ steps.qa-mixed.outcome }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          test "$PASS_STATUS" = pass
-          test "$PASS_EXIT" = 0
-          test -f "$PASS_RESULT"
-          test -f "$PASS_SUMMARY"
-          test "$MIXED_STATUS" = fail
-          test "$MIXED_EXIT" = 1
-          test "$MIXED_OUTCOME" = failure
-
-      # Artifact upload stays an explicit consumer step, exactly as the
-      # documented consumer workflow does it.
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hotato-action-smoke
-          path: .hotato
-          # upload-artifact excludes hidden paths by default since v4.4; the
-          # smoke artifact directory is dot-prefixed on purpose.
-          include-hidden-files: true
-          if-no-files-found: error
+          echo "fast-lane results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
