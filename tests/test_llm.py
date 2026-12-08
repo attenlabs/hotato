@@ -178,3 +178,47 @@ def test_timeout_is_passed_through(monkeypatch, tmp_path):
 
     c = llm.client(url="http://127.0.0.1:9/v1", model="m", timeout=7, opener=opener)
     assert c.complete("hi") == "ok" and seen["timeout"] == 7.0
+
+
+class _Redirect(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.send_response(302)
+        self.send_header("Location", "http://198.51.100.7/stolen")
+        self.end_headers()
+
+    do_POST = do_GET
+
+
+def test_a_redirect_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOTATO_HOME", str(tmp_path))
+    srv = HTTPServer(("127.0.0.1", 0), _Redirect)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        c = llm.client(url=f"http://127.0.0.1:{srv.server_address[1]}/v1", api_key="KEY")
+        with pytest.raises(llm.LLMError, match="redirect"):
+            c.models()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_proxy_setting_is_not_used_for_a_local_endpoint(server, monkeypatch):
+    # a listener that would receive the prompt if the proxy were used
+    trap = socket.socket()
+    trap.bind(("127.0.0.1", 0))
+    trap.listen(1)
+    trap.settimeout(0.5)
+    proxy = f"http://127.0.0.1:{trap.getsockname()[1]}"
+    for k in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(k, proxy)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    try:
+        assert llm.client(url=server, model="m").complete("SECRET") == '{"ok": true}'
+        with pytest.raises(socket.timeout):
+            trap.accept()
+    finally:
+        trap.close()
