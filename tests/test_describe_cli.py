@@ -18,7 +18,7 @@ import argparse
 import json
 from importlib import resources
 
-from hotato import cli
+from hotato import cli, commands
 
 # The full set of dotted subcommand names build_parser() defines today
 # (top-level, plus the two nested ones). Kept explicit so a test failure
@@ -74,7 +74,11 @@ def test_describe_json_covers_every_subcommand(capsys):
 
     _collect(manifest["subcommands"])
     typed = cli._PUBLIC_SURFACE | cli._HIDDEN_COMMANDS
-    assert names == {n for n in _ALL_SUBCOMMANDS if n.split()[0] in typed}
+    # commands packages register (hotato.commands) are listed too; this pins the built-ins
+    registered = commands.registered_names()
+    assert registered <= {n.split()[0] for n in names}
+    builtins = {n for n in names if n.split()[0] not in registered}
+    assert builtins == {n for n in _ALL_SUBCOMMANDS if n.split()[0] in typed}
 
 
 def test_describe_json_top_level_fields(capsys):
@@ -200,7 +204,8 @@ def test_describe_text_is_readable_and_deterministic(capsys):
 # --- every subparser carries a uniform "Exit codes:" epilog ---------------
 
 def test_every_subparser_help_has_an_exit_codes_epilog():
-    parser = cli.build_parser()
+    # the built-ins; a registered command's epilog is its own package's (hotato.commands)
+    parser = cli.build_parser(include_registered=False)
     seen = set()
     for name, sub in _iter_subparsers(parser):
         seen.add(name)

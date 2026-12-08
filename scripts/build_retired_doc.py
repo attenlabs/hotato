@@ -56,20 +56,21 @@ def render() -> str:
         "| Removed command | Use instead | Why |",
         "|---|---|---|",
     ]
-    for r in retire.REMOVED:
+    rows = retire.active_removed()  # a row a registered command shadows is live again
+    for r in rows:
         if r.removed_in != retire.REMOVED_IN:
             continue
         new = f"`hotato {r.new}`" if r.new else "nothing"
         lines.append(f"| `hotato {r.display or r.old}` | {_cell(new)} | "
                      f"{_cell(r.why[0].upper() + r.why[1:])} |")
-    earlier = [r for r in retire.REMOVED if r.removed_in != retire.REMOVED_IN]
+    earlier = [r for r in rows if r.removed_in != retire.REMOVED_IN]
     if earlier:
         lines += ["", "## Removed earlier", "", "| Removed command | In | Why |", "|---|---|---|"]
         for r in earlier:
             lines.append(f"| `hotato {r.display or r.old}` | {r.removed_in} | "
                          f"{_cell(r.why[0].upper() + r.why[1:])} |")
     lines += ["", "Each line the CLI prints, word for word:", "", "```"]
-    for r in retire.REMOVED:
+    for r in rows:
         lines.append(retire.removed_notice(r.old.split()))
     lines.append("```")
     return "\n".join(lines).rstrip() + "\n"
