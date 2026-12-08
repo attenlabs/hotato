@@ -2,11 +2,8 @@
 # and Dependabot proposes the next pin as a pull request:
 #   - github-actions: full-SHA pins plus a version comment (the repo's pinning
 #     policy, docs/RELEASE-CHECKLIST.md).
-#   - docker: the digest-pinned python base images in Dockerfile and
-#     Dockerfile.cloud.
-#   - pip: the hashed lock the hosted image installs
-#     (deploy/requirements-cloud.txt). The core package has zero runtime
-#     dependencies, so pyproject.toml itself is not tracked here.
+#   - pip: the CI tool pins in ci/requirements-ci.txt. The core package has
+#     zero runtime dependencies, so pyproject.toml itself is not tracked here.
 # Security updates (Settings > Code security > Dependabot security updates) are a
 # repository setting the owner turns on; see docs/SUPPLY-CHAIN.md.
 version: 2
@@ -21,15 +18,10 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-
   - package-ecosystem: pip
-    directory: /deploy
+    directory: /ci
     schedule:
       interval: weekly
     groups:
-      hosted-image:
+      ci-tools:
         patterns: ["*"]

@@ -5,6 +5,7 @@ include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md MET
 include action.yml
 recursive-include docs *
 prune docs/assets
+exclude docs/media/brand/social-preview.png
 # The open wire-format spec (spec/README.md, spec/contract.schema.json,
 # spec/CANONICALIZATION.md).
 recursive-include spec *
