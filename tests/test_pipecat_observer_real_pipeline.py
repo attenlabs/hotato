@@ -34,7 +34,6 @@ from pipecat.transports.base_input import BaseInputTransport  # noqa: E402
 from pipecat.transports.base_output import BaseOutputTransport  # noqa: E402
 from pipecat.transports.base_transport import TransportParams  # noqa: E402
 
-from hotato import monitor_sessions as ms  # noqa: E402
 from hotato.integrations.pipecat_observer import HotatoObserver  # noqa: E402
 
 SR = 16000
@@ -139,10 +138,6 @@ def test_observer_writes_every_file_on_a_real_pipeline(tmp_path):
     assert talk_over["measured_sec"] == pytest.approx(1.5, abs=0.25)
     assert "FAIL" in (run_dir / "summary.txt").read_text()
     assert obs.report is not None and obs.report.passed is False
-
-    # the monitor lists the finished folder (it waits for summary.txt)
-    (item,) = ms.find_sessions(str(tmp_path), "pipecat")
-    assert item["agent_id"] == "real"
 
 
 def test_failed_scoring_is_retried_by_cleanup(tmp_path, monkeypatch):

@@ -51,7 +51,8 @@ def test_mcp_server_over_stdio_lists_five_tools_and_runs_check_demo(tmp_path):
     assert out["command"] == "hotato check --demo --platform vapi --format json"
     assert out["result"]["kind"] == "autopsy" and out["result"]["incidents"]
     assert out["result"]["incidents"][0]["fix"]
-    assert Path(out["result"]["report_path"]).is_file()
+    # the report path is relative to the server's working directory, not this process's
+    assert (tmp_path / out["result"]["report_path"]).is_file()
 
 
 @pytest.mark.parametrize("command", mcp_server.TOOL_NAMES)
