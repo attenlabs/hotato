@@ -977,7 +977,7 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     parts = [f'<section class="card pcard {sev}" id="p{p["number"]}" data-incidents="'
              f'{_esc(" ".join(p["incident_ids"]))}" data-family="{p["family"]}">', head]
     parts.append(f'<div class="row"><b>Why it matters.</b> {_esc(_why(p))}</div>')
-    platform_fixes = inc.get("fix") or []
+    platform_fixes = inc.get("fix") if isinstance(inc.get("fix"), list) else []
     for f in platform_fixes:
         name = _PLATFORM_NAMES.get(f["platform"], f["platform"])
         line = f["text"].split(": ", 1)[1] if ": " in f["text"] else f["text"]
@@ -1150,6 +1150,10 @@ def _fix_slot(p: dict) -> str:
         line = f"{name} {a} → {b}" if (a is not None and b is not None) else str(name)
         if fx.get("why"):
             line += f" ({fx['why']})"
+    elif isinstance(fx, list):
+        line = "; ".join(str(f.get("text", "")) for f in fx if isinstance(f, dict) and f.get("text"))
+        if not line:
+            return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
     else:
         line = str(fx)
     return ('<!-- SLOT change-this-setting -->'
