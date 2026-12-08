@@ -160,3 +160,30 @@ def test_command_modules_import_only_the_standard_library_at_top():
             for m in mods:
                 top = m.split(".")[0]
                 assert top in stdlib or top == "__future__", f"{fn}: imports {m} at module top"
+
+
+
+def test_describe_and_epilog_tests_tolerate_a_registered_command(drop_module):
+    import importlib.util
+    drop_module("greet2_cmd", GREET.replace("{name}", "greet2"))
+    spec = importlib.util.spec_from_file_location(
+        "_describe_t", os.path.join(os.path.dirname(__file__), "test_describe_cli.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cli._dispatch(["describe", "--format", "json"]) == 0
+    assert "greet2" in {c["name"] for c in json.loads(out.getvalue())["subcommands"]}
+
+    class Cap:
+        def readouterr(self):
+            class R:
+                pass
+            r = R()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cli._dispatch(["describe", "--format", "json"])
+            r.out = buf.getvalue()
+            return r
+    t.test_describe_json_covers_every_subcommand(Cap())
+    t.test_every_subparser_help_has_an_exit_codes_epilog()
