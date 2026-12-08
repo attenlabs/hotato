@@ -2487,6 +2487,7 @@ def _cmd_prove(args) -> int:
         candidate_config_hash=args.candidate_config_hash,
         provider=args.provider, deployment_id=args.deployment_id,
         replay=_prove_replay_options(args),
+        variants=args.variants, variants_seed=args.variants_seed,
     )
     out_dir = args.out or os.path.join(".hotato", "proofs", proof["name"])
     os.makedirs(out_dir, exist_ok=True)
@@ -12073,6 +12074,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="replay pacing (default lockstep)")
     pv.add_argument("--replay-allow-remote", action="store_true",
                     help="allow a non-loopback wss:// replay target")
+    pv.add_argument("--variants", type=int, default=None, metavar="N",
+                    help="also replay N caller-timing variants of each pinned "
+                         "call (earlier/later start, shorter/longer turn, a "
+                         "mid-turn pause, line noise) against the agent and "
+                         "report 'held on K of N variants' (needs --contracts "
+                         "and --replay-agent)")
+    pv.add_argument("--variants-seed", type=int, default=None, metavar="SEED",
+                    help="seed for --variants (default: derived from each "
+                         "contract id, so reruns are byte-identical)")
     pv.add_argument("--suite", default=None, metavar="SUITE.json",
                     help="suite lane: run a suite.v1 of conversation-tests "
                          "offline through the deterministic suite runner "

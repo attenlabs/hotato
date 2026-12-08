@@ -293,6 +293,51 @@ or [Pipecat](#pipecat), which install the extra.
 the same way; its claim scope is then `test_suite` (a test executed against
 the agent), not `captured_evidence`.
 
+## Variants: does the fix hold beyond one call
+
+One replay shows the fix works on one exact recording. `--variants N` builds
+N simulated callers from the pinned real call and runs the agent against each:
+
+```bash
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' --variants 8
+```
+
+Each variant changes only the caller's timing, and the label and limits stay
+the pinned ones:
+
+| kind | what changes |
+|---|---|
+| `onset_shift` | the caller starts 100-400 ms earlier or later |
+| `turn_shorter` | the caller's turn is cut short (a shorter "mm-hm") |
+| `turn_longer` | the caller talks on for 0.5-1.5 s more, over the agent |
+| `mid_pause` | a 150-500 ms pause inside the caller's turn |
+| `line_noise` | white or pink noise at 10-25 dB SNR |
+
+The kinds cycle in that order. The same contract and `--variants-seed` give
+the same variants and a byte-identical proof.json. Variant audio is synthetic
+stimulus built from the real caller channel (no new voice engine), never
+evidence about a caller.
+
+Worked example, the bundled demo call pinned and replayed against a fixed agent:
+
+```
+  lane       verdict  counts
+  contracts  pass     contracts=1 passed=1 failed=0 tampered=0 refused=0 assertions_failed=0
+  variants   pass     variants=8 scored=7 held=7 failed=0 not_scorable=1
+variants: held on 7 of 7 scored variants (1 not scorable: v05 line_noise, agent not talking at caller onset)
+```
+
+A variant the scorer cannot judge is `not_scorable`, listed in the headline
+and never counted as a failure. The lane fails (exit 1) only on a scored
+variant that did not hold; each is listed with its reason (for example
+`agent talked over the caller for 2.49 s, limit 1.5 s`). A run where no
+variant could be scored is inconclusive (exit 2). `--variants` needs
+`--contracts` and `--replay-agent`. The lane sits in proof.json as
+`lanes[].lane == "variants"` with `counts` (`variants`, `scored`, `held`,
+`failed`, `not_scorable`), `mode: "replay"`, and a `variants` array of rows
+(`contract`, `id`, `kind`, `params`, `onset_sec`, `caller_sha256`, `held`,
+`scored`, `why`, `measurement`).
+
 ## What replay proves, and what it does not
 
 - **It proves** that the agent you pointed `--agent` at, given this
