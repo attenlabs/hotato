@@ -1,7 +1,11 @@
 # Supply-chain checks for the package.
 #
-#   pip-audit ...... the core install's resolved dependencies against the
-#                    PyPI/OSV advisory databases. Also runs weekly, so a new
+#   pip-audit ...... what a 2.0 install resolves (hotato and hotato-mcp with their
+#                    dependencies) against the PyPI/OSV advisory databases. The two
+#                    packages are ours and left out of the list (an unreleased version is
+#                    not on PyPI yet), and the install venv has no pip, so the runner's seed
+#                    pip is not counted. The core is stdlib-only, so the list is empty until
+#                    a dependency is added; then it is audited. Also runs weekly, so a new
 #                    advisory on a dependency turns this red without a push.
 #
 # Read-only: nothing is pushed or published.
@@ -29,8 +33,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pip-audit==2.10.1
-      - name: Audit the core install
+      - name: Audit what hotato and hotato-mcp install
         run: |
-          python -m venv /tmp/audit-venv
-          /tmp/audit-venv/bin/pip install .
-          pip-audit --strict --skip-editable --path /tmp/audit-venv/lib/python3.12/site-packages
+          python -m venv --without-pip "$RUNNER_TEMP/audit-venv"
+          pip --python "$RUNNER_TEMP/audit-venv/bin/python" install . ./packages/hotato-mcp
+          pip --python "$RUNNER_TEMP/audit-venv/bin/python" list --format=freeze \
+            --exclude hotato --exclude hotato-mcp > "$RUNNER_TEMP/installed.txt"
+          echo "third-party packages installed: $(grep -c . "$RUNNER_TEMP/installed.txt" || true)"
+          cat "$RUNNER_TEMP/installed.txt"
+          pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/installed.txt"
