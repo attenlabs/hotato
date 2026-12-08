@@ -24,6 +24,8 @@ Two checks:
 Usage:
     python3 scripts/check_dist_no_leak.py            # scan every archive in dist/
     python3 scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
+    # a package built from a subdirectory: its sdist mirrors that directory
+    python3 scripts/check_dist_no_leak.py --root packages/hotato-mcp dist-mcp/*
     # pre-publish (release runbook): the internal-name check may not be skipped
     HOTATO_REQUIRE_PRIVATE_BANLIST=1 python3 scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
 
@@ -162,9 +164,12 @@ def _scan_forbidden(rel: str) -> str | None:
     return None
 
 
-def _check_archive(path: str, tracked: set[str]) -> list[str]:
-    """Return a list of human-readable leak findings for one archive."""
+def _check_archive(path: str, tracked: set[str], root: str = "") -> list[str]:
+    """Return a list of human-readable leak findings for one archive. ``root``
+    is the repository directory the package was built from (``""`` for the
+    repository root); sdist members are checked against git under it."""
     findings: list[str] = []
+    prefix = root.strip("/") + "/" if root.strip("/") else ""
     is_sdist = path.endswith((".tar.gz", ".tgz"))
     members = _sdist_members(path) if is_sdist else _wheel_members(path)
     for member, data in members.items():
@@ -178,13 +183,25 @@ def _check_archive(path: str, tracked: set[str]) -> list[str]:
         # (1) tracked-only check runs on the sdist (a repo-tree mirror). A wheel
         # is a built package and is not expected to mirror git, so it gets the
         # forbidden-pattern guard only.
-        if is_sdist and rel not in tracked and not _is_allowlisted_generated(rel):
+        if (is_sdist and prefix + rel not in tracked
+                and not _is_allowlisted_generated(rel)):
             findings.append(f"UNTRACKED (not in git, not build-generated): {member}")
     return findings
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    root = ""
+    if args[:1] == ["--root"]:
+        if len(args) < 2:
+            print("error: --root needs a repository-relative directory", file=sys.stderr)
+            return EXIT_ENV
+        root = args[1]
+        if not (REPO_ROOT / root).is_dir():
+            print(f"error: --root {root} is not a directory of the repository",
+                  file=sys.stderr)
+            return EXIT_ENV
+        args = args[2:]
     if args:
         archives = args
     else:
@@ -209,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         if not os.path.exists(path):
             print(f"error: {path} does not exist", file=sys.stderr)
             return EXIT_ENV
-        findings = _check_archive(path, tracked)
+        findings = _check_archive(path, tracked, root)
         name = os.path.basename(path)
         if findings:
             total_leaks += len(findings)
