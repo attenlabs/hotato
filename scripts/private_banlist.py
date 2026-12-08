@@ -2,9 +2,8 @@
 
 Names that must never reach a public artifact are not written in this
 repository in any form. Maintainers keep them as sha256 digests in a private
-file, and three checks read it: the pre-publish leak scan
-(``scripts/check_dist_no_leak.py``), the Atlas neutrality lint
-(``scripts/build_atlas.py``) and the vendor-neutrality tests
+file, and two checks read it: the pre-publish leak scan
+(``scripts/check_dist_no_leak.py``) and the vendor-neutrality tests
 (``tests/_banned.py``).
 
 Location: ``$HOTATO_PRIVATE_BANLIST``, default

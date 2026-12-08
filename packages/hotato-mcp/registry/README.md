@@ -5,18 +5,11 @@ are the source for a submission; nothing here is submitted automatically.
 
 | Registry | File | Where it goes |
 |---|---|---|
-| Official MCP registry | `server.json` (repository root) | published by the release workflow |
-| Glama | `glama.json` | repository root of the listed repo; `maintainers` holds the GitHub logins allowed to manage the listing |
+| Official MCP registry | `server.json` (repository root) | `.github/workflows/mcp-registry.yml`, after each PyPI publish |
+| Glama | `glama.json` | repository root of the listed repo |
 | Smithery | `smithery.yaml` | repository root, or the base directory set in the Smithery project |
 | mcp.so | `mcp-so.json` | the fields of the mcp.so submit form |
 
-All of them start the same command:
-
-```bash
-uvx --from "hotato[mcp]" hotato-mcp
-```
-
-`tests/test_agent_native.py` keeps the version in `smithery.yaml` and
-`mcp-so.json` equal to the hotato release, and the `tools` list in
-`mcp-so.json` equal to the tools the server registers
-(`hotato.mcp_server.TOOL_NAMES`).
+All of them start `uvx --from hotato hotato-mcp`. `scripts/sync_version.py`
+moves their versions with each release; `tests/test_agent_layer.py` keeps the
+`tools` list in `mcp-so.json` equal to `hotato.mcp_server.TOOL_NAMES`.

@@ -169,7 +169,7 @@ def test_report_cli_base_flag_renders_deltas(tmp_path):
     base_path = tmp_path / "base.json"
     base_path.write_text(json.dumps(run_suite(suite="barge-in")), encoding="utf-8")
     out = tmp_path / "report.html"
-    code = cli.main(["report", "--suite", "barge-in", "--base", str(base_path),
+    code = cli._dispatch(["report", "--suite", "barge-in", "--base", str(base_path),
                      "--out", str(out)])
     assert code == 0
     html = out.read_text(encoding="utf-8")
@@ -181,13 +181,13 @@ def test_report_cli_base_flag_renders_deltas(tmp_path):
 def test_report_cli_base_rejects_non_envelope(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text('{"hello": "world"}', encoding="utf-8")
-    code = cli.main(["report", "--suite", "barge-in", "--base", str(bad),
+    code = cli._dispatch(["report", "--suite", "barge-in", "--base", str(bad),
                      "--out", str(tmp_path / "r.html")])
     assert code == 2
 
 
 def test_report_cli_base_missing_file_is_usage_error(tmp_path):
-    code = cli.main(["report", "--suite", "barge-in",
+    code = cli._dispatch(["report", "--suite", "barge-in",
                      "--base", str(tmp_path / "nope.json"),
                      "--out", str(tmp_path / "r.html")])
     assert code == 2
@@ -231,7 +231,7 @@ def test_md_report_with_base_deltas():
 
 def test_report_cli_format_md_default_out(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    code = cli.main(["report", "--suite", "barge-in", "--format", "md"])
+    code = cli._dispatch(["report", "--suite", "barge-in", "--format", "md"])
     assert code == 0
     out = tmp_path / "hotato-report.md"
     assert out.exists()
@@ -240,7 +240,7 @@ def test_report_cli_format_md_default_out(tmp_path, monkeypatch):
 
 def test_report_cli_format_md_explicit_out(tmp_path):
     out = tmp_path / "r.md"
-    code = cli.main(["report", "--suite", "barge-in", "--format", "md",
+    code = cli._dispatch(["report", "--suite", "barge-in", "--format", "md",
                      "--out", str(out)])
     assert code == 0
     md = out.read_text(encoding="utf-8")

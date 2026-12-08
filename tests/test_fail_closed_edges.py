@@ -28,7 +28,6 @@ import math
 import os
 import struct
 import wave
-from importlib import resources
 
 import pytest
 
@@ -85,7 +84,7 @@ def test_battery_with_only_missing_audio_exits_2(tmp_path, capsys):
     audio_dir.mkdir()
     _scenario(scen_dir, "case1")
 
-    code = cli.main(["run", "--scenarios", str(scen_dir),
+    code = cli._dispatch(["run", "--scenarios", str(scen_dir),
                      "--audio", str(audio_dir)])
     assert code == 2
     out = capsys.readouterr().out
@@ -105,7 +104,7 @@ def test_battery_with_zero_scenarios_is_refused(tmp_path):
     with pytest.raises(ValueError, match="no scenario"):
         run_suite(scenarios_dir=str(scen_dir), audio_dir=str(audio_dir))
     # through the CLI boundary that ValueError is the standard exit-2 path
-    assert cli.main(["run", "--scenarios", str(scen_dir),
+    assert cli._dispatch(["run", "--scenarios", str(scen_dir),
                      "--audio", str(audio_dir)]) == 2
 
 
@@ -165,45 +164,6 @@ def _not_scorable_wav_bytes(tmp_path):
     p = _write_stereo(tmp_path / "notscorable.wav", [], [(0.2, 2.8)])
     with open(p, "rb") as fh:
         return fh.read()
-
-
-def test_pull_score_all_not_scorable_set_exits_2(tmp_path, monkeypatch, capsys):
-    # The audit repro: a pulled set in which EVERY recording is not scorable
-    # (silent channel) exited 0 -- the same file scored via
-    # `hotato run --stereo` exits 2.
-    monkeypatch.setattr(cap, "pull", _fake_pull_with(
-        [("vapi__x1.wav", _not_scorable_wav_bytes(tmp_path))]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score", "--format", "json"])
-    assert rc == 2
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["score"]["exit_code"] == 2
-    assert payload["score"]["recordings"][0]["not_scorable"] == 1
-
-
-def test_pull_score_mixed_set_keeps_its_scored_verdict(tmp_path, monkeypatch):
-    # One scored PASS beside a not-scorable recording: the scored verdict
-    # semantics stand (exit 0), the not-scorable is reported per file.
-    good = (resources.files("hotato")
-            .joinpath("data", "audio", "01-hard-interruption.example.wav")
-            .read_bytes())
-    monkeypatch.setattr(cap, "pull", _fake_pull_with(
-        [("vapi__a.wav", good),
-         ("vapi__x1.wav", _not_scorable_wav_bytes(tmp_path))]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score"])
-    assert rc == 0
-
-
-def test_pull_score_corrupt_plus_not_scorable_set_exits_2(tmp_path, monkeypatch):
-    # 1 corrupt (score skip) + 1 wholly-not-scorable: not one scorable event
-    # anywhere in the set -> could not tell at all -> exit 2, never 0.
-    monkeypatch.setattr(cap, "pull", _fake_pull_with(
-        [("vapi__bad.wav", b"not a wav"),
-         ("vapi__x1.wav", _not_scorable_wav_bytes(tmp_path))]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d"), "--score"])
-    assert rc == 2
 
 
 # =========================================================================
@@ -328,34 +288,6 @@ def test_test_run_gate_judge_fail_still_exits_1():
 # evidence), distinct from a scored invariant FAIL's exit 1
 # =========================================================================
 
-def test_drive_not_scorable_fresh_call_exits_2(tmp_path, monkeypatch, capsys):
-    from tests.test_drive_cmd import _make_bundle, _Spy
-
-    for var in ("HOTATO_DRIVE_OPT_IN", "VAPI_API_KEY", "VAPI_PHONE_NUMBER_ID",
-                "HOTATO_DRIVE_CUSTOMER_NUMBER", "VAPI_BASE_URL"):
-        monkeypatch.delenv(var, raising=False)
-    # the mocked live call returns a recording with a silent caller channel:
-    # no scorable moment on the fresh call
-    silent = _write_stereo(tmp_path / "silent-caller.wav", [], [(0.2, 2.8)])
-    spy = _Spy(silent, provider="vapi", caller="assistant-originated")
-    monkeypatch.setattr("hotato.drive.place_call_vapi", spy)
-    bundle = _make_bundle(tmp_path, stack="vapi")
-
-    code = cli.main([
-        "drive", str(bundle), "--stack", "vapi", "--assistant", "asst_clone",
-        "--api-key", "sk-live", "--phone-number-id", "pn_1",
-        "--customer", "+15551230000", "--yes",
-    ])
-    out = capsys.readouterr().out
-    assert "NOT SCORABLE" in out
-    assert "the gate stays red" in out
-    assert code == 2
-
-
-# =========================================================================
-# Finding 6 (MINOR): a total-fetch-failure pull/sweep is an outage -> non-zero
-# =========================================================================
-
 def _outage_pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
                  allow_mono=False, log=None):
     os.makedirs(out_dir, exist_ok=True)
@@ -363,26 +295,9 @@ def _outage_pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
             "skipped": [{"id": f"c{i}", "reason": "HTTP 503"} for i in range(3)]}
 
 
-def test_pull_total_fetch_failure_exits_2(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cap, "pull", _outage_pull)
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d")])
-    assert rc == 2
-    out = capsys.readouterr().out
-    assert "skipped 3" in out
-
-
-def test_pull_with_nothing_listed_still_exits_0(tmp_path, monkeypatch):
-    # No recent calls is a completed (empty) pull, not an outage.
-    monkeypatch.setattr(cap, "pull", _fake_pull_with([]))
-    rc = cli.main(["pull", "--stack", "vapi", "--api-key", "k",
-                   "--out", str(tmp_path / "d")])
-    assert rc == 0
-
-
 def test_sweep_total_fetch_failure_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cap, "pull", _outage_pull)
-    rc = cli.main(["sweep", "--stack", "vapi", "--api-key", "k",
+    rc = cli._dispatch(["sweep", "--stack", "vapi", "--api-key", "k",
                    "--dir", str(tmp_path / "d"), "--out",
                    str(tmp_path / "s.html"), "--no-open"])
     assert rc == 2

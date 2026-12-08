@@ -67,13 +67,12 @@ above every render.
 
 ### Voice-trace context with `--trace`
 
-Pass `--trace voice_trace.jsonl` (written by `hotato trace ingest`;
-format: [`TRACE.md`](TRACE.md)) to attach a voice trace as **context**
-next to the timing:
+Pass `--trace voice_trace.jsonl` (a `hotato.voice_trace.v1` file), or
+`--otel spans.otel.jsonl` (a raw OTel export, parsed in memory), to attach a
+voice trace as **context** next to the timing:
 
 ```bash
-hotato trace ingest --otel spans.otel.jsonl --out voice_trace.jsonl
-hotato check call.wav --trace voice_trace.jsonl --out report.html
+hotato check call.wav --otel spans.otel.jsonl --out report.html
 ```
 
 The report gains one collapsed "Trace (context, not a score)" section:
@@ -114,9 +113,7 @@ from `n`. pass^k keeps its own number in its own lane: the schema carries no
 `overall_score` field to blend it into. Runs from simulation are labeled
 **origin=simulated**, scoped apart from production reliability.
 
-`hotato test run --repetitions N` (`N > 1`) computes this aggregate over
-the N deterministic runs and threads it into `report.{html,md}`
-automatically. From a single run the dimension prints "not measured: no
+From a single run the dimension prints "not measured: no
 repeated runs in this report", and the page stays byte-identical to one
 built without the parameter.
 

@@ -138,6 +138,30 @@ def test_check_archive_flags_untracked_and_forbidden(tmp_path, canary_banlist):
     assert "cli.py" not in joined and "README.md" not in joined and "PKG-INFO" not in joined
 
 
+def test_check_archive_resolves_a_subdirectory_package_under_its_root(tmp_path):
+    # packages/hotato-mcp builds its own sdist: its members are tracked under that
+    # directory, not at the repository root.
+    import io
+    import tarfile
+    scanner = _load_scanner()
+    tracked = {"packages/hotato-mcp/src/hotato_mcp/__init__.py",
+               "packages/hotato-mcp/pyproject.toml"}
+    p = tmp_path / "hotato_mcp-1.0.0.tar.gz"
+    with tarfile.open(p, "w:gz") as tf:
+        for member in ["hotato_mcp-1.0.0/src/hotato_mcp/__init__.py",
+                       "hotato_mcp-1.0.0/pyproject.toml",
+                       "hotato_mcp-1.0.0/PKG-INFO",
+                       "hotato_mcp-1.0.0/src/hotato_mcp/scratch.py"]:
+            info = tarfile.TarInfo(name=member)
+            info.size = 1
+            tf.addfile(info, io.BytesIO(b"x"))
+    joined = "\n".join(scanner._check_archive(str(p), tracked, "packages/hotato-mcp"))
+    assert "scratch.py" in joined
+    assert "__init__.py" not in joined and "pyproject.toml" not in joined
+    at_root = "\n".join(scanner._check_archive(str(p), tracked))
+    assert "__init__.py" in at_root
+
+
 # --- (1) the MANIFEST excludes ----------------------------------------------
 
 def test_text_body_is_scanned_and_base64_ignored(canary_banlist):

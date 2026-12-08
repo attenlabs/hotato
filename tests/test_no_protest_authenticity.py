@@ -67,24 +67,9 @@ def test_simulate_reliability_note_has_no_protest_authenticity_wording():
     assert hit is None, f"protest-authenticity wording in simulate.reliability() note: {hit.group(0)!r} ({note!r})"
 
 
-def test_test_run_reliability_note_via_capsys(tmp_path, capsys):
-    tf = _write_test(
-        tmp_path, name="reps2",
-        deterministic=[{"id": "refunded", "kind": "tool_call",
-                        "name": "issue_refund", "dimension": "outcome"}],
-    )
-    code = cli.main(["test", "run", tf, "--agent", "a", "--trace", _demo_trace(),
-                     "--repetitions", "3", "--format", "json"])
-    assert code == 0
-    result = json.loads(capsys.readouterr().out)
-    note = result["reliability"]["aggregate"]["note"]
-    hit = _PROTEST_RE.search(note)
-    assert hit is None, f"protest-authenticity wording in test_run reliability note: {hit.group(0)!r} ({note!r})"
-
-
 def test_simulate_help_has_no_protest_authenticity_wording(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["simulate", "--help"])
+        cli._dispatch(["simulate", "--help"])
     out = capsys.readouterr().out
     assert "reported honestly" not in out
     assert "not fabricated" not in out.lower()

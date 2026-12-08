@@ -41,7 +41,7 @@ PAIR = ["--before", BAD, "--after", GOOD,
 # --- the demo pair: FAIL -> PASS ---------------------------------------------
 
 def test_packaged_pair_is_fixed_and_exits_0(capsys):
-    assert cli.main(["compare", *PAIR]) == 0
+    assert cli._dispatch(["compare", *PAIR]) == 0
     out = capsys.readouterr().out
     assert "FAIL -> PASS" in out
     assert "result: fixed" in out
@@ -49,7 +49,7 @@ def test_packaged_pair_is_fixed_and_exits_0(capsys):
 
 
 def test_json_shape_is_stable(capsys):
-    assert cli.main(["compare", *PAIR, "--format", "json"]) == 0
+    assert cli._dispatch(["compare", *PAIR, "--format", "json"]) == 0
     cmp_env = json.loads(capsys.readouterr().out)
     assert set(cmp_env) == {"tool", "kind", "schema_version", "stack",
                             "expect", "result", "before", "after", "delta"}
@@ -81,19 +81,19 @@ def test_regressed_when_the_pass_is_lost(capsys):
     args = ["compare", "--before", GOOD, "--after", BAD,
             "--before-onset", "2.40", "--after-onset", "2.00",
             "--expect", "yield"]
-    assert cli.main(args) == 0            # compare measures, it does not gate
+    assert cli._dispatch(args) == 0            # compare measures, it does not gate
     assert "result: regressed" in capsys.readouterr().out
-    assert cli.main([*args, "--fail-on-worse"]) == 1
+    assert cli._dispatch([*args, "--fail-on-worse"]) == 1
 
 
 def test_still_pass_when_both_pass(capsys):
-    assert cli.main(["compare", "--before", GOOD, "--after", GOOD,
+    assert cli._dispatch(["compare", "--before", GOOD, "--after", GOOD,
                      "--onset", "2.40", "--expect", "yield"]) == 0
     assert "result: still_pass" in capsys.readouterr().out
 
 
 def test_unchanged_when_both_fail_identically(capsys):
-    assert cli.main(["compare", "--before", BAD, "--after", BAD,
+    assert cli._dispatch(["compare", "--before", BAD, "--after", BAD,
                      "--onset", "2.00", "--expect", "yield"]) == 0
     assert "result: unchanged" in capsys.readouterr().out
 
@@ -103,7 +103,7 @@ def test_improved_when_both_fail_but_talk_over_drops(capsys):
     # missed interruption (never yields, ~2.65 s talk-over); the after is the
     # well-behaved take (yields at ~0.5 s, ~0.5 s talk-over). Talk-over dropped,
     # so among two fails this reads as improved, not worse.
-    assert cli.main(["compare", "--before", BAD, "--after", GOOD,
+    assert cli._dispatch(["compare", "--before", BAD, "--after", GOOD,
                      "--before-onset", "2.00", "--after-onset", "2.40",
                      "--expect", "yield",
                      "--max-time-to-yield", "0.05"]) == 0
@@ -119,9 +119,9 @@ def test_worse_exits_1_only_with_fail_on_worse(capsys):
     args = ["compare", "--before", GOOD, "--after", BAD,
             "--before-onset", "2.40", "--after-onset", "2.00",
             "--expect", "yield", "--max-time-to-yield", "0.05"]
-    assert cli.main(args) == 0
+    assert cli._dispatch(args) == 0
     assert "result: worse" in capsys.readouterr().out
-    assert cli.main([*args, "--fail-on-worse"]) == 1
+    assert cli._dispatch([*args, "--fail-on-worse"]) == 1
 
 
 # --- not scorable: no invented verdict, exit 2 -------------------------------
@@ -137,7 +137,7 @@ def _silent_agent_wav(path):
 def test_not_scorable_side_renders_not_scorable_and_exits_2(tmp_path, capsys):
     bad_input = tmp_path / "silent-agent.wav"
     _silent_agent_wav(bad_input)
-    rc = cli.main(["compare", "--before", str(bad_input), "--after", GOOD,
+    rc = cli._dispatch(["compare", "--before", str(bad_input), "--after", GOOD,
                    "--before-onset", "2.40", "--after-onset", "2.40",
                    "--expect", "yield"])
     assert rc == 2
@@ -150,7 +150,7 @@ def test_not_scorable_side_renders_not_scorable_and_exits_2(tmp_path, capsys):
 def test_not_scorable_json_result(tmp_path, capsys):
     bad_input = tmp_path / "silent-agent.wav"
     _silent_agent_wav(bad_input)
-    rc = cli.main(["compare", "--before", str(bad_input), "--after", GOOD,
+    rc = cli._dispatch(["compare", "--before", str(bad_input), "--after", GOOD,
                    "--onset", "2.40", "--expect", "yield",
                    "--format", "json"])
     assert rc == 2
@@ -168,7 +168,7 @@ def test_split_channel_inputs_per_side(tmp_path, capsys):
                   [src.get(0)])
         write_wav(str(tmp_path / f"{name}-a.wav"), src.sample_rate,
                   [src.get(1)])
-    rc = cli.main([
+    rc = cli._dispatch([
         "compare",
         "--before-caller", str(tmp_path / "bad-c.wav"),
         "--before-agent", str(tmp_path / "bad-a.wav"),
@@ -183,17 +183,17 @@ def test_split_channel_inputs_per_side(tmp_path, capsys):
 
 def test_out_writes_html_report_with_base_comparison(tmp_path):
     report = tmp_path / "before-after.html"
-    assert cli.main(["compare", *PAIR, "--out", str(report)]) == 0
+    assert cli._dispatch(["compare", *PAIR, "--out", str(report)]) == 0
     html = report.read_text(encoding="utf-8")
     assert "Vs base" in html
     assert "fd-01-missed-interruption" in html
 
 
 def test_missing_side_is_a_usage_error():
-    assert cli.main(["compare", "--before", BAD]) == 2
-    assert cli.main(["compare", "--after", GOOD]) == 2
+    assert cli._dispatch(["compare", "--before", BAD]) == 2
+    assert cli._dispatch(["compare", "--after", GOOD]) == 2
 
 
 def test_missing_file_is_a_usage_error():
-    assert cli.main(["compare", "--before", "/nonexistent/x.wav",
+    assert cli._dispatch(["compare", "--before", "/nonexistent/x.wav",
                      "--after", GOOD]) == 2

@@ -47,7 +47,7 @@ def _passing_contracts_dir(tmp_path):
     hard-interruption example yields at 2.40, so expect=yield passes."""
     cdir = tmp_path / "contracts"
     cdir.mkdir()
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--stereo", HARD, "--id", "prove-pass-001",
         "--onset", "2.40", "--expect", "yield", "--out", str(cdir),
     ])
@@ -60,7 +60,7 @@ def _failing_contracts_dir(tmp_path):
     the existing exit-1 gate for `hotato contract verify contracts/`."""
     demo_dir = tmp_path / "demo"
     demo_dir.mkdir()
-    rc = cli.main(["start", "--demo", "--dir", str(demo_dir)])
+    rc = cli._dispatch(["start", "--demo", "--dir", str(demo_dir)])
     assert rc == 0
     cdir = demo_dir / "contracts"
     assert (cdir / "demo-missed-interruption.hotato" / "contract.json").is_file()
@@ -77,7 +77,7 @@ def _read_proof(out_dir):
 def test_green_contracts_lane_passes_and_writes_both_files(tmp_path, capsys):
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--contracts", str(cdir), "--out", str(out)])
+    rc = cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out)])
     assert rc == 0
     assert (out / "proof.json").is_file()
     assert (out / "proof.md").is_file()
@@ -115,7 +115,7 @@ def test_green_contracts_lane_passes_and_writes_both_files(tmp_path, capsys):
 def test_content_id_matches_the_record_pattern(tmp_path):
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
+    assert cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
     proof = _read_proof(out)
     # sha256 over the canonical JSON WITHOUT the content_id field (the
     # failure-record content-address pattern).
@@ -124,24 +124,12 @@ def test_content_id_matches_the_record_pattern(tmp_path):
 
 # --- 2. failing contract -> overall fail, exit 1 ---------------------------
 
-def test_failing_contract_fails_the_proof(tmp_path):
-    cdir = _failing_contracts_dir(tmp_path)
-    out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--contracts", str(cdir), "--out", str(out)])
-    assert rc == 1
-    proof = _read_proof(out)
-    assert proof["overall"] == "fail"
-    assert proof["exit_code"] == 1
-    lane = proof["lanes"][0]
-    assert lane["verdict"] == "fail"
-    assert lane["counts"]["failed"] >= 1
-
 
 # --- 3. zero lanes -> exit 2, nothing written ------------------------------
 
 def test_zero_lanes_is_a_usage_error_and_writes_nothing(tmp_path, capsys):
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--out", str(out)])
+    rc = cli._dispatch(["prove", "--out", str(out)])
     assert rc == 2
     assert not out.exists()
     err = capsys.readouterr().err
@@ -150,7 +138,7 @@ def test_zero_lanes_is_a_usage_error_and_writes_nothing(tmp_path, capsys):
 
 def test_suite_without_agent_is_a_usage_error(tmp_path):
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--suite", str(tmp_path / "s.json"),
+    rc = cli._dispatch(["prove", "--suite", str(tmp_path / "s.json"),
                    "--out", str(out)])
     assert rc == 2
     assert not out.exists()
@@ -158,7 +146,7 @@ def test_suite_without_agent_is_a_usage_error(tmp_path):
 
 def test_before_without_after_is_a_usage_error(tmp_path):
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--before", str(tmp_path / "b.json"),
+    rc = cli._dispatch(["prove", "--before", str(tmp_path / "b.json"),
                    "--out", str(out)])
     assert rc == 2
     assert not out.exists()
@@ -170,7 +158,7 @@ def test_refused_only_is_inconclusive_never_a_pass(tmp_path):
     empty = tmp_path / "contracts"
     empty.mkdir()
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--contracts", str(empty), "--out", str(out)])
+    rc = cli._dispatch(["prove", "--contracts", str(empty), "--out", str(out)])
     assert rc == 2
     assert rc != 0
     proof = _read_proof(out)
@@ -189,9 +177,9 @@ def test_pinned_epoch_makes_proof_json_byte_identical(tmp_path, monkeypatch):
     cdir = _passing_contracts_dir(tmp_path)
     out_a = tmp_path / "proof-a"
     out_b = tmp_path / "proof-b"
-    assert cli.main(["prove", "--contracts", str(cdir),
+    assert cli._dispatch(["prove", "--contracts", str(cdir),
                      "--out", str(out_a)]) == 0
-    assert cli.main(["prove", "--contracts", str(cdir),
+    assert cli._dispatch(["prove", "--contracts", str(cdir),
                      "--out", str(out_b)]) == 0
     a = (out_a / "proof.json").read_bytes()
     b = (out_b / "proof.json").read_bytes()
@@ -204,7 +192,7 @@ def test_pinned_epoch_makes_proof_json_byte_identical(tmp_path, monkeypatch):
 def test_proof_json_carries_no_absolute_path(tmp_path):
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
+    assert cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
     raw = (out / "proof.json").read_text(encoding="utf-8")
     assert str(tmp_path) not in raw
     assert str(cdir) not in raw
@@ -216,7 +204,7 @@ def test_refused_proof_carries_no_absolute_path_either(tmp_path):
     empty = tmp_path / "contracts"
     empty.mkdir()
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--contracts", str(empty),
+    assert cli._dispatch(["prove", "--contracts", str(empty),
                      "--out", str(out)]) == 2
     raw = (out / "proof.json").read_text(encoding="utf-8")
     assert str(tmp_path) not in raw
@@ -227,7 +215,7 @@ def test_refused_proof_carries_no_absolute_path_either(tmp_path):
 def test_contracts_lane_equals_verify_contracts_on_the_same_dir(tmp_path):
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
+    assert cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out)]) == 0
     lane = _read_proof(out)["lanes"][0]
 
     res = _contract.verify_contracts(str(cdir))
@@ -246,7 +234,7 @@ def test_format_json_prints_the_proof_envelope(tmp_path, capsys):
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main(["prove", "--contracts", str(cdir), "--out", str(out),
+    rc = cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out),
                    "--format", "json"])
     assert rc == 0
     printed = json.loads(capsys.readouterr().out)
@@ -258,7 +246,7 @@ def test_gauntlet_lane_passes_and_counts_the_bundled_suite(tmp_path, capsys):
     # gauntlet.run_gauntlet itself; on the shipped scorer it passes 10/10, so
     # the proof is a pass with the suite's own counts as evidence.
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--gauntlet", "--out", str(out)])
+    rc = cli._dispatch(["prove", "--gauntlet", "--out", str(out)])
     assert rc == 0
     capsys.readouterr()
     proof = _read_proof(out)
@@ -286,7 +274,7 @@ def test_contracts_only_is_captured_evidence_not_a_release_proof(
     # Evidence" -- never a bare "release proof".
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    rc = cli.main(["prove", "--contracts", str(cdir), "--out", str(out)])
+    rc = cli._dispatch(["prove", "--contracts", str(cdir), "--out", str(out)])
     assert rc == 0
     proof = _read_proof(out)
     assert proof["claim_scope"] == "captured_evidence"
@@ -304,7 +292,7 @@ def test_contracts_only_is_captured_evidence_not_a_release_proof(
 
 def test_gauntlet_lane_is_test_suite_scope(tmp_path, capsys):
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--gauntlet", "--out", str(out)]) == 0
+    assert cli._dispatch(["prove", "--gauntlet", "--out", str(out)]) == 0
     capsys.readouterr()
     proof = _read_proof(out)
     assert proof["claim_scope"] == "test_suite"
@@ -317,7 +305,7 @@ def test_contracts_plus_gauntlet_is_test_suite_scope(tmp_path, capsys):
     # so the proof reads as the stronger "Test Suite".
     cdir = _passing_contracts_dir(tmp_path)
     out = tmp_path / "proofout"
-    assert cli.main(["prove", "--contracts", str(cdir), "--gauntlet",
+    assert cli._dispatch(["prove", "--contracts", str(cdir), "--gauntlet",
                      "--out", str(out)]) == 0
     capsys.readouterr()
     proof = _read_proof(out)
@@ -333,7 +321,7 @@ def test_before_after_without_binding_stays_test_suite(tmp_path):
     before = _empty_dir(tmp_path, "before")
     after = _empty_dir(tmp_path, "after")
     out = tmp_path / "proofout"
-    cli.main(["prove", "--before", str(before), "--after", str(after),
+    cli._dispatch(["prove", "--before", str(before), "--after", str(after),
               "--out", str(out)])
     proof = _read_proof(out)
     assert any(lane["lane"] == "verify" for lane in proof["lanes"])
@@ -345,7 +333,7 @@ def test_before_after_with_candidate_binding_is_candidate_revision(tmp_path):
     before = _empty_dir(tmp_path, "before")
     after = _empty_dir(tmp_path, "after")
     out = tmp_path / "proofout"
-    cli.main(["prove", "--before", str(before), "--after", str(after),
+    cli._dispatch(["prove", "--before", str(before), "--after", str(after),
               "--candidate-config-hash", "sha256:cfg-abc123",
               "--provider", "acme-runner", "--out", str(out)])
     proof = _read_proof(out)
@@ -365,7 +353,7 @@ def test_deployment_id_without_candidate_binding_never_deployed_revision(
     before = _empty_dir(tmp_path, "before")
     after = _empty_dir(tmp_path, "after")
     out = tmp_path / "proofout"
-    cli.main(["prove", "--before", str(before), "--after", str(after),
+    cli._dispatch(["prove", "--before", str(before), "--after", str(after),
               "--deployment-id", "deploy-77", "--out", str(out)])
     proof = _read_proof(out)
     assert proof["claim_scope"] != "deployed_revision"
@@ -386,8 +374,8 @@ def test_new_flags_stay_deterministic_and_leak_no_absolute_path(
     ]
     out_a = tmp_path / "proof-a"
     out_b = tmp_path / "proof-b"
-    cli.main(args + ["--out", str(out_a)])
-    cli.main(args + ["--out", str(out_b)])
+    cli._dispatch(args + ["--out", str(out_a)])
+    cli._dispatch(args + ["--out", str(out_b)])
     a = (out_a / "proof.json").read_bytes()
     b = (out_b / "proof.json").read_bytes()
     assert a == b

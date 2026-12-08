@@ -90,9 +90,8 @@ PyPI ([`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)).
 Try the tool end to end with no account, keys, or network:
 
 ```bash
-hotato check --demo               # sweep two bundled calls, write a dashboard, verify a contract
-hotato --help                     # the public surface
-hotato lab --help                 # the deep toolkit behind it
+hotato check --demo               # score the bundled call and write its report
+hotato --help                     # the five public commands
 ```
 
 Then keep the diff small: one scenario, one fix, or one recording per PR.
@@ -102,17 +101,11 @@ lists ten small tasks, each with the file to change and what done looks like.
 
 ## Surface stability and release cadence
 
-The CLI has two surfaces, and they carry different stability promises:
-
-- **Public** (everything `hotato --help` lists: `autopsy`, `scan`, `pin`,
-  `prove`, `connect`, the `<stack> health` commands, `start`, `demo`,
-  `doctor`, `console`, `production`, `serve`, `contract`, `describe`).
-  These commands, their flags, and their exit codes are durable: a script
-  or CI job written against them keeps working across releases.
-- **Lab** (everything `hotato lab --help` lists). `hotato lab` moves faster
-  between releases. Every command name that worked before 1.17 still runs
-  unchanged as a compat alias, and `hotato describe` records both
-  spellings for every command.
+The public surface is the five commands `hotato --help` lists: `check`,
+`scan`, `pin`, `prove` and `init`. These commands, their flags, and their exit
+codes are durable: a script or CI job written against them keeps working
+across releases. Removed commands print one line naming what replaced them
+([`docs/RETIRED.md`](docs/RETIRED.md)).
 
 Releases follow a **monthly-stable cadence**: a versioned release ships
 about once a month, carries the full CHANGELOG entry for everything that

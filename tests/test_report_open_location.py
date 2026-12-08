@@ -36,16 +36,6 @@ def _stub_browser(monkeypatch):
     return opened
 
 
-def test_doctor_default_report_is_written_to_cwd(tmp_path, monkeypatch):
-    # Old code wrote to a fixed gettempdir()/hotato-report.html regardless of
-    # cwd; the fix writes into the working directory instead.
-    _stub_browser(monkeypatch)
-    monkeypatch.chdir(tmp_path)
-    rc = cli.main(["doctor"])
-    assert rc == 0
-    assert (tmp_path / "hotato-report.html").is_file()
-
-
 def test_browser_readable_target_passes_through_nonhidden_home_paths(tmp_path, monkeypatch):
     if not sys.platform.startswith("linux"):
         pytest.skip("staging only applies on linux")

@@ -1,4 +1,4 @@
-"""`hotato init [--stack S] [--ci github] [--agents] [--dry-run]`: wire the
+"""`hotato init [--stack S] [--ci github] [--no-agents-md] [--dry-run]`: wire the
 turn-taking checks into an existing agent repo. File plan, idempotency, never
 overwriting, stack detection, the AGENTS.md section, the generated test
 running offline, and the committed starter repos staying in lockstep."""
@@ -40,10 +40,12 @@ def _snapshot(root):
 # ---------------------------------------------------------------------------
 
 
-def test_plan_minimal_is_config_and_test(tmp_path):
+def test_plan_minimal_is_config_test_and_agents_section(tmp_path):
     result = initwire.plan_init(str(tmp_path))
     assert _actions(result) == {initwire.CONFIG_PATH: "create",
-                                initwire.TEST_PATH: "create"}
+                                initwire.TEST_PATH: "create",
+                                initwire.AGENTS_PATH: "create"}
+    assert result["command"] == "hotato init --stack generic"
     assert result["stack"] == "generic"
     assert result["stack_source"] == "default"
 
@@ -53,12 +55,12 @@ def test_plan_full_adds_workflow_and_agents(tmp_path):
                                 agents=True)
     assert list(_actions(result)) == ALL
     assert set(_actions(result).values()) == {"create"}
-    assert result["command"] == "hotato init --stack livekit --ci github --agents"
+    assert result["command"] == "hotato init --stack livekit --ci github"
 
 
 def test_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "--stack", "pipecat", "--ci", "github",
+    assert cli._dispatch(["init", "--stack", "pipecat", "--ci", "github",
                      "--agents", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "nothing written" in out
@@ -69,27 +71,49 @@ def test_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
 
 def test_json_output(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "--ci", "github", "--format", "json"]) == 0
+    assert cli._dispatch(["init", "--ci", "github", "--format", "json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["kind"] == "init"
     assert doc["dry_run"] is False
-    assert [f["path"] for f in doc["files"]] == ALL[:3]
+    assert [f["path"] for f in doc["files"]] == ALL
     assert all("_text" not in f for f in doc["files"])
 
 
 def test_bare_init_wires_the_repo(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init"]) == 0
+    assert cli._dispatch(["init"]) == 0
     assert (tmp_path / initwire.CONFIG_PATH).is_file()
     assert (tmp_path / initwire.TEST_PATH).is_file()
     assert not (tmp_path / initwire.WORKFLOW_PATH).exists()
+    assert initwire.SECTION_BEGIN in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_no_agents_md_leaves_agents_and_claude_md_alone(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "CLAUDE.md").write_text("# mine\n", encoding="utf-8")
+    assert cli._dispatch(["init", "--no-agents-md", "--format", "json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["command"] == "hotato init --stack generic --no-agents-md"
     assert not (tmp_path / "AGENTS.md").exists()
+    assert (tmp_path / "CLAUDE.md").read_text(encoding="utf-8") == "# mine\n"
+
+
+def test_existing_claude_md_gets_the_same_section_idempotently(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "CLAUDE.md").write_text("# mine\n", encoding="utf-8")
+    assert cli._dispatch(["init"]) == 0
+    assert "a re-run refreshes only it" in capsys.readouterr().out
+    claude = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    assert claude.startswith("# mine\n\n" + initwire.SECTION_BEGIN)
+    assert "hotato pin apx-" in claude
+    again = initwire.run_init(str(tmp_path))
+    assert _actions(again)["CLAUDE.md"] == "unchanged"
 
 
 def test_unknown_stack_is_a_usage_error(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as exc:
-        cli.main(["init", "--stack", "nope"])
+        cli._dispatch(["init", "--stack", "nope"])
     assert exc.value.code == 2
     with pytest.raises(initwire.InitError):
         initwire.plan_init(str(tmp_path), stack="nope")
@@ -125,7 +149,7 @@ def test_existing_files_are_skipped_and_reported(tmp_path, monkeypatch, capsys):
     (tmp_path / initwire.TEST_PATH).write_text(mine, encoding="utf-8")
     (tmp_path / initwire.CONFIG_PATH).write_text("{}\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "--stack", "retell"]) == 0
+    assert cli._dispatch(["init", "--stack", "retell"]) == 0
     out = capsys.readouterr().out
     assert "skip" in out and "not overwritten" in out
     assert initwire.TEST_PATH in out.split("skipped", 1)[1]
@@ -208,9 +232,9 @@ def test_agents_section_replaced_in_place(tmp_path):
 
 def test_agents_section_coexists_with_registration_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "--agents"]) == 0          # registration only
+    assert cli._dispatch(["init", "--agents"]) == 0          # registration only
     assert not (tmp_path / initwire.CONFIG_PATH).exists()
-    assert cli.main(["init", "--stack", "livekit", "--agents"]) == 0
+    assert cli._dispatch(["init", "--stack", "livekit", "--agents"]) == 0
     text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert "<!-- hotato:begin -->" in text and "<!-- hotato:end -->" in text
     assert text.count(initwire.SECTION_BEGIN) == 1
@@ -220,7 +244,7 @@ def test_agents_begin_without_end_is_refused(tmp_path, monkeypatch):
     broken = f"# AGENTS.md\n\n{initwire.SECTION_BEGIN}\nhalf\n"
     (tmp_path / "AGENTS.md").write_text(broken, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "--agents", "--stack", "vapi"]) == 2
+    assert cli._dispatch(["init", "--agents", "--stack", "vapi"]) == 2
     assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == broken
     assert not (tmp_path / initwire.CONFIG_PATH).exists()
 
@@ -277,7 +301,7 @@ def test_starter_matches_init_output(tmp_path, stack):
             committed = fh.read()
         assert committed == (tmp_path / rel).read_text(encoding="utf-8"), (
             f"examples/{stack}-starter/{rel} is stale; regenerate: delete it, then "
-            f"hotato init --stack {stack} --ci github --agents "
+            f"hotato init --stack {stack} --ci github "
             f"--out examples/{stack}-starter")
     # its own declared dependencies detect the same stack
     assert initwire.detect_stack(starter)["stack"] == stack

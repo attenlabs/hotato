@@ -300,7 +300,8 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
         return _lane("contracts", VERDICT_REFUSED, {}, evidence,
                      refusal="contract verify refused the input: no usable "
                              "contracts (missing, corrupt, or an empty "
-                             "directory)")
+                             "directory). Pin one first: hotato check "
+                             "RECORDING, then hotato pin apx-<id>")
     if sink is not None:
         # The full contract-verify result, for callers (the CI Action) that
         # also want the per-contract rows. Never part of the proof itself.
@@ -494,7 +495,8 @@ def run_prove(
             "no evidence lane activated. hotato prove composes lanes you "
             "already have: --contracts DIR, --suite SUITE.json --agent NAME, "
             "--before RUN --after RUN, and/or --gauntlet. A proof of nothing "
-            "is refused, not an empty pass."
+            "is refused, not an empty pass. Run: hotato prove --contracts "
+            "contracts"
         )
     proof_name = name if name is not None else "proof"
     if not _SAFE_NAME_RE.match(proof_name):
@@ -656,6 +658,9 @@ def render_text(proof: Dict[str, Any],
             f"  {r['lane']:<{lane_w}}  {r['verdict']:<{verdict_w}}  "
             f"{r['counts']}"
         )
+    for entry in proof["lanes"]:
+        if entry.get("refusal"):
+            lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
     if proof_path:
         lines.append(f"proof: {proof_path}")
     lines.append(f"content_id: {proof['content_id']}")

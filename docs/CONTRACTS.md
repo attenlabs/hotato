@@ -52,7 +52,7 @@ refund-cutoff-001.hotato/
     timeline.html                    # the to-scale caller/agent timeline, self-contained
     trust.json                       # the input-health (trust doctor) report
     card.svg                         # a self-contained 1200x630 SVG card (redacted by default)
-  traces/                            # empty until `hotato trace attach` (see docs/TRACE.md)
+  traces/                            # holds traces/voice_trace.jsonl when a voice trace is attached
   source/
     call_metadata.json               # redacted-by-default: stack, category, expect
     stack_config_snapshot.json       # placeholder until populated by hand
@@ -164,15 +164,14 @@ for exactly what each kind of evidence lets you claim.
 
 A contract can carry its own `assertions` block (schema
 `hotato.contract.v1`; see `schema/contract.v1.json`) -- the same
-`{version, assertions}` document `hotato test run --assert` reads from
-`assertions.yaml`. When present, `contract verify` evaluates it through
+`{version, assertions}` document as an `assertions.yaml`. When present, `contract verify` evaluates it through
 the SAME `assert.v1` engine and reports it as a per-contract
 `assertions` field, separate from the timing pass/fail in
 `summary`/`passed`. Pass `--transcript FILE` (a plain JSON array of
 `{role, text, start, end}` turns, or hotato's own `{"segments": [...]}`
 shape) to give transcript context to `phrase`/`pii`/`policy`
 assertions; `tool_call` assertions read the bundle's own attached trace
-(`hotato trace attach`) if one exists. Missing context reports
+(`traces/voice_trace.jsonl`) if one exists. Missing context reports
 `INCONCLUSIVE`. A deterministic FAIL contributes to the batch's nonzero
 exit code exactly like a timing regression; the batch result also
 carries a separate `assertions_failed` count. See

@@ -6,11 +6,10 @@ of the ladder on the bundled demo wav and emits the stability table as a
 standard JSON envelope. Same seed -> same bytes, every time.
 """
 
-import json
 import wave
 from importlib import resources
 
-from hotato import cli, synth
+from hotato import synth
 from tests import _trial_audio as ta
 
 
@@ -94,33 +93,4 @@ def test_battery_runs_on_the_bundled_demo_wav(tmp_path):
 
 # --- CLI: envelope shape + text table -------------------------------------
 
-def test_cli_battery_robustness_json_envelope(tmp_path, capsys):
-    code = cli.main(["battery", "robustness", "--wav", _demo_wav(),
-                     "--out", str(tmp_path / "out"), "--onset", "2.4",
-                     "--format", "json"])
-    assert code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["tool"] == "hotato"
-    assert payload["kind"] == "robustness-battery"
-    assert payload["schema_version"] == synth.SCHEMA_VERSION
-    assert payload["axis"] == "synthetic"
-    assert payload["designation"] == "synthetic-derived"
-    assert payload["stages"][0]["stage"] == "baseline"
-    assert payload["summary"]["stage_count"] == 7
 
-
-def test_cli_battery_robustness_text_table(tmp_path, capsys):
-    code = cli.main(["battery", "robustness", "--wav", _demo_wav(),
-                     "--out", str(tmp_path / "out"), "--onset", "2.4"])
-    assert code == 0
-    out = capsys.readouterr().out
-    assert "robustness battery:" in out
-    assert "baseline" in out and "did_yield=" in out
-    assert "response_gap=" in out
-    assert "did_yield flipped at:" in out
-
-
-def test_cli_battery_robustness_missing_wav_exits_2(tmp_path):
-    assert cli.main(["battery", "robustness", "--wav",
-                     "/nonexistent/definitely-not-here.wav",
-                     "--out", str(tmp_path / "out")]) == 2

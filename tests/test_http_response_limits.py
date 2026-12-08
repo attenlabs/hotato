@@ -13,7 +13,7 @@ import urllib.request
 
 import pytest
 
-from hotato import apply, capture, errors, inspectcfg, notify, rubric, state_adapter
+from hotato import capture, errors, inspectcfg, notify, rubric, state_adapter
 
 
 class _Response:
@@ -143,24 +143,6 @@ def test_capture_http_error_detail_read_is_bounded(monkeypatch):
 
     assert error_body.read_sizes == [capture._HTTP_ERROR_DETAIL_MAX_BYTES + 1]
     assert "super-secret" not in str(exc_info.value)
-
-
-def test_apply_declared_limit_keeps_value_error_contract(monkeypatch):
-    response = _Response(headers={"Content-Length": "9"}, fail_if_read=True)
-    _install_response(monkeypatch, response)
-    monkeypatch.setattr(apply, "_HTTP_JSON_RESPONSE_MAX_BYTES", 8)
-
-    with pytest.raises(errors.HttpResponseTooLarge) as exc_info:
-        apply._http_json(
-            "GET",
-            "https://api.example.test/assistant/a?token=super-secret",
-            headers={},
-            body=None,
-            timeout=1,
-        )
-
-    assert "super-secret" not in str(exc_info.value)
-    assert response.read_sizes == []
 
 
 def test_inspect_chunked_limit_keeps_value_error_contract(monkeypatch):

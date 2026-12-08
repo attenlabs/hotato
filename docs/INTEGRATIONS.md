@@ -25,8 +25,7 @@ status, start time and duration, the transcript under `transcript.segments`
 calls, and the provider's own fields. `authority` says where it came from:
 `provider_reported` (the provider's API) or `client_event_log` (your agent's
 log). A turn's `end` stays `null` when the provider reports only its start.
-The record is a transcript file, so `hotato test run --assert FILE --transcript
-<audio>.call.json` reads it directly.
+The record is a plain JSON transcript file you can read next to the score.
 
 ## ElevenLabs Agents
 
@@ -54,31 +53,16 @@ through ffmpeg.
 
 Deepgram has no call history API: the Voice Agent is a live WebSocket, and
 nothing about a session is stored on Deepgram's side to list or download. So
-hotato does not pull Deepgram calls. It imports a session from what the
-agent process itself recorded:
-
-1. **The audio**, on the agent's own clock: the caller's microphone stream
-   and the agent's playback stream. Pass one two-channel WAV (caller on
-   channel 0, agent on channel 1) with `--stereo`, or two mono WAVs at the
-   same sample rate with `--caller` and `--agent`.
-2. **The event log**: the server messages the agent received (`Welcome`,
-   `ConversationText`, `UserStartedSpeaking`, `AgentStartedSpeaking`,
-   `AgentAudioDone`, `FunctionCallRequest`, `Error`, `Warning`), one JSON
-   object per line. Deepgram's messages carry no timestamp, so add one per
-   line: `t_sec` (seconds from the start of the recording), or `timestamp`
-   (epoch seconds, epoch milliseconds, or ISO 8601). The message can sit at
-   the top level of the line or under `message`.
-
-No variables are needed.
+hotato does not pull Deepgram calls. Record the session in the agent process
+instead: the caller's microphone stream and the agent's playback stream, on
+the agent's own clock, as one two-channel WAV (caller on channel 0, agent on
+channel 1). Then score it:
 
 ```bash
-hotato monitor run --webhook --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+hotato check call.wav
 ```
 
-This writes `calls/deepgram__<request_id>.wav` and its call record, which
-includes the `AgentStartedSpeaking` latencies. It then scans the WAV for
-candidate moments. Nothing touches the network. More detail is in
-[INGEST.md](INGEST.md).
+Nothing touches the network.
 
 ## Telnyx
 

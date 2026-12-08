@@ -1,65 +1,38 @@
 # Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
-`hotato trace latency --otel FILE` reads the OpenTelemetry trace of one call
-and breaks every turn's response latency into its pipeline stages: speech to
-text (STT), the end-of-turn decision (turn detection), the LLM's time to first
-token and total time, the TTS time to first byte, and the end-to-end response
-latency (caller stops speaking to first agent audio). Then, per call and per
-stage, it reports P50 and P95 over the turns with n shown. It reads the span
-names and attributes Pipecat and LiveKit Agents emit when their OpenTelemetry
-tracing is on, and the OpenTelemetry GenAI realtime spans, works offline, and
-only reads the file. The console computes the same breakdown for traces sent
-to its OTLP receiver ([`docs/OTEL.md`](OTEL.md)).
+`hotato check call.wav --otel FILE` reads the OpenTelemetry trace of the same
+call and breaks every turn's response latency into its pipeline stages: speech
+to text (STT), the end-of-turn decision (turn detection), the LLM's time to
+first token and total time, the TTS time to first byte, and the end-to-end
+response latency (caller stops speaking to first agent audio). Per stage, it
+reports P50 and P95 over the turns, with n shown. It reads the span names and
+attributes Pipecat and LiveKit Agents emit when their OpenTelemetry tracing is
+on, and the OpenTelemetry GenAI realtime spans. It works offline and only reads
+the file.
 
 ```bash
-hotato trace latency --otel trace.json
-hotato trace latency --otel trace.json --format json
+hotato check call.wav --otel trace.json            # raw OTel file
+hotato check call.wav --trace voice_trace.jsonl    # a hotato.voice_trace.v1 file
 ```
 
 ## Input
 
-The same shapes `hotato trace ingest` reads ([`docs/OTEL.md`](OTEL.md)):
-
 - a standard OTel JSON export (one document with a top-level `resourceSpans`);
 - a newline-delimited file of such documents (what an OTel Collector file
   exporter writes; the lines are merged);
-- hotato's bridge JSONL (one `{"type": ..., "start_sec": ...}` span per line);
-- a `voice_trace.jsonl` that `hotato trace ingest` already wrote.
+- hotato's bridge JSONL (one `{"type": ..., "start_sec": ...}` span per line).
+
+`--otel` parses the file in memory with the redaction defaults on.
 
 ## Output
 
-On the Pipecat-shaped fixture that ships with the tests
-(`tests/data/otel/pipecat-turns.otel.json`, six turns):
-
-```console
-$ hotato trace latency --otel tests/data/otel/pipecat-turns.otel.json
-hotato trace latency: 6 turn(s) from tests/data/otel/pipecat-turns.otel.json (otel-json, 25 span(s))
-  turns: one turn per turn span (turn, agent_turn)
-  method: nearest-rank, n shown; under 5 measured turns a stage is INCONCLUSIVE
-  stage                                 P50            P95    n
-  STT (speech to text)               220 ms         300 ms    6
-  Turn detection               not captured              -    0
-  LLM time to first token            450 ms         900 ms    6
-  LLM total                          950 ms        1600 ms    6
-  TTS time to first byte             180 ms         300 ms    6
-  End-to-end response               1150 ms        1320 ms    6
-  per turn (ms):
-  turn  start_s       stt  turn_det  llm_ttft llm_total  tts_ttfb       e2e
-     1    0.000     200.0         -     400.0     900.0     150.0    1100.0
-     2   10.000     250.0         -     550.0    1100.0     200.0    1200.0
-     3   20.000     180.0         -     380.0     850.0     120.0    1050.0
-     4   30.000     300.0         -     620.0    1200.0     250.0    1300.0
-     5   40.000     220.0         -     450.0     950.0     180.0    1150.0
-     6   50.000     270.0         -     900.0    1600.0     300.0    1320.0
-```
-
-`--format json` prints the same as a `trace-latency` object: a `stages` list
-(`stage`, `label`, `n`, `excluded`, `status`, `p50_ms`, `p95_ms`) and a `turns`
-list where each stage value carries a `basis` naming the span and attribute it
-was read from. Pipecat emits no turn-detection span, so that row reads
-`not captured` on this fixture; on the LiveKit-shaped fixture
-(`tests/data/otel/otlp-livekit-agents.json`) it reads from
-`lk.end_of_turn_delay`.
+The HTML report adds a "Per-stage latency" table (stage, P50, P95, n) to its
+forensic analysis section, and the JSON envelope carries the same table under
+`forensic.latency_stages`. The table is context next to the timing verdict:
+talk-over, time to yield, and PASS/FAIL do not change with it. A trace without
+recognized stage spans gets no table. Pipecat emits no turn-detection span, so
+that row reads `not captured` on a Pipecat trace; on a LiveKit trace it reads
+from `lk.end_of_turn_delay`.
 
 ## Percentiles and INCONCLUSIVE
 
@@ -124,42 +97,6 @@ detection `eou_detection`, `turn_detection`, or any span carrying
 
 The GenAI names follow the OpenTelemetry GenAI semantic conventions v0.1.0
 (semantic-conventions-genai), whose status is still Development.
-
-## Other span shapes
-
-A trace with none of the recognized names exits 2 with a message that lists the
-span types the file does contain, so you can see what your pipeline emits:
-
-```console
-$ hotato trace latency --otel tests/data/otel/demo-trace.otel.jsonl
-error: no recognized voice-pipeline latency spans in this trace (6 span(s): agent_audio_active (1), asr_partial (1), ...). Recognized: ... See docs/LATENCY-STAGES.md.
-```
-
-A file that is not valid OTel JSON or bridge JSONL is also exit 2 with an
-`error:` line (`--format json` prints the `error.v1` object instead).
-
-## In the HTML report
-
-`hotato check WAV --out report.html` adds a "Per-stage latency" table (stage, P50, P95, n) to its
-forensic analysis section when the attached trace carries recognized stage
-spans. Attach the trace either way:
-
-```bash
-hotato check call.wav --otel trace.json            # raw OTel file
-hotato check call.wav --trace voice_trace.jsonl    # ingested trace
-```
-
-`--otel` parses the file in memory with the same redaction defaults as
-`hotato trace ingest`. `--format md` writes the same table in Markdown, and the
-JSON envelope carries it under `forensic.latency_stages`. The table is context
-next to the timing verdict: talk-over, time to yield, and PASS/FAIL do not
-change with it. A trace without stage spans gets no table.
-
-## Exit codes
-
-- `0` the breakdown was printed (INCONCLUSIVE stages included)
-- `2` usage error, an unreadable or malformed file, or no recognized stage or
-  turn spans
 
 Related: [`docs/latency-waterfall.md`](latency-waterfall.md) (per-hop waterfall
 for one scored call), [`docs/integrations-pipecat-livekit.md`](integrations-pipecat-livekit.md).

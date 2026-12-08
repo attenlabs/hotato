@@ -22,7 +22,6 @@ import wave
 import pytest
 
 from hotato import autopsy, pincmd, scan, turn_checks
-from hotato.cloud import turns as cloud_turns
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "src", "hotato", "data")
@@ -60,16 +59,6 @@ def test_echo_downgrade_keeps_the_measurement_and_says_what_it_was():
     text = autopsy.render_text(res)
     assert "CRITICAL" not in text
     assert "hearing itself" in text
-
-
-def test_echo_downgrade_keeps_scanner_ranks():
-    cands = scan.scan_recording(ECHO)["candidates"]
-    res = _run(ECHO)
-    assert len(res["incidents"]) == len(cands)
-    assert [i["t_sec"] for i in res["incidents"]] == [c["t_sec"] for c in cands]
-    moments = cloud_turns.moments(cands, res["id"])
-    assert [m["type"] for m in moments] == [i["kind_key"] for i in res["incidents"]]
-    assert all(m["severity"] == "warning" for m in moments)
 
 
 def test_echo_covered_only_flags_overlaps_inside_an_echo_run():

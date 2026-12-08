@@ -49,13 +49,13 @@ def _bundled(sid):
 def test_exit_2_on_empty_wav(tmp_path):
     p = tmp_path / "empty.wav"
     p.write_bytes(b"")
-    assert cli.main(["run", "--stereo", str(p)]) == 2
+    assert cli._dispatch(["run", "--stereo", str(p)]) == 2
 
 
 def test_exit_2_on_non_wav_file(tmp_path):
     p = tmp_path / "nota.wav"
     p.write_text("this is plainly not a WAV file\n" * 4)
-    assert cli.main(["run", "--stereo", str(p)]) == 2
+    assert cli._dispatch(["run", "--stereo", str(p)]) == 2
 
 
 def test_exit_2_on_truncated_wav(tmp_path):
@@ -66,7 +66,7 @@ def test_exit_2_on_truncated_wav(tmp_path):
     raw = full.read_bytes()
     trunc = tmp_path / "trunc.wav"
     trunc.write_bytes(raw[:100])  # header intact, data chunk cut off
-    assert cli.main(["run", "--stereo", str(trunc)]) == 2
+    assert cli._dispatch(["run", "--stereo", str(trunc)]) == 2
 
 
 def test_exit_2_on_odd_byte_wav(tmp_path):
@@ -77,7 +77,7 @@ def test_exit_2_on_odd_byte_wav(tmp_path):
     raw = full.read_bytes()
     odd = tmp_path / "odd.wav"
     odd.write_bytes(raw[:-1])  # drop one byte -> odd-length data chunk
-    assert cli.main(["run", "--stereo", str(odd)]) == 2
+    assert cli._dispatch(["run", "--stereo", str(odd)]) == 2
 
 
 # --- FIFO / named-pipe input (must refuse, never hang) --------------------
@@ -98,7 +98,7 @@ def test_fifo_stereo_input_is_refused_not_hung(tmp_path):
     os.mkfifo(str(fifo))
     try:
         proc = subprocess.run(
-            [sys.executable, "-m", "hotato", "run", "--stereo", str(fifo),
+            [sys.executable, "-m", "hotato", "check", str(fifo),
              "--format", "json"],
             capture_output=True, text=True, timeout=15,
         )
@@ -123,7 +123,7 @@ def test_fifo_via_symlink_is_also_refused_not_hung(tmp_path):
     os.symlink(str(fifo), str(link))
     try:
         proc = subprocess.run(
-            [sys.executable, "-m", "hotato", "run", "--stereo", str(link),
+            [sys.executable, "-m", "hotato", "check", str(link),
              "--format", "json"],
             capture_output=True, text=True, timeout=15,
         )
@@ -186,33 +186,33 @@ def test_fifo_scan_cli_is_refused_not_hung(tmp_path):
 # --- out-of-range / negative channel indices ------------------------------
 
 def test_exit_2_on_out_of_range_channel():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--caller-channel", "5"]) == 2
 
 
 def test_exit_2_on_negative_channel():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--caller-channel", "-1"]) == 2
 
 
 def test_exit_2_on_out_of_range_agent_channel():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--agent-channel", "9"]) == 2
 
 
 # --- nonsensical / conflicting flags --------------------------------------
 
 def test_exit_2_on_negative_onset():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--onset", "-5"]) == 2
 
 
 def test_exit_2_on_suite_combined_with_stereo():
-    assert cli.main(["run", "--suite", "--stereo", _bundled("01-hard-interruption")]) == 2
+    assert cli._dispatch(["run", "--suite", "--stereo", _bundled("01-hard-interruption")]) == 2
 
 
 def test_exit_2_on_suite_combined_with_caller_agent():
-    assert cli.main(["run", "--suite", "--caller", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--suite", "--caller", _bundled("01-hard-interruption"),
                      "--agent", _bundled("01-hard-interruption")]) == 2
 
 
@@ -220,7 +220,7 @@ def test_exit_2_on_unknown_stack():
     import pytest
     # argparse rejects an out-of-choices --stack with a usage error (SystemExit 2).
     with pytest.raises(SystemExit) as exc:
-        cli.main(["run", "--stereo", _bundled("01-hard-interruption"), "--stack", "notreal"])
+        cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"), "--stack", "notreal"])
     assert exc.value.code == 2
 
 
@@ -233,11 +233,11 @@ def test_unicode_and_space_path_scores_cleanly(tmp_path):
     # zeros carry no caller speech, so the honest outcome is not-scorable (exit 2,
     # usable-input contract); the point is that the unicode path resolves and the
     # tool answers cleanly without a crash.
-    assert cli.main(["run", "--stereo", str(p), "--expect", "hold", "--format", "json"]) == 2
+    assert cli._dispatch(["run", "--stereo", str(p), "--expect", "hold", "--format", "json"]) == 2
 
 
 def test_valid_channel_indices_still_pass():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--caller-channel", "0", "--agent-channel", "1"]) == 0
 
 
@@ -301,7 +301,7 @@ def test_fifo_contract_pack_is_refused_not_hung(tmp_path):
     """`hotato contract pack` hashes each bundle member via a raw open(); a bundle
     whose audio is a FIFO (not a symlink) must refuse, not hang (was exit 124)."""
     out = tmp_path / "out"
-    rc = cli.main(["contract", "create", "--stereo",
+    rc = cli._dispatch(["contract", "create", "--stereo",
                    _bundled("01-hard-interruption"), "--onset", "2.0",
                    "--expect", "yield", "--id", "t1", "--out", str(out)])
     assert rc == 0
@@ -312,7 +312,7 @@ def test_fifo_contract_pack_is_refused_not_hung(tmp_path):
     os.remove(wavs[0])
     os.mkfifo(wavs[0])
     proc = subprocess.run(
-        [sys.executable, "-m", "hotato", "contract", "pack", str(bundle)],
+        [sys.executable, "-m", "hotato", "pin", "--pack", str(bundle)],
         capture_output=True, text=True, timeout=30)
     assert proc.returncode != 124 and "not a regular file" in (
         proc.stdout + proc.stderr), (

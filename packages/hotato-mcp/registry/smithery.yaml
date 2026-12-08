@@ -5,26 +5,7 @@ startCommand:
   type: stdio
   configSchema:
     type: object
-    properties:
-      inputDir:
-        type: string
-        description: >-
-          Directory the server may read recordings, contracts and scenario files
-          from (HOTATO_MCP_INPUT_DIR). Default: the server's working directory,
-          the OS temp directory and hotato's bundled fixtures.
-      reportDir:
-        type: string
-        description: >-
-          Directory voice_eval_run may write HTML reports into
-          (HOTATO_MCP_REPORT_DIR). Default: the OS temp directory.
+    properties: {}
   commandFunction: |-
-    (config) => ({
-      command: 'uvx',
-      args: ['--from', 'hotato[mcp]', 'hotato-mcp'],
-      env: Object.assign(
-        {},
-        config.inputDir ? { HOTATO_MCP_INPUT_DIR: config.inputDir } : {},
-        config.reportDir ? { HOTATO_MCP_REPORT_DIR: config.reportDir } : {}
-      )
-    })
+    () => ({ command: 'uvx', args: ['--from', 'hotato', 'hotato-mcp'] })
   exampleConfig: {}

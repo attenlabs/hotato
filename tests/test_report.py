@@ -7,7 +7,6 @@ on it is a real measurement the scorer produced, and no accuracy percentage or
 other vendor name ever leaks onto the page.
 """
 
-import json
 import re
 
 import pytest
@@ -170,7 +169,7 @@ def test_report_single_recording_fail_path(tmp_path):
         "data", "audio", "01-hard-interruption.example.wav"))
     out = tmp_path / "single.html"
     # An impossible bound forces a FAIL so the chip / reasons / fix all render.
-    code = cli.main(["report", "--stereo", wav, "--max-time-to-yield", "0.0",
+    code = cli._dispatch(["report", "--stereo", wav, "--max-time-to-yield", "0.0",
                      "--out", str(out)])
     assert code == 1
     html = out.read_text(encoding="utf-8")
@@ -182,83 +181,13 @@ def test_report_single_recording_fail_path(tmp_path):
 
 def test_report_cli_writes_self_contained_file(tmp_path):
     out = tmp_path / "suite.html"
-    code = cli.main(["report", "--suite", "barge-in", "--out", str(out)])
+    code = cli._dispatch(["report", "--suite", "barge-in", "--out", str(out)])
     assert code == 0
     assert out.exists()
     html = out.read_text(encoding="utf-8")
     _assert_no_fetched_assets(html)
     assert "%" not in html
     assert html.count('<svg class="tl-svg"') == 8
-
-
-def test_doctor_demo_runs_end_to_end_and_exits_zero(tmp_path):
-    out = tmp_path / "doctor.html"
-    # --demo self-test, offline, no browser launch: writes the report, exits 0.
-    code = cli.main(["doctor", "--demo", "--no-open", "--out", str(out)])
-    assert code == 0
-    assert out.exists()
-    html = out.read_text(encoding="utf-8")
-    assert html.count('<svg class="tl-svg"') == 8
-    _assert_no_fetched_assets(html)
-    assert "%" not in html
-
-
-def test_doctor_defaults_to_self_test_without_a_recording(tmp_path):
-    out = tmp_path / "doctor2.html"
-    # No recording and no --demo: still falls back to the bundled self-test.
-    code = cli.main(["doctor", "--no-open", "--out", str(out)])
-    assert code == 0
-    assert out.exists()
-
-
-def test_doctor_format_json_emits_only_the_envelope_on_stdout(tmp_path, capsys):
-    # Mirrors `demo --format json`: stdout is the pure machine envelope, the
-    # report path and every human-readable line land on stderr instead.
-    out = tmp_path / "doctor3.html"
-    code = cli.main(["doctor", "--demo", "--no-open", "--format", "json",
-                      "--out", str(out)])
-    assert code == 0
-    cap = capsys.readouterr()
-    env = json.loads(cap.out)  # raises if stdout carries anything but JSON
-    assert env["tool"] == "hotato"
-    assert "ok" not in env
-    assert f"report: {out}" in cap.err
-    assert cap.out.strip().endswith("}")  # nothing appended after the envelope
-    assert out.exists()
-
-
-def test_doctor_format_json_scores_a_real_recording(tmp_path, capsys):
-    from importlib import resources
-
-    wav = str(resources.files("hotato").joinpath(
-        "data", "audio", "01-hard-interruption.example.wav"))
-    out = tmp_path / "doctor4.html"
-    code = cli.main(["doctor", "--stereo", wav, "--no-open", "--format", "json",
-                      "--out", str(out)])
-    env = json.loads(capsys.readouterr().out)
-    assert env["mode"] == "single"
-    assert code == env["exit_code"]
-
-
-def test_doctor_format_json_stdout_stays_pure_without_no_open(
-        tmp_path, capsys, monkeypatch):
-    # H-05 regression: without --no-open on a headless machine, _try_open's
-    # fallback hint lands on stderr; stdout carries exactly one JSON document.
-    import webbrowser
-
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setattr(webbrowser, "open", lambda url: False)
-    out = tmp_path / "doctor-pure.html"
-    code = cli.main(["doctor", "--demo", "--format", "json", "--out", str(out)])
-    assert code == 0
-    cap = capsys.readouterr()
-    env = json.loads(cap.out)  # raises if anything trails the envelope
-    assert env["tool"] == "hotato"
-    assert cap.out.strip().endswith("}")  # nothing after the closing brace
-    assert "open it in your browser" in cap.err
-    assert "open it in your browser" not in cap.out
-    assert out.exists()
 
 
 # --- audio embedding (--embed-audio) ---------------------------------------
@@ -292,7 +221,7 @@ def test_embed_audio_one_player_per_event_still_zero_external_requests():
 
 def test_embed_audio_single_recording_via_cli(tmp_path):
     out = tmp_path / "single-embedded.html"
-    code = cli.main(["report", "--stereo", _bundled_wav(), "--embed-audio",
+    code = cli._dispatch(["report", "--stereo", _bundled_wav(), "--embed-audio",
                      "--out", str(out)])
     assert code == 0
     html = out.read_text(encoding="utf-8")
@@ -313,7 +242,7 @@ def test_embed_audio_oversize_file_is_noted_and_skipped(monkeypatch):
 
 def test_embed_audio_with_md_format_is_a_clean_usage_error(tmp_path):
     out = tmp_path / "r.md"
-    code = cli.main(["report", "--suite", "barge-in", "--format", "md",
+    code = cli._dispatch(["report", "--suite", "barge-in", "--format", "md",
                      "--embed-audio", "--out", str(out)])
     assert code == 2
     assert not out.exists()
@@ -321,27 +250,13 @@ def test_embed_audio_with_md_format_is_a_clean_usage_error(tmp_path):
 
 def test_report_cli_prints_total_size_when_embedding(tmp_path, capsys):
     out = tmp_path / "suite-embedded.html"
-    code = cli.main(["report", "--suite", "barge-in", "--embed-audio",
+    code = cli._dispatch(["report", "--suite", "barge-in", "--embed-audio",
                      "--out", str(out)])
     assert code == 0
     err = capsys.readouterr().err
     assert "report size:" in err
     assert f"{out.stat().st_size} bytes" in err
     assert out.read_text(encoding="utf-8").count("<audio") == 8
-
-
-def test_doctor_embeds_audio_for_a_recording_but_not_for_self_test(tmp_path):
-    rec = tmp_path / "doctor-rec.html"
-    code = cli.main(["doctor", "--stereo", _bundled_wav(), "--no-open",
-                     "--out", str(rec)])
-    assert code == 0
-    html = rec.read_text(encoding="utf-8")
-    assert "<audio" in html and "data:audio/wav;base64," in html
-
-    demo = tmp_path / "doctor-demo.html"
-    code = cli.main(["doctor", "--demo", "--no-open", "--out", str(demo)])
-    assert code == 0
-    assert "<audio" not in demo.read_text(encoding="utf-8")
 
 
 # --- audio_reference (fleet) vs self_contained (local) export split ---------

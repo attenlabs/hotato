@@ -30,7 +30,6 @@ from pathlib import Path
 import pytest
 
 from hotato import assert_ as A
-from hotato import cli
 from hotato import metrics as M
 from hotato import rubric as R
 
@@ -474,66 +473,3 @@ def _example_args(*extra):
             "--metrics", str(EXAMPLE / "hotato_metrics"), *extra]
 
 
-def test_bundled_example_runs_green(capsys):
-    rc = cli.main(_example_args("--trace", str(EXAMPLE / "voice_trace.jsonl"), "--format", "json"))
-    env = json.loads(capsys.readouterr().out)
-    assert rc == 0
-    custom = [r for r in env["results"] if r["kind"] == "custom"]
-    assert len(custom) == 3 and all(r["status"] == "PASS" for r in custom)
-
-
-def test_bundled_example_refuses_without_the_trace(capsys):
-    # the example's assertions file sets inconclusive_policy: refuse
-    rc = cli.main(_example_args())
-    out = capsys.readouterr().out
-    assert rc == 2
-    assert "needs trace, which was not supplied" in out
-    assert "(custom metric claim_backed_by_tool" in out
-
-
-def test_cli_assert_metrics_lists_the_example(capsys):
-    rc = cli.main(["assert", "metrics", "--metrics", str(EXAMPLE / "hotato_metrics"),
-                   "--format", "json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert rc == 0
-    names = {m["name"]: m for m in payload["metrics"]}
-    assert set(names) == {"greets_with_name", "max_agent_turn_words", "claim_backed_by_tool"}
-    assert names["claim_backed_by_tool"]["needs"] == ["transcript", "spans"]
-    assert all(m["lane"] == "deterministic" for m in payload["metrics"])
-
-
-def test_cli_missing_metrics_path_is_exit_2(tmp_path, capsys):
-    rc = cli.main(["assert", "metrics", "--metrics", str(tmp_path / "nope")])
-    assert rc == 2
-
-
-def test_conversation_test_runs_both_lanes_and_reports_label_custom(tmp_path, capsys):
-    _plugin(tmp_path, GREET, name="det.py")
-    folder = _plugin(tmp_path, JUDGED, name="judged.py")
-    tx = tmp_path / "t.json"
-    tx.write_text(json.dumps(TRANSCRIPT), encoding="utf-8")
-    test_doc = {
-        "kind": "hotato.conversation-test", "version": 1, "id": "custom-demo",
-        "agent": "a",
-        "assertions": {
-            "deterministic": [_custom("named", "greets")],
-            "rubric": [{"id": "polite", "kind": "custom", "metric": "polite"}],
-        },
-    }
-    tf = tmp_path / "custom.conversation-test.json"
-    tf.write_text(json.dumps(test_doc), encoding="utf-8")
-    rc = cli.main(["test", "run", str(tf), "--agent", "a", "--transcript", str(tx),
-                   "--metrics", str(folder), "--format", "json"])
-    result = json.loads(capsys.readouterr().out)
-    assert rc == 0
-    assert result["assertions"]["results"][0]["custom"]["metric"] == "greets"
-    assert result["rubric"]["results"][0]["custom"]["metric"] == "polite"
-    assert result["assertions"]["summary"]["deterministic"]["pass"] == 1
-
-    from hotato import report as RP
-
-    html = RP._assertions_section(result["assertions"], result["rubric"])
-    assert "custom metric greets v1" in html and "rubric · custom" in html
-    md = "\n".join(RP._assertions_md(result["assertions"], result["rubric"]))
-    assert "custom metric greets v1" in md
-    assert "local-judge:8b (declared by the plugin)" in md

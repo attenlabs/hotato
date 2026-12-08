@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hotato.dev/schema/output.v1.json",
+  "title": "hotato command output, --format json",
+  "description": "The stable top-level keys each public command prints with --format json; every other key is additive. Exit 2 prints error.v1.json instead. tests/test_agent_layer.py runs the five commands and checks their output against $defs.",
+  "$defs": {
+    "check": {
+      "description": "One recording: kind autopsy, with the autopsy id pin takes. A folder: kind scan-folder.",
+      "type": "object",
+      "required": ["tool", "kind", "schema_version", "id", "incidents", "report_path"],
+      "properties": {
+        "tool": { "const": "hotato" },
+        "kind": { "enum": ["autopsy", "scan-folder"] },
+        "id": { "type": "string", "description": "apx-<12 hex>: the autopsy id hotato pin takes" },
+        "incidents": { "type": ["array", "object"], "description": "one recording (kind autopsy): an array, each with kind, t_sec, severity, measurements and, with --platform, fix; a folder (kind scan-folder): counts by severity, {critical, warning}" },
+        "report_path": { "type": "string", "description": "the self-contained HTML report" }
+      }
+    },
+    "scan": {
+      "description": "A folder: scan-folder (like check on a folder). --stereo WAV: scan (candidate moments). --from STACK: analyze (the pulled calls).",
+      "type": "object",
+      "required": ["tool", "kind", "schema_version"],
+      "properties": {
+        "tool": { "const": "hotato" },
+        "kind": { "enum": ["scan-folder", "scan", "analyze"] }
+      }
+    },
+    "pin": {
+      "type": "object",
+      "required": ["tool", "kind", "id", "dir", "pin", "prove"],
+      "properties": {
+        "tool": { "const": "hotato" },
+        "kind": { "const": "pin" },
+        "id": { "type": "string", "description": "the contract id" },
+        "dir": { "type": "string", "description": "the contract bundle, contracts/<id>.hotato" },
+        "prove": { "type": "string", "description": "the command that checks it" }
+      }
+    },
+    "prove": {
+      "type": "object",
+      "required": ["tool", "schema_version", "overall", "lanes", "content_id"],
+      "properties": {
+        "tool": { "const": "hotato" },
+        "schema_version": { "const": "hotato.proof.v1" },
+        "overall": { "type": "string" },
+        "lanes": { "type": "array", "description": "one per lane: lane, verdict, counts, and refusal when refused" }
+      }
+    },
+    "init": {
+      "type": "object",
+      "required": ["tool", "kind", "next"],
+      "properties": {
+        "tool": { "const": "hotato" },
+        "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents"] },
+        "files": { "type": "array", "description": "each file written, skipped or planned" },
+        "next": { "type": "array", "items": { "type": "string" }, "description": "the commands to run next" }
+      }
+    }
+  }
+}

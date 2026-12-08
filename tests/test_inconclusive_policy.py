@@ -30,7 +30,6 @@ from importlib import resources
 import pytest
 
 from hotato import assert_ as A
-from hotato import cli
 
 # --- helpers ----------------------------------------------------------------
 
@@ -266,53 +265,3 @@ def _write(tmp_path, text, name="assertions.yaml"):
     return str(p)
 
 
-def test_cli_flag_gates_an_inconclusive_only_run(tmp_path, capsys):
-    # No transcript/trace passed -> the phrase assertion is INCONCLUSIVE.
-    assertions = _write(tmp_path, _PHRASE_DOC)
-    assert cli.main(["assert", "run", "--assertions", assertions]) == 0           # default report
-    assert cli.main([
-        "assert", "run", "--assertions", assertions, "--inconclusive-policy", "fail",
-    ]) == 1
-    assert cli.main([
-        "assert", "run", "--assertions", assertions, "--inconclusive-policy", "refuse",
-    ]) == 2
-
-
-def test_cli_flag_overrides_the_document_key(tmp_path):
-    # The file declares refuse; the flag forces report back -> exit 0.
-    assertions = _write(tmp_path, _PHRASE_DOC_REFUSE)
-    assert cli.main(["assert", "run", "--assertions", assertions]) == 2           # doc's refuse honored
-    assert cli.main([
-        "assert", "run", "--assertions", assertions, "--inconclusive-policy", "report",
-    ]) == 0                                                                        # flag wins
-
-
-def test_cli_json_output_carries_the_policy_and_validates(tmp_path, capsys):
-    assertions = _write(tmp_path, _PHRASE_DOC_FAIL)
-    capsys.readouterr()
-    rc = cli.main(["assert", "run", "--assertions", assertions, "--format", "json"])
-    assert rc == 1
-    env = json.loads(capsys.readouterr().out)
-    assert env["inconclusive_policy"] == "fail"
-    assert env["results"][0]["status"] == "INCONCLUSIVE"
-    _validate(env)
-
-
-def test_cli_bad_policy_value_in_file_is_usage_error(tmp_path):
-    assertions = _write(
-        tmp_path, "version: 1\ninconclusive_policy: nope\n" + _PHRASE_DOC.split("\n", 1)[1]
-    )
-    assert cli.main(["assert", "run", "--assertions", assertions]) == 2
-
-
-def test_cli_text_output_surfaces_a_non_default_policy(tmp_path, capsys):
-    assertions = _write(tmp_path, _PHRASE_DOC)
-    capsys.readouterr()
-    # default report: text output does not mention the policy (byte-compat)
-    cli.main(["assert", "run", "--assertions", assertions])
-    assert "inconclusive_policy" not in capsys.readouterr().out
-    # refuse: the reason for the exit-2 is surfaced
-    cli.main([
-        "assert", "run", "--assertions", assertions, "--inconclusive-policy", "refuse",
-    ])
-    assert "inconclusive_policy: refuse" in capsys.readouterr().out

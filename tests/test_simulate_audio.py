@@ -20,7 +20,6 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
 from hotato import scenario as SC
 from hotato import simulate as SIM
 from hotato import simulate_audio as SA
@@ -57,32 +56,6 @@ def _goertzel(x, rate, f):
 
 
 # --- validation ----------------------------------------------------------------
-
-@pytest.mark.parametrize("persona,frag", [
-    ({"dtmf": [{"digits": "12X", "at_s": 1}]}, "DTMF keys"),
-    ({"dtmf": [{"digits": "1"}]}, "at_s"),
-    ({"dtmf": []}, "non-empty list"),
-    ({"ivr": {"menu_path": []}}, "menu_path"),
-    ({"ivr": {"menu_path": [{"for": "billing"}]}}, "press"),
-    ({"ivr": {"menu_path": ["1"], "interval_s": 0}}, "interval_s"),
-    ({"noise": {"kind": "thunder"}}, "noise.kind"),
-    ({"noise": {"kind": "file"}}, "category"),
-    ({"noise": {"kind": "file", "category": "../etc"}}, "category"),
-    ({"noise": {"kind": "white", "snr_db": 99}}, "snr_db"),
-    ({"channel": {"codec": "opus"}}, "codec"),
-    ({"channel": {"codec": "mulaw", "sample_rate": 16000}}, "8000"),
-    ({"channel": {"packet_loss": 0.9}}, "packet_loss"),
-    ({"voice": {"engine": "espeak"}}, "voice.engine"),
-    ({"voice": {}}, "engine"),
-    ({"barge_in": {"jitter_ms": -1}}, "jitter_ms"),
-])
-def test_bad_realism_values_exit_2(persona, frag, tmp_path):
-    doc = _base(**persona)
-    with pytest.raises(ValueError, match=frag):
-        SC.validate_scenario_doc(doc)
-    path = tmp_path / "s.json"
-    path.write_text(json.dumps(doc), encoding="utf-8")
-    assert cli.main(["simulate", str(path)]) == 2
 
 
 def test_barge_in_needs_interruptions():
@@ -351,21 +324,6 @@ def test_kokoro_engine_with_a_fake_module(tmp_path):
     assert t["end"] - t["start"] == pytest.approx(0.2, abs=0.002)
 
 
-def test_missing_kokoro_extra_is_a_clean_exit_2(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "kokoro", None)
-    with pytest.raises(V.VoiceUnavailable, match=r"hotato\[kokoro\]"):
-        V.KokoroVoice("af_heart")
-    code = cli.main(["simulate", "fast-interrupter", "--out", str(tmp_path),
-                     "--audio", "--tts", "kokoro"])
-    assert code == 2
-
-
-def test_audio_flag_needs_out_and_refuses_matrix(tmp_path):
-    assert cli.main(["simulate", "fast-interrupter", "--audio"]) == 2
-    assert cli.main(["simulate", "fast-interrupter", "--audio", "--tts", "piper",
-                     "--out", str(tmp_path / "p")]) == 2  # no --piper-voices
-
-
 def test_missing_audiomentations_is_a_clean_error(monkeypatch):
     monkeypatch.setitem(sys.modules, "audiomentations", None)
     with pytest.raises(ValueError, match=r"hotato\[augment\]"):
@@ -416,18 +374,6 @@ def test_piper_engine_passes_length_scale_for_speaking_rate(tmp_path):
     assert len(argv) == 2 and argv[0][-2:] == ["--length_scale", "0.8000"]
     assert rec["voice"]["id"] == "en_GB-alan-medium"
     assert rec["voice"]["settings"]["length_scale"] == 0.8
-
-
-def test_cli_simulate_audio_json(tmp_path, capsys):
-    out = tmp_path / "run"
-    assert cli.main(["simulate", "noisy-line-caller", "--out", str(out), "--audio",
-                     "--format", "json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    audio = payload["runs"][0]["audio"]
-    assert audio["voice"] == "tone:bm_lewis" or audio["voice"].startswith("tone:")
-    assert audio["sample_rate"] == 8000
-    assert (out / "caller.wav").is_file() and (out / "caller_audio.json").is_file()
-    assert (out / "conversation.json").is_file()
 
 
 def test_fetch_musan_extracts_only_the_noise_subset_offline(tmp_path):

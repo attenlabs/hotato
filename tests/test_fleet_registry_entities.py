@@ -7,11 +7,9 @@ validates a deployment_receipt against its shipped JSON Schema.
 """
 import json
 import sqlite3
-from importlib import resources
 
 import pytest
 
-from hotato.fleet import canary
 from hotato.fleet.registry import Registry
 
 
@@ -152,39 +150,3 @@ def test_set_recording_privacy_partial_update(tmp_path):
     reg.close()
 
 
-def test_deployment_receipt_helper_is_pure_and_deterministic():
-    r1 = canary.deployment_receipt("canary", agent_id="bot-a", variant_id="v1",
-                                   config_hash="cfg", prior_revision=4, detail={"plan": "5pct"})
-    r2 = canary.deployment_receipt("canary", agent_id="bot-a", variant_id="v1",
-                                   config_hash="cfg", prior_revision=4, detail={"plan": "5pct"})
-    assert r1 == r2                                  # deterministic
-    assert len(r1["receipt_digest"]) == 64
-    assert r1["kind"] == "canary" and r1["schema_version"] == "1"
-    # a different field changes the digest
-    r3 = canary.deployment_receipt("rollback", agent_id="bot-a", prior_revision=3)
-    assert r3["receipt_digest"] != r1["receipt_digest"]
-    with pytest.raises(ValueError):
-        canary.deployment_receipt("upsell", agent_id="bot-a")
-
-
-def test_deployment_receipt_validates_against_schema_and_persists(tmp_path):
-    rec = canary.deployment_receipt("canary", agent_id="bot-a", variant_id="v1",
-                                    config_hash="cfg", prior_revision=4, detail={"plan": "5pct"})
-    # persists uniformly through the registry
-    reg = Registry(home=str(tmp_path))
-    reg.add_deployment_receipt("wsA", "dr1", agent_id=rec["agent_id"], kind=rec["kind"],
-                               variant_id=rec["variant_id"], config_hash=rec["config_hash"],
-                               prior_revision=rec["prior_revision"],
-                               detail_json=json.dumps(rec["detail"]),
-                               receipt_digest=rec["receipt_digest"])
-    got = reg.list_deployment_receipts("wsA")
-    assert got and got[0]["receipt_digest"] == rec["receipt_digest"]
-    reg.close()
-
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads(resources.files("hotato").joinpath(
-        "schema", "deployment_receipt.v1.json").read_text(encoding="utf-8"))
-    jsonschema.validate(instance=rec, schema=schema)
-    bad = dict(rec); bad["kind"] = "upsell"          # not an allowed kind
-    with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(instance=bad, schema=schema)

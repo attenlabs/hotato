@@ -18,10 +18,8 @@ pins guarantee a new user has a working path:
   ``'kind' must be 'hotato.scenario'``).
 """
 
-import json
 import os
 
-from hotato import cli
 from hotato import conversation_test as CT
 from hotato import scenario as SC
 from hotato import simulate as SIM
@@ -82,56 +80,4 @@ def test_conversation_test_doc_rejected_with_actionable_error():
 
 # --- the CLI end to end ------------------------------------------------------
 
-def test_cli_init_then_simulate_runs_end_to_end(tmp_path):
-    scn = tmp_path / "demo.scenario.json"
-    assert cli.main(["simulate", "--init", str(scn)]) == 0
-    assert scn.is_file()
-    # the init output loads through the REAL scenario loader
-    doc = SC.load_scenario_file(str(scn))
-    assert doc["kind"] == "hotato.scenario"
-    assert doc["id"] == "demo"
-    # ... and simulate renders it into an origin=simulated artifact (exit 0)
-    out = tmp_path / "sim"
-    code = cli.main(["simulate", str(scn), "--out", str(out)])
-    assert code == 0
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"
 
-
-def test_cli_init_id_derived_from_filename_stem(tmp_path):
-    scn = tmp_path / "refund.scenario.json"
-    assert cli.main(["simulate", "--init", str(scn)]) == 0
-    # ".scenario" + extension stripped from the stem
-    assert SC.load_scenario_file(str(scn))["id"] == "refund"
-
-
-def test_cli_init_refuses_overwrite_without_force(tmp_path):
-    scn = tmp_path / "demo.scenario.json"
-    assert cli.main(["simulate", "--init", str(scn)]) == 0
-    assert cli.main(["simulate", "--init", str(scn)]) == 2  # usage error, no clobber
-    assert cli.main(["simulate", "--init", str(scn), "--force"]) == 0
-
-
-def test_cli_example_runs_from_the_package(tmp_path):
-    out = tmp_path / "ex"
-    code = cli.main(["simulate", "--example", "--out", str(out)])
-    assert code == 0
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"
-
-
-def test_cli_example_refuses_a_stray_scenario(tmp_path):
-    scn = tmp_path / "demo.scenario.json"
-    cli.main(["simulate", "--init", str(scn)])
-    # --example and a positional scenario together is a usage error, not a silent pick
-    assert cli.main(["simulate", "--example", str(scn)]) == 2
-
-
-def test_cli_simulate_on_conversation_test_is_actionable(tmp_path, capsys):
-    ct = tmp_path / "ct.yaml"
-    cli.main(["scenario", "init", "myct", "--out", str(ct)])
-    capsys.readouterr()
-    code = cli.main(["simulate", str(ct)])
-    assert code == 2
-    err = capsys.readouterr().err
-    assert "--init" in err and "conversation-test" in err

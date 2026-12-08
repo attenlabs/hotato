@@ -258,7 +258,7 @@ def test_cli_dump_frames_flag_writes_json_and_roundtrips():
     tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
     tmp.close()
     try:
-        code = cli.main([
+        code = cli._dispatch([
             "run", "--stereo", _bundled_stereo("06-double-talk"),
             "--onset", "2.2", "--dump-frames", tmp.name, "--format", "json",
         ])
@@ -277,7 +277,7 @@ def test_cli_dump_frames_rejects_suite():
     target = os.path.join(tempfile.gettempdir(), "hotato_should_not_write.json")
     if os.path.exists(target):
         os.unlink(target)
-    code = cli.main(["run", "--suite", "barge-in", "--dump-frames", target])
+    code = cli._dispatch(["run", "--suite", "barge-in", "--dump-frames", target])
     assert code == 2
     assert not os.path.exists(target)
 

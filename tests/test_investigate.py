@@ -314,7 +314,7 @@ def test_investigate_demo_rejects_stack(tmp_path):
 
 def test_cli_investigate_demo_mode(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    code = cli.main(["investigate", "--demo", "--format", "json"])
+    code = cli._dispatch(["investigate", "--demo", "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert code == 0
     assert out["kind"] == "investigate"
@@ -495,7 +495,7 @@ def test_investigate_label_render_and_json(call_wav, tmp_path):
     assert payload["auto_id"] is True
 
 
-def test_investigate_label_prints_the_pr_create_next_step(call_wav, tmp_path):
+def test_investigate_label_prints_the_prove_next_step(call_wav, tmp_path):
     state = str(tmp_path / "state.json")
     result, _ = _investigate.run_investigate(call_wav, state_path=state)
     ref = result["next"][0]["ref"]
@@ -503,20 +503,16 @@ def test_investigate_label_prints_the_pr_create_next_step(call_wav, tmp_path):
         ref, expect="yield", out_dir=str(tmp_path / "contracts"),
     )
     text = _investigate.render_label_text(label_result)
-    # contract create's own immediate next step is still present ...
-    assert "hotato contract verify" in text
-    # ... and the ONE follow-up step is the pr create command bound to THIS
-    # bundle, which pr create accepts directly (it stages the bundle
-    # byte-identical under tests/hotato/contracts/ and opens the PR)
-    assert "hotato pr create --fixtures" in text
-    assert label_result["dir"] in text
-    assert "--repo OWNER/REPO" in text
+    # the ONE follow-up step is the prove gate over the directory the bundle
+    # was written into
+    assert "hotato prove --contracts" in text
+    assert "hotato pr create" not in text
 
     payload = _investigate.label_result_json(label_result)
     cmds = payload.get("next_commands", [])
     assert len(cmds) == 1
-    assert cmds[0].startswith("hotato pr create --fixtures ")
-    assert label_result["id"] in cmds[0]
+    assert cmds[0].startswith("hotato prove --contracts ")
+    assert str(tmp_path / "contracts") in cmds[0]
 
 
 def test_investigate_label_ladder_hidden_when_not_ci_ready():
@@ -661,26 +657,23 @@ def test_investigate_label_capture_origin_is_none_for_a_non_investigate_ref(
     assert "capture origin" not in text
 
 
-def test_cli_investigate_label_reviewer_flag(
+def test_cli_pin_promote_of_an_investigate_ref_keeps_the_reviewer(
     call_wav, tmp_path, monkeypatch, capsys,
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOTATO_ATTEST_KEY", "cli-reviewer-key")
-    code = cli.main(["investigate", call_wav, "--format", "json"])
+    code = cli._dispatch(["investigate", call_wav, "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     ref = out["next"][0]["ref"]
 
-    code = cli.main([
-        "investigate", "label", ref, "--expect", "yield",
+    code = cli._dispatch([
+        "pin", "--promote", ref, "--expect", "yield",
         "--reviewer", "cli-qa-erin",
         "--out", str(tmp_path / "contracts"), "--format", "json",
     ])
     label_out = json.loads(capsys.readouterr().out)
     assert code == 0
     assert label_out["contract"]["identity"]["reviewer"] == "cli-qa-erin"
-    assert (label_out["contract"]["label_record"]["reviewer_principal"]
-           == "cli-qa-erin")
-    assert label_out["contract"]["label_authority"] == "human-shared"
 
 
 # --- the persisted state file is a real candidate ref, reused elsewhere ---
@@ -708,43 +701,25 @@ def test_investigate_state_file_is_a_valid_candidate_ref(call_wav, tmp_path):
 
 def test_cli_investigate_source_mode(call_wav, tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    code = cli.main(["investigate", call_wav, "--format", "json"])
+    code = cli._dispatch(["investigate", call_wav, "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert code == 0
     assert out["kind"] == "investigate"
     assert out["total_candidates"] >= 1
 
 
-def test_cli_investigate_label_routes_through_two_tokens(
-    call_wav, tmp_path, monkeypatch, capsys,
-):
-    monkeypatch.chdir(tmp_path)
-    code = cli.main(["investigate", call_wav, "--format", "json"])
-    out = json.loads(capsys.readouterr().out)
-    ref = out["next"][0]["ref"]
-
-    code = cli.main([
-        "investigate", "label", ref, "--expect", "yield",
-        "--out", str(tmp_path / "contracts"), "--format", "json",
-    ])
-    label_out = json.loads(capsys.readouterr().out)
-    assert code == 0
-    assert label_out["kind"] == "investigate-label"
-    assert os.path.isdir(label_out["dir"])
-
-
 def test_cli_investigate_help_has_exit_codes_epilog():
     parser = cli.build_parser()
     for action in parser._actions:
         if isinstance(action, __import__("argparse")._SubParsersAction):
-            for name in ("investigate", "investigate label"):
+            for name in ("investigate",):
                 sub = action.choices[name]
                 assert "Exit codes:" in sub.format_help()
 
 
 def test_cli_investigate_usage_error_is_exit_2(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    code = cli.main(["investigate"])
+    code = cli._dispatch(["investigate"])
     assert code == 2
     err = capsys.readouterr().err
     assert "SOURCE" in err or "error" in err

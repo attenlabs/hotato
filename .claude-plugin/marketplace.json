@@ -4,13 +4,13 @@
     "name": "Attention Labs, Inc."
   },
   "metadata": {
-    "description": "Call forensics and regression guards for voice agents."
+    "description": "Find where your voice agent cuts callers off, and keep it fixed."
   },
   "plugins": [
     {
       "name": "hotato",
       "source": "./plugins/hotato",
-      "description": "Find what broke in a voice-agent call, pin it as a check, gate CI on it. Bundles the hotato MCP server and skills to test an agent's calls, debug turn-taking, add voice CI, red-team an agent and generate scenarios.",
+      "description": "Find where your voice agent cuts callers off, pin it, and prove the fix in CI. Bundles the hotato MCP server (check, scan, pin, prove, init) and three skills.",
       "version": "1.27.0",
       "homepage": "https://hotato.dev",
       "repository": "https://github.com/attenlabs/hotato",
@@ -19,10 +19,9 @@
         "voice-agents",
         "mcp",
         "ci",
-        "evals",
         "skills",
         "turn-taking",
-        "red-team"
+        "barge-in"
       ]
     }
   ]

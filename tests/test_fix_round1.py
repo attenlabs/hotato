@@ -31,14 +31,12 @@ import wave
 import pytest
 
 from hotato import capture as cap
-from hotato import cli, mcp_server
+from hotato import cli
 from hotato import compare as _compare
-from hotato import ingest as ing
 from hotato import verify as _verify
 from hotato.core import run_single
 from hotato.export import run_export
 from hotato.fixmap import classify_event, systemic_pointer
-from hotato.patch import build_patch
 
 SR = 16000
 
@@ -117,7 +115,7 @@ def test_onset_past_end_is_refused(tmp_path):
 
 def test_cli_onset_nan_exits_2_with_json_error(tmp_path, capsys):
     wav = _talking_stereo(tmp_path / "c.wav")
-    code = cli.main(["run", "--stereo", wav, "--onset", "nan",
+    code = cli._dispatch(["run", "--stereo", wav, "--onset", "nan",
                      "--format", "json", "--expect", "yield"])
     assert code == 2
     obj = json.loads(capsys.readouterr().out)
@@ -127,7 +125,7 @@ def test_cli_onset_nan_exits_2_with_json_error(tmp_path, capsys):
 
 def test_cli_onset_inf_exits_2_no_traceback(tmp_path, capsys):
     wav = _talking_stereo(tmp_path / "c.wav")
-    code = cli.main(["run", "--stereo", wav, "--onset", "inf",
+    code = cli._dispatch(["run", "--stereo", wav, "--onset", "inf",
                      "--format", "json", "--expect", "yield"])
     assert code == 2
     # a structured error, not a Python traceback on stderr
@@ -139,7 +137,7 @@ def test_cli_onset_inf_exits_2_no_traceback(tmp_path, capsys):
 def test_cli_run_on_directory_exits_2(tmp_path, capsys):
     d = tmp_path / "adir"
     d.mkdir()
-    code = cli.main(["run", "--stereo", str(d), "--format", "json"])
+    code = cli._dispatch(["run", "--stereo", str(d), "--format", "json"])
     assert code == 2
     assert "Traceback" not in capsys.readouterr().err
 
@@ -156,17 +154,9 @@ def test_cli_run_on_unreadable_file_exits_2(tmp_path, capsys):
     wav = _talking_stereo(tmp_path / "noperm.wav")
     os.chmod(wav, 0o000)
     try:
-        code = cli.main(["run", "--stereo", wav, "--format", "json"])
+        code = cli._dispatch(["run", "--stereo", wav, "--format", "json"])
     finally:
         os.chmod(wav, 0o644)
-    assert code == 2
-    assert "Traceback" not in capsys.readouterr().err
-
-
-def test_cli_patch_on_directory_exits_2(tmp_path, capsys):
-    d = tmp_path / "adir"
-    d.mkdir()
-    code = cli.main(["patch", str(d), "--format", "json"])
     assert code == 2
     assert "Traceback" not in capsys.readouterr().err
 
@@ -191,21 +181,6 @@ def test_export_csv_has_blank_onset_not_minus_one(tmp_path):
 
 
 # --- defect: patch structural validation (no raw KeyError) ------------------
-
-def test_patch_missing_target_is_clean_error():
-    with pytest.raises(ValueError, match="target"):
-        build_patch({"schema": "hotato.fixplan.v1"})
-
-
-def test_patch_propose_with_empty_change_is_clean_error():
-    plan = {
-        "schema": "hotato.fixplan.v1",
-        "target": {"stack": "vapi"},
-        "decision": "propose_one_step",
-        "changes": [{}],
-    }
-    with pytest.raises(ValueError, match="field"):
-        build_patch(plan)
 
 
 # --- defect: verify/compare on a verdict-less side -> not_scorable ----------
@@ -302,26 +277,6 @@ def _write_event(tmp_path, name, obj):
     return str(p)
 
 
-def test_ingest_rejects_file_scheme_recording_url(tmp_path):
-    ev = _write_event(tmp_path, "lk.json", {"recording_url": "file:///etc/hostname"})
-    with pytest.raises(ing.IngestError, match="scheme"):
-        ing.run_ingest("pipecat", event=ev)
-
-
-def test_ingest_rejects_data_scheme_recording_url(tmp_path):
-    ev = _write_event(tmp_path, "lk.json",
-                      {"recording_url": "data:text/plain;base64,AAAA"})
-    with pytest.raises(ing.IngestError, match="scheme"):
-        ing.run_ingest("pipecat", event=ev)
-
-
-def test_validate_recording_url_blocks_file_and_allows_https():
-    with pytest.raises(ing.IngestError):
-        ing._validate_recording_url("file:///etc/passwd", "pipecat")
-    assert ing._validate_recording_url(
-        "https://storage.test/x.wav", "pipecat") == "https://storage.test/x.wav"
-
-
 # --- defect: SSRF -- private/link-local/loopback IP block (default posture) --
 
 import pytest as _pytest
@@ -345,20 +300,6 @@ def test_capture_download_url_blocks_internal_ips_by_default(url, monkeypatch):
         cap._validate_download_url(url)
 
 
-@_pytest.mark.parametrize("url", [
-    "http://169.254.169.254/latest/meta-data/",
-    "http://127.0.0.1:6379/",
-    "http://10.1.2.3/x.wav",
-])
-def test_ingest_recording_url_blocks_internal_ips_by_default(url, monkeypatch):
-    """Same default-deny SSRF block on the untrusted webhook recording_url path
-    (the livekit/pipecat blind-SSRF primitive)."""
-    monkeypatch.delenv("HOTATO_ALLOW_PRIVATE_URLS", raising=False)
-    monkeypatch.delenv("HOTATO_INGEST_ALLOWED_HOSTS", raising=False)
-    with pytest.raises(ing.IngestError, match="non-public|SSRF|private|metadata"):
-        ing._validate_recording_url(url, "livekit")
-
-
 def test_ssrf_block_catches_hostname_resolving_to_private_ip(monkeypatch):
     """DNS-based SSRF: a public-looking hostname that RESOLVES to an internal IP
     is refused (the check inspects resolved addresses, not just the literal)."""
@@ -380,17 +321,6 @@ def test_ssrf_block_allows_public_ip_and_is_opt_outable(monkeypatch):
         "http://127.0.0.1:8080/rec.wav"
 
 
-def test_ingest_confines_recording_path_to_configured_dir(tmp_path, monkeypatch):
-    base = tmp_path / "egress"
-    base.mkdir()
-    monkeypatch.setenv("HOTATO_INGEST_DIR", str(base))
-    outside = tmp_path / "outside.wav"
-    outside.write_bytes(b"x")
-    ev = _write_event(tmp_path, "pc.json", {"recording_path": str(outside)})
-    with pytest.raises(ing.IngestError, match="outside"):
-        ing.run_ingest("pipecat", event=ev)
-
-
 # --- defect: patch curl shell-injection -------------------------------------
 
 def _propose_plan(stack, assistant_id, to):
@@ -408,26 +338,6 @@ def _propose_plan(stack, assistant_id, to):
             "risk": "low",
         }],
     }
-
-
-def test_patch_refuses_injected_assistant_id():
-    plan = _propose_plan("vapi", "abc; touch /tmp/pwned #", 3)
-    with pytest.raises(ValueError, match="valid platform id"):
-        build_patch(plan)
-
-
-def test_patch_curl_shell_quotes_the_body():
-    import shlex
-
-    from hotato.patch import _nest
-    malicious = "3'; touch /tmp/pwned; echo 'done"
-    plan = _propose_plan("vapi", "assistant-123", malicious)
-    out = build_patch(plan)
-    curl = out["artifact"]["curl"]
-    assert curl is not None
-    body = _nest("stopSpeakingPlan.numWords".split("."), malicious)
-    expected = shlex.quote(json.dumps(body, sort_keys=True))
-    assert expected in curl  # the body is a single, safely-quoted shell token
 
 
 # --- defect: capture never sends the API key off-domain ---------------------
@@ -516,65 +426,7 @@ def test_capture_millis_drops_key_on_offdomain_recording_url(tmp_path, monkeypat
 
 # --- defect: MCP report_path arbitrary overwrite ----------------------------
 
-def test_mcp_report_path_refuses_non_hotato_overwrite(tmp_path):
-    wav = _talking_stereo(tmp_path / "c.wav")
-    victim = tmp_path / "secret.txt"
-    victim.write_text("ssh-rsa AAAA... important", encoding="utf-8")
-    out = mcp_server._run_tool(stereo=wav, stack="generic", expect="yield",
-                               report_path=str(victim))
-    assert out["ok"] is False
-    # the victim file was NOT overwritten
-    assert victim.read_text(encoding="utf-8") == "ssh-rsa AAAA... important"
-
-
-def test_mcp_report_path_confined_to_report_dir(tmp_path, monkeypatch):
-    wav = _talking_stereo(tmp_path / "c.wav")
-    reports = tmp_path / "reports"
-    reports.mkdir()
-    monkeypatch.setenv("HOTATO_MCP_REPORT_DIR", str(reports))
-    escape = tmp_path / "escape.html"
-    out = mcp_server._run_tool(stereo=wav, stack="generic", expect="yield",
-                               report_path=str(escape))
-    assert out["ok"] is False
-    assert not escape.exists()
-    # inside the configured dir it works
-    ok = mcp_server._run_tool(stereo=wav, stack="generic", expect="yield",
-                              report_path=str(reports / "r.html"))
-    assert ok.get("ok") is not False
-    assert (reports / "r.html").exists()
-
 
 # --- defect: MCP input paths (stereo/caller/agent) unsandboxed ---------------
 
-def test_mcp_input_path_refuses_arbitrary_absolute_path(monkeypatch):
-    """Regression: stereo/caller/agent had NO sandbox, unlike report_path. An
-    LLM tool-caller (or untrusted content steering it) could point the tool at
-    any readable file on the host and get a spoken-timeline disclosure. The input
-    path must now be confined, returning the shared structured error, not a read."""
-    monkeypatch.delenv("HOTATO_MCP_INPUT_DIR", raising=False)
-    out = mcp_server._run_tool(stereo="/etc/hostname", expect="yield")
-    assert out["ok"] is False
-    assert "sandbox" in out["message"].lower() or "refusing to read" in out["message"].lower()
 
-
-def test_mcp_input_path_confined_to_input_dir(tmp_path, monkeypatch):
-    """When HOTATO_MCP_INPUT_DIR is set, only paths inside it are scorable."""
-    allowed = tmp_path / "inbox"
-    allowed.mkdir()
-    wav = _talking_stereo(allowed / "c.wav")
-    monkeypatch.setenv("HOTATO_MCP_INPUT_DIR", str(allowed))
-    # a real WAV outside the configured dir is refused
-    outside = _talking_stereo(tmp_path / "outside.wav")
-    out = mcp_server._run_tool(stereo=outside, expect="yield")
-    assert out["ok"] is False
-    # inside the configured dir it scores normally
-    ok = mcp_server._run_tool(stereo=wav, expect="yield")
-    assert ok.get("ok") is not False
-
-
-def test_mcp_guard_input_path_rejects_traversal(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOTATO_MCP_INPUT_DIR", str(tmp_path / "inbox"))
-    (tmp_path / "inbox").mkdir()
-    with pytest.raises(ValueError):
-        mcp_server._guard_input_path(
-            str(tmp_path / "inbox" / ".." / "escape.wav"), "stereo")

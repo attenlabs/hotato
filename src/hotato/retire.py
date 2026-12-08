@@ -1,18 +1,24 @@
-"""The retire-first release: which commands are going, and what replaces them.
+"""The removed commands, and what replaces them.
 
-One table (:data:`RETIRED`) is the single source of truth. A retired command
-keeps working exactly as before, prints one line to stderr naming its
-replacement, and is left out of ``--help``, ``hotato lab --help`` and the
-describe manifest's public listing. The removal itself is a later release.
+hotato 2.0 keeps one job: find where a voice agent cuts callers off, pin the
+moment, prove the fix in CI. The public commands are ``check``, ``scan``,
+``pin``, ``prove`` and ``init``. Every other command of 1.x is in
+:data:`REMOVED`: typing it prints one line to stderr (what to run instead, or
+where it went) and exits 2. hotato 1.x keeps every one of them
+(``pip install 'hotato<2'``).
+
+:data:`RETIRED` is the mechanism 1.27 used to warn before a removal (the
+command still runs and prints one line); it is empty in 2.0 and stays for the
+next deprecation.
 
 Two more things live here so the table and the code cannot drift apart:
 
-* :func:`fold` -- thin delegation. Where the replacement command did not yet
-  accept what the old one did (``check WAV --onset T``, ``scan --from vapi``,
-  ``pin --promote REF``, ``prove --badge F`` ...), the replacement's argv is
-  rewritten to the existing code path before parsing. Nothing is
-  re-implemented, so stdout stays byte-identical to the old command.
-* :data:`EXEMPT` -- commands the table does not retire yet, with the reason.
+* :func:`fold` -- thin delegation. Where a public command takes a form the
+  old code path implements (``check WAV --onset T``, ``scan --from vapi``,
+  ``pin --promote REF``, ``prove --badge F`` ...), its argv is rewritten to
+  that internal path before parsing. Nothing is re-implemented, so stdout
+  stays byte-identical. The internal names are no longer typed by users.
+* :data:`EXEMPT` -- hidden commands that still run as typed, with the reason.
 
 Standard library only.
 """
@@ -27,51 +33,55 @@ from typing import Optional
 #: Set to 1 to silence the one-line notice (stderr only; stdout is never touched).
 ENV_SILENCE = "HOTATO_NO_RETIRE_NOTICE"
 
+#: The release that removed the 1.x commands outside the one job.
+REMOVED_IN = "2.0.0"
+
+#: Where a command that moved out of the open-source package went.
+CONTACT = "contact@attentionlabs.ai"
+
 
 @dataclass(frozen=True)
 class Row:
-    old: str  # command path as typed after "hotato", e.g. "fixture create"
+    old: str  # command path as typed after "hotato", e.g. "contract inspect"
     wave: int  # 1 = nothing depends on it, 2 = merged into a front door, 3 = outside the one job
     new: Optional[str]  # replacement command words after "hotato"; None = no replacement
     why: str  # plain words: what the replacement is, or why there is none
     display: Optional[str] = None  # how the old form is written in the notice
     when: tuple = ()  # flags that select this variant of the same command (else the base row)
+    removed_in: str = REMOVED_IN  # the release a REMOVED row left the package
 
 
-def _r(old, wave, new, why, display=None, when=()):
-    return Row(old, wave, new, why, display, when)
+def _r(old, wave, new, why, display=None, when=(), removed_in=REMOVED_IN):
+    return Row(old, wave, new, why, display, when, removed_in)
 
 
-_BATTERY = ("--suite", "--scenarios")
-_SPLIT = ("--caller", "--agent")
-_BATTERY_WHY = ("scoring a scenario folder or the self-test battery is retired; "
-                "hotato bench run scores the frozen batteries")
-_SPLIT_WHY = "join the two mono files into one two-channel WAV first, then use hotato check"
+#: Commands that still run, print one line naming their replacement, and leave
+#: the next release. Empty in 2.0: every 1.27 row moved to :data:`REMOVED`.
+RETIRED: tuple = ()
+
+_MOVED = ("moved to a private repo; for access write to " + CONTACT
+          + ", or stay on 1.x: pip install 'hotato<2'")
+_CONV = "conversation tests " + _MOVED
+_UI = "use: hotato check WAV --out report.html to write the report; the local viewer " + _MOVED
 
 
+def _moved(old, what):
+    return _r(old, 3, None, f"{what} {_MOVED}")
 
-#: Every retired command path. A row also retires every path beneath it unless
-#: a longer row names that path (longest match wins).
-RETIRED: tuple = (
-    # ---- wave 1: nothing depends on them ---------------------------------
-    _r("leaderboard", 1, None, "the public leaderboard builder is retired"),
-    _r("optimize", 1, None,
-       "the prompt optimiser is retired; hotato tests turn-taking, it does not tune prompts"),
-    _r("pr", 1, None,
-       "the GitHub Action posts the PR comment; hotato init ci installs it"),
-    _r("issue", 1, None,
-       "opening a GitHub issue is an outward write; open the issue yourself"),
-    # ---- wave 2: fourteen ways to look at a call become check ------------
-    _r("run", 2, "check WAV --onset SECONDS --expect yield",
-       "check scores one moment of a call"),
-    _r("run", 2, None, _BATTERY_WHY, when=_BATTERY),
-    _r("run", 2, None, _SPLIT_WHY, when=_SPLIT),
+
+#: Commands removed from the package. They are not typed any more; the old
+#: name prints one line to stderr saying what to do instead, and exits 2.
+#: Matching is on the first word (after an optional ``lab``), or the first two
+#: words where a row names them.
+REMOVED: tuple = (
+    _r("import", 1, None,
+       "the third-party test-format importers are gone",
+       removed_in="1.27.0"),
+    # ---- merged into check ----------------------------------------------------
+    _r("run", 2, "check WAV --onset SECONDS --expect yield", "check scores one moment of a call"),
+    _r("autopsy", 2, "check", "the same command under its one name"),
     _r("report", 2, "check WAV --out report.html", "check writes the report"),
-    _r("report", 2, None, _BATTERY_WHY, when=_BATTERY),
-    _r("report", 2, None, _SPLIT_WHY, when=_SPLIT),
     _r("export", 2, "check WAV --format csv --out DIR", "check writes the event and frame CSV"),
-    _r("export", 2, None, _BATTERY_WHY, when=_BATTERY),
-    _r("export", 2, None, _SPLIT_WHY, when=_SPLIT),
     _r("doctor", 2, "check WAV", "check is the one front door"),
     _r("demo", 2, "check --demo --all", "check runs the demo calls"),
     _r("start", 2, "check --demo", "check --demo is the first run"),
@@ -79,115 +89,95 @@ RETIRED: tuple = (
     _r("plan", 2, "check --fix-plan RESULT.json", "check writes the fix plan"),
     _r("explain", 2, "check --explain RESULT.json", "check explains a result"),
     _r("investigate", 2, "check WAV --rank", "check ranks the moments"),
-    _r("investigate label", 2, "pin --promote CANDIDATE_REF --expect yield",
-       "pin saves the ranked moment"),
     _r("trust", 2, "check WAV --trust-only", "check runs the input-health gate"),
-    _r("autopsy", 2, "check", "the same command under its one name"),
-    # ---- wave 2: nine vendor commands (and pull/sweep/capture) -> scan --from
+    # ---- merged into scan --from ---------------------------------------------
     _r("capture", 2, "scan --from STACK --call-id ID", "scan pulls one call"),
     _r("pull", 2, "scan --from STACK --since WINDOW --limit N --dir DIR",
        "scan pulls and scores recent calls"),
     _r("sweep", 2, "scan --from STACK", "scan pulls, scores and reports"),
+    _r("setup", 2, "connect --setup STACK", "connect prints the capture setup"),
     _r("vapi", 2, "scan --from vapi", "--last is now --since, --output is now --out"),
     _r("retell", 2, "scan --from retell", "--last is now --since, --output is now --out"),
+    _r("twilio", 2, "scan --from twilio", "--last is now --since, --output is now --out"),
     _r("bland", 2, "scan --from bland", "--last is now --since, --output is now --out"),
     _r("synthflow", 2, "scan --from synthflow", "--last is now --since, --output is now --out"),
     _r("millis", 2, "scan --from millis", "--last is now --since, --output is now --out"),
-    _r("twilio", 2, "scan --from twilio", "--last is now --since, --output is now --out"),
     _r("telnyx", 2, "scan --from telnyx", "--last is now --since, --output is now --out"),
     _r("elevenlabs", 2, "scan --from elevenlabs", "--last is now --since, --output is now --out"),
     _r("cartesia", 2, "scan --from cartesia", "--last is now --since, --output is now --out"),
-    # ---- wave 2: save and re-check families become pin and prove ---------
-    _r("fixture", 2, None, "hotato pin saves a moment as a check"),
-    _r("fixture create", 2, "pin --stereo WAV --onset SECONDS --expect yield --id ID --out DIR",
-       "pin saves the moment"),
-    _r("fixture promote", 2, "pin --promote CANDIDATE_REF --expect yield --id ID --out DIR",
-       "pin saves the candidate moment"),
+    # ---- merged into pin and prove -------------------------------------------
+    _r("fixture", 2, "pin", "pin saves a moment as a check"),
+    _r("regression", 2, "pin", "pin saves a moment as a check"),
     _r("contract inspect", 2, "pin --inspect PATH", "pin opens a saved check"),
     _r("contract pack", 2, "pin --pack BUNDLE_DIR", "pin packs saved checks"),
     _r("contract unpack", 2, "pin --unpack ARCHIVE --out DIR", "pin unpacks saved checks"),
     _r("badge", 2, "prove --badge RESULT.json", "prove writes the badge"),
     _r("gauntlet", 2, "prove --gauntlet", "prove runs the stress suite"),
-    _r("gauntlet badge", 2, "prove --gauntlet --badge FILE", "prove writes the badge"),
-    _r("suite", 2, "prove --suite SUITE.yaml --agent ID", "prove runs the suite"),
-    _r("release", 2, "prove --release BASELINE CANDIDATE", "prove compares two releases"),
+    _r("battery", 2, "prove --gauntlet", "prove runs the stress suite"),
     _r("baseline", 2, "prove --tolerances TOLERANCES.yaml --before BASELINE.json --after CANDIDATE.json",
        "prove checks a candidate against the baseline"),
     _r("compare", 2, "prove --before BEFORE.wav --after AFTER.wav", "prove compares before and after"),
     _r("verify", 2, "prove --before RUN.json --after RUN.json", "prove compares before and after"),
     _r("candidate", 2, "prove --candidate hash|verify", "prove binds the candidate identity"),
-    _r("regression", 2, None, "pin saves a moment; regression prepare was one step around it"),
-    _r("record", 2, None, "a label record is internal to pin"),
-    # ---- wave 2: test families fold into test -----------------------------
-    _r("assert", 2, None, "hotato test runs assertions"),
-    _r("assert run", 2, "test run --assert FILE|PACK", "test runs assertions"),
-    _r("assert packs", 2, "test packs", "test lists the packs"),
-    _r("assert init", 2, None, "write the assertion file by hand; hotato test new scaffolds a test"),
-    _r("assert metrics", 2, None, "metric listing is retired"),
-    _r("rubric", 2, None, "hotato test runs rubrics"),
-    _r("rubric run", 2, "test run --rubric FILE|PACK", "test runs a rubric"),
-    _r("rubric calibrate", 2, "test calibrate", "test calibrates a rubric"),
-    _r("rubric packs", 2, "test packs --rubric", "test lists the rubric packs"),
-    _r("scenario", 2, None, "hotato test holds scenarios"),
-    _r("scenario init", 2, "test new NAME", "test new scaffolds a test"),
-    _r("scenario generate", 2, "test generate", "test generates scenarios"),
-    _r("scenario validate", 2, "test validate PATH", "test validates a scenario file"),
-    _r("generate", 2, "test new --from-prompt FILE", "test new drafts a test from a prompt"),
-    _r("conversation", 2, "test verify DIR", "test verifies a conversation artifact"),
-    # ---- wave 2: monitor and the local viewer -----------------------------
-    _r("ingest", 2, "monitor run --webhook --stack STACK", "monitor run takes the webhook"),
-    _r("serve", 2, "ui", "ui is the one local viewer"),
-    _r("console", 2, "ui --production-db PATH --score-production", "ui is the one local viewer"),
-    # ---- wave 2: cut, nothing replaces them ------------------------------
-    _r("setup", 2, "connect --setup STACK", "connect prints the capture setup"),
-    _r("team", 2, None, "scan shows the trend across runs"),
-    _r("benchmark", 2, None, "hotato bench scores the frozen set"),
-    _r("card", 2, None, "the share card is retired"),
-    _r("inspect", 2, None, "reading a vendor's turn-taking config is retired"),
-    _r("observe", 2, None, "cost lines are behind check --cost-config"),
-    _r("synth", 2, None, "synthetic clip generation is retired; hotato bench holds the frozen set"),
-    _r("battery", 2, None, "the robustness sweep is retired; prove --gauntlet is the stress suite"),
+    # ---- cut, nothing replaces them ------------------------------------------
+    _r("fix", 2, None, "run hotato check, then hotato pin, then hotato prove"),
+    _r("loop", 2, None, "run hotato check, then hotato pin, then hotato prove"),
+    _r("team", 2, None, "hotato scan shows the trend across runs"),
+    _r("observe", 2, None, "cost lines are behind hotato check --cost-config"),
+    _r("inspect", 2, None, "reading a vendor's turn-taking config is no longer in the package"),
     _r("patch", 2, None, "writing to a vendor's config is an outward write; edit it yourself"),
     _r("apply", 2, None, "writing to a vendor's config is an outward write; edit it yourself"),
-    _r("fix", 2, None, "the fix ladder is retired; run check, pin, then prove"),
-    _r("loop", 2, None, "run check, then pin, then prove"),
-    _r("production", 2, None, "the production store is internal; hotato monitor writes it and hotato ui shows it"),
-    # ---- wave 3: outside the one job (turn-taking regression tests) -------
-    _r("simulate", 3, None, "persona simulation is a separate product"),
-    _r("drive", 3, None, "re-running the live agent is an outward write"),
-    _r("telephony", 3, None, "placing calls is outside the one job"),
-    _r("caller", 3, None, "scripted callers are outside the one job"),
-    _r("load", 3, None, "load tests are outside the one job"),
-    _r("counterexample", 3, None, "the counterexample search is outside the one job"),
-    _r("fleet", 3, None, "the fleet control plane is outside the one job"),
+    _r("issue", 1, None, "opening a GitHub issue is an outward write; open the issue yourself"),
+    _r("pr create", 1, None, "the GitHub Action posts the PR comment; hotato init --ci github installs it"),
+    _r("card", 2, None, "the share card is no longer in the package"),
+    _r("synth", 2, None, "synthetic clip generation is no longer in the package"),
+    # ---- moved to a private repo ---------------------------------------------
+    _r("test", 3, None, _CONV),
+    _r("assert", 3, None, _CONV),
+    _r("rubric", 3, None, _CONV),
+    _r("scenario", 3, None, _CONV),
+    _r("generate", 3, None, _CONV),
+    _r("conversation", 3, None, _CONV),
+    _r("suite", 3, None, "the scenario suite runner " + _MOVED),
+    _moved("monitor", "monitoring"),
+    _moved("ingest", "monitoring"),
+    _moved("init webhook", "the webhook monitor worker"),
+    _moved("production", "the production store"),
+    _moved("trace", "the voice-trace bridge"),
+    _moved("metrics", "the metric catalog"),
+    _r("ui", 3, None, _UI),
+    _r("serve", 3, None, _UI),
+    _r("console", 3, None, _UI),
+    _moved("ui-console", "the team web app"),
+    _moved("cloud", "the team web app"),
+    _moved("fleet", "the fleet control plane"),
+    _moved("counterexample", "the counterexample search"),
+    _moved("leaderboard", "the public leaderboard builder"),
+    _moved("optimize", "the prompt optimiser"),
+    _moved("bench", "the frozen scenario batteries"),
+    _moved("benchmark", "the frozen scenario batteries"),
+    _moved("simulate", "persona simulation"),
+    _moved("drive", "re-running the live agent"),
+    _moved("telephony", "placing calls"),
+    _moved("caller", "scripted callers"),
+    _moved("load", "load tests"),
+    _moved("lab", "the lab toolkit"),
 )
 
-#: The release that removed the commands in :data:`REMOVED`.
-REMOVED_IN = "1.27.0"
 
-#: Commands removed from the package. They are no longer registered; typing the
-#: old name prints one line to stderr saying what to do instead, and exits 2.
-REMOVED: tuple = (
-    _r("import", 1, None,
-       "the third-party test-format importers are gone; write the case as a hotato test"),
-)
-
-
-#: Commands the table does not retire yet, and why. The proof-sprint kit
-#: (fulfil.build in the private repo hotato-ops) runs these four.
+#: Hidden commands that still run as typed, and why. The proof-sprint kit
+#: (fulfil.build in the private repo hotato-ops) runs the first four; the
+#: GitHub Action runs the last two.
 EXEMPT = {
     "analyze": "run by the proof-sprint kit; replaced by check FOLDER once the kit moves",
     "init starter": "run by the proof-sprint kit",
     "contract create": "run by the proof-sprint kit; replaced by pin once the kit moves",
-    "contract verify": "run by the proof-sprint kit and the pytest example it ships",
-    "metrics": "prints the metric catalog the metric pages are generated from; kept with it",
-    "pr comment": "run by the GitHub Action (ci/action), the first-run path; the other pr commands stay retired",
-    "suite run": "run by the GitHub Action (ci/action) in suite mode",
+    "contract verify": "run by the proof-sprint kit, the pytest example and the GitHub Action",
+    "pr comment": "run by the GitHub Action (ci/action) to render the PR comment",
     "record render": "run by the GitHub Action (ci/action) for the Failure Record set",
-    "monitor": "kept in this release; monitoring stays until its place in the one job is settled",
 }
 
-#: A retired command that stays live when one of these flags is present; every other form stays retired.
+#: A removed command that still runs when one of these flags is present.
 EXEMPT_WITH_FLAG = {
     "run": ("--suite",),  # hotato's own CI (.github/workflows/hotato.yml, scripts/pr_comment.py) scores the self-test suite
 }
@@ -199,7 +189,7 @@ for _row in RETIRED:
         _VARIANTS.setdefault(_row.old, []).append(_row)
 
 #: top-level parsers whose registered name contains a space (main() merges the two words)
-_LITERAL_TOP = frozenset({"investigate label"})
+_LITERAL_TOP: frozenset = frozenset()
 
 
 def _wording(row: Row) -> str:
@@ -231,15 +221,29 @@ def lookup(path, argv=()) -> Optional[Row]:
     return None
 
 
+def _flag_in(argv, flags) -> bool:
+    return any(t == f or t.startswith(f + "=") for f in flags for t in argv)
+
+
 def removed_row(argv) -> Optional[Row]:
-    """The :data:`REMOVED` row for an argv whose first word (after an optional
-    ``lab``) names a removed command, or None."""
+    """The :data:`REMOVED` row for an argv whose first word (or first two words)
+    after an optional ``lab`` names a removed command, or None."""
     toks = list(argv)
     if toks[:1] == ["lab"]:
         toks = toks[1:]
+        if not toks or toks[0] in ("-h", "--help"):
+            return next(r for r in REMOVED if r.old == "lab")
     if not toks:
         return None
-    return next((r for r in REMOVED if r.old == toks[0]), None)
+    if toks[0] in EXEMPT_WITH_FLAG and _flag_in(toks[1:], EXEMPT_WITH_FLAG[toks[0]]):
+        return None
+    two = " ".join(toks[:2])
+    row = (next((r for r in REMOVED if r.old == two), None)
+           or next((r for r in REMOVED if r.old == toks[0]), None))
+    if row is None and list(argv)[:1] == ["lab"]:
+        # anything under the lab group that is not its own row: the group went
+        return next(r for r in REMOVED if r.old == "lab")
+    return row
 
 
 def removed_notice(argv) -> Optional[str]:
@@ -247,7 +251,10 @@ def removed_notice(argv) -> Optional[str]:
     row = removed_row(argv)
     if row is None:
         return None
-    return f"hotato {row.display or row.old} was removed in {REMOVED_IN}: {row.why}"
+    head = f"hotato {row.display or row.old} was removed in {row.removed_in}: "
+    if row.new:
+        return head + f"use: hotato {row.new}"
+    return head + row.why
 
 
 def is_retired(path) -> bool:
@@ -433,15 +440,14 @@ def fold(parser, argv):
         return _fold_pin(rest)
     if head == "prove":
         return _fold_prove(rest)
-    if head == "test":
-        return _fold_test(rest)
     if head == "connect" and _has(rest, "--setup"):
         v, r = _take(rest, "--setup")
         return ["setup", "--stack"] + (v or []) + r
-    if head == "monitor" and rest[:1] == ["run"] and _has(rest, "--webhook"):
-        _, r = _take(rest[1:], "--webhook", 0)
-        return ["ingest"] + r
     return None
+
+
+# check's own fix-line flags (docs/FIX.md): a run carrying them stays in check.
+_FIX_FLAGS = ("--platform", "--from", "--call-id")
 
 
 def _fold_check(a, vf):
@@ -473,6 +479,9 @@ def _fold_check(a, vf):
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
             return ["analyze", pos[0]] + rest
+        if any(_has(a, f) for f in _FIX_FLAGS):
+            # the fix line lives in check itself, which writes --out too
+            return None
         return ["report", "--stereo", pos[0]] + rest
     if _has(a, "--onset"):
         pos = _positionals(a, vf)
@@ -495,7 +504,7 @@ def _fold_scan(a):
         return [stack, "health"] + _rename(r, {"--since": "--last", "--out": "--output"})
     if demo:
         return ["sweep"] + r  # --demo takes no stack: it sweeps the bundled calls
-    return ["sweep", "--stack", stack] + r
+    return None  # an unknown stack: `scan` itself refuses it with the next command
 
 
 def _fold_pin(a):
@@ -559,9 +568,6 @@ def _fold_prove(a):
     if _has(a, "--candidate"):
         v, r = _take(a, "--candidate")
         return ["candidate"] + (v or []) + r
-    if _has(a, "--release"):
-        v, r = _take(a, "--release", 2)
-        return ["release", "compare"] + (v or []) + r
     if _has(a, "--tolerances"):
         t, r = _take(a, "--tolerances")
         b, r = _take(r, "--before")
@@ -583,43 +589,6 @@ def _peek(a, flag):
     return None
 
 
-def _file_or_pack(v, file_flag):
-    """``--assert NAME|FILE``: a bare word is a bundled pack, anything with a path
-    separator or a file extension is a file."""
-    name = (v or [""])[0]
-    if name and os.sep not in name and "/" not in name and "." not in name:
-        return ["--pack", name]
-    return [file_flag] + list(v or [])
-
-
-def _fold_test(a):
-    if a[:1] == ["verify"]:
-        return ["conversation", "verify"] + a[1:]
-    if a[:1] == ["validate"]:
-        return ["scenario", "validate"] + a[1:]
-    if a[:1] == ["generate"]:
-        return ["scenario", "generate"] + a[1:]
-    if a[:1] == ["calibrate"]:
-        return ["rubric", "calibrate"] + a[1:]
-    if a[:1] == ["packs"]:
-        if _has(a, "--rubric"):
-            _, r = _take(a[1:], "--rubric", 0)
-            return ["rubric", "packs"] + r
-        return ["assert", "packs"] + a[1:]
-    if a[:1] == ["run"]:
-        r = a[1:]
-        if _has(r, "--assert"):
-            v, r = _take(r, "--assert")
-            return ["assert", "run"] + _file_or_pack(v, "--assertions") + r
-        if _has(r, "--rubric"):
-            v, r = _take(r, "--rubric")
-            return ["rubric", "run"] + _file_or_pack(v, "--rubrics") + r
-    if a[:1] == ["new"] and _has(a, "--from-prompt"):
-        v, r = _take(a[1:], "--from-prompt")
-        return ["generate", "--from-prompt"] + (v or []) + r
-    return None
-
-
 def add_fold_epilogs(parser) -> None:
     """Append "Replaces retired commands" to the --help of each command that
     took over another's job, generated from the table so it cannot drift."""
@@ -629,14 +598,14 @@ def add_fold_epilogs(parser) -> None:
     if top is None:
         return
     by_head: dict = {}
-    for r in RETIRED:
+    for r in REMOVED:
         if r.new and not r.when and r.new != r.new.split()[0]:
             by_head.setdefault(r.new.split()[0], []).append(r)
     for head, rows in by_head.items():
         sp = top.choices.get(head)
         if sp is None:
             continue
-        lines = ["", "", "Replaces retired commands (they still run and print this):"]
+        lines = ["", "", f"Replaces commands removed in {REMOVED_IN}:"]
         for r in rows:
             lines.append(f"  hotato {r.old}".ljust(26) + f" ->  hotato {r.new}")
         sp.epilog = (sp.epilog or "") + "\n".join(lines)
@@ -700,54 +669,13 @@ _FOLDED_FLAGS = {
         ("--badge", dict(metavar="RESULT", help="write the README badge JSON for a result (with --url)")),
         ("--url", dict(metavar="URL", help="with --badge: the public raw URL of the badge file")),
         ("--candidate", dict(metavar="hash|verify", help="hash or verify the candidate's identity")),
-        ("--release", dict(nargs=2, metavar=("BASELINE", "CANDIDATE"), help="compare two recorded releases")),
         ("--tolerances", dict(metavar="FILE", help="with --before and --after: the tolerance file")),
     ],
 }
 
-_FOLDED_SUBCOMMANDS = {
-    # new name -> (help, the retired command whose exit codes it carries)
-    "packs": ("list the bundled assertion packs (--rubric: the rubric packs)", "assert packs"),
-    "verify": ("verify a conversation artifact folder", "conversation verify"),
-    "validate": ("validate a scenario file or folder", "scenario validate"),
-    "generate": ("generate scenarios from an agent's prompt, docs or calls", "scenario generate"),
-    "calibrate": ("calibrate a judge rubric against labelled calls", "rubric calibrate"),
-}
-
-
-def _find(top, path):
-    """The registered parser for a command path (top-level subparsers action first)."""
-    import argparse as _ap
-
-    cur = top.choices[path[0]]
-    for tok in path[1:]:
-        nxt = next(a for a in cur._actions if isinstance(a, _ap._SubParsersAction))
-        cur = nxt.choices[tok]
-    return cur
-
-
-def _copy_arguments(src, dst) -> None:
-    """Give ``dst`` the arguments of ``src`` (so a replacement documents the same
-    flags and positionals as the retired command it delegates to)."""
-    import argparse as _ap
-    import copy
-
-    have = {o for a in dst._actions for o in a.option_strings}
-    for act in src._actions:
-        if isinstance(act, (_ap._HelpAction, _ap._SubParsersAction)):
-            continue
-        if any(o in have for o in act.option_strings):
-            continue
-        clone = copy.copy(act)
-        if act.option_strings:
-            clone.default = _ap.SUPPRESS
-            clone.required = False
-        dst._add_action(clone)
-
-
-def add_fold_flags(parser, epilog_factory) -> None:
-    """Register the replacement forms fold() accepts on check, scan, pin, prove,
-    test and monitor, so the parser, --help and `hotato describe` know them."""
+def add_fold_flags(parser, epilog_factory=None) -> None:
+    """Register the forms fold() accepts on check, scan, pin and prove, so the
+    parser, --help and `hotato describe` know them."""
     import argparse as _ap
 
     top = next((a for a in parser._actions if isinstance(a, _ap._SubParsersAction)), None)
@@ -762,31 +690,3 @@ def add_fold_flags(parser, epilog_factory) -> None:
             if flag in have:
                 continue
             sp.add_argument(flag, default=_ap.SUPPRESS, **kw)
-    test = top.choices.get("test")
-    if test is not None:
-        sub = next((a for a in test._actions if isinstance(a, _ap._SubParsersAction)), None)
-        if sub is not None:
-            for name, (help_text, codes_from) in _FOLDED_SUBCOMMANDS.items():
-                if name in sub.choices:
-                    continue
-                sp = sub.add_parser(
-                    name, help=help_text, description=help_text + ". Same arguments as the command it "
-                    f"replaces (hotato {codes_from}).",
-                    epilog=epilog_factory(f"test {name}"),
-                    formatter_class=_ap.RawDescriptionHelpFormatter)
-                _copy_arguments(_find(top, codes_from.split()), sp)
-        run = next((sp for n, sp in sub.choices.items() if n == "run"), None) if sub is not None else None
-        if run is not None:
-            have = {o for a in run._actions for o in a.option_strings}
-            for flag, kw in (("--assert", dict(metavar="FILE|PACK", help="run an assertions file or a bundled pack "
-                                                                         "(with --transcript, --stereo, --trace)")),
-                             ("--rubric", dict(metavar="FILE|PACK", help="run a judge rubrics file or a bundled pack"))):
-                if flag not in have:
-                    run.add_argument(flag, default=_ap.SUPPRESS, **kw)
-    mon = top.choices.get("monitor")
-    if mon is not None:
-        msub = next((a for a in mon._actions if isinstance(a, _ap._SubParsersAction)), None)
-        run = msub.choices.get("run") if msub is not None else None
-        if run is not None and "--webhook" not in {o for a in run._actions for o in a.option_strings}:
-            run.add_argument("--webhook", action="store_true", default=_ap.SUPPRESS,
-                             help="take one call-ended webhook payload instead of watching (with --stack, --event)")

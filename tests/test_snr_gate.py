@@ -262,7 +262,7 @@ def test_estimator_is_deterministic_and_sparse_speech_safe():
 
 def test_cli_snr_gate_refuses_noisy_pair(tmp_path, capsys):
     cp, ap = _noisy_pair(tmp_path)
-    code = cli.main([
+    code = cli._dispatch([
         "run", "--caller", cp, "--agent", ap, "--onset", str(ONSET),
         "--snr-gate-db", "22.0", "--format", "json",
     ])
@@ -276,7 +276,7 @@ def test_cli_snr_gate_refuses_noisy_pair(tmp_path, capsys):
 
 def test_cli_bare_flag_uses_the_default_floor(tmp_path, capsys):
     cp, ap = _write_pair(tmp_path, _channel(CALLER_SEG, 2), _channel(AGENT_SEG, 1))
-    code = cli.main([
+    code = cli._dispatch([
         "run", "--caller", cp, "--agent", ap, "--onset", str(ONSET),
         "--snr-gate-db", "--format", "json",
     ])
@@ -289,7 +289,7 @@ def test_cli_bare_flag_uses_the_default_floor(tmp_path, capsys):
 
 def test_cli_default_run_carries_no_estimate(tmp_path, capsys):
     cp, ap = _write_pair(tmp_path, _channel(CALLER_SEG, 2), _channel(AGENT_SEG, 1))
-    code = cli.main([
+    code = cli._dispatch([
         "run", "--caller", cp, "--agent", ap, "--onset", str(ONSET),
         "--format", "json",
     ])
@@ -300,7 +300,7 @@ def test_cli_default_run_carries_no_estimate(tmp_path, capsys):
 
 
 def test_cli_snr_gate_conflicts_with_suite():
-    assert cli.main(["run", "--suite", "barge-in", "--snr-gate-db", "22"]) == 2
+    assert cli._dispatch(["run", "--suite", "barge-in", "--snr-gate-db", "22"]) == 2
 
 
 def test_snr_gate_refuses_diarized_mono_cleanly(tmp_path):

@@ -28,27 +28,27 @@ def _write_wav(path, sample_rate, n_channels, n_frames):
 
 
 def test_exit_0_on_passing_suite():
-    assert cli.main(["run", "--suite", "barge-in", "--format", "json"]) == 0
+    assert cli._dispatch(["run", "--suite", "barge-in", "--format", "json"]) == 0
 
 
 def test_exit_1_on_regression():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--max-time-to-yield", "0.0"]) == 1
 
 
 def test_no_fail_forces_exit_0_on_regression():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--max-time-to-yield", "0.0", "--no-fail"]) == 0
 
 
 def test_exit_2_on_missing_file():
-    assert cli.main(["run", "--stereo", "/nonexistent/definitely-not-here.wav"]) == 2
+    assert cli._dispatch(["run", "--stereo", "/nonexistent/definitely-not-here.wav"]) == 2
 
 
 def test_exit_2_on_single_channel_as_stereo(tmp_path):
     mono = tmp_path / "mono.wav"
     _write_wav(mono, 16000, 1, 1600)
-    assert cli.main(["run", "--stereo", str(mono)]) == 2
+    assert cli._dispatch(["run", "--stereo", str(mono)]) == 2
 
 
 def test_exit_2_on_sample_rate_mismatch(tmp_path):
@@ -56,16 +56,16 @@ def test_exit_2_on_sample_rate_mismatch(tmp_path):
     b = tmp_path / "agent_8k.wav"
     _write_wav(a, 16000, 1, 1600)
     _write_wav(b, 8000, 1, 800)
-    assert cli.main(["run", "--caller", str(a), "--agent", str(b)]) == 2
+    assert cli._dispatch(["run", "--caller", str(a), "--agent", str(b)]) == 2
 
 
 def test_exit_2_on_no_input():
-    assert cli.main(["run"]) == 2
+    assert cli._dispatch(["run"]) == 2
 
 
 def test_help_states_offline_and_no_accuracy(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["run", "--help"])
+        cli._dispatch(["run", "--help"])
     out = capsys.readouterr().out.lower()
     assert "offline" in out
     assert "no accuracy" in out or "no\naccuracy" in out
@@ -73,6 +73,6 @@ def test_help_states_offline_and_no_accuracy(capsys):
 
 def test_top_level_help_states_no_accuracy(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["--help"])
+        cli._dispatch(["--help"])
     out = capsys.readouterr().out.lower()
     assert "no accuracy" in out

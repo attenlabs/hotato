@@ -120,13 +120,3 @@ def test_to_dict_is_json_ready_and_temp_recording_hint(tmp_path):
     assert d["kind"] == "turn-taking-check" and d["passed"] is False
     assert not os.path.exists(rep.source)
     assert "keep_path=" in rep.failure_message()
-
-
-def test_pytest_fixture(hotato_turn_taking, tmp_path):
-    c, a = clean_call()
-    p = tc.write_stereo_wav(tmp_path / "clean.wav", c, a, SR)
-    assert hotato_turn_taking(p).passed
-    c, a = bad_call()
-    p = tc.write_stereo_wav(tmp_path / "bad.wav", c, a, SR)
-    with pytest.raises(AssertionError):
-        hotato_turn_taking(p)

@@ -27,7 +27,6 @@ import pytest
 
 from hotato import assert_ as A
 from hotato import assert_packs as AP
-from hotato import cli
 
 _EXPECTED_PACKS = {
     "required-disclosure",
@@ -427,79 +426,7 @@ def test_unknown_pack_name_is_refused():
 
 # --- CLI: assert packs ------------------------------------------------------
 
-def test_cli_assert_packs_text_lists_every_pack(capsys):
-    rc = cli.main(["assert", "packs"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    for name in _EXPECTED_PACKS:
-        assert name in out
-
-
-def test_cli_assert_packs_json_is_a_well_formed_envelope(capsys):
-    rc = cli.main(["assert", "packs", "--format", "json"])
-    assert rc == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["tool"] == "hotato"
-    assert payload["kind"] == "assert-packs"
-    assert {p["name"] for p in payload["packs"]} == _EXPECTED_PACKS
-    ivo = next(p for p in payload["packs"] if p["name"] == "identity-verification-order")
-    assert "order" in ivo["kinds"]
-
 
 # --- CLI: assert run --pack -------------------------------------------------
 
-def test_cli_run_pack_only_clean_passes(tmp_path, capsys):
-    transcript = _write(tmp_path, "clean.json", [
-        _turn("agent", "recorded for quality. do you consent?"),
-    ])
-    rc = cli.main(["assert", "run", "--transcript", transcript,
-                   "--pack", "required-disclosure"])
-    assert rc == 0
 
-
-def test_cli_run_pack_catches_violation(tmp_path, capsys):
-    transcript = _write(tmp_path, "bad.json", [
-        _turn("caller", "my email is jane@example.com"),
-    ])
-    rc = cli.main(["assert", "run", "--transcript", transcript,
-                   "--pack", "pii-leak"])
-    assert rc == 1
-
-
-def test_cli_run_merges_assertions_file_and_packs(tmp_path, capsys):
-    transcript = _write(tmp_path, "t.json", [
-        _turn("agent", "recorded for quality. do you consent? hello world"),
-    ])
-    af = tmp_path / "extra.json"
-    af.write_text(json.dumps({
-        "version": 1,
-        "assertions": [{"id": "says-hello", "kind": "phrase", "regex": "hello world"}],
-    }), encoding="utf-8")
-    rc = cli.main(["assert", "run", "--transcript", transcript,
-                   "--assertions", str(af), "--pack", "required-disclosure",
-                   "--format", "json"])
-    assert rc == 0
-    env = json.loads(capsys.readouterr().out)
-    ids = {r["id"] for r in env["results"]}
-    assert "says-hello" in ids
-    assert "required-disclosure.recording-notice" in ids
-
-
-def test_cli_run_unknown_pack_is_usage_error(tmp_path, capsys):
-    transcript = _write(tmp_path, "t.json", [_turn("agent", "hi")])
-    rc = cli.main(["assert", "run", "--transcript", transcript,
-                   "--pack", "nope"])
-    assert rc == 2
-
-
-def test_cli_run_duplicate_id_across_packs_is_usage_error(tmp_path, capsys):
-    transcript = _write(tmp_path, "t.json", [_turn("agent", "hi")])
-    rc = cli.main(["assert", "run", "--transcript", transcript,
-                   "--pack", "pii-leak", "--pack", "pii-leak"])
-    assert rc == 2
-
-
-def test_cli_run_without_assertions_or_pack_is_usage_error(tmp_path, capsys):
-    transcript = _write(tmp_path, "t.json", [_turn("agent", "hi")])
-    rc = cli.main(["assert", "run", "--transcript", transcript])
-    assert rc == 2

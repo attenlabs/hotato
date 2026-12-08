@@ -293,6 +293,11 @@ or [Pipecat](#pipecat), which install the extra.
 the same way; its claim scope is then `test_suite` (a test executed against
 the agent), not `captured_evidence`.
 
+This is how a setting change from `hotato check --platform` is proven: pin
+the incident, change the setting [FIX.md](FIX.md) names, and run
+`prove --replay-agent` against the changed agent. It stays red until the
+change works.
+
 ## Variants: does the fix hold beyond one call
 
 One replay shows the fix works on one exact recording. `--variants N` builds

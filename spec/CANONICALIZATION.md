@@ -98,19 +98,3 @@ Symlinks are refused before packing (`hotato.contract._iter_bundle_files`).
 manifest and refuses undeclared, duplicate, traversing, or oversized
 members; the manifest proves internal consistency, and the semantic digest
 of section 2 proves the body was not rewritten around it.
-
-## 5. Bench content addresses
-
-`hotato bench` (`src/hotato/bench.py`) applies the same rules to the frozen
-batteries and their results:
-
-- **Suite content hash** (`hotato.bench.suite_content_hash`): one line per
-  consumed file, `<relative_name>\0<file_sha256_hex>\n`, over the sorted
-  scenario JSONs and their `<id>.example.wav` recordings, hashed with
-  sha256 and prefixed `"sha256:"`. This is the pin that freezes a battery.
-- **Result content hash** (`hotato.bench.result_content_hash`): the
-  canonical JSON of section 1 (`hotato.manifest.canonical_json`) over the
-  result body with the `content_hash` field removed, hashed as UTF-8 and
-  prefixed `"sha256:"`. `hotato bench verify` re-executes the pinned
-  battery and compares the two addresses; the verdict is the hash
-  comparison.

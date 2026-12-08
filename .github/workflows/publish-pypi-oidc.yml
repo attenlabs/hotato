@@ -1,5 +1,11 @@
 # PyPI Trusted Publishing (OIDC) -- additive, disarmed by default.
 #
+# One run publishes both packages: hotato (the repository root) and hotato-mcp
+# (packages/hotato-mcp, the launcher `uvx hotato-mcp` runs), same version, one
+# upload step. PyPI needs a Trusted Publisher for EACH project naming this
+# workflow file and the `pypi` environment. A successful run starts
+# mcp-registry.yml, which publishes server.json to the MCP registry.
+#
 # This workflow does NOT replace or touch the existing release path
 # (docs/RELEASE-CHECKLIST.md's manual "Publish to PyPI" step, done by hand
 # with an API token). It exists so that path is available once an operator
@@ -7,8 +13,9 @@
 #
 #   - it only runs on workflow_dispatch (never on push/tag), AND
 #   - it requires a `confirm` input equal to the literal string "PUBLISH", AND
-#   - it requires a `version` input that must match pyproject.toml exactly
-#     (the job fails before building anything if it doesn't), AND
+#   - it requires a `version` input that must match pyproject.toml AND
+#     packages/hotato-mcp/pyproject.toml exactly (the job fails before
+#     building anything if either doesn't), AND
 #   - the publish step needs PyPI's "Trusted Publisher" configured for THIS
 #     exact repo + workflow filename + environment name before GitHub's
 #     short-lived OIDC token will be accepted by PyPI at all. Until an
@@ -34,7 +41,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish (must match pyproject.toml exactly, e.g. 0.7.2)"
+        description: "Version to publish (must match pyproject.toml and packages/hotato-mcp/pyproject.toml exactly, e.g. 0.7.2)"
         required: true
         type: string
       confirm:
@@ -64,27 +71,27 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: version input must match pyproject.toml
+      - name: version input must match both pyproject.toml files
         id: check-version
         run: |
           python - <<'PY'
           import os
           import re
 
-          pyproject = open("pyproject.toml").read()
-          m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject)
-          if not m:
-              raise SystemExit("could not find version in pyproject.toml")
-          pv = m.group(1)
-
           requested = os.environ["REQUESTED_VERSION"]
-          if requested != pv:
-              raise SystemExit(
-                  f"version input {requested!r} != pyproject.toml version {pv!r}; "
-                  "refusing to build/publish a mismatched version."
-              )
+          for path in ("pyproject.toml", "packages/hotato-mcp/pyproject.toml"):
+              text = open(path).read()
+              m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+              if not m:
+                  raise SystemExit(f"could not find version in {path}")
+              if requested != m.group(1):
+                  raise SystemExit(
+                      f"version input {requested!r} != {path} version {m.group(1)!r}; "
+                      "refusing to build/publish a mismatched version."
+                  )
+          pv = requested
 
-          print(f"version input matches pyproject.toml: {pv}")
+          print(f"version input matches pyproject.toml and packages/hotato-mcp/pyproject.toml: {pv}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"version={pv}\n")
           PY
@@ -175,6 +182,20 @@ jobs:
           print("reproducible: wheel byte-identical, sdist contents identical across two builds")
           PY
 
+      # hotato-mcp, built after the reproducibility check above (which expects
+      # hotato's one wheel and one sdist in dist/) with the same pinned toolchain
+      # and SOURCE_DATE_EPOCH, leak-scanned the same way, then added to dist/ so
+      # the one publish step uploads both packages.
+      - name: Build, check and leak-scan hotato-mcp
+        run: |
+          rm -rf dist-mcp
+          SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" python -m build --no-isolation --outdir dist-mcp packages/hotato-mcp
+          python -m twine check --strict dist-mcp/*
+          python3 scripts/check_dist_no_leak.py --root packages/hotato-mcp dist-mcp/*
+          ( cd dist-mcp && sha256sum *.whl *.tar.gz )
+          mv dist-mcp/* dist/
+          ls -1 dist/
+
       # CycloneDX SBOM(s) written to a SEPARATE sbom/ dir so dist/ stays pure
       # sdist+wheel for the PyPI publish job (gh-action-pypi-publish uploads
       # every file in packages-dir). One whole-surface SBOM + one per profile.
@@ -241,6 +262,7 @@ jobs:
             dist/*.tar.gz
             sbom/*.cdx.json
 
+      # Both projects (hotato and hotato-mcp) from the one packages-dir.
       - name: Publish to PyPI (Trusted Publishing / OIDC)
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:

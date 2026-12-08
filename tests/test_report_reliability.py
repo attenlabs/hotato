@@ -21,14 +21,13 @@ label when the runs were simulated. Pins:
   * the empty-state wording is the honest one ("no repeated runs in this report").
 """
 
-import json
 import os
 from importlib import resources
 
 import pytest
 
 from hotato import assert_ as A
-from hotato import cli, report
+from hotato import report
 from hotato import simulate as SIM
 
 # --- fixtures ---------------------------------------------------------------
@@ -301,59 +300,6 @@ def test_bad_reliability_payload_raises():
 
 
 # --- end-to-end: `hotato test run --repetitions N` threads real reliability --
-
-def test_test_run_repetitions_threads_real_reliability_into_report(tmp_path):
-    doc = {
-        "kind": "hotato.conversation-test", "version": 1, "id": "reps-e2e",
-        "agent": "a",
-        "assertions": {"deterministic": [
-            {"id": "refunded", "kind": "tool_call", "name": "issue_refund",
-             "dimension": "outcome"}]},
-    }
-    tf = tmp_path / "t.json"
-    tf.write_text(json.dumps(doc), encoding="utf-8")
-    out = tmp_path / "ca"
-    code = cli.main([
-        "test", "run", str(tf), "--agent", "a",
-        "--trace", _demo_trace(), "--audio", _bundled_wav(),
-        "--repetitions", "3", "--format", "html", "--out", str(out),
-    ])
-    assert code == 0
-    page = (out / "report.html").read_text(encoding="utf-8")
-    # the REAL reliability numbers landed in the scorecard's Reliability dimension
-    assert '<span class="scname">Reliability</span>' in page
-    assert "pass^k (all k passed)" in page
-    assert "95% Wilson CI (on pass@1)" in page
-    # supplied recording files are a stored fixture -> origin=fixture, and it is
-    # never laundered as a genuine live capture (real) or a simulated label
-    assert "origin=fixture" in page
-    assert "origin=real" not in page
-    assert "origin=simulated" not in page
-    # neither the empty-state nor the retired Phase-2 wording
-    assert "not measured: no repeated runs" not in page
-    assert "Phase 2" not in page
-
-
-def test_test_run_single_repetition_shows_empty_state(tmp_path):
-    """reps == 1 has no repetition data, so the report shows the honest
-    empty-state -- the CLI never passes a one-sample aggregate as reliability."""
-    doc = {
-        "kind": "hotato.conversation-test", "version": 1, "id": "one-rep",
-        "agent": "a",
-        "assertions": {"deterministic": [
-            {"id": "refunded", "kind": "tool_call", "name": "issue_refund",
-             "dimension": "outcome"}]},
-    }
-    tf = tmp_path / "t.json"
-    tf.write_text(json.dumps(doc), encoding="utf-8")
-    out = tmp_path / "ca"
-    cli.main([
-        "test", "run", str(tf), "--agent", "a",
-        "--trace", _demo_trace(), "--audio", _bundled_wav(),
-        "--format", "html", "--out", str(out),
-    ])
-    page = (out / "report.html").read_text(encoding="utf-8")
-    assert "not measured: no repeated runs in this report" in page
 
 
 def test_reliability_without_assertions_still_renders_never_dropped():

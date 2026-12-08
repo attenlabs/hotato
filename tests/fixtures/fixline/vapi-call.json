@@ -1,0 +1,5 @@
+{
+  "id": "call_fixture",
+  "assistantId": "asst_fixture",
+  "assistantOverrides": {"stopSpeakingPlan": {"numWords": 2}}
+}

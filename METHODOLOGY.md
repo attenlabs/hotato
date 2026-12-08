@@ -492,7 +492,7 @@ artifacts, never audio energy.
 
 - **Authority 1 is the trace.** `tool_call`, `tool_result`, `tool_error`, and
  `http_result` assertions read only the ingested `hotato.voice_trace.v1`
- spans (`hotato trace ingest`, `docs/TRACE.md`). A span is the evidence a
+ spans. A span is the evidence a
  tool ran or an HTTP exchange happened; an agent's own words claiming it
  happened can never satisfy these kinds. `outcome` combines span
  sub-predicates with transcript phrases into the say-do check itself: the

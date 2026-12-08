@@ -233,22 +233,6 @@ def test_contract_create_reviewer_with_attest_signs_human_shared(
 
 # --- CLI wiring (STEP 2: --reviewer / --i-attest-human-review) --------------
 
-def test_cli_fixture_create_without_reviewer_is_asserted(tmp_path, monkeypatch):
-    """`hotato fixture create` with no --reviewer succeeds (exit 0) and writes NO
-    signed label-record -- the label degrades to 'asserted'. --reviewer is
-    OPTIONAL so existing quickstarts keep working; a signed 'human'/'human-shared'
-    authority requires --reviewer AND a human-review confirmation (asserted below)."""
-    _machine_with_key(tmp_path, monkeypatch, tty=False)
-    out = tmp_path / "out"
-    rc = cli.main(["fixture", "create", "--stereo", _EXAMPLE, "--id",
-                   "fx-noreviewer", "--onset", "2.40", "--expect", "yield",
-                   "--out", str(out)])
-    assert rc == 0
-    with open(out / "scenarios" / "fx-noreviewer.json", encoding="utf-8") as fh:
-        scenario = json.load(fh)
-    assert "label_record" not in scenario
-    assert not (out / "labels" / "fx-noreviewer.label.json").exists()
-
 
 def test_cli_contract_create_without_reviewer_is_asserted(tmp_path, monkeypatch):
     """`hotato contract create` with no --reviewer succeeds and mints no signed
@@ -256,40 +240,8 @@ def test_cli_contract_create_without_reviewer_is_asserted(tmp_path, monkeypatch)
     _machine_with_key(tmp_path, monkeypatch, tty=False)
     wav = str(tmp_path / "call.wav"); ta.talkover_call(wav)
     out = tmp_path / "contracts"
-    rc = cli.main(["contract", "create", "--stereo", wav, "--id", "ct-noreviewer",
+    rc = cli._dispatch(["contract", "create", "--stereo", wav, "--id", "ct-noreviewer",
                    "--onset", "2.0", "--expect", "yield", "--out", str(out)])
     assert rc == 0
 
 
-def test_cli_fixture_create_reviewer_without_attest_is_asserted(
-    tmp_path, monkeypatch,
-):
-    """STEP 2+3 end to end: a scripted CLI invocation that threads --reviewer
-    but is non-interactive and does not attest succeeds (exit 0) yet writes NO
-    signed label-record -- the label stays 'asserted' on disk."""
-    _machine_with_key(tmp_path, monkeypatch, tty=False)
-    out = tmp_path / "out"
-    rc = cli.main(["fixture", "create", "--stereo", _EXAMPLE, "--id",
-                   "fx-cli-noattest", "--onset", "2.40", "--expect", "yield",
-                   "--out", str(out), "--reviewer", "qa-alice"])
-    assert rc == 0
-    with open(out / "scenarios" / "fx-cli-noattest.json", encoding="utf-8") as fh:
-        scenario = json.load(fh)
-    assert "label_record" not in scenario
-    assert not (out / "labels" / "fx-cli-noattest.label.json").exists()
-
-
-def test_cli_fixture_create_reviewer_with_attest_mints(tmp_path, monkeypatch):
-    """STEP 2+3 end to end: the attested CLI flow threads through and mints a
-    signed label-record naming the reviewer."""
-    _machine_with_key(tmp_path, monkeypatch, tty=False)
-    out = tmp_path / "out"
-    rc = cli.main(["fixture", "create", "--stereo", _EXAMPLE, "--id",
-                   "fx-cli-attest", "--onset", "2.40", "--expect", "yield",
-                   "--out", str(out), "--reviewer", "qa-alice",
-                   "--i-attest-human-review"])
-    assert rc == 0
-    with open(out / "scenarios" / "fx-cli-attest.json", encoding="utf-8") as fh:
-        scenario = json.load(fh)
-    assert scenario["label_record"]["reviewer_principal"] == "qa-alice"
-    assert (out / "labels" / "fx-cli-attest.label.json").exists()

@@ -59,7 +59,7 @@ def _bundle(tmp_path, cid):
 def _create(tmp_path, *extra, src=HARD, onset="2.40", expect="yield",
            cid="ct-created-001", out=None):
     out_dir = out if out is not None else tmp_path
-    return cli.main([
+    return cli._dispatch([
         "contract", "create", "--stereo", src, "--id", cid,
         "--onset", onset, "--expect", expect, "--out", str(out_dir),
         *extra,
@@ -228,7 +228,7 @@ def _demo_sweep_json(tmp_path):
 
 def test_create_from_candidate_ref(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--from-candidate", f"{sweep}#1",
         "--expect", "yield", "--id", "ct-cand-001", "--out", str(tmp_path),
     ])
@@ -242,7 +242,7 @@ def test_create_from_candidate_ref(tmp_path):
 
 def test_create_from_candidate_ref_include_identifiers_shows_it(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--from-candidate", f"{sweep}#1",
         "--expect", "yield", "--id", "ct-cand-002", "--out", str(tmp_path),
         "--include-identifiers",
@@ -278,12 +278,12 @@ def test_not_scorable_moment_is_refused_and_nothing_is_written(tmp_path, capsys)
 
 
 def test_exactly_one_input_mode_is_required(tmp_path):
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--stereo", HARD, "--caller", "x.wav",
         "--agent", "y.wav", "--id", "ct-x", "--onset", "1.0",
         "--expect", "yield", "--out", str(tmp_path),
     ]) == 2
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--id", "ct-x", "--expect", "yield",
         "--out", str(tmp_path),
     ]) == 2
@@ -294,7 +294,7 @@ def test_invalid_slug_is_refused(tmp_path):
 
 
 def test_missing_onset_with_stereo_is_a_usage_error(tmp_path):
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--stereo", HARD, "--id", "ct-noonset",
         "--expect", "yield", "--out", str(tmp_path),
     ]) == 2
@@ -317,7 +317,7 @@ def test_json_output_shape(tmp_path, capsys):
     assert out["tool"] == "hotato"
     assert out["kind"] == "contract"
     assert out["contract"]["id"] == "ct-created-001"
-    assert out["next"].startswith("hotato contract verify")
+    assert out["next"].startswith("hotato prove --contracts")
 
 
 def test_text_output_states_pass_fail_and_next(tmp_path, capsys):
@@ -325,7 +325,7 @@ def test_text_output_states_pass_fail_and_next(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "created hotato contract: ct-created-001" in out
     assert "passed:   True" in out
-    assert "hotato contract verify" in out
+    assert "hotato prove --contracts" in out
 
 
 # --- schema validation -------------------------------------------------------
@@ -357,7 +357,7 @@ def test_schema_rejects_a_machine_label_source(tmp_path):
 
 def test_verify_a_passing_contract_exits_zero(tmp_path, capsys):
     assert _create(tmp_path) == 0
-    rc = cli.main(["contract", "verify", str(tmp_path)])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
     assert "[PASS] ct-created-001" in out
@@ -365,14 +365,14 @@ def test_verify_a_passing_contract_exits_zero(tmp_path, capsys):
 
 def test_verify_single_bundle_dir_path(tmp_path):
     assert _create(tmp_path) == 0
-    rc = cli.main(["contract", "verify", str(_bundle(tmp_path, "ct-created-001"))])
+    rc = cli._dispatch(["contract", "verify", str(_bundle(tmp_path, "ct-created-001"))])
     assert rc == 0
 
 
 def test_verify_json_shape(tmp_path, capsys):
     assert _create(tmp_path) == 0
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main(["contract", "verify", str(tmp_path), "--format", "json"])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--format", "json"])
     assert rc == 0
     v = json.loads(capsys.readouterr().out)
     assert v["kind"] == "contract-verify"
@@ -389,7 +389,7 @@ def test_verify_text_shows_stored_evidence_caveat(tmp_path, capsys):
     # docs/RECAPTURE.md, not this one).
     assert _create(tmp_path) == 0
     capsys.readouterr()
-    rc = cli.main(["contract", "verify", str(tmp_path)])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
     assert _contract._STORED_EVIDENCE_CAVEAT in out
@@ -398,7 +398,7 @@ def test_verify_text_shows_stored_evidence_caveat(tmp_path, capsys):
 def test_verify_html_shows_stored_evidence_caveat(tmp_path, capsys):
     assert _create(tmp_path) == 0
     html_path = tmp_path / "verify.html"
-    rc = cli.main(["contract", "verify", str(tmp_path), "--html", str(html_path)])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--html", str(html_path)])
     assert rc == 0
     html = html_path.read_text(encoding="utf-8")
     assert _contract._STORED_EVIDENCE_CAVEAT in html
@@ -408,7 +408,7 @@ def test_verify_writes_html_and_junit(tmp_path, capsys):
     assert _create(tmp_path) == 0
     html_path = tmp_path / "verify.html"
     junit_path = tmp_path / "verify-junit.xml"
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "verify", str(tmp_path),
         "--html", str(html_path), "--junit", str(junit_path),
     ])
@@ -428,7 +428,7 @@ def test_verify_reports_a_regressed_contract_as_failed(tmp_path, capsys):
     assert c["measurement"]["passed"] is False
 
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main(["contract", "verify", str(tmp_path), "--format", "json"])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--format", "json"])
     assert rc == 1
     v = json.loads(capsys.readouterr().out)
     assert v["summary"] == {"passed": 0, "failed": 1}
@@ -439,7 +439,7 @@ def test_verify_batch_mixed_pass_and_fail(tmp_path, capsys):
     assert _create(tmp_path, cid="ct-good-001") == 0
     assert _create(tmp_path, "--max-time-to-yield", "0.0", cid="ct-bad-001") == 0
     capsys.readouterr()  # drop the two `contract create` text outputs
-    rc = cli.main(["contract", "verify", str(tmp_path), "--format", "json"])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--format", "json"])
     assert rc == 1
     v = json.loads(capsys.readouterr().out)
     assert v["count"] == 2
@@ -449,17 +449,17 @@ def test_verify_batch_mixed_pass_and_fail(tmp_path, capsys):
 def test_verify_empty_directory_is_a_usage_error(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
-    assert cli.main(["contract", "verify", str(empty)]) == 2
+    assert cli._dispatch(["contract", "verify", str(empty)]) == 2
 
 
 def test_verify_missing_directory_is_a_usage_error(tmp_path):
-    assert cli.main(["contract", "verify", str(tmp_path / "nope")]) == 2
+    assert cli._dispatch(["contract", "verify", str(tmp_path / "nope")]) == 2
 
 
 def test_verify_corrupt_contract_json_is_a_usage_error(tmp_path):
     assert _create(tmp_path) == 0
     (_bundle(tmp_path, "ct-created-001") / "contract.json").write_text("{not json")
-    assert cli.main(["contract", "verify", str(tmp_path)]) == 2
+    assert cli._dispatch(["contract", "verify", str(tmp_path)]) == 2
 
 
 @pytest.mark.parametrize("drop_path", [
@@ -486,7 +486,7 @@ def test_verify_contract_missing_required_field_is_a_usage_error(
     del node[drop_path[-1]]
     cpath.write_text(json.dumps(doc), encoding="utf-8")
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main(["contract", "verify", str(tmp_path), "--format", "json"])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert rc == 2
     assert out["ok"] is False
@@ -504,7 +504,7 @@ def test_verify_deeply_nested_contract_json_is_a_usage_error(tmp_path, capsys):
         "[" * 200000 + "]" * 200000
     )
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main(["contract", "verify", str(tmp_path), "--format", "json"])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path), "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert rc == 2
     assert out["ok"] is False
@@ -515,7 +515,7 @@ def test_verify_deeply_nested_contract_json_is_a_usage_error(tmp_path, capsys):
 
 def test_inspect_text(tmp_path, capsys):
     assert _create(tmp_path) == 0
-    rc = cli.main(["contract", "inspect", str(_bundle(tmp_path, "ct-created-001"))])
+    rc = cli._dispatch(["contract", "inspect", str(_bundle(tmp_path, "ct-created-001"))])
     assert rc == 0
     out = capsys.readouterr().out
     assert "hotato contract: ct-created-001" in out
@@ -525,7 +525,7 @@ def test_inspect_text(tmp_path, capsys):
 def test_inspect_json_matches_contract_file(tmp_path, capsys):
     assert _create(tmp_path) == 0
     capsys.readouterr()  # drop the `contract create` text output
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "inspect", str(_bundle(tmp_path, "ct-created-001")),
         "--format", "json",
     ])
@@ -537,23 +537,10 @@ def test_inspect_json_matches_contract_file(tmp_path, capsys):
 def test_inspect_accepts_contract_json_path_directly(tmp_path):
     assert _create(tmp_path) == 0
     cpath = _bundle(tmp_path, "ct-created-001") / "contract.json"
-    assert cli.main(["contract", "inspect", str(cpath)]) == 0
+    assert cli._dispatch(["contract", "inspect", str(cpath)]) == 0
 
 
 # --- card kind dispatch (reuses `hotato card`) ------------------------------
-
-def test_card_renders_from_a_contract_json(tmp_path):
-    assert _create(tmp_path) == 0
-    out = tmp_path / "card.svg"
-    rc = cli.main([
-        "card", str(_bundle(tmp_path, "ct-created-001") / "contract.json"),
-        "--out", str(out),
-    ])
-    assert rc == 0
-    svg = out.read_text()
-    assert svg.startswith("<svg")
-    assert "ct-created-001" in svg
-    assert "PASSED" in svg
 
 
 # --- pack / unpack -----------------------------------------------------
@@ -562,12 +549,12 @@ def test_pack_then_unpack_round_trips_every_file(tmp_path):
     assert _create(tmp_path) == 0
     bundle = _bundle(tmp_path, "ct-created-001")
     archive = tmp_path / "ct-created-001.hotato.pack"
-    rc = cli.main(["contract", "pack", str(bundle), "--out", str(archive)])
+    rc = cli._dispatch(["contract", "pack", str(bundle), "--out", str(archive)])
     assert rc == 0
     assert archive.is_file()
 
     dest = tmp_path / "unpacked" / "ct-created-001.hotato"
-    rc = cli.main(["contract", "unpack", str(archive), "--out", str(dest)])
+    rc = cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)])
     assert rc == 0
 
     orig_files = sorted(str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file())
@@ -582,15 +569,15 @@ def test_pack_is_deterministic(tmp_path):
     bundle = _bundle(tmp_path, "ct-created-001")
     a1 = tmp_path / "a1.hotato"
     a2 = tmp_path / "a2.hotato"
-    assert cli.main(["contract", "pack", str(bundle), "--out", str(a1)]) == 0
-    assert cli.main(["contract", "pack", str(bundle), "--out", str(a2)]) == 0
+    assert cli._dispatch(["contract", "pack", str(bundle), "--out", str(a1)]) == 0
+    assert cli._dispatch(["contract", "pack", str(bundle), "--out", str(a2)]) == 0
     assert a1.read_bytes() == a2.read_bytes()
 
 
 def test_unpack_detects_a_corrupted_archive(tmp_path):
     assert _create(tmp_path) == 0
     archive = tmp_path / "ct-created-001.hotato.pack"
-    assert cli.main(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
+    assert cli._dispatch(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
                      "--out", str(archive)]) == 0
     data = bytearray(archive.read_bytes())
     mid = len(data) // 2
@@ -600,7 +587,7 @@ def test_unpack_detects_a_corrupted_archive(tmp_path):
     corrupt.write_bytes(bytes(data))
 
     dest = tmp_path / "corrupt-unpacked"
-    rc = cli.main(["contract", "unpack", str(corrupt), "--out", str(dest)])
+    rc = cli._dispatch(["contract", "unpack", str(corrupt), "--out", str(dest)])
     assert rc == 2
     assert not dest.exists()
 
@@ -608,11 +595,11 @@ def test_unpack_detects_a_corrupted_archive(tmp_path):
 def test_pack_refuses_an_existing_out_without_force(tmp_path):
     assert _create(tmp_path) == 0
     archive = tmp_path / "ct-created-001.hotato.pack"
-    assert cli.main(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
+    assert cli._dispatch(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
                      "--out", str(archive)]) == 0
-    assert cli.main(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
+    assert cli._dispatch(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
                      "--out", str(archive)]) == 2
-    assert cli.main(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
+    assert cli._dispatch(["contract", "pack", str(_bundle(tmp_path, "ct-created-001")),
                      "--out", str(archive), "--force"]) == 0
 
 
@@ -620,11 +607,11 @@ def test_unpack_refuses_an_existing_out_without_force(tmp_path):
     assert _create(tmp_path) == 0
     bundle = _bundle(tmp_path, "ct-created-001")
     archive = tmp_path / "ct-created-001.hotato.pack"
-    assert cli.main(["contract", "pack", str(bundle), "--out", str(archive)]) == 0
+    assert cli._dispatch(["contract", "pack", str(bundle), "--out", str(archive)]) == 0
     dest = tmp_path / "dest"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 0
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest),
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 0
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest),
                      "--force"]) == 0
 
 
@@ -632,7 +619,7 @@ def test_pack_of_a_non_bundle_directory_is_refused(tmp_path):
     empty = tmp_path / "not-a-bundle"
     empty.mkdir()
     (empty / "hello.txt").write_text("hi")
-    assert cli.main(["contract", "pack", str(empty)]) == 2
+    assert cli._dispatch(["contract", "pack", str(empty)]) == 2
 
 
 # --- unpack hardening against hostile archives ------------------------------
@@ -705,7 +692,7 @@ def test_unpack_refuses_a_path_traversal_member(tmp_path):
     archive = tmp_path / "hostile.hotato.pack"
     _hostile_zip(archive, [{"name": "../evil.txt", "data": b"pwned"}])
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
     assert not (tmp_path.parent / "evil.txt").exists()
 
@@ -714,7 +701,7 @@ def test_unpack_refuses_a_backslash_traversal_member(tmp_path):
     archive = tmp_path / "hostile.hotato.pack"
     _hostile_zip(archive, [{"name": "..\\..\\evil.txt", "data": b"pwned"}])
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -722,7 +709,7 @@ def test_unpack_refuses_a_drive_letter_member(tmp_path):
     archive = tmp_path / "hostile.hotato.pack"
     _hostile_zip(archive, [{"name": "C:evil.txt", "data": b"pwned"}])
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -733,7 +720,7 @@ def test_unpack_refuses_a_symlink_member(tmp_path):
         "external_attr": 0o120777 << 16,
     }])
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -749,7 +736,7 @@ def test_unpack_refuses_duplicate_member_names(tmp_path):
             zi = zipfile.ZipInfo("contract.json", date_time=(1980, 1, 1, 0, 0, 0))
             zf.writestr(zi, data)
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -762,7 +749,7 @@ def test_unpack_refuses_a_member_not_declared_in_manifest(tmp_path):
         manifest_entries={declared["name"]: hashlib.sha256(declared["data"]).hexdigest()},
     )
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -770,7 +757,7 @@ def test_unpack_refuses_oversized_decompression(tmp_path):
     archive = tmp_path / "hostile.hotato.pack"
     _hostile_zip(archive, [{"name": "contract.json", "data": os.urandom(5000)}])
     dest = tmp_path / "unpacked"
-    rc = cli.main(["contract", "unpack", str(archive), "--out", str(dest),
+    rc = cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest),
                   "--max-bytes", "1024"])
     assert rc == 2
     _assert_nothing_written(dest)
@@ -782,7 +769,7 @@ def test_unpack_refuses_a_compression_ratio_bomb(tmp_path):
     dest = tmp_path / "unpacked"
     # Well under the 512 MiB default total-bytes cap: only the per-member
     # ratio check can catch this one.
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 2
     _assert_nothing_written(dest)
 
 
@@ -795,7 +782,7 @@ def test_force_unpack_of_an_invalid_archive_preserves_the_existing_out_dir(tmp_p
     dest.mkdir()
     sentinel = dest / "sentinel.txt"
     sentinel.write_text("keep-me")
-    assert cli.main(["contract", "unpack", str(bad), "--out", str(dest), "--force"]) == 2
+    assert cli._dispatch(["contract", "unpack", str(bad), "--out", str(dest), "--force"]) == 2
     assert sentinel.read_text() == "keep-me"
 
 
@@ -806,7 +793,7 @@ def test_force_unpack_of_a_hostile_archive_preserves_the_existing_out_dir(tmp_pa
     dest.mkdir()
     sentinel = dest / "sentinel.txt"
     sentinel.write_text("keep-me")
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest), "--force"]) == 2
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest), "--force"]) == 2
     assert sentinel.read_text() == "keep-me"
 
 
@@ -821,7 +808,7 @@ def test_pack_refuses_a_file_symlink_in_the_bundle(tmp_path):
     (bundle / "contract.json").write_text("{}")
     (bundle / "audio" / "evil.wav").symlink_to(outside)
     out = tmp_path / "b.hotato.pack"
-    assert cli.main(["contract", "pack", str(bundle), "--out", str(out)]) == 2
+    assert cli._dispatch(["contract", "pack", str(bundle), "--out", str(out)]) == 2
     assert not out.exists()
 
 
@@ -835,7 +822,7 @@ def test_pack_refuses_a_directory_symlink_in_the_bundle(tmp_path):
     (bundle / "contract.json").write_text("{}")
     (bundle / "evidence").symlink_to(outside_dir, target_is_directory=True)
     out = tmp_path / "b.hotato.pack"
-    assert cli.main(["contract", "pack", str(bundle), "--out", str(out)]) == 2
+    assert cli._dispatch(["contract", "pack", str(bundle), "--out", str(out)]) == 2
     assert not out.exists()
 
 
@@ -848,7 +835,7 @@ def test_unpack_accepts_a_well_formed_hand_built_archive(tmp_path):
         {"name": "evidence/trust.json", "data": b'{"trust": "ok"}'},
     ])
     dest = tmp_path / "unpacked"
-    assert cli.main(["contract", "unpack", str(archive), "--out", str(dest)]) == 0
+    assert cli._dispatch(["contract", "unpack", str(archive), "--out", str(dest)]) == 0
     assert (dest / "contract.json").read_bytes() == b'{"ok": true}'
     assert (dest / "evidence" / "trust.json").read_bytes() == b'{"trust": "ok"}'
 
@@ -880,12 +867,11 @@ def stub_diarizer():
 
 def test_mono_without_diarize_flag_is_a_usage_error(tmp_path):
     mono = _write_mono(tmp_path / "mono.wav", segments=[(0.2, 5.8)])
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--mono", mono, "--id", "ct-mono-nodiarize",
         "--expect", "yield", "--out", str(tmp_path),
     ])
     assert rc == 2
-
 
 
 # Caller onset at 1.8s while the agent (still active since 0.3s) is talking --
@@ -907,7 +893,7 @@ def test_diarized_mono_high_tier_creates_an_indicative_free_contract(
         _diarize.SPEAKER_A: _timeline(_DIARIZE_CALLER_SEGMENTS),
         _diarize.SPEAKER_B: _timeline(_DIARIZE_AGENT_SEGMENTS),
     }, posterior=0.9, embedding_margin=0.6)
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--mono", mono, "--diarize",
         "--onset", _DIARIZE_ONSET,
         "--caller-speaker", _diarize.SPEAKER_A, "--agent-speaker", _diarize.SPEAKER_B,
@@ -937,7 +923,7 @@ def test_diarized_mono_low_tier_is_never_silently_upgraded(tmp_path, stub_diariz
         _diarize.SPEAKER_A: _timeline(_DIARIZE_CALLER_SEGMENTS),
         _diarize.SPEAKER_B: _timeline(_DIARIZE_AGENT_SEGMENTS),
     }, posterior=0.55, embedding_margin=0.6)
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--mono", mono, "--diarize",
         "--onset", _DIARIZE_ONSET,
         "--id", "ct-diarized-low", "--expect", "yield", "--out", str(tmp_path),
@@ -952,7 +938,7 @@ def test_diarized_mono_refuse_tier_is_refused_with_reason(tmp_path, stub_diarize
     mono = _write_mono(tmp_path / "mono.wav", segments=[(0.5, 5.5)])
     # Only one speaker detected -> not two clean parties -> refuse.
     stub_diarizer("pyannote", {_diarize.SPEAKER_A: _timeline([(0.5, 5.5)])})
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--mono", mono, "--diarize",
         "--id", "ct-diarized-refuse", "--expect", "yield", "--out", str(tmp_path),
     ])
@@ -967,7 +953,7 @@ def test_verify_re_scores_a_diarized_mono_contract(tmp_path, stub_diarizer):
         _diarize.SPEAKER_A: _timeline(_DIARIZE_CALLER_SEGMENTS),
         _diarize.SPEAKER_B: _timeline(_DIARIZE_AGENT_SEGMENTS),
     }, posterior=0.9, embedding_margin=0.6)
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--mono", mono, "--diarize",
         "--onset", _DIARIZE_ONSET,
         "--caller-speaker", _diarize.SPEAKER_A, "--agent-speaker", _diarize.SPEAKER_B,
@@ -976,7 +962,7 @@ def test_verify_re_scores_a_diarized_mono_contract(tmp_path, stub_diarizer):
     # verify re-diarizes with the SAME stub backend still registered: must
     # re-score cleanly and reproduce the same pass/fail this exact audio +
     # policy already gave at creation time (nothing else changed).
-    rc = cli.main(["contract", "verify", str(tmp_path)])
+    rc = cli._dispatch(["contract", "verify", str(tmp_path)])
     assert rc == 0
 
 
@@ -996,7 +982,7 @@ _SWAPPED_AGENT = [(2.0, 2.5)]    # brief: mapped as agent -- reverse of the usua
 def test_swapped_channels_create_a_contract_with_a_null_verdict(tmp_path):
     p = _write_stereo(tmp_path / "swapped.wav",
                       caller_segments=_SWAPPED_CALLER, agent_segments=_SWAPPED_AGENT)
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--stereo", p, "--id", "ct-swap",
         "--onset", "2.0", "--expect", "hold", "--out", str(tmp_path),
     ])
@@ -1025,11 +1011,11 @@ def test_swapped_channels_contract_is_refused_by_verify(tmp_path):
                       caller_segments=_SWAPPED_CALLER, agent_segments=_SWAPPED_AGENT)
     cdir = tmp_path / "contracts"
     cdir.mkdir()
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--stereo", p, "--id", "ct-swap",
         "--onset", "2.0", "--expect", "hold", "--out", str(cdir),
     ]) == 0
-    rc = cli.main(["contract", "verify", str(cdir)])
+    rc = cli._dispatch(["contract", "verify", str(cdir)])
     # A contract/CI gate must REFUSE (never silently pass) an unconfirmed swap.
     assert rc == 1
     v = _contract.verify_result_json(_contract.verify_contracts(str(cdir)))
@@ -1051,7 +1037,7 @@ def test_confirmed_channel_mapping_scores_normally(tmp_path):
                       caller_segments=_SWAPPED_CALLER, agent_segments=_SWAPPED_AGENT)
     cdir = tmp_path / "contracts"
     cdir.mkdir()
-    assert cli.main([
+    assert cli._dispatch([
         "contract", "create", "--stereo", p, "--id", "ct-swap-confirmed",
         "--onset", "2.0", "--expect", "hold", "--out", str(cdir),
         "--confirm-channels",
@@ -1178,7 +1164,7 @@ def test_verify_step_summary_appends_to_file(tmp_path, capsys):
     assert _create(tmp_path, cid="ct-ss-001") == 0
     out = tmp_path / "step.md"
     out.write_text("# a prior step\n", encoding="utf-8")
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--step-summary", str(out)])
     assert rc == 0
     text = out.read_text(encoding="utf-8")
@@ -1194,7 +1180,7 @@ def test_verify_step_summary_failing_lists_measured_timing(tmp_path):
     # the exit code stays the verify verdict with --step-summary set.
     assert _create(tmp_path, "--max-time-to-yield", "0.0", cid="ct-ss-002") == 0
     out = tmp_path / "step.md"
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--step-summary", str(out)])
     assert rc == 1
     text = out.read_text(encoding="utf-8")
@@ -1206,7 +1192,7 @@ def test_verify_step_summary_failing_lists_measured_timing(tmp_path):
 def test_verify_step_summary_bad_path_fails_open(tmp_path, capsys):
     assert _create(tmp_path, cid="ct-ss-003") == 0
     bad = tmp_path / "no-such-dir" / "step.md"  # unwritable: parent missing
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--step-summary", str(bad)])
     # the verdict is unchanged; the problem reports on stderr only
     assert rc == 0
@@ -1343,7 +1329,7 @@ def test_verify_pr_comment_appends_to_file(tmp_path, capsys):
     assert _create(tmp_path, cid="ct-pc-001") == 0
     out = tmp_path / "pr.md"
     out.write_text("# a prior block\n", encoding="utf-8")
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--pr-comment", str(out)])
     assert rc == 0
     text = out.read_text(encoding="utf-8")
@@ -1359,7 +1345,7 @@ def test_verify_pr_comment_failing_exit_unchanged(tmp_path):
     # stays the verify verdict with --pr-comment set, and the block heroes it.
     assert _create(tmp_path, "--max-time-to-yield", "0.0", cid="ct-pc-002") == 0
     out = tmp_path / "pr.md"
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--pr-comment", str(out)])
     assert rc == 1
     text = out.read_text(encoding="utf-8")
@@ -1371,7 +1357,7 @@ def test_verify_pr_comment_failing_exit_unchanged(tmp_path):
 def test_verify_pr_comment_bad_path_fails_open(tmp_path, capsys):
     assert _create(tmp_path, cid="ct-pc-003") == 0
     bad = tmp_path / "no-such-dir" / "pr.md"  # unwritable: parent missing
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--pr-comment", str(bad)])
     # the verdict is unchanged; the problem reports on stderr only
     assert rc == 0
@@ -1387,7 +1373,7 @@ def test_verify_pr_comment_and_step_summary_write_both_leaves(tmp_path):
     assert _create(tmp_path, cid="ct-pc-004") == 0
     ss = tmp_path / "step.md"
     pr = tmp_path / "pr.md"
-    rc = cli.main(["contract", "verify", str(tmp_path),
+    rc = cli._dispatch(["contract", "verify", str(tmp_path),
                    "--step-summary", str(ss), "--pr-comment", str(pr)])
     assert rc == 0
     assert "### hotato contract verify" in ss.read_text(encoding="utf-8")

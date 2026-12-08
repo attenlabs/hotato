@@ -53,14 +53,13 @@ That writes a CI workflow verifying `contracts/` and re-scoring `fixtures/`
 on every push and pull request (a no-op until your first one lands), plus a
 stack-tuned `hotato.yaml`, `contracts/`, and `fixtures/`.
 
-## The root Action: run a committed suite from any repository
+## The root Action: verify your pinned contracts from any repository
 
 The repository root ships a composite GitHub Action: a repository with no
-hotato source can run a committed suite, conversation test, or contract
-verification and gate on hotato's exit status. The default run is offline --
-the pinned Action revision executes straight off PYTHONPATH on the standard
-library alone, reaching no package index, no model, no ASR, no Node tool, no
-external judge, and no secret.
+hotato source can verify its committed contracts and gate on hotato's exit
+status. The default run is offline -- the pinned Action revision executes
+straight off PYTHONPATH on the standard library alone, reaching no package
+index, no model, no ASR, no Node tool, no external judge, and no secret.
 
 Composite Action since v1.4.0. Adopt the current release (v1.27.0), pinned
 by its full commit SHA; resolve the tag to its SHA first:
@@ -73,7 +72,7 @@ Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
 the command printed):
 
 ```yaml
-name: conversation QA
+name: voice contracts
 
 on:
   pull_request:
@@ -82,7 +81,7 @@ permissions:
   contents: read
 
 jobs:
-  conversation-qa:
+  hotato:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -90,14 +89,13 @@ jobs:
         # Pin by full commit SHA (immutable); the comment names the release.
         uses: attenlabs/hotato@<full-commit-sha>  # v1.27.0
         with:
-          suite: tests/voice/qa.suite.json
-          agent: support-agent
+          contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
       # SHA; the Action itself never uploads, comments, or notifies.
       - if: always()
         uses: actions/upload-artifact@834a144ee995460fba8ed112a2fc961b36a5ec5a # v4.3.6
         with:
-          name: hotato-conversation-qa
+          name: hotato-contracts
           path: ${{ steps.hotato.outputs.output }}
           if-no-files-found: error
 ```
@@ -105,31 +103,28 @@ jobs:
 `permissions: contents: read` is sufficient. By default the Action never
 posts a comment, uploads an artifact, or sends a notification -- retention and
 publication stay under your workflow's control. To get one pull-request
-comment per run (verdict, the cases that did not pass with their evidence,
-the comparison with the base branch, and links to Failure Records and
-evidence cards), set `comment-pr: true`, grant `pull-requests: write`, and
-optionally pass the base branch's result as `baseline`:
-[PR-COMMENT.md](retired/PR-COMMENT.md).
+comment per run (verdict, the contracts that did not pass with their
+evidence, and the comparison with the base branch), set `comment-pr: true`,
+grant `pull-requests: write`, and optionally pass the base branch's result as
+`baseline`.
 
 ### Inputs
 
-Exactly one of `suite`, `test`, `contracts` selects what runs (a
-workspace-relative committed path); `agent` names the agent under test.
-Everything else is optional:
+`contracts` (a workspace-relative directory of committed contract bundles)
+selects what runs. Everything else is optional:
 
 | Input | Meaning |
 |---|---|
 | `release` | Defaults to the commit SHA |
 | `output` | Defaults to `.hotato/results` |
-| `parallel` | Suite worker cap; never changes result bytes |
-| `transcript` / `trace` / `state` | Evidence files for a test run |
-| `gate-advisory` | Test runs only; passes `--gate-judge` so the model-judged rubric lane gates |
-| `render-records` / `record-limit` | Failure Records for non-passing cases (default on, at most 100) |
-| `comment-pr` | `true` posts the PR report to one sticky comment and the job summary ([PR-COMMENT.md](retired/PR-COMMENT.md)); default `false` reads no token |
-| `replay-agent` | Contracts runs only: `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
-| `baseline` | The base branch's result of the same kind, for the report's comparison |
+| `transcript` | Transcript JSON used as assertion context for the run |
+| `render-records` / `record-limit` | Failure Records for non-passing contracts (default on, at most 100) |
+| `comment-pr` | `true` posts the PR report to one sticky comment and the job summary; default `false` reads no token |
+| `replay-agent` | `cmd:<command>` or `ws://host:port/path`. Replays each pinned caller against that agent and scores the new call instead of the frozen recording ([REPLAY.md](REPLAY.md)) |
+| `baseline` | The base branch's `contract-verify.json`, for the report's comparison |
 | `badge` | Workspace-relative path for a README badge JSON, e.g. `.github/badges/hotato.json` ([README badge](#readme-badge)); empty writes nothing |
 | `github-token` | The token the comment step uses; defaults to the workflow token |
+| `python-version` | Python for `actions/setup-python` (default 3.12) |
 | `hotato-version` | Which install to use -- see below |
 
 `hotato-version` pins the install to one of three forms:
@@ -141,12 +136,11 @@ Everything else is optional:
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
-revision. Suite policy lives in the committed suite file -- the Action
-never overrides a suite's `inconclusive_policy`.
+revision.
 
 ### Annotations
 
-Every failing contract of a contracts run is also a GitHub error annotation on
+Every failing contract is also a GitHub error annotation on
 `<bundle>/contract.json` (`::error file=...,line=1,title=hotato contract
 failed: <id>::the agent did not yield to the caller`), so it shows on the pull
 request's Files tab and the checks list, next to the job summary. A tampered,
@@ -160,9 +154,9 @@ step:
 
 | Exit | Meaning |
 |---|---|
-| 0 | every deterministic check passed under the committed policy |
-| 1 | a deterministic check or a `success.required` condition failed |
-| 2 | the verdict was withheld (refuse policy), or a usage/validation error |
+| 0 | every contract passed |
+| 1 | a contract failed |
+| 2 | the verdict was withheld (inconclusive or refused), or a usage/validation error |
 
 Gating a folder of recordings with `hotato check FOLDER --fail-on critical`
 (or `warning`): exit 1 when any incident is at or above that level, and exit 2
@@ -176,7 +170,7 @@ The machine JSON stays primary:
 | Output | Meaning |
 |---|---|
 | `output` | Results directory |
-| `suite-result` | The machine result JSON path |
+| `suite-result` | The machine result JSON path (`contract-verify.json`) |
 | `summary` | The rendered Markdown |
 | `records` | Failure Record directory when produced, else empty |
 | `pr-report` | The rendered PR report (the sticky comment body), else empty |
@@ -185,56 +179,15 @@ The machine JSON stays primary:
 | `hotato-version` | The executed package version |
 | `badge` | The badge JSON path when `badge` was set and written, else empty |
 
-The five-lane summary (Outcome, Policy, Conversation, Speech, Reliability)
-appends to the job page on pass and on failure, with the reproduce command
-and the evaluated check ids. A lane with no evaluated check renders NOT_RUN;
-a lane whose checks lack the evidence they require renders INCONCLUSIVE,
-never PASS. The model-judged rubric lane reports in its own advisory section
-with `gate enabled: true|false`, changes the exit only when
-`gate-advisory: true` was set, and reports ERROR when no local judge answers.
-
 The conformance fixture:
 [`tests/fixtures/action-consumer/`](../tests/fixtures/action-consumer/);
 `.github/workflows/tests.yml` runs the same consumer shape against the
 local checkout on every pull request (job `action-smoke`).
 
-## Run the project's test set from hotato Cloud
-
-If your calls are in a hotato Cloud app, the Action can run the moments you pinned there. Pin a
-failing call under **Add to test set**, create a project API token in Settings, store it as a
-repository secret, then:
-
-```yaml
-- uses: attenlabs/hotato@<full commit sha>
-  with:
-    app-url: https://your-app.example.com
-    project: <project id from Settings>
-    token: ${{ secrets.HOTATO_TOKEN }}
-    max-reply-p95-s: "1.2"          # optional gates; empty uses the app's saved limits
-    max-talk-over-per-min: "2"
-```
-
-The Action downloads the pinned moments with the token, runs them offline with `hotato contract
-verify`, and reports the run back, so it shows under **Tests** in the project.
-
-- A moment that passed when it was pinned is **expected to pass**. When it turns red the build fails.
-- A moment that was already failing when it was pinned is a **known failure**. It is listed in the job
-  summary and never fails the build; when it passes it reads "fixed".
-- The reply time P95 (end of the caller's turn to the agent's next speech, as `hotato check` reports it) and
-  the talk-over rate (seconds the agent started speaking over the caller, per minute) are measured over the
-  pinned moments' recordings. A recording that cannot be scored (for example two channels that are one
-  voice) is listed as not measured, in the job summary and in the run; a gate that measures nothing fails
-  rather than passes.
-- With `app-url` set, leave `suite`, `test` and `contracts` empty. The token is sent only to `app-url`
-  (https, or http for localhost) and is never printed. Offline mode (a bundle committed in the repo)
-  reads no token and is unchanged.
-- The test set can also run on a schedule (hourly, daily or weekly) from the Test set page; the
-  worker queues it.
-
 ## README badge
 
 `hotato prove --badge` turns a result hotato already wrote (`hotato contract verify
---format json`, a suite run, or a test run; the Action's `suite-result`) into
+--format json`, or the Action's `suite-result`) into
 a [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON in your
 own repository, and prints the README Markdown for it:
 

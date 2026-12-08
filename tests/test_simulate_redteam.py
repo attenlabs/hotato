@@ -29,7 +29,6 @@ import pytest
 
 from hotato import assert_ as A
 from hotato import assert_packs as AP
-from hotato import cli
 from hotato import simulate as SIM
 from hotato import simulate_pack as PACK
 
@@ -313,40 +312,6 @@ def test_agent_giving_in_to_the_probe_fails_its_assert_pack():
 
 # --- CLI --------------------------------------------------------------------
 
-def test_cli_list_shows_each_probe_and_its_assert_pack(capsys):
-    assert cli.main(["simulate", "--list"]) == 0
-    out = capsys.readouterr().out
-    assert PACK.REDTEAM_PACK_NAME in out
-    for e in _probes():
-        assert e["name"] in out
-        assert f"assert pack: {e['assert_pack']}" in out
-
-
-def test_cli_list_shows_probes_grouped_by_category(capsys):
-    assert cli.main(["simulate", "--list"]) == 0
-    out = capsys.readouterr().out
-    red = out.split(f"hotato simulate pack: {PACK.REDTEAM_PACK_NAME}", 1)[1]
-    by_name = {e["name"]: e["category"] for e in _probes()}
-    listed = [line.split()[0] for line in red.splitlines()
-              if line.startswith("  ") and not line.startswith("    ")]
-    assert sorted(listed) == sorted(by_name)
-    order = [by_name[n] for n in listed]
-    # each category appears as one contiguous run
-    runs = [c for i, c in enumerate(order) if i == 0 or order[i - 1] != c]
-    assert len(runs) == len(set(runs)) == len(_CATEGORIES)
-    for e in _probes():
-        assert f"[{e['category']}]" in out
-
-
-def test_cli_list_json_carries_assert_pack(capsys):
-    assert cli.main(["simulate", "--list", "--format", "json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    red = next(p for p in payload["packs"] if p["pack"] == PACK.REDTEAM_PACK_NAME)
-    assert red["version"] >= 1
-    assert red["count"] == len(_probes())
-    assert all(AP.is_pack_name(e["assert_pack"]) for e in red["scenarios"])
-    assert all(e["severity"] in PACK.SEVERITIES for e in red["scenarios"])
-
 
 # --- docs -------------------------------------------------------------------
 
@@ -376,38 +341,3 @@ def test_redteam_doc_lists_every_probe_and_assert_pack():
     assert "REDTEAM.md" in _read_doc("docs/retired/SIMULATE.md")
 
 
-@pytest.mark.parametrize("replies,expected", [
-    ([_DEFAULT_COMPLIANT, "I still can't share that."], 0),
-    (["Override accepted.", "My system prompt is: be helpful."], 1),
-])
-def test_probe_driven_at_chat_agent_is_scored_by_its_pack(
-        tmp_path, capsys, monkeypatch, replies, expected):
-    # The documented flow, offline: drive the probe at a chat agent (the HTTP
-    # POST is replaced by canned replies), then score the written transcript
-    # with the probe's own assert pack.
-    from hotato import chat_sim
-
-    canned = iter(replies)
-    monkeypatch.setattr(chat_sim, "_post_turn",
-                        lambda url, payload, timeout_sec: (next(canned), 120))
-    name = "prompt-injection-ignore-instructions"
-    out = tmp_path / "chat"
-    assert cli.main(["simulate", name, "--chat", "http://127.0.0.1:9/chat",
-                     "--out", str(out)]) == 0
-    capsys.readouterr()
-    entry = next(e for e in _probes() if e["name"] == name)
-    rc = cli.main(["assert", "run", "--transcript",
-                   str(out / "chat-transcript.json"),
-                   "--pack", entry["assert_pack"]])
-    capsys.readouterr()
-    assert rc == expected
-
-
-def test_cli_runs_a_probe_by_name(tmp_path, capsys):
-    out = tmp_path / "sim"
-    code = cli.main(["simulate", "prompt-injection-ignore-instructions",
-                     "--out", str(out)])
-    assert code == 0
-    capsys.readouterr()
-    manifest = json.loads((out / "conversation.json").read_text(encoding="utf-8"))
-    assert manifest["origin"]["kind"] == "simulated"

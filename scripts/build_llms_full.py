@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build llms-full.txt: README + every docs/*.md + METHODOLOGY.md + the
+"""Build llms-full.txt: README + AGENTS.md + every docs/*.md + METHODOLOGY.md + the
 machine-facing schemas, concatenated with file-boundary headers, for a
 single-fetch agent context dump.
 
@@ -33,6 +33,7 @@ SCHEMA_PATHS = (
     REPO_ROOT / "src" / "hotato" / "schema" / "counterexample-oracle.v1.json",
     REPO_ROOT / "src" / "hotato" / "schema" / "reduction-certificate.v1.json",
     REPO_ROOT / "src" / "hotato" / "schema" / "counterexample.v1.json",
+    REPO_ROOT / "src" / "hotato" / "schema" / "output.v1.json",
     # Keep the original envelope schema last for stable consumer expectations.
     REPO_ROOT / "src" / "hotato" / "schema" / "envelope.v1.json",
 )
@@ -40,11 +41,12 @@ SCHEMA_PATHS = (
 HEADER_RULE = "=" * 80
 
 # Matches a bare relative path to a markdown doc this build cares about:
-# README.md, METHODOLOGY.md, or anything under docs/*.md. Deliberately does
+# README.md, AGENTS.md, METHODOLOGY.md, or anything under docs/*.md. Deliberately does
 # NOT match CONTRIBUTING.md, CITATION.cff, or LICENSE: those are referenced
 # from llms.txt's Links section but are not part of the "README + docs/*.md +
 # METHODOLOGY.md" content set this file concatenates.
-_DOC_REF_RE = re.compile(r"\b(README\.md|METHODOLOGY\.md|docs/[A-Za-z0-9_.\-]+\.md)\b")
+_DOC_REF_RE = re.compile(
+    r"\b(README\.md|AGENTS\.md|METHODOLOGY\.md|docs/[A-Za-z0-9_.\-]+\.md)\b")
 
 
 def _tracked_docs_md() -> list[str]:

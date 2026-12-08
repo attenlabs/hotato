@@ -9,7 +9,6 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
 from hotato._engine.audio import read_wav, write_wav
 from hotato.integrations import deepgram as dg
 
@@ -155,39 +154,6 @@ def test_wav_shapes_that_cannot_be_scored_are_refused(tmp_path):
 
 
 # --- hotato ingest --stack deepgram -----------------------------------------
-
-def test_cli_ingest_deepgram_keeps_wav_and_record(tmp_path, capsys):
-    events = _jsonl(tmp_path, EVENTS)
-    keep = tmp_path / "kept"
-    rc = cli.main(["ingest", "--stack", "deepgram", "--event", events,
-                   "--stereo", STEREO, "--keep", str(keep), "--format", "json"])
-    assert rc == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["call_record"]["call_id"] == "req-123"
-    wav = keep / "deepgram__req-123.wav"
-    record = keep / "deepgram__req-123.call.json"
-    assert read_wav(str(wav)).num_channels == 2
-    doc = json.loads(record.read_text(encoding="utf-8"))
-    assert doc["audio"] == {"path": str(wav), "channels": "dual",
-                            "caller_channel": 0, "agent_channel": 1}
-    assert doc["transcript"]["segments"][0]["text"] == "Where is my order?"
-
-
-def test_cli_ingest_deepgram_refuses_call_ids_and_a_missing_log(tmp_path, capsys):
-    rc = cli.main(["ingest", "--stack", "deepgram", "--call-id", "x",
-                   "--stereo", STEREO])
-    assert rc == 2
-    assert "no call ids" in capsys.readouterr().err
-    rc = cli.main(["ingest", "--stack", "deepgram", "--stereo", STEREO])
-    assert rc == 2
-    assert "--event" in capsys.readouterr().err
-
-
-def test_local_audio_flags_are_deepgram_only(tmp_path, capsys):
-    rc = cli.main(["ingest", "--stack", "vapi", "--call-id", "x",
-                   "--stereo", STEREO])
-    assert rc == 2
-    assert "deepgram only" in capsys.readouterr().err
 
 
 def test_a_failed_import_leaves_no_temp_wav(tmp_path, monkeypatch):

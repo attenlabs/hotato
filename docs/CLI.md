@@ -16,24 +16,16 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | Command | What it does |
 |---|---|
 | [`connect`](#hotato-connect) | Capture a voice stack's API credentials ONCE, run a lightweight live auth check (list one recent call, unless --no-verify), and store them in ~/.hotato/conne... |
-| [`bench`](#hotato-bench) | hotato bench: a versioned freeze of the shipped scenario batteries, pinned by content hash. |
 | [`contract`](#hotato-contract) | Failure-contract tooling: |
-| [`trace`](#hotato-trace) | Bridge a voice-pipeline trace (audio activity, TTS cancel/stop, ASR partials, tool calls, ...) into a failure contract's evidence, so a talk-over is not just... |
-| [`test`](#hotato-test) | The Phase-1 conversation-QA entry point: |
-| [`suite`](#hotato-suite) | Execute a named set of conversation-tests (a suite.v1) and record the Release / Suite / Scenario / Run / Conversation / Evaluation rows into the fleet regist... |
 | [`record`](#hotato-record) | Project ONE failed, inconclusive, or error result into the canonical failure-record.v1 artifact and render it as JSON, Markdown, HTML, and an SVG share card. |
 | [`check`](#hotato-check) | Check one call recording, or every recording in a folder, with zero config. |
 | [`pin`](#hotato-pin) | Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. |
 | [`scan`](#hotato-scan) | Two modes. |
-| [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`analyze`](#hotato-analyze) | Zero-config discovery over a whole FOLDER of dual-channel call recordings. |
 | [`prove`](#hotato-prove) | hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: |
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
-| [`metrics`](#hotato-metrics) | The metric catalog: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
-| [`ui`](#hotato-ui) | Open the local viewer on this machine. |
-| [`cloud`](#hotato-cloud) | The team web app (optional extra: pip install 'hotato[cloud]'). |
 
 <a id="hotato-connect"></a>
 
@@ -53,27 +45,7 @@ Exit codes:
 Example:
 
 ```bash
-hotato connect ultravox
-```
-
-<a id="hotato-bench"></a>
-
-## hotato bench
-
-hotato bench: a versioned freeze of the shipped scenario batteries, pinned by content hash. `bench run` scores one battery end to end (pass counts, per-signal ms-error distributions, confusion cells; no blended score) and writes a content-addressed result. `bench verify` re-executes the pinned battery and hash-compares, so a result is checked by re-running it, never by trusting it. Protocol: BENCH-SPEC.md (docs/BENCH-SPEC.md).
-
-Canonical name: `hotato lab bench` (`hotato bench` is the compatibility alias).
-
-Subcommands: `bench run`, `bench verify`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato bench run/verify --help)
-
-Example:
-
-```bash
-hotato bench verify bench-gold.json
+hotato connect vapi
 ```
 
 <a id="hotato-contract"></a>
@@ -82,7 +54,7 @@ hotato bench verify bench-gold.json
 
 Failure-contract tooling: create a self-contained <id>.hotato bundle from a real call moment (audio, frame evidence, an input-health report, a shareable card, and a CI policy), verify a directory of contracts for CI, inspect one, and pack/unpack the bundle as a single portable archive. See docs/CONTRACTS.md.
 
-Subcommands: `contract create`, `contract verify`.
+Subcommands: `contract create`, `contract verify`, `contract inspect`, `contract pack`, `contract unpack`.
 
 Exit codes:
 
@@ -94,73 +66,13 @@ Example:
 hotato contract verify contracts
 ```
 
-<a id="hotato-trace"></a>
-
-## hotato trace
-
-Bridge a voice-pipeline trace (audio activity, TTS cancel/stop, ASR partials, tool calls, ...) into a failure contract's evidence, so a talk-over is not just a measured span but 'evidence suggests TTS cancellation lagged: cancel requested at 42.40s, audio stopped at 43.60s'. Stays open and local: never a hosted trace store, never a network call. See docs/TRACE.md and docs/OTEL.md.
-
-Canonical name: `hotato lab trace` (`hotato trace` is the compatibility alias).
-
-Subcommands: `trace ingest`, `trace attach`, `trace export`, `trace latency`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato trace ingest/attach/export/latency --help)
-
-Example:
-
-```bash
-hotato trace latency --otel trace.json
-```
-
-<a id="hotato-test"></a>
-
-## hotato test
-
-The Phase-1 conversation-QA entry point: one conversation-test file drives a deterministic evaluation of a supplied call, producing a per-dimension scorecard and a digest-bound conversation artifact. Success is a boolean over named conditions -- never a blended score.
-
-Subcommands: `test run`, `test new`, `test from-call`, `test packs`, `test verify`, `test validate`, `test generate`, `test calibrate`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato test run --help)
-
-Example:
-
-```bash
-hotato test new refund-flow
-```
-
-<a id="hotato-suite"></a>
-
-## hotato suite
-
-Execute a named set of conversation-tests (a suite.v1) and record the Release / Suite / Scenario / Run / Conversation / Evaluation rows into the fleet registry so `hotato ui` renders the five views. Success is per-dimension + reliability, never a blended score.
-
-Canonical name: `hotato lab suite` (`hotato suite` is the compatibility alias).
-
-Subcommands: `suite run`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato suite run --help)
-
-Example:
-
-```bash
-hotato suite run ci.suite.yaml --agent support-v3
-```
-
 <a id="hotato-record"></a>
 
 ## hotato record
 
 Project ONE failed, inconclusive, or error result into the canonical failure-record.v1 artifact and render it as JSON, Markdown, HTML, and an SVG share card. A projection, never an evaluation: statuses are copied from the source result, the five dimensions stay separate (no blended score), the deterministic gate is reported apart from the model advisory, and the default output is share-safe (no transcript body, tool payload, state value, raw audio, credential, or absolute path).
 
-Canonical name: `hotato lab record` (`hotato record` is the compatibility alias).
-
-Subcommands: `record render`.
+Subcommands: `record render`, `record verify`.
 
 Exit codes:
 
@@ -176,11 +88,11 @@ hotato record render result.json --all --out records
 
 ## hotato check
 
-Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (the hotato.voice_trace.v1 file hotato trace attach takes) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
+Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Offline; no audio leaves the machine.
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--format`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--agent-id`, `--config`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`.
 
 Exit codes:
 
@@ -192,6 +104,7 @@ Example:
 
 ```bash
 hotato check --demo
+hotato check --demo --platform vapi
 ```
 
 <a id="hotato-pin"></a>
@@ -237,31 +150,11 @@ Example:
 hotato scan ./calls
 ```
 
-<a id="hotato-monitor"></a>
-
-## hotato monitor
-
-Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis account, or new finished sessions in the folder a LiveKit HotatoReporter or Pipecat HotatoObserver writes (--sessions), fetches each recording, checks it with the autopsy engine, writes one hotato.monitorevent.v1 file per call under STORE/events, and fires the alert rules in your rules file to Slack, PagerDuty, Microsoft Teams, a JSON webhook or email. A call is scored once; a restart resumes from the stored cursor. `monitor test-alert` sends a labelled test alert through every channel your rules name. `monitor pin` turns a monitored call into a failure contract through the existing pin path; `monitor promote` pins one contract per cluster of failing calls. `monitor trends` prints per-day trends and drift status, and `monitor alerts` the stored alert transitions. Destinations come from the flags or environment variables HOTATO_SLACK_WEBHOOK_URL, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_MONITOR_WEBHOOK_URL, HOTATO_TEAMS_WEBHOOK_URL and HOTATO_ALERT_EMAIL_TO (email uses the HOTATO_SMTP_* relay settings); nothing is sent anywhere you did not name. Format and rules: docs/MONITOR.md.
-
-Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato monitor --help)
-
-Example:
-
-```bash
-hotato monitor pin CALL_ID --store ./monitor
-```
-
 <a id="hotato-analyze"></a>
 
 ## hotato analyze
 
 Zero-config discovery over a whole FOLDER of dual-channel call recordings. No scenarios, no labels, no onset, no flags required: just point it at the folder. Every WAV is walked label-free with the same whole-call scanner as `hotato scan`; the candidate turn-taking moments are aggregated across all calls and ranked by the scanner's own salience (overlap seconds, gap seconds, echo coherence) so the worst moments float to the top. It writes ONE self-contained, offline HTML dashboard: each top moment shows the call file, the timestamp, the candidate kind, the measured number, and a to-scale caller/agent timeline. For the top moments the REAL audio around the moment is embedded inline (base64, nothing uploaded) with a PLAYHEAD that sweeps the timeline in sync with playback, so you press play and HEAR the overlap or gap land where the chart marks it. Candidates are MEASURED timing moments, never verdicts and never intent: you decide the expected behavior and label the ones that matter with `hotato pin`. Non-dual-channel or unreadable files are reported cleanly as skipped with their reason, never a crash. Offline; no accuracy percentage anywhere.
-
-Canonical name: `hotato lab analyze` (`hotato analyze` is the compatibility alias).
 
 Arguments: `folder`.
 
@@ -284,7 +177,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--badge`, `--url`, `--candidate`, `--release`, `--tolerances`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--badge`, `--url`, `--candidate`, `--tolerances`.
 
 Exit codes:
 
@@ -316,40 +209,15 @@ Example:
 hotato describe --format json
 ```
 
-<a id="hotato-metrics"></a>
-
-## hotato metrics
-
-The metric catalog: every metric hotato computes or judges, with its family (timing and turn-taking, latency by stage, conversation and task, safety and compliance, speech and audio, custom), how it is measured (audio, trace, transcript, assertion, judge, human), its unit, and the command or config that produces it. Read from hotato's own registries, so it matches the installed version. --metrics PATH also lists your custom metric plugins (loading runs their code). See docs/metrics.md.
-
-Canonical name: `hotato lab metrics` (`hotato metrics` is the compatibility alias).
-
-Subcommands: `metrics speech-quality`.
-
-Flags: `--family`, `--metrics`, `--format`, `--json`.
-
-Exit codes:
-
-- `0`: the metric catalog was printed
-- `2`: usage error: an unknown --family, or a --metrics plugin path that is missing or failed to load
-
-Example:
-
-```bash
-hotato metrics --format json
-```
-
 <a id="hotato-init"></a>
 
 ## hotato init
 
-Scaffolding for adding hotato to a voice-agent repository. Bare, or with --stack / --ci / --dry-run, it wires the turn-taking checks into the repo at --out (default .): hotato.checks.json (the recordings to check and the talk-over, cut-off and dead-air limits), tests/test_hotato_turn_taking.py (a pytest test on the hotato pytest plugin that checks the stack's captured recordings, or the sample call bundled with hotato until one exists, offline), with --ci github a workflow running that test and the hotato GitHub Action on pinned contracts, and with --agents an AGENTS.md section, fenced by begin/end markers so a re-run replaces only that section, telling coding agents how to run the checks and pin a failing call. The stack is detected read-only from pyproject.toml, requirements.txt or package.json when --stack is omitted. A file that exists is never overwritten: it is reported as skipped. Idempotent; --dry-run prints the file plan and writes nothing. Other modes: a passive webhook worker (see hotato init webhook --help), a whole-repo starter kit -- CI gate, hotato.yaml, fixtures/, contracts/, reports/ (see hotato init starter --help), one canonical turn-taking gate config for GitLab CI, Jenkins, Azure Pipelines, or CircleCI (see hotato init ci --help), or, two more no-subcommand modes. With --auto, hotato READ-ONLY inspects the project's declared dependencies (pyproject.toml, requirements.txt, package.json) for a known voice-agent framework and any committed call recordings, then scaffolds the starter kit pre-tuned to what it found (it never imports or runs project code, and refuses cleanly with the manual path when it detects neither). With --agents on its own, hotato writes a one-line registration into the agent config surfaces already present in the current directory: an AGENTS.md section, a Claude Code skill (or CLAUDE.md section), a Cursor rule, and the .mcp.json server entry. Idempotent and additive: delimited blocks are refreshed in place, every byte outside them is preserved, and a second run changes nothing.
+Scaffolding for adding hotato to a voice-agent repository. Bare, or with --stack / --ci / --dry-run, it wires the turn-taking checks into the repo at --out (default .): hotato.checks.json (the recordings to check and the talk-over, cut-off and dead-air limits), tests/test_hotato_turn_taking.py (a pytest test on the hotato pytest plugin that checks the stack's captured recordings, or the sample call bundled with hotato until one exists, offline), with --ci github a workflow running that test and the hotato GitHub Action on pinned contracts, and an AGENTS.md section (and the same in CLAUDE.md when it exists), fenced by begin/end markers so a re-run replaces only that section, telling coding agents how to run the checks and pin a failing call (--no-agents-md skips it). The stack is detected read-only from pyproject.toml, requirements.txt or package.json when --stack is omitted. A file that exists is never overwritten: it is reported as skipped. Idempotent; --dry-run prints the file plan and writes nothing. Other modes: a a whole-repo starter kit -- CI gate, hotato.yaml, contracts/, reports/ (see hotato init starter --help), one canonical turn-taking gate config for GitLab CI, Jenkins, Azure Pipelines, or CircleCI (see hotato init ci --help), or, two more no-subcommand modes. With --auto, hotato READ-ONLY inspects the project's declared dependencies (pyproject.toml, requirements.txt, package.json) for a known voice-agent framework and any committed call recordings, then scaffolds the starter kit pre-tuned to what it found (it never imports or runs project code, and refuses cleanly with the manual path when it detects neither). With --agents on its own, hotato writes a one-line registration into the agent config surfaces already present in the current directory: an AGENTS.md section, a Claude Code skill (or CLAUDE.md section) and a Cursor rule. Idempotent and additive: delimited blocks are refreshed in place, every byte outside them is preserved, and a second run changes nothing.
 
-Canonical name: `hotato lab init` (`hotato init` is the compatibility alias).
+Subcommands: `init starter`, `init ci`.
 
-Subcommands: `init webhook`, `init starter`, `init ci`.
-
-Flags: `--auto`, `--agents`, `--stack`, `--ci`, `--dry-run`, `--out`, `--force`, `--format`.
+Flags: `--auto`, `--agents`, `--no-agents-md`, `--stack`, `--ci`, `--dry-run`, `--out`, `--force`, `--format`.
 
 Exit codes:
 
@@ -368,8 +236,6 @@ hotato init --agents
 
 Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). The other pr commands are retired.
 
-Canonical name: `hotato lab pr` (`hotato pr` is the compatibility alias).
-
 Subcommands: `pr comment`.
 
 Exit codes:
@@ -380,43 +246,4 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
-```
-
-<a id="hotato-ui"></a>
-
-## hotato ui
-
-Open the local viewer on this machine. It opens on Your results: the calls, incidents and pinned contracts that hotato check, scan and pin wrote in this folder (hotato-output/ and contracts/; --results DIR for another folder). Its other views show production calls, suite health, failure clusters, failure records and release readiness. Standard library only, nothing to install. Binds 127.0.0.1 by default; a bearer token is generated and stored 0600 on first start and printed in the link; every request is authenticated and audited; nothing leaves the machine. It is the one local viewer: the server behind the old serve and console commands.
-
-Flags: `--workspace/-w`, `--host`, `--port`, `--registry`, `--results`, `--production-db`, `--score-production`, `--rebuild-scores`, `--token`, `--token-file`, `--no-open`, `--monitor-store`.
-
-Exit codes:
-
-- `0`: the workspace server ran and shut down cleanly (Ctrl-C)
-- `2`: usage error: an unusable registry/token, production database or monitor store, or the port was unavailable
-
-Example:
-
-```bash
-hotato ui --no-open
-```
-
-<a id="hotato-cloud"></a>
-
-## hotato cloud
-
-The team web app (optional extra: pip install 'hotato[cloud]'). One docker compose command self-hosts it. See docs/CLOUD.md.
-
-Canonical name: `hotato lab cloud` (`hotato cloud` is the compatibility alias).
-
-Subcommands: `cloud serve`, `cloud push`, `cloud admin`.
-
-Exit codes:
-
-- `2`: no subcommand given (see hotato cloud serve --help)
-
-Example:
-
-```bash
-hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token "$HOTATO_TOKEN"
 ```

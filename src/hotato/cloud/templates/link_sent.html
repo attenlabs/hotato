@@ -1,9 +1,0 @@
-{% extends "base.html" %}
-{% block title %}Check your email - hotato{% endblock %}
-{% block body %}
-<div class="auth card">
-<h1>Check your email</h1>
-<p>If <strong>{{ email }}</strong> can use this server, a link is on its way. It works once, for {{ minutes }} minutes.</p>
-<p class="muted">Nothing arrived? Check the spam folder, or <a href="/login">ask for a new link</a>.</p>
-</div>
-{% endblock %}

@@ -64,7 +64,7 @@ def _write(tmp_path, name, payload):
 def _plan_cli(tmp_path, run_payload, *extra, capsys=None):
     run_path = _write(tmp_path, "run.json", run_payload)
     out_path = tmp_path / "plan.json"
-    rc = cli.main(["plan", run_path, "--out", str(out_path), *extra])
+    rc = cli._dispatch(["plan", run_path, "--out", str(out_path), *extra])
     plan = (json.loads(out_path.read_text(encoding="utf-8"))
             if out_path.exists() else None)
     return rc, plan
@@ -83,32 +83,32 @@ def test_positional_result_json_is_accepted(tmp_path):
 def test_two_different_result_files_is_a_usage_error(tmp_path):
     a = _write(tmp_path, "a.json", _envelope([_event("a", **MISSED)]))
     b = _write(tmp_path, "b.json", _envelope([_event("a", **MISSED)]))
-    assert cli.main(["plan", a, "--run", b]) == 2
+    assert cli._dispatch(["plan", a, "--run", b]) == 2
 
 
 def test_no_result_file_is_a_usage_error():
-    assert cli.main(["plan"]) == 2
+    assert cli._dispatch(["plan"]) == 2
 
 
 # --- input rejection: only run envelopes are accepted ---------------------------
 
 def test_rejects_non_envelope_frame_dump_and_benchmark_results(tmp_path):
     junk = _write(tmp_path, "junk.json", {"nope": 1})
-    assert cli.main(["plan", junk]) == 2
+    assert cli._dispatch(["plan", junk]) == 2
 
     dump = _write(tmp_path, "dump.json",
                   {"tool": "hotato", "kind": "frame-dump", "frames": [],
                    "events": []})
-    assert cli.main(["plan", dump]) == 2
+    assert cli._dispatch(["plan", dump]) == 2
 
     bench = _write(tmp_path, "bench.json",
                    {"tool": "hotato", "kind": "stack-benchmark",
                     "events": [], "scenarios": {}})
-    assert cli.main(["plan", bench]) == 2
+    assert cli._dispatch(["plan", bench]) == 2
 
     cmp_res = _write(tmp_path, "cmp.json",
                      {"tool": "hotato", "kind": "compare", "events": []})
-    assert cli.main(["plan", cmp_res]) == 2
+    assert cli._dispatch(["plan", cmp_res]) == 2
 
 
 # --- the always-present read-only blocks ----------------------------------------
@@ -217,7 +217,7 @@ def test_twilio_rule_applies_from_the_envelope_stack_too(tmp_path):
 def test_twilio_with_a_target_flag_is_a_usage_error(tmp_path):
     run_path = _write(tmp_path, "run.json",
                       _envelope([_event("a", **MISSED)]))
-    assert cli.main(["plan", run_path, "--stack", "twilio",
+    assert cli._dispatch(["plan", run_path, "--stack", "twilio",
                      "--assistant-id", "x"]) == 2
 
 

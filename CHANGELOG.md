@@ -6,30 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [1.27.0](https://github.com/attenlabs/hotato/compare/v1.26.0...v1.27.0) (2026-12-08)
-
-
-### Added
-
-* prove --variants tests a fix against caller-timing variants of the failed moment ([#172](https://github.com/attenlabs/hotato/issues/172)) ([cdc5e82](https://github.com/attenlabs/hotato/commit/cdc5e82a2db928d0c4f5258b25dc26c962a23c1d))
-* report call drawer, pass/fail chips, prove before/after ([#173](https://github.com/attenlabs/hotato/issues/173)) ([d1c350c](https://github.com/attenlabs/hotato/commit/d1c350c5cb5b6c0754a76f1baf420816f5751a85))
-
-
-### Fixed
-
-* echo overlaps are warnings, swapped-channel warning, slow-reply wording ([c57879f](https://github.com/attenlabs/hotato/commit/c57879ffe3629841799f3cc994284efccacbaadd))
-
-
-### Documentation
-
-* call retired importers third-party, neutral test comments ([140e2be](https://github.com/attenlabs/hotato/commit/140e2be1085284b64c1fb6d96a74c6b0c72f57e4))
-* coverage page lists hotato's platforms and how calls arrive ([483d447](https://github.com/attenlabs/hotato/commit/483d447f8425eae4ef8fb0bdeecaf3218f531574))
-* coverage page lists hotato's platforms and how calls arrive ([95f898a](https://github.com/attenlabs/hotato/commit/95f898a468ea2d75089d14d9b3335439afc39123))
-* the yielded-interruption skip applies to CLI monitor rules too ([f2ec8be](https://github.com/attenlabs/hotato/commit/f2ec8be7486bf27dd39b70f50c0be8ce89acd98e))
-
 ## [Unreleased]
 
+hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `init`. Your voice agent cuts callers off; hotato finds where on your real calls, names the setting to change, and holds a pinned failure red in CI until it is fixed. To keep any removed command, stay on 1.x: `pip install 'hotato<2'`.
+
+### Added
+- `hotato check --platform vapi|retell|livekit|pipecat`: one "change this" line per incident and platform, with the setting, the direction, a suggested value and why, tied to the incident's measured numbers. The HTML report shows it on each problem card; `--format json` carries it as a `fix` list per incident. Setting names and defaults come from each platform's public docs (read 7 Dec 2026). See `docs/FIX.md`.
+- `hotato check --from vapi|retell --agent-id ID` (or `--call-id ID`): with the API key, reads the agent's live config with GET requests and says from what value to what value. Never writes to the platform.
+- `hotato-mcp`: an MCP server over stdio with one tool per command (`check`, `scan`, `pin`, `prove`, `init`); each returns the command's `--format json` output and exit code. Install: `uvx hotato-mcp`. Listed in `server.json` for the MCP registry.
+- Three Agent Skills in `skills/` (find the talk-over, pin and prove a fix, add the CI check), and a Claude Code plugin that bundles them with the MCP server: `/plugin marketplace add attenlabs/hotato`.
+- `hotato init` writes a marked hotato section into AGENTS.md (and CLAUDE.md when it exists); a re-run refreshes only that section. `--no-agents-md` skips it.
+- `src/hotato/schema/output.v1.json`: the stable top-level keys of each command's `--format json` output. `pin`'s JSON now carries `tool` and `kind`.
+- A refusal (exit 2) names the next command to run.
+- The HTML report and the PR comment end with one line on adding hotato to another repo; the existing attribution opt-out removes it.
+
+### Removed
+- 79 commands. Each now prints one line to stderr naming what to use instead and exits 2, so `--format json` output stays valid. The full table, with the replacement for each, is `docs/RETIRED.md` (generated from `src/hotato/retire.py`).
+- Folded into `check`: `run`, `autopsy`, `report`, `export`, `doctor`, `demo`, `start`, `diagnose`, `plan`, `explain`, `investigate` and `trust` (now flags: `--onset`, `--out`, `--format csv`, `--demo`, `--diagnose`, `--fix-plan`, `--explain`, `--rank`, `--trust-only`).
+- Folded into `scan`: `capture` and `pull` (`scan --from STACK --call-id ID`, `scan --from STACK --since WINDOW`). `investigate label` is `pin --promote REF --expect yield|hold`; it writes the contract and no longer writes a separate signed label record.
+- Cut from the package: the team app and its extras (`cloud`, `sso`), `hotato ui`, `hotato monitor`, the simulated-caller and conversation-test commands (`test`, `suite`, `rubric`, `simulate`), the daily benchmark (`bench/`), the self-host deployment files, the webhook templates (`init webhook`), the voice failure atlas sources, the agent skills and plugin, and the docs and examples for each. The simulated-caller and conversation library modules stay importable.
+- The Action takes `contracts` only; the `suite`, `test`, `agent`, `parallel`, `trace`, `state`, `gate-advisory` and hosted-app inputs are gone.
+
+### Changed
+- One pitch on every surface (README, PyPI, AGENTS.md, llms.txt, CITATION.cff, the package docstring and `pyproject.toml`).
+- `hotato describe` and docs/CLI.md list the five commands first; the first-run screen ends on `hotato pin APX_ID`.
+- The reference agent moved to `tests/fixtures/reference-agent`.
+- `hotato check` refuses a FIFO or other non-regular file with "not a regular file" instead of blocking on it.
+- The measurement-error benchmark (`python -m hotato.benchmark`) stays; it backs the published 20 ms median caller-onset error.
+
 ### Fixed
+
+Fixes made before the cut. Those in the team app, `hotato ui` and `hotato monitor` ship only on the 1.x line.
+
 - `hotato check`: an overlap inside a caller run the echo check flags is no longer a CRITICAL barge-in. On the bundled echo call (`07-echo-bleed`, where the agent is right to keep talking) the same output used to raise a CRITICAL BARGE-IN and say the caller audio was probably echo. That overlap is now an ECHO SUSPECTED warning at the same rank, with its measured overlap and a `downgraded_from` block; it cannot be pinned, the scorecard does not count it as an interruption, and the turn-taking checks (`check_recording`) and the team app's call moments read it the same way. On the 10 bundled calls scored against their own labels: 8 right, 2 partly right, 0 wrong (was 7, 2, 1).
 - Channel swap warning: a second rule catches swapped calls where the caller really speaks first, which the who-speaks-first rule could not see. It fires when each channel has 2 or more turns and the channel mapped as the caller talks at least 1.5 times as long overall, in a longest turn at least 1.5 times the agent's. Still warn-only. The warning now names the exact flag (for example `--caller-channel right`), and `swap_check` carries `fired`, `turns`, `longest_turn_sec` and `fix_flag`. 0 false warnings on 164 repository recordings in their correct order; see `docs/CHANNELS.md`.
 - `hotato check`: a LATENCY SPIKE (a 2.0 to 5.0 s reply gap) says "slow reply" in its sentence instead of "dead air", so the label and the sentence agree. DEAD AIR is unchanged.
@@ -54,6 +62,27 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - A report-writing command (`analyze`, `report`, the folder dashboards) no longer opens a browser when `HOTATO_NO_BROWSER` or `CI` is set, the same rule `hotato ui` follows; it prints the path instead.
 - Docs: the `check`/`scan --from` flag table says `--since` and `--out`; the Twilio pull example uses `--call-id`.
 - Missing-credential errors read as sentences and name the command run: "monitor needs a Vapi API key", "hotato scan --from vapi needs a Vapi API key" (it named the retired `vapi health`).
+
+## [1.27.0](https://github.com/attenlabs/hotato/compare/v1.26.0...v1.27.0) (2026-12-08)
+
+
+### Added
+
+* prove --variants tests a fix against caller-timing variants of the failed moment ([#172](https://github.com/attenlabs/hotato/issues/172)) ([cdc5e82](https://github.com/attenlabs/hotato/commit/cdc5e82a2db928d0c4f5258b25dc26c962a23c1d))
+* report call drawer, pass/fail chips, prove before/after ([#173](https://github.com/attenlabs/hotato/issues/173)) ([d1c350c](https://github.com/attenlabs/hotato/commit/d1c350c5cb5b6c0754a76f1baf420816f5751a85))
+
+
+### Fixed
+
+* echo overlaps are warnings, swapped-channel warning, slow-reply wording ([c57879f](https://github.com/attenlabs/hotato/commit/c57879ffe3629841799f3cc994284efccacbaadd))
+
+
+### Documentation
+
+* call retired importers third-party, neutral test comments ([140e2be](https://github.com/attenlabs/hotato/commit/140e2be1085284b64c1fb6d96a74c6b0c72f57e4))
+* coverage page lists hotato's platforms and how calls arrive ([483d447](https://github.com/attenlabs/hotato/commit/483d447f8425eae4ef8fb0bdeecaf3218f531574))
+* coverage page lists hotato's platforms and how calls arrive ([95f898a](https://github.com/attenlabs/hotato/commit/95f898a468ea2d75089d14d9b3335439afc39123))
+* the yielded-interruption skip applies to CLI monitor rules too ([f2ec8be](https://github.com/attenlabs/hotato/commit/f2ec8be7486bf27dd39b70f50c0be8ce89acd98e))
 
 ## [1.26.0] - 2026-12-07
 

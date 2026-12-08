@@ -32,9 +32,9 @@ def repo(tmp_path_factory):
     os.environ["HOTATO_HOME"] = str(home)
     os.chdir(ws)
     try:
-        assert cli.main(["autopsy", "call.wav"]) == 0
+        assert cli._dispatch(["check", "call.wav"]) == 0
         ref = re.search(r"(apx-[0-9a-f]{12})", " ".join(os.listdir("hotato-output"))).group(1)
-        assert cli.main(["pin", ref]) == 0
+        assert cli._dispatch(["pin", ref]) == 0
     finally:
         os.chdir(old)
     return ws, home

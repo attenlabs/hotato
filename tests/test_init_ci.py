@@ -2,10 +2,10 @@
 per system (GitLab CI, Jenkins, Azure Pipelines, CircleCI).
 
 Pinned here: each system writes exactly its one well-known file, the content
-pins the CURRENT package version and both gate commands (`hotato contract
-verify` + `hotato run`, the same two the starter workflow pins), the YAML
-configs parse with yaml.safe_load, the gates are guarded so an empty
-contracts/ or fixtures/ directory is a normal starting state (never a red
+pins the CURRENT package version and the gate command (`hotato contract
+verify`, the same one the starter workflow pins), the YAML
+configs parse with yaml.safe_load, the gate is guarded so an empty
+contracts/ directory is a normal starting state (never a red
 pipeline), overwrite is refused without --force, --out is honored, output is
 deterministic, and every hotato flag a generated config uses is a real,
 currently-registered CLI flag (cross-checked against `hotato describe`'s own
@@ -22,7 +22,7 @@ from hotato import __version__, cli, initcmd
 
 
 def _scaffold(out_dir, system="gitlab", *extra):
-    return cli.main([
+    return cli._dispatch([
         "init", "ci", "--system", system, "--out", str(out_dir), *extra,
     ])
 
@@ -35,7 +35,6 @@ EXPECTED_FILES = {
 }
 
 _CONTRACT_GATE = "hotato contract verify contracts --junit hotato.xml"
-_RUN_GATE = "hotato run --scenarios fixtures/scenarios --audio fixtures/audio"
 
 
 def _generated_text(tmp_path, system):
@@ -67,11 +66,11 @@ def test_generates_exactly_the_one_canonical_file(tmp_path, system):
 # --- content ----------------------------------------------------------------
 
 @pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
-def test_content_pins_the_current_version_and_both_gates(tmp_path, system):
+def test_content_pins_the_current_version_and_the_gate(tmp_path, system):
     text = _generated_text(tmp_path, system)
     assert f"hotato=={__version__}" in text
     assert _CONTRACT_GATE in text
-    assert _RUN_GATE in text
+    assert "hotato run" not in text and "fixtures" not in text
     # The comment header says what it does and points at the docs.
     first = text.splitlines()[0]
     assert first.startswith(("#", "//"))
@@ -81,11 +80,10 @@ def test_content_pins_the_current_version_and_both_gates(tmp_path, system):
 
 @pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
 def test_gates_never_hard_fail_on_a_fresh_repo(tmp_path, system):
-    # Both gate commands sit behind POSIX-shell guards: no contracts/ or
-    # fixtures/ yet means an echo, exit 0, never a red pipeline.
+    # The gate command sits behind a POSIX-shell guard: no contracts/ yet
+    # means an echo, exit 0, never a red pipeline.
     text = _generated_text(tmp_path, system)
     assert "if ls contracts/*.hotato > /dev/null 2>&1; then" in text
-    assert "if ls fixtures/scenarios/*.json > /dev/null 2>&1; then" in text
 
 
 @pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
@@ -106,7 +104,7 @@ def test_gitlab_config_shape(tmp_path):
     assert job["artifacts"]["when"] == "always"
     assert job["artifacts"]["reports"]["junit"] == "hotato.xml"
     assert set(job["artifacts"]["paths"]) == {
-        "contracts-verify.json", "fixtures-run.json", "hotato.xml",
+        "contracts-verify.json", "hotato.xml",
     }
 
 
@@ -123,7 +121,6 @@ def test_azure_config_shape(tmp_path):
     assert all(s["condition"] == "always()" for s in publish)
     scripts = "\n".join(s["script"] for s in doc["steps"] if "script" in s)
     assert _CONTRACT_GATE in scripts
-    assert _RUN_GATE in scripts
 
 
 def test_circleci_config_shape(tmp_path):
@@ -137,7 +134,7 @@ def test_circleci_config_shape(tmp_path):
     step_names = [s["run"]["name"] for s in steps
                   if isinstance(s, dict) and "run" in s]
     assert step_names == ["Install hotato", "Verify contracts",
-                          "Run fixtures", "Collect reports"]
+                          "Collect reports"]
     assert {"store_test_results": {"path": "hotato-ci-reports"}} in steps
     assert {"store_artifacts": {"path": "hotato-ci-reports"}} in steps
     assert doc["workflows"]["hotato"]["jobs"] == ["hotato"]
@@ -176,7 +173,7 @@ def test_refusal_leaves_the_existing_file_untouched(tmp_path):
 
 def test_unknown_system_is_exit_2(tmp_path):
     with pytest.raises(SystemExit) as excinfo:
-        cli.main(["init", "ci", "--system", "nope", "--out", str(tmp_path / "w")])
+        cli._dispatch(["init", "ci", "--system", "nope", "--out", str(tmp_path / "w")])
     assert excinfo.value.code == 2
     with pytest.raises(initcmd.InitError):
         initcmd.scaffold_ci("nope", str(tmp_path / "w2"))
@@ -189,7 +186,7 @@ def test_out_defaults_to_the_current_directory(tmp_path, monkeypatch):
     # The documented common case: `hotato init ci --system gitlab` run from
     # the repo root; each system reads its config from exactly that root.
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["init", "ci", "--system", "gitlab"]) == 0
+    assert cli._dispatch(["init", "ci", "--system", "gitlab"]) == 0
     assert (tmp_path / ".gitlab-ci.yml").is_file()
 
 
@@ -208,7 +205,7 @@ def test_json_output_shape(tmp_path, capsys):
     assert out["system"] == "circleci"
     assert out["files"] == [".circleci/config.yml"]  # '/'-separated, always
     assert out["pinned_version"] == __version__
-    assert any("hotato contract verify contracts" in c for c in out["next"])
+    assert any("hotato prove --contracts contracts" in c for c in out["next"])
 
 
 # --- render_text ---------------------------------------------------------------
@@ -226,7 +223,7 @@ def test_render_text_names_the_gate_and_the_docs(tmp_path):
 def _describe_manifest():
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        cli.main(["describe", "--format", "json"])
+        cli._dispatch(["describe", "--format", "json"])
     return json.loads(buf.getvalue())
 
 
@@ -250,7 +247,7 @@ def test_generated_config_flags_are_real(tmp_path, system):
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
     manifest = _describe_manifest()
     real_flags = set()
-    for name in ("contract verify", "run", "init ci"):
+    for name in ("contract verify", "init ci"):
         cmd = _find_subcommand(manifest, name)
         assert cmd is not None, name
         real_flags |= _flag_names(cmd)

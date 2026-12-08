@@ -63,7 +63,7 @@ def _isolated_home(tmp_path, monkeypatch):
 
 def test_connect_stores_creds_0600_and_never_prints_the_secret(monkeypatch, capsys):
     _install(monkeypatch, {"api.vapi.ai/call": b"[]"})  # auth check -> empty list
-    rc = cli.main(["connect", "vapi", "--api-key", "super-secret-key"])
+    rc = cli._dispatch(["connect", "vapi", "--api-key", "super-secret-key"])
     assert rc == 0
     out = capsys.readouterr()
     # the secret must never appear on stdout or stderr
@@ -86,34 +86,34 @@ def test_connect_stores_creds_0600_and_never_prints_the_secret(monkeypatch, caps
 
 def test_connect_reports_ok_auth_check(monkeypatch, capsys):
     _install(monkeypatch, {"api.vapi.ai/call": b"[]"})
-    cli.main(["connect", "vapi", "--api-key", "k"])
+    cli._dispatch(["connect", "vapi", "--api-key", "k"])
     assert "auth check: OK" in capsys.readouterr().out
 
 
 def test_connect_auth_failure_does_not_store(monkeypatch, capsys):
     _install(monkeypatch, {"api.vapi.ai/call": _http(401)})
-    rc = cli.main(["connect", "vapi", "--api-key", "bad"])
+    rc = cli._dispatch(["connect", "vapi", "--api-key", "bad"])
     assert rc == 2
     assert not os.path.exists(connections.connections_path())
 
 
 def test_connect_no_verify_stores_without_network(monkeypatch, capsys):
     # No urlopen installed: --no-verify must not make any call.
-    rc = cli.main(["connect", "vapi", "--api-key", "k", "--no-verify"])
+    rc = cli._dispatch(["connect", "vapi", "--api-key", "k", "--no-verify"])
     assert rc == 0
     assert connections.get("vapi") == {"api_key": "k"}
 
 
 def test_connect_retell_probes_v3_list(monkeypatch, capsys):
     _install(monkeypatch, {"/v3/list-calls": b'{"items": [], "has_more": false}'})
-    rc = cli.main(["connect", "retell", "--api-key", "k"])
+    rc = cli._dispatch(["connect", "retell", "--api-key", "k"])
     assert rc == 0
     assert connections.get("retell") == {"api_key": "k"}
 
 
 def test_connect_twilio_two_fields(monkeypatch):
     _install(monkeypatch, {"Recordings.json": b'{"recordings": []}'})
-    rc = cli.main(["connect", "twilio", "--account-sid", "AC1", "--auth-token", "t"])
+    rc = cli._dispatch(["connect", "twilio", "--account-sid", "AC1", "--auth-token", "t"])
     assert rc == 0
     assert connections.get("twilio") == {"account_sid": "AC1", "auth_token": "t"}
 
@@ -121,19 +121,19 @@ def test_connect_twilio_two_fields(monkeypatch):
 def test_connect_reads_env_var(monkeypatch):
     monkeypatch.setenv("VAPI_API_KEY", "from-env")
     _install(monkeypatch, {"api.vapi.ai/call": b"[]"})
-    cli.main(["connect", "vapi"])
+    cli._dispatch(["connect", "vapi"])
     assert connections.get("vapi") == {"api_key": "from-env"}
 
 
 def test_connect_missing_creds_exits_2(monkeypatch, capsys):
-    rc = cli.main(["connect", "vapi"])  # no key, no env
+    rc = cli._dispatch(["connect", "vapi"])  # no key, no env
     assert rc == 2
     assert "missing credentials" in capsys.readouterr().err
 
 
 def test_connect_json_format_omits_no_secret(monkeypatch, capsys):
     _install(monkeypatch, {"api.vapi.ai/call": b"[]"})
-    cli.main(["connect", "vapi", "--api-key", "shhh", "--format", "json"])
+    cli._dispatch(["connect", "vapi", "--api-key", "shhh", "--format", "json"])
     out = capsys.readouterr().out
     assert "shhh" not in out
     payload = json.loads(out)
@@ -170,22 +170,6 @@ def test_resolve_stack_ambiguous_needs_explicit(monkeypatch):
 def test_resolve_stack_none_connected_points_at_connect(monkeypatch):
     with pytest.raises(ValueError, match="hotato connect"):
         cap.resolve_stack(None)
-
-
-def test_pull_after_connect_needs_no_key(monkeypatch, tmp_path):
-    connections.save("vapi", {"api_key": "stored"})
-    seen = {}
-
-    def fake_fetch(stack, ident, creds, out_path=None, *, allow_mono=False):
-        seen["key"] = creds["api_key"]
-        open(out_path, "wb").close()
-        return out_path
-
-    monkeypatch.setattr(cap, "fetch_one", fake_fetch)
-    _install(monkeypatch, {"api.vapi.ai/call": json.dumps([{"id": "v1"}]).encode()})
-    rc = cli.main(["pull", "--out", str(tmp_path / "d")])  # no --stack, no --api-key
-    assert rc == 0
-    assert seen["key"] == "stored"
 
 
 def test_save_works_without_os_fchmod(tmp_path, monkeypatch):

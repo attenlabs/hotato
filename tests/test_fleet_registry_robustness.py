@@ -23,9 +23,7 @@ import time
 
 import pytest
 
-from hotato.fleet.api import FleetAPI
 from hotato.fleet.registry import SCHEMA_VERSION, TABLE_PK, Registry, RegistrySchemaVersionError
-from tests import _trial_audio as ta
 
 # --- #7: real UPSERT preserves unset columns -------------------------------
 
@@ -75,68 +73,6 @@ def test_table_pk_map_covers_every_replace_true_table(tmp_path):
 
 
 # --- #7: discover() idempotency gate ---------------------------------------
-
-def test_rescan_does_not_clobber_a_labeled_candidates_status(tmp_path):
-    """The live/reachable half of #7: fleet run's discover() regenerates the
-    SAME deterministic candidate_id on a rescan of an already-processed
-    recording. Before the fix this silently reset an already-labeled
-    candidate's status back to 'new' (and nulled severity/measured_json),
-    reintroducing an adjudicated candidate into the active review queue."""
-    api = FleetAPI(home=str(tmp_path / "home"))
-    api.init_workspace("ws1", "Acme")
-    api.agent_add("ws1", "support-bot", stack="vapi")
-    wav = str(tmp_path / "call.wav")
-    ta.talkover_call(wav)
-    ing = api.ingest_recording("ws1", "support-bot", wav)
-    disc1 = api.discover("ws1", "support-bot", wav, recording_id=ing["recording_id"])
-    assert disc1["candidates"]
-    cid = disc1["candidates"][0]["candidate_id"]
-
-    # a human reviews and labels the candidate
-    lab = api.label("ws1", cid, decision="yield", reviewer="alice")
-    assert lab["status"] == "labeled"
-    row = api.registry._one(
-        "SELECT * FROM candidates WHERE workspace_id=? AND candidate_id=?", ("ws1", cid))
-    assert row["status"] == "labeled"
-    assert row["severity"] is not None
-
-    # a rescan of the SAME recording (fleet run re-invoked, a retried job)
-    # regenerates the identical deterministic candidate_id.
-    disc2 = api.discover("ws1", "support-bot", wav, recording_id=ing["recording_id"])
-    cid2 = disc2["candidates"][0]["candidate_id"]
-    assert cid2 == cid  # deterministic id, confirmed reproduced
-
-    row_after = api.registry._one(
-        "SELECT * FROM candidates WHERE workspace_id=? AND candidate_id=?", ("ws1", cid))
-    assert row_after["status"] == "labeled", (
-        "rescan reset an already-labeled candidate back to 'new'")
-    assert row_after["severity"] is not None, "rescan nulled severity on an adjudicated candidate"
-    assert row_after["measured_json"] is not None, "rescan nulled measured_json"
-
-    # the labeled candidate must not reappear in the 'new' review queue
-    queue_ids = [c["candidate_id"] for c in api.review_queue("ws1")]
-    assert cid not in queue_ids
-    api.close()
-
-
-def test_rescan_still_discovers_a_genuinely_new_recording(tmp_path):
-    """The idempotency gate must not suppress discovery of a DIFFERENT
-    recording; only a rescan of the identical recording_id is a no-op on
-    already-known candidate ids."""
-    api = FleetAPI(home=str(tmp_path / "home"))
-    api.init_workspace("ws1")
-    api.agent_add("ws1", "support-bot", stack="vapi")
-    wav1 = str(tmp_path / "call1.wav"); ta.talkover_call(wav1)
-    wav2 = str(tmp_path / "call2.wav"); ta.talkover_call(wav2, onset=1.0)
-    ing1 = api.ingest_recording("ws1", "support-bot", wav1)
-    ing2 = api.ingest_recording("ws1", "support-bot", wav2)
-    assert ing1["recording_id"] != ing2["recording_id"]
-    disc1 = api.discover("ws1", "support-bot", wav1, recording_id=ing1["recording_id"])
-    disc2 = api.discover("ws1", "support-bot", wav2, recording_id=ing2["recording_id"])
-    assert disc1["candidates"] and disc2["candidates"]
-    assert (disc1["candidates"][0]["candidate_id"]
-            != disc2["candidates"][0]["candidate_id"])
-    api.close()
 
 
 # --- #10: sqlite busy-timeout ceiling + clean error translation ------------

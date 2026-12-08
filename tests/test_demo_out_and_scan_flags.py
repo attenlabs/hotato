@@ -35,12 +35,13 @@ def test_scan_from_vendor_accepts_allow_mono():
     assert "--allow-mono" not in folded and "--last" in folded
 
 
-def test_scan_from_generic_stack_keeps_allow_mono():
+def test_scan_from_an_unknown_stack_is_refused_by_scan_itself():
     import argparse
 
-    folded = retire.fold(argparse.ArgumentParser(),
-                         ["scan", "--from", "ultravox", "--allow-mono"])
-    assert folded[:3] == ["sweep", "--stack", "ultravox"] and "--allow-mono" in folded
+    # not folded into the internal sweep parser: scan refuses it and names
+    # the stacks it pulls from
+    assert retire.fold(argparse.ArgumentParser(),
+                       ["scan", "--from", "ultravox", "--allow-mono"]) is None
 
 
 def test_scan_from_vendor_with_allow_mono_reaches_the_credential_check(

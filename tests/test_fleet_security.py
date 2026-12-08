@@ -10,12 +10,9 @@ the blob layer -- the tests below assert exactly that boundary, without
 overclaiming blob-layer isolation. A scoring worker holds no provider secret."""
 import json
 
-from hotato.fleet import adapters
-from hotato.fleet.api import FleetAPI
 from hotato.fleet.jobs import idempotency_key
 from hotato.fleet.registry import Registry
 from hotato.fleet.store import ArtifactStore
-from tests import _trial_audio as ta
 
 
 def test_no_cross_workspace_reads(tmp_path):
@@ -60,59 +57,6 @@ def test_idempotency_key_join_is_collision_free():
     k4 = idempotency_key(workspace_id="ws", agent_id="a", operation="b|c",
                          source_pcm_hash="")
     assert k3 != k4
-
-
-def test_ingest_is_scoped_and_does_not_leak_across_workspaces(tmp_path):
-    api = FleetAPI(home=str(tmp_path / "home"))
-    api.init_workspace("wsA"); api.init_workspace("wsB")
-    api.agent_add("wsA", "bot", stack="vapi")
-    wav = str(tmp_path / "c.wav"); ta.talkover_call(wav)
-    ing = api.ingest_recording("wsA", "bot", wav)
-    # the recording lives in wsA only
-    a_recs = api.registry._all("SELECT recording_id FROM recordings WHERE workspace_id='wsA'")
-    b_recs = api.registry._all("SELECT recording_id FROM recordings WHERE workspace_id='wsB'")
-    assert len(a_recs) == 1 and b_recs == []
-    # the same call id in wsB is NOT considered a duplicate of wsA's
-    assert api.registry.has_call("wsA", ing["call_id"])
-    assert not api.registry.has_call("wsB", ing["call_id"])
-    api.close()
-
-
-def test_partial_ingest_reingest_recreates_lost_recording(tmp_path):
-    """put_file -> add_call -> add_recording are separately committed. A crash
-    between add_call and add_recording leaves an orphan call row with no
-    recording. Re-ingest must SELF-HEAL (create the recording), not treat the
-    orphan call as a completed duplicate and lose the recording forever."""
-    api = FleetAPI(home=str(tmp_path / "home"))
-    api.init_workspace("wsA")
-    api.agent_add("wsA", "bot", stack="vapi")
-    wav = str(tmp_path / "c.wav"); ta.talkover_call(wav)
-
-    ing = api.ingest_recording("wsA", "bot", wav)          # full, clean ingest
-    assert ing["deduped"] is False
-    call_id, rec_id = ing["call_id"], ing["recording_id"]
-
-    # reproduce the crash aftermath exactly: the recording row is gone, the call
-    # row remains. (Under the old has_call dedup, has_call is now True, so the
-    # retry would return deduped=True and the recording would never come back.)
-    api.registry.conn.execute("DELETE FROM recordings WHERE workspace_id='wsA'")
-    api.registry.conn.commit()
-    assert api.registry.has_call("wsA", call_id)            # orphan call present
-    assert api.registry._all(
-        "SELECT * FROM recordings WHERE workspace_id='wsA'") == []  # recording lost
-
-    out = api.ingest_recording("wsA", "bot", wav)           # re-ingest self-heals
-    assert out["deduped"] is False
-    assert out["recording_id"] == rec_id
-    recs = api.registry._all("SELECT * FROM recordings WHERE workspace_id='wsA'")
-    assert len(recs) == 1 and recs[0]["recording_id"] == rec_id
-
-    # a FULLY-ingested recording still dedups: idempotent, no duplicate row
-    again = api.ingest_recording("wsA", "bot", wav)
-    assert again["deduped"] is True
-    assert len(api.registry._all(
-        "SELECT * FROM recordings WHERE workspace_id='wsA'")) == 1
-    api.close()
 
 
 def test_isolation_is_registry_layer_not_blob_layer(tmp_path):
@@ -183,38 +127,3 @@ def test_artifact_reference_is_the_workspace_scoped_authorization_boundary(tmp_p
     reg.close()
 
 
-def test_scoring_path_carries_no_provider_credentials():
-    """The scoring/offline path carries no provider secret. Asserted against
-    ACTUAL capability OUTPUTS (not the capability NAME strings, which trivially
-    can never contain a key): the mock adapter has no credential and its outputs
-    carry none, and a live adapter never surfaces its api_key through any public
-    method's return value nor through the no-credential refusal message."""
-    SECRET = "sk-secret-live-key-9f3a"
-
-    # 1) mock (offline scoring) path: no credential field at all, and the real
-    #    capability outputs (clone/apply) carry no secret.
-    mock = adapters.get_adapter("mock", work_dir=".")
-    assert getattr(mock, "api_key", None) is None
-    clone = mock.clone_agent("ref", name="staging")
-    applied = mock.apply_variant(clone, {"config_delta": {"interrupt_min_words": 5}})
-    assert SECRET not in json.dumps({"clone": clone, "applied": applied})
-
-    # 2) live adapter WITH a key: the key is held privately but is never returned
-    #    by any public method that could carry it.
-    live = adapters.get_adapter("vapi", api_key=SECRET)
-    assert live.api_key == SECRET                    # held privately...
-    surfaces = {
-        "capabilities": sorted(live.capabilities()),
-        "supports_clone": live.supports("clone_agent"),
-        "snapshot": live.snapshot_config({"turn_taking": {"interrupt_min_words": 3}}),
-        "clone_agent": live.clone_agent("asst_123", name="staging"),
-    }
-    assert SECRET not in json.dumps(surfaces)        # ...never surfaced
-
-    # 3) the no-credential refusal names the REQUIREMENT, never any secret.
-    live_nokey = adapters.get_adapter("vapi")
-    try:
-        live_nokey.clone_agent("asst_123", name="staging")
-        assert False, "clone_agent without credentials must refuse"
-    except adapters.CapabilityError as e:
-        assert SECRET not in str(e)

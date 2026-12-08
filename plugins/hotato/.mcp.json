@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "hotato[mcp]",
+        "hotato",
         "hotato-mcp"
       ]
     }

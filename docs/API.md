@@ -422,29 +422,19 @@ reduction; compile a concrete scenario when a specific expanded run matters.
 Full scope, artifacts, commands, and claim ceiling:
 [`COUNTEREXAMPLES.md`](retired/COUNTEREXAMPLES.md).
 
-## MCP tool
+## MCP server
 
-`hotato-mcp` (or `python -m hotato.mcp_server`) speaks MCP over stdio: one
-scoring tool (`voice_eval_run`, returning the identical envelope the CLI
-emits), three counterexample tools, and eleven fleet tools -- full list and
-scope in [`MCP.md`](MCP.md). Install: `uvx --from "hotato[mcp]" hotato-mcp`.
+`hotato-mcp` (or `python -m hotato.mcp_server`) speaks MCP over stdio and
+serves one tool per public command: `check`, `scan`, `pin`, `prove`, `init`.
+Install: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).
 
-The parameters below are `voice_eval_run`'s, all optional:
-
-| Parameter | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `stereo` | str | None | two-channel WAV path |
-| `caller` | str | None | mono caller WAV (with `agent`) |
-| `agent` | str | None | mono agent WAV (with `caller`) |
-| `suite` | str | None | `"barge-in"` to run the bundled battery |
-| `stack` | str | `"generic"` | livekit, pipecat, vapi, or generic |
-| `expect` | str | `"yield"` | `"yield"` or `"hold"` |
-| `onset_sec` | float | None | caller onset hint |
-| `caller_channel` | int | 0 | caller channel index |
-| `agent_channel` | int | 1 | agent channel index |
-| `max_talk_over_sec` | float | None | pass threshold |
-| `max_time_to_yield_sec` | float | None | pass threshold |
-| `report_path` | str | None | also write the HTML report here; the envelope then carries `report_path` (absolute) |
+Each tool takes the command's main flags as JSON properties (plus
+`extra_args`, a list of further CLI words), runs the command in-process with
+`--format json`, and returns `{ok, exit_code, command, result, stderr}`.
+`result` is the command's JSON output (keys in
+`src/hotato/schema/output.v1.json`); `ok` is false, and the call an MCP
+error, only on exit 2, where `result` is the error shape
+(`src/hotato/schema/error.v1.json`) naming the next command.
 
 ## Exit codes and errors
 

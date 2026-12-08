@@ -1,4 +1,4 @@
-"""``hotato init [--stack S] [--ci github] [--agents] [--dry-run]``: wire
+"""``hotato init [--stack S] [--ci github] [--no-agents-md] [--dry-run]``: wire
 hotato into an existing voice-agent repo in one offline command.
 
 Run from the repo root, it writes (never overwriting a file that exists):
@@ -13,10 +13,12 @@ Run from the repo root, it writes (never overwriting a file that exists):
   .github/workflows/hotato.yml       (--ci github) runs that test and, once a
                                      failing call is pinned, the repo's own
                                      GitHub Action on contracts/
-  AGENTS.md section                  (--agents) how a coding agent runs the
-                                     checks and pins a failing call, fenced by
-                                     begin/end markers so a re-run replaces
-                                     only that section
+  AGENTS.md section                  how a coding agent runs the checks and
+                                     pins a failing call, fenced by begin/end
+                                     markers so a re-run replaces only that
+                                     section; the same section goes into
+                                     CLAUDE.md when it exists
+                                     (--no-agents-md skips both)
 
 The stack is detected READ-ONLY from the declared dependencies
 (pyproject.toml, requirements.txt, package.json) when ``--stack`` is omitted;
@@ -57,6 +59,7 @@ CONFIG_PATH = "hotato.checks.json"
 TEST_PATH = "tests/test_hotato_turn_taking.py"
 WORKFLOW_PATH = ".github/workflows/hotato.yml"
 AGENTS_PATH = "AGENTS.md"
+CLAUDE_PATH = "CLAUDE.md"
 
 # Distinct from the `hotato init --agents` registration markers
 # (<!-- hotato:begin --> / <!-- hotato:end -->), so both can live in one file.
@@ -162,12 +165,10 @@ def detect_stack(root: str = ".") -> dict:
 # -----------------------------------------------------------------------------
 
 
-def _command(stack: str, ci, agents: bool) -> str:
+def _command(stack: str, ci) -> str:
     parts = ["hotato init", f"--stack {stack}"]
     if ci:
         parts.append(f"--ci {ci}")
-    if agents:
-        parts.append("--agents")
     return " ".join(parts)
 
 
@@ -337,15 +338,15 @@ def _section_text(stack: str) -> str:
     ])
 
 
-def _upsert_section(existing, section: str):
-    """Return ``(new_text, action)`` for the AGENTS.md section."""
+def _upsert_section(existing, section: str, rel: str = AGENTS_PATH):
+    """Return ``(new_text, action)`` for the hotato section of ``rel``."""
     if existing is None:
         return f"# AGENTS.md\n\n{section}\n", "create"
     if SECTION_BEGIN in existing:
         pre, rest = existing.split(SECTION_BEGIN, 1)
         if SECTION_END not in rest:
             raise InitError(
-                f"{AGENTS_PATH} has {SECTION_BEGIN!r} without a matching "
+                f"{rel} has {SECTION_BEGIN!r} without a matching "
                 f"{SECTION_END!r}; restore the end marker (or delete the "
                 "section) and re-run"
             )
@@ -361,7 +362,7 @@ def _upsert_section(existing, section: str):
 # -----------------------------------------------------------------------------
 
 
-def plan_init(root: str = ".", stack=None, ci=None, agents: bool = False) -> dict:
+def plan_init(root: str = ".", stack=None, ci=None, agents: bool = True) -> dict:
     """Compute the file plan without writing anything."""
     root = root or "."
     if not os.path.isdir(root):
@@ -380,13 +381,13 @@ def plan_init(root: str = ".", stack=None, ci=None, agents: bool = False) -> dic
     else:
         stack, source = "generic", "default"
 
-    generated_by = _command(stack, ci, agents)
+    generated_by = _command(stack, ci) + ("" if agents else " --no-agents-md")
     # Each file names only the flags that shape it, so a later run with more
-    # flags (adding --ci or --agents) finds the earlier files already current.
-    wanted = [(CONFIG_PATH, _config_text(stack, _command(stack, None, False))),
+    # flags (adding --ci) finds the earlier files already current.
+    wanted = [(CONFIG_PATH, _config_text(stack, _command(stack, None))),
               (TEST_PATH, _test_text("hotato init"))]
     if ci == "github":
-        wanted.append((WORKFLOW_PATH, _workflow_text(_command(stack, ci, False))))
+        wanted.append((WORKFLOW_PATH, _workflow_text(_command(stack, ci))))
 
     files = []
     for rel, text in wanted:
@@ -399,9 +400,12 @@ def plan_init(root: str = ".", stack=None, ci=None, agents: bool = False) -> dic
             action = "skip"
         files.append({"path": rel, "action": action, "_text": text})
     if agents:
-        path = os.path.join(root, AGENTS_PATH)
-        new, action = _upsert_section(_read_text_or_none(path), _section_text(stack))
-        files.append({"path": AGENTS_PATH, "action": action, "_text": new})
+        # AGENTS.md always; CLAUDE.md only when the repo already has one
+        for rel in (AGENTS_PATH, CLAUDE_PATH):
+            existing = _read_text_or_none(os.path.join(root, rel))
+            if rel == AGENTS_PATH or existing is not None:
+                new, action = _upsert_section(existing, _section_text(stack), rel)
+                files.append({"path": rel, "action": action, "_text": new})
 
     return {
         "tool": _errors.TOOL,
@@ -416,7 +420,7 @@ def plan_init(root: str = ".", stack=None, ci=None, agents: bool = False) -> dic
     }
 
 
-def run_init(root: str = ".", stack=None, ci=None, agents: bool = False,
+def run_init(root: str = ".", stack=None, ci=None, agents: bool = True,
              dry_run: bool = False) -> dict:
     """Plan, then (unless ``dry_run``) write every ``create`` / ``append`` /
     ``replace`` entry. ``skip`` and ``unchanged`` entries are never written."""
@@ -459,6 +463,9 @@ def render_text(result: dict) -> str:
     skipped = [f["path"] for f in result["files"] if f["action"] == "skip"]
     if skipped:
         lines += ["", "skipped (delete or rename to regenerate): " + ", ".join(skipped)]
+    if any(f["path"] in (AGENTS_PATH, CLAUDE_PATH) for f in result["files"]):
+        lines += ["", "the hotato section sits between hotato:init markers; a re-run "
+                      "refreshes only it (--no-agents-md skips it)"]
     lines += ["", "next:"] + [f"  {c}" for c in result["next"]]
     return "\n".join(lines) + "\n"
 

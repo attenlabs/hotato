@@ -57,18 +57,14 @@ Read the result in code as `observer.report` after the run, or with
   a new run after silence. Times are accurate to about one audio chunk.
 - Both sides are mixed to mono and resampled to 16 kHz (`sample_rate=`).
 
-## Alert on every production session
+## Score a session
 
-Each finished session folder is a call for `hotato monitor`: point it at the
-`out_dir` and the same rules and channels as for Vapi and Retell calls apply
-(Slack, PagerDuty, Microsoft Teams, email, a webhook):
+Each finished session folder holds the decoded recording; score it like any
+other call:
 
 ```bash
-hotato monitor run --stack pipecat --sessions hotato-output --every 30s --rules rules.json
+hotato check hotato-output/LABEL/session.wav
 ```
-
-Set `label=` to your agent's name to give rule windows and PagerDuty keys a
-per-agent `agent_id`. Details: [MONITOR.md](MONITOR.md#livekit-and-pipecat-sessions).
 
 ## Content stays out by default
 

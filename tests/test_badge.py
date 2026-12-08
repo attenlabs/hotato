@@ -93,7 +93,7 @@ def test_non_github_remote_needs_url(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(repo)
     src = repo / "cv.json"
     src.write_text(_FIX.read_text())
-    assert cli.main(["badge", str(src)]) == 2
+    assert cli._dispatch(["badge", str(src)]) == 2
     assert "--url" in capsys.readouterr().err
     assert not (repo / ".github").exists()
 
@@ -104,7 +104,7 @@ def test_cli_writes_deterministic_json_and_prints_snippet(tmp_path, monkeypatch,
     monkeypatch.chdir(repo)
     src = repo / "cv.json"
     src.write_text(_FIX.read_text())
-    assert cli.main(["badge", str(src)]) == 0
+    assert cli._dispatch(["badge", str(src)]) == 0
     out = capsys.readouterr().out.strip()
     written = (repo / ".github" / "badges" / "hotato.json").read_bytes()
     assert json.loads(written) == {"color": "red", "label": "voice tested",
@@ -113,7 +113,7 @@ def test_cli_writes_deterministic_json_and_prints_snippet(tmp_path, monkeypatch,
         "[![voice tested with hotato](https://img.shields.io/endpoint?url="
         "https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F"
         ".github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)")
-    assert cli.main(["badge", str(src)]) == 0
+    assert cli._dispatch(["badge", str(src)]) == 0
     assert (repo / ".github" / "badges" / "hotato.json").read_bytes() == written
 
 
@@ -121,7 +121,7 @@ def test_explicit_url_works_outside_git(tmp_path, capsys):
     src = tmp_path / "cv.json"
     src.write_text(_FIX.read_text())
     out = tmp_path / "b" / "hotato.json"
-    rc = cli.main(["badge", str(src), "--out", str(out),
+    rc = cli._dispatch(["badge", str(src), "--out", str(out),
                    "--url", "https://example.com/raw/hotato.json"])
     assert rc == 0 and out.exists()
     assert "url=https%3A%2F%2Fexample.com%2Fraw%2Fhotato.json" in capsys.readouterr().out
@@ -130,7 +130,7 @@ def test_explicit_url_works_outside_git(tmp_path, capsys):
 def test_bad_json_is_usage_error(tmp_path):
     src = tmp_path / "x.json"
     src.write_text("{not json")
-    assert cli.main(["badge", str(src), "--url", "https://e.com/x.json",
+    assert cli._dispatch(["badge", str(src), "--url", "https://e.com/x.json",
                      "--out", str(tmp_path / "o.json")]) == 2
 
 

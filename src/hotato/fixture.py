@@ -473,14 +473,14 @@ def _load_result(path: str) -> dict:
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{path!r} is not JSON ({exc}); pass the file written by "
-                "hotato sweep --format json or hotato analyze --format json"
+                "hotato scan --format json"
             ) from exc
     if (not isinstance(doc, dict) or doc.get("kind") != "analyze"
             or not isinstance(doc.get("candidates"), list)):
         raise ValueError(
-            f"{path!r} is not a hotato sweep/analyze result (expected kind "
-            "'analyze' with a candidates list); write one with hotato sweep "
-            "--format json or hotato analyze --format json"
+            f"{path!r} is not a hotato scan result (expected kind "
+            "'analyze' with a candidates list); write one with hotato scan "
+            "--stereo WAV --format json --out FILE"
         )
     return doc
 
@@ -540,7 +540,7 @@ def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
     if not isinstance(cand, dict) or not cand.get("source"):
         raise ValueError(
             f"the candidate has no 'source' field; {ref_path!r} does not "
-            "look like a hotato sweep/analyze result"
+            "look like a hotato scan result"
         )
     source = str(cand["source"])
     if folder:
@@ -607,7 +607,7 @@ def promote_candidate(
     if cand.get("t_sec") is None:
         raise ValueError(
             f"the candidate at {ref!r} has no 't_sec' (onset position); "
-            f"{path!r} does not look like a hotato sweep/analyze result"
+            f"{path!r} does not look like a hotato scan result"
         )
     result = create_fixture(
         stereo=audio,

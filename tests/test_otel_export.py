@@ -172,17 +172,17 @@ def test_cli_autopsy_otel_flag(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(hotel, "export_report", fake_export)
     monkeypatch.chdir(tmp_path)
     p = tc.write_stereo_wav(tmp_path / "bad.wav", *bad_call(), SR)
-    assert cli.main(["autopsy", p, "--otel", "--otel-endpoint", "http://c:4318"]) == 0
+    assert cli._dispatch(["check", p, "--otel", "--otel-endpoint", "http://c:4318"]) == 0
     assert seen == {"kind": "autopsy", "endpoint": "http://c:4318"}
     assert "otel: trace" in capsys.readouterr().err
     # without the flag or HOTATO_OTEL_EXPORT nothing is exported
     seen.clear()
     monkeypatch.delenv("HOTATO_OTEL_EXPORT", raising=False)
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318")
-    assert cli.main(["autopsy", p]) == 0
+    assert cli._dispatch(["check", p]) == 0
     assert seen == {}
     monkeypatch.setenv("HOTATO_OTEL_EXPORT", "1")
-    assert cli.main(["autopsy", p]) == 0
+    assert cli._dispatch(["check", p]) == 0
     assert seen["kind"] == "autopsy"
 
 
@@ -201,6 +201,6 @@ def test_cli_otel_without_the_extra_is_a_clean_exit_2(monkeypatch, tmp_path, cap
     monkeypatch.setattr(builtins, "__import__", no_otel)
     monkeypatch.chdir(tmp_path)
     p = tc.write_stereo_wav(tmp_path / "c.wav", *clean_call(), SR)
-    assert cli.main(["autopsy", p, "--otel"]) == 2
+    assert cli._dispatch(["check", p, "--otel"]) == 2
     assert "hotato[otel]" in capsys.readouterr().err
     assert not os.path.exists(tmp_path / "hotato-output")  # refused before analysis

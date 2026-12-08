@@ -48,7 +48,7 @@ def test_describe_manifest_version_matches_pyproject(capsys):
     hotato.__version__, which would be circular)."""
     from hotato import cli
 
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     assert code == 0
     manifest = json.loads(capsys.readouterr().out)
     assert manifest["version"] == _pyproject_version()
@@ -57,7 +57,7 @@ def test_describe_manifest_version_matches_pyproject(capsys):
 def test_describe_text_banner_matches_pyproject(capsys):
     from hotato import cli
 
-    code = cli.main(["describe", "--format", "text"])
+    code = cli._dispatch(["describe", "--format", "text"])
     assert code == 0
     out = capsys.readouterr().out
     assert out.startswith(f"hotato {_pyproject_version()} ")
@@ -122,24 +122,6 @@ def test_llms_txt_version_matches_pyproject():
         "-- agents read this file for the tool version. Bump it "
         "(see docs/RELEASE-CHECKLIST.md)."
     )
-
-
-def test_server_json_top_level_version_matches_pyproject():
-    assert _server_json()["version"] == _pyproject_version(), (
-        "server.json top-level 'version' is out of lockstep with pyproject.toml "
-        "-- this is what the MCP registry publishes. Bump it."
-    )
-
-
-def test_server_json_package_versions_match_pyproject():
-    pv = _pyproject_version()
-    packages = _server_json().get("packages", [])
-    assert packages, "server.json has no packages[] to check"
-    for pkg in packages:
-        assert pkg.get("version") == pv, (
-            f"server.json package {pkg.get('identifier')!r} version "
-            f"{pkg.get('version')!r} != pyproject.toml {pv!r}. Bump it."
-        )
 
 
 def test_citation_cff_version_matches_pyproject():

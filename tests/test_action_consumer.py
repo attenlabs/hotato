@@ -231,81 +231,17 @@ def _run_gate(tmp_path, ws, inputs):
     return proc, outputs, step_summary
 
 
-def test_gate_pass_suite_exit_zero(tmp_path):
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/pass.suite.json",
-        "agent": "consumer-agent",
-        "release": "harness-release",
-    })
-    assert proc.returncode == 0, proc.stderr
-    assert outputs["exit-code"] == "0"
-    assert outputs["status"] == "pass"
-    assert outputs["hotato-version"]
-
-    result = ws / outputs["suite-result"]
-    assert result.is_file()
-    assert json.loads(result.read_text())["kind"] == "hotato.suite-run"
-    assert (ws / outputs["summary"]).is_file()
-    # the job summary is written on pass, not only on failure
-    assert "VOICE CONVERSATION REGRESSION" in step_summary
-
-
-def test_gate_mixed_fail_preserves_exit_and_writes_summary(tmp_path):
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "consumer-agent",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["exit-code"] == "1"
-    assert outputs["status"] == "fail"
-    assert "VOICE CONVERSATION REGRESSION" in step_summary
-    assert "FAIL" in step_summary
-    assert "Reproduce:" in step_summary
-    # the reproduce command is the exact executed argv
-    assert "hotato suite run qa/suite/consumer.suite.json" in step_summary
-
-
-def test_gate_paths_with_spaces(tmp_path):
-    ws = _workspace(tmp_path)
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/with spaces/spaced.suite.json",
-        "agent": "consumer-agent",
-        "output": "out dir/results",
-    })
-    assert proc.returncode == 0, proc.stderr
-    assert outputs["status"] == "pass"
-    assert (ws / "out dir" / "results" / "suite-run.json").is_file()
-    assert "'qa/with spaces/spaced.suite.json'" in (
-        ws / outputs["summary"]).read_text()
-
-
-def test_gate_test_run_with_evidence(tmp_path):
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "test": "qa/test/two-lane.conversation-test.yaml",
-        "agent": "consumer-agent",
-        "transcript": "qa/test/refund.transcript.json",
-    })
-    assert proc.returncode == 0, proc.stderr
-    assert outputs["status"] == "pass"
-    assert "NOT_RUN" in step_summary  # outcome and speech lanes are absent
-
-
 @pytest.mark.parametrize("inputs", [
-    {},  # no mode at all
-    {"suite": "qa/suite/pass.suite.json",
-     "test": "qa/test/two-lane.conversation-test.yaml",
-     "agent": "consumer-agent"},  # mutually exclusive
-    {"suite": "../outside.suite.json", "agent": "consumer-agent"},  # traversal
-    {"suite": "/etc/hostname", "agent": "consumer-agent"},  # absolute
-    {"suite": "qa/suite/pass.suite.json", "agent": "bad agent!"},  # unsafe id
-    {"suite": "qa/suite/pass.suite.json"},  # agent missing
-    {"suite": "qa/suite/pass.suite.json", "agent": "a",
-     "gate-advisory": "true"},  # advisory gate is a test-run flag
-    {"suite": "qa/suite/pass.suite.json", "agent": "a",
-     "hotato-version": "latest"},  # unpinned install refused
+    {},  # no contracts input at all
+    {"contracts": "../outside"},  # traversal
+    {"contracts": "/etc"},  # absolute
+    {"contracts": "qa", "hotato-version": "latest"},  # unpinned install refused
+    # the suite and conversation-test modes left with 2.0.0
+    {"suite": "qa/suite/pass.suite.json", "agent": "consumer-agent"},
+    {"test": "qa/test/two-lane.conversation-test.yaml", "agent": "consumer-agent"},
+    {"contracts": "qa", "agent": "consumer-agent"},
+    {"contracts": "qa", "gate-advisory": "true"},
+    {"contracts": "qa", "baseline": "../outside.json"},  # baseline escape
 ])
 def test_gate_refuses_bad_inputs(tmp_path, inputs):
     ws = _workspace(tmp_path)
@@ -325,12 +261,10 @@ def test_gate_refuses_bad_inputs(tmp_path, inputs):
 )
 def test_gate_symlink_escape_refused(tmp_path):
     ws = _workspace(tmp_path)
-    outside = tmp_path / "outside.suite.json"
-    outside.write_text("{}")
-    (ws / "link.suite.json").symlink_to(outside)
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "link.suite.json", "agent": "consumer-agent",
-    })
+    outside = tmp_path / "outside-contracts"
+    outside.mkdir()
+    (ws / "link-contracts").symlink_to(outside)
+    proc, outputs, _ = _run_gate(tmp_path, ws, {"contracts": "link-contracts"})
     assert proc.returncode == 2
     assert outputs["status"] == "error"
 
@@ -373,9 +307,10 @@ def test_action_yaml_parses():
     for name in ("output", "suite-result", "summary", "records",
                  "exit-code", "status", "hotato-version"):
         assert name in doc["outputs"], name
-    for name in ("suite", "test", "contracts", "agent", "release", "output",
-                 "parallel", "gate-advisory", "hotato-version"):
+    for name in ("contracts", "release", "output", "hotato-version"):
         assert name in doc["inputs"], name
+    for name in ("suite", "test", "agent", "parallel", "gate-advisory", "app-url"):
+        assert name not in doc["inputs"], name
 
 
 def test_action_scripts_import_no_network_module():
@@ -391,6 +326,7 @@ def test_gate_action_mode_runs_zero_egress_via_pythonpath(tmp_path):
     """The default 'action' mode must run the pinned checkout off PYTHONPATH --
     never a pip install -- so a consumer's gate makes no package-index request."""
     ws = _workspace(tmp_path)
+    contracts = _create_contract_bundle(ws, "zero-egress-001")
     gh_summary = tmp_path / "summary.md"
     gh_output = tmp_path / "outputs.txt"
     # A clean env: do NOT preset PYTHONPATH, so gate.py's own PYTHONPATH wiring
@@ -403,8 +339,7 @@ def test_gate_action_mode_runs_zero_egress_via_pythonpath(tmp_path):
     env["GITHUB_OUTPUT"] = str(gh_output)
     env["HOTATO_ACTION_VERSION"] = "action"
     env["HOTATO_ACTION_PATH"] = ROOT
-    env["HOTATO_ACTION_SUITE"] = "qa/suite/pass.suite.json"
-    env["HOTATO_ACTION_AGENT"] = "consumer-agent"
+    env["HOTATO_ACTION_CONTRACTS"] = contracts
     env["HOTATO_ACTION_RELEASE"] = "harness-release"
     proc = subprocess.run(
         [sys.executable, os.path.join(ACTION_DIR, "gate.py")],
@@ -458,220 +393,16 @@ def test_render_records_yaml_default_is_true():
         assert name in doc["outputs"], name
 
 
-def test_records_mixed_fail_writes_index_and_one_valid_record(tmp_path):
-    """A mixed pass/fail suite renders exactly one Failure Record (for the one
-    non-passing unit), under a digest-scoped index, and it validates."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "true",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["status"] == "fail"
-    assert outputs["records-count"] == "1"
-    assert outputs["records-total"] == "1"
-    assert "::warning::" not in proc.stdout
-
-    records_dir = outputs["records"]
-    assert records_dir.startswith(".hotato/results/records/sha256-")
-    assert (ws / records_dir).is_dir()
-    index = _load_index(ws, outputs["records-index"])
-    assert index["kind"] == "hotato.failure-record-index.v1"
-    assert index["rendered"] == 1 and index["total_failures"] == 1
-    assert len(index["records"]) == 1
-    entry = index["records"][0]
-    assert entry["test_id"] == "escalate-not-handed-off-test"
-    assert _SHA256_DIR.match(entry["directory"])
-    # exactly the index + one child sha256-<hex>/ dir of record files
-    children = sorted(p.name for p in (ws / records_dir).iterdir())
-    assert children == sorted(["index.json", "index.md", entry["directory"]])
-    record_json = os.path.join(records_dir, entry["directory"],
-                               "failure-record.json")
-    code, verdict = _verify_record_valid(ws, record_json)
-    assert code == 0 and verdict["valid"] is True
-    # the summary carries the bounded headline and the record path
-    assert "### Failure Records (1)" in step_summary
-    assert entry["headline"] in step_summary
-    assert record_json.replace(".json", ".md") in step_summary
-
-
-def test_records_two_failures_write_two_records(tmp_path):
-    """A synthetic two-failure suite renders two records under a count-2
-    index, one digest directory each, in source order."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/two-fail.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "true",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["records-count"] == "2"
-    assert outputs["records-total"] == "2"
-    index = _load_index(ws, outputs["records-index"])
-    assert index["rendered"] == 2 and index["total_failures"] == 2
-    ids = [e["test_id"] for e in index["records"]]
-    assert ids == ["escalate-not-handed-off-test",
-                   "escalate-not-handed-off-b-test"]  # source order preserved
-    dirs = {e["directory"] for e in index["records"]}
-    assert len(dirs) == 2 and all(_SHA256_DIR.match(d) for d in dirs)
-    for entry in index["records"]:
-        rj = os.path.join(outputs["records"], entry["directory"],
-                          "failure-record.json")
-        code, verdict = _verify_record_valid(ws, rj)
-        assert code == 0 and verdict["valid"] is True
-    assert "### Failure Records (2)" in step_summary
-
-
-def test_records_pass_returns_empty_outputs(tmp_path):
-    """An all-pass suite fabricates no failure: the record outputs are empty
-    and the summary states zero non-passing units."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/pass.suite.json",
-        "agent": "consumer-agent",
-        "release": "harness-release",
-        "render-records": "true",
-    })
-    assert proc.returncode == 0, proc.stderr
-    assert outputs["status"] == "pass"
-    assert outputs["records"] == ""
-    assert outputs["records-index"] == ""
-    assert outputs["records-count"] == "0"
-    assert outputs["records-total"] == "0"
-    assert "0 non-passing units" in step_summary
-    assert "### Failure Records" not in step_summary
-    assert "::warning::" not in proc.stdout
-
-
-def test_records_disabled_returns_prior_behavior(tmp_path):
-    """render-records: false is the opt-out: no record attempt, empty outputs,
-    and the prior gate behavior is unchanged."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "false",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["status"] == "fail"
-    assert outputs["records"] == ""
-    assert outputs["records-index"] == ""
-    assert outputs["records-count"] == ""
-    assert outputs["records-total"] == ""
-    assert not (ws / ".hotato" / "results" / "records").exists()
-    assert "### Failure Records" not in step_summary
-
-
-def test_records_truncation_is_explicit_in_outputs_and_summary(tmp_path):
-    """record-limit caps the set: the first N in source order render, the
-    total is still reported, and the truncation is stated in the summary."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/two-fail.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "true",
-        "record-limit": "1",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["records-count"] == "1"
-    assert outputs["records-total"] == "2"
-    index = _load_index(ws, outputs["records-index"])
-    assert index["rendered"] == 1 and index["total_failures"] == 2
-    assert index["truncated"] is True
-    # only the first non-passing unit, in source order
-    assert [e["test_id"] for e in index["records"]] == \
-        ["escalate-not-handed-off-test"]
-    assert "Rendered 1 of 2 non-passing units (record-limit=1)." in step_summary
-
-
 def test_records_bad_limit_is_refused(tmp_path):
     """record-limit outside 1..500 is refused before any run (exit 2)."""
     ws = _workspace(tmp_path)
     proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "consumer-agent",
+        "contracts": "qa",
         "render-records": "true",
         "record-limit": "0",
     })
     assert proc.returncode == 2
     assert outputs["status"] == "error"
-
-
-def test_renderer_failure_warns_without_changing_exit(tmp_path):
-    """A failing evaluation whose record set is refused (duplicate unit id):
-    the gate STILL exits 1, a ::warning:: is emitted, and no records are
-    reported present."""
-    ws = _workspace(tmp_path)
-    proc, outputs, step_summary = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/dup-ids.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "true",
-    })
-    # the evaluation exit is preserved exactly -- the renderer never touches it
-    assert proc.returncode == 1, proc.stderr
-    assert outputs["exit-code"] == "1"
-    assert outputs["status"] == "fail"
-    assert "::warning::" in proc.stdout
-    assert "Failure Record rendering failed" in proc.stdout
-    # a renderer error never reports records as present
-    assert outputs["records"] == ""
-    assert outputs["records-index"] == ""
-    assert outputs["records-count"] == ""
-    assert outputs["records-total"] == ""
-
-
-def test_failed_and_refused_exits_are_preserved_with_records_on(tmp_path):
-    """Records-on never changes the gate contract: a deterministic failure
-    stays exit 1 and a refused/usage error stays exit 2."""
-    ws = _workspace(tmp_path)
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "consumer-agent",
-        "render-records": "true",
-    })
-    assert proc.returncode == 1 and outputs["exit-code"] == "1"
-
-    ws2 = _workspace(tmp_path / "b")
-    proc2, outputs2, _ = _run_gate(tmp_path / "b", ws2, {
-        "suite": "qa/suite/consumer.suite.json",
-        "agent": "bad agent!",  # unsafe id -> refused
-        "render-records": "true",
-    })
-    assert proc2.returncode == 2 and outputs2["exit-code"] == "2"
-    assert outputs2["status"] == "error"
-
-
-def test_records_paths_contained_within_output_spaces_and_symlinks(tmp_path):
-    """The digest-scoped record paths stay strictly beneath the configured
-    output, even with spaces in the path and an unrelated symlink in the tree."""
-    ws = _workspace(tmp_path)
-    external = tmp_path / "external"
-    external.mkdir()
-    # an unrelated symlink in the workspace must not let records resolve out
-    (ws / "qa" / "outside-link").symlink_to(external, target_is_directory=True)
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/two-fail.suite.json",
-        "agent": "consumer-agent",
-        "output": "out dir/results",
-        "render-records": "true",
-    })
-    assert proc.returncode == 1, proc.stderr
-    assert "::warning::" not in proc.stdout  # containment held; nothing refused
-    assert outputs["records-count"] == "2"
-    records_dir = outputs["records"]
-    assert records_dir.startswith("out dir/results/records/sha256-")
-    out_root = os.path.realpath(str(ws / "out dir" / "results"))
-    index = _load_index(ws, outputs["records-index"])
-    for entry in index["records"]:
-        for leaf in ("failure-record.json", "failure-record.md",
-                     "failure-record.html", "failure-record.svg"):
-            real = os.path.realpath(
-                str(ws / records_dir / entry["directory"] / leaf))
-            assert real == os.path.join(str(ws), records_dir,
-                                        entry["directory"], leaf) \
-                or real.startswith(out_root + os.sep)
-            assert real.startswith(out_root + os.sep), real
 
 
 def test_unsupported_older_hotato_is_a_note_not_a_warning():
@@ -855,8 +586,7 @@ def _load_gate():
 
 # every fixed output path the Action publishes below the output directory
 _OUTPUT_LEAVES = [
-    "suite-run.json", "test-run.json", "contract-verify.json",
-    "summary.md", "contracts-junit.xml", "artifact", "records",
+    "contract-verify.json", "summary.md", "contracts-junit.xml", "records",
 ]
 
 
@@ -875,16 +605,14 @@ def test_gate_refuses_planted_output_symlink(tmp_path, leaf):
     through the link. On the vulnerable code the suite result and summary leaves
     were truncated and the run exited 0."""
     ws = _workspace(tmp_path)
+    contracts = _create_contract_bundle(ws, "planted-001")
     victim = ws / "KEEP_ME.txt"
     victim.write_bytes(b"KEEP_ME\n")
     planted = ws / ".hotato" / "results"
     planted.mkdir(parents=True)
     (planted / leaf).symlink_to(victim)
 
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/pass.suite.json",
-        "agent": "consumer-agent",
-    })
+    proc, outputs, _ = _run_gate(tmp_path, ws, {"contracts": contracts})
 
     # never a green exit through a planted link
     assert proc.returncode == 2, (proc.stdout, proc.stderr)
@@ -896,26 +624,6 @@ def test_gate_refuses_planted_output_symlink(tmp_path, leaf):
     )
     # the planted symlink was not replaced by a fresh regular file either
     assert (planted / leaf).is_symlink()
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink test")
-def test_gate_test_mode_result_symlink_not_followed(tmp_path):
-    """The test-mode result leaf (test-run.json) is the file run_hotato writes
-    directly in a test run; prove it is protected in its own matching mode."""
-    ws = _workspace(tmp_path)
-    victim = ws / "victim.txt"
-    victim.write_bytes(b"do-not-clobber\n")
-    results = ws / ".hotato" / "results"
-    results.mkdir(parents=True)
-    (results / "test-run.json").symlink_to(victim)
-
-    proc, _outputs, _ = _run_gate(tmp_path, ws, {
-        "test": "qa/test/two-lane.conversation-test.yaml",
-        "agent": "consumer-agent",
-        "transcript": "qa/test/refund.transcript.json",
-    })
-    assert proc.returncode == 2, (proc.stdout, proc.stderr)
-    assert victim.read_bytes() == b"do-not-clobber\n"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink test")
@@ -950,10 +658,7 @@ def test_gate_refuses_preexisting_output_dir(tmp_path):
     output tree (which could hide planted leaves) is refused outright."""
     ws = _workspace(tmp_path)
     (ws / ".hotato" / "results").mkdir(parents=True)
-    proc, outputs, _ = _run_gate(tmp_path, ws, {
-        "suite": "qa/suite/pass.suite.json",
-        "agent": "consumer-agent",
-    })
+    proc, outputs, _ = _run_gate(tmp_path, ws, {"contracts": "qa"})
     assert proc.returncode == 2, (proc.stdout, proc.stderr)
     assert outputs.get("status") == "error"
 

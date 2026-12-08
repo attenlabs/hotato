@@ -51,64 +51,31 @@ def _write_stereo(path, n_channels=2, sample_rate=16000, n_frames=1600, value=12
 # --- defect 1: identical caller/agent channels are refused ------------------
 
 def test_run_refuses_identical_channels():
-    assert cli.main(["run", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["run", "--stereo", _bundled("01-hard-interruption"),
                      "--caller-channel", "0", "--agent-channel", "0"]) == 2
 
 
 def test_scan_refuses_identical_channels():
-    assert cli.main(["scan", "--stereo", _bundled("01-hard-interruption"),
+    assert cli._dispatch(["scan", "--stereo", _bundled("01-hard-interruption"),
                      "--caller-channel", "1", "--agent-channel", "1"]) == 2
 
 
 def test_compare_refuses_identical_channels():
     b = _bundled("01-hard-interruption")
-    assert cli.main(["compare", "--before", b, "--after", b, "--onset", "2.4",
+    assert cli._dispatch(["compare", "--before", b, "--after", b, "--onset", "2.4",
                      "--expect", "yield",
                      "--caller-channel", "0", "--agent-channel", "0"]) == 2
-
-
-def test_fixture_create_refuses_identical_channels(tmp_path):
-    """The worst case: identical channels must never mint a fixture that
-    passes/fails the battery forever by comparing a channel against itself."""
-    out = tmp_path / "fx"
-    assert cli.main(["fixture", "create", "--stereo",
-                     _bundled("01-hard-interruption"), "--id", "samechan",
-                     "--onset", "2.4", "--expect", "yield", "--out", str(out),
-                     "--caller-channel", "0", "--agent-channel", "0"]) == 2
-    # And nothing was written.
-    assert not (out / "scenarios" / "samechan.json").exists()
 
 
 def test_analyze_refuses_identical_channels(tmp_path):
     folder = tmp_path / "calls"
     folder.mkdir()
     _write_stereo(folder / "a.wav")
-    assert cli.main(["analyze", str(folder),
+    assert cli._dispatch(["analyze", str(folder),
                      "--caller-channel", "0", "--agent-channel", "0"]) == 2
 
 
 # --- defect 2: team --format json with <2 runs ------------------------------
-
-def test_team_json_with_too_few_runs_is_valid_json_with_reasons(tmp_path, capsys):
-    (tmp_path / "run1.json").write_text("garbage not json")
-    (tmp_path / "run2.json").write_text('{"tool":"hotato"}')
-    code = cli.main(["team", str(tmp_path), "--format", "json"])
-    assert code == 0
-    out = capsys.readouterr().out
-    doc = json.loads(out)  # must parse; the bug printed a plain sentence
-    assert doc["kind"] == "team"
-    assert doc["runs_found"] == 0
-    reasons = {s["file"]: s["why"] for s in doc["skipped"]}
-    assert "run1.json" in reasons and "unreadable JSON" in reasons["run1.json"]
-    assert "run2.json" in reasons and "not a hotato run envelope" in reasons["run2.json"]
-
-
-def test_team_text_with_too_few_runs_lists_skip_reasons(tmp_path, capsys):
-    (tmp_path / "a.json").write_text("nope")
-    code = cli.main(["team", str(tmp_path)])
-    assert code == 0
-    out = capsys.readouterr().out
-    assert "a.json" in out and "unreadable JSON" in out
 
 
 # --- defect 3: analyze / loop validate global scan flags up front -----------
@@ -123,7 +90,7 @@ def _folder_of_good_wavs(tmp_path):
 
 def test_analyze_bad_min_gap_is_exit_2(tmp_path):
     folder = _folder_of_good_wavs(tmp_path)
-    assert cli.main(["analyze", str(folder), "--min-gap", "-1",
+    assert cli._dispatch(["analyze", str(folder), "--min-gap", "-1",
                      "--format", "json"]) == 2
 
 
@@ -131,32 +98,13 @@ def test_analyze_out_of_range_channel_is_exit_2(tmp_path):
     """A channel index out of range for every file is a GLOBAL flag error, not a
     per-file skip that degrades into 'found nothing'."""
     folder = _folder_of_good_wavs(tmp_path)
-    assert cli.main(["analyze", str(folder), "--caller-channel", "5",
+    assert cli._dispatch(["analyze", str(folder), "--caller-channel", "5",
                      "--format", "json"]) == 2
-
-
-def test_loop_bad_min_gap_is_exit_2(tmp_path):
-    folder = _folder_of_good_wavs(tmp_path)
-    state = tmp_path / "loop.json"
-    assert cli.main(["loop", str(folder), "--min-gap", "-5", "--state",
-                     str(state), "--format", "json"]) == 2
-
-
-def test_loop_bad_min_gap_is_exit_2_even_with_prior_state(tmp_path):
-    """The validation must fire regardless of the persisted loop stage."""
-    folder = _folder_of_good_wavs(tmp_path)
-    state = tmp_path / "loop.json"
-    assert cli.main(["loop", str(folder), "--state", str(state),
-                     "--format", "json"]) == 0  # a valid first run
-    # Now a typo'd flag on a subsequent run must still be exit 2, not a
-    # from-memory "nothing to fix".
-    assert cli.main(["loop", str(folder), "--min-gap", "-5", "--state",
-                     str(state), "--format", "json"]) == 2
 
 
 def test_analyze_good_channels_still_works(tmp_path):
     folder = _folder_of_good_wavs(tmp_path)
-    assert cli.main(["analyze", str(folder), "--format", "json"]) == 0
+    assert cli._dispatch(["analyze", str(folder), "--format", "json"]) == 0
 
 
 # --- defect 4: sweep dashboard is written atomically ------------------------

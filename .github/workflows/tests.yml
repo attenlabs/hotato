@@ -5,8 +5,9 @@
 #   Full lane (nightly, every v*.*.* tag, on demand): adds Python 3.10, 3.11 and 3.13, macOS
 #   and Windows, the suite run from the extracted sdist, cross-OS determinism, and refreshes
 #   the test timings the fast lane's shards are balanced on.
-# Every test runs in the fast lane at least once (3.12 with every extra, split across three
-# shards with pytest-split, each shard parallel with pytest-xdist; 3.9 with no extras).
+# Every test runs in the fast lane at least once (3.12 with the extras the tests exercise,
+# split across three shards with pytest-split, each shard parallel with pytest-xdist; 3.9
+# with no extras; the Pipecat extra in its own job).
 # Flakes: every pytest run retries a failing test once (pytest-rerunfailures). A test that
 # passes only on its retry is a flake: it is annotated on the run, uploaded as a `flakes-*`
 # artifact, and listed in tests/QUARANTINE.md (scripts/flakes.py lists the new ones).
@@ -46,14 +47,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso]" -r ci/requirements-ci.txt
+      - run: pip install -e ".[dev]" -r ci/requirements-ci.txt
       - run: make lint PY=python
       - run: make gen-check PY=python
 
-  # The whole suite on 3.12 with every extra the tests exercise (cloud, sso, mcp) and a
-  # Postgres service, so no cloud, console or MCP test skips: split three ways by recorded
-  # duration (pytest-split; timings from the nightly run, restored from the cache) and
-  # parallel inside each shard (pytest-xdist). The database is a throwaway service container.
+  # The whole suite on 3.12 with the extras the tests exercise (sign, otel, and PyYAML for
+  # the generated CI files), so those tests run instead of skipping: split three ways by
+  # recorded duration (pytest-split; timings from the nightly run, restored from the cache)
+  # and parallel inside each shard (pytest-xdist). The MCP server is stdlib and needs no extra.
   pytest:
     name: pytest (3.12, shard ${{ matrix.group }}/3)
     runs-on: ubuntu-latest
@@ -62,19 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         group: [1, 2, 3]
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: hotato
-          POSTGRES_DB: hotato_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U hotato -d hotato_test"
-          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
       HOTATO_FLAKE_LOG: ${{ github.workspace }}/flakes.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,9 +71,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso,mcp]" -r ci/requirements-ci.txt
+      - run: pip install -e ".[dev,sign,otel]" pyyaml -r ci/requirements-ci.txt
       # fail loudly if the extras did not install (the tests would skip, not fail)
-      - run: python -c "import fastapi, sqlalchemy, jinja2, argon2, cryptography, httpx, multipart, psycopg, joserfc, mcp"
+      - run: python -c "import cryptography, opentelemetry.sdk.trace, opentelemetry.exporter.otlp.proto.http.trace_exporter, yaml, jsonschema"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test_durations
@@ -129,9 +118,10 @@ jobs:
           name: flakes-floor
           path: flakes.txt
 
-  # Clean install: build the sdist and wheel, scan the sdist for leaked internal files
-  # (fail closed: .gitignore does not keep a file out of a built sdist), install the wheel
-  # into a fresh venv outside the checkout, and run `hotato --version` and `hotato check --demo`.
+  # Clean install: build hotato's and hotato-mcp's sdist and wheel, scan them for leaked
+  # internal files (fail closed: .gitignore does not keep a file out of a built sdist),
+  # install both wheels into a fresh venv outside the checkout, and run `hotato --version`,
+  # `hotato check --demo` and one MCP initialize through `hotato-mcp`.
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -143,33 +133,6 @@ jobs:
           cache: 'pip'
       - run: pip install build==1.6.1
       - run: make smoke PY=python
-
-  # The hosted app's image builds from Dockerfile.cloud (no push), starts, and
-  # answers /healthz with the request id it was given; the worker entry runs in it.
-  cloud-image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      HOTATO_CLOUD_SECRET: ci-only-session-key-not-a-secret
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile.cloud -t hotato-cloud:ci .
-      - name: Start the image and wait for /healthz
-        run: |
-          cid=$(docker run -d -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato \
-            -p 127.0.0.1:8080:8080 hotato-cloud:ci)
-          for i in $(seq 1 30); do
-            if curl -fsS -D headers.txt http://127.0.0.1:8080/healthz -H 'X-Request-ID: ci-smoke'; then
-              grep -qi '^x-request-id: ci-smoke' headers.txt && exit 0
-            fi
-            sleep 2
-          done
-          docker logs "$cid"
-          exit 1
-      - name: Run the worker entry once
-        run: >-
-          docker run --rm -e HOTATO_CLOUD_SECRET -e HOTATO_STATE_DIR=/var/lib/hotato
-          hotato-cloud:ci exec python -m hotato.cloud worker --phase jobs
 
   # The Pipecat observer runs against the real framework (the unit tests use
   # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.
@@ -201,28 +164,37 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same Python the Action sets up (its python-version input defaults to 3.12),
+      # so the hotato installed here is the one `hotato-version: preinstalled` imports.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
 
-      - name: All-pass fixture suite through the root Action
+      # Two contract bundles pinned from the bundled example call: one that
+      # passes, and one with a zero yield budget that fails on the same audio.
+      - name: Pin the smoke contracts
+        run: |
+          python -m pip install --no-deps .
+          wav=src/hotato/data/audio/01-hard-interruption.example.wav
+          hotato pin --stereo "$wav" --onset 2.4 --expect yield \
+            --id smoke-pass-001 --out smoke/pass
+          hotato pin --stereo "$wav" --onset 2.4 --expect yield \
+            --id smoke-fail-001 --max-time-to-yield 0.0 --out smoke/mixed
+          cp -r smoke/pass/smoke-pass-001.hotato smoke/mixed/
+
+      - name: All-pass contracts through the root Action
         id: qa-pass
         uses: ./
         with:
-          suite: tests/fixtures/action-consumer/suite/pass.suite.json
-          agent: action-smoke-agent
+          contracts: smoke/pass
           output: .hotato/pass
 
-      # qa-pass ran the default 'action' mode, which is zero-egress (PYTHONPATH,
-      # no install), so hotato is not yet importable process-wide. The
-      # preinstalled scenario below needs an explicit install of the checkout.
-      - name: Install hotato for the preinstalled scenario
-        run: python -m pip install --no-deps .
-
-      - name: Mixed-fail fixture suite through the root Action
+      - name: Mixed-fail contracts through the root Action
         id: qa-mixed
         continue-on-error: true
         uses: ./
         with:
-          suite: tests/fixtures/action-consumer/suite/consumer.suite.json
-          agent: action-smoke-agent
+          contracts: smoke/mixed
           output: .hotato/mixed
           hotato-version: preinstalled
 
@@ -282,26 +254,13 @@ jobs:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40  # main raised the serial cap 25 -> 40
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: hotato
-          POSTGRES_DB: hotato_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U hotato -d hotato_test"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      HOTATO_TEST_POSTGRES_URL: postgresql://hotato@localhost:5432/hotato_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso,mcp]" -r ci/requirements-ci.txt
+      - run: pip install -e ".[dev,sign,otel]" pyyaml -r ci/requirements-ci.txt
       - run: python -m pytest -q -n auto --reruns 1 --store-durations --clean-durations
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() }}
@@ -507,7 +466,7 @@ jobs:
   # fast-lane job passed (a skipped job never counts as a pass of a needed one).
   fast-lane:
     if: always()
-    needs: [lint, pytest, floor, smoke, cloud-image, pipecat, action-smoke]
+    needs: [lint, pytest, floor, smoke, pipecat, action-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

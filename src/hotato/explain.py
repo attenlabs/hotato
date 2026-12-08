@@ -75,8 +75,8 @@ FAILURE_LAYER = "turn_taking"
 _INPUT_KINDS = ("run_envelope", "sweep_candidate", "contract_bundle")
 
 _NO_TRACE_UNKNOWN = (
-    "no client-side playout trace attached to this contract (hotato trace "
-    "ingest/attach); TTS-cancellation lag, transport latency, and VAD "
+    "no client-side playout trace attached to this contract (a "
+    "hotato.voice_trace.v1 file); TTS-cancellation lag, transport latency, and VAD "
     "smoothing remain indistinguishable from timing alone"
 )
 
@@ -330,8 +330,8 @@ def _explain_run_envelope(path: str) -> dict:
 
     top_unknowns = [
         "no client-side playout trace attached (voice traces are only "
-        "available on contract bundles created with hotato contract create "
-        "+ hotato trace attach)",
+        "available on contract bundles that carry "
+        "traces/voice_trace.jsonl)",
     ]
 
     return {
@@ -582,7 +582,7 @@ def _explain_contract_bundle(path: str) -> dict:
                         "safely",
                     ],
                     safe_next_action=(
-                        "attach a voice trace (hotato trace ingest/attach) "
+                        "attach a voice trace (hotato.voice_trace.v1) "
                         "before tuning, or instrument the yield path"
                     ),
                 ))

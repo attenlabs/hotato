@@ -15,7 +15,6 @@ import pytest
 
 jsonschema = pytest.importorskip("jsonschema")
 
-from hotato import mcp_server
 from hotato.core import run_single, run_suite
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,10 +59,6 @@ def test_single_fail_envelope_validates():
     )
     assert env["exit_code"] == 1
     _validate(env)
-
-
-def test_mcp_tool_envelope_validates():
-    _validate(mcp_server._run_tool(suite="barge-in", stack="generic"))
 
 
 def test_golden_suite_is_byte_stable():

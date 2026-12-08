@@ -1,6 +1,7 @@
 """``hotato badge``: a README badge from a result hotato already wrote.
 
-Reads one machine result -- ``hotato contract verify --format json``
+Reads one machine result -- ``hotato prove --contracts DIR --format json``
+(``hotato.proof.v1``), ``hotato contract verify --format json``
 (``contract-verify``), ``hotato suite run`` (``hotato.suite-run``) or ``hotato
 test run`` (``hotato.test-run``); the GitHub Action's ``suite-result`` output is
 one of these -- and writes a shields.io *endpoint* JSON into the user's own
@@ -42,7 +43,15 @@ def _count_result(doc: Dict[str, Any]) -> Tuple[int, int, bool]:
     """``(passed, total, ok)`` for one machine result; ``ok`` is the gate."""
     kind = doc.get("kind")
     exit_code = doc.get("exit_code")
-    if kind == "contract-verify":
+    if doc.get("schema_version") == "hotato.proof.v1":
+        # `hotato prove --format json`: the contracts lane's counts
+        lane = next((ln for ln in doc.get("lanes") or [] if ln.get("lane") == "contracts"), None) or {}
+        counts = lane.get("counts") or {}
+        total = int(counts.get("contracts") or 0)
+        passed = int(counts.get("passed") or 0)
+        if exit_code is None:
+            exit_code = 0 if doc.get("overall") == "pass" else 1
+    elif kind == "contract-verify":
         results = doc.get("results") or []
         total = len(results)
         passed = sum(
@@ -62,7 +71,7 @@ def _count_result(doc: Dict[str, Any]) -> Tuple[int, int, bool]:
     else:
         raise ValueError(
             f"not a hotato result this command reads (kind={kind!r}); pass the "
-            "JSON from `hotato contract verify --format json`, `hotato suite "
+            "JSON from `hotato prove --contracts DIR --format json`, `hotato contract verify --format json`, `hotato suite "
             "run`, or `hotato test run` (the GitHub Action's suite-result)")
     if not isinstance(exit_code, int):
         raise ValueError("the result carries no integer exit_code")

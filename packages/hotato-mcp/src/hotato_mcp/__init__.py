@@ -1,7 +1,6 @@
 """hotato-mcp: runs hotato's MCP server (stdio). All behaviour lives in hotato."""
 
-# Carries the hotato release number (tests/test_agent_native.py keeps it, this
-# package's pyproject.toml and the root pyproject.toml in lockstep).
+# The hotato release number; scripts/sync_version.py moves it with each release.
 __version__ = "1.27.0"
 
 

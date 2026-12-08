@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 
-from hotato import cli
 from hotato import verify as _verify
 
 
@@ -187,23 +186,4 @@ def test_verdict_model_derives_target_and_opposite_risk(tmp_path):
 
 # --- CLI: extension dispatch ------------------------------------------------
 
-def test_cli_out_html_writes_report(tmp_path):
-    before, after = _passing_sides(tmp_path)
-    out = tmp_path / "verify.html"
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--out", str(out)]) == 0
-    html = out.read_text(encoding="utf-8")
-    _assert_self_contained(html)
-    # capped by the envelope-only evidence tier (see the render test above)
-    assert "Fix verification: ENVELOPE COMPARISON (UNVERIFIED)" in html
-    assert "Fix verification: PASSED" not in html
 
-
-def test_cli_out_json_still_writes_json(tmp_path):
-    """The extension dispatch must not break the long-standing JSON --out."""
-    before, after = _passing_sides(tmp_path)
-    out = tmp_path / "proof.json"
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--out", str(out)]) == 0
-    doc = json.loads(out.read_text(encoding="utf-8"))
-    assert doc["kind"] == "verify"

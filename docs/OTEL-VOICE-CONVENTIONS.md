@@ -113,7 +113,7 @@ One interrupted turn, as OTLP/JSON (abridged):
 
 ## 5. Reading existing traces: the dialect mapping
 
-`hotato trace ingest` reads a standard OTLP/JSON export from any of the
+`hotato check --otel` reads a standard OTLP/JSON export from any of the
 conventions below. Each span goes through three tables, kept as data in
 [`src/hotato/otel_dialects.py`](../src/hotato/otel_dialects.py), read top to
 bottom, first match wins:
@@ -196,23 +196,18 @@ Only a file with no timestamped span at all is refused.
 ## 6. Use it with hotato
 
 ```bash
-hotato trace ingest --otel agent-export.json --out voice_trace.jsonl   # any dialect above
-hotato trace latency --otel agent-export.json                          # per-turn stage latency
-hotato trace export voice_trace.jsonl --format otlp-json --out otlp.json
+hotato check call.wav --otel agent-export.json --out report.html   # any dialect above
 ```
 
-`otlp.json` is a standard OTLP/JSON `ExportTraceServiceRequest`: post it to
-any collector's `/v1/traces`, or read it back with `hotato trace ingest`.
-Times are the source's own wall clock when `--include-identifiers` kept it at
-ingest; otherwise the call starts at 1970-01-01T00:00:01Z and every time is
-relative to it. Span and trace ids are hashes of the trace, so the same input
-gives the same file.
+The report draws the trace on the call's time scale, adds the per-hop
+latency waterfall, and adds the per-stage latency table when the spans carry
+recognized stages ([`LATENCY-STAGES.md`](LATENCY-STAGES.md)).
 
 ## 7. Adopting the conventions in another tool
 
 * Emit `voice.turn` spans with the section 2 attributes, or put the
   `hotato.voice.latency.*` attributes on your own STT, LLM and TTS spans.
-  `hotato trace latency` reads them after every framework-specific name.
+  `hotato check --otel` reads them after every framework-specific name.
 * Keep durations in seconds and leave out what you did not measure.
 * Name the scope `hotato.voice` with the convention version you follow.
 * These conventions are written to be proposed upstream as an OpenTelemetry

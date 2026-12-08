@@ -60,7 +60,7 @@ def silent_caller_wav(tmp_path):
 
 def test_report_html_not_scorable(silent_caller_wav, tmp_path):
     out = tmp_path / "ns.html"
-    rc = cli.main(["report", "--stereo", silent_caller_wav, "--out", str(out)])
+    rc = cli._dispatch(["report", "--stereo", silent_caller_wav, "--out", str(out)])
     assert rc == 2  # unusable input, same mapping as run/doctor/capture
     html = out.read_text(encoding="utf-8")
     assert "NOT SCORABLE" in html
@@ -108,7 +108,7 @@ def test_report_html_not_scorable_excluded_from_analytics(silent_caller_wav):
 
 def test_report_md_not_scorable(silent_caller_wav, tmp_path):
     out = tmp_path / "ns.md"
-    rc = cli.main(["report", "--stereo", silent_caller_wav,
+    rc = cli._dispatch(["report", "--stereo", silent_caller_wav,
                    "--format", "md", "--out", str(out)])
     assert rc == 2
     md = out.read_text(encoding="utf-8")

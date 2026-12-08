@@ -50,7 +50,7 @@ GAP_SPANS = [
 def test_barge_in_gets_cancel_and_stop_timing(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     tr = _write_trace(tmp_path / "t.jsonl", BARGE_SPANS)
-    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do"),
+    assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do"),
                      "--trace", tr, "--format", "json"]) == 0
     env = json.loads(capsys.readouterr().out)
     assert env["trace"] == {"span_count": 3,
@@ -68,7 +68,7 @@ def test_barge_in_gets_cancel_and_stop_timing(tmp_path, monkeypatch, capsys):
 def test_dead_air_gets_tool_call_and_first_token(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     tr = _write_trace(tmp_path / "t.jsonl", GAP_SPANS)
-    assert cli.main(["autopsy", _example("autopsy-02-latency-dead-air"),
+    assert cli._dispatch(["check", _example("autopsy-02-latency-dead-air"),
                      "--trace", tr]) == 0
     out = capsys.readouterr().out
     assert "trace: A tool call (lookup_order) took 2.00s of the 5.30s gap." in out
@@ -80,7 +80,7 @@ def test_spans_far_from_any_incident_add_no_evidence(tmp_path, monkeypatch,
     monkeypatch.chdir(tmp_path)
     tr = _write_trace(tmp_path / "t.jsonl",
                       [{"type": "tts_cancel_requested", "time_sec": 11.0}])
-    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do"),
+    assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do"),
                      "--trace", tr, "--format", "json"]) == 0
     env = json.loads(capsys.readouterr().out)
     assert "trace_evidence" not in env["incidents"][0]
@@ -90,13 +90,13 @@ def test_spans_far_from_any_incident_add_no_evidence(tmp_path, monkeypatch,
 def test_trace_run_is_byte_identical(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     tr = _write_trace(tmp_path / "t.jsonl", BARGE_SPANS)
-    args = ["autopsy", _example("autopsy-01-barge-in-say-do"), "--trace", tr]
-    assert cli.main(args) == 0
+    args = ["check", _example("autopsy-01-barge-in-say-do"), "--trace", tr]
+    assert cli._dispatch(args) == 0
     out1 = capsys.readouterr().out
     rep = [f for f in os.listdir("hotato-output") if f.endswith(".html")][0]
     html1 = open(os.path.join("hotato-output", rep), "rb").read()
     env1 = open(os.path.join("hotato-output", rep[:-5] + ".json"), "rb").read()
-    assert cli.main(args) == 0
+    assert cli._dispatch(args) == 0
     assert capsys.readouterr().out == out1
     assert open(os.path.join("hotato-output", rep), "rb").read() == html1
     assert open(os.path.join("hotato-output", rep[:-5] + ".json"),
@@ -115,7 +115,7 @@ def test_invalid_trace_is_refused_exit_2(tmp_path, monkeypatch, capsys):
     list_meta = tmp_path / "bad4.jsonl"
     list_meta.write_text('[1]\n')
     for p in (bad_meta, bad_span, not_obj, list_meta, tmp_path / "missing.jsonl"):
-        assert cli.main(["autopsy", wav, "--trace", str(p)]) == 2
+        assert cli._dispatch(["check", wav, "--trace", str(p)]) == 2
         capsys.readouterr()
     assert not os.path.exists("hotato-output")
 
@@ -127,7 +127,7 @@ def test_without_trace_output_is_unchanged(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     wav = _example("autopsy-02-latency-dead-air")
     result, html = autopsy_mod.run_autopsy(wav)
-    assert cli.main(["autopsy", wav]) == 0
+    assert cli._dispatch(["check", wav]) == 0
     assert capsys.readouterr().out == autopsy_mod.render_text(result) + "\n"
     assert "trace" not in result
     assert all("trace_evidence" not in i for i in result["incidents"])

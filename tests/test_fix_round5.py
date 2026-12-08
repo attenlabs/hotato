@@ -23,7 +23,6 @@ are unchanged, and the SSRF guard still fires exactly as before.
 import pytest
 
 from hotato import capture as cap
-from hotato import ingest as ing
 
 # --- unit-level: the canonicalization helper itself ------------------------
 
@@ -94,15 +93,4 @@ def test_capture_ssrf_guard_still_fires_despite_matching_allowlist(monkeypatch):
 
 # --- ingest._validate_recording_url: same fix, reused via _capture ---------
 
-def test_ingest_allowlist_matches_equivalent_ipv6_forms(monkeypatch):
-    monkeypatch.setenv("HOTATO_ALLOW_PRIVATE_URLS", "1")
-    monkeypatch.setenv("HOTATO_INGEST_ALLOWED_HOSTS", "0:0:0:0:0:0:0:1")
-    assert ing._validate_recording_url("http://[::1]/rec.wav", "pipecat") == \
-        "http://[::1]/rec.wav"
 
-
-def test_ingest_allowlist_still_rejects_a_genuinely_different_host(monkeypatch):
-    monkeypatch.setenv("HOTATO_ALLOW_PRIVATE_URLS", "1")
-    monkeypatch.setenv("HOTATO_INGEST_ALLOWED_HOSTS", "::2")
-    with pytest.raises(ing.IngestError, match="HOTATO_INGEST_ALLOWED_HOSTS"):
-        ing._validate_recording_url("http://[::1]/rec.wav", "pipecat")

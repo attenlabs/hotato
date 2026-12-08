@@ -1,30 +1,19 @@
 {
   "connect": [
-    "hotato connect ultravox"
-  ],
-  "bench": [
-    "hotato bench verify bench-gold.json"
+    "hotato connect vapi"
   ],
   "contract": [
     "hotato contract verify contracts"
   ],
-  "trace": [
-    "hotato trace latency --otel trace.json"
-  ],
-  "test": [
-    "hotato test new refund-flow"
-  ],
   "check": [
-    "hotato check --demo"
+    "hotato check --demo",
+    "hotato check --demo --platform vapi"
   ],
   "pin": [
     "hotato pin apx-cc33f46fad58"
   ],
   "scan": [
     "hotato scan ./calls"
-  ],
-  "monitor": [
-    "hotato monitor pin CALL_ID --store ./monitor"
   ],
   "analyze": [
     "hotato analyze ./recordings"
@@ -38,22 +27,10 @@
   "init": [
     "hotato init --agents"
   ],
-  "cloud": [
-    "hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token \"$HOTATO_TOKEN\""
-  ],
   "pr": [
     "hotato pr comment result.json --out pr-report.md"
   ],
-  "suite": [
-    "hotato suite run ci.suite.yaml --agent support-v3"
-  ],
   "record": [
     "hotato record render result.json --all --out records"
-  ],
-  "ui": [
-    "hotato ui --no-open"
-  ],
-  "metrics": [
-    "hotato metrics --format json"
   ]
 }

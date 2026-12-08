@@ -31,7 +31,7 @@ def _read_csv(path):
 
 def test_export_suite_writes_all_three_files(tmp_path):
     out = tmp_path / "research"
-    code = cli.main(["export", "--suite", "barge-in", "--out", str(out)])
+    code = cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)])
     assert code == 0
     assert (out / "events.csv").exists()
     assert (out / "frames.csv").exists()
@@ -40,7 +40,7 @@ def test_export_suite_writes_all_three_files(tmp_path):
 
 def test_events_csv_columns_and_row_count(tmp_path):
     out = tmp_path / "research"
-    assert cli.main(["export", "--suite", "barge-in", "--out", str(out)]) == 0
+    assert cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)]) == 0
     comments, header, rows = _read_csv(out / "events.csv")
     assert header == EVENT_COLUMNS
     env = run_suite(suite="barge-in")
@@ -66,7 +66,7 @@ def test_events_csv_columns_and_row_count(tmp_path):
 def test_frames_csv_columns_and_row_count_single(tmp_path):
     wav = _bundled("01-hard-interruption")
     out = tmp_path / "research"
-    assert cli.main(["export", "--stereo", wav, "--out", str(out)]) == 0
+    assert cli._dispatch(["export", "--stereo", wav, "--out", str(out)]) == 0
     comments, header, rows = _read_csv(out / "frames.csv")
     assert header == FRAME_COLUMNS
     dump = dump_frames_for_input(stereo=wav)
@@ -87,7 +87,7 @@ def test_frames_csv_columns_and_row_count_single(tmp_path):
 
 def test_frames_csv_suite_covers_every_event(tmp_path):
     out = tmp_path / "research"
-    assert cli.main(["export", "--suite", "barge-in", "--out", str(out)]) == 0
+    assert cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)]) == 0
     _, header, rows = _read_csv(out / "frames.csv")
     event_ids = {r[header.index("event_id")] for r in rows}
     env = run_suite(suite="barge-in")
@@ -102,7 +102,7 @@ def test_frames_csv_suite_covers_every_event(tmp_path):
 
 def test_envelope_json_matches_plain_run(tmp_path):
     out = tmp_path / "research"
-    assert cli.main(["export", "--suite", "barge-in", "--out", str(out)]) == 0
+    assert cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)]) == 0
     written = json.loads((out / "envelope.json").read_text(encoding="utf-8"))
     assert json.dumps(written, sort_keys=True) == json.dumps(
         run_suite(suite="barge-in"), sort_keys=True)
@@ -111,20 +111,20 @@ def test_envelope_json_matches_plain_run(tmp_path):
 def test_export_exit_codes(tmp_path):
     wav = _bundled("01-hard-interruption")
     # regression (impossible bound) -> 1; --no-fail -> 0; usage errors -> 2
-    assert cli.main(["export", "--stereo", wav, "--max-time-to-yield", "0.0",
+    assert cli._dispatch(["export", "--stereo", wav, "--max-time-to-yield", "0.0",
                      "--out", str(tmp_path / "a")]) == 1
-    assert cli.main(["export", "--stereo", wav, "--max-time-to-yield", "0.0",
+    assert cli._dispatch(["export", "--stereo", wav, "--max-time-to-yield", "0.0",
                      "--no-fail", "--out", str(tmp_path / "b")]) == 0
-    assert cli.main(["export", "--out", str(tmp_path / "c")]) == 2
-    assert cli.main(["export", "--suite", "barge-in", "--stereo", wav,
+    assert cli._dispatch(["export", "--out", str(tmp_path / "c")]) == 2
+    assert cli._dispatch(["export", "--suite", "barge-in", "--stereo", wav,
                      "--out", str(tmp_path / "d")]) == 2
-    assert cli.main(["export", "--stereo", "/nonexistent/nope.wav",
+    assert cli._dispatch(["export", "--stereo", "/nonexistent/nope.wav",
                      "--out", str(tmp_path / "e")]) == 2
 
 
 def test_export_csv_no_percent_or_dashes(tmp_path):
     out = tmp_path / "research"
-    assert cli.main(["export", "--suite", "barge-in", "--out", str(out)]) == 0
+    assert cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)]) == 0
     for name in ("events.csv", "frames.csv"):
         text = (out / name).read_text(encoding="utf-8")
         assert "–" not in text and "—" not in text
@@ -161,17 +161,17 @@ def test_export_emits_latency_summary_and_sla_keys(tmp_path):
 
 def test_export_latency_sla_gate_fails_over_bound_and_passes_under_it(tmp_path):
     over = tmp_path / "over"
-    code = cli.main(["export", "--suite", "barge-in", "--out", str(over),
+    code = cli._dispatch(["export", "--suite", "barge-in", "--out", str(over),
                      "--max-response-gap", "0.1"])
     assert code == 1
 
     under = tmp_path / "under"
-    code = cli.main(["export", "--suite", "barge-in", "--out", str(under),
+    code = cli._dispatch(["export", "--suite", "barge-in", "--out", str(under),
                      "--max-response-gap", "1.0"])
     assert code == 0
 
     no_fail = tmp_path / "no_fail"
-    code = cli.main(["export", "--suite", "barge-in", "--out", str(no_fail),
+    code = cli._dispatch(["export", "--suite", "barge-in", "--out", str(no_fail),
                      "--max-response-gap", "0.1", "--no-fail"])
     assert code == 0
 
@@ -188,5 +188,5 @@ def test_export_not_scorable_single_exits_2(tmp_path):
     w.setframerate(16000)
     w.writeframes(struct.pack("<" + "h" * 6400, *([0] * 6400)))
     w.close()
-    rc = cli.main(["export", "--stereo", str(p), "--out", str(tmp_path / "out")])
+    rc = cli._dispatch(["export", "--stereo", str(p), "--out", str(tmp_path / "out")])
     assert rc == 2

@@ -83,29 +83,27 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
 
 `--stack synthflow` needs `--model-id` (its list endpoint requires `model_id`);
 `--stack cartesia` needs `--agent-id`; `--stack millis` accepts `--base-url` for
-the EU region. Single-call `capture`/`pull` by explicit id needs none of these.
+the EU region. A single call by explicit id (`scan --from STACK --call-id ID`) needs none of these.
 
-## One-command health and monitoring
+## One-command health
 
-Every auto-pull stack above with a list endpoint also has the two commands
-built on it:
+Every auto-pull stack above with a list endpoint works with `hotato scan --from`:
 
-| Stack | `hotato <stack> health` | `hotato monitor run --stack` | Needs |
-| --- | --- | --- | --- |
-| Vapi | yes | yes | API key |
-| Retell | yes | yes | API key |
-| Twilio | yes | yes | account SID and auth token |
-| Telnyx | yes | yes | API key |
-| ElevenLabs | yes, mono block | yes, `--allow-mono` | API key (`--agent-id` optional) |
-| Cartesia | yes, mono block | yes, `--allow-mono` | API key and `--agent-id` (health: or `--call-id`) |
-| Bland | yes, mono block | yes, `--allow-mono` | API key |
-| Synthflow | yes, mono block | yes, `--allow-mono` | API key and model id |
-| Millis | yes, mono block | yes, `--allow-mono` | API key |
+| Stack | `hotato scan --from STACK` | Needs |
+| --- | --- | --- |
+| Vapi | yes | API key |
+| Retell | yes | API key |
+| Twilio | yes | account SID and auth token |
+| Telnyx | yes | API key |
+| ElevenLabs | yes, mono block | API key (`--agent-id` optional) |
+| Cartesia | yes, mono block | API key and `--agent-id` (or `--call-id`) |
+| Bland | yes, mono block | API key |
+| Synthflow | yes, mono block | API key and model id |
+| Millis | yes, mono block | API key |
 
-`<stack> health` pulls the recent calls and writes the folder health report:
+`scan --from` pulls the recent calls and writes the folder health report:
 the Voice Stability Score over the dual-channel calls, and the best-effort mono
-observations block, with its own counts, for one-channel calls. Monitoring is
-described in [`MONITOR.md`](MONITOR.md).
+observations block, with its own counts, for one-channel calls.
 
 ## No vendor recording to pull
 
@@ -119,11 +117,9 @@ described in [`MONITOR.md`](MONITOR.md).
 - **Deepgram Voice Agent API** (2026-07-07, confirmed absent) -- real-time
   WebSocket (`wss://agent.deepgram.com/v1/agent/converse`), no REST
   list-calls, fetch-recording endpoint, or recording-ready webhook: the call
-  is never stored vendor-side. Record it in the agent process instead and
-  import it with `hotato monitor run --webhook --stack deepgram --event events.jsonl
-  --stereo call.wav`: the agent's own two-channel recording plus its log of
-  Deepgram server messages becomes a WAV and a `hotato.call-record.v1`
-  record (see [`INTEGRATIONS.md`](INTEGRATIONS.md)).
+  is never stored vendor-side. Record it in the agent process instead as a
+  two-channel WAV and score it with `hotato check call.wav` (see
+  [`INTEGRATIONS.md`](INTEGRATIONS.md)).
 - **PlayAI (formerly Play.ht)** (2026-07-07, dead endpoints verified) -- the
   conversational-agent product is retired: `play.ai` DNS does not resolve,
   `docs.play.ai` returns `DEPLOYMENT_NOT_FOUND`. The only live domain,

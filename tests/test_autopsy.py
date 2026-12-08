@@ -73,7 +73,7 @@ def _write_mono_wav(path: str, active_spans, duration_sec=14.0, sr=16000):
 
 def test_stereo_barge_in_example_end_to_end(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do")]) == 0
+    assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do")]) == 0
     out = capsys.readouterr().out
     assert "2 channels, stereo" in out
     assert "[CRITICAL] BARGE-IN" in out
@@ -89,10 +89,10 @@ def test_stereo_barge_in_example_end_to_end(tmp_path, monkeypatch, capsys):
 
 def test_stereo_dead_air_and_talk_over_examples(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example("autopsy-02-latency-dead-air")]) == 0
+    assert cli._dispatch(["check", _example("autopsy-02-latency-dead-air")]) == 0
     out = capsys.readouterr().out
     assert "[CRITICAL] DEAD AIR" in out and "gap=" in out
-    assert cli.main(["autopsy", _example("autopsy-03-talk-over")]) == 0
+    assert cli._dispatch(["check", _example("autopsy-03-talk-over")]) == 0
     out = capsys.readouterr().out
     assert "[CRITICAL] TALK-OVER" in out and "overlap=" in out
 
@@ -100,12 +100,12 @@ def test_stereo_dead_air_and_talk_over_examples(tmp_path, monkeypatch, capsys):
 def test_stereo_is_deterministic_byte_for_byte(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = _example("autopsy-01-barge-in-say-do")
-    assert cli.main(["autopsy", src]) == 0
+    assert cli._dispatch(["check", src]) == 0
     out1 = capsys.readouterr().out
     report = re.search(r"report: (\S+\.html)", out1).group(1)
     html1 = open(report, "rb").read()
     os.remove(report)
-    assert cli.main(["autopsy", src]) == 0
+    assert cli._dispatch(["check", src]) == 0
     out2 = capsys.readouterr().out
     html2 = open(report, "rb").read()
     assert out1 == out2
@@ -127,7 +127,7 @@ def test_stereo_decodes_the_recording_once(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(scan_mod, "windowed_frame_rms", counting)
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do"),
+    assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do"),
                      "--format", "json"]) == 0
     capsys.readouterr()
     assert len(calls) == 1
@@ -149,7 +149,7 @@ def test_mono_best_effort_confidence_and_scope(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     mono = tmp_path / "mono.wav"
     _write_mono_wav(str(mono), [(0.5, 2.0), (8.5, 10.0), (12.0, 13.5)])
-    assert cli.main(["autopsy", str(mono)]) == 0
+    assert cli._dispatch(["check", str(mono)]) == 0
     out = capsys.readouterr().out
     assert "1 channel, mono" in out
     # the one-line functional scope is stated
@@ -167,7 +167,7 @@ def test_mono_json_findings_carry_confidence(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     mono = tmp_path / "mono.wav"
     _write_mono_wav(str(mono), [(0.5, 2.0), (8.5, 10.0)])
-    assert cli.main(["autopsy", str(mono), "--format", "json"]) == 0
+    assert cli._dispatch(["check", str(mono), "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["kind"] == "autopsy"
     assert result["mode"] == "mono"
@@ -185,7 +185,7 @@ def test_garbage_input_is_refused_with_reason(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     bad = tmp_path / "not-audio.wav"
     bad.write_text("this is not a wav file")
-    assert cli.main(["autopsy", str(bad)]) == 2
+    assert cli._dispatch(["check", str(bad)]) == 2
     err = capsys.readouterr().err
     assert "error:" in err
     assert "not a readable PCM WAV" in err
@@ -193,7 +193,7 @@ def test_garbage_input_is_refused_with_reason(tmp_path, monkeypatch, capsys):
 
 def test_missing_file_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", str(tmp_path / "absent.wav")]) == 2
+    assert cli._dispatch(["check", str(tmp_path / "absent.wav")]) == 2
     assert "no such file" in capsys.readouterr().err
 
 
@@ -203,7 +203,7 @@ def test_mp3_without_ffmpeg_gets_the_actionable_message(
     fake = tmp_path / "call.mp3"
     fake.write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 64)
     monkeypatch.setattr(autopsy_mod.shutil, "which", lambda name: None)
-    assert cli.main(["autopsy", str(fake)]) == 2
+    assert cli._dispatch(["check", str(fake)]) == 2
     err = capsys.readouterr().err
     assert "ffmpeg" in err
     assert "install ffmpeg" in err
@@ -216,7 +216,7 @@ def test_no_args_prints_usage_and_quick_start(capsys):
     that is NOT in the wheel, so the tool's own suggestion failed for everyone
     who installed it. This test asserted that string and passed the whole
     time. It names a command that works from a bare pip install now."""
-    assert cli.main(["autopsy"]) == 0
+    assert cli._dispatch(["check"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("usage: hotato check")
     assert "hotato check --demo" in out
@@ -230,7 +230,7 @@ def test_demo_analyzes_the_call_bundled_in_the_wheel(tmp_path, monkeypatch,
     have no stereo recording to hand, so the documented path ended the session.
     --demo resolves the call shipped inside the package."""
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", "--demo"]) == 0
+    assert cli._dispatch(["check", "--demo"]) == 0
     out = capsys.readouterr().out
     assert "BARGE-IN" in out
     assert "report:" in out
@@ -240,7 +240,7 @@ def test_a_missing_recording_names_a_command_that_works(tmp_path, monkeypatch,
                                                         capsys):
     """A tool that says the file is missing and stops has ended the session."""
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", "./call.wav"]) == 2
+    assert cli._dispatch(["check", "./call.wav"]) == 2
     err = capsys.readouterr().err
     assert "no such file" in err
     assert "hotato check --demo" in err
@@ -251,7 +251,7 @@ def test_a_missing_recording_names_a_command_that_works(tmp_path, monkeypatch,
 def test_no_cost_config_means_no_dollar_figure_anywhere(
         tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example("autopsy-02-latency-dead-air")]) == 0
+    assert cli._dispatch(["check", _example("autopsy-02-latency-dead-air")]) == 0
     out = capsys.readouterr().out
     assert "est. cost" not in out
     assert "$" not in out
@@ -266,7 +266,7 @@ def test_cost_config_renders_est_cost_lines(tmp_path, monkeypatch, capsys):
     cfg = tmp_path / "costs.json"
     cfg.write_text(json.dumps(
         {"currency": "USD", "per_incident": {"dead-air": 3.5}}))
-    assert cli.main(["autopsy", _example("autopsy-02-latency-dead-air"),
+    assert cli._dispatch(["check", _example("autopsy-02-latency-dead-air"),
                      "--cost-config", str(cfg)]) == 0
     out = capsys.readouterr().out
     assert "est. cost: $3.50 (your figure for dead-air)" in out
@@ -280,11 +280,11 @@ def test_malformed_cost_config_is_a_usage_error(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     cfg = tmp_path / "costs.json"
     cfg.write_text(json.dumps({"per_incident": {"no-such-kind": 1.0}}))
-    assert cli.main(["autopsy", _example("autopsy-03-talk-over"),
+    assert cli._dispatch(["check", _example("autopsy-03-talk-over"),
                      "--cost-config", str(cfg)]) == 2
     assert "unknown incident kind" in capsys.readouterr().err
     cfg.write_text("not json")
-    assert cli.main(["autopsy", _example("autopsy-03-talk-over"),
+    assert cli._dispatch(["check", _example("autopsy-03-talk-over"),
                      "--cost-config", str(cfg)]) == 2
     assert "not readable JSON" in capsys.readouterr().err
 
@@ -298,7 +298,7 @@ def test_malformed_cost_config_is_a_usage_error(tmp_path, monkeypatch, capsys):
 ])
 def test_report_html_is_self_contained(example, tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example(example)]) == 0
+    assert cli._dispatch(["check", _example(example)]) == 0
     out = capsys.readouterr().out
     report = re.search(r"report: (\S+\.html)", out).group(1)
     html = open(report, encoding="utf-8").read()
@@ -313,7 +313,7 @@ def test_report_html_is_self_contained(example, tmp_path, monkeypatch, capsys):
 
 def test_report_json_shape_and_incident_ids(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["autopsy", _example("autopsy-01-barge-in-say-do"),
+    assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do"),
                      "--format", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["tool"] == "hotato"

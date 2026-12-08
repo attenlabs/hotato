@@ -87,7 +87,7 @@ def test_within_absolute_tolerance_exits_0(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.44)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 0
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 0
     out = capsys.readouterr().out
     assert "within" in out
     assert "DRIFT" not in out
@@ -99,7 +99,7 @@ def test_beyond_absolute_tolerance_exits_1(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.46)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 1
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 1
     out = capsys.readouterr().out
     assert "DRIFT" in out
     assert "drift beyond tolerance: seconds_to_yield" in out
@@ -111,7 +111,7 @@ def test_exactly_at_the_absolute_bound_is_within(tmp_path):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.45)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 0
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 0
 
 
 # --- within / beyond, percent tolerance --------------------------------------
@@ -122,7 +122,7 @@ def test_within_percent_tolerance_exits_0(tmp_path):
         [_event("a", response_gap_sec=0.50)],
         [_event("a", response_gap_sec=0.55)],   # exactly +10% of the baseline
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 0
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 0
 
 
 def test_beyond_percent_tolerance_exits_1(tmp_path):
@@ -131,7 +131,7 @@ def test_beyond_percent_tolerance_exits_1(tmp_path):
         [_event("a", response_gap_sec=0.50)],
         [_event("a", response_gap_sec=0.56)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 1
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 1
 
 
 def test_improvement_never_drifts(tmp_path):
@@ -142,7 +142,7 @@ def test_improvement_never_drifts(tmp_path):
         [_event("a", response_gap_sec=0.50)],
         [_event("a", response_gap_sec=0.30)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 0
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 0
 
 
 def test_pooled_mean_across_events_is_the_gated_value(tmp_path):
@@ -155,7 +155,7 @@ def test_pooled_mean_across_events_is_the_gated_value(tmp_path):
         [_event("a", seconds_to_yield=0.25),
          _event("b", seconds_to_yield=0.75)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 1
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 1
 
 
 def test_not_scorable_events_never_contribute(tmp_path):
@@ -167,7 +167,7 @@ def test_not_scorable_events_never_contribute(tmp_path):
         [_event("a", seconds_to_yield=0.41),
          _event("junk", seconds_to_yield=9.0, scorable=False)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 0
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 0
 
 
 # --- refusals and usage errors (exit 2) --------------------------------------
@@ -180,7 +180,7 @@ def test_missing_dimension_refuses_exit_2(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.40)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
     err = capsys.readouterr().err
     assert "talk_over_sec" in err
     assert "refuses" in err
@@ -192,7 +192,7 @@ def test_missing_dimension_on_the_candidate_side_refuses(tmp_path, capsys):
         [_event("a", response_gap_sec=0.50)],
         [_event("a", seconds_to_yield=0.40)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
     assert "candidate" in capsys.readouterr().err
 
 
@@ -202,7 +202,7 @@ def test_unknown_dimension_is_a_usage_error(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.40)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
     err = capsys.readouterr().err
     assert "wpm" in err
     assert "seconds_to_yield" in err   # the known-dimension list is named
@@ -214,7 +214,7 @@ def test_malformed_tolerance_value_is_a_usage_error(tmp_path):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.40)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
 
 
 def test_negative_tolerance_is_a_usage_error(tmp_path):
@@ -223,7 +223,7 @@ def test_negative_tolerance_is_a_usage_error(tmp_path):
         [_event("a", seconds_to_yield=0.40)],
         [_event("a", seconds_to_yield=0.40)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
 
 
 def test_non_run_envelope_is_a_usage_error(tmp_path, capsys):
@@ -231,7 +231,7 @@ def test_non_run_envelope_is_a_usage_error(tmp_path, capsys):
     base = _write(tmp_path, "baseline.json", {"not": "an envelope"})
     cand = _write(tmp_path, "candidate.json",
                   _envelope([_event("a", seconds_to_yield=0.40)]))
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
     assert "run envelope" in capsys.readouterr().err
 
 
@@ -241,13 +241,13 @@ def test_release_compare_envelope_is_refused_with_a_pointer(tmp_path, capsys):
                   {"kind": "hotato.release-compare", "version": 1})
     cand = _write(tmp_path, "candidate.json",
                   _envelope([_event("a", seconds_to_yield=0.40)]))
-    assert cli.main(["baseline", "check", tol, base, cand]) == 2
+    assert cli._dispatch(["baseline", "check", tol, base, cand]) == 2
     assert "release compare" in capsys.readouterr().err
 
 
 def test_bare_baseline_without_check_is_a_usage_error():
     with pytest.raises(SystemExit) as exc:
-        cli.main(["baseline"])
+        cli._dispatch(["baseline"])
     assert exc.value.code == 2
 
 
@@ -260,7 +260,7 @@ def test_json_shape_is_stable(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.40, response_gap_sec=0.50)],
         [_event("a", seconds_to_yield=0.60, response_gap_sec=0.52)],
     )
-    assert cli.main(["baseline", "check", tol, base, cand,
+    assert cli._dispatch(["baseline", "check", tol, base, cand,
                      "--format", "json"]) == 1
     env = json.loads(capsys.readouterr().out)
     assert env["tool"] == "hotato"
@@ -295,7 +295,7 @@ def test_junit_written_with_one_testcase_per_dimension(tmp_path, capsys):
         [_event("a", seconds_to_yield=0.60, response_gap_sec=0.52)],
     )
     junit = os.path.join(tmp_path, "drift.xml")
-    assert cli.main(["baseline", "check", tol, base, cand,
+    assert cli._dispatch(["baseline", "check", tol, base, cand,
                      "--junit", junit]) == 1
     with open(junit, encoding="utf-8") as fh:
         xml = fh.read()
@@ -314,7 +314,7 @@ def test_junit_all_within_has_zero_failures(tmp_path):
         [_event("a", seconds_to_yield=0.41)],
     )
     junit = os.path.join(tmp_path, "drift.xml")
-    assert cli.main(["baseline", "check", tol, base, cand,
+    assert cli._dispatch(["baseline", "check", tol, base, cand,
                      "--junit", junit]) == 0
     with open(junit, encoding="utf-8") as fh:
         xml = fh.read()

@@ -11,8 +11,6 @@ this class of drift reddens CI instead of shipping.
 import os
 import re
 
-from hotato import cli
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -41,19 +39,3 @@ def test_quickstart_never_attributes_exit_one_to_the_demo():
                 )
 
 
-def test_start_md_still_documents_demo_exit_zero():
-    assert re.search(r"start --demo itself exits 0", _read("docs/START.md")), (
-        "docs/START.md no longer states that `start --demo` exits 0 -- if "
-        "the demo's exit contract changed, update README.md, README.pypi.md, "
-        "and this suite in the same commit"
-    )
-
-
-def test_start_demo_exit_code_matches_docs(tmp_path, monkeypatch):
-    """The runtime side of the binding: the demo exits 0, as documented."""
-    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
-    rc = cli.main(["start", "--demo", "--dir", str(tmp_path)])
-    assert rc == 0, (
-        "start --demo no longer exits 0; docs/START.md and both README "
-        "Quickstarts narrate exit 0 -- update them in the same commit"
-    )

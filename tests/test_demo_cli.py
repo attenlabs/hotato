@@ -44,7 +44,7 @@ def test_python_dash_m_hotato_version_exits_0():
 
 def test_demo_exits_0_and_prints_failures_and_both_fix_classes(tmp_path, capsys):
     out = tmp_path / "demo.html"
-    code = cli.main(["demo", "--no-open", "--out", str(out)])
+    code = cli._dispatch(["demo", "--no-open", "--out", str(out)])
     # Failures are intentional, so the default exit never breaks a script.
     assert code == 0
     text = capsys.readouterr().out
@@ -64,12 +64,12 @@ def test_demo_exits_0_and_prints_failures_and_both_fix_classes(tmp_path, capsys)
 
 def test_demo_fail_flag_exits_with_the_real_regression_code(tmp_path):
     out = tmp_path / "demo.html"
-    assert cli.main(["demo", "--no-open", "--fail", "--out", str(out)]) == 1
+    assert cli._dispatch(["demo", "--no-open", "--fail", "--out", str(out)]) == 1
 
 
 def test_demo_format_json_emits_the_envelope(tmp_path, capsys):
     out = tmp_path / "demo.html"
-    code = cli.main(["demo", "--no-open", "--format", "json", "--out", str(out)])
+    code = cli._dispatch(["demo", "--no-open", "--format", "json", "--out", str(out)])
     assert code == 0
     env = json.loads(capsys.readouterr().out)  # stdout is the pure envelope
     assert env["tool"] == "hotato"
@@ -100,7 +100,7 @@ def test_demo_format_json_stdout_stays_pure_without_no_open(
     # fallback hint lands on stderr; stdout carries exactly one JSON document.
     _force_browser_fallback(monkeypatch)
     out = tmp_path / "demo-pure.html"
-    code = cli.main(["demo", "--format", "json", "--out", str(out)])
+    code = cli._dispatch(["demo", "--format", "json", "--out", str(out)])
     assert code == 0
     cap = capsys.readouterr()
     env = json.loads(cap.out)  # raises if anything trails the envelope
@@ -115,7 +115,7 @@ def test_demo_text_mode_keeps_the_browser_hint_on_stdout(
     # Text mode is the human surface: the fallback hint stays on stdout.
     _force_browser_fallback(monkeypatch)
     out = tmp_path / "demo-text.html"
-    code = cli.main(["demo", "--out", str(out)])
+    code = cli._dispatch(["demo", "--out", str(out)])
     assert code == 0
     cap = capsys.readouterr()
     assert "open it in your browser" in cap.out
@@ -157,7 +157,8 @@ def test_demo_resolves_packaged_data_from_installed_layout(wheel_extract_dir,
     out = tmp_path / "demo.html"
     # cwd is neutral so the repo checkout cannot shadow the wheel layout.
     proc = subprocess.run(
-        [sys.executable, "-m", "hotato", "demo", "--no-open", "--out", str(out)],
+        [sys.executable, "-m", "hotato", "check", "--demo", "--all", "--no-open",
+         "--out", str(out)],
         capture_output=True, text=True,
         env=_env_with_path(wheel_extract_dir), cwd=str(tmp_path),
     )
@@ -172,7 +173,7 @@ def test_demo_resolves_packaged_data_from_installed_layout(wheel_extract_dir,
 # --- run: human-readable default, json one flag away -------------------------
 
 def test_run_default_output_is_human_readable_text(capsys):
-    code = cli.main(["run", "--suite", "barge-in"])
+    code = cli._dispatch(["run", "--suite", "barge-in"])
     assert code == 0
     out = capsys.readouterr().out
     assert out.lstrip().startswith("hotato [suite]")
@@ -182,7 +183,7 @@ def test_run_default_output_is_human_readable_text(capsys):
 
 
 def test_run_format_json_still_emits_the_envelope(capsys):
-    code = cli.main(["run", "--suite", "barge-in", "--format", "json"])
+    code = cli._dispatch(["run", "--suite", "barge-in", "--format", "json"])
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert env["tool"] == "hotato"

@@ -1,7 +1,0 @@
-<section class="card" aria-labelledby="revals"><h2 id="revals">Evaluators across this run</h2>
-<div class="tablewrap"><table><thead><tr><th>Evaluator</th><th>Rule</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Measured or not judged</th></tr></thead><tbody>
-{% for r in run_evals %}
-<tr><td>{{ r.label }}</td><td>{{ r.rule or '-' }}</td><td class="num">{{ r.pass }}</td><td class="num">{{ r.fail }}</td><td class="num">{{ r.other }}</td></tr>
-{% endfor %}</tbody></table></div>
-<p class="muted nm">Computed from each call's stored metrics and verdicts with this project's <a href="/p/{{ project.id }}/evaluators">evaluator settings</a>.</p>
-</section>

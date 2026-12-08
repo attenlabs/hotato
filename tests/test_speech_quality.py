@@ -2,7 +2,6 @@
 (``hotato metrics speech-quality``): deterministic per-channel signal measures
 on the bundled sample audio and on synthetic signals."""
 import glob
-import json
 import math
 import os
 import struct
@@ -10,7 +9,6 @@ import wave
 
 import pytest
 
-from hotato import cli
 from hotato import metrics as M
 
 AUDIO = os.path.join(os.path.dirname(M.__file__), "data", "audio")
@@ -107,25 +105,3 @@ def test_corrupt_file_is_a_value_error(tmp_path):
         M.speech_quality_report(str(bad))
 
 
-def test_cli_text_and_json(capsys):
-    assert cli.main(["metrics", "speech-quality", SAMPLE]) == 0
-    out = capsys.readouterr().out
-    assert "caller ch0" in out and "loudness_range_db" in out
-    assert cli.main(["metrics", "speech-quality", SAMPLE, "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload == M.speech_quality_report(SAMPLE)
-
-
-def test_cli_json_flag_works_before_or_after_the_subcommand(capsys):
-    want = M.speech_quality_report(SAMPLE)
-    for argv in (["metrics", "--json", "speech-quality", SAMPLE],
-                 ["metrics", "--format", "json", "speech-quality", SAMPLE],
-                 ["metrics", "speech-quality", SAMPLE, "--format", "json"]):
-        assert cli.main(argv) == 0
-        assert json.loads(capsys.readouterr().out) == want, argv
-
-
-def test_cli_unreadable_file_is_exit_2(tmp_path, capsys):
-    bad = tmp_path / "bad.wav"
-    bad.write_bytes(b"RIFF")
-    assert cli.main(["metrics", "speech-quality", str(bad)]) == 2

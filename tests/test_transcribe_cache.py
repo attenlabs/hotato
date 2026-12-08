@@ -268,7 +268,7 @@ def test_cli_run_transcribe_cache_hit_skips_the_model(tmp_path, monkeypatch, cap
 
     fake1 = _FakeTranscribe([_transcript("first cli pass")])
     monkeypatch.setattr(T, "transcribe", fake1)
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
@@ -278,7 +278,7 @@ def test_cli_run_transcribe_cache_hit_skips_the_model(tmp_path, monkeypatch, cap
 
     fake2 = _FakeTranscribe([_transcript("would answer differently")])
     monkeypatch.setattr(T, "transcribe", fake2)
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
@@ -297,14 +297,14 @@ def test_cli_run_no_transcribe_cache_surfaces_drift(tmp_path, monkeypatch, capsy
     cache_dir = str(tmp_path / "tcache")
 
     monkeypatch.setattr(T, "transcribe", _FakeTranscribe([_transcript("baseline text")]))
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
     capsys.readouterr()
 
     monkeypatch.setattr(T, "transcribe", _FakeTranscribe([_transcript("drifted text")]))
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe", "--no-transcribe-cache",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
@@ -324,7 +324,7 @@ def test_cli_run_no_transcribe_store_never_persists(tmp_path, monkeypatch, capsy
 
     fake1 = _FakeTranscribe([_transcript("never stored")])
     monkeypatch.setattr(T, "transcribe", fake1)
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe", "--no-transcribe-store",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
@@ -332,7 +332,7 @@ def test_cli_run_no_transcribe_store_never_persists(tmp_path, monkeypatch, capsy
 
     fake2 = _FakeTranscribe([_transcript("re-transcribed, --no-transcribe-store means no cache read either")])
     monkeypatch.setattr(T, "transcribe", fake2)
-    cli.main([
+    cli._dispatch([
         "run", "--stereo", wav, "--transcribe", "--no-transcribe-store",
         "--transcribe-cache-dir", cache_dir, "--format", "json",
     ])
@@ -354,7 +354,7 @@ def test_cli_run_transcribe_default_cache_degrades_gracefully(tmp_path, monkeypa
 
     wav = _bundled("01-hard-interruption")
     monkeypatch.setattr(T, "transcribe", _FakeTranscribe([_transcript("still works")]))
-    cli.main(["run", "--stereo", wav, "--transcribe", "--format", "json"])
+    cli._dispatch(["run", "--stereo", wav, "--transcribe", "--format", "json"])
     captured = capsys.readouterr()
     assert "transcript cache is unavailable" in captured.err
     env = json.loads(captured.out)
@@ -375,7 +375,7 @@ def test_cli_run_explicit_unwritable_transcribe_cache_dir_stays_strict(tmp_path,
 
     wav = _bundled("01-hard-interruption")
     monkeypatch.setattr(T, "transcribe", _FakeTranscribe([_transcript("unused")]))
-    code = cli.main([
+    code = cli._dispatch([
         "run", "--stereo", wav, "--transcribe",
         "--transcribe-cache-dir", str(blocked_cache_parent / "cache"),
         "--format", "json",

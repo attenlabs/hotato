@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hotato"
 version = "1.27.0"
-description = "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed."
+description = "Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
 # on purpose -- an upper pin (e.g. <3.14) locks installs out of new interpreters
@@ -20,11 +20,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
-    "hotato", "conversation-qa", "voice-ai", "voice-agents", "ai-agents",
-    "voice-agent-testing", "voice-agent-regression-testing", "regression-tests", "llm-eval", "evals", "regression-testing", "ci",
-    "self-hosted", "offline", "barge-in", "turn-taking", "reliability",
-    "observability", "mcp", "agent-native", "ollama", "livekit", "pipecat",
-    "vapi", "retell", "twilio", "mcp-server", "model-context-protocol",
+    "hotato", "voice-ai", "voice-agents", "voice-agent-testing",
+    "voice-agent-regression-testing", "regression-tests", "regression-testing", "ci",
+    "offline", "barge-in", "interruption", "talk-over", "turn-taking", "reliability",
+    "vapi", "retell", "twilio", "livekit", "pipecat",
     "turn-detection", "endpointing", "dead-air", "latency", "call-recording",
 ]
 classifiers = [
@@ -48,7 +47,6 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Communications :: Telephony",
-    "Framework :: Pytest",
     "Natural Language :: English",
     "Typing :: Typed",
 ]
@@ -58,33 +56,18 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-# The one-tool MCP server needs the MCP SDK. Kept optional so the CLI stays
-# dependency-free and zero-install.
-mcp = ["mcp>=1.2.0,<3"]
-# OPTIONAL team web app (hotato.cloud): server-rendered FastAPI + Jinja2 +
-# SQLAlchemy 2. `hotato cloud push` needs none of this; only `hotato cloud serve`
-# and `hotato cloud admin` do. The stdlib-only core never imports it.
-cloud = [
-    "fastapi>=0.110", "uvicorn>=0.29", "jinja2>=3.1", "sqlalchemy>=2.0",
-    "argon2-cffi>=23.1", "cryptography>=41", "python-multipart>=0.0.9",
-    "psycopg[binary]>=3.1", "httpx>=0.27",
-]
-# Enterprise controls (hotato.cloud.oidc, hotato.cloud.redact): OIDC single
-# sign-on (ID-token checks + DNS TXT domain proof), and Presidio for PII
-# redaction (the regex redactor works without it; Presidio also needs a spaCy
-# model, e.g. python -m spacy download en_core_web_lg).
-sso = ["joserfc>=1.0", "dnspython>=2.4"]
-redact = ["presidio-analyzer>=2.2", "presidio-anonymizer>=2.2"]
 dev = ["pytest>=7", "jsonschema>=4", "setuptools>=77"]
 
 # Per-stack capture extras. Vapi and Twilio capture use only stdlib (urllib +
 # your API key), so `uvx hotato scan --from vapi --call-id <id>` needs
-# NOTHING extra -- these two extras are intentionally empty and exist so the
-# documented `uvx 'hotato[vapi]'` / `hotato[twilio]` install still resolves.
+# NOTHING extra -- these extras are intentionally empty and exist so the
+# documented `uvx 'hotato[vapi]'` / `hotato[twilio]` / `hotato[retell]`
+# install still resolves.
 # LiveKit and Pipecat LIVE capture run inside your own pipeline and genuinely
 # need their frameworks; those are imported lazily and only on the live path.
 vapi = []
 twilio = []
+retell = []
 # The same extras carry the test integrations (hotato.integrations.livekit /
 # .pipecat): one line in an existing LiveKit pytest test or Pipecat eval
 # captures the session audio per party and asserts the turn-taking checks.
@@ -141,11 +124,10 @@ diarize-hosted = ["pyannoteai-sdk>=0.3"]                                        
 # Licenses: faster-whisper MIT (code), CTranslate2 MIT (inference runtime),
 # Whisper model weights MIT (OpenAI).
 transcribe = ["faster-whisper>=1.0"]
-# OPTIONAL model-judge (rubric.v1) lane (hotato.rubric). The DEFAULT judge is a
-# LOCAL Ollama daemon reached with only the stdlib (urllib) -- so `hotato test run
-# --rubric` and the conversation-test rubric lane need NOTHING extra; this extra is
-# intentionally empty and exists so the documented `uvx 'hotato[judge]'` install
-# still resolves and to name the capability. Zero egress on the default path;
+# OPTIONAL model-judge (rubric.v1) lane (hotato.rubric), library only in 2.0.
+# The DEFAULT judge is a LOCAL Ollama daemon reached with only the stdlib
+# (urllib), so it needs NOTHING extra; this extra is intentionally empty and
+# exists so `pip install 'hotato[judge]'` still resolves. Zero egress on the default path;
 # the hosted judge (--judge-egress-opt-in) is also stdlib-only. Optionally
 # signing a cached verdict as a 'judge-record' reuses the [sign] extra's
 # cryptography (Ed25519); absent it, an HMAC 'human-shared' tier (stdlib) or an
@@ -162,16 +144,12 @@ judge = []
 kokoro = ["kokoro>=0.9"]
 augment = ["audiomentations>=0.35", "numpy>=1.21"]
 # Everything a contributor might want to exercise the live capture paths locally.
-all = ["mcp>=1.2.0,<3", "livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
+all = ["livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
 
 [project.scripts]
 hotato = "hotato.cli:main"
 hotato-mcp = "hotato.mcp_server:main"
 
-# Pytest integration (the `hotato_score` fixture and the opt-in --hotato-suite
-# session gate). Auto-discovered by pytest when hotato is installed; inert
-# unless the fixture or flag is actually used, and needs nothing beyond pytest
-# itself (the scoring core stays stdlib-only).
 [project.entry-points.pytest11]
 hotato = "hotato.pytest_plugin"
 
@@ -179,7 +157,6 @@ hotato = "hotato.pytest_plugin"
 Homepage = "https://hotato.dev"
 Documentation = "https://hotato.dev/docs/"
 "Failure atlas" = "https://hotato.dev/atlas/"
-"MCP server" = "https://hotato.dev/docs/mcp"
 "llms.txt" = "https://hotato.dev/llms.txt"
 Source = "https://github.com/attenlabs/hotato"
 Changelog = "https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md"
@@ -191,8 +168,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 hotato = [
-    # PEP 561 marker: ships the inline type hints (hotato.sdk and the rest of
-    # the package) so a type checker reads the installed wheel as typed.
+    # PEP 561 marker: ships the inline type hints so a type checker reads the
+    # installed wheel as typed.
     "py.typed",
     "data/evidence_language.json",
     # The starter per-model price table for `hotato check
@@ -219,11 +196,10 @@ hotato = [
     # reference audio. The stimuli reuse data/audio/*.wav (already shipped).
     "data/gauntlet/*.json",
     # The curated, deterministic assertion packs (hotato.assert_packs): the
-    # manifest + each assert.v1 pack file merged into a run with
-    # `hotato test run --assert PACK`.
+    # manifest + each assert.v1 pack file (read by the library).
     "data/assertions/packs/*.json",
     # The judge rubric packs (hotato.rubric): the manifest + each rubric.v1
-    # pack file run with `hotato test run --rubric PACK`.
+    # pack file (read by the library).
     "data/rubrics/packs/*.json",
     "data/audio/*.wav",
     "data/demo/failing/scenarios/*.json",
@@ -233,9 +209,6 @@ hotato = [
     "data/demo/saydo/*.json",
     "data/demo/saydo/*.jsonl",
     "schema/*.json",
-    "cloud/templates/*.html",
-    "templates/webhook/*.tmpl",
-    "templates/webhook/fragments/*.py",
 ]
 
 [tool.pytest.ini_options]
@@ -277,7 +250,6 @@ line-length = 100
 # changes there would break parity -- so it is excluded entirely. Upstream owns
 # its style; re-sync via `python scripts/sync_engine.py`, don't lint it here.
 extend-exclude = [
-    "src/hotato/templates/webhook/fragments",
     "src/hotato/_engine",
 ]
 
@@ -311,10 +283,6 @@ ignore = [
             # would inject) `strict=False`, which raises TypeError on 3.9. Disabled
             # until the runtime floor is 3.10.
 ]
-
-[tool.ruff.lint.per-file-ignores]
-# FastAPI's dependency-injection idiom is Depends() in argument defaults.
-"src/hotato/cloud/*.py" = ["B008"]
 
 # The package ships py.typed, so the public API is type-checked in CI. Scope =
 # the modules hotato/__init__.py imports (run_single, run_suite, LIMITS and the

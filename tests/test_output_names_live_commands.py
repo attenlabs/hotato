@@ -36,7 +36,7 @@ def _run(argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            rc = cli.main(argv)
+            rc = cli._dispatch(argv)
         except SystemExit as exc:  # argparse --help
             rc = exc.code
     return rc, out.getvalue() + err.getvalue()
@@ -58,7 +58,7 @@ def _retired_mentions(text):
                 argv = shlex.split(rest, posix=True)
             except ValueError:
                 argv = rest.split()
-            if retire.lookup(words, argv):
+            if retire.removed_row(words + argv):
                 found.append(m.group(0))
     return sorted(set(found))
 

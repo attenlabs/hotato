@@ -39,6 +39,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import attribution as _attribution
 from .errors import open_regular
 
 __all__ = [
@@ -814,6 +815,8 @@ def render_pr_report(
     md.append("<sub>Deterministic checks decide this verdict; it re-renders"
               " byte-for-byte from the same result files. This comment is"
               " updated in place on every run.</sub>")
+    if _attribution.footer_markdown():
+        md += ["", _attribution.footer_markdown()]
     body = "\n".join(md) + "\n"
     if len(body) > _MAX_BODY_CHARS:
         cut = body[:_MAX_BODY_CHARS]

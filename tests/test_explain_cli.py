@@ -53,21 +53,21 @@ PASS_HOLD = dict(expected_yield=False, did_yield=False, passed=True)
 
 def test_no_source_is_a_usage_error():
     with pytest.raises(SystemExit):
-        cli.main(["explain"])
+        cli._dispatch(["explain"])
 
 
 def test_missing_file_is_exit_2():
-    assert cli.main(["explain", "/no/such/file.json"]) == 2
+    assert cli._dispatch(["explain", "/no/such/file.json"]) == 2
 
 
 def test_non_envelope_json_is_exit_2(tmp_path):
     path = _write(tmp_path, "junk.json", {"nope": 1})
-    assert cli.main(["explain", path]) == 2
+    assert cli._dispatch(["explain", path]) == 2
 
 
 def test_no_failures_is_exit_0(tmp_path, capsys):
     path = _write(tmp_path, "r.json", _envelope([_event("b", **PASS_HOLD)]))
-    rc = cli.main(["explain", path])
+    rc = cli._dispatch(["explain", path])
     assert rc == 0
     out = capsys.readouterr().out
     assert "nothing to explain" in out
@@ -76,7 +76,7 @@ def test_no_failures_is_exit_0(tmp_path, capsys):
 def test_attribution_or_refusal_is_exit_1(tmp_path, capsys):
     path = _write(tmp_path, "r.json",
                   _envelope([_event("a", **MISSED), _event("b", **PASS_HOLD)]))
-    rc = cli.main(["explain", path])
+    rc = cli._dispatch(["explain", path])
     assert rc == 1
     out = capsys.readouterr().out
     assert "ATTRIBUTION" in out
@@ -85,7 +85,7 @@ def test_attribution_or_refusal_is_exit_1(tmp_path, capsys):
 def test_format_json_prints_the_full_explanation(tmp_path, capsys):
     path = _write(tmp_path, "r.json",
                   _envelope([_event("a", **MISSED), _event("b", **PASS_HOLD)]))
-    rc = cli.main(["explain", path, "--format", "json"])
+    rc = cli._dispatch(["explain", path, "--format", "json"])
     assert rc == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["schema"] == "hotato.explain.v1"
@@ -97,7 +97,7 @@ def test_html_writes_a_self_contained_report(tmp_path):
     path = _write(tmp_path, "r.json",
                   _envelope([_event("a", **MISSED), _event("b", **PASS_HOLD)]))
     out_html = tmp_path / "explain.html"
-    rc = cli.main(["explain", path, "--html", str(out_html)])
+    rc = cli._dispatch(["explain", path, "--html", str(out_html)])
     assert rc == 1
     text = out_html.read_text(encoding="utf-8")
     assert "<html" in text
@@ -105,13 +105,13 @@ def test_html_writes_a_self_contained_report(tmp_path):
 
 
 def test_dispatches_to_a_contract_bundle(tmp_path, capsys):
-    rc = cli.main([
+    rc = cli._dispatch([
         "contract", "create", "--stereo", HARD, "--id", "cli-1",
         "--onset", "2.40", "--expect", "hold", "--out", str(tmp_path),
     ])
     assert rc == 0
     capsys.readouterr()  # drain contract create's own output
-    rc2 = cli.main(["explain", str(tmp_path / "cli-1.hotato"), "--format", "json"])
+    rc2 = cli._dispatch(["explain", str(tmp_path / "cli-1.hotato"), "--format", "json"])
     assert rc2 == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["input_kind"] == "contract_bundle"
@@ -129,7 +129,7 @@ def test_dispatches_to_a_candidate_ref(tmp_path):
         "total_candidates": 1,
     }
     path = _write(tmp_path, "sweep.json", doc)
-    rc = cli.main(["explain", f"{path}#1", "--format", "json"])
+    rc = cli._dispatch(["explain", f"{path}#1", "--format", "json"])
     assert rc == 1
 
 

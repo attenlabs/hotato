@@ -199,24 +199,6 @@ def _pull_routes(details_error=None):
     return route
 
 
-def test_cli_pull_writes_audio_and_call_record(tmp_path, monkeypatch, capsys):
-    seen = []
-    _install(monkeypatch, _pull_routes(), seen)
-    out_dir = tmp_path / "calls"
-    rc = cli.main(["pull", "--stack", "elevenlabs", "--api-key", "k",
-                   "--agent-id", "agent_A", "--allow-mono",
-                   "--out", str(out_dir), "--format", "json"])
-    assert rc == 0
-    payload = json.loads(capsys.readouterr().out)
-    entry = payload["pulled"][0]
-    assert entry["path"].endswith(".mp3") and os.path.exists(entry["path"])
-    record = json.loads(open(entry["record"], encoding="utf-8").read())
-    assert record["call_id"] == "conv_1"
-    assert record["audio"]["path"] == entry["path"]
-    assert record["transcript"]["segments"][1]["text"] == "I need a refund"
-    assert _q(seen[0].full_url)["agent_id"] == "agent_A"
-
-
 def test_pull_keeps_the_audio_when_the_record_fetch_fails(tmp_path, monkeypatch):
     _install(monkeypatch, _pull_routes(details_error=_http(500)), [])
     result = cap.pull("elevenlabs", {"api_key": "k"}, out_dir=str(tmp_path / "d"),
@@ -231,6 +213,6 @@ def test_connect_elevenlabs_401_is_refused_and_not_stored(monkeypatch, capsys):
     from hotato import connections
 
     _install(monkeypatch, lambda url: _http(401), [])
-    rc = cli.main(["connect", "elevenlabs", "--api-key", "bad"])
+    rc = cli._dispatch(["connect", "elevenlabs", "--api-key", "bad"])
     assert rc == 2
     assert not os.path.exists(connections.connections_path())

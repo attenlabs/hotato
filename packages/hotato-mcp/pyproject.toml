@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hotato-mcp"
 version = "1.27.0"
-description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin wrapper over hotato[mcp]."
+description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin launcher for hotato."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -32,14 +32,14 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Natural Language :: English",
 ]
-dependencies = ["hotato[mcp]>=1.27.0"]
+dependencies = ["hotato>=1.27.0"]
 
 [project.scripts]
 hotato-mcp = "hotato_mcp:main"
 
 [project.urls]
 Homepage = "https://hotato.dev"
-Documentation = "https://hotato.dev/docs/mcp"
+Documentation = "https://github.com/attenlabs/hotato#use-it-from-your-agent"
 Repository = "https://github.com/attenlabs/hotato"
 Changelog = "https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/attenlabs/hotato/issues"

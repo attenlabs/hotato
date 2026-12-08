@@ -24,69 +24,25 @@ from hotato import cli
 # (top-level, plus the two nested ones). Kept explicit so a test failure
 # names exactly what went missing, rather than just a count mismatch.
 _ALL_SUBCOMMANDS = [
-    # `check` is the front-door spelling of `autopsy`; both resolve to the same
-    # parser, so the inventory carries both.
-    "check",
-    "run", "capture", "drive", "setup", "connect", "pull", "sweep", "report", "team",
-    "export", "benchmark", "benchmark compare",
-    "bench", "bench run", "bench verify", "doctor", "demo", "start",
-    "card", "badge", "diagnose",
-    "inspect", "plan", "explain", "patch", "apply", "fixture", "fixture create",
-    "fixture promote", "regression", "regression prepare",
-    "counterexample", "counterexample compile", "counterexample verify",
-    "counterexample reproduce", "counterexample inspect",
-    "counterexample export", "counterexample predicate",
-    "contract", "contract create", "contract verify",
-    "contract inspect", "contract pack", "contract unpack",
-    "trace", "trace ingest", "trace attach", "trace export", "trace latency",
-    "observe", "observe capture", "observe cost", "observe percentiles",
-    "observe report",
-    "assert", "assert init", "assert run", "assert packs", "assert metrics",
-    "test", "test run", "test new", "test from-call",
-    "test packs", "test verify", "test validate", "test generate", "test calibrate",
-    "suite", "suite run",
-    "release", "release compare",
+    # The five public commands.
+    "check", "pin", "scan", "prove", "init", "init starter", "init ci",
+    # Hidden commands the public ones route into (check --demo --all -> demo,
+    # check --rank -> investigate, scan --from -> sweep, ...). Typed directly,
+    # each prints its one removal line (hotato.retire.REMOVED).
+    "run", "setup", "sweep", "report", "export", "demo", "badge",
+    "diagnose", "plan", "explain", "compare", "gauntlet", "gauntlet badge",
+    "trust", "candidate", "candidate hash", "candidate verify", "investigate",
     "baseline", "baseline check",
-    "record", "record render", "record verify",
-    "rubric", "rubric run", "rubric calibrate", "rubric packs",
-    "scenario", "scenario init", "scenario generate", "scenario validate",
-    "generate",
-    "cloud", "cloud serve", "cloud push", "cloud admin", "cloud admin create-user",
-    "ui", "ui-console", "ui-console import",
-    "optimize",
-    "leaderboard",
-    "conversation", "conversation verify",
-    "simulate",
-    "autopsy", "pin",
     "vapi", "vapi health", "retell", "retell health", "bland", "bland health",
     "synthflow", "synthflow health", "millis", "millis health",
     "twilio", "twilio health", "telnyx", "telnyx health",
     "elevenlabs", "elevenlabs health", "cartesia", "cartesia health",
-    "compare", "scan", "synth", "battery", "battery robustness",
-    "gauntlet", "gauntlet badge", "trust",
-    "ingest", "analyze", "verify", "fix", "fix trial", "prove",
-    "candidate", "candidate hash", "candidate verify", "loop",
-    "investigate", "investigate label", "describe",
-    "metrics", "metrics speech-quality",
-    "init", "init webhook", "init starter", "init ci",
-    "issue", "issue create",
-    "pr", "pr create", "pr comment",
-    "fleet", "fleet init", "fleet agent", "fleet agent add", "fleet agent list",
-    "fleet ingest", "fleet discover", "fleet review", "fleet label", "fleet status",
-    "fleet benchmark", "fleet experiment", "fleet experiment create", "fleet experiment run", "fleet experiment propose", "fleet experiment approve", "fleet run", "fleet contract", "fleet contract create", "fleet retention", "fleet delete", "fleet redact", "fleet canary", "fleet canary start",
-    "fleet canary rollback", "fleet export", "fleet trend",
-    "serve", "console",
-    "telephony", "telephony capabilities", "telephony create",
-    "telephony status", "telephony cancel", "telephony export",
-    "caller", "caller run", "caller verify",
-    "load", "load telephony", "load telephony run", "load telephony verify",
-    "load caller", "load caller run", "load caller verify",
-    "monitor", "monitor run", "monitor test-alert", "monitor pin",
-    "monitor promote", "monitor trends", "monitor alerts",
-    "production", "production serve", "production ingest", "production status",
-    "production finalize", "production maintain", "production alerts",
-    "production export-regression", "production verify-regression",
-    "production audit", "production delete",
+    # Hidden commands that still run as typed (retire.EXEMPT) or are tooling.
+    "connect", "analyze", "describe",
+    "contract", "contract create", "contract verify",
+    "contract inspect", "contract pack", "contract unpack",
+    "record", "record render", "record verify",
+    "pr", "pr comment",
 ]
 
 
@@ -105,7 +61,7 @@ def _iter_subparsers(parser, prefix=""):
 # --- describe --format json ---------------------------------------------
 
 def test_describe_json_covers_every_subcommand(capsys):
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     assert code == 0
     manifest = json.loads(capsys.readouterr().out)
 
@@ -117,13 +73,14 @@ def test_describe_json_covers_every_subcommand(capsys):
             _collect(c.get("subcommands", []))
 
     _collect(manifest["subcommands"])
-    assert names == set(_ALL_SUBCOMMANDS)
+    typed = cli._PUBLIC_SURFACE | cli._HIDDEN_COMMANDS
+    assert names == {n for n in _ALL_SUBCOMMANDS if n.split()[0] in typed}
 
 
 def test_describe_json_top_level_fields(capsys):
     from hotato import __version__
 
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     assert code == 0
     manifest = json.loads(capsys.readouterr().out)
     assert manifest["tool"] == "hotato"
@@ -133,7 +90,7 @@ def test_describe_json_top_level_fields(capsys):
 
 
 def test_describe_json_schema_urls_match_the_shipped_schema_files(capsys):
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
 
     def _schema_id(filename):
@@ -147,7 +104,7 @@ def test_describe_json_schema_urls_match_the_shipped_schema_files(capsys):
 
 
 def test_describe_json_every_command_has_args_and_purpose(capsys):
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
 
     def _check(cmds):
@@ -162,50 +119,18 @@ def test_describe_json_every_command_has_args_and_purpose(capsys):
     _check(manifest["subcommands"])
 
 
-def test_describe_json_run_args_include_stereo_and_suite(capsys):
-    code = cli.main(["describe", "--format", "json"])
-    manifest = json.loads(capsys.readouterr().out)
-    run = next(c for c in manifest["subcommands"] if c["name"] == "run")
-    arg_names = {a["name"] for a in run["args"]}
-    assert "--stereo" in arg_names
-    assert "--suite" in arg_names
-    stereo = next(a for a in run["args"] if a["name"] == "--stereo")
-    assert stereo["required"] is False
-    assert stereo["type"] == "str"
-
-
-def test_describe_json_diagnose_surfaces_fleet_flag(capsys):
-    cli.main(["describe", "--format", "json"])
-    manifest = json.loads(capsys.readouterr().out)
-    diagnose = next(c for c in manifest["subcommands"] if c["name"] == "diagnose")
-    arg_names = {a["name"] for a in diagnose["args"]}
-    assert "--fleet" in arg_names
-    # The positional envelope is optional now (--fleet is the alternative).
-    envelope = next(a for a in diagnose["args"] if a["name"] == "envelope")
-    assert envelope["required"] is False
-
-
-def test_describe_json_capture_stack_is_required(capsys):
-    code = cli.main(["describe", "--format", "json"])
-    manifest = json.loads(capsys.readouterr().out)
-    capture = next(c for c in manifest["subcommands"] if c["name"] == "capture")
-    stack = next(a for a in capture["args"] if a["name"] == "--stack")
-    assert stack["required"] is True
-    assert stack["choices"]
-
-
 def test_describe_json_nested_subcommands_are_walked(capsys):
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
-    benchmark = next(c for c in manifest["subcommands"] if c["name"] == "benchmark")
-    assert {s["name"] for s in benchmark["subcommands"]} == {"benchmark compare"}
-    fixture = next(c for c in manifest["subcommands"] if c["name"] == "fixture")
-    assert {s["name"] for s in fixture["subcommands"]} == {"fixture create",
-                                                           "fixture promote"}
+    init = next(c for c in manifest["subcommands"] if c["name"] == "init")
+    assert {s["name"] for s in init["subcommands"]} == {"init starter", "init ci"}
+    contract = next(c for c in manifest["subcommands"] if c["name"] == "contract")
+    assert {s["name"] for s in contract["subcommands"]} >= {"contract create",
+                                                            "contract verify"}
 
 
 def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys):
-    code = cli.main(["describe", "--format", "json"])
+    code = cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
 
     def _flat(cmds):
@@ -214,52 +139,42 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield from _flat(c.get("subcommands", []))
 
     by_name = {c["name"]: c for c in _flat(manifest["subcommands"])}
-    assert set(by_name) == set(cli._EXIT_CODES)
+    assert set(by_name) <= set(cli._EXIT_CODES)
+    assert set(cli._EXIT_CODES) == set(_ALL_SUBCOMMANDS)
     for name, codes in cli._EXIT_CODES.items():
+        if name not in by_name:
+            continue
         manifest_codes = by_name[name]["exit_codes"]
         assert [(e["code"], e["meaning"]) for e in manifest_codes] == list(codes)
 
 
 def test_describe_json_classifies_every_top_level_command_by_surface(capsys):
-    """Every top-level command carries its surface (public or lab), its
-    canonical spelling, and -- for lab commands -- the pre-1.17 top-level
-    spelling that keeps working as a compat alias. The registry stays
-    truthful about BOTH paths (1.17.0 narrowing)."""
-    cli.main(["describe", "--format", "json"])
+    """Every top-level command carries its surface: "public" (the five in
+    --help) or "hidden" (runs as typed, not listed)."""
+    cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
 
     surfaces = {c["name"]: c for c in manifest["subcommands"]}
-    assert {c["surface"] for c in surfaces.values()} == {"public", "lab", "retired", "internal"}
+    assert {c["surface"] for c in surfaces.values()} == {"public", "hidden"}
     for name, c in surfaces.items():
+        assert c["canonical"] == name
         if c["surface"] == "public":
             assert name in cli._PUBLIC_SURFACE
-            assert c["canonical"] == name
-            assert c["compat_alias"] is None
-        elif c["surface"] == "internal":
-            assert name in cli._INTERNAL_COMMANDS and name not in cli._PUBLIC_SURFACE
-        elif c["surface"] == "retired":
-            assert name not in cli._PUBLIC_SURFACE
-            assert c["canonical"] == name and c["compat_alias"] is None
-            assert "retired" in c and c["retired"]["wave"] in (1, 2, 3)
         else:
             assert name not in cli._PUBLIC_SURFACE
-            assert c["canonical"] == f"lab {name}"
-            assert c["compat_alias"] == name
-    # The split covers the whole registered top level.
     assert {n for n, c in surfaces.items() if c["surface"] == "public"} \
         == cli._PUBLIC_SURFACE
 
-
 def test_describe_json_carries_the_stability_statement(capsys):
-    cli.main(["describe", "--format", "json"])
+    cli._dispatch(["describe", "--format", "json"])
     manifest = json.loads(capsys.readouterr().out)
     assert manifest["stability"] == " ".join(cli._STABILITY_STATEMENT.split())
 
 
 def test_describe_json_is_deterministic(capsys):
-    cli.main(["describe", "--format", "json"])
+    cli._dispatch(["describe", "--format", "json"])
     first = capsys.readouterr().out
-    cli.main(["describe", "--format", "json"])
+    cli._dispatch(["describe", "--format", "json"])
     second = capsys.readouterr().out
     assert first == second
 
@@ -267,22 +182,17 @@ def test_describe_json_is_deterministic(capsys):
 # --- describe --format text ----------------------------------------------
 
 def test_describe_text_is_readable_and_deterministic(capsys):
-    code = cli.main(["describe"])
+    code = cli._dispatch(["describe"])
     assert code == 0
     first = capsys.readouterr().out
     assert "hotato" in first
-    # Lab commands render under their canonical `hotato lab` spelling, with
-    # the still-working top-level spelling stated beside them.
-    assert "hotato lab bench run" in first
-    assert "hotato lab trace ingest" in first
-    assert "(also invocable as: hotato bench)" in first
-    # A retired command renders at the top level with its replacement named.
-    assert "(retired, goes in the next release; use: hotato check WAV" in first
+    assert "hotato lab" not in first
     # Public commands render at the top level, unprefixed.
     assert "hotato check" in first
+    assert "hotato pin" in first
     assert "exit codes:" in first
 
-    cli.main(["describe", "--format", "text"])
+    cli._dispatch(["describe", "--format", "text"])
     second = capsys.readouterr().out
     assert first == second
 

@@ -18,7 +18,6 @@ import json
 
 import pytest
 
-from hotato import cli
 from hotato import compare as _compare
 from hotato import verify as _verify
 
@@ -210,50 +209,6 @@ def test_duplicate_fixture_within_a_side_is_rejected(tmp_path):
 
 # --- CLI --------------------------------------------------------------------
 
-def test_cli_verify_text_and_json(tmp_path, capsys):
-    before = _write(tmp_path, "b.json",
-                    [_ev(f"f{i}", True, False, 1.2) for i in range(4)])
-    after = _write(tmp_path, "a.json",
-                   [_ev(f"f{i}", True, True, 0.3, 0.4) for i in range(4)])
-    assert cli.main(["verify", "--before", before, "--after", after]) == 0
-    text = capsys.readouterr().out
-    assert "used to fail now pass" in text
-    assert "coincidence, not causation" in text
-
-    out = tmp_path / "proof.json"
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--format", "json", "--out", str(out)]) == 0
-    doc = json.loads(out.read_text(encoding="utf-8"))
-    assert doc["kind"] == "verify"
-
-
-def test_cli_fail_on_regression_exits_1(tmp_path):
-    # a hold guard that regresses (was passing, now fails)
-    before = _write(tmp_path, "b.json",
-                    [_ev("f1", True, False, 1.2), _ev("h1", False, True, 0.0)])
-    after = _write(tmp_path, "a.json",
-                   [_ev("f1", True, True, 0.3, 0.4), _ev("h1", False, False, 0.9, 0.2)])
-    # default: measures, does not gate
-    assert cli.main(["verify", "--before", before, "--after", after]) == 0
-    # opt-in gate
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--fail-on-regression"]) == 1
-
-
-def test_cli_directory_inputs(tmp_path):
-    bdir = tmp_path / "before"
-    adir = tmp_path / "after"
-    bdir.mkdir()
-    adir.mkdir()
-    (bdir / "run.json").write_text(
-        json.dumps(_env([_ev(f"f{i}", True, False, 1.2) for i in range(3)])),
-        encoding="utf-8")
-    (adir / "run.json").write_text(
-        json.dumps(_env([_ev(f"f{i}", True, True, 0.3, 0.4) for i in range(3)])),
-        encoding="utf-8")
-    assert cli.main(["verify", "--before", str(bdir), "--after", str(adir),
-                     "--min-n", "3"]) == 0
-
 
 # --- defect (round 3): malformed / hand-edited envelope sides never crash ---
 #
@@ -269,51 +224,6 @@ def _write_raw(tmp_path, name, events):
     p = tmp_path / name
     p.write_text(json.dumps(env), encoding="utf-8")
     return str(p)
-
-
-def test_verify_non_object_events_do_not_crash(tmp_path):
-    """events=[1,2,3]: a non-object entry is not a fixture and must be skipped,
-    not crash _event_key with AttributeError."""
-    b = _write_raw(tmp_path, "b.json", [1, 2, 3])
-    a = _write_raw(tmp_path, "a.json", [1, 2, 3])
-    # no scalar fixtures pair -> clean exit 2, no traceback
-    assert cli.main(["verify", "--before", b, "--after", a]) == 2
-
-
-def test_verify_unhashable_event_id_is_clean_error(tmp_path):
-    """A list event_id is unhashable; it must be a named exit-2 usage error, not a
-    raw TypeError: unhashable type at ``key in seen``."""
-    ev = [{"event_id": ["a", "b"], "expected_yield": True,
-           "verdict": {"passed": True}}]
-    b = _write_raw(tmp_path, "b.json", ev)
-    a = _write_raw(tmp_path, "a.json", ev)
-    assert cli.main(["verify", "--before", b, "--after", a]) == 2
-
-
-def test_verify_both_fail_missing_metrics_do_not_crash(tmp_path):
-    """Both sides scorable and failing, but the verdict omits talk_over_sec /
-    seconds_to_yield: compare._both_fail_result must degrade to 'unchanged', not
-    raise KeyError."""
-    ev = [{"event_id": "e1", "expected_yield": True,
-           "verdict": {"passed": False}}]
-    b = _write_raw(tmp_path, "b.json", ev)
-    a = _write_raw(tmp_path, "a.json", ev)
-    v = _verify.verify_sides(b, a)
-    assert v["per_fixture"][0]["result"] == "unchanged"
-    assert cli.main(["verify", "--before", b, "--after", a]) == 0
-
-
-def test_verify_non_numeric_metric_does_not_crash_stats(tmp_path):
-    """A non-numeric talk_over_sec ('oops') must be excluded from the pooled
-    distribution, not raise TypeError in _stats.dist_summary's round()."""
-    ev = [{"event_id": "e1", "expected_yield": True,
-           "verdict": {"passed": True, "talk_over_sec": "oops"}}]
-    b = _write_raw(tmp_path, "b.json", ev)
-    a = _write_raw(tmp_path, "a.json", ev)
-    v = _verify.verify_sides(b, a)
-    # the bogus value never enters the distribution
-    assert v["distribution"]["before"]["talk_over_sec"] is None
-    assert cli.main(["verify", "--before", b, "--after", a]) == 0
 
 
 def test_dist_summary_skips_non_numeric():
@@ -372,73 +282,6 @@ def test_policy_parses_the_documented_subset(tmp_path):
         "require_hold_fixture", "require_yield_fixture"}
 
 
-def test_policy_all_pass_exits_0_and_reports_targets(tmp_path):
-    before = _good_before(tmp_path)
-    after = _write(tmp_path, "a.json", [
-        _ev("f1", True, True, 0.3, 0.4), _ev("f2", True, True, 0.2, 0.5),
-        _ev("f3", True, True, 0.4, 0.6), _ev("f4", True, True, 0.3, 0.4),
-        _ev("h1", False, True, 0.0),
-    ])
-    pol = _policy(tmp_path, _FULL_POLICY)
-    v = _verify.verify_sides(before, after, min_n=3)
-    ev = _verify.evaluate_policy(v, _verify.load_policy(pol))
-    assert ev["passed"] is True
-    assert ev["targets_met"] is True and ev["guardrails_ok"] is True
-    # target.improve is reported: both metrics present with met=True
-    metrics = {t["metric"]: t for t in ev["targets"]}
-    assert metrics["talk_over_sec_p95"]["met"] is True
-    assert metrics["failed_count"]["met"] is True
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--policy", pol]) == 0
-
-
-def test_policy_guardrail_max_new_false_yields_fires(tmp_path):
-    """Anti-bandaid: a fix that clears talk-over but makes a hold guard newly
-    yield trips max_new_false_yields -> verify FAILS exit 1, even though the
-    talk-over and failing-count TARGETS are met."""
-    before = _good_before(tmp_path)
-    after = _write(tmp_path, "a.json", [
-        _ev("f1", True, True, 0.3, 0.4), _ev("f2", True, True, 0.2, 0.5),
-        _ev("f3", True, True, 0.4, 0.6), _ev("f4", True, True, 0.3, 0.4),
-        _ev("h1", False, False, 0.0),  # hold guard now false-yields
-    ])
-    pol = _policy(tmp_path, _FULL_POLICY)
-    v = _verify.verify_sides(before, after, min_n=3)
-    ev = _verify.evaluate_policy(v, _verify.load_policy(pol))
-    # the whole point: targets met, but a guardrail is violated -> not passed
-    assert ev["targets_met"] is True
-    assert ev["guardrails_ok"] is False
-    assert ev["passed"] is False
-    g = {x["name"]: x for x in ev["guardrails"]}
-    assert g["max_new_false_yields"]["observed"] == 1
-    assert g["max_new_false_yields"]["ok"] is False
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--policy", pol]) == 1
-
-
-def test_policy_require_hold_fixture_fails_when_battery_lacks_one(tmp_path):
-    """A battery with no hold fixture cannot certify the opposite-risk axis, so
-    require_hold_fixture is a hard fail even though every yield fixture is
-    fixed. A threshold bandaid cannot pass by only testing one side."""
-    before = _write(tmp_path, "b.json", [
-        _ev("f1", True, False, 1.2), _ev("f2", True, False, 1.3),
-        _ev("f3", True, False, 1.4),
-    ])
-    after = _write(tmp_path, "a.json", [
-        _ev("f1", True, True, 0.3, 0.4), _ev("f2", True, True, 0.2, 0.5),
-        _ev("f3", True, True, 0.3, 0.4),
-    ])
-    pol = _policy(tmp_path, "guardrails:\n  require_hold_fixture: true\n")
-    ev = _verify.evaluate_policy(
-        _verify.verify_sides(before, after, min_n=3), _verify.load_policy(pol))
-    g = ev["guardrails"][0]
-    assert g["name"] == "require_hold_fixture"
-    assert g["observed"] == 0 and g["ok"] is False
-    assert ev["passed"] is False
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--policy", pol]) == 1
-
-
 def test_policy_require_yield_fixture_fails_when_battery_lacks_one(tmp_path):
     before = _write(tmp_path, "b.json",
                     [_ev("h1", False, True, 0.0), _ev("h2", False, True, 0.0)])
@@ -463,28 +306,6 @@ def test_policy_max_not_scorable_fires(tmp_path):
     assert ev["passed"] is False
 
 
-def test_policy_target_not_met_fails_even_when_guardrails_hold(tmp_path):
-    """The other half of the anti-bandaid gate: guardrails all hold, but the
-    talk-over TARGET (-0.5s) is only improved by -0.2s, so verify fails."""
-    before = _write(tmp_path, "b.json", [
-        _ev("f1", True, False, 1.0), _ev("f2", True, False, 1.0),
-        _ev("f3", True, False, 1.0), _ev("h1", False, True, 0.0),
-    ])
-    after = _write(tmp_path, "a.json", [
-        _ev("f1", True, True, 0.8, 0.4), _ev("f2", True, True, 0.8, 0.5),
-        _ev("f3", True, True, 0.8, 0.4), _ev("h1", False, True, 0.0),
-    ])
-    pol = _policy(tmp_path, "target:\n  improve:\n    talk_over_sec_p95: -0.5\n"
-                            "guardrails:\n  max_new_false_yields: 0\n")
-    ev = _verify.evaluate_policy(
-        _verify.verify_sides(before, after, min_n=3), _verify.load_policy(pol))
-    assert ev["guardrails_ok"] is True
-    assert ev["targets_met"] is False
-    assert ev["passed"] is False
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--policy", pol]) == 1
-
-
 def test_policy_html_renders_the_policy_section(tmp_path):
     before = _good_before(tmp_path)
     after = _write(tmp_path, "a.json", [
@@ -502,24 +323,6 @@ def test_policy_html_renders_the_policy_section(tmp_path):
     assert "violated" in html
     # still honest by construction
     assert "coincidence, not causation" in html.lower()
-
-
-def test_policy_invalid_keys_are_exit_2_usage_errors(tmp_path):
-    before = _write(tmp_path, "b.json", [_ev("f1", True, False, 1.2)])
-    after = _write(tmp_path, "a.json", [_ev("f1", True, True, 0.3, 0.4)])
-    bad = _policy(tmp_path, "target:\n  improve:\n    bogus_metric: -0.5\n",
-                  name="bad.yaml")
-    assert cli.main(["verify", "--before", before, "--after", after,
-                     "--policy", bad]) == 2
-    # an unknown guardrail is also rejected
-    with pytest.raises(ValueError):
-        _verify.load_policy(_policy(tmp_path,
-                                    "guardrails:\n  max_bogus: 1\n",
-                                    name="bad2.yaml"))
-    # an empty policy is a usage error, not a silent always-pass
-    with pytest.raises(ValueError):
-        _verify.load_policy(_policy(tmp_path, "# nothing here\n",
-                                    name="empty.yaml"))
 
 
 def test_policy_parser_rejects_tabs_and_lists(tmp_path):

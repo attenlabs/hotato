@@ -1,23 +1,19 @@
-"""hotato: regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.
+"""hotato: your voice agent cuts callers off. hotato finds where on your real calls,
+tells you which setting to change, and proves the fix in CI.
 
-Local call forensics and regression guards for AI agents.
-Trace, evaluate, test, and gate any AI agent on your machine: four planes
-(observe, evaluate, test, gate) over one install. Turn-timing and say-do are
-scored across five dimensions (outcome, policy, conversation, speech,
-reliability) with the evidence behind every result.
-Free (MIT), self-hostable, zero-install, and offline. Its primary consumer is an
-AI agent: grab it as a CLI (``uvx hotato ...``) or as a one-tool MCP server
-mid-task. Deterministic checks stay separate from the model-judged rubric lane;
-there is no blended score. The turn-taking (conversation) dimension is the
-deterministic crown jewel, and it points a surfaced failure at the KIND of fix it needs. Discrimination
-failures are not solvable by one timing threshold; where your stack provides an
-interruption/backchannel classifier, use it, otherwise a learned
-engagement-control / addressee-detection layer is needed. The pointer is
-vendor-neutral and names no product.
+Five commands, one loop, on two-channel call audio:
 
-Honesty is the point, not a footnote: there is no fabricated accuracy anywhere.
-The numbers are reproducible timing measurements with an exposed method and an
-explicit ceiling.
+* ``hotato check``: score a call and list every talk-over, missed barge-in,
+  dead-air gap and slow reply, each with its timestamp and an id;
+* ``hotato scan --from vapi|retell|twilio``: pull recent calls and score them;
+* ``hotato pin``: save a finding as a contract file in your repository;
+* ``hotato prove``: re-check the pinned contracts; the CI gate;
+* ``hotato init``: add the GitHub Action and the starter files.
+
+Measured from the audio, one channel per party; no LLM judge in the loop, so
+the same recording gives the same verdict. Free (MIT), zero-dependency and
+offline. The numbers are timing measurements with an exposed method and an
+explicit ceiling; there is no accuracy percentage.
 """
 
 from ._engine.vad import register_neural_backend as _register_neural_backend

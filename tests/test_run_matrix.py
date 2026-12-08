@@ -19,7 +19,6 @@ Pins the invariants that are the point of the slice:
 
 import json
 
-from hotato import cli
 from hotato import simulate as SIM
 
 # --------------------------------------------------------------------------
@@ -283,58 +282,4 @@ def test_no_overall_score_in_summary():
 # CLI: --matrix produces verifiable artifacts + an attributable summary
 # --------------------------------------------------------------------------
 
-def test_cli_matrix_produces_verifiable_artifacts(tmp_path, capsys):
-    s = _write(tmp_path, _scenario(variation_matrix={
-        "locale": ["en-US", "es-ES"], "repetitions": 1}), "s.json")
-    out = tmp_path / "matrix"
-    code = cli.main(["simulate", "--matrix", s, "--out", str(out)])
-    assert code == 0
-    printed = capsys.readouterr().out
-    # an ATTRIBUTABLE per-variation summary is printed (never blended)
-    assert "per-variation reliability" in printed
-    assert "refund-basic" in printed
 
-    # each run wrote its own origin=simulated artifact `conversation verify` accepts
-    run_dirs = sorted(p for p in out.iterdir() if p.is_dir())
-    assert len(run_dirs) == 2
-    for d in run_dirs:
-        manifest = json.loads((d / "conversation.json").read_text(encoding="utf-8"))
-        assert manifest["origin"]["kind"] == "simulated"
-        vcode = cli.main(["conversation", "verify", str(d)])
-        assert vcode == 0
-        assert "VERIFIED" in capsys.readouterr().out
-
-
-def test_cli_matrix_json_has_no_overall_score_and_scored_gate(tmp_path, capsys):
-    s = _write(tmp_path, _scenario(), "s.json")
-    ct = _write(tmp_path, _conv_test([
-        {"id": "asked-refund", "kind": "phrase", "regex": "refund",
-         "role": "caller"}]), "t.json")
-    code = cli.main(["simulate", "--matrix", s, "--conversation-test", ct,
-                     "--parallel", "4", "--format", "json"])
-    assert code == 0
-    raw = capsys.readouterr().out
-    assert "overall_score" not in raw
-    payload = json.loads(raw)
-    assert payload["kind"] == "simulate-matrix"
-    assert payload["scored"] is True
-    assert payload["conversation_test_id"] == "refund-test"
-    assert payload["all_simulated"] is True
-    assert payload["counts"]["valid"] == 16
-
-
-def test_cli_matrix_scored_fail_gates_nonzero(tmp_path, capsys):
-    s = _write(tmp_path, _scenario(), "s.json")
-    ct = _write(tmp_path, _conv_test([
-        {"id": "never", "kind": "phrase", "regex": "zzz-absent",
-         "role": "caller"}]), "t.json")
-    code = cli.main(["simulate", "--matrix", s, "--conversation-test", ct])
-    assert code == 1
-    capsys.readouterr()
-
-
-def test_cli_matrix_and_positional_conflict_is_usage_error(tmp_path):
-    s = _write(tmp_path, _scenario(), "s.json")
-    # positional + --matrix both given is a usage error (exit 2 via ValueError)
-    code = cli.main(["simulate", s, "--matrix", s])
-    assert code == 2

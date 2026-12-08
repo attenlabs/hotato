@@ -164,7 +164,7 @@ def test_text_agent_e2e_long_response_gap(tmp_path):
 
     buf = io.StringIO()
     with redirect_stdout(buf):
-        code = cli.main(["investigate", "--transcript", str(p),
+        code = cli._dispatch(["investigate", "--transcript", str(p),
                          "--state", str(state), "--format", "json"])
     assert code == 0
 
@@ -257,6 +257,6 @@ def test_transcript_is_mutually_exclusive_with_audio_inputs(tmp_path, extra):
         {"role": "user", "start": 0.0, "end": 1.0}]}))
     buf = io.StringIO()
     with redirect_stdout(buf):
-        code = cli.main(["investigate", "--transcript", str(p),
+        code = cli._dispatch(["investigate", "--transcript", str(p),
                          "--state", str(tmp_path / "s.json")] + extra)
     assert code == 2
