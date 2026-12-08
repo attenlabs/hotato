@@ -1,6 +1,6 @@
 {
   "name": "hotato",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "description": "Find what broke in a voice-agent call, pin it as a check, gate CI on it. Bundles the hotato MCP server and skills to test an agent's calls, debug turn-taking, add voice CI and generate scenarios.",
   "author": {
     "name": "Attention Labs, Inc."
