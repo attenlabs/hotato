@@ -2,14 +2,14 @@
 # release pull request open with the next version and the changelog entries from the
 # conventional titles merged since the last tag; a follow-up job carries that version to
 # every lockstep site (`make release-sync`). Merging the release pull request tags vX.Y.Z and
-# creates the GitHub Release; the existing tag workflows (release.yml, docker.yml,
-# docker-cloud.yml) then run as before. Publishing to PyPI stays the dispatch of
-# publish-pypi-oidc.yml. See CONTRIBUTING.md "How a release happens".
+# creates the GitHub Release; the tag workflow (release.yml) then runs as before. Publishing
+# hotato and hotato-mcp to PyPI stays the dispatch of publish-pypi-oidc.yml, and the MCP
+# registry follows that publish (mcp-registry.yml). See CONTRIBUTING.md "How a release happens".
 #
 # RELEASE_PLEASE_TOKEN is REQUIRED (a fine-grained token or GitHub App token with contents,
 # pull requests and issues write on this repository): events made with GITHUB_TOKEN start no
 # workflows, so without it the release pull request never gets the required fast-lane check
-# and cannot merge. The job fails visibly while the secret is missing. (The tag workflows are
+# and cannot merge. The job fails visibly while the secret is missing. (The tag workflow is
 # also started here by workflow_dispatch in that case, so a tag cut without it still builds.)
 name: release-please
 on:
@@ -38,15 +38,12 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      - name: Start the tag workflows (only when the tag was made with GITHUB_TOKEN)
+      - name: Start the tag workflow (only when the tag was made with GITHUB_TOKEN)
         if: steps.rp.outputs.release_created == 'true' && env.HAS_TOKEN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.rp.outputs.tag_name }}
-        run: |
-          gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "$TAG"
-          gh workflow run docker.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
-          gh workflow run docker-cloud.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+        run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "$TAG"
       - name: The release pull request needs RELEASE_PLEASE_TOKEN to get its checks
         if: steps.rp.outputs.pr && env.HAS_TOKEN != 'true'
         run: |
@@ -70,7 +67,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,cloud,sso]" -r ci/requirements-ci.txt
+      - run: pip install -e ".[dev]" -r ci/requirements-ci.txt
       - run: make release-sync PY=python
       - name: Commit the synced sites to the release pull request
         run: |
