@@ -175,14 +175,56 @@ _DEMO_SCENARIO = {
 # --- platforms in their own modules (src/hotato/<platform>_pull.py) --------
 # Each module holds list_calls(creds, since, limit), fetch(ident, creds,
 # out_path, allow_mono=) and, where the platform returns a transcript,
-# call_record(ident, creds, audio_path). Modules are imported on first use.
-# 2.0 ships none: the eight extra platform pulls of 1.x (Ultravox, Vocode,
-# Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX, Kore) moved out with
-# the team app; the nine stacks above stay.
-PLATFORM_MODULES: dict = {}
-_PLATFORM_DUAL: tuple = ()
-_PLATFORM_RECORDS: tuple = ()
-_PLATFORM_SPECS: dict = {}
+# call_record(ident, creds, audio_path). Modules are imported on first use, so
+# importing capture stays cheap. Field/endpoint basis: each module docstring.
+PLATFORM_MODULES = {
+    "ultravox": "ultravox_pull",
+    "vocode": "vocode_pull",
+    "daily": "daily_pull",
+    "plivo": "plivo_pull",
+    "genesys": "genesys_pull",
+    "amazon-connect": "amazon_connect_pull",
+    "dialogflow-cx": "dialogflow_cx_pull",
+    "kore": "kore_pull",
+}
+# Amazon Connect documents its stereo layout (customer left, agent right), so
+# it joins the trusted two-channel set; the others do not document which party
+# is on which channel and are scored behind --allow-mono.
+_PLATFORM_DUAL = ("amazon-connect",)
+_PLATFORM_RECORDS = ("ultravox", "vocode", "daily", "amazon-connect",
+                     "dialogflow-cx", "kore")
+_PLATFORM_SPECS = {
+    "ultravox": {"fields": ["api_key"], "optional": ["agent_id"],
+                 "env": {"api_key": "ULTRAVOX_API_KEY",
+                         "agent_id": "ULTRAVOX_AGENT_ID"}},
+    "vocode": {"fields": ["api_key"], "optional": [],
+               "env": {"api_key": "VOCODE_API_KEY"}},
+    "daily": {"fields": ["api_key"], "optional": [],
+              "env": {"api_key": "DAILY_API_KEY"}},
+    "plivo": {"fields": ["auth_id", "auth_token"], "optional": [],
+              "env": {"auth_id": "PLIVO_AUTH_ID", "auth_token": "PLIVO_AUTH_TOKEN"}},
+    "genesys": {"fields": ["client_id", "client_secret"], "optional": ["base_url"],
+                "env": {"client_id": "GENESYS_CLIENT_ID",
+                        "client_secret": "GENESYS_CLIENT_SECRET",
+                        "base_url": "GENESYS_API_HOST"}},
+    "amazon-connect": {"fields": ["access_key_id", "secret_access_key", "region",
+                                  "instance_id"],
+                       "optional": ["session_token"],
+                       "env": {"access_key_id": "AWS_ACCESS_KEY_ID",
+                               "secret_access_key": "AWS_SECRET_ACCESS_KEY",
+                               "region": "AWS_REGION",
+                               "instance_id": "AMAZON_CONNECT_INSTANCE_ID",
+                               "session_token": "AWS_SESSION_TOKEN"}},
+    "dialogflow-cx": {"fields": ["access_token", "agent"],
+                      "optional": ["audio_bucket", "audio_prefix"],
+                      "env": {"access_token": "GOOGLE_OAUTH_ACCESS_TOKEN",
+                              "agent": "DIALOGFLOW_AGENT",
+                              "audio_bucket": "DIALOGFLOW_AUDIO_BUCKET",
+                              "audio_prefix": "DIALOGFLOW_AUDIO_PREFIX"}},
+    "kore": {"fields": ["api_key", "project_id"], "optional": ["base_url"],
+             "env": {"api_key": "KORE_API_KEY", "project_id": "KORE_PROJECT_ID",
+                     "base_url": "KORE_BASE_URL"}},
+}
 CAPTURE_STACKS = CAPTURE_STACKS + tuple(PLATFORM_MODULES)
 DUAL_PULL_STACKS = DUAL_PULL_STACKS + _PLATFORM_DUAL
 PULL_STACKS = PULL_STACKS + tuple(PLATFORM_MODULES)
