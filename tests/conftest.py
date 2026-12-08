@@ -25,6 +25,15 @@ os.environ["HOTATO_NO_RETIRE_NOTICE"] = "1"
 
 
 @pytest.fixture(autouse=True)
+def _results_store_in_tmp(monkeypatch, tmp_path_factory):
+    """Commands that record into the shared results store (hotato.store) never
+    touch the real ~/.hotato/hotato.db during the suite."""
+    if "HOTATO_STORE" not in os.environ:
+        monkeypatch.setenv("HOTATO_STORE",
+                           str(tmp_path_factory.mktemp("results-store") / "hotato.db"))
+
+
+@pytest.fixture(autouse=True)
 def _cloud_artifacts_in_tmp(monkeypatch, tmp_path_factory):
     """A cloud app built without an artifact dir keeps the call recordings it
     stores (cloud/evidence.py) in a temporary folder, never in the checkout."""

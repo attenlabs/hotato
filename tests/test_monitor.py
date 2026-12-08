@@ -796,3 +796,61 @@ def test_a_missed_interruption_rule_skips_interruptions_the_agent_yielded_to():
     assert mon._hit(anyf, ev, {}) is False
     ev["incidents"] = [yielded, missed]
     assert mon._hit(rule, ev, {}) is True
+
+
+# --- the shared results store (hotato.store) ----------------------------------
+
+def test_monitor_run_writes_runs_results_and_alerts_to_the_results_store(tmp_path, rx):
+    from hotato import store as rstore
+
+    v = FakeVendor(tmp_path)
+    v.add("bad", 1_999_999_000.0, "agent-a", DEAD)
+    rp = _rules(tmp_path, [{"id": "dead-air",
+                            "when": {"metric": "dead_air_s", "op": ">=", "value": 5},
+                            "channels": ["webhook"]}])
+    dest = mon.Destinations(webhook_url=rx.url + "/h")
+    db = rstore.open_store(str(tmp_path / "results.db"))
+    assert mon.run_monitor("vapi", once=True, rules_path=rp, store=str(tmp_path / "s"),
+                           api_key="k", dest=dest, since="30d", lister=v.lister,
+                           fetcher=v.fetcher, results=db) == 0
+    (run,) = db.runs(kind="monitor")
+    assert run["status"] == "done" and run["label"] == "vapi" and run["finished_at"]
+    (call,) = db.calls()
+    assert call["platform"] == "vapi" and call["external_id"] == "bad"
+    assert call["agent"] == "agent-a"
+    (res,) = db.results(run_id=run["id"], kind="monitor")
+    assert res["call_id"] == call["id"]
+    payload = res["payload"] if isinstance(res["payload"], dict) else json.loads(res["payload"])
+    assert payload["call_id"] == "bad" and payload["alerts_fired"] == ["dead-air"]
+    assert res["ok"] in (0, False)
+    (alert,) = db.alerts()
+    assert alert["rule"] == "dead-air" and alert["call_id"] == call["id"]
+    assert alert["run_id"] == run["id"]
+    db.close()
+
+
+def test_monitor_without_a_results_store_writes_none(tmp_path, rx):
+    from hotato import store as rstore
+
+    v = FakeVendor(tmp_path)
+    v.add("c", 1_999_999_000.0, "a", DEAD)
+    assert mon.run_monitor("vapi", once=True, store=str(tmp_path / "s"), api_key="k",
+                           since="30d", lister=v.lister, fetcher=v.fetcher) == 0
+    db = rstore.open_store(str(tmp_path / "none.db"))
+    assert db.runs() == [] and db.calls() == []
+    db.close()
+
+
+def test_monitor_cli_run_records_into_the_default_results_store(tmp_path, monkeypatch):
+    from hotato import store as rstore
+
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "cli.db"))
+    v = FakeVendor(tmp_path)
+    v.add("c", 1_999_999_000.0, "a", DEAD)
+    from hotato import capture
+    monkeypatch.setattr(capture, "list_calls", v.lister)
+    monkeypatch.setattr(capture, "fetch_one", v.fetcher)
+    assert cli.main(["monitor", "run", "--stack", "vapi", "--once", "--api-key", "k",
+                     "--since", "30d", "--store", str(tmp_path / "s")]) == 0
+    with rstore.open_store() as db:
+        assert len(db.runs(kind="monitor")) == 1 and len(db.calls()) == 1

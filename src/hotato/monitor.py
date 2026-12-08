@@ -353,6 +353,11 @@ def _num(d: dict, *keys: str) -> Optional[float]:
     return None
 
 
+def _rule_severity(rule: dict) -> str:
+    sev = str((rule.get("when") or {}).get("severity_at_least") or "").lower()
+    return "critical" if sev == "critical" else "warning"
+
+
 def _event_incidents(result: dict) -> Tuple[List[dict], Dict[str, Optional[float]]]:
     """Map autopsy incidents to the event shape and collect the timing maxima
     the rule metrics read."""
@@ -886,7 +891,8 @@ class Monitor:
                  limit: int = 50,
                  lister: Optional[Callable] = None,
                  fetcher: Optional[Callable] = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 results=None, results_run: Optional[int] = None):
         if stack not in self.stacks:
             raise ValueError(f"monitor supports {', '.join(self.stacks)}; got {stack!r}")
         self.stack, self.store, self.rules, self.dest = stack, store, rules, dest
@@ -897,6 +903,8 @@ class Monitor:
         self.lister = lister or _capture.list_calls
         self.fetcher = fetcher or _capture.fetch_one
         self.clock = clock
+        # the shared SQLite results store (hotato.store), when the caller gives one
+        self.results, self.results_run = results, results_run
 
     # -- one cycle
     def run_cycle(self) -> dict:
@@ -1005,8 +1013,44 @@ class Monitor:
         metrics = _metrics(event, extra)
         event["alerts_fired"] = self._evaluate(event, metrics, st)
         self.store.write_event(event)
+        self._record_result(event)
         st["pending"].pop(cid, None)
         return event
+
+    def _results_call(self, event: dict) -> int:
+        return self.results.add_call(
+            platform=self.stack, external_id=event["call_id"],
+            started_at=event.get("started_at"), duration_s=event.get("duration_s"),
+            audio_path=event.get("_wav"), agent=event.get("agent_id"),
+            tags=("monitor",))
+
+    def _record_result(self, event: dict) -> None:
+        """Mirror the scored call into the shared results store so it shows in
+        ``hotato ui`` trends. A store failure is logged, never fatal."""
+        if self.results is None:
+            return
+        try:
+            call = self._results_call(event)
+            doc = {k: v for k, v in event.items() if not k.startswith("_")}
+            ok = None
+            if event.get("_analyzed"):
+                ok = not any(i["severity"] == "critical" for i in event["incidents"])
+            self.results.add_result(self.results_run, call, doc, kind="monitor", ok=ok)
+        except Exception as exc:  # noqa: BLE001 - the file store stays the record
+            _log(f"results store not written ({type(exc).__name__}: {exc})")
+
+    def _record_alert(self, state: str, rule: dict, event: dict) -> None:
+        if self.results is None or state != "FIRING":
+            return
+        try:
+            call = self._results_call(event)
+            self.results.add_alert(
+                rule["id"], _describe_hit(rule, event),
+                severity=_rule_severity(rule), call_id=call, run_id=self.results_run,
+                meta={"stack": event.get("stack"), "agent_id": event.get("agent_id"),
+                      "score": event.get("score")})
+        except Exception as exc:  # noqa: BLE001
+            _log(f"results store not written ({type(exc).__name__}: {exc})")
 
     def _past_retention(self, it: dict) -> bool:
         check = getattr(self.store, "past_retention", None)
@@ -1088,6 +1132,7 @@ class Monitor:
 
     def _log_transition(self, state: str, rule: dict, event: dict, now: float,
                         delivered: Optional[bool]) -> None:
+        self._record_alert(state, rule, event)
         append = getattr(self.store, "append_alert", None)
         if append is None:
             return  # a store without an alert log (the hosted console's)
@@ -1137,7 +1182,8 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 account_sid: Optional[str] = None,
                 auth_token: Optional[str] = None,
                 agent_id: Optional[str] = None,
-                model_id: Optional[str] = None) -> int:
+                model_id: Optional[str] = None,
+                results=None) -> int:
     stack = (stack or "").strip().lower()
     if stack not in STACKS:
         raise ValueError(f"monitor supports {', '.join(STACKS)}; got {stack!r}")
@@ -1185,9 +1231,22 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 f"monitor lists {stack} calls per {need.replace('_', ' ')}: pass "
                 f"--{need.replace('_', '-')} or export {env}=..., or run "
                 f"hotato connect {stack}.")
+    run_id = (results.start_run("monitor", label=stack, meta={"every": every})
+              if results is not None else None)
     mon = Monitor(stack, Store(store), rules, dest, creds=creds,
                   allow_mono=allow_mono, backfill=since, limit=limit,
-                  lister=lister, fetcher=fetcher)
+                  lister=lister, fetcher=fetcher, results=results, results_run=run_id)
+    try:
+        return _monitor_loop(mon, stack, interval, every, once, max_cycles, fmt)
+    finally:
+        if results is not None:
+            try:
+                results.finish_run(run_id)
+            except Exception as exc:  # noqa: BLE001
+                _log(f"results store not written ({type(exc).__name__}: {exc})")
+
+
+def _monitor_loop(mon, stack, interval, every, once, max_cycles, fmt) -> int:
     cycles = 0
     while True:
         cycles += 1
