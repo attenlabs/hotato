@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [1.27.0](https://github.com/attenlabs/hotato/compare/v1.26.0...v1.27.0) (2026-12-08)
+
+
+### Added
+
+* prove --variants tests a fix against caller-timing variants of the failed moment ([#172](https://github.com/attenlabs/hotato/issues/172)) ([cdc5e82](https://github.com/attenlabs/hotato/commit/cdc5e82a2db928d0c4f5258b25dc26c962a23c1d))
+* report call drawer, pass/fail chips, prove before/after ([#173](https://github.com/attenlabs/hotato/issues/173)) ([d1c350c](https://github.com/attenlabs/hotato/commit/d1c350c5cb5b6c0754a76f1baf420816f5751a85))
+
+
+### Fixed
+
+* echo overlaps are warnings, swapped-channel warning, slow-reply wording ([c57879f](https://github.com/attenlabs/hotato/commit/c57879ffe3629841799f3cc994284efccacbaadd))
+
+
+### Documentation
+
+* call retired importers third-party, neutral test comments ([140e2be](https://github.com/attenlabs/hotato/commit/140e2be1085284b64c1fb6d96a74c6b0c72f57e4))
+* coverage page lists hotato's platforms and how calls arrive ([483d447](https://github.com/attenlabs/hotato/commit/483d447f8425eae4ef8fb0bdeecaf3218f531574))
+* coverage page lists hotato's platforms and how calls arrive ([95f898a](https://github.com/attenlabs/hotato/commit/95f898a468ea2d75089d14d9b3335439afc39123))
+* the yielded-interruption skip applies to CLI monitor rules too ([f2ec8be](https://github.com/attenlabs/hotato/commit/f2ec8be7486bf27dd39b70f50c0be8ce89acd98e))
+
 ## [Unreleased]
 
 ### Fixed
