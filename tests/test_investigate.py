@@ -512,7 +512,8 @@ def test_investigate_label_prints_the_prove_next_step(call_wav, tmp_path):
     cmds = payload.get("next_commands", [])
     assert len(cmds) == 1
     assert cmds[0].startswith("hotato prove --contracts ")
-    assert str(tmp_path / "contracts") in cmds[0]
+    # the command names the directory with forward slashes on every OS (pasteable into any shell)
+    assert (tmp_path / "contracts").as_posix() in cmds[0]
 
 
 def test_investigate_label_ladder_hidden_when_not_ci_ready():
