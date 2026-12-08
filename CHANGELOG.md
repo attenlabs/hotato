@@ -11,6 +11,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Added
 - `hotato check --platform vapi|retell|livekit|pipecat`: one "change this" line per incident and platform, with the setting, the direction, a suggested value and why, tied to the incident's measured numbers. The HTML report shows it on each problem card; `--format json` carries it as a `fix` list per incident. Setting names and defaults come from each platform's public docs (read 7 Dec 2026). See `docs/FIX.md`.
 - `hotato check --from vapi|retell --agent-id ID` (or `--call-id ID`): with the API key, reads the agent's live config with GET requests and says from what value to what value. Never writes to the platform.
+- `hotato-mcp`: an MCP server over stdio with one tool per command (`check`, `scan`, `pin`, `prove`, `init`); each returns the command's `--format json` output and exit code. Install: `uvx hotato-mcp`. Listed in `server.json` for the MCP registry.
+- Three Agent Skills in `skills/` (find the talk-over, pin and prove a fix, add the CI check), and a Claude Code plugin that bundles them with the MCP server: `/plugin marketplace add attenlabs/hotato`.
+- `hotato init` writes a marked hotato section into AGENTS.md (and CLAUDE.md when it exists); a re-run refreshes only that section. `--no-agents-md` skips it.
+- `src/hotato/schema/output.v1.json`: the stable top-level keys of each command's `--format json` output. `pin`'s JSON now carries `tool` and `kind`.
+- A refusal (exit 2) names the next command to run.
+- The HTML report and the PR comment end with one line on adding hotato to another repo; the existing attribution opt-out removes it.
 
 ## [2.0.0] - 2026-12-07
 

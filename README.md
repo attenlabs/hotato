@@ -159,9 +159,23 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md), [docs/INT
 - **No stored recording** (you score the file your deployment writes): OpenAI Realtime, Gemini Live, Grok Voice, Deepgram.
 - **Tooling:** OpenTelemetry, pytest, GitHub Actions.
 
+## Use it from your agent
+
+hotato is built to be run by coding agents; [AGENTS.md](AGENTS.md) is written for them.
+
+- **MCP server:** `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`), one tool each for `check`, `scan`, `pin`, `prove` and `init`. Claude Code: `claude mcp add hotato -- uvx hotato-mcp`.
+- **Claude Code plugin:** `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato` (the server plus three skills).
+- **Agent Skills:** [skills/](skills/) for finding the talk-over, pinning it and proving the fix, and adding the CI check.
+- **In your repo:** `hotato init` adds a marked hotato section to AGENTS.md (and CLAUDE.md), so every agent working there runs the checks.
+- **Machine output:** `--format json` on every command, exit codes 0 pass, 1 fail, 2 refused.
+
+<!-- mcp-name: io.github.attenlabs/hotato -->
+
 ## More
 
 [Docs](https://hotato.dev/docs/) &#183; [Every command](docs/CLI.md) &#183; [Replay](docs/REPLAY.md) &#183; [CI](docs/CI.md) &#183; [Atlas](https://hotato.dev/atlas/) &#183; [Pricing](https://hotato.dev/pricing) &#183; [Contributing](CONTRIBUTING.md) &#183; [Security](SECURITY.md) &#183; [Changelog](CHANGELOG.md)
+
+If hotato caught a bug for you, a star helps other builders find it.
 
 ## License
 

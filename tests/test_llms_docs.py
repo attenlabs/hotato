@@ -103,6 +103,25 @@ def test_build_llms_full_check_flag(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_server_json_is_the_registry_entry_for_hotato_mcp():
+    server = json.loads(_read("server.json"))
+    assert server["name"] == "io.github.attenlabs/hotato"
+    assert server["$schema"].startswith("https://static.modelcontextprotocol.io/")
+    assert len(server["description"]) <= 100
+    pkg = server["packages"][0]
+    assert (pkg["registryType"], pkg["identifier"], pkg["runtimeHint"]) == ("pypi", "hotato", "uvx")
+    assert [a["value"] for a in pkg["packageArguments"]] == ["--from", "hotato", "hotato-mcp"]
+    assert pkg["transport"]["type"] == "stdio"
+
+
+def test_readme_carries_the_mcp_name_ownership_marker():
+    # The MCP registry checks namespace ownership through a `mcp-name:` line in
+    # the PyPI description, which is built from the README.
+    name = json.loads(_read("server.json"))["name"]
+    assert f"mcp-name: {name}" in _read("README.md")
+    assert f"mcp-name: {name}" in _read("README.pypi.md")
+
+
 # ---------------------------------------------------------------------------
 # The uvx --from footgun: every doc must use the correct form, and any
 # mention of the bare form must be inside an explicit self-correction note.

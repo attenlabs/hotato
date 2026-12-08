@@ -25,7 +25,13 @@
 
 - Install: `pip install hotato` (or `uvx hotato ...` for zero-install).
 - One recording to an incident list: `hotato check ./call.wav`.
-- Agent wiring a repo: AGENTS.md (the safe, ordered recipe + the machine contract).
+- Agent wiring a repo: AGENTS.md (when to use it, the loop, output, exit codes).
+- MCP server: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`); tools
+  `check`, `scan`, `pin`, `prove`, `init`, each returning the command's
+  `--format json` output with its exit code.
+- Claude Code plugin: `/plugin marketplace add attenlabs/hotato`, then
+  `/plugin install hotato@hotato`. Agent Skills: skills/.
+- Each command's JSON keys: `src/hotato/schema/output.v1.json`.
 - Human quickstart and scope: README.md.
 - The whole command surface, machine-readable: `hotato describe --format json`.
 
@@ -150,6 +156,8 @@ build an outreach list.
 
 - README.md: quickstart and scope.
 - AGENTS.md: the machine contract for an agent wiring a repo.
+- skills/: three Agent Skills (find the talk-over, pin and prove a fix, add
+  the CI check); plugins/hotato/ bundles them with the MCP server.
 - docs/GETTING-STARTED.md: first touch to a CI gate, five steps.
 - docs/AUTOPSY.md: `check`, `scan --from`, and `pin`.
 - docs/EVIDENCE-CONTRACT.md: the four-tier evidence policy, stated once.
