@@ -69,7 +69,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
                     "score it, write STORE/events/<call>.json, evaluate the rules and send "
                     "alerts. A mono recording needs --allow-mono and is then reported "
                     "best-effort with a null score.",
-        epilog="exit codes: " + _EXIT["run"] + "\n\nExamples:\n"
+        epilog="Exit codes: " + _EXIT["run"] + "\n\nExamples:\n"
                "  hotato monitor run --stack vapi --once --rules rules.json\n"
                "  hotato monitor run --stack retell --every 5m --rules rules.json "
                "--slack-webhook-url $URL\n"
@@ -109,7 +109,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         "test-alert", formatter_class=fmt,
         help="send a labelled test alert through every channel the rules name",
         description="Posts one clearly marked TEST alert per rule and channel.",
-        epilog="exit codes: " + _EXIT["test-alert"])
+        epilog="Exit codes: " + _EXIT["test-alert"])
     t.add_argument("--rules", required=True, metavar="FILE", help="alert rules JSON")
     _dest_args(t)
     t.add_argument("--format", **_FMT)
@@ -118,7 +118,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         "pin", formatter_class=fmt, help="turn one monitored call into a failure contract",
         description="Resolves CALL_ID in the monitor store and pins its top critical incident "
                     "(or --incident N) through hotato pin.",
-        epilog="exit codes: " + _EXIT["pin"])
+        epilog="Exit codes: " + _EXIT["pin"])
     p.add_argument("call_id", metavar="CALL_ID", help="a call id from STORE/events")
     _store_arg(p)
     p.add_argument("--incident", type=int, default=None, metavar="N",
@@ -139,7 +139,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         description="Groups the failing calls by agent and top critical incident type and pins "
                     "one contract per cluster from its worst call. STORE/monitor-promoted.json "
                     "records what was pinned, so a rerun only pins new clusters.",
-        epilog="exit codes: " + _EXIT["promote"])
+        epilog="Exit codes: " + _EXIT["promote"])
     _store_arg(pr)
     pr.add_argument("--out", default="contracts", metavar="DIR",
                     help="contract directory (default contracts)")
@@ -157,7 +157,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         help="per-day call counts, stability, incidents and drift status",
         description="Reads STORE/events and prints one row per day, plus each drift rule's "
                     "last status.",
-        epilog="exit codes: " + _EXIT["trends"])
+        epilog="Exit codes: " + _EXIT["trends"])
     _store_arg(tr)
     tr.add_argument("--days", default=None, metavar="N", help="days to show (default 14)")
     tr.add_argument("--end", default=None, metavar="YYYY-MM-DD",
@@ -170,7 +170,7 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         help="the alert transitions the monitor recorded, newest first",
         description="Reads STORE/alerts.jsonl: every time a rule fired or resolved, with the "
                     "rule, the call that moved it and the channels sent.",
-        epilog="exit codes: " + _EXIT["alerts"])
+        epilog="Exit codes: " + _EXIT["alerts"])
     _store_arg(al)
     al.add_argument("--limit", default=None, metavar="N", help="most transitions (default 50)")
     al.add_argument("--rule", default=None, metavar="NAME", help="only this rule")
@@ -288,6 +288,9 @@ COMMANDS = [
                     "HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, "
                     "HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, "
                     "HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.",
+        epilog="Exit codes: 0 = ran and finished, or the report printed; 1 = test-alert "
+               "delivered nothing to a channel, or promote could not pin a cluster; "
+               "2 = usage error (bad rules, missing credentials, unusable store).",
         configure=_configure_monitor, run=_run_monitor),
     Command(
         name="ingest",
@@ -297,5 +300,7 @@ COMMANDS = [
                     "lists candidate turn-taking moments. Discovery, never a verdict: promote "
                     "a candidate with `hotato pin`. You own the trigger (a webhook handler or "
                     "a cron). Docs: docs/INGEST.md.",
+        epilog="Exit codes: 0 = candidates listed (or none found); 2 = usage error: an "
+               "unusable payload, missing credentials, or a recording that cannot be scored.",
         configure=_configure_ingest, run=_run_ingest),
 ]

@@ -56,3 +56,13 @@ def test_ingest_requires_a_stack(capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["ingest"])
     assert e.value.code == 2
+
+
+@pytest.mark.parametrize("argv", [["monitor"], ["ingest"], ["monitor", "run"],
+                                  ["monitor", "test-alert"], ["monitor", "pin"],
+                                  ["monitor", "promote"], ["monitor", "trends"],
+                                  ["monitor", "alerts"]])
+def test_every_help_has_an_exit_codes_line(argv, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(argv + ["--help"])
+    assert "Exit codes:" in capsys.readouterr().out
