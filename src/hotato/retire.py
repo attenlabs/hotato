@@ -504,7 +504,7 @@ def _fold_scan(a):
         return [stack, "health"] + _rename(r, {"--since": "--last", "--out": "--output"})
     if demo:
         return ["sweep"] + r  # --demo takes no stack: it sweeps the bundled calls
-    return ["sweep", "--stack", stack] + r
+    return None  # an unknown stack: `scan` itself refuses it with the next command
 
 
 def _fold_pin(a):

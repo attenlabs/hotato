@@ -470,7 +470,8 @@ def resolve_platforms(platform_args: Optional[List[str]],
                 continue
             if p not in PLATFORMS:
                 raise ValueError(
-                    f"--platform {p!r} is not one of {', '.join(PLATFORMS)}.")
+                    f"--platform {p!r} is not one of {', '.join(PLATFORMS)}. "
+                    "Run, e.g.: hotato check RECORDING --platform vapi")
             if p not in chosen:
                 chosen.append(p)
     if not chosen and from_platform:

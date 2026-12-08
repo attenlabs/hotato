@@ -2247,6 +2247,13 @@ def _cmd_platform_health(args) -> int:
 def _cmd_scan(args) -> int:
     from . import scan as _scan
 
+    stack = getattr(args, "from", None)
+    if stack is not None:
+        # a known stack is folded into its pull before parsing (retire.fold)
+        raise ValueError(
+            f"--from {stack!r} is not a voice stack hotato pulls calls from "
+            f"({', '.join(_retire._VENDORS)}). Run, e.g.: hotato scan --from "
+            "vapi --since 7d, or hotato scan --from vapi --demo with no key.")
     if args.directory is not None and args.stereo:
         raise ValueError(
             "pass either a directory (the folder health report) or "
