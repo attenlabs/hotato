@@ -32,5 +32,11 @@
   ],
   "record": [
     "hotato record render result.json --all --out records"
+  ],
+  "monitor": [
+    "hotato monitor run --stack vapi --once --rules rules.json"
+  ],
+  "ingest": [
+    "hotato ingest --stack vapi --event payload.json"
   ]
 }

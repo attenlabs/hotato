@@ -79,8 +79,6 @@ Hidden commands that still run as typed, and why:
 | `hotato generate` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato conversation` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato suite` | nothing | The scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato monitor` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato ingest` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato production` | nothing | The production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato trace` | nothing | The voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
@@ -168,8 +166,6 @@ hotato scenario was removed in 2.0.0: conversation tests moved to a private repo
 hotato generate was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato conversation was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato suite was removed in 2.0.0: the scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato monitor was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato ingest was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato production was removed in 2.0.0: the production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato trace was removed in 2.0.0: the voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'

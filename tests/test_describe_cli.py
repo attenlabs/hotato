@@ -23,12 +23,6 @@ from hotato import cli, commands
 # The full set of dotted subcommand names build_parser() defines today
 # (top-level, plus the two nested ones). Kept explicit so a test failure
 # names exactly what went missing, rather than just a count mismatch.
-def _registered():
-    # commands that packages register through hotato.commands carry their own tests
-    from hotato import commands
-    return commands.registered_names()
-
-
 _ALL_SUBCOMMANDS = [
     # The five public commands.
     "check", "pin", "scan", "prove", "init", "init starter", "init ci",
@@ -79,7 +73,6 @@ def test_describe_json_covers_every_subcommand(capsys):
             _collect(c.get("subcommands", []))
 
     _collect(manifest["subcommands"])
-    names = {n for n in names if n.split()[0] not in _registered()}
     typed = cli._PUBLIC_SURFACE | cli._HIDDEN_COMMANDS
     # commands packages register (hotato.commands) are listed too; this pins the built-ins
     registered = commands.registered_names()
@@ -149,8 +142,7 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield c
             yield from _flat(c.get("subcommands", []))
 
-    by_name = {c["name"]: c for c in _flat(manifest["subcommands"])
-               if c["name"].split()[0] not in _registered()}
+    by_name = {c["name"]: c for c in _flat(manifest["subcommands"])}
     assert set(by_name) <= set(cli._EXIT_CODES)
     assert set(cli._EXIT_CODES) == set(_ALL_SUBCOMMANDS)
     for name, codes in cli._EXIT_CODES.items():
@@ -216,8 +208,6 @@ def test_every_subparser_help_has_an_exit_codes_epilog():
     parser = cli.build_parser(include_registered=False)
     seen = set()
     for name, sub in _iter_subparsers(parser):
-        if name.split()[0] in _registered():
-            continue
         seen.add(name)
         help_text = sub.format_help()
         assert "Exit codes:" in help_text, f"{name!r} --help has no Exit codes: epilog"

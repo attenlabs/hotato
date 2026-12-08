@@ -26,6 +26,8 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
+| [`monitor`](#hotato-monitor) | Production call monitoring. |
 
 <a id="hotato-connect"></a>
 
@@ -246,4 +248,32 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-ingest"></a>
+
+## hotato ingest
+
+Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candidate turn-taking moments. Discovery, never a verdict: promote a candidate with `hotato pin`. You own the trigger (a webhook handler or a cron). Docs: docs/INGEST.md.
+
+Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--stereo`, `--caller`, `--agent`, `--keep`.
+
+Example:
+
+```bash
+hotato ingest --stack vapi --event payload.json
+```
+
+<a id="hotato-monitor"></a>
+
+## hotato monitor
+
+Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis account (or new finished LiveKit / Pipecat sessions), fetches each recording, checks it, writes one event file per call and fires the alert rules in your rules file. A call is scored once; a restart resumes from the stored cursor. Alert targets are off until you set a flag or environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.
+
+Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
+
+Example:
+
+```bash
+hotato monitor run --stack vapi --once --rules rules.json
 ```

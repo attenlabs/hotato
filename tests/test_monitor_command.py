@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from hotato import cli, monitor as mon, ingest as ing
+from hotato import cli
+from hotato import ingest as ing
+from hotato import monitor as mon
 from hotato.commands import monitor as mc
 
 
