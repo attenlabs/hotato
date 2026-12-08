@@ -156,3 +156,10 @@ def test_registry_and_plugin_files_carry_the_release_version_and_sync_with_it():
                          (ROOT / rel).read_text(encoding="utf-8")), rel
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'hotato-mcp = "hotato.mcp_server:main"' in pyproject
+
+
+def test_github_topics_file_lists_valid_topics():
+    topics = (ROOT / ".github" / "topics.txt").read_text(encoding="utf-8").split()
+    assert len(topics) == len(set(topics)) <= 20
+    assert all(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", t) for t in topics), topics
+    assert {"voice-agents", "mcp", "claude-code", "agent-skills"} <= set(topics)
