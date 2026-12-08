@@ -216,8 +216,10 @@ def test_a_proxy_setting_is_not_used_for_a_local_endpoint(server, monkeypatch):
         monkeypatch.setenv(k, proxy)
     monkeypatch.delenv("NO_PROXY", raising=False)
     monkeypatch.delenv("no_proxy", raising=False)
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "_opener", None)  # urlopen caches its proxy setup
     try:
-        assert llm.client(url=server, model="m").complete("SECRET") == '{"ok": true}'
+        assert llm.client(url=server, model="m", timeout=3).complete("SECRET") == '{"ok": true}'
         with pytest.raises(socket.timeout):
             trap.accept()
     finally:

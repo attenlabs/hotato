@@ -134,14 +134,14 @@ def test_concurrent_writers_share_one_store(tmp_path):
     import multiprocessing as mp
     path = str(tmp_path / "h.db")
     ctx = mp.get_context("spawn")
-    procs = [ctx.Process(target=_add_many, args=(path, 150)) for _ in range(4)]
+    procs = [ctx.Process(target=_add_many, args=(path, 300)) for _ in range(4)]
     for p in procs:
         p.start()
     for p in procs:
         p.join(60)
     assert [p.exitcode for p in procs] == [0, 0, 0, 0]
     with store.open_store(path) as db:
-        assert db.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 150
+        assert db.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 300
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")

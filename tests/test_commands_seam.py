@@ -290,4 +290,6 @@ def test_describe_and_epilog_tests_tolerate_a_registered_command(drop_module):
             r.out = buf.getvalue()
             return r
     t.test_describe_json_covers_every_subcommand(Cap())
+    t.test_describe_json_exit_codes_present_for_every_command_that_has_them(Cap())
+    t.test_describe_json_classifies_every_top_level_command_by_surface(Cap())
     t.test_every_subparser_help_has_an_exit_codes_epilog()
