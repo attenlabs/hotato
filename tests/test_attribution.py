@@ -23,12 +23,25 @@ def _clean_env(monkeypatch):
     monkeypatch.delenv(attribution.ENV_VAR, raising=False)
 
 
-def test_footer_is_one_plain_link():
+def test_footer_is_one_quiet_line_of_plain_links():
     html = attribution.footer_html()
-    assert html.count("<a ") == 1
+    assert html.count("<a ") == 2 and html.count("<p ") == 1
     assert 'href="https://hotato.dev/?utm_source=report&amp;utm_medium=footer"' in html
     assert "made with" in html
+    assert "<code>pip install hotato &amp;&amp; hotato init</code>" in html
+    assert 'href="https://github.com/attenlabs/hotato"' in html
     assert "<img" not in html and "<script" not in html and "src=" not in html
+
+
+def test_pr_comment_ends_with_the_add_it_line(monkeypatch):
+    from hotato import pr_report
+
+    doc = {"tool": "hotato", "kind": "contract-verify", "contracts": 0, "results": []}
+    body = pr_report.render_pr_report(doc)
+    assert body.rstrip().endswith(attribution.footer_markdown())
+    assert "hotato init" in attribution.footer_markdown()
+    monkeypatch.setenv(attribution.ENV_VAR, "1")
+    assert "hotato init" not in pr_report.render_pr_report(doc)
 
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "ON"])
@@ -77,7 +90,7 @@ def _only_offsite_href_is_attribution(html: str, allowed=()) -> None:
 
     hrefs = [unescape(h) for h in
              re.findall(r'(?:src|href)\s*=\s*["\'](https?://[^"\']+)', html)]
-    extra = [h for h in hrefs if h not in (attribution.URL, *allowed)
+    extra = [h for h in hrefs if h not in (attribution.URL, attribution.REPO_URL, *allowed)
              and not h.startswith(("https://hotato.dev/atlas/",
                                    "https://github.com/attenlabs/hotato/issues/new"))]
     assert extra == []
