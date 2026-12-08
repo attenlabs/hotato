@@ -17,7 +17,7 @@ readme = "README.pypi.md"
 # every future Python. tests/test_python_support_policy.py holds this in lockstep.
 requires-python = ">=3.9"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
     "hotato", "voice-ai", "voice-agents", "voice-agent-testing",

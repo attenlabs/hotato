@@ -109,3 +109,4 @@ recursive-exclude tests test_*_card.py
 # shipped sdist (about 14 MB at 1.25.2; it would be about 26 MB with them). The wheel is about 7 MB.
 exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
+include NOTICE THIRD-PARTY-NOTICES.md
