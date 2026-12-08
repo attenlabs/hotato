@@ -18,8 +18,7 @@ export BROWSER := true
 export HOTATO_NO_BROWSER := 1
 
 # Order matters: llms-full.txt is built last from the files the others write.
-GENERATORS := sync_core_loop sync_skills build_cli_doc build_retired_doc build_metrics_doc \
-              build_metric_pages build_cloud_api_doc build_pypi_readme build_llms_full
+GENERATORS := sync_core_loop build_cli_doc build_retired_doc build_pypi_readme build_llms_full
 
 .PHONY: ready gen gen-check lint test smoke clean-stamp release-sync
 
@@ -74,5 +73,4 @@ smoke:
 release-sync:
 	$(PY) scripts/sync_version.py
 	$(MAKE) smoke
-	unset PYTHONPATH; PATH="$(SMOKE)/bin:$$PATH" "$(SMOKE)/bin/python" scripts/regen_atlas_records.py
 	$(MAKE) gen
