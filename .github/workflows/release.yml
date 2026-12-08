@@ -1,15 +1,17 @@
 # hotato release workflow.
 #
 # Two jobs:
-#   1. sanity ..................... build sdist + wheel from a clean checkout,
-#      install the built wheel into a fresh venv, and smoke-test it
-#      (`hotato check --demo`). Runs on every version tag push and on manual
+#   1. sanity ..................... build hotato's and hotato-mcp's sdist + wheel
+#      from a clean checkout, leak-scan them, install both wheels into a fresh
+#      venv, and smoke-test them (`hotato check --demo`, one MCP handshake
+#      through `hotato-mcp`). Runs on every version tag push and on manual
 #      dispatch. PURELY A CHECK: it does not publish anything anywhere.
 #   2. github-release ............. on a version tag push only: creates the GitHub
 #      Release for the tag, its notes taken from that version's CHANGELOG.md
-#      section (scripts/release_notes.py), and attaches the wheel, sdist and
+#      section (scripts/release_notes.py), and attaches the wheels, sdists and
 #      SBOMs `sanity` built. Re-running it on an existing Release only
-#      re-uploads the files. PyPI publishing is unchanged.
+#      re-uploads the files. PyPI publishing (both packages) is the dispatch of
+#      publish-pypi-oidc.yml; the MCP registry follows it (mcp-registry.yml).
 
 name: release
 
@@ -42,12 +44,27 @@ jobs:
         with:
           output-directory: dist
 
-      - name: Install the built wheel into a fresh venv and smoke test
+      # hotato-mcp (packages/hotato-mcp), the launcher `uvx hotato-mcp` runs, built
+      # with the same pinned toolchain and SOURCE_DATE_EPOCH the action exported.
+      - name: Build hotato-mcp's sdist and wheel
+        run: |
+          python -m build --no-isolation --outdir dist-mcp packages/hotato-mcp
+          python -m twine check --strict dist-mcp/*
+
+      - name: Refuse a distribution that leaks internal files (fail closed)
+        run: |
+          python scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
+          python scripts/check_dist_no_leak.py --root packages/hotato-mcp dist-mcp/*
+          mv dist-mcp/* dist/
+
+      - name: Install the built wheels into a fresh venv and smoke test
         run: |
           python -m venv /tmp/release-venv
           /tmp/release-venv/bin/pip install dist/*.whl
           (cd /tmp && /tmp/release-venv/bin/hotato check --demo > /dev/null)
           /tmp/release-venv/bin/hotato --version
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            | /tmp/release-venv/bin/hotato-mcp | grep -q '"serverInfo"'
 
       # CycloneDX SBOM(s), generated offline straight from pyproject.toml (no
       # network, no pip) by scripts/gen_sbom.py: one whole-surface document plus
