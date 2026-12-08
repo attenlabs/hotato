@@ -2388,13 +2388,14 @@ def _cmd_init_group(args) -> int:
             print(_initcmd.render_auto_text(result), end="")
         return 0
     wire = (getattr(args, "wire_stack", None) or getattr(args, "wire_ci", None)
-            or getattr(args, "dry_run", False) or not getattr(args, "agents", False))
+            or getattr(args, "dry_run", False) or args.no_agents_md
+            or not getattr(args, "agents", False))
     if wire:
         from . import initwire as _initwire
 
         result = _initwire.run_init(
             args.out, stack=args.wire_stack, ci=args.wire_ci,
-            agents=args.agents, dry_run=args.dry_run,
+            agents=not args.no_agents_md, dry_run=args.dry_run,
         )
         if args.format == "json":
             print(_errors.safe_json_dumps(_initwire.result_json(result), indent=2))
@@ -5187,7 +5188,7 @@ def build_parser() -> argparse.ArgumentParser:
     it = sub.add_parser(
         "init",
         help="wire talk-over, cut-off and dead-air checks into this repo "
-             "(hotato init [--stack S] [--ci github] [--agents]), "
+             "(hotato init [--stack S] [--ci github] [--no-agents-md]), "
              "scaffold a hotato integration, a whole-repo starter kit, a "
              "CI gate config (hotato init starter | ci), "
              "auto-detect the stack and scaffold in one command "
@@ -5203,10 +5204,11 @@ def build_parser() -> argparse.ArgumentParser:
             "stack's captured recordings, or the sample call bundled with "
             "hotato until one exists, offline), with --ci github a "
             "workflow running that test and the hotato GitHub Action on "
-            "pinned contracts, and with --agents an AGENTS.md section, fenced "
-            "by begin/end markers so a re-run replaces only that section, "
-            "telling coding agents how to run the checks and pin a failing "
-            "call. The stack is detected read-only from pyproject.toml, "
+            "pinned contracts, and an AGENTS.md section (and the same in "
+            "CLAUDE.md when it exists), fenced by begin/end markers so a "
+            "re-run replaces only that section, telling coding agents how to "
+            "run the checks and pin a failing call (--no-agents-md skips "
+            "it). The stack is detected read-only from pyproject.toml, "
             "requirements.txt or package.json when --stack is omitted. A "
             "file that exists is never overwritten: it is reported as "
             "skipped. Idempotent; --dry-run prints the file plan and writes "
@@ -5224,8 +5226,8 @@ def build_parser() -> argparse.ArgumentParser:
             "manual path when it detects neither). With --agents on its own, hotato "
             "writes a one-line registration into the agent config surfaces "
             "already present in the current directory: an AGENTS.md section, "
-            "a Claude Code skill (or CLAUDE.md section), a Cursor rule, and "
-            "the .mcp.json server entry. Idempotent and additive: delimited "
+            "a Claude Code skill (or CLAUDE.md section) and a Cursor rule. "
+            "Idempotent and additive: delimited "
             "blocks are refreshed in place, every byte outside them is "
             "preserved, and a second run changes nothing."
         ),
@@ -5253,10 +5255,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     it.add_argument(
         "--agents", action="store_true",
-        help="with --stack / --ci / --dry-run: append (or replace) the "
-             "hotato section of AGENTS.md; on its own: register hotato with "
-             "the agent config surfaces in the current directory (AGENTS.md, "
-             "Claude Code skill, Cursor rule, .mcp.json)",
+        help="on its own: register hotato with the agent config surfaces "
+             "in the current directory (AGENTS.md, Claude Code skill, Cursor "
+             "rule); with --stack / --ci / --dry-run it changes nothing (the "
+             "AGENTS.md section is written by default)",
+    )
+    it.add_argument(
+        "--no-agents-md", action="store_true",
+        help="leave AGENTS.md and CLAUDE.md alone (by default init adds or "
+             "refreshes a marked hotato section in AGENTS.md, and in CLAUDE.md "
+             "when it exists)",
     )
     it.add_argument(
         "--stack", dest="wire_stack", default=None,

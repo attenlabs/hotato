@@ -239,13 +239,16 @@ def test_cli_init_agents_format_json(tmp_path, monkeypatch, capsys):
     assert {s["surface"] for s in doc["surfaces"]} == {"agents-md"}
 
 
-def test_cli_bare_init_wires_checks_not_agents(tmp_path, monkeypatch, capsys):
-    # Bare `hotato init` wires the turn-taking checks (tests/test_init_wire.py);
-    # it registers no agent surface unless --agents is passed.
+def test_cli_bare_init_wires_checks_and_only_its_agents_section(tmp_path, monkeypatch, capsys):
+    # Bare `hotato init` wires the turn-taking checks plus its own AGENTS.md
+    # section (tests/test_init_wire.py); the registration block, the skill and
+    # the Cursor rule stay behind --agents on its own.
     monkeypatch.chdir(tmp_path)
+    (tmp_path / ".claude").mkdir()
     assert cli.main(["init"]) == 0
     assert (tmp_path / "hotato.checks.json").exists()
-    assert not (tmp_path / "AGENTS.md").exists()
+    assert initcmd.AGENTS_BLOCK_BEGIN not in _read(tmp_path / "AGENTS.md")
+    assert not (tmp_path / ".claude" / "skills").exists()
 
 
 def test_cli_init_subcommands_still_dispatch(tmp_path, monkeypatch, capsys):

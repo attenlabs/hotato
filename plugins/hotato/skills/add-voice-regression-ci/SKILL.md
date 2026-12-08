@@ -10,13 +10,15 @@ license: MIT
    or package.json; `--stack vapi` to set it):
 
    ```bash
-   hotato init --ci github --agents --dry-run --format json
-   hotato init --ci github --agents --format json
+   hotato init --ci github --dry-run --format json
+   hotato init --ci github --format json
    ```
 
    It writes `hotato.checks.json`, `tests/test_hotato_turn_taking.py`,
    `.github/workflows/hotato.yml` (that test plus `hotato prove` on
-   `contracts/`) and an AGENTS.md section.
+   `contracts/`) and a marked hotato section in AGENTS.md (and CLAUDE.md when
+   it exists) so every agent in the repo runs the checks. A re-run refreshes
+   only that section; `--no-agents-md` skips it.
 
 2. Other CI systems:
 
