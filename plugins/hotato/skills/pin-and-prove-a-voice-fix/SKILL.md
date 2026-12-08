@@ -11,7 +11,7 @@ license: MIT
 
    ```bash
    hotato pin apx-6b6440627a76 --format json        # the top critical incident
-   hotato pin 'apx-6b6440627a76#2' --format json    # one incident by rank
+   hotato pin 'apx-<id>#1' --format json    # one incident by rank; <id> is check's JSON "id"
    ```
 
    It writes `contracts/<id>.hotato/`. The default label is `--expect yield`

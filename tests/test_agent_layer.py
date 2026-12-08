@@ -163,3 +163,15 @@ def test_github_topics_file_lists_valid_topics():
     assert len(topics) == len(set(topics)) <= 20
     assert all(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", t) for t in topics), topics
     assert {"voice-agents", "mcp", "claude-code", "agent-skills"} <= set(topics)
+
+
+def test_usage_error_is_the_json_error_shape_under_format_json(capsys):
+    import json as _json
+
+    from hotato import cli as _cli
+    try:
+        _cli._dispatch(["init", "starter", "--format", "json"])
+    except SystemExit as e:
+        assert e.code == 2
+    out = _json.loads(capsys.readouterr().out)
+    assert out["ok"] is False and out["error_code"] == "usage_error" and "--stack" in out["message"]

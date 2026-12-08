@@ -12,7 +12,7 @@
         "tool": { "const": "hotato" },
         "kind": { "enum": ["autopsy", "scan-folder"] },
         "id": { "type": "string", "description": "apx-<12 hex>: the autopsy id hotato pin takes" },
-        "incidents": { "type": "array", "description": "each with kind, t_sec, severity, measurements and, with --platform, fix" },
+        "incidents": { "type": ["array", "object"], "description": "one recording (kind autopsy): an array, each with kind, t_sec, severity, measurements and, with --platform, fix; a folder (kind scan-folder): counts by severity, {critical, warning}" },
         "report_path": { "type": "string", "description": "the self-contained HTML report" }
       }
     },

@@ -5572,6 +5572,30 @@ def main(argv=None) -> int:
     return _dispatch(raw)
 
 
+def _wants_json(argv) -> bool:
+    argv = list(argv)
+    return "--format=json" in argv or any(a == "--format" and i + 1 < len(argv) and argv[i + 1] == "json"
+                                          for i, a in enumerate(argv))
+
+
+def _parse_args_json_aware(parser, argv):
+    """argparse's own usage errors in the one error shape (schema/error.v1.json) when --format json is asked
+    for, so an agent parses every failure the same way. Exit code stays 2."""
+    if not _wants_json(argv):
+        return parser.parse_args(argv)
+    orig = argparse.ArgumentParser.error
+
+    def _json_error(self, message):
+        from .errors import error_object
+        print(json.dumps(error_object("usage_error", f"{self.prog}: {message}")))
+        sys.exit(2)
+    argparse.ArgumentParser.error = _json_error
+    try:
+        return parser.parse_args(argv)
+    finally:
+        argparse.ArgumentParser.error = orig
+
+
 def _dispatch(raw) -> int:
     """Parse and run an argv without the removed-command gate: the internal
     entry for the code paths the public commands fold into (and their tests)."""
@@ -5586,7 +5610,7 @@ def _dispatch(raw) -> int:
         _retire.emit_notice(_path, raw[len(_path):])
     rerouted = _route_bare_folder(raw, parser)
     parsed_argv = rerouted if rerouted is not None else raw
-    args = parser.parse_args(parsed_argv)
+    args = _parse_args_json_aware(parser, parsed_argv)
     _settle_channels(args, parsed_argv)
     # Bare `hotato` (no subcommand): the first-run screen (logo + the one
     # command to try). See hotato/intro.py.
