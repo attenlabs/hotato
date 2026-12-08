@@ -262,11 +262,24 @@ jobs:
             dist/*.tar.gz
             sbom/*.cdx.json
 
-      # Both projects (hotato and hotato-mcp) from the one packages-dir.
-      - name: Publish to PyPI (Trusted Publishing / OIDC)
+      # One upload per project. A refusal stops the whole upload at the file it
+      # hit, so hotato goes first on its own and a hotato-mcp refusal (e.g.
+      # before its pending publisher exists) can no longer leave a hotato file out.
+      - name: Split the hotato-mcp files into their own directory
+        run: |
+          mkdir dist-mcp
+          mv dist/hotato_mcp-* dist-mcp/
+          ls dist dist-mcp
+
+      - name: Publish hotato to PyPI (Trusted Publishing / OIDC)
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
-          # a re-run after one project was refused (e.g. hotato-mcp before its
-          # pending publisher existed) uploads only the files still missing
+          # a re-run uploads only the files still missing
+          skip-existing: true
+
+      - name: Publish hotato-mcp to PyPI (Trusted Publishing / OIDC)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist-mcp/
           skip-existing: true
