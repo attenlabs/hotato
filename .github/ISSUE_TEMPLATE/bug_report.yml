@@ -1,0 +1,41 @@
+name: Bug report
+description: Something behaved differently than documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: >-
+        The exact command(s). Attach the failure record if one was produced
+        (hotato-failure-record/failure-record.json is share-safe by design).
+      render: bash
+    validations:
+      required: true
+  - type: input
+    id: hotato-version
+    attributes:
+      label: hotato version
+      description: The output of `hotato --version`
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+  - type: input
+    id: os
+    attributes:
+      label: OS

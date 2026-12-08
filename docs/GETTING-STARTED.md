@@ -60,6 +60,14 @@ spike is listed with its timestamp and an id.
 hotato pin apx-6b6440627a76
 ```
 
+```text
+hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interruption.example.wav
+  expect: yield (from the incident kind; pass --expect yield|hold to decide yourself)
+  limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
+created hotato contract: pin-6b6440627a76-1-barge-in
+  dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
+```
+
 This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
 is content-addressed: the clipped audio, the frame-level evidence, the policy,
 and its own attestation. Commit it:
@@ -74,6 +82,15 @@ git commit -m 'Pin the demo talk-over as a hotato contract'
 ```bash
 hotato prove --contracts contracts
 ```
+
+```text
+FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
+  lane       verdict  counts
+  contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
+```
+
+Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against
+your changed agent ([`REPLAY.md`](REPLAY.md)): that is how the setting change is proven.
 
 This re-measures the stored evidence deterministically: exit 0 pass, exit 1
 while the failure reproduces. Run the same check on every pull request with the
