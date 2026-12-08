@@ -2161,7 +2161,7 @@ def _cmd_pin(args) -> int:
         max_talk_over_sec=args.max_talk_over,
     )
     if args.format == "json":
-        print(_errors.safe_json_dumps(result, indent=2))
+        print(_errors.safe_json_dumps({"tool": _errors.TOOL, "kind": "pin", **result}, indent=2))
     else:
         print(_pincmd.render_text(result))
     return 0
