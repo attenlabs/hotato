@@ -32,5 +32,14 @@
   ],
   "record": [
     "hotato record render result.json --all --out records"
+  ],
+  "simulate": [
+    "hotato simulate --example --out ./sim"
+  ],
+  "persona": [
+    "hotato persona list"
+  ],
+  "mock": [
+    "hotato mock init toolmock.json"
   ]
 }
