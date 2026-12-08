@@ -44,11 +44,25 @@ def run(args) -> int:
         f.write("\n")
     with open(os.path.join(out, "ab.md"), "w", encoding="utf-8") as f:
         f.write(ab.render_md(res))
+    _record("ab", res, res["verdict"] != "b_worse")
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:
         print(ab.render_text(res), end="")
     return 1 if args.fail_on_worse and res["verdict"] == "b_worse" else 0
+
+
+def _record(kind, res, ok):
+    """Keep the run in the shared results store; a store problem never fails the command."""
+    try:
+        from hotato import store
+        with store.open_store() as db:
+            run = db.start_run(kind)
+            db.add_result(run, None, res, kind=kind, ok=ok)
+            db.finish_run(run)
+    except Exception as exc:  # noqa: BLE001
+        import sys
+        print(f"note: results store not written ({exc})", file=sys.stderr)
 
 
 COMMAND = Command(

@@ -35,11 +35,25 @@ def run(args) -> int:
         args.contracts, args.config, args.agent, improve.make_proposer(args.proposer),
         rounds=args.rounds, variants=args.variants, seed=args.variants_seed,
         out_dir=args.out or os.path.join(".hotato", "improve"), pace=args.replay_pace)
+    _record("improve", res, res["improved"])
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:
         print(improve.render_text(res), end="")
     return 0
+
+
+def _record(kind, res, ok):
+    """Keep the run in the shared results store; a store problem never fails the command."""
+    try:
+        from hotato import store
+        with store.open_store() as db:
+            run = db.start_run(kind)
+            db.add_result(run, None, res, kind=kind, ok=ok)
+            db.finish_run(run)
+    except Exception as exc:  # noqa: BLE001
+        import sys
+        print(f"note: results store not written ({exc})", file=sys.stderr)
 
 
 COMMAND = Command(

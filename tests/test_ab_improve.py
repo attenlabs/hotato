@@ -189,3 +189,24 @@ def test_prove_ab_is_the_ab_command(contracts, tmp_path, capsys):
                    "--agent-a", _agent("fixed"), "--agent-b", _agent("fixed"),
                    "--out", str(tmp_path / "o"), "--format", "json"])
     assert rc == 0 and json.loads(capsys.readouterr().out)["kind"] == "hotato.ab"
+
+
+def test_runs_are_kept_in_the_results_store(contracts, tmp_path, monkeypatch, capsys):
+    from hotato import store
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "s.db"))
+    cli.main(["ab", "--contracts", contracts, "--agent-a", _agent("fixed"),
+              "--agent-b", _agent("fixed"), "--out", str(tmp_path / "o1")])
+    cfg = tmp_path / "a.json"
+    cfg.write_text(json.dumps({"mode": "buggy"}))
+    cli.main(["improve", "--contracts", contracts, "--config", str(cfg),
+              "--agent", _config_agent(), "--proposer", "sweep:mode=fixed",
+              "--out", str(tmp_path / "o2")])
+    cli.main(["release", "compare", "a", "b", "--registry", str(tmp_path / "reg")])
+    capsys.readouterr()
+    with store.open_store() as db:
+        for kind in ("ab", "improve", "release"):
+            runs = db.runs(kind=kind)
+            assert len(runs) == 1 and runs[0]["status"] == "done"
+            res = db.results(run_id=runs[0]["id"])
+            assert len(res) == 1 and res[0]["kind"] == kind
+            assert res[0]["payload"]["kind"].startswith("hotato.")

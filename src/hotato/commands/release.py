@@ -25,11 +25,25 @@ def run(args) -> int:
 
     cmp = rc.compare_releases(args.release_a, args.release_b,
                               registry_home=args.registry, workspace=args.workspace)
+    _record("release", cmp, True)
     if args.format == "json":
         print(json.dumps({"tool": "hotato", **cmp}, indent=2))
     else:
         print(rc.render_text(cmp), end="")
     return 0
+
+
+def _record(kind, res, ok):
+    """Keep the run in the shared results store; a store problem never fails the command."""
+    try:
+        from hotato import store
+        with store.open_store() as db:
+            run = db.start_run(kind)
+            db.add_result(run, None, res, kind=kind, ok=ok)
+            db.finish_run(run)
+    except Exception as exc:  # noqa: BLE001
+        import sys
+        print(f"note: results store not written ({exc})", file=sys.stderr)
 
 
 COMMAND = Command(
