@@ -1,0 +1,24 @@
+# A pull request lands as one squash commit whose message is its title, and release-please
+# reads those titles to pick the next version and write the changelog. So the title must be
+# a conventional commit: `type: summary` or `type(scope): summary`, `!` before the colon for a
+# breaking change. feat = minor release, fix and perf = patch; the others do not release.
+name: pr-title
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+permissions: {}
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Title is a conventional commit
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|perf|docs|test|ci|build|chore|refactor|revert|style)(\([a-z0-9._/-]+\))?!?: [^ ].*'
+          if printf '%s' "$TITLE" | grep -Eq "$re"; then echo "ok: $TITLE"; exit 0; fi
+          echo "::error title=PR title::'$TITLE' is not 'type: summary' (types: feat fix perf docs test ci build chore refactor revert style). Edit the title; nothing else needs to change."
+          exit 1

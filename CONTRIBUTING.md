@@ -57,9 +57,35 @@ interpreters install and are best-effort until they join the CI matrix.
 Run the checks the way CI does, before you open a PR:
 
 ```bash
-python -m pytest -q               # the full suite (bounded to tests/)
-python scripts/copy_lint.py       # the copy gate: plain, declarative, no overclaims
+pip install -r ci/requirements-ci.txt   # once: pytest-xdist, ruff, mypy, build, ...
+make ready                              # exactly the CI fast lane, in parallel
 ```
+
+## From branch to main
+
+1. **Branch** from `main`; keep it to one change.
+2. **`make ready`**: lint, generated files, the whole suite in parallel, and a clean
+   install of the built wheel. On success it stamps the commit it passed at. Commit
+   first: it refuses a tree with uncommitted changes.
+3. **Open the PR** with a conventional title, `type: summary` (`feat`, `fix`, `perf`,
+   `docs`, `test`, `ci`, `build`, `chore`, `refactor`). The title becomes the commit
+   message and the changelog line; `feat` makes a minor release, `fix` a patch.
+   Do not edit `CHANGELOG.md` or any version number.
+4. **Merge**: maintainers queue the branch (our ship queue checks the `make ready`
+   stamp at the branch tip) and it lands as one squash commit once the required
+   `fast-lane` check is green.
+
+Generated files (`docs/CLI.md`, `llms-full.txt`, `docs/RETIRED.md`, `README.pypi.md`,
+the metric pages and the rest) are never merged by hand: after a merge from `main`, run
+`make gen` and commit the result. A test that fails and then passes on CI's one retry is
+a flake: it goes into [`tests/QUARANTINE.md`](tests/QUARANTINE.md) with an owner and is
+fixed, never deleted.
+
+**How a release happens.** release-please keeps one release PR open with the next
+version and the changelog built from the merged titles; a workflow carries that version
+to every file that names it. Merging the release PR tags `vX.Y.Z` and creates the GitHub
+Release; the tag builds the release artifacts and images, and a maintainer publishes to
+PyPI ([`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)).
 
 Try the tool end to end with no account, keys, or network:
 

@@ -232,6 +232,21 @@ def test_readme_action_pin_is_an_existing_tag():
         f"{_pyproject_version()}"
     )
     tag = "v" + pinned
+    # release-please's release pull request moves the pin with the version; the
+    # tag is cut when that pull request merges (.github/workflows/release-please.yml).
+    if os.environ.get("GITHUB_HEAD_REF", "").startswith("release-please--"):
+        pytest.skip("release pull request: the tag is cut when it merges")
+    try:
+        subject = subprocess.run(
+            ["git", "log", "-1", "--format=%s"],
+            cwd=ROOT, capture_output=True, text=True, timeout=30,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        subject = ""
+    if subject.startswith("chore: release "):
+        # the merge queue and the push to main run the squashed release commit
+        # before release-please has pushed its tag
+        pytest.skip("release commit: the tag is cut after it lands")
     try:
         local = subprocess.run(
             ["git", "tag", "-l", tag],
