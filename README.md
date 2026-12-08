@@ -88,10 +88,10 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.0.0
+         - uses: attenlabs/hotato@v2.0.1
            with:
              contracts: contracts/
-             hotato-version: 2.0.0
+             hotato-version: 2.0.1
    ```
 
    Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
