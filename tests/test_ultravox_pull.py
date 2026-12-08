@@ -7,7 +7,6 @@ import os
 import pytest
 
 from hotato import capture as cap
-from hotato import cli
 from hotato import ultravox_pull as uv
 from tests import _platform_http as h
 
@@ -109,8 +108,7 @@ def test_cli_pull_end_to_end(monkeypatch, tmp_path, capsys):
     h.install(monkeypatch, {"/recording": wav, "/messages": MESSAGES,
                             "search=": {"results": []}})
     out = tmp_path / "pulled"
-    rc = cli.main(["pull", "--stack", "ultravox", "--call-id", "c-7", "--allow-mono",
-                   "--out", str(out)])
+    rc = cap.run_pull("ultravox", ids=["c-7"], allow_mono=True, out=str(out))
     assert rc == 0
     assert (out / "ultravox__c-7.wav").exists()
     rec = json.load(open(out / "ultravox__c-7.call.json"))
