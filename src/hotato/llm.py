@@ -99,8 +99,11 @@ class Reply:
 def _file_config() -> Dict[str, Any]:
     from .connections import home_dir
     path = os.path.join(home_dir(), "llm.json")
+    if not os.path.exists(path):
+        return {}
+    from .errors import open_regular
     try:
-        with open(path, encoding="utf-8") as f:
+        with open_regular(path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         return {}
