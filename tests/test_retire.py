@@ -492,3 +492,15 @@ def test_run_suite_is_live_for_hotatos_own_ci_and_every_other_run_form_is_remove
     assert _invocations("      run: hotato run call.wav --onset 3")
     rc, _, err = _run(["run", "--suite", "barge-in", "--format", "json", "--no-fail"])
     assert "was removed" not in err
+
+
+@pytest.mark.parametrize("argv, target", [
+    (["prove", "--ab", "--contracts", "c"], ["ab", "--contracts", "c"]),
+    (["prove", "--release", "--before", "a", "--after", "b"], ["release", "compare", "--before", "a", "--after", "b"]),
+])
+def test_prove_ab_and_release_fold_only_once_the_command_is_registered(monkeypatch, argv, target):
+    monkeypatch.setattr(retire, "_registered", lambda: frozenset())
+    assert retire.fold(None, argv) is None          # nothing registered: prove parses it as typed
+    monkeypatch.setattr(retire, "_registered", lambda: frozenset({target[0]}))
+    assert retire.fold(None, argv) == target
+    assert retire.fold(None, argv + ["--help"]) is None
