@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato redteam`: 21 adversarial probes in four categories (prompt injection, jailbreak, PII extraction, off-policy requests), run against a chat agent endpoint and scored by a deterministic built-in scorer, with an optional local-model judge for undecided probes. Probe wording is adapted from garak (Apache-2.0) and PyRIT (MIT); see NOTICE and `docs/REDTEAM.md`.
 - `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe`, and replaces the removal line of a command of the same name. See `docs/CONTRIBUTING-PACKAGES.md`.
 - `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations.
 - `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; with no server it exits 2 and says how to start one.

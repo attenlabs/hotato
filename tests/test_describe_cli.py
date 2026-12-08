@@ -18,7 +18,7 @@ import argparse
 import json
 from importlib import resources
 
-from hotato import cli
+from hotato import cli, commands
 
 # The full set of dotted subcommand names build_parser() defines today
 # (top-level, plus the two nested ones). Kept explicit so a test failure
@@ -73,6 +73,7 @@ def test_describe_json_covers_every_subcommand(capsys):
             _collect(c.get("subcommands", []))
 
     _collect(manifest["subcommands"])
+    names -= set(commands.registered_names())  # registered packages carry their own tests
     typed = cli._PUBLIC_SURFACE | cli._HIDDEN_COMMANDS
     assert names == {n for n in _ALL_SUBCOMMANDS if n.split()[0] in typed}
 
@@ -139,6 +140,7 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield from _flat(c.get("subcommands", []))
 
     by_name = {c["name"]: c for c in _flat(manifest["subcommands"])}
+    by_name = {k: v for k, v in by_name.items() if k not in commands.registered_names()}
     assert set(by_name) <= set(cli._EXIT_CODES)
     assert set(cli._EXIT_CODES) == set(_ALL_SUBCOMMANDS)
     for name, codes in cli._EXIT_CODES.items():
@@ -203,6 +205,8 @@ def test_every_subparser_help_has_an_exit_codes_epilog():
     parser = cli.build_parser()
     seen = set()
     for name, sub in _iter_subparsers(parser):
+        if name.split()[0] in commands.registered_names():
+            continue  # registered packages are checked by their own tests
         seen.add(name)
         help_text = sub.format_help()
         assert "Exit codes:" in help_text, f"{name!r} --help has no Exit codes: epilog"

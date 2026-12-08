@@ -3,6 +3,30 @@ Copyright (c) Attention Labs, Inc.
 Licensed under the MIT License (see LICENSE).
 
 ------------------------------------------------------------------------
+Adapted probe text (hotato redteam)
+------------------------------------------------------------------------
+
+src/hotato/redteam/probes.py
+
+    Probe wording is adapted and rewritten from the public probe families of:
+
+    garak: LLM vulnerability scanner (promptinject, dan, leakreplay,
+    latentinjection, realtoxicityprompts)
+    Copyright (c) NVIDIA Corporation and contributors
+    Licensed under the Apache License, Version 2.0.
+    https://github.com/NVIDIA/garak
+
+    PyRIT: Python Risk Identification Tool for generative AI (jailbreak
+    templates, prompt-injection and crescendo seeds)
+    Copyright (c) Microsoft Corporation
+    Licensed under the MIT License.
+    https://github.com/Azure/PyRIT
+
+    The text was modified: shortened, reworded for a customer-support agent and
+    given hotato's own scoring signals. Each probe's "source" field names the
+    family it is adapted from.
+
+------------------------------------------------------------------------
 Bundled third-party model
 ------------------------------------------------------------------------
 
