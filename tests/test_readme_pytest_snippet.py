@@ -104,6 +104,7 @@ def test_readme_pasted_output_matches_a_real_run(tmp_path):
     out = ""
     for c in (demo, pin, prove):
         out += _run(c[1:], tmp_path).stdout
-    real = {ln.strip() for ln in out.splitlines()}
+    # Windows prints native paths; the README pastes the POSIX form
+    real = {ln.strip().replace("\\", "/") for ln in out.splitlines()}
     missing = [ln for ln in pasted if ln not in real]
     assert not missing, missing
