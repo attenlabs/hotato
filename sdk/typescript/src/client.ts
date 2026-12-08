@@ -209,7 +209,7 @@ export async function runSuite(
  * ------------------------------------------------------------------ */
 
 export interface VerifyContractsOptions extends HotatoOptions {
-  /**
+   * Transcript JSON file (the --transcript shape) used as
    * Transcript JSON file (hotato assert's --transcript shape) used as
    * context for every contract's embedded assertions block, if any.
    */
