@@ -41,5 +41,9 @@
   ],
   "mock": [
     "hotato mock init toolmock.json"
+  ],
+  "redteam": [
+    "hotato redteam --list",
+    "hotato redteam --chat http://localhost:8080/chat"
   ]
 }

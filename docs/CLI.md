@@ -28,6 +28,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
+| [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 
 <a id="hotato-connect"></a>
@@ -289,6 +290,27 @@ Example:
 
 ```bash
 hotato persona list
+```
+
+<a id="hotato-redteam"></a>
+
+## hotato redteam
+
+probe a chat agent with injection, jailbreak, PII and off-policy requests
+
+Flags: `--chat`, `--list`, `--category`, `--probe`, `--secret`, `--allow`, `--no-store`, `--judge`, `--strict`, `--seed`, `--timeout`, `--egress-opt-in`, `--format`, `--out`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato redteam --list
+hotato redteam --chat http://localhost:8080/chat
 ```
 
 <a id="hotato-simulate"></a>
