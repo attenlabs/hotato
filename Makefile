@@ -66,8 +66,8 @@ SMOKE = $(shell git rev-parse --absolute-git-dir)/hotato-smoke
 MCP_PKG = packages/hotato-mcp
 MCP_INIT = {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
 smoke:
-	@rm -rf dist && $(PY) -m build --sdist --wheel > /dev/null
-	@rm -rf $(MCP_PKG)/build && $(PY) -m build --sdist --wheel --outdir dist/hotato-mcp $(MCP_PKG) > /dev/null
+	@rm -rf dist $(MCP_PKG)/build && $(PY) -m build --sdist --wheel > /dev/null
+	@$(PY) -m build --sdist --wheel --outdir dist/hotato-mcp $(MCP_PKG) > /dev/null && rm -rf $(MCP_PKG)/build
 	$(PY) scripts/check_dist_no_leak.py dist/*.tar.gz
 	$(PY) scripts/check_dist_no_leak.py --root $(MCP_PKG) dist/hotato-mcp/*
 	@unset PYTHONPATH; $(PY) -m venv --clear "$(SMOKE)" && \

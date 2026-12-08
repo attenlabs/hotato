@@ -18,6 +18,9 @@ recursive-include skills *
 recursive-include plugins *
 recursive-include .claude-plugin *.json
 recursive-include packages *
+# hotato-mcp's own build output (make smoke and the release jobs build it in place)
+prune packages/hotato-mcp/build
+prune packages/hotato-mcp/src/hotato_mcp.egg-info
 
 # The claim-language contract (scripts/copy_lint.py + card.py read it at run
 # time) ships in the wheel (package-data) and the sdist (here).
