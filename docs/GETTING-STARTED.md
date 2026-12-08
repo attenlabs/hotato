@@ -108,7 +108,7 @@ To get to green, fix the agent, then replay the pinned caller against it, in CI
 on every push:
 
 ```bash
-hotato contract verify contracts/ --replay --agent 'cmd:python agent.py --replay'
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay'
 ```
 
 Replay streams the contract's caller channel into the agent under test, records

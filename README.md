@@ -98,7 +98,7 @@ No account; it runs offline.
 
 The same run, step by step: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
 
-Show the result in your README: `hotato contract verify contracts --format json > contract-verify.json`, then `hotato prove --badge contract-verify.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown. The badge URL comes from your GitHub remote; outside a GitHub checkout add `--url` with the file's public raw URL ([docs/CI.md](docs/CI.md#readme-badge)).
+Show the result in your README: `hotato prove --contracts contracts --format json > proof.json`, then `hotato prove --badge proof.json` writes a `voice tested | hotato 12/12 pass` badge file for your repo and prints its Markdown. The badge URL comes from your GitHub remote; outside a GitHub checkout add `--url` with the file's public raw URL ([docs/CI.md](docs/CI.md#readme-badge)).
 
 Or in pytest, from a clone (`pip install hotato pytest`, then `pytest test_call.py`):
 

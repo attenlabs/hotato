@@ -176,3 +176,17 @@ def test_usage_error_is_the_json_error_shape_under_format_json(capsys):
         assert e.code == 2
     out = _json.loads(capsys.readouterr().out)
     assert out["ok"] is False and out["error_code"] == "usage_error" and "--stack" in out["message"]
+
+
+def test_badge_reads_prove_json(tmp_path):
+    import json as _json
+
+    from hotato import badge as _badge
+    doc = {"tool": "hotato", "schema_version": "hotato.proof.v1", "overall": "pass", "content_id": "x",
+           "lanes": [{"lane": "contracts", "verdict": "pass", "counts": {"contracts": 3, "passed": 3}}]}
+    p = tmp_path / "proof.json"
+    p.write_text(_json.dumps(doc))
+    assert _badge._count_result(doc) == (3, 3, True)
+    doc["overall"] = "fail"
+    doc["lanes"][0]["counts"]["passed"] = 2
+    assert _badge._count_result(doc) == (2, 3, False)
