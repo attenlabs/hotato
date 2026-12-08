@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.attenlabs/hotato",
+  "description": "Find where your voice agent cuts callers off, pin it, and prove the fix in CI. Local, MIT.",
+  "version": "2.0.0",
+  "repository": {
+    "url": "https://github.com/attenlabs/hotato",
+    "source": "github",
+    "id": "1290364502"
+  },
+  "websiteUrl": "https://hotato.dev",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "hotato",
+      "version": "2.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "--from",
+          "description": "uvx flag: install the hotato package and run one of its console scripts"
+        },
+        {
+          "type": "positional",
+          "value": "hotato",
+          "description": "the package; the server needs only the Python standard library"
+        },
+        {
+          "type": "positional",
+          "value": "hotato-mcp",
+          "description": "the hotato MCP server over stdio: one tool each for check, scan, pin, prove and init"
+        }
+      ]
+    }
+  ]
+}
