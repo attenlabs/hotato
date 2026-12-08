@@ -62,7 +62,7 @@ RETIRED: tuple = ()
 _MOVED = ("moved to a private repo; for access write to " + CONTACT
           + ", or stay on 1.x: pip install 'hotato<2'")
 _CONV = "conversation tests " + _MOVED
-_UI = "hotato check WAV --out report.html writes the report; the local viewer " + _MOVED
+_UI = "use: hotato check WAV --out report.html to write the report; the local viewer " + _MOVED
 
 
 def _moved(old, what):

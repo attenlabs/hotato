@@ -2000,6 +2000,11 @@ def _cmd_autopsy(args) -> int:
     platforms = _fixline.resolve_platforms(
         getattr(args, "platform", None), from_platform,
         getattr(args, "stack", None))
+    if not platforms and getattr(args, "demo", False) \
+            and not getattr(args, "platform", None):
+        # The bundled call was recorded on a Vapi-style stack: show its
+        # "change this" line with no flag. An explicit --platform wins.
+        platforms = ["vapi"]
     live, fix_notes = {}, []
     if platforms:
         live, fix_notes = _fixline.live_context(

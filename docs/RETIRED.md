@@ -85,9 +85,9 @@ Hidden commands that still run as typed, and why:
 | `hotato production` | nothing | The production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato trace` | nothing | The voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato metrics` | nothing | The metric catalog moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato ui` | nothing | Hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato serve` | nothing | Hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato console` | nothing | Hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
+| `hotato ui` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
+| `hotato serve` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
+| `hotato console` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato ui-console` | nothing | The team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato cloud` | nothing | The team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
@@ -174,9 +174,9 @@ hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a 
 hotato production was removed in 2.0.0: the production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato trace was removed in 2.0.0: the voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato metrics was removed in 2.0.0: the metric catalog moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato ui was removed in 2.0.0: hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato serve was removed in 2.0.0: hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato console was removed in 2.0.0: hotato check WAV --out report.html writes the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
+hotato ui was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
+hotato serve was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
+hotato console was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato ui-console was removed in 2.0.0: the team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato cloud was removed in 2.0.0: the team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
