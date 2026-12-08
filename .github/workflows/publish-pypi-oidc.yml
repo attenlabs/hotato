@@ -267,3 +267,6 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
+          # a re-run after one project was refused (e.g. hotato-mcp before its
+          # pending publisher existed) uploads only the files still missing
+          skip-existing: true
