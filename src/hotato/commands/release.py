@@ -6,7 +6,7 @@ from hotato.commands import Command
 def configure(p):
     sub = p.add_subparsers(dest="release_command", required=True, metavar="compare")
     c = sub.add_parser(
-        "compare", help="compare a baseline release to a candidate release",
+        "compare", epilog="Exit codes: 0 = compared (an empty side is reported, not an error), 2 = unusable input.", help="compare a baseline release to a candidate release",
         description=("Compare two releases (baseline first) from the fleet registry: "
                      "per-dimension counts and deltas (never one blended score), new "
                      "failures, fixed-since, and every per-scenario status change."))
@@ -52,4 +52,5 @@ COMMAND = Command(
     configure=configure,
     run=run,
     listed=False,
+    epilog="Exit codes: 0 = compared (an empty side is reported, not an error), 2 = unusable input.",
 )
