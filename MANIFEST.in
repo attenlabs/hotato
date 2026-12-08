@@ -1,4 +1,4 @@
-include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt CITATION.cff
+include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt server.json CITATION.cff
 # The root composite GitHub Action: the shipped tests
 # (tests/test_action_consumer.py) parse and pin-check it, so the sdist must
 # carry it or the sdist-guard reddens on a file the checkout always has.
@@ -12,6 +12,12 @@ recursive-include scripts *
 recursive-include tests *
 recursive-include ci *
 recursive-include .github *
+# The agent layer: tests/test_agent_layer.py reads the skills, the Claude Code
+# plugin and marketplace, and the hotato-mcp launcher with its registry files.
+recursive-include skills *
+recursive-include plugins *
+recursive-include .claude-plugin *.json
+recursive-include packages *
 
 # The claim-language contract (scripts/copy_lint.py + card.py read it at run
 # time) ships in the wheel (package-data) and the sdist (here).

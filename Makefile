@@ -18,7 +18,7 @@ export BROWSER := true
 export HOTATO_NO_BROWSER := 1
 
 # Order matters: llms-full.txt is built last from the files the others write.
-GENERATORS := sync_core_loop build_cli_doc build_retired_doc build_pypi_readme build_llms_full
+GENERATORS := sync_core_loop sync_skills build_cli_doc build_retired_doc build_pypi_readme build_llms_full
 
 .PHONY: ready gen gen-check lint test smoke clean-stamp release-sync
 
