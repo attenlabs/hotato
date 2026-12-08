@@ -26,6 +26,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
 
 <a id="hotato-connect"></a>
 
@@ -246,4 +247,19 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-judge"></a>
+
+## hotato judge
+
+Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
+
+Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
+
+Example:
+
+```bash
+hotato judge run --pack task-completion --transcript call.json
+hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
 ```
