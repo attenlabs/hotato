@@ -129,9 +129,9 @@ def have_extras(monkeypatch):
     monkeypatch.delenv("LIVEKIT_URL", raising=False)
 
 
-def _jwt_claims(token, secret="devsecret-not-real"):
+def _jwt_claims(token, signing_key=b"devsecret-not-real"):
     head, body, sig = token.split(".")
-    want = hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
+    want = hmac.new(signing_key, f"{head}.{body}".encode(), hashlib.sha256).digest()
     assert base64.urlsafe_b64decode(sig + "=" * (-len(sig) % 4)) == want
     return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
 

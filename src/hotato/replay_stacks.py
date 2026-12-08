@@ -191,15 +191,16 @@ def _b64(data: bytes) -> bytes:
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
-def mint_livekit_token(api_key: str, api_secret: str, *, room: str, identity: str,
+def mint_livekit_token(issuer: str, signing_key: str, *, room: str, identity: str,
                        agent_name: Optional[str] = None, ttl_sec: int = TOKEN_TTL_SEC,
                        now: Optional[float] = None) -> str:
     """A LiveKit access token (HS256 JWT) that lets ``identity`` join ``room``,
     publish and subscribe. With ``agent_name`` the token also asks LiveKit to
-    dispatch that agent into the room (explicit dispatch)."""
+    dispatch that agent into the room (explicit dispatch). ``issuer`` is the
+    LiveKit API key id, ``signing_key`` its secret (the HS256 key)."""
     issued = int(time.time() if now is None else now)
     claims: Dict[str, Any] = {
-        "iss": api_key, "sub": identity, "name": identity,
+        "iss": issuer, "sub": identity, "name": identity,
         "nbf": issued - 10, "exp": issued + int(ttl_sec),
         "video": {"room": room, "roomJoin": True, "canPublish": True,
                   "canSubscribe": True, "canPublishData": True},
@@ -209,7 +210,7 @@ def mint_livekit_token(api_key: str, api_secret: str, *, room: str, identity: st
     head = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
     body = _b64(json.dumps(claims, separators=(",", ":"), sort_keys=True).encode())
     signing = head + b"." + body
-    sig = _b64(hmac.new(api_secret.encode("utf-8"), signing, hashlib.sha256).digest())
+    sig = _b64(hmac.new(signing_key.encode("utf-8"), signing, hashlib.sha256).digest())
     return (signing + b"." + sig).decode("ascii")
 
 

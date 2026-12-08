@@ -584,8 +584,10 @@ def live_context(from_platform: Optional[str], *, agent_id: Optional[str],
     try:
         creds = _capture.resolve_creds(from_platform)
     except ValueError:
-        env = _capture.CONNECT_SPECS[from_platform]["env"]["api_key"]
-        return {}, [f"no {env}: fixes show the direction and a suggested "
+        # The NAMES of the environment variables the platform reads, never a value.
+        spec = _capture.CONNECT_SPECS[from_platform]
+        names = " / ".join(spec["env"][field] for field in spec["fields"])
+        return {}, [f"no {names}: fixes show the direction and a suggested "
                     "value only"]
     try:
         rec = read_live(from_platform, agent_id=agent_id, call_id=call_id,

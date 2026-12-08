@@ -59,7 +59,8 @@ class FakeJudgeServer:
 
             def _redirect(self):
                 self.send_response(302)
-                self.send_header("Location", outer.redirect_to + self.path)
+                # a fixed path: the guard judges the host, and no request value reaches a header
+                self.send_header("Location", outer.redirect_to + "/")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -419,8 +420,7 @@ def test_redirect_to_another_host_is_refused_with_no_outbound_connection(monkeyp
         res = R.evaluate_rubric(_rubric(), transcript=_TX, judge=_judge(shape, srv))
     assert attempts == []                       # no lookup, no connect off-box
     assert res["status"] == "ERROR"
-    assert "redirected to" in res["rationale"]
-    assert "judge-elsewhere.example.net" in res["rationale"]
+    assert "redirected to 'http://judge-elsewhere.example.net:8000/'" in res["rationale"]
     assert "--judge-egress-opt-in" in res["rationale"]
 
 
