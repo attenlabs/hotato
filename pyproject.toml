@@ -148,6 +148,7 @@ all = ["livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "op
 
 [project.scripts]
 hotato = "hotato.cli:main"
+hotato-mcp = "hotato.mcp_server:main"
 
 [project.entry-points.pytest11]
 hotato = "hotato.pytest_plugin"
