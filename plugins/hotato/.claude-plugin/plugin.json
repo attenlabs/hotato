@@ -1,6 +1,6 @@
 {
   "name": "hotato",
-  "version": "1.27.0",
+  "version": "2.0.0",
   "description": "Find where your voice agent cuts callers off, pin it, and prove the fix in CI. Bundles the hotato MCP server (check, scan, pin, prove, init) and three skills.",
   "author": {
     "name": "Attention Labs, Inc."
