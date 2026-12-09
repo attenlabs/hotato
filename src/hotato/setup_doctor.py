@@ -92,6 +92,9 @@ def _writable_dir(path: str) -> bool:
     return os.path.isdir(d) and os.access(d, os.W_OK)
 
 
+LLM_CHECK_TIMEOUT = 2.0  # seconds; a local server answers its model list at once
+
+
 def _llm_check(required: bool) -> Dict[str, str]:
     from . import llm
 
@@ -99,6 +102,11 @@ def _llm_check(required: bool) -> Dict[str, str]:
         c = llm.client()
         url = c.endpoint()
         model = c.model()
+        if c.cfg.model:
+            # a configured model name is taken as given, so model() never asked
+            # the server: check it answers, or `--for judge` would promise a
+            # judge that cannot run
+            c.models(timeout=LLM_CHECK_TIMEOUT)
     except (llm.LLMUnavailable, llm.LLMError, ValueError) as exc:
         return _check("local model", "missing" if required else "off", str(exc), llm.HOW_TO_START)
     return _check("local model", "ok", f"{model} at {url}")

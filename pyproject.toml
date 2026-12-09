@@ -175,7 +175,10 @@ cloud = ["fastapi>=0.110", "uvicorn>=0.29", "jinja2>=3.1", "sqlalchemy>=2.0", "a
 # [scenarios] scenario generation and CSV/JSONL datasets: stdlib + the local LLM seam.
 scenarios = []
 # [load] load tests: aiortc (BSD-3) for the SIP/WebRTC caller; SIPp is an external binary.
-load = ["aiortc>=1.9"]
+# aiortc needs PyAV 14, which publishes no Python 3.9 wheel, so on 3.9 the extra
+# installs without it (as kokoro and pipecat do); `hotato load` itself drives the
+# WebSocket sidecar and imports neither.
+load = ['aiortc>=1.9; python_version >= "3.10"']
 # [redteam] red-team packs: probe text ships as data; scored by the local judge.
 redteam = []
 # [improve] A/B and the self-improve loop: stdlib.
@@ -206,7 +209,7 @@ all = [
     # sso
     "joserfc>=1.0", "dnspython>=2.4",
     # load
-    "aiortc>=1.9",
+    'aiortc>=1.9; python_version >= "3.10"',
 ]
 
 [project.scripts]

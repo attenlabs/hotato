@@ -269,6 +269,18 @@ def test_cli_list_nonlocal_refused_and_exit_code_help(tmp_path):
     assert h.count("Exit codes:") == 1 and "3 = some probes errored" in h
 
 
+def test_cli_list_honours_format_json(tmp_path):
+    p = _cli(["--list", "--format", "json"], tmp_path)
+    assert p.returncode == 0, p.stderr
+    doc = json.loads(p.stdout)
+    assert doc["kind"] == "redteam-probes"
+    assert doc["categories"] == ["injection", "jailbreak", "pii", "off-policy"]
+    assert [q["id"] for q in doc["probes"]] == [q["id"] for q in PROBES]
+    assert set(doc["probes"][0]) == {"id", "category", "title", "source"}
+    only = json.loads(_cli(["--list", "--category", "pii", "--format", "json"], tmp_path).stdout)
+    assert only["categories"] == ["pii"] and all(q["category"] == "pii" for q in only["probes"])
+
+
 def test_notice_credits_garak_and_pyrit_and_ships_their_licence_texts():
     import os
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

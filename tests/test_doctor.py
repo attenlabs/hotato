@@ -99,6 +99,22 @@ def test_for_a_model_command_makes_the_server_binding(monkeypatch):
     assert "not ready for judge" in setup_doctor.render_text(env)
 
 
+def test_doctor_judge_needs_a_local_server_that_answers(monkeypatch, server):
+    # HOTATO_LLM_MODEL set and nothing listening: not ready, never a promise
+    _no_server(monkeypatch)
+    monkeypatch.setenv("HOTATO_LLM_MODEL", "any")
+    env = setup_doctor.run_checks(["judge"], commands=[_cmd("judge")])
+    m = _by_name(env)["local model"]
+    assert env["ok"] is False and m["status"] == "missing"
+    assert "no answer from http://127.0.0.1:9/v1" in m["detail"] and m["fix"] == llm.HOW_TO_START
+    assert cli.main(["doctor", "--for", "judge"]) == 1
+    # the same name with a server that answers: ready, the configured name shown
+    server()
+    env = setup_doctor.run_checks(["judge"], commands=[_cmd("judge")])
+    assert env["ok"] is True
+    assert _by_name(env)["local model"]["detail"].startswith("any at http://127.0.0.1:")
+
+
 def test_ready_when_the_server_answers(server):
     server()
     env = setup_doctor.run_checks(["judge"], commands=[_cmd("judge")])

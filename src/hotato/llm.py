@@ -256,9 +256,10 @@ class Client:
         except (LLMUnavailable, LLMError, ValueError):
             return False
 
-    def models(self) -> List[str]:
+    def models(self, timeout: Optional[float] = None) -> List[str]:
         """The model ids the server lists."""
-        data = self._request(self.endpoint() + "/models", None, min(self.cfg.timeout, 10.0))
+        data = self._request(self.endpoint() + "/models", None,
+                             timeout or min(self.cfg.timeout, 10.0))
         items = data.get("data") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise LLMError("llm: the model list had no 'data' array")

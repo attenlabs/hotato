@@ -26,6 +26,9 @@ FLOORS = {
     ("sim", "pipecat-ai"): {10, 11, 12, 13},
     ("diarize", "pyannote-audio"): {10, 11, 12, 13},
     ("all", "pyannote-audio"): {10, 11, 12, 13},
+    # aiortc needs PyAV 14, which has no Python 3.9 wheel
+    ("load", "aiortc"): {10, 11, 12, 13},
+    ("all", "aiortc"): {10, 11, 12, 13},
 }
 
 

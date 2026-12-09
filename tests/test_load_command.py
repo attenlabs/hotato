@@ -232,3 +232,33 @@ def test_caller_load_refuses_a_remote_endpoint_without_allow_remote(tmp_path, ca
                       "--target-ws", "wss://agent.example.com/ws")
     assert rc == 2
     assert "Traceback" not in err
+
+
+def test_caller_load_refuses_a_remote_target_up_front(tmp_path, capsys):
+    # a valid plan, so the refusal comes from the target and not the plan:
+    # nothing is scheduled and no package is written
+    plan = {
+        "schema": "hotato.caller-load-plan.v1", "id": "cli-remote",
+        "caller_plan": {
+            "schema": "hotato.caller-plan.v1", "id": "hang", "mode": "scripted",
+            "start": "bye",
+            "nodes": [{"id": "bye", "type": "hangup", "reason": "scenario_complete"}],
+            "limits": {"max_duration_ms": 5000, "max_cost_microusd": 0},
+        },
+        "stages": [{"id": "ramp", "model": "closed", "concurrency": 2, "calls": 2}],
+        "slos": {"min_completion_rate": 0.9}, "safety": {},
+    }
+    path = tmp_path / "caller-plan.json"
+    path.write_text(json.dumps(plan))
+    out_dir = tmp_path / "pkg"
+    rc, out, err = _run(capsys, "load", "caller", "run", str(path), "--out", str(out_dir),
+                        "--target-ws", "wss://192.0.2.10/ws?token=s3cret")
+    assert rc == 2, (out, err)
+    assert not out_dir.exists()
+    doc = json.loads(out)
+    assert doc["ok"] is False and "--allow-remote" in doc["message"]
+    assert "s3cret" not in out + err
+    rc, out, err = _run(capsys, "load", "caller", "run", str(path), "--out", str(out_dir),
+                        "--target-ws", "ws://192.0.2.10/ws", "--format", "text")
+    assert rc == 2 and not out_dir.exists()
+    assert err.startswith("error: --target-ws ws://192.0.2.10/ws is not a loopback address")
