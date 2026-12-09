@@ -8,9 +8,11 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.1.0](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.0) (2026-12-09)
+
 ### Added
 - A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
-- One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. Steps for `ui` and `prove --ab` turn on when those commands are registered.
+- One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. It includes the `ui` and `ab` steps.
 - `docs/EGRESS.md` is rewritten for the current package: every module that can open a connection, start a server or download weights, with the command or flag that turns it on and its default. A test fails when a module with a network path is not listed.
 - `hotato-mcp` has one tool per job beyond the core loop: `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. Each takes an `action` (or `mode`) and is listed only when its command is installed. Long runs stop after `timeout_sec`; remote targets, paid phone calls and alerts stay off until the operator sets `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`, `HOTATO_MCP_ALLOW_TELEPHONY=1` or the call passes `send_alerts=true`. The server also offers two prompts, `simulate_before_release` and `watch_production`.
 - Two Agent Skills, `simulate-before-release` and `watch-production-calls`, mirrored into the Claude Code plugin.
@@ -23,9 +25,6 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato persona build|list` and `hotato simulate --persona FILE`: a persona from an accent (Kokoro/Piper voice), a background setting, a phone line, an interruption style and an emotion (speaking-rate multiplier and pitch shift).
 - `hotato ui`: the console on your machine again (restored from 1.27): calls list, call page with audio, waveform and turn timeline, trends, review queue, workspaces and roles, redaction, audit log, on one SQLite file with no Docker. It also lists the calls in the local results store (`hotato ui sync-store`, `--no-store`). `hotato cloud` (serve, push, admin) returns for a team server on Postgres. Needs `pip install 'hotato[ui]'`; the core stays standard-library only. See `docs/LOCAL-UI.md`.
 - `hotato redteam`: 21 adversarial probes in four categories (prompt injection, jailbreak, PII extraction, off-policy requests), run against a chat agent endpoint and scored per reply by a deterministic built-in scorer, with an optional local-model judge for undecided probes that never replaces the deterministic verdict, and written to the local results store. Probe wording is adapted from garak (Apache-2.0) and PyRIT (MIT); see NOTICE and `docs/REDTEAM.md`.
-- `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe`, and replaces the removal line of a command of the same name. See `docs/CONTRIBUTING-PACKAGES.md`.
-- `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations.
-- `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; with no server it exits 2 and says how to start one.
 - `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe` (with its own exit codes), and replaces the removal line of a command of the same name. A third-party plugin that fails to import, reuses a built-in name or fails to set up its arguments is skipped with one line and never stops the other commands. See `docs/CONTRIBUTING-PACKAGES.md`.
 - `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations. The folder is created 0700 and the database 0600, and several processes can write to it at once.
 - `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; requests never follow a redirect and ignore `HTTP_PROXY`/`HTTPS_PROXY` for a local endpoint. With no server it exits 2 and says how to start one.
@@ -34,6 +33,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato monitor` (run, test-alert, pin, promote, trends, alerts) is back: it scores every new call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit or Pipecat as it arrives and sends alerts from your rules. Slack incoming-webhook and email (SMTP) targets, plus PagerDuty, Teams and a JSON webhook, are off until you pass a flag or set its environment variable. `hotato ingest` returns too, for a call-completed webhook. See `docs/MONITOR.md` and `docs/INGEST.md`.
 - `hotato scan --from` and the monitor can pull from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore again.
 - `docs/RETIRED.md` no longer lists the commands the next releases bring back as registered commands (`retire.REEXPOSED`); each still prints its removal line until its package registers it.
+- `hotato judge`: model-judged rubrics (task completion, hallucination against a `--knowledge` file, sentiment trajectory, instruction following, resolution, empathy) on the local model, and deterministic transcript assertions (`judge assert`). Judged results are labelled non-deterministic, kept apart from the timing verdicts, and advisory unless `--gate`. See `docs/JUDGE.md`.
+- `hotato generate --describe "SENTENCE"`: a local model (Ollama or llama.cpp, through `hotato.llm`) writes one test scenario from one sentence; with no model reachable it exits 2 and says how to start one. `--from-prompt FILE --llm` writes the whole set with the same model.
+- `hotato generate --from-dataset FILE`: one scenario per row of a `.csv` or `.jsonl` file (goal, success criteria, forbidden, tools, any other column as a `{{variable}}`); a bad row exits 2 naming the file and line. See `docs/SCENARIOS.md`.
+- `hotato scenario init|generate|validate`, `hotato generate --from-prompt|--from-call` and `hotato suite run` are back as registered commands, with the same files and exit codes as 1.27.0. `generate` no longer takes `--judge-provider`; the model is the local one.
+- `@hotato/sdk` TypeScript client restored under `sdk/typescript` (typed `runSuite` and `verifyContracts` over the CLI's JSON; counterexample calls dropped because that command left the CLI in 2.0). Built and tested here; not published to npm.
+- `hotato.sdk` Python facade restored from 1.27 (`run_suite`, `run_single`, `verify_contracts`, `replay`, `investigate`, `transcribe` and their typed results; the counterexample functions are not restored). See `docs/SDK.md`.
+- `hotato prove --ab` (also `hotato ab`): the same pinned calls, and optionally the same caller variants, replayed against two agent versions; reports each pass rate, the difference with a Newcombe interval, the paired McNemar p-value and a verdict that is `b_better` or `b_worse` only when the interval excludes zero. See `docs/AB.md`.
+- `hotato improve`: a loop where a proposer (your coding agent via `cmd:`, the local model, or a value sweep) suggests a changed prompt or settings file, the suite is replayed against it, and the better one is kept; writes `improve.patch` and never your config or any vendor. See `docs/IMPROVE.md`.
+- `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 
 ### Changed
 - Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.
@@ -48,7 +56,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato load caller run` refuses a `--target-ws` that is not a loopback address without `--allow-remote` before any call is scheduled: exit 2, no package written.
 - `pip install 'hotato[load]'` (and `hotato[all]`) installs on Python 3.9: aiortc, whose PyAV has no 3.9 wheel, is left out there.
 - docs/INGEST.md: the webhook handler example runs `hotato ingest --stack vapi --event ... --out ...`.
-- `hotato simulate` given a test case from `hotato generate` says what the file is, that `hotato test run` runs it, and that `hotato scenario generate` turns a prompt into simulate scenarios.
+- `hotato simulate` given a test case from `hotato generate` says what the file is and that `hotato scenario generate` turns a prompt into simulate scenarios.
 - `hotato.store`: several processes writing at once no longer fail with "database is locked" on a slow disk. The store runs SQLite's WAL mode with `synchronous=NORMAL`, which stays corruption-safe and does not wait for an fsync on every commit.
 - A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.
 - `docs/RETIRED.md` no longer says commands moved to a private repo for commands that are back (`doctor` is listed as running, and the page says that returned commands are not listed).
@@ -57,25 +65,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato persona` and `hotato mock` and every subcommand end their help with an `Exit codes:` line; `hotato load telephony` and `hotato load caller` take `--format`.
 - `hotato.llm.is_local_url` no longer treats the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) as local; only loopback, private, link-local, unique-local and localhost names are.
 
+### Documented
+- ElevenLabs: the conversation audio endpoint documents no per-party channels (checked 8 Dec 2026), so `hotato scan --from elevenlabs` stays on the mono path with `--allow-mono`; see `docs/INTEGRATIONS.md`.
+
 ## [2.0.2](https://github.com/attenlabs/hotato/compare/v2.0.1...v2.0.2) (2026-12-08)
 
 ### Fixed
 - `hotato check --demo --format csv --out DIR` writes `events.csv`, `frames.csv` and `envelope.json` into `DIR` for the bundled demo battery, as the docs and 2.0.0 notes promise; it exited 2 with a usage error before.
-- `hotato judge`: model-judged rubrics (task completion, hallucination against a `--knowledge` file, sentiment trajectory, instruction following, resolution, empathy) on the local model, and deterministic transcript assertions (`judge assert`). Judged results are labelled non-deterministic, kept apart from the timing verdicts, and advisory unless `--gate`. See `docs/JUDGE.md`.
-- `hotato generate --describe "SENTENCE"`: a local model (Ollama or llama.cpp, through `hotato.llm`) writes one test scenario from one sentence; with no model reachable it exits 2 and says how to start one. `--from-prompt FILE --llm` writes the whole set with the same model.
-- `hotato generate --from-dataset FILE`: one scenario per row of a `.csv` or `.jsonl` file (goal, success criteria, forbidden, tools, any other column as a `{{variable}}`); a bad row exits 2 naming the file and line. See `docs/SCENARIOS.md`.
-- `hotato scenario init|generate|validate`, `hotato generate --from-prompt|--from-call` and `hotato suite run` are back as registered commands, with the same files and exit codes as 1.27.0. `generate` no longer takes `--judge-provider`; the model is the local one.
-## [Unreleased]
-
-### Added
-- `@hotato/sdk` TypeScript client restored under `sdk/typescript` (typed `runSuite` and `verifyContracts` over the CLI's JSON; counterexample calls dropped because that command left the CLI in 2.0). Built and tested here; not published to npm.
-- `hotato.sdk` Python facade restored from 1.27 (`run_suite`, `run_single`, `verify_contracts`, `replay`, `investigate`, `transcribe` and their typed results; the counterexample functions are not restored). See `docs/SDK.md`.
-
-### Documented
-- ElevenLabs: the conversation audio endpoint documents no per-party channels (checked 8 Dec 2026), so `hotato scan --from elevenlabs` stays on the mono path with `--allow-mono`; see `docs/INTEGRATIONS.md`.
-- `hotato prove --ab` (also `hotato ab`): the same pinned calls, and optionally the same caller variants, replayed against two agent versions; reports each pass rate, the difference with a Newcombe interval, the paired McNemar p-value and a verdict that is `b_better` or `b_worse` only when the interval excludes zero. See `docs/AB.md`.
-- `hotato improve`: a loop where a proposer (your coding agent via `cmd:`, the local model, or a value sweep) suggests a changed prompt or settings file, the suite is replayed against it, and the better one is kept; writes `improve.patch` and never your config or any vendor. See `docs/IMPROVE.md`.
-- `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 
 ## [2.0.1](https://github.com/attenlabs/hotato/compare/v2.0.0...v2.0.1) (2026-12-08)
 

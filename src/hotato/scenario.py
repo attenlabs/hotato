@@ -776,8 +776,8 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
             )
         elif kind == "hotato.test-case":
             what = (
-                " -- that is a test case from `hotato generate` (`hotato test "
-                "run` runs it), NOT a simulate scenario. To turn an agent's "
+                " -- that is a test case from `hotato generate`, NOT a "
+                "simulate scenario. To turn an agent's "
                 "prompt into simulate scenarios, use `hotato scenario generate`"
             )
         else:
