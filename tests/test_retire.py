@@ -322,6 +322,9 @@ def fake_platform(monkeypatch, tmp_path):
 @pytest.mark.parametrize("old", sorted(PROBES))
 def test_the_printed_replacement_runs_on_the_same_input(old, inputs, fake_platform, tmp_path, monkeypatch):
     old_t, new_t, mode = PROBES[old]
+    row = next(r for r in retire.REMOVED if r.old == old)
+    if retire.shadowed(row):
+        pytest.skip("a registered command now owns this name; its own tests cover the old form")
     new_argv = new_t.format(**inputs).split()
     # typed, the old name prints its one line and exits 2
     rc, out, err = _run(old.split())

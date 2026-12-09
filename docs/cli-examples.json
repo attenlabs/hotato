@@ -57,5 +57,11 @@
   ],
   "dtmf": [
     "hotato dtmf decode caller.wav --expect 4821#"
+  ],
+  "doctor": [
+    "hotato doctor --for judge"
+  ],
+  "models": [
+    "hotato models pull qwen2.5:7b"
   ]
 }
