@@ -8,6 +8,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Added
+- `hotato monitor` for a team moving from another platform: `monitor run --stack` takes Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and Kore.ai, and `--all` polls every platform saved with `hotato connect` into one store; the first pull scores a history window you choose (`--since 7d|30d|90d|YYYY-MM-DD|skip`, `--history-limit`, `--assistant ID`, repeatable), resumable and with no call stored twice; without `--rules` four default rules are on (talk-over rate, dead air, slow reply P95, failed-call rate) with a cooldown and auto-resolve (`--no-default-rules` turns them off); rules can be rate-based (`window.min_rate`) and P95-based (`when.stat` over `window.calls`, new metrics `reply_p50_s` and `reply_max_s`); `monitor test-alert --preview` replays the store's calls through the rules and sends nothing. The console's scheduled monitor pulls from every platform it saves a key for, can pull all of a project's connections in turn, and runs the default rules for a project with no rules of its own. See `docs/MONITOR.md`.
+
+### Changed
+- `hotato monitor run --since` defaults to `7d` (it was `1h`), and the first pull lists up to `--history-limit` calls (default 1000) instead of `--limit`.
+
 ## [2.1.1](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.1) (2026-12-09)
 
 The first release of this work on PyPI. The v2.1.0 tag was cut but not published: the Windows and Python 3.10 fixes below came first.
@@ -34,7 +40,6 @@ The first release of this work on PyPI. The v2.1.0 tag was cut but not published
 - Extras for the command packages: `sim`, `redact`, `monitor`, `ui`, `sso`, `cloud`, `scenarios`, `load`, `redteam`, `improve` and `integrations`. The core still installs no third-party dependency.
 - `hotato monitor` (run, test-alert, pin, promote, trends, alerts) is back: it scores every new call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit or Pipecat as it arrives and sends alerts from your rules. Slack incoming-webhook and email (SMTP) targets, plus PagerDuty, Teams and a JSON webhook, are off until you pass a flag or set its environment variable. `hotato ingest` returns too, for a call-completed webhook. See `docs/MONITOR.md` and `docs/INGEST.md`.
 - `hotato scan --from` and the monitor can pull from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore again.
-- `hotato monitor` for a team moving from another platform: `monitor run --stack` takes Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and Kore.ai, and `--all` polls every platform saved with `hotato connect` into one store; the first pull scores a history window you choose (`--since 7d|30d|90d|YYYY-MM-DD|skip`, `--history-limit`, `--assistant ID`, repeatable), resumable and with no call stored twice; without `--rules` four default rules are on (talk-over rate, dead air, slow reply P95, failed-call rate) with a cooldown and auto-resolve (`--no-default-rules` turns them off); rules can be rate-based (`window.min_rate`) and P95-based (`when.stat` over `window.calls`, new metrics `reply_p50_s` and `reply_max_s`); `monitor test-alert --preview` replays the store's calls through the rules and sends nothing. The console's scheduled monitor pulls from every platform it saves a key for, can pull all of a project's connections in turn, and runs the default rules for a project with no rules of its own. See `docs/MONITOR.md`.
 - `docs/RETIRED.md` no longer lists the commands the next releases bring back as registered commands (`retire.REEXPOSED`); each still prints its removal line until its package registers it.
 - `hotato judge`: model-judged rubrics (task completion, hallucination against a `--knowledge` file, sentiment trajectory, instruction following, resolution, empathy) on the local model, and deterministic transcript assertions (`judge assert`). Judged results are labelled non-deterministic, kept apart from the timing verdicts, and advisory unless `--gate`. See `docs/JUDGE.md`.
 - `hotato generate --describe "SENTENCE"`: a local model (Ollama or llama.cpp, through `hotato.llm`) writes one test scenario from one sentence; with no model reachable it exits 2 and says how to start one. `--from-prompt FILE --llm` writes the whole set with the same model.
@@ -47,7 +52,6 @@ The first release of this work on PyPI. The v2.1.0 tag was cut but not published
 - `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 
 ### Changed
-- `hotato monitor run --since` defaults to `7d` (it was `1h`), and the first pull lists up to `--history-limit` calls (default 1000) instead of `--limit`.
 - Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.
 - The drive module places a billable call only with `HOTATO_DRIVE_OPT_IN=1`.
 - `hotato cloud`: cookie values are now sealed with a key derived from `HOTATO_CLOUD_SECRET`, so changing that secret signs everyone out. An artifact the server rejects gets a 422 with a fixed body; the reason goes to the server log only.
