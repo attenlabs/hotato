@@ -26,9 +26,12 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`ab`](#hotato-ab) | Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence inter... |
+| [`cloud`](#hotato-cloud) | The team server is the console (hotato ui) on a shared database. |
 | [`doctor`](#hotato-doctor) | check this machine is ready: |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
 | [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
@@ -37,9 +40,11 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
+| [`release`](#hotato-release) | compare two releases from the registry per dimension (hotato release compare) |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 | [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
+| [`ui`](#hotato-ui) | Open the console on this machine. |
 
 <a id="hotato-connect"></a>
 
@@ -262,6 +267,46 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
+<a id="hotato-ab"></a>
+
+## hotato ab
+
+Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence interval. Also reachable as `hotato prove --ab ...`.
+
+Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--fail-on-worse`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10
+```
+
+<a id="hotato-cloud"></a>
+
+## hotato cloud
+
+The team server is the console (hotato ui) on a shared database. It adds accounts, organisations, roles and single sign-on for a team. Needs pip install 'hotato[cloud]'; push needs nothing.
+
+Subcommands: `cloud serve`, `cloud push`, `cloud admin`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato cloud serve --host 127.0.0.1 --port 8080
+```
+
 <a id="hotato-doctor"></a>
 
 ## hotato doctor
@@ -321,8 +366,28 @@ Exit codes:
 Example:
 
 ```bash
-hotato generate --from-prompt agent-prompt.txt --out tests
 hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
+hotato generate --from-prompt agent-prompt.txt --out tests
+```
+
+<a id="hotato-improve"></a>
+
+## hotato improve
+
+Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is kept. Writes improve.patch and the best file; your config and your vendor are never written.
+
+Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--variants`, `--variants-seed`, `--out`, `--replay-pace`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato improve --contracts contracts --config agent.json --agent 'cmd:python agent.py --config {config}' --proposer 'sweep:vad.hangover_ms=100,200,300'
 ```
 
 <a id="hotato-ingest"></a>
@@ -403,6 +468,7 @@ Exit codes:
 Example:
 
 ```bash
+hotato mock init toolmock.json
 hotato mock init toolmock.json --format json
 hotato mock serve toolmock.json --format json
 ```
@@ -490,6 +556,26 @@ hotato redteam --list
 hotato redteam --chat http://localhost:8080/chat
 ```
 
+<a id="hotato-release"></a>
+
+## hotato release
+
+compare two releases from the registry per dimension (hotato release compare)
+
+Subcommands: `release compare`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato release compare support-v3-rc1 support-v3-rc2
+```
+
 <a id="hotato-scenario"></a>
 
 ## hotato scenario
@@ -551,4 +637,26 @@ Example:
 
 ```bash
 hotato suite run smoke.suite.json --agent support-v3 --out suite-out
+```
+
+<a id="hotato-ui"></a>
+
+## hotato ui
+
+Open the console on this machine. It lists your calls, shows a page per call with the recording and transcript, and has trends, the review queue, workspaces and roles, redaction and the audit log. One command, a SQLite file, no Docker, no account; nothing leaves the machine.
+
+Subcommands: `ui import`, `ui sync-store`.
+
+Flags: `--port`, `--dir`, `--host`, `--no-open`, `--demo`, `--watch`, `--no-store`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato ui --demo
 ```

@@ -1,0 +1,135 @@
+# Run the team server yourself
+
+`hotato cloud serve` runs the hotato console for a team: accounts,
+organisations, roles, projects and API tokens, on a shared database. It is the
+same app as `hotato ui` (the one-machine console, [LOCAL-UI.md](LOCAL-UI.md)),
+installed with pip and run as one Python process.
+
+## Install
+
+```bash
+pip install 'hotato[cloud]'
+```
+
+The `cloud` extra adds the web stack and the Postgres driver (psycopg).
+`hotato cloud push` needs no extra; a CI machine can push with a plain
+`pip install hotato`.
+
+## Settings
+
+The server reads its settings from the environment.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `HOTATO_CLOUD_SECRET` | yes | at least 16 characters; encrypts stored provider keys, seals cookies and signs forms. Changing it signs everyone out. |
+| `DATABASE_URL` | for a team | the database. Default `sqlite:///hotato-cloud.sqlite3` in the working directory. Postgres: `postgresql://USER:PASSWORD@HOST:5432/DB` (`postgres://` is accepted too). |
+| `HOTATO_CLOUD_ARTIFACT_DIR` | no | where call recordings are kept (default `hotato-cloud-artifacts` in the working directory) |
+| `HOTATO_CLOUD_PUBLIC_URL` | no | the address people open, for example `https://hotato.example.com`; alert links point under it |
+| `HOTATO_CLOUD_ADMIN_TOKEN` | no | whoever enters it on `/signup` creates the first account (`HOTATO_CLOUD_ADMIN_TOKEN_FILE` reads it from a file) |
+| `HOTATO_CLOUD_ALLOW_SIGNUP` | no | `true` lets anyone who reaches `/signup` create an account. Default off: people join by invite. |
+
+Generate a secret:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+The full list (email sign-in, SMTP for alerts, rate limits, connection pool,
+JSON logs) is in the docstring of `src/hotato/cloud/config.py`.
+
+## Start it
+
+```bash
+export HOTATO_CLOUD_SECRET='...'
+export DATABASE_URL='postgresql://hotato:...@db.internal:5432/hotato'
+hotato cloud serve --host 127.0.0.1 --port 8080
+```
+
+The server creates its tables on first start, and adds any new columns when a
+newer hotato starts against an older database. Without `DATABASE_URL` it uses
+a SQLite file, which suits one person trying it out.
+
+## The first account
+
+Create it from the command line before anyone else can reach the server:
+
+```bash
+hotato cloud admin create-user you@example.com --org 'My team'
+```
+
+It asks for the password (or reads `HOTATO_CLOUD_NEW_PASSWORD` in a script)
+and prints the first project's id. Run it with the same `HOTATO_CLOUD_SECRET`
+and `DATABASE_URL` as the server.
+
+While the server has no account, `serve` on a loopback address (`127.0.0.1`,
+`localhost`, `::1`) lets the first visitor of `/signup` create it. A reverse
+proxy on the same machine reaches that loopback address, so create the first
+account (or set `HOTATO_CLOUD_ADMIN_TOKEN`) before the proxy goes live. On any
+other address the first account needs the admin token or `create-user`.
+
+## Push results to it
+
+In a project's **Settings**, create an API token. Then, from any machine:
+
+```bash
+hotato cloud push ./hotato-output --url https://hotato.example.com \
+  --project PROJECT_ID --token "$HOTATO_CLOUD_TOKEN"
+```
+
+`push` sends every `hotato.testrun.v1` and `hotato.monitorevent.v1` file under
+the path and names the files it skips. `--url`, `--project` and `--token` can
+come from `HOTATO_CLOUD_URL`, `HOTATO_CLOUD_PROJECT` and `HOTATO_CLOUD_TOKEN`.
+It refuses to send the token over plain `http` to a host that is not local,
+unless `--allow-insecure` is given.
+
+## Behind a TLS reverse proxy
+
+Keep `serve` on `127.0.0.1` and let a reverse proxy (nginx, Caddy, a load
+balancer) terminate TLS and forward to `http://127.0.0.1:8080`. Then tell the
+server what the proxy sends:
+
+| Variable | Effect |
+|---|---|
+| `HOTATO_CLOUD_TRUST_PROXY=true` | the client address is the last `X-Forwarded-For` entry, and `X-Forwarded-Proto: https` marks cookies `Secure`. Set it only when every request comes through the proxy. |
+| `HOTATO_CLOUD_SECURE_COOKIES=true` | always mark cookies `Secure`, whatever the request says |
+| `HOTATO_CLOUD_PROXY_SECRET` | a shared secret (16+ characters) the proxy sends in `X-Hotato-Proxy-Secret`; requests that carry it are counted from `X-Hotato-Client-IP` (else `CF-Connecting-IP`) |
+| `HOTATO_CLOUD_PUBLIC_URL` | the `https://` address the proxy serves |
+
+The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
+and the audit log record.
+
+## Scheduled work
+
+Production monitors, scheduled test sets, webhook retries and queued test runs
+run when the worker runs. Start it every minute from cron or a systemd timer,
+with the server's environment:
+
+```bash
+python -m hotato.cloud worker
+```
+
+Retention policies and the purge of deleted workspaces run once a day:
+
+```bash
+python -m hotato.cloud.retention
+```
+
+## The demo organisation
+
+`/demo` opens one organisation read-only, without an account. Fill it with
+example data from the recordings bundled with hotato:
+
+```bash
+HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
+```
+
+With the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`, this creates the
+organisation `demo` (or fills an existing one with that id or name) and
+prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
+Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
+`/demo` answers 404.
+
+## Back up and upgrade
+
+Back up the database and the artifact directory together. To upgrade, stop the
+server, `pip install -U 'hotato[cloud]'`, and start it again.

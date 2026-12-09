@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Upload recordings - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<h1>Upload recordings</h1>
+<p class="sub">Drop in two-channel call recordings (caller on one channel, agent on the other). Each one is scored like a call from a connected platform and lands in Calls.</p>
+
+{% if upload_error %}<p class="err" role="alert">{{ upload_error }}</p>{% endif %}
+{% if results %}
+<section class="card" aria-labelledby="res"><h2 id="res">Results</h2>
+<ul>
+{% for r in results %}
+<li>
+{% if r.status == 'scored' %}<span class="chip pass">scored</span> <a href="/p/{{ project.id }}/calls/{{ r.pk }}">{{ r.name }}</a>
+{% elif r.status == 'duplicate' %}<span class="chip">already uploaded</span> <a href="/p/{{ project.id }}/calls/{{ r.pk }}">{{ r.name }}</a>
+{% elif r.status == 'unsupported' %}<span class="chip fail">not read</span> {{ r.name }}: use one of {{ extensions|join(' ') }}
+{% elif r.status == 'too_big' %}<span class="chip fail">too large</span> {{ r.name }}: the limit is {{ max_mb }} MB a file
+{% else %}<span class="chip fail">not read</span> {{ r.name }}: this is not a recording hotato can score (two channels, with speech on both)
+{% endif %}
+</li>
+{% endfor %}
+</ul>
+<p class="actions"><a class="btn" href="/p/{{ project.id }}/calls">Open Calls</a></p>
+</section>
+{% endif %}
+
+{% if ctx.can_run %}
+<section class="card" aria-labelledby="up"><h2 id="up">Choose recordings</h2>
+<form method="post" action="/p/{{ project.id }}/upload" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="files">Up to {{ max_files }} files, {{ max_mb }} MB each ({{ extensions|join(' ') }})</label>
+  <input id="files" name="files" type="file" multiple required accept="{{ extensions|join(',') }}">
+  <p><button type="submit">Upload and score</button></p>
+</form>
+<p class="muted">The same file uploaded twice is one call.</p>
+</section>
+{% else %}
+<p class="muted">Members and owners upload recordings.</p>
+{% endif %}
+<p class="muted">Calls from a voice platform arrive on their own once you <a href="/p/{{ project.id }}/onboarding">connect it</a>.</p>
+{% endblock %}

@@ -21,6 +21,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato mock init|serve|calls`: a local mock server for the tools a voice agent calls during a simulated call, with conditional canned responses, delays, a seeded failure rate and a JSONL call log you can assert on (`--expect-tool`). Standard library only.
 - `hotato simulate` is back: render a scenario into labelled `origin=simulated` conversations, run its variation matrix, voice the caller with `--audio` (tone, Piper or Kokoro voices, background noise, phone-line effects, DTMF), or drive a chat agent with `--chat`. It is a registered command (`src/hotato/sim/`, `src/hotato/commands/simulate.py`); the removal line for `simulate` is gone. See `docs/SIMULATE.md`.
 - `hotato persona build|list` and `hotato simulate --persona FILE`: a persona from an accent (Kokoro/Piper voice), a background setting, a phone line, an interruption style and an emotion (speaking-rate multiplier and pitch shift).
+- `hotato ui`: the console on your machine again (restored from 1.27): calls list, call page with audio, waveform and turn timeline, trends, review queue, workspaces and roles, redaction, audit log, on one SQLite file with no Docker. It also lists the calls in the local results store (`hotato ui sync-store`, `--no-store`). `hotato cloud` (serve, push, admin) returns for a team server on Postgres. Needs `pip install 'hotato[ui]'`; the core stays standard-library only. See `docs/LOCAL-UI.md`.
 - `hotato redteam`: 21 adversarial probes in four categories (prompt injection, jailbreak, PII extraction, off-policy requests), run against a chat agent endpoint and scored per reply by a deterministic built-in scorer, with an optional local-model judge for undecided probes that never replaces the deterministic verdict, and written to the local results store. Probe wording is adapted from garak (Apache-2.0) and PyRIT (MIT); see NOTICE and `docs/REDTEAM.md`.
 - `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe`, and replaces the removal line of a command of the same name. See `docs/CONTRIBUTING-PACKAGES.md`.
 - `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations.
@@ -37,8 +38,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Changed
 - Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.
 - The drive module places a billable call only with `HOTATO_DRIVE_OPT_IN=1`.
+- `hotato cloud`: cookie values are now sealed with a key derived from `HOTATO_CLOUD_SECRET`, so changing that secret signs everyone out. An artifact the server rejects gets a 422 with a fixed body; the reason goes to the server log only.
 
 ### Fixed
+- `hotato simulate` given a test case from `hotato generate` says what the file is, that `hotato test run` runs it, and that `hotato scenario generate` turns a prompt into simulate scenarios.
 - `hotato.store`: several processes writing at once no longer fail with "database is locked" on a slow disk. The store runs SQLite's WAL mode with `synchronous=NORMAL`, which stays corruption-safe and does not wait for an fsync on every commit.
 - A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.
 - `docs/RETIRED.md` no longer says commands moved to a private repo for commands that are back (`doctor` is listed as running, and the page says that returned commands are not listed).
@@ -63,6 +66,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Documented
 - ElevenLabs: the conversation audio endpoint documents no per-party channels (checked 8 Dec 2026), so `hotato scan --from elevenlabs` stays on the mono path with `--allow-mono`; see `docs/INTEGRATIONS.md`.
+- `hotato prove --ab` (also `hotato ab`): the same pinned calls, and optionally the same caller variants, replayed against two agent versions; reports each pass rate, the difference with a Newcombe interval, the paired McNemar p-value and a verdict that is `b_better` or `b_worse` only when the interval excludes zero. See `docs/AB.md`.
+- `hotato improve`: a loop where a proposer (your coding agent via `cmd:`, the local model, or a value sweep) suggests a changed prompt or settings file, the suite is replayed against it, and the better one is kept; writes `improve.patch` and never your config or any vendor. See `docs/IMPROVE.md`.
+- `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 
 ## [2.0.1](https://github.com/attenlabs/hotato/compare/v2.0.0...v2.0.1) (2026-12-08)
 
