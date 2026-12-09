@@ -17,7 +17,7 @@ readme = "README.pypi.md"
 # every future Python. tests/test_python_support_policy.py holds this in lockstep.
 requires-python = ">=3.9"
 license = "MIT"
-license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"]
+license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "LICENSES/*.txt"]
 authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
     "hotato", "voice-ai", "voice-agents", "voice-agent-testing",
@@ -111,7 +111,7 @@ sign = ["cryptography>=41"]
 # MIT, wespeaker embedding CC-BY-4.0, torch BSD-3-Clause, torchaudio BSD-2-Clause,
 # nemo-toolkit Apache-2.0, Sortformer STREAMING v2 CC-BY-4.0 (v1 offline is
 # CC-BY-NC -> never ship it), pyannoteAI hosted terms (verify before egress).
-diarize = ["pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "numpy>=1.21"]  # default (needs system ffmpeg)
+diarize = ['pyannote.audio>=4.0; python_version >= "3.10"', "torch>=2.8", "torchaudio>=2.8", "numpy>=1.21"]  # default (needs system ffmpeg)
 diarize-sortformer = ["nemo-toolkit[asr]>=2.7", "torch>=2.8", "numpy>=1.21"]        # best self-hostable on phone, GPU
 diarize-hosted = ["pyannoteai-sdk>=0.3"]                                            # hosted, egress opt-in
 # OPTIONAL, NON-REFERENCE transcript CONTEXT layer (faster-whisper / CTranslate2).
@@ -141,7 +141,10 @@ judge = []
 # [augment]: audiomentations colored-noise backend (MIT) instead of the stdlib
 # mixer. Absent either extra, the flag that needs it exits 2 with the install
 # line; nothing falls back silently to another engine.
-kokoro = ["kokoro>=0.9"]
+# Python floors (environment markers): Kokoro publishes for 3.10-3.12 only, so on
+# 3.9 and 3.13+ the extra installs without it and `--tts kokoro` exits 2 with the
+# install line; the stdlib 'tone' engine still runs.
+kokoro = ['kokoro>=0.9; python_version >= "3.10" and python_version < "3.13"']
 augment = ["audiomentations>=0.35", "numpy>=1.21"]
 # ---- the parity packages (Dec 2026): one extra per command they register ----
 # Each command a package registers (hotato/commands/, docs/CONTRIBUTING-PACKAGES.md)
@@ -151,7 +154,10 @@ augment = ["audiomentations>=0.35", "numpy>=1.21"]
 # `pip install 'hotato[NAME]'` resolves the same way for every command.
 # [sim] simulated callers: Kokoro-82M voices (Apache-2.0), faster-whisper ears (MIT),
 # Pipecat caller pipeline for web calls (BSD-2), audiomentations noise (MIT).
-sim = ["kokoro>=0.9", "faster-whisper>=1.0", "pipecat-ai", "audiomentations>=0.35", "numpy>=1.21"]
+# Floors: Kokoro 3.10-3.12, Pipecat 3.10+ (on 3.9 only a 2024 Pipecat resolves, too old
+# for the caller pipeline); faster-whisper and audiomentations install on 3.9+.
+sim = ['kokoro>=0.9; python_version >= "3.10" and python_version < "3.13"', "faster-whisper>=1.0",
+       'pipecat-ai; python_version >= "3.10"', "audiomentations>=0.35", "numpy>=1.21"]
 # [redact] PII leakage checks and redaction: Presidio (MIT).
 redact = ["presidio-analyzer>=2.2", "presidio-anonymizer>=2.2"]
 # [monitor] production monitor: pullers, rules, webhook/Slack/email alerts are stdlib.
@@ -176,8 +182,32 @@ redteam = []
 improve = []
 # [integrations] platform integrations (ElevenLabs two-channel, HTTP API): stdlib.
 integrations = []
-# Everything a contributor might want to exercise the live capture paths locally.
-all = ["livekit", "livekit-agents", "pipecat-ai", "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20", "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41", "pyannote.audio>=4.0", "torch>=2.8", "torchaudio>=2.8", "faster-whisper>=1.0"]
+# `all` = every extra above except `dev` and the two diarization alternatives
+# (`diarize-sortformer`: NeMo on a GPU; `diarize-hosted`: sends audio to a hosted
+# service, so it is never pulled in by a catch-all). tests/test_extras.py keeps it
+# equal to that union, markers included, so a new extra cannot be left out.
+all = [
+    # live capture and test integrations
+    "livekit", "livekit-agents", "pipecat-ai",
+    # otel, neural, sign
+    "opentelemetry-sdk>=1.20", "opentelemetry-exporter-otlp-proto-http>=1.20",
+    "onnxruntime>=1.16", "numpy>=1.21", "cryptography>=41",
+    # diarize, transcribe
+    'pyannote.audio>=4.0; python_version >= "3.10"', "torch>=2.8", "torchaudio>=2.8",
+    "faster-whisper>=1.0",
+    # kokoro, augment, sim
+    'kokoro>=0.9; python_version >= "3.10" and python_version < "3.13"',
+    "audiomentations>=0.35", 'pipecat-ai; python_version >= "3.10"',
+    # redact
+    "presidio-analyzer>=2.2", "presidio-anonymizer>=2.2",
+    # ui, cloud
+    "fastapi>=0.110", "uvicorn>=0.29", "jinja2>=3.1", "sqlalchemy>=2.0", "argon2-cffi>=23.1",
+    "python-multipart>=0.0.9", "httpx>=0.27", "psycopg[binary]>=3.1",
+    # sso
+    "joserfc>=1.0", "dnspython>=2.4",
+    # load
+    "aiortc>=1.9",
+]
 
 [project.scripts]
 hotato = "hotato.cli:main"

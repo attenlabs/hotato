@@ -434,6 +434,7 @@ hotato simulate demo.scenario.json --persona persona.json --audio --tts kokoro -
 | Choice | What it does |
 |---|---|
 | `--accent` | picks the caller's voice for the chosen engine (Kokoro and Piper voices; `persona list` shows the labels) |
+| `--language` | the caller's language as a locale (es-ES, fr-FR, ja-JP, ...): picks a Kokoro voice for it; the scenario's scripted lines must be written in that language |
 | `--background` | a noise bed at an SNR: quiet, office, cafe, call-centre, street, car, crowd, wind, or `file` (your own clips under `--noise-dir`, e.g. MUSAN; nothing is bundled or downloaded) |
 | `--line` | the phone line: clean, phone (G.711 mu-law, 8 kHz), landline (A-law, narrowband), poor (mu-law with 5% packet loss and clipping) |
 | `--interruption` | none, occasional or frequent; adds barge-ins only when the scenario declares none |
@@ -464,6 +465,14 @@ calls from the spec's seeded generator, so the same spec and request order give
 the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
+
+## Record runs in the results store
+
+`hotato simulate ... --record` also writes the run to the local results store
+(`$HOTATO_STORE`, else `~/.hotato/hotato.db`): one run, one call per produced
+conversation (platform `simulated`, tagged `simulated`) and one result with the
+command's JSON. Without `--record` nothing is written. The caller is scripted, so
+no model writes its words and nothing here calls a language model.
 
 ## Keypad presses and IVR menus
 

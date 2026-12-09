@@ -110,3 +110,4 @@ recursive-exclude tests test_*_card.py
 exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
 include NOTICE THIRD-PARTY-NOTICES.md
+recursive-include LICENSES *.txt

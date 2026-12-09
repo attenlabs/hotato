@@ -63,5 +63,18 @@
   "judge": [
     "hotato judge run --pack task-completion --transcript call.json",
     "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
+  ],
+  "redteam": [
+    "hotato redteam --list",
+    "hotato redteam --chat http://localhost:8080/chat"
+  ],
+  "load": [
+    "hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/"
+  ],
+  "doctor": [
+    "hotato doctor --for judge"
+  ],
+  "models": [
+    "hotato models pull qwen2.5:7b"
   ]
 }

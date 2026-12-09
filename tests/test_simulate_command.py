@@ -52,3 +52,23 @@ def test_bad_input_exits_2(tmp_path, capsys, monkeypatch):
     assert run(["simulate"], capsys)[0] == 2
     assert run(["simulate", "--audio", "--example"], capsys)[0] == 2  # --audio needs --out
     assert run(["simulate", "--example", "--chat", "http://example.com/x"], capsys)[0] == 2
+
+
+def test_record_writes_the_run_to_the_store(tmp_path, capsys, monkeypatch):
+    from hotato import store
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "h.db"))
+    run(["simulate", "--init", "d.json"], capsys)
+    rc, out, _ = run(["simulate", "d.json", "--record", "--format", "json"], capsys)
+    assert rc == 0 and json.loads(out)["store"]["run_id"] >= 1
+    with store.open_store() as db:
+        assert [r["kind"] for r in db.runs()] == ["simulate"]
+        calls = db.calls()
+        assert calls[0]["platform"] == "simulated"
+        res = db.results()
+        assert res[0]["kind"] == "simulate" and res[0]["ok"] in (1, True)
+    # without --record nothing is written
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "none.db"))
+    run(["simulate", "d.json"], capsys)
+    assert not (tmp_path / "none.db").exists()
