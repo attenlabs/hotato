@@ -8,7 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
-## [2.1.0](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.0) (2026-12-09)
+## [2.1.1](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.1) (2026-12-09)
+
+The first release of this work on PyPI. The v2.1.0 tag was cut but not published: the Windows and Python 3.10 fixes below came first.
 
 ### Added
 - A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
