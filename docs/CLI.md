@@ -262,6 +262,12 @@ write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a 
 
 Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`, `--knowledge`, `--max`, `--name`, `--call-id`, `--out`, `--force`, `--llm`, `--format`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -275,6 +281,12 @@ hotato generate --describe "the caller interrupts while the agent reads back the
 a local mock server for the tools your agent calls during a simulated call
 
 Subcommands: `mock init`, `mock serve`, `mock calls`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -290,6 +302,12 @@ build the simulated caller's persona: accent, background, line, interruptions, e
 
 Subcommands: `persona build`, `persona list`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -303,6 +321,12 @@ hotato persona list
 write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files
 
 Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -320,6 +344,12 @@ Arguments: `scenario`.
 
 Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -333,6 +363,12 @@ hotato simulate --example --out ./sim
 run a suite.v1 of conversation-tests and write a per-dimension report
 
 Subcommands: `suite run`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
