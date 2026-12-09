@@ -466,3 +466,32 @@ def test_ingest_path_inside_sandbox_is_read(tmp_path, monkeypatch, capsys):
     ev = _write_json(tmp_path, "pc.json", {"recording_path": str(dst)})
     rc = ing.run_ingest("pipecat", event=str(ev), fmt="json")
     assert rc == 0
+
+
+def test_ingest_doc_webhook_handler_runs_hotato_ingest():
+    """The handler example in docs/INGEST.md shells out to a command line that
+    the shipped parser accepts as `hotato ingest` with --event and --out."""
+    import ast
+    import os
+    import re
+
+    doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "docs", "INGEST.md")
+    with open(doc, encoding="utf-8") as fh:
+        text = fh.read()
+    blocks = [b for b in re.findall(r"(?ms)^```python\n(.*?)^```$", text) if "Popen" in b]
+    assert len(blocks) == 1, "the webhook handler example is gone from docs/INGEST.md"
+    calls = [n for n in ast.walk(ast.parse(blocks[0]))
+             if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Popen"]
+    assert len(calls) == 1
+
+    def word(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        return "PLACEHOLDER-" + type(node).__name__  # a variable or f-string in the handler
+
+    argv = [word(n) for n in calls[0].args[0].elts]
+    assert argv[:2] == ["hotato", "ingest"]
+    args = cli.build_parser().parse_args(argv[1:])
+    assert args.stack == "vapi"
+    assert args.event.startswith("PLACEHOLDER-") and args.out.startswith("PLACEHOLDER-")

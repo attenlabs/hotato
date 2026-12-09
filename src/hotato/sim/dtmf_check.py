@@ -5,6 +5,8 @@ actually sent. Standard library only; reads 16-bit PCM WAV, any channel count
 from __future__ import annotations
 
 import math
+import struct
+import wave
 from typing import List, Tuple
 
 from hotato.simulate_channel import DTMF_FREQS
@@ -53,11 +55,18 @@ def decode(samples: List[float], rate: int, *, frame_ms: int = 40, min_ms: int =
 def decode_wav(path: str) -> Tuple[List[Tuple[str, float]], int]:
     from hotato import errors as _errors
 
-    with _errors.wav_read(path) as w:
-        if w.getsampwidth() != 2:
-            raise ValueError(f"{path}: expected 16-bit PCM")
-        ch, rate = w.getnchannels(), w.getframerate()
-        raw = w.readframes(w.getnframes())
+    try:
+        with _errors.wav_read(path) as w:
+            if w.getsampwidth() != 2:
+                raise ValueError(f"{path}: expected 16-bit PCM")
+            ch, rate = w.getnchannels(), w.getframerate()
+            raw = w.readframes(w.getnframes())
+    except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
+        # a non-WAV, empty or truncated file: bad input (exit 2), never a traceback
+        raise ValueError(
+            f"{path!r} is not a readable WAV ({str(exc) or 'no RIFF/WAVE header'}). "
+            "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
+        ) from exc
     import array
 
     a = array.array("h")

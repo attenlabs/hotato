@@ -84,6 +84,74 @@ def test_ab_buggy_vs_fixed(contracts, tmp_path, capsys):
     assert (tmp_path / "o" / "ab.json").exists() and (tmp_path / "o" / "ab.md").exists()
 
 
+def test_ab_labels_tell_two_versions_of_one_command_apart(contracts, tmp_path, capsys):
+    out = tmp_path / "o"
+    rc = cli.main(["ab", "--contracts", contracts,
+                   "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
+                   "--out", str(out), "--format", "json"])
+    assert rc == 0
+    res = json.loads(capsys.readouterr().out)
+    a, b = res["agent_a"], res["agent_b"]
+    assert a != b and a.endswith("--buggy") and b.endswith("--fixed")
+    assert a.startswith("cmd:python") and len(a) <= 80
+    title = (out / "ab.md").read_text(encoding="utf-8").splitlines()[0]
+    assert title == f"# A/B: {a} vs {b}"
+
+
+def test_agent_labels():
+    def t(*argv):
+        return {"kind": "cmd", "argv": list(argv), "display": "cmd:" + os.path.basename(argv[0])}
+
+    def labels(a, b):
+        return ab.agent_labels(t(*a), t(*b))
+
+    assert labels(["/usr/bin/python3", "agent.py", "--v1"], ["/usr/bin/python3", "agent.py", "--v2"]) == (
+        "cmd:python3 ... --v1", "cmd:python3 ... --v2")
+    # a changed value keeps its flag; settings whose names merely contain a word
+    # like "tokens" or "keyframes" stay visible
+    assert labels(["python", "a.py", "--max-tokens", "256"], ["python", "a.py", "--max-tokens", "512"]) == (
+        "cmd:python ... --max-tokens 256", "cmd:python ... --max-tokens 512")
+    assert labels(["python", "a.py", "--keyframes", "3"], ["python", "a.py", "--keyframes", "5"])[1].endswith("5")
+    # two interpreters with the same name: the directory is what differs
+    la, lb = labels(["/opt/a/python", "agent.py"], ["/opt/b/python", "agent.py"])
+    assert la == "cmd:python ... /opt/a/python" and lb == "cmd:python ... /opt/b/python"
+    # B adds a flag: A is the base
+    assert labels(["python", "a.py"], ["python", "a.py", "--fast"]) == ("cmd:python (A)", "cmd:python ... --fast")
+
+
+def test_agent_labels_never_show_a_credential():
+    def t(*argv):
+        return {"kind": "cmd", "argv": list(argv), "display": "cmd:" + os.path.basename(argv[0])}
+
+    s1, s2 = "Q" * 6 + "one", "Q" * 6 + "two"      # fake credentials, made at runtime
+    tok = "s" + "k-" + "Q" * 10
+    hdr = "Author" + "ization: " + "Bear" + "er "
+    url = "htt" + "ps://u:%s@h/x?sig=%s"
+    mixed1, mixed2 = "abcdEFGH1234ijklMNOP5678", "zyxwVUTS9876rqpoNMLK5432"
+    cases = [
+        (["--api-key", tok, "--v1"], ["--api-key", tok, "--v2"]),
+        (["-k", s1], ["-k", s2]),
+        (["--api-key", s1], ["--api-key=" + s2]),
+        (["-H", hdr + s1], ["-H", hdr + s2]),
+        (["--pass", s1], ["--pass", s2]),
+        (["--url=" + url % (s1, 1)], ["--url=" + url % (s2, 2)]),
+        (["MYPASS=" + s1], ["MYPASS=" + s2]),
+        (["--opt", "key:" + s1], ["--opt", "key:" + s2]),
+        (["--v1", mixed1], ["--v2", mixed2]),
+        (["Bear" + "er", s1], ["Bear" + "er", s2]),
+        (["PW=" + s1], ["PW=" + s2]),
+        (["--api-key", "-" + s1], ["--api-key", "-" + s2]),
+        (["--api-key", "--", s1], ["--api-key", "--", s2]),
+        (["--data=pass" + "word=" + s1], ["--data=pass" + "word=" + s2]),
+    ]
+    for a, b in cases:
+        la, lb = ab.agent_labels(t("python", "a.py", *a), t("python", "a.py", *b))
+        assert "QQQQQQ" not in la + lb and mixed1 not in la and mixed2 not in lb, (la, lb)
+        assert la != lb, (la, lb)
+    ws = {"kind": "ws", "display": "ws://127.0.0.1:9000/agent"}
+    assert ab.agent_labels(ws, ws) == ("ws://127.0.0.1:9000/agent",) * 2
+
+
 def test_ab_same_agent_no_difference_and_fail_on_worse(contracts, tmp_path, capsys):
     base = ["ab", "--contracts", contracts, "--out", str(tmp_path / "o")]
     assert cli.main(base + ["--agent-a", _agent("fixed"), "--agent-b", _agent("fixed")]) == 0
