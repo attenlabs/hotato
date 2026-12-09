@@ -425,7 +425,13 @@ Full scope, artifacts, commands, and claim ceiling:
 ## MCP server
 
 `hotato-mcp` (or `python -m hotato.mcp_server`) speaks MCP over stdio and
-serves one tool per public command: `check`, `scan`, `pin`, `prove`, `init`.
+serves one tool per job: `check`, `scan`, `pin`, `prove`, `init` (the core loop),
+then `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. A
+tool is listed only when its command is installed; a tool that spans several
+commands takes an `action` (or `mode`). Remote targets
+(`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls (`HOTATO_MCP_ALLOW_TELEPHONY=1`)
+and alerts (`send_alerts=true`) stay off until the operator turns them on, and long
+runs stop after `timeout_sec`.
 Install: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).
 
 Each tool takes the command's main flags as JSON properties (plus

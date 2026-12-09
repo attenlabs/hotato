@@ -12,6 +12,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
 - One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. Steps for `ui` and `prove --ab` turn on when those commands are registered.
 - `docs/EGRESS.md` is rewritten for the current package: every module that can open a connection, start a server or download weights, with the command or flag that turns it on and its default. A test fails when a module with a network path is not listed.
+- `hotato-mcp` has one tool per job beyond the core loop: `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. Each takes an `action` (or `mode`) and is listed only when its command is installed. Long runs stop after `timeout_sec`; remote targets, paid phone calls and alerts stay off until the operator sets `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`, `HOTATO_MCP_ALLOW_TELEPHONY=1` or the call passes `send_alerts=true`. The server also offers two prompts, `simulate_before_release` and `watch_production`.
+- Two Agent Skills, `simulate-before-release` and `watch-production-calls`, mirrored into the Claude Code plugin.
+- `hotato init` writes a "Beyond the core loop" block into the AGENTS.md section (and `init --agents` into its registration) naming the simulate, judge, red-team, version comparison (`ab`), load, monitor and console commands this install has; a line whose command is not installed is left out.
 - `hotato simulate --record`: write the run to the local results store, labelled simulated.
 - `hotato persona build --language LOCALE`: a simulated caller in another language (Kokoro voices for the locales listed by `hotato persona list`).
 - `hotato persona build --dtmf --ivr-path` and `hotato dtmf decode`: keypad presses and IVR menu paths for a simulated caller, and a decoder that reads the keys back out of a WAV to check them.
@@ -55,6 +58,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato generate --from-prompt` writes cases that carry `kind: hotato.test-case`, and `hotato scenario validate DIR` accepts them, reads a generate folder's `scenarios/` and skips its `evaluators.json` and `prompt-tests.json`, so generate then validate exits 0.
 - `hotato persona` and `hotato mock` and every subcommand end their help with an `Exit codes:` line; `hotato load telephony` and `hotato load caller` take `--format`.
 - `hotato.llm.is_local_url` no longer treats the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) as local; only loopback, private, link-local, unique-local and localhost names are.
+- Windows and Python 3.10 fixes: `hotato improve --proposer cmd:` keeps the backslashes of a Windows path (it split with POSIX escaping); the `hotato-mcp` tools stop a run that overruns `timeout_sec`, or a console that does not start, as a whole process tree on Windows (`taskkill /T`; `os.killpg` is POSIX only), and check whether the console is running without `os.kill(pid, 0)`, which on Windows sends Ctrl+C; `hotato init` loads when `tomllib` is missing or its import is refused with `ImportError`.
 
 ## [2.0.2](https://github.com/attenlabs/hotato/compare/v2.0.1...v2.0.2) (2026-12-08)
 

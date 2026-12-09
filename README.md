@@ -149,8 +149,8 @@ hotato is built to be run by coding agents; [AGENTS.md](AGENTS.md) is written fo
 
 | Surface | How |
 |---|---|
-| MCP server | `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`), one tool each for `check`, `scan`, `pin`, `prove` and `init`. Claude Code: `claude mcp add hotato -- uvx hotato-mcp` |
-| Claude Code plugin | `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato` (the server plus three skills) |
+| MCP server | `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`), one tool per job: `check`, `scan`, `pin`, `prove`, `init`, then `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. Claude Code: `claude mcp add hotato -- uvx hotato-mcp` |
+| Claude Code plugin | `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato` (the server plus five skills) |
 | Agent Skills | [skills/](skills/) for finding the talk-over, pinning it and proving the fix, and adding the CI check |
 | In your repo | `hotato init` adds a marked hotato section to AGENTS.md (and CLAUDE.md), so every agent working there runs the checks |
 | Machine output | `--format json` on every command, exit codes 0 pass, 1 fail, 2 refused |
