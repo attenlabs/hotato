@@ -413,7 +413,7 @@ def test_simulate_list_example_run_and_a_seeded_repeat(chdir):
 def test_simulate_takes_an_inline_persona_object(chdir):
     out = call("simulate", {"action": "example", "out": "p", "persona": {"name": "rushed", "emotion": "impatient",
                                                                           "line": "phone"}})
-    assert out["exit_code"] == 0 and "--persona p/persona.json" in out["command"]
+    assert out["exit_code"] == 0 and f"--persona {os.path.join('p', 'persona.json')}" in out["command"]
     doc = json.loads((chdir / "p" / "persona.json").read_text())
     assert doc["name"] == "rushed"
     bad = call("simulate", {"action": "example", "persona": {"name": "x", "accent": "no-such-accent"}})
@@ -547,8 +547,8 @@ def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir
     code = f"import os,time;open({str(pidfile)!r},'w').write(str(os.getpid()));time.sleep(120)"
     real = subprocess.Popen
 
-    def popen(cmd, *a, **k):
-        return real([sys.executable, "-c", code], *a, **k)
+    def popen(cmd, *a, **k):  # only the hotato child: Windows stops the tree with taskkill
+        return real([sys.executable, "-c", code] if cmd[1:3] == ["-m", "hotato"] else cmd, *a, **k)
     monkeypatch.setattr(mcp_tools.subprocess, "Popen", popen)
     started = time.monotonic()
     out = call("monitor", {"stack": "vapi", "timeout_sec": 10})
@@ -556,14 +556,67 @@ def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir
     assert out["ok"] is False and out["exit_code"] == 2
     assert "timed out after 10 s" in out["stderr"] and "hotato monitor run --once" in out["stderr"]
     pid = int(pidfile.read_text())
-    for _ in range(50):
+
+    def gone():
+        if os.name == "nt":  # os.kill(pid, 0) sends CTRL_C_EVENT there; it is not a probe
+            return not mcp_tools._alive(pid)
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
+            return True
+        return False
+    for _ in range(50):
+        if gone():
             break
         time.sleep(0.1)
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert gone()
+
+
+def test_a_child_leads_its_own_group_and_a_stop_ends_the_tree_on_each_os(monkeypatch):
+    monkeypatch.setattr(mcp_tools.os, "name", "posix")
+    assert mcp_tools._group_kwargs() == {"start_new_session": True}
+    sent = []
+    monkeypatch.setattr(mcp_tools.os, "killpg", lambda pid, sig: sent.append((pid, sig)), raising=False)
+    assert mcp_tools._stop_tree(41, hard=True) and mcp_tools._stop_tree(42, hard=False)
+    assert sent == [(41, mcp_tools.signal.SIGKILL), (42, mcp_tools.signal.SIGTERM)]
+
+    def no_group(pid, sig):
+        raise ProcessLookupError(pid)
+    monkeypatch.setattr(mcp_tools.os, "killpg", no_group, raising=False)
+    assert mcp_tools._stop_tree(43, hard=True) is False
+
+    monkeypatch.setattr(mcp_tools.os, "name", "nt")
+    assert mcp_tools._group_kwargs() == {"creationflags": 0x00000200}  # CREATE_NEW_PROCESS_GROUP
+    runs = []
+
+    def run(argv, **k):
+        runs.append((argv, k))
+        return types.SimpleNamespace(returncode=0 if argv[-1] == "44" else 128)
+    monkeypatch.setattr(mcp_tools.subprocess, "run", run)
+    assert mcp_tools._stop_tree(44, hard=True) is True
+    assert mcp_tools._stop_tree(45, hard=False) is False  # taskkill could not find it
+    assert [a for a, _ in runs] == [["taskkill", "/T", "/F", "/PID", "44"], ["taskkill", "/T", "/F", "/PID", "45"]]
+    assert all(k["timeout"] and k["stdin"] == subprocess.DEVNULL for _, k in runs)
+
+
+def test_a_timed_out_child_is_still_killed_when_the_tree_stop_fails(chdir, monkeypatch):
+    killed = []
+
+    class Child:
+        pid = 4242
+        returncode = -9
+
+        def communicate(self, timeout=None):
+            if timeout is not None and not killed:
+                raise subprocess.TimeoutExpired("hotato", timeout)
+            return "", ""
+
+        def kill(self):
+            killed.append(self.pid)
+    monkeypatch.setattr(mcp_tools.subprocess, "Popen", lambda *a, **k: Child())
+    monkeypatch.setattr(mcp_tools, "_stop_tree", lambda pid, hard: False)
+    out = call("monitor", {"stack": "vapi", "timeout_sec": 10})
+    assert killed == [4242] and out["exit_code"] == 2 and "timed out after 10 s" in out["stderr"]
 
 
 # --- the console tool --------------------------------------------------------------------
