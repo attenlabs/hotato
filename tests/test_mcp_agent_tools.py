@@ -574,6 +574,8 @@ def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir
 
 def test_a_child_leads_its_own_group_and_a_stop_ends_the_tree_on_each_os(monkeypatch):
     monkeypatch.setattr(mcp_tools.os, "name", "posix")
+    # the POSIX branch on any host: Windows has no SIGKILL, so give it the POSIX value
+    monkeypatch.setattr(mcp_tools.signal, "SIGKILL", getattr(mcp_tools.signal, "SIGKILL", 9), raising=False)
     assert mcp_tools._group_kwargs() == {"start_new_session": True}
     sent = []
     monkeypatch.setattr(mcp_tools.os, "killpg", lambda pid, sig: sent.append((pid, sig)), raising=False)
