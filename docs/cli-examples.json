@@ -59,5 +59,9 @@
   ],
   "dtmf": [
     "hotato dtmf decode caller.wav --expect 4821#"
+  ],
+  "judge": [
+    "hotato judge run --pack task-completion --transcript call.json",
+    "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
   ]
 }

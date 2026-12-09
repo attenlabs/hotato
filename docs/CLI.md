@@ -29,6 +29,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
+| [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
@@ -315,6 +316,27 @@ Example:
 
 ```bash
 hotato ingest --stack vapi --event payload.json
+```
+
+<a id="hotato-judge"></a>
+
+## hotato judge
+
+Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
+
+Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato judge run --pack task-completion --transcript call.json
+hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
 ```
 
 <a id="hotato-mock"></a>
