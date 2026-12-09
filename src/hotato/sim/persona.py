@@ -66,6 +66,12 @@ _LINE_CHANNELS: Dict[str, Optional[Dict[str, Any]]] = {
 }
 
 
+def languages() -> List[str]:
+    from hotato import simulate_voices as _v
+
+    return sorted(k for k, v in _v.LOCALE_VOICES.items() if "kokoro" in v)
+
+
 def accents() -> List[str]:
     from hotato import simulate_voices as _v
 
@@ -78,6 +84,7 @@ def build_persona(name: str, *, accent: Optional[str] = None,
                   line: Optional[str] = None, interruption: Optional[str] = None,
                   emotion: Optional[str] = None, rate: Optional[float] = None,
                   engine: Optional[str] = None, voice_id: Optional[str] = None,
+                  language: Optional[str] = None,
                   version: int = 1) -> Dict[str, Any]:
     """One persona block. Raises ``ValueError`` (exit 2) on an unknown choice."""
     if not name or not str(name).strip():
@@ -88,6 +95,15 @@ def build_persona(name: str, *, accent: Optional[str] = None,
         if accent not in known:
             raise ValueError(f"unknown accent {accent!r}; one of {', '.join(known)}")
         p["accent"] = accent
+    if language:
+        from hotato import simulate_voices as _v
+
+        table = {k: v for k, v in _v.LOCALE_VOICES.items() if "kokoro" in v}
+        if language not in table:
+            raise ValueError(f"unknown language {language!r}; one of {', '.join(sorted(table))}")
+        if voice_id or (engine and engine != "kokoro"):
+            raise ValueError("--language picks a Kokoro voice; do not combine it with --voice or another --engine")
+        engine, voice_id = "kokoro", table[language]["kokoro"]
     if engine or voice_id:
         voice: Dict[str, Any] = {}
         if engine:

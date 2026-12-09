@@ -32,6 +32,9 @@ def configure(parser):
     b.add_argument("--rate", type=float, default=None, help="base speaking rate (1.0 = normal)")
     b.add_argument("--engine", default=None, choices=("tone", "piper", "kokoro"),
                    help="voice engine (default: the simulate run's --tts)")
+    b.add_argument("--language", default=None,
+                   help="the caller's language as a locale (e.g. es-ES, fr-FR, ja-JP; see `persona list`); "
+                        "picks a Kokoro voice, so the scenario's scripted lines must be in that language")
     b.add_argument("--voice", default=None, help="a specific Piper or Kokoro voice id")
     b.add_argument("--out", default=None, metavar="FILE", help="write here (default: print)")
     b.add_argument("--force", action="store_true", help="overwrite --out")
@@ -48,6 +51,7 @@ def _menu():
 
     return {
         "accents": P.accents(),
+        "languages": P.languages(),
         "backgrounds": {k: {"kind": v[0], "snr_db": v[1]} for k, v in P.BACKGROUNDS.items()},
         "lines": list(P.LINES),
         "interruptions": list(P.INTERRUPTIONS),
@@ -66,6 +70,7 @@ def run(args) -> int:
             print(json.dumps(m, indent=2))
             return 0
         print("accents:       " + ", ".join(m["accents"]))
+        print("languages:     " + ", ".join(m["languages"]))
         print("backgrounds:   " + ", ".join(f"{k} ({v['kind']} {v['snr_db']:g} dB)"
                                             for k, v in m["backgrounds"].items()) + ", file")
         print("lines:         " + ", ".join(m["lines"]))
@@ -78,7 +83,8 @@ def run(args) -> int:
     persona = P.build_persona(
         args.name, accent=args.accent, background=args.background, snr_db=args.snr_db,
         noise_category=args.noise_category, line=args.line, interruption=args.interruption,
-        emotion=args.emotion, rate=args.rate, engine=args.engine, voice_id=args.voice)
+        emotion=args.emotion, rate=args.rate, engine=args.engine, voice_id=args.voice,
+        language=args.language)
     text = json.dumps(persona, indent=2) + "\n"
     as_json = args.format == "json"
     if not args.out:

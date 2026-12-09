@@ -76,3 +76,17 @@ def test_build_json_and_help_exit_codes(tmp_path, capsys, monkeypatch):
     with pytest.raises(SystemExit):
         cli.main(["persona", "--help"])
     assert "Exit codes:" in capsys.readouterr().out
+
+
+def test_language_picks_a_kokoro_voice(tmp_path, capsys, monkeypatch):
+    p = P.build_persona("p", language="es-ES")
+    assert p["voice"] == {"engine": "kokoro", "id": "ef_dora"}
+    with pytest.raises(ValueError):
+        P.build_persona("p", language="xx-XX")
+    with pytest.raises(ValueError):
+        P.build_persona("p", language="es-ES", voice_id="x")
+    rc, out, _ = run(["persona", "list", "--format", "json"], capsys)
+    assert "ja-JP" in json.loads(out)["languages"]
+    monkeypatch.chdir(tmp_path)
+    assert run(["persona", "build", "fr", "--language", "fr-FR", "--out", "p.json"], capsys)[0] == 0
+    assert json.loads((tmp_path / "p.json").read_text())["voice"]["id"] == "ff_siwis"
