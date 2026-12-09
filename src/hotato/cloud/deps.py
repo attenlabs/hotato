@@ -508,12 +508,10 @@ def is_local_path(url: str) -> bool:
 
 def redirect(url: str, status: int = 303) -> RedirectResponse:
     """Redirect within this site. Anything but a same-origin path goes home."""
-    from urllib.parse import urlsplit
-    target = url.replace("\\", "") if is_local_path(url) else "/"
-    parts = urlsplit(target)
-    if parts.scheme or parts.netloc:
-        target = "/"
-    return RedirectResponse(target, status_code=status)
+    target = url.replace("\\", "")
+    if is_local_path(url) and not urlparse(target).netloc and not urlparse(target).scheme:
+        return RedirectResponse(target, status_code=status)
+    return RedirectResponse("/", status_code=status)
 
 
 def redirect_to_idp(url: str, status: int = 303) -> RedirectResponse:

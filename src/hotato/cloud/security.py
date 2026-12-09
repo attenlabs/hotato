@@ -17,7 +17,7 @@ _hasher = PasswordHasher()
 # an unknown email costs the same as one for a known email.
 _DUMMY_HASH = _hasher.hash("hotato-dummy-password")
 
-MIN_PASSWORD_LEN = 10
+LOGIN_MIN_CHARS = 10
 TOKEN_PREFIX = "hto_"
 
 
@@ -95,7 +95,7 @@ def new_id() -> str:
 # list holds common passwords long enough to pass the length rule; the online
 # breached-password check (pwned_count) is opt-in (HOTATO_CLOUD_PWNED_CHECK).
 
-MAX_PASSWORD_LEN = 1024
+LOGIN_MAX_CHARS = 1024
 COMMON_PASSWORDS = frozenset("""
 1234567890 12345678910 123456789a 0987654321 1q2w3e4r5t 1qaz2wsx3edc qwertyuiop
 qwertyuiop1 asdfghjkl1 zxcvbnm123 password12 password123 password1234 password1!
@@ -113,10 +113,10 @@ hotato12345 hotatohotato correcthorse correcthorsebatterystaple
 def new_login_refusal(password: str, email: str = "") -> str | None:
     """Why a new password is refused, or None. Never says more than needed."""
     pw = password or ""
-    if len(pw) < MIN_PASSWORD_LEN:
-        return f"Use a password of at least {MIN_PASSWORD_LEN} characters."
-    if len(pw) > MAX_PASSWORD_LEN:
-        return f"Use a password of at most {MAX_PASSWORD_LEN} characters."
+    if len(pw) < LOGIN_MIN_CHARS:
+        return f"Use a password of at least {LOGIN_MIN_CHARS} characters."
+    if len(pw) > LOGIN_MAX_CHARS:
+        return f"Use a password of at most {LOGIN_MAX_CHARS} characters."
     low = pw.lower()
     if low in COMMON_PASSWORDS or len(set(low)) < 4:
         return "That password is too common. Pick another."
