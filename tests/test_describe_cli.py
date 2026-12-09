@@ -142,7 +142,9 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield c
             yield from _flat(c.get("subcommands", []))
 
-    by_name = {c["name"]: c for c in _flat(manifest["subcommands"])}
+    # commands a package registers carry their own exit-codes tests
+    by_name = {c["name"]: c for c in _flat(manifest["subcommands"])
+               if c["name"].split()[0] not in commands.registered_names()}
     assert set(by_name) <= set(cli._EXIT_CODES)
     assert set(cli._EXIT_CODES) == set(_ALL_SUBCOMMANDS)
     for name, codes in cli._EXIT_CODES.items():

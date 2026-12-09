@@ -106,7 +106,7 @@ windows, cooldowns, channels and `monitor pin`. What the adapter reads:
 Sessions are taken oldest first after the cursor, so a backlog larger than
 `--limit` is caught up over the next cycles. The folder is read, never
 changed. Run one store per stack. Per-stage latency from OpenTelemetry spans
-(`hotato trace latency`, [LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
+([LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
 report; the monitor's rules read the recording's timing (`latency_gap_s`,
 `dead_air_s`, `talk_over_s`).
 
