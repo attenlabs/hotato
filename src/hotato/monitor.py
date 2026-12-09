@@ -1,8 +1,10 @@
 """``hotato monitor``: production call monitoring with alerts.
 
 Connect a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland,
-Synthflow or Millis account, or point it at the session folders a LiveKit or
-Pipecat agent writes, and every new call is fetched, checked with the autopsy
+Synthflow, Millis, Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon
+Connect, Dialogflow CX or Kore.ai account (``--all``: every saved connection),
+or point it at the session folders a LiveKit or Pipecat agent writes; the
+first pull scores the history window you choose, and every new call is fetched, checked with the autopsy
 engine, written as one event file, and judged against your alert rules (a
 threshold, an incident, a hit rate over a window, or drift of a metric's mean
 against a baseline); a rule that fires posts to Slack, PagerDuty, Microsoft
