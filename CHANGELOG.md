@@ -36,6 +36,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The drive module places a billable call only with `HOTATO_DRIVE_OPT_IN=1`.
 
 ### Fixed
+- `hotato.store`: several processes writing at once no longer fail with "database is locked" on a slow disk. The store runs SQLite's WAL mode with `synchronous=NORMAL`, which stays corruption-safe and does not wait for an fsync on every commit.
 - A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.
 - `docs/RETIRED.md` no longer says commands moved to a private repo for commands that are back (`doctor` is listed as running, and the page says that returned commands are not listed).
 - `hotato simulate --chat --record` writes the run to the results store (it was ignored with `--chat`), and the printed next step is `hotato judge run --transcript` instead of a command removed in 2.0.
