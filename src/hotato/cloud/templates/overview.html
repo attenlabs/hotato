@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Overview - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="/static/trends.css">
+<h1>Overview</h1>
+<p class="sub">{{ project.name }}</p>
+{% if not own_calls and not ov.latest_run %}
+<div class="card">
+  <h2>Get your first calls</h2>
+  {% if ctx.can_run %}
+  <p class="actions"><a class="btn" href="/p/{{ project.id }}/onboarding#pull">Pull calls now</a>
+  <a class="btn secondary" href="/p/{{ project.id }}/onboarding#sample">Run a sample test</a></p>
+  {% endif %}
+  {% include "_next_step.html" %}
+</div>
+{% endif %}
+{% if n_samples|default(0) %}{% include "_samples_note.html" %}{% endif %}
+<div class="grid">
+  <div class="stat"><div class="k">Calls, last 24 hours</div><div class="v">{{ ov.calls_24h }}</div></div>
+  <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ ov.calls_7d }}</div>
+    {{ spark_bars(ov.calls_per_day, label="Calls per day, 7 days") }}</div>
+  <div class="stat"><div class="k">Calls with no critical incident, 7 days</div><div class="v">{{ fmt_pct(ov.critical_free_7d) }}</div>
+    {{ spark(ov.score_per_day, label="Stability score per day, 7 days") }}</div>
+  <div class="stat"><div class="k">Latest test run</div>
+    {% if ov.latest_run %}{% set rs = ov.latest_run_summary %}
+    <div class="v">{% if rs.judged %}{{ rs.passed }} of {{ rs.judged }} passed <span class="muted sm">{{ fmt_pct(ov.latest_run.pass_rate) }}</span>{% else %}-{% endif %}</div>
+    {% if rs.failed %}<span class="chip failed">{{ rs.failed }} failed</span>{% elif rs.judged %}<span class="chip passed">all passed</span>{% endif %}
+    <a href="/p/{{ project.id }}/tests/{{ ov.latest_run.id }}">{{ rs.name }}</a>
+    <span class="muted">{{ fmt_ts(ov.latest_run.started_at) }}</span>
+    {% else %}<div class="v">-</div>{% endif %}</div>
+</div>
+<section class="card" aria-labelledby="timing">
+  <h2 id="timing">Turn timing, last 7 days</h2>
+  {% if ov.timing_7d and ov.timing_7d.calls %}
+  <div class="tiles">{% for t in timing_overview_tiles(ov.timing_7d) %}
+    <a class="stat" href="/p/{{ project.id }}/trends?period=7d" title="{{ t.tip }}"><div class="k">{{ t.label }}</div><div class="v">{{ t.value }}</div></a>{% endfor %}</div>
+  <p><a href="/p/{{ project.id }}/trends?period=7d">See the trends</a></p>
+  {% else %}<p class="muted">No calls measured in the last 7 days. <a href="/p/{{ project.id }}/trends">Open trends</a></p>{% endif %}
+</section>
+<section class="card" aria-labelledby="recent">
+  <h2 id="recent">Latest turn-taking incidents</h2>
+  {% if ov.recent_incidents %}
+  <ul class="feed">
+  {% for r in ov.recent_incidents %}
+  <li><span class="chip sev-{{ r.incident.severity }}">{{ r.incident.type }}</span>
+    <span class="d">{{ r.incident.detail }} <span class="muted">at {{ fmt_num(r.incident.at_s, 1) }} s</span></span>
+    <a href="/p/{{ project.id }}/calls/{{ r.call.id }}">{{ fmt_ts(r.call.ts) }}</a>
+    <span class="muted">{{ r.call.agent_id or '-' }}</span></li>
+  {% endfor %}</ul>
+  {% else %}<p class="muted">No turn-taking incidents in this project's calls.</p>{% endif %}
+</section>
+<section class="card" aria-labelledby="inc">
+  <h2 id="inc">Incidents by type, last 7 days</h2>
+  {% if ov.incidents_by_type %}
+  <div class="tablewrap"><table><thead><tr><th>Type</th><th class="num">Count</th></tr></thead><tbody>
+  {% for t, n in ov.incidents_by_type %}
+  <tr><td><a href="/p/{{ project.id }}/calls?since=7d&amp;incident_type={{ t|urlencode }}">{{ t }}</a></td><td class="num">{{ n }}</td></tr>
+  {% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">No incidents in the last 7 days.</p>{% endif %}
+</section>
+{% endblock %}

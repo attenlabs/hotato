@@ -5,7 +5,8 @@
 * Each command's help ends with exactly one ``Exit codes:`` line.
 * A usage error with ``--format json`` prints the one structured error object
   (schema error.v1) on stdout and exits 2, never a traceback.
-* Running a command with no arguments exits 0 or 2, never 1 or a crash.
+* Running a command with no arguments exits 0 or 2, never 1 or a crash
+  (``hotato ui`` serves the console, so its server is stubbed).
 """
 from __future__ import annotations
 
@@ -64,6 +65,13 @@ def test_no_arguments_never_fails_with_a_crash(name, capsys, tmp_path, monkeypat
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "hotato.db"))
+    monkeypatch.setenv("HOTATO_NO_BROWSER", "1")
+    served = []
+    if name == "ui":
+        # `hotato ui` with no arguments starts the console and serves until
+        # stopped; stub the server so the contract (no crash) is what is tested.
+        from hotato import localui
+        monkeypatch.setattr(localui, "serve", lambda *a, **k: served.append(a) or 0)
     try:
         rc = cli.main([name])
     except SystemExit as stop:

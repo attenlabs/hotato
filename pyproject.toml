@@ -275,6 +275,9 @@ hotato = [
     "data/demo/saydo/*.json",
     "data/demo/saydo/*.jsonl",
     "schema/*.json",
+    # The console and team-server pages (`hotato ui`, `hotato cloud serve`),
+    # loaded by jinja2's PackageLoader from the installed package.
+    "cloud/templates/*.html",
 ]
 
 [tool.pytest.ini_options]
@@ -349,6 +352,10 @@ ignore = [
             # would inject) `strict=False`, which raises TypeError on 3.9. Disabled
             # until the runtime floor is 3.10.
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI's dependency-injection idiom is Depends() in argument defaults.
+"src/hotato/cloud/*.py" = ["B008"]
 
 # The package ships py.typed, so the public API is type-checked in CI. Scope =
 # the modules hotato/__init__.py imports (run_single, run_suite, LIMITS and the

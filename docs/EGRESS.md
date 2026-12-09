@@ -45,6 +45,11 @@ server on `127.0.0.1` and refuses any other host.
 | `caller.py` | `load caller run --ollama-model M` | Loopback only: a non-loopback `--ollama-endpoint` is refused. |
 | `chat_sim.py` | `simulate --chat URL` | A host other than `localhost`, `127.0.0.1` or `::1` is refused (exit 2) before any request unless you pass `--egress-opt-in`. Redirects are refused. Only the caller turn text is sent. |
 | `redteam/runner.py` | `redteam --chat URL` | Same gate as `chat_sim.py`, lifted by `--egress-opt-in`. `--judge llm` uses the model endpoint below. |
+| `cloud/connections.py` | Connecting a platform in the console or team server (`hotato ui`, `hotato cloud serve`): a key check and the agent list | Off until you save a platform key. Fixed vendor hosts only; the URL never comes from input. |
+| `cloud/monitoring.py`, `cloud/simcases.py` | Monitor pulls, alert destinations and simulated-call targets set up in the team server | Off until you configure them. `HOTATO_CLOUD_PRIVATE_TARGETS=0` refuses destinations that resolve to a private address (allowed by default on a self-hosted server). |
+| `cloud/oidc.py` | Single sign-on, when an identity provider is configured for an organisation | Off. Talks only to the configured provider; redirects are not followed. |
+| `cloud/storage.py` | `HOTATO_CLOUD_ARTIFACT_BUCKET`: recordings kept in a Cloud Storage bucket | Off. Without it, recordings stay in the local artifact folder. |
+| `cloud_cli.py` | `hotato cloud push --url URL` (or `HOTATO_CLOUD_URL`) | Off. Posts results only to the team server you name. |
 | `state_adapter.py` | A library call to `load_state_adapter` with an `http` adapter or a `sql` adapter over a network DSN. No command does this: `suite run` uses the local mock. | The config must set `egress_opt_in: true`, or the load is refused before any connection. |
 | `drive.py` | A library call to `place_call_twilio`, `place_call_telnyx` or `place_call_vapi`, which places a real, billable call. No command calls it. | Refused before any request unless `HOTATO_DRIVE_OPT_IN=1` is set, and it needs real credentials. |
 | `integrations/otel.py`, `cli.py` | `check --otel`, `HOTATO_OTEL_EXPORT=1`, or `report.to_otel()` (`cli.py` only checks that the extra is installed) | Off. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never sends. One trace per call with incident kinds and timing numbers, never audio or transcript. See [`OTEL-EXPORT.md`](OTEL-EXPORT.md). |
@@ -77,6 +82,8 @@ and names the command that fetches them.
 | Module | Turned on by | Default |
 |---|---|---|
 | `sim/toolmock.py` | `mock serve SPEC` | Binds `127.0.0.1`. `--host` changes that, and it is your choice. |
+| `localui.py` | `hotato ui` | Binds `127.0.0.1`. `--host` changes that and prints a warning; a port check connects to the same address only. |
+| `cloud/worker.py` | `hotato cloud serve` and its worker | Binds `127.0.0.1` unless you pass `--host`. The worker uses `socket` only for its host name. |
 | `production.py` | The library's `ProductionGateway`. No command starts it. | Refuses any bind that is not loopback. |
 
 ## Outside the package
