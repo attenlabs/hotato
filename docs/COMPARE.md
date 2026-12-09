@@ -26,9 +26,11 @@ managed platform is the stronger fit.
 
 ## Where hotato is the clear pick
 
-- **Your data stays yours.** Recordings, traces, prompts, and backend state
-  never leave your machine, and a contract or proof stays verifiable if you
-  stop using hotato, if the vendor changes, or if the service is down.
+- **Your data stays yours.** Scoring runs on your machine, so recordings,
+  traces and prompts go only where you send them (the voice platform you pull
+  from, an alert channel you set; [EGRESS.md](EGRESS.md)). A contract or proof
+  stays verifiable if you stop using hotato, if the vendor changes, or if the
+  service is down.
 - **Verdicts you can gate on.** The deterministic lanes score the same input
   the same way on every machine, byte for byte, so an exit code can block a
   merge. A model-judged score that varies run to run cannot.
