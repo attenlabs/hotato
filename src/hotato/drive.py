@@ -35,23 +35,35 @@ Three providers, two directions:
   ``caller: "assistant-originated"`` so the provenance is not overstated.
 
 EGRESS + gating: placing a call reaches the provider's REST API and costs a real
-phone call. Nothing here runs on an import; every network call needs real
-credentials AND an explicit egress opt-in (see :mod:`hotato.fleet.adapters`'s
-``run_scenario`` gate). The recording download reuses ``capture``'s validated
-path (scheme allowlist, default-deny SSRF, cross-host credential strip, atomic
-write); a local test recording server on ``127.0.0.1`` requires the documented
+phone call. Nothing here runs on an import; every ``place_call_*`` needs real
+credentials AND ``HOTATO_DRIVE_OPT_IN=1`` in the environment, checked before any
+request. No hotato command calls this module. The recording download reuses
+``capture``'s validated path (scheme allowlist, default-deny SSRF, cross-host
+credential strip, atomic write); a local test recording server on ``127.0.0.1`` requires the documented
 ``HOTATO_ALLOW_PRIVATE_URLS=1`` opt-out, same as every other download here.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import time
 from typing import Any, Dict, Optional
 
 from . import capture as _cap
 from . import scenario as _scn
 from . import telephony as _tel
+
+OPT_IN_ENV = "HOTATO_DRIVE_OPT_IN"
+
+
+def _require_opt_in() -> None:
+    """Refuse to place a billable call unless the environment opts in."""
+    if os.environ.get(OPT_IN_ENV) != "1":
+        raise ValueError(
+            "placing a call reaches a telephony provider and costs a real call; "
+            f"set {OPT_IN_ENV}=1 to allow it")
+
 
 __all__ = [
     "render_twiml",
@@ -249,6 +261,7 @@ def place_call_twilio(
     origin}`` where ``origin.kind == "real"`` and ``origin.caller ==
     "scripted-twiml"``. Placing the call reaches Twilio and costs a real call --
     this is credential- and egress-gated at the ``run_scenario`` layer."""
+    _require_opt_in()
     twiml = render_twiml(scenario, voice=voice, language=language)
     auth = _basic_auth(sid, token)
     root = f"{base_url.rstrip('/')}/2010-04-01/Accounts/{sid}"
@@ -427,6 +440,7 @@ def place_call_telnyx(
     ``origin.caller == "scripted-texml"``. Placing the call reaches Telnyx and
     costs a real call; the adapter layer gates it on credentials and an
     explicit egress opt-in."""
+    _require_opt_in()
     from urllib.parse import urlencode
 
     texml = render_twiml(scenario, voice=voice, language=language)
@@ -586,6 +600,7 @@ def place_call_vapi(
     Returns ``{recording, provider, provider_call_id, status, origin}``. Placing
     the call reaches Vapi and costs a real call -- credential- and egress-gated at
     the ``run_scenario`` layer."""
+    _require_opt_in()
     assistant_id = _assistant_id(scenario_or_assistant)
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
     create_url = _tel.provider_lifecycle_url(

@@ -274,7 +274,10 @@ def register_into(subparsers, commands=None) -> List[str]:
                 continue
             raise ValueError(f"hotato.commands: {c.name!r} is a built-in command name; "
                              "pick another name")
-        epilog = (c.epilog.rstrip() + "\n\n" if c.epilog else "") + c.exit_codes_line()
+        if c.epilog and "Exit codes:" in c.epilog:
+            epilog = c.epilog.rstrip()  # the module wrote its own line: print one, not two
+        else:
+            epilog = (c.epilog.rstrip() + "\n\n" if c.epilog else "") + c.exit_codes_line()
         kwargs = dict(help=c.help, description=c.description or c.help, epilog=epilog,
                       formatter_class=argparse.RawDescriptionHelpFormatter)
         try:

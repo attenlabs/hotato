@@ -236,6 +236,7 @@ REEXPOSED: frozenset = frozenset({
     "ui", "serve", "console", "ui-console", "cloud",                # local console
     "scenario", "generate", "suite", "test", "conversation",        # scenarios and datasets
     "redteam", "improve",                                           # red team, self-improve
+    "doctor",                                                       # now: is this machine ready
 })
 # `compare` is not here: it is the internal path `prove --before/--after` folds
 # into (a built-in parser), so A/B comparison returns as a prove form.

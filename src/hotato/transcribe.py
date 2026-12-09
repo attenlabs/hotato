@@ -125,7 +125,7 @@ def _resolve_device(device: str) -> str:
     return "cpu"
 
 
-def _load_model(model: str, device: str, compute_type: str):
+def _load_whisper(model: str, device: str, compute_type: str):
     """Import + construct the faster-whisper model, translating any failure
     (missing extra, or a broken/partial install, or a bad device/compute_type
     combination) into a clean ``BackendUnavailable`` -- never a bare
@@ -142,6 +142,15 @@ def _load_model(model: str, device: str, compute_type: str):
             "the energy VAD and is completely unaffected whether or not this "
             "extra is installed."
         ) from exc
+
+    if not os.path.isdir(model):
+        from .setup_doctor import WHISPER_REPO, require_weights
+
+        repo = model if "/" in model else WHISPER_REPO.format(size=model)
+        try:
+            require_weights(repo, "hotato models pull whisper:SIZE")
+        except ValueError as exc:
+            raise BackendUnavailable(str(exc)) from exc
 
     try:
         return WhisperModel(model, device=device, compute_type=compute_type)
@@ -194,7 +203,7 @@ def transcribe(
     resolved_device = _resolve_device(device)
     resolved_compute_type = compute_type or ("float16" if resolved_device == "cuda" else "int8")
 
-    wm = _load_model(model, resolved_device, resolved_compute_type)
+    wm = _load_whisper(model, resolved_device, resolved_compute_type)
 
     segments_iter, info = wm.transcribe(
         str(path),

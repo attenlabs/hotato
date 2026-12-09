@@ -234,6 +234,7 @@ class KokoroVoice:
             raise VoiceUnavailable(
                 f"Kokoro voice {voice_id!r}: the first letter must be one of "
                 f"{sorted(KOKORO_LANG_CODES)} (the language code)")
+        real_module = module is None
         if module is None:
             try:
                 import kokoro as module  # noqa: PLC0415  (optional extra, lazy)
@@ -241,6 +242,12 @@ class KokoroVoice:
                 raise VoiceUnavailable(
                     "the kokoro engine needs the optional extra: pip install "
                     "'hotato[kokoro]' (Kokoro-82M, Apache-2.0)") from exc
+        if real_module:
+            from .setup_doctor import KOKORO_REPO, require_weights
+            try:
+                require_weights(KOKORO_REPO, "hotato models pull kokoro")
+            except ValueError as exc:
+                raise VoiceUnavailable(str(exc)) from exc
         self._pipeline = module.KPipeline(lang_code=lang)
         self.voice_id = voice_id
         self.sample_rate_hz = self.SAMPLE_RATE
