@@ -165,9 +165,17 @@ def test_breached_password_check_off_by_default_and_fails_open(tmp_path):
     def boom(req):
         raise httpx.ConnectError("unreachable")
 
+    full = hashlib.sha1(PW.encode()).hexdigest().upper()
+    calls = []
+
+    def match(req):
+        calls.append(req)
+        return httpx.Response(200, text=f"{full[5:]}:3")
+
     off = make_app(tmp_path / "off")
-    off.state.pwned_transport = httpx.MockTransport(boom)
+    off.state.pwned_transport = httpx.MockTransport(match)
     r = Browser(off).post("/signup", {"email": "x@acme.test", "password": PW, "org_name": "X"})
+    assert calls == []
     assert r.status_code in (200, 303) and "known data breaches" not in r.text
 
     assert pwned_count(PW, transport=httpx.MockTransport(boom)) is None
