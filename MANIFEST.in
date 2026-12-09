@@ -111,3 +111,5 @@ exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
 include NOTICE THIRD-PARTY-NOTICES.md
 recursive-include LICENSES *.txt
+# The console and team-server pages (hotato ui, hotato cloud serve).
+recursive-include src/hotato/cloud/templates *.html

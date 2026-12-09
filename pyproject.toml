@@ -272,6 +272,9 @@ hotato = [
     "data/demo/saydo/*.json",
     "data/demo/saydo/*.jsonl",
     "schema/*.json",
+    # The console and team-server pages (`hotato ui`, `hotato cloud serve`),
+    # loaded by jinja2's PackageLoader from the installed package.
+    "cloud/templates/*.html",
 ]
 
 [tool.pytest.ini_options]

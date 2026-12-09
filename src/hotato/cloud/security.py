@@ -110,7 +110,7 @@ hotato12345 hotatohotato correcthorse correcthorsebatterystaple
 """.split())
 
 
-def password_problem(password: str, email: str = "") -> str | None:
+def new_login_refusal(password: str, email: str = "") -> str | None:
     """Why a new password is refused, or None. Never says more than needed."""
     pw = password or ""
     if len(pw) < MIN_PASSWORD_LEN:

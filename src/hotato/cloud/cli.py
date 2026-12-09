@@ -37,7 +37,7 @@ def create_user(email: str, org_name: str, password: Optional[str]) -> int:
     from . import db as m
     from .app import create_app
     from .config import ConfigError
-    from .security import password_problem
+    from .security import new_login_refusal
     from .web import _create_account, create_org_with_project
 
     try:
@@ -51,7 +51,7 @@ def create_user(email: str, org_name: str, password: Optional[str]) -> int:
         if password != getpass.getpass("Repeat password: "):
             print("error: passwords differ", file=sys.stderr)
             return 2
-    problem = password_problem(password, email)
+    problem = new_login_refusal(password, email)
     if problem:
         print(f"error: {problem}", file=sys.stderr)
         return 2

@@ -29,7 +29,7 @@ from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import (  # noqa: E402
-    password_problem,
+    new_login_refusal,
     totp_at,
     verify_webhook,
 )
@@ -116,10 +116,10 @@ def make_token(b, scopes=("ingest", "read"), expires=""):
 # --------------------------------------------------------------- passwords
 
 def test_password_policy_refuses_short_common_and_email_like():
-    assert password_problem("short") and password_problem("password123")
-    assert password_problem("aliceinwonderland", "alice@acme.test")
-    assert password_problem("aaaaaaaaaaaa")
-    assert password_problem(PW, "bob@acme.test") is None
+    assert new_login_refusal("short") and new_login_refusal("password123")
+    assert new_login_refusal("aliceinwonderland", "alice@acme.test")
+    assert new_login_refusal("aaaaaaaaaaaa")
+    assert new_login_refusal(PW, "bob@acme.test") is None
 
 
 def test_signup_refuses_a_weak_password(app):
