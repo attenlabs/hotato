@@ -11,7 +11,7 @@
       "name": "hotato",
       "source": "./plugins/hotato",
       "description": "Test voice agents from your coding agent: find where the agent cuts callers off, simulate callers, judge transcripts, red-team, compare versions, watch production, and prove the fix in CI. Bundles the hotato MCP server (13 tools) and five skills.",
-      "version": "2.0.2",
+      "version": "2.1.1",
       "homepage": "https://hotato.dev",
       "repository": "https://github.com/attenlabs/hotato",
       "license": "MIT",
