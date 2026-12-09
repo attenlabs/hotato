@@ -38,6 +38,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato cloud`: cookie values are now sealed with a key derived from `HOTATO_CLOUD_SECRET`, so changing that secret signs everyone out. An artifact the server rejects gets a 422 with a fixed body; the reason goes to the server log only.
 
 ### Fixed
+- `hotato simulate` given a test case from `hotato generate` says what the file is, that `hotato test run` runs it, and that `hotato scenario generate` turns a prompt into simulate scenarios.
 - `hotato.store`: several processes writing at once no longer fail with "database is locked" on a slow disk. The store runs SQLite's WAL mode with `synchronous=NORMAL`, which stays corruption-safe and does not wait for an fsync on every commit.
 - A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.
 - `docs/RETIRED.md` no longer says commands moved to a private repo for commands that are back (`doctor` is listed as running, and the page says that returned commands are not listed).
