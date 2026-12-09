@@ -41,6 +41,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 __all__ = [
@@ -161,6 +162,41 @@ def register_migrations(namespace: str, steps: Sequence[str]) -> None:
             _EXTRA[namespace] = tuple(steps)
 
 
+#: Seconds a writer waits for another writer (several processes share the file).
+BUSY_TIMEOUT = 10.0
+
+
+def _retry_locked(fn, deadline: float = BUSY_TIMEOUT):
+    """Run ``fn``, retrying while SQLite says the database is locked or busy."""
+    end = time.monotonic() + deadline
+    delay = 0.01
+    while True:
+        try:
+            return fn()
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if ("locked" not in msg and "busy" not in msg) or time.monotonic() >= end:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.2)
+
+
+def _private_file(path: str) -> None:
+    """Create the store's folder (0700) and file (0600) before SQLite does: the
+    store holds call paths, judge reasoning and alert text. SQLite gives the
+    -wal/-shm files the database file's mode."""
+    folder = os.path.dirname(os.path.abspath(path)) or "."
+    if not os.path.isdir(folder):
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(folder, 0o700)
+    from .connections import home_dir
+    if os.name == "posix" and os.path.abspath(folder) == os.path.abspath(home_dir()):
+        os.chmod(folder, 0o700)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    os.close(fd)
+
+
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -205,15 +241,16 @@ class Store:
     def __init__(self, path: str):
         self.path = path
         if path != ":memory:":
-            os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-        self.conn = sqlite3.connect(path, timeout=10.0, isolation_level=None,
+            _private_file(path)
+        self.conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT, isolation_level=None,
                                     check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.execute("PRAGMA busy_timeout = 10000")
+        self.conn.execute(f"PRAGMA busy_timeout = {int(BUSY_TIMEOUT * 1000)}")
         if path != ":memory:":
-            self.conn.execute("PRAGMA journal_mode = WAL")
-        self._migrate()
+            # switching to WAL takes a lock the busy handler does not wait for
+            _retry_locked(lambda: self.conn.execute("PRAGMA journal_mode = WAL").fetchone())
+        _retry_locked(self._migrate)
 
     # -- lifecycle -------------------------------------------------------------
     def close(self) -> None:
@@ -272,26 +309,43 @@ class Store:
                  audio_path: Optional[str] = None, transcript_path: Optional[str] = None,
                  agent: Optional[str] = None, tags: Iterable[str] = (),
                  meta: Optional[dict] = None) -> int:
-        """Add a call, or return the existing id for the same platform + external_id
-        (later non-empty fields fill in blanks; ``meta`` is merged)."""
-        if external_id is not None:
-            row = self.conn.execute(
-                "SELECT id, meta FROM calls WHERE platform = ? AND external_id = ?",
-                (platform, external_id)).fetchone()
-            if row is not None:
-                merged = dict(json.loads(row["meta"]), **(meta or {}))
-                self.conn.execute(
+        """Add a call, or update and return the existing one with the same platform +
+        external_id. On an update a field given (not None) replaces the stored value,
+        a field left out keeps it; ``tags`` and ``meta`` are merged. Atomic across
+        processes sharing the store."""
+        new = dict(platform=platform, external_id=external_id, started_at=started_at,
+                   duration_s=duration_s, audio_path=audio_path,
+                   transcript_path=transcript_path, agent=agent,
+                   tags=json.dumps(sorted(set(tags))), meta=_j(meta), created_at=_now())
+        if external_id is None:
+            return self._insert("calls", new)
+        return _retry_locked(lambda: self._upsert_call(new, set(tags), meta or {}))
+
+    def _upsert_call(self, new: Dict[str, Any], tags: set, meta: dict) -> int:
+        c = self.conn
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            row = c.execute("SELECT id, meta, tags FROM calls WHERE platform = ? AND "
+                            "external_id = ?", (new["platform"], new["external_id"])).fetchone()
+            if row is None:
+                cid = self._insert("calls", new)
+            else:
+                cid = int(row["id"])
+                merged_meta = dict(json.loads(row["meta"]), **meta)
+                merged_tags = sorted(set(json.loads(row["tags"])) | tags)
+                c.execute(
                     "UPDATE calls SET started_at = COALESCE(?, started_at), "
                     "duration_s = COALESCE(?, duration_s), audio_path = COALESCE(?, audio_path), "
                     "transcript_path = COALESCE(?, transcript_path), agent = COALESCE(?, agent), "
-                    "meta = ? WHERE id = ?",
-                    (started_at, duration_s, audio_path, transcript_path, agent, _j(merged),
-                     row["id"]))
-                return int(row["id"])
-        return self._insert("calls", dict(
-            platform=platform, external_id=external_id, started_at=started_at,
-            duration_s=duration_s, audio_path=audio_path, transcript_path=transcript_path,
-            agent=agent, tags=json.dumps(sorted(set(tags))), meta=_j(meta), created_at=_now()))
+                    "tags = ?, meta = ? WHERE id = ?",
+                    (new["started_at"], new["duration_s"], new["audio_path"],
+                     new["transcript_path"], new["agent"], json.dumps(merged_tags),
+                     _j(merged_meta), cid))
+            c.execute("COMMIT")
+            return cid
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
 
     def get_call(self, call_id: int) -> Optional[Dict[str, Any]]:
         r = self.conn.execute("SELECT * FROM calls WHERE id = ?", (call_id,)).fetchone()
@@ -313,11 +367,21 @@ class Store:
         return [_row(r) for r in self.conn.execute(sql, (*args, limit, offset))]
 
     def tag_call(self, call_id: int, *tags: str) -> None:
-        row = self.conn.execute("SELECT tags FROM calls WHERE id = ?", (call_id,)).fetchone()
-        if row is None:
-            raise KeyError(f"no call {call_id}")
-        merged = sorted(set(json.loads(row["tags"])) | set(tags))
-        self.conn.execute("UPDATE calls SET tags = ? WHERE id = ?", (json.dumps(merged), call_id))
+        """Add tags to a call (atomic)."""
+        def _tag():
+            c = self.conn
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                row = c.execute("SELECT tags FROM calls WHERE id = ?", (call_id,)).fetchone()
+                if row is None:
+                    raise KeyError(f"no call {call_id}")
+                merged = sorted(set(json.loads(row["tags"])) | set(tags))
+                c.execute("UPDATE calls SET tags = ? WHERE id = ?", (json.dumps(merged), call_id))
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+        _retry_locked(_tag)
 
     # -- runs ------------------------------------------------------------------
     def start_run(self, kind: str, *, label: Optional[str] = None,
