@@ -36,7 +36,7 @@ def render() -> str:
         "to do instead, and exits 2. It never touches stdout, so JSON output stays valid:",
         "",
         "```",
-        retire.removed_notice(["run"]),
+        retire.notice_text(next(r for r in retire.REMOVED if r.old == "run")),
         "```",
         "",
         "To keep a removed command, stay on 1.x: `pip install 'hotato<2'`.",
@@ -56,7 +56,9 @@ def render() -> str:
         "| Removed command | Use instead | Why |",
         "|---|---|---|",
     ]
-    rows = retire.active_removed()  # a row a registered command shadows is live again
+    # The static table minus the names the parity plan brings back (retire.REEXPOSED),
+    # so the page does not change when a package registers one of them.
+    rows = retire.documented_removed()
     for r in rows:
         if r.removed_in != retire.REMOVED_IN:
             continue
@@ -71,7 +73,7 @@ def render() -> str:
                          f"{_cell(r.why[0].upper() + r.why[1:])} |")
     lines += ["", "Each line the CLI prints, word for word:", "", "```"]
     for r in rows:
-        lines.append(retire.removed_notice(r.old.split()))
+        lines.append(retire.notice_text(r))
     lines.append("```")
     return "\n".join(lines).rstrip() + "\n"
 

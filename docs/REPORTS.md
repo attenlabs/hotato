@@ -92,7 +92,7 @@ already chose to keep. Same `trace=` parameter on `build_report_html` /
 When a report carries an `assert.v1` envelope with dimension-tagged
 results, the "Deterministic" shelf renders as a per-dimension
 **scorecard** (outcome / policy / conversation / speech / reliability).
-**Reliability** is pass^k's home (definitions: [`SIMULATE.md`](retired/SIMULATE.md)),
+**Reliability** is pass^k's home (definitions: [`SIMULATE.md`](SIMULATE.md)),
 rendering the repetition data you thread in:
 
 ```python

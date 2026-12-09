@@ -39,7 +39,7 @@ EXAMPLES = REPO_ROOT / "docs" / "cli-examples.json"
 
 @functools.lru_cache(maxsize=1)
 def _parser():
-    return _cli().build_parser()
+    return _cli().build_parser(entry_points=False)
 
 
 def _cli():
@@ -54,7 +54,9 @@ def _cli():
 def manifest() -> dict:
     # A fixed width keeps argparse's usage fallback identical on every machine.
     os.environ["COLUMNS"] = "100"
-    return _cli().build_capability_manifest()
+    # This package's commands (built-in and registered in src/hotato/commands/);
+    # never a third-party plugin installed in the build environment.
+    return _cli().build_capability_manifest(entry_points=False)
 
 
 def load_examples(path: Path = EXAMPLES) -> dict:

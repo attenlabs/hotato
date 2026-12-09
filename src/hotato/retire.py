@@ -258,6 +258,13 @@ def active_removed(registered=None) -> tuple:
     return tuple(r for r in REMOVED if not shadowed(r, names))
 
 
+def documented_removed() -> tuple:
+    """The REMOVED rows docs/RETIRED.md lists: every row except the names in
+    :data:`REEXPOSED`. Static (independent of what is registered or installed),
+    so the generated page never changes when a package lands."""
+    return tuple(r for r in REMOVED if r.old.split()[0] not in REEXPOSED)
+
+
 def _flag_in(argv, flags) -> bool:
     return any(t == f or t.startswith(f + "=") for f in flags for t in argv)
 
@@ -289,8 +296,11 @@ def removed_row(argv) -> Optional[Row]:
 def removed_notice(argv) -> Optional[str]:
     """The one line printed when a removed command is typed, or None."""
     row = removed_row(argv)
-    if row is None:
-        return None
+    return None if row is None else notice_text(row)
+
+
+def notice_text(row: Row) -> str:
+    """The one line a REMOVED row prints (whatever is registered)."""
     head = f"hotato {row.display or row.old} was removed in {row.removed_in}: "
     if row.new:
         return head + f"use: hotato {row.new}"
@@ -610,6 +620,13 @@ def _promote_id(ref, expect=None):
 
 
 def _fold_prove(a):
+    # A/B and release comparison live in their own commands (`hotato ab`,
+    # `hotato release compare`); the prove forms fold into them only once a
+    # package registers those names, so this row is inert until then.
+    for flag, target in (("--ab", ["ab"]), ("--release", ["release", "compare"])):
+        if _has(a, flag) and target[0] in _registered():
+            _, r = _take(a, flag, 0)
+            return target + r
     if _has(a, "--badge"):
         v, r = _take(a, "--badge")
         if _has(r, "--gauntlet"):

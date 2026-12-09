@@ -142,7 +142,14 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield c
             yield from _flat(c.get("subcommands", []))
 
-    by_name = {c["name"]: c for c in _flat(manifest["subcommands"])}
+    registered = {c.name: c for c in commands.discover()}
+    flat = list(_flat(manifest["subcommands"]))
+    # a registered command (hotato.commands) states its own codes on its Command
+    for c in flat:
+        if c["name"] in registered:
+            assert [(e["code"], e["meaning"]) for e in c["exit_codes"]] \
+                == list(registered[c["name"]].exit_codes)
+    by_name = {c["name"]: c for c in flat if c["name"].split()[0] not in registered}
     assert set(by_name) <= set(cli._EXIT_CODES)
     assert set(cli._EXIT_CODES) == set(_ALL_SUBCOMMANDS)
     for name, codes in cli._EXIT_CODES.items():
@@ -160,14 +167,11 @@ def test_describe_json_classifies_every_top_level_command_by_surface(capsys):
 
     surfaces = {c["name"]: c for c in manifest["subcommands"]}
     assert {c["surface"] for c in surfaces.values()} == {"public", "hidden"}
+    listed = cli._PUBLIC_SURFACE | {c.name for c in commands.discover() if c.listed}
     for name, c in surfaces.items():
         assert c["canonical"] == name
-        if c["surface"] == "public":
-            assert name in cli._PUBLIC_SURFACE
-        else:
-            assert name not in cli._PUBLIC_SURFACE
-    assert {n for n, c in surfaces.items() if c["surface"] == "public"} \
-        == cli._PUBLIC_SURFACE
+        assert (c["surface"] == "public") == (name in listed), name
+    assert {n for n, c in surfaces.items() if c["surface"] == "public"} == listed
 
 def test_describe_json_carries_the_stability_statement(capsys):
     cli._dispatch(["describe", "--format", "json"])
