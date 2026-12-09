@@ -312,14 +312,40 @@ def _finish_simulate(args, doc, run_records, verdicts, invalid) -> int:
         "all_simulated": all(r["origin_kind"] == "simulated" for r in run_records),
         "exit_code": exit_code,
     }
+    if getattr(args, "record", False):
+        payload["store"] = _record_in_store(doc, run_records, payload, exit_code)
     if args.format == "json":
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
         print(_render_simulate_text(payload), end="")
+        if payload.get("store"):
+            print(f"recorded run {payload['store']['run_id']} in {payload['store']['path']}",
+                  file=sys.stderr)
         if args.out:
             print(f"wrote {len(run_records)} simulated artifact(s) under "
                   f"{args.out}/", file=sys.stderr)
     return exit_code
+
+
+def _record_in_store(doc, run_records, payload, exit_code) -> dict:
+    """Write this simulate run to the shared results store (``--record``): one run,
+    one call per produced conversation (platform "simulated"), one result holding the
+    command's JSON envelope. Simulated rows stay labelled so a report never mixes
+    them with real calls."""
+    from hotato import store as _store
+
+    with _store.open_store() as db:
+        run_id = db.start_run("simulate", label=doc["id"], meta={"origin": "simulated"})
+        for rec in run_records:
+            call = db.add_call(
+                platform="simulated", external_id=f"{doc['id']}:{rec['content_hash'][:16]}",
+                audio_path=(rec.get("audio") or {}).get("wav"), tags=["simulated"],
+                meta={"origin": "simulated", "seed": rec["seed"], "out": rec.get("out")})
+            db.add_result(run_id, call, {**rec, "scenario_id": doc["id"]}, kind="simulate",
+                          ok=bool(rec["simulation"]["ok"]))
+        db.finish_run(run_id, "done" if not exit_code else "failed",
+                      meta={"runs": len(run_records), "invalid": payload["invalid_count"]})
+        return {"run_id": run_id, "path": db.path}
 
 
 def _render_simulate_text(p: dict) -> str:

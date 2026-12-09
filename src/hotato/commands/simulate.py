@@ -162,6 +162,9 @@ def configure(parser):
                     help="(--audio) render the background-noise stage with the "
                          "stdlib builtin (default, byte-deterministic) or "
                          "audiomentations (pip install 'hotato[augment]')")
+    parser.add_argument("--record", action="store_true",
+                        help="also write the run to the local results store ($HOTATO_STORE, else "
+                             "~/.hotato/hotato.db), labelled simulated")
     parser.add_argument("--persona", default=None, metavar="FILE",
                         help="apply a persona written by `hotato persona build` (accent, "
                              "background noise, line, interruption style, emotion) to the "
