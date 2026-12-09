@@ -151,7 +151,7 @@ def test_plugin_text_counts_the_tools_and_skills_it_ships():
 def test_skills_name_only_tools_the_server_can_list():
     for path in ROOT.glob("skills/*/SKILL.md"):
         text = path.read_text(encoding="utf-8")
-        for line in re.findall(r"MCP: ([^.]*(?:\n[^.]*)*)\.", text):
+        for line in re.findall(r"MCP: ([^.]*)\.", text):
             for name in re.findall(r"`(\w+)`", line):
                 assert name in mcp_server.TOOL_NAMES, f"{path}: {name}"
 
