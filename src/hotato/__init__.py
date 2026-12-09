@@ -10,8 +10,8 @@ Five commands, one loop, on two-channel call audio:
 * ``hotato prove``: re-check the pinned contracts; the CI gate;
 * ``hotato init``: add the GitHub Action and the starter files.
 
-Measured from the audio, one channel per party; no LLM judge in the loop, so
-the same recording gives the same verdict. Free (MIT), zero-dependency and
+Measured from the audio, one channel per party; turn-timing findings use no
+LLM, so the same recording gives the same verdict. Free (MIT), zero-dependency and
 offline. The numbers are timing measurements with an exposed method and an
 explicit ceiling; there is no accuracy percentage.
 """
