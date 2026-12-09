@@ -40,6 +40,8 @@ COMMAND = Command(
     run=run,
     extra="sim",              # the pip extra this command needs, if any
     requires=("kokoro",),     # modules that extra provides; missing = exit 2 with the install line
+    exit_codes=((0, "pass"), (1, "a check failed"), (2, "refused")),  # shown in --help and describe
+    examples=("hotato greet ana",),  # runnable lines; tests parse each one
 )
 ```
 
@@ -49,12 +51,22 @@ That is all: `hotato greet ana` runs, `hotato --help` lists it, and
 - Raise `ValueError` or `OSError` for bad input: the CLI prints one error line
   (or the JSON error object under `--format json`) and exits 2.
 - A missing `requires` module exits 2 with `pip install 'hotato[EXTRA]'`.
-- `listed=False` registers a command without listing it in `--help`.
+- `listed=False` registers a command without listing it in `--help`; `describe`
+  then reports it as `hidden`, otherwise `public`.
+- `--help` ends with the `exit_codes` line; `describe` carries the same codes.
+- Sub-subcommands may use `set_defaults(func=...)`: the `requires` check still
+  runs first, then that function runs instead of `run`.
 - If the name has a row in `src/hotato/retire.py` (`REMOVED`), the registered
   command replaces that row: the removal line stops printing and the command
   runs. `retire.REEXPOSED` lists the names the parity plan brings back.
-  Run `make gen` afterwards: `docs/RETIRED.md` drops the row.
 - A name `cli.py` already uses is refused (`hotato.commands.builtin_names()`).
+
+Then add an example for `hotato NAME` to `docs/cli-examples.json`, run
+`make gen` and commit `docs/CLI.md` and `llms-full.txt` (CI's gen-check fails
+otherwise). `docs/RETIRED.md` does not change: it lists the static table minus
+`retire.REEXPOSED`. Document your command on your own page
+(`docs/<YOUR-PACKAGE>.md`). After a merge, regenerate rather than hand-merge
+these files: `make gen`.
 
 Keep the module top to standard-library imports and `hotato.commands`: every
 module here is imported when `hotato --help` runs.
@@ -67,7 +79,8 @@ A separate Python package can register the same way through an entry point:
 greet = "my_package.greet_command"
 ```
 
-A third-party plugin that fails to import is skipped with one stderr line.
+A third-party plugin that fails to import, reuses a built-in name or whose
+`configure` raises is skipped with one stderr line; the other commands run.
 
 ## 2. Declare the extra
 
