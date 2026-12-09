@@ -93,6 +93,7 @@ def new_id() -> str:
 # ------------------------------------------------------------ password policy
 # Offline checks every password gets (sign-up, invite, password change). The
 # list holds common passwords long enough to pass the length rule; the online
+# breached-password check (pwned_count) is opt-in (HOTATO_CLOUD_PWNED_CHECK).
 
 LOGIN_MAX_CHARS = 1024
 COMMON_PASSWORDS = frozenset("""
@@ -123,6 +124,33 @@ def new_login_refusal(password: str, email: str = "") -> str | None:
     if local and len(local) >= 4 and local in low:
         return "Do not use your email address in the password."
     return None
+
+
+PWNED_RANGE_URL = "https://api.pwnedpasswords.com/range/"
+
+
+def pwned_count(password: str, transport=None, timeout: float = 4.0) -> int | None:
+    """How often the password appears in the Have I Been Pwned corpus, by the
+    k-anonymity range API: only the first 5 hex characters of its SHA-1 leave
+    the server, with padding on. None when the check could not run (fail open)."""
+    import httpx
+    # The range API is defined over SHA-1 prefixes; this digest only picks a bucket
+    # and is not how any password is stored (hash_password does that).
+    digest = hashlib.sha1(password.encode(), usedforsecurity=False).hexdigest().upper()
+    head, tail = digest[:5], digest[5:]
+    try:
+        with httpx.Client(transport=transport, timeout=timeout) as http:
+            r = http.get(PWNED_RANGE_URL + head, headers={"Add-Padding": "true",
+                                                         "User-Agent": "hotato-cloud"})
+        if r.status_code != 200:
+            return None
+        for line in r.text.splitlines():
+            suffix, _, n = line.strip().partition(":")
+            if suffix.upper() == tail:
+                return int(n or 0)
+        return 0
+    except (httpx.HTTPError, ValueError):
+        return None
 
 
 # -------------------------------------------------------------- TOTP (RFC 6238)

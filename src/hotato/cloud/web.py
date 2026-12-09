@@ -329,8 +329,8 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         return signup_page(request, db, 403, error=FIRST_TOKEN_ERROR)
     elif not _email_ok(email):
         err = "Enter a valid email address."
-    elif check_new_password(request, password, email):
-        err = check_new_password(request, password, email)
+    elif (pw_err := check_new_password(request, password, email)):
+        err = pw_err
     elif not org_name:
         err = "Name your organisation."
     elif db.scalar(select(m.User).where(m.User.email == email)):
@@ -379,8 +379,8 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
             err = "Too many attempts. Try again later."
         elif not _email_ok(email):
             err = "Enter a valid email address."
-        elif check_new_password(request, password, email):
-            err = check_new_password(request, password, email)
+        elif (pw_err := check_new_password(request, password, email)):
+            err = pw_err
         elif db.scalar(select(m.User).where(m.User.email == email)):
             err = "That email already has an account. Sign in, then open this link again."
         if err:
