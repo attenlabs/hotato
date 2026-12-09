@@ -29,10 +29,12 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`doctor`](#hotato-doctor) | check this machine is ready: |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
 | [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
+| [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
@@ -322,6 +324,26 @@ Example:
 hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
 ```
 
+<a id="hotato-ingest"></a>
+
+## hotato ingest
+
+Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candidate turn-taking moments. Discovery, never a verdict: promote a candidate with `hotato pin`. You own the trigger (a webhook handler or a cron). Docs: docs/INGEST.md.
+
+Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--stereo`, `--caller`, `--agent`, `--keep`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato ingest --stack vapi --event payload.json
+```
+
 <a id="hotato-judge"></a>
 
 ## hotato judge
@@ -401,6 +423,26 @@ Example:
 
 ```bash
 hotato models pull qwen2.5:7b
+```
+
+<a id="hotato-monitor"></a>
+
+## hotato monitor
+
+Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis account (or new finished LiveKit / Pipecat sessions), fetches each recording, checks it, writes one event file per call and fires the alert rules in your rules file. A call is scored once; a restart resumes from the stored cursor. Alert targets are off until you set a flag or environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.
+
+Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato monitor run --stack vapi --once --rules rules.json
 ```
 
 <a id="hotato-persona"></a>
