@@ -33,6 +33,15 @@
   "record": [
     "hotato record render result.json --all --out records"
   ],
+  "scenario": [
+    "hotato scenario generate --prompt agent-prompt.txt --out scenarios"
+  ],
+  "generate": [
+    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests"
+  ],
+  "suite": [
+    "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
+  ],
   "simulate": [
     "hotato simulate --example --out ./sim"
   ],
