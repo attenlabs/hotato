@@ -27,6 +27,9 @@
   "init": [
     "hotato init --agents"
   ],
+  "load": [
+    "hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/"
+  ],
   "pr": [
     "hotato pr comment result.json --out pr-report.md"
   ],
