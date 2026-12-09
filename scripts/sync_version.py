@@ -33,7 +33,6 @@ SITES = [
     "docs/TRUST-GALLERY.md",
     ".claude-plugin/marketplace.json",
     "plugins/hotato/.claude-plugin/plugin.json",
-    "deploy/helm/hotato/Chart.yaml",
     "examples/livekit-starter/.github/workflows/hotato.yml",
     "examples/pipecat-starter/.github/workflows/hotato.yml",
     "packages/hotato-mcp/pyproject.toml",
