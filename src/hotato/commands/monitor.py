@@ -199,12 +199,17 @@ def _run_monitor(args) -> int:
 
     cmd = args.monitor_command
     if cmd == "run":
-        return _monitor.run_monitor(
-            args.stack, every=args.every, once=args.once, rules_path=args.rules,
-            store=args.store, api_key=args.api_key, allow_mono=args.allow_mono,
-            since=args.since, limit=args.limit, dest=_dest(args), fmt=args.format,
-            sessions=args.sessions, account_sid=args.account_sid, auth_token=args.auth_token,
-            agent_id=args.agent_id, model_id=args.model_id)
+        # runs, scored calls and fired alerts also go to the shared results store
+        # (hotato.store), so they show in `hotato ui` dashboards and trends
+        from .. import store as _store
+        with _store.open_store() as results:
+            return _monitor.run_monitor(
+                args.stack, every=args.every, once=args.once, rules_path=args.rules,
+                store=args.store, api_key=args.api_key, allow_mono=args.allow_mono,
+                since=args.since, limit=args.limit, dest=_dest(args), fmt=args.format,
+                sessions=args.sessions, account_sid=args.account_sid,
+                auth_token=args.auth_token, agent_id=args.agent_id,
+                model_id=args.model_id, results=results)
     if cmd == "test-alert":
         return _monitor.run_test_alert(args.rules, dest=_dest(args), fmt=args.format)
     if cmd == "pin":
