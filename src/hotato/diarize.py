@@ -1349,6 +1349,12 @@ def build_pyannote_backend() -> BackendFn:
     model_id = os.environ.get(
         "HOTATO_DIARIZE_MODEL", "pyannote/speaker-diarization-community-1"
     )
+    from .setup_doctor import require_weights
+
+    try:
+        require_weights(model_id, "download it once with huggingface_hub")
+    except ValueError as exc:
+        raise BackendUnavailable(str(exc)) from exc
     try:
         try:
             pipeline = Pipeline.from_pretrained(model_id, token=token)
@@ -1513,6 +1519,12 @@ def build_sortformer_backend() -> BackendFn:
     ckpt = os.environ.get(
         "HOTATO_SORTFORMER_MODEL", "nvidia/diar_streaming_sortformer_4spk-v2"
     )
+    from .setup_doctor import require_weights
+
+    try:
+        require_weights(ckpt, "download it once with huggingface_hub")
+    except ValueError as exc:
+        raise BackendUnavailable(str(exc)) from exc
     try:
         model = SortformerEncLabelModel.from_pretrained(ckpt)
         model.eval()

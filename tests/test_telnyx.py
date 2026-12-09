@@ -60,6 +60,8 @@ def _isolated(tmp_path, monkeypatch):
                 "HOTATO_DRIVE_OPT_IN", "HOTATO_DRIVE_TO_NUMBER",
                 "HOTATO_DRIVE_FROM_NUMBER", "HOTATO_ALLOW_MONO"):
         monkeypatch.delenv(var, raising=False)
+    # the drive module places a call only with this opt-in (docs/EGRESS.md)
+    monkeypatch.setenv("HOTATO_DRIVE_OPT_IN", "1")
 
 
 def _scenario(**extra):

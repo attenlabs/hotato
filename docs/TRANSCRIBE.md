@@ -152,7 +152,7 @@ independent of diarization.
 ## Egress
 
 Fully local at inference time: once the named model is cached, transcribing
-opens no socket. The **first** run of a new model downloads its weights
-from its public host (the same one-time fetch as any pip package with model
-weights); every run after that is offline. See [`docs/EGRESS.md`](EGRESS.md)
+opens no socket. A model that is not cached stops the run with the line
+`hotato models pull whisper:SIZE`; hotato does not download weights on its
+own unless you set `HOTATO_ALLOW_MODEL_DOWNLOAD=1`. See [`docs/EGRESS.md`](EGRESS.md)
 for the full per-command network table.
