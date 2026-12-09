@@ -4224,6 +4224,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
@@ -4450,6 +4451,26 @@ Example:
 
 ```bash
 hotato pr comment result.json --out pr-report.md
+```
+
+<a id="hotato-dtmf"></a>
+
+## hotato dtmf
+
+read the keypad presses out of a recording
+
+Subcommands: `dtmf decode`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato dtmf decode caller.wav --expect 4821#
 ```
 
 <a id="hotato-generate"></a>
@@ -8417,6 +8438,14 @@ calls from the spec's seeded generator, so the same spec and request order give
 the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
+
+## Keypad presses and IVR menus
+
+`hotato persona build --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
+presses into the persona (`DIGITS@SECONDS`, repeatable). With `--audio` they are
+rendered as ITU-T Q.23 tones. `hotato dtmf decode caller.wav --expect 4821#`
+reads the keys back out of a recording with a Goertzel detector (exit 1 when the
+keys differ), so a test can check what was actually sent.
 
 ## Related
 
