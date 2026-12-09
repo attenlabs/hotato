@@ -159,7 +159,8 @@ Input: Vapi API JSON saved to disk (<https://api.vapi.ai/api-json>,
 | chat eval `judgePlan` ai | success criteria |
 | chat eval `toolCalls` | `tool_call` checks and the mock agent |
 | test-suite test `script`, `scorers[].rubric`, `numAttempts` | goal, success criteria, repetitions |
-| tool mocks, latency expectations, hooks, tester voice, recorded assistant content, Slack webhooks | not mapped, kept in the report |
+| tool mocks, latency expectations, hooks, tester voice, recorded assistant content | not mapped, kept in the report |
+| Slack webhooks, API keys, bearer tokens | not mapped; masked in the report |
 
 ## ElevenLabs
 

@@ -23,7 +23,9 @@ Vendor-level checks go to ``assertions.json`` (``hotato judge assert``) and
 written under ``incomplete/`` with the reason. ``import-report.json`` lists
 every mapped field, every unmapped field with its value and reason, and the
 files each test became. Every file is validated with hotato's own validators
-before it is written.
+before it is written. Unmapped values that hold a credential or a webhook URL
+(a Slack incoming webhook, an API key, a bearer token) are masked in the
+report, because hotato-tests/ is a folder people commit.
 """
 
 from __future__ import annotations
@@ -491,10 +493,61 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
                   "personas": sorted(persona_paths.values()),
                   "assertions": assertions_path, "rubrics": rubrics_path},
     }
+    report["unmapped"] = _mask_secrets(report["unmapped"])
+    report["cases"] = _mask_secrets(report["cases"])
     report_path = os.path.join(out_dir, "import-report.json")
     _write(report_path, report)
     report["files"]["report"] = report_path
     return report
+
+
+SECRET_MASK = "REDACTED (credential or webhook; see the source export)"
+_SECRET_WORDS = ("webhook", "secret", "password", "passwd", "apikey", "token", "credential",
+                 "authorization", "bearer", "cookie", "signingkey", "privatekey", "accesskey")
+_SECRET_VALUE = re.compile(
+    r"(?i)^(sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|github_pat_|xox[abpors]-|AKIA|eyJ[A-Za-z0-9_-]{10,}\.)"
+    r"|hooks\.slack\.com/|discord(app)?\.com/api/webhooks/|outlook\.office\.com/webhook"
+    r"|[?&](key|api_key|apikey|token|access_token|secret|sig|signature)=[^&\s]+"
+    r"|^\s*bearer\s+\S+")
+
+
+def _names_secret(name: str) -> bool:
+    flat = re.sub(r"[^a-z0-9]", "", name.lower())
+    return any(w in flat for w in _SECRET_WORDS) or bool(re.search(r"(?i)(^|[^a-z])(api)?key$", name))
+
+
+def _mask_all(value: Any) -> Any:
+    if isinstance(value, str):
+        return SECRET_MASK if value else value
+    if isinstance(value, list):
+        return [_mask_all(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _mask_all(v) for k, v in value.items()}
+    return value
+
+
+def _mask_secrets(value: Any, name: str = "") -> Any:
+    """Mask strings under a field whose name names a credential or webhook, and
+    any string that looks like one wherever it sits. An unmapped entry
+    {"field": "suite[].slackWebhookUrl", "value": ...} is judged by its field."""
+    if name and _names_secret(name):
+        return _mask_all(value)
+    if isinstance(value, str):
+        return SECRET_MASK if _SECRET_VALUE.search(value) else value
+    if isinstance(value, list):
+        return [_mask_secrets(v, name) for v in value]
+    if isinstance(value, dict):
+        field = value.get("field") if isinstance(value.get("field"), str) else ""
+        out = {}
+        for k, v in value.items():
+            if k == "field":
+                out[k] = v
+            elif k == "value" and field:
+                out[k] = _mask_secrets(v, field.rsplit(".", 1)[-1])
+            else:
+                out[k] = _mask_secrets(v, k)
+        return out
+    return value
 
 
 def _norm_field(path: str) -> str:

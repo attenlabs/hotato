@@ -17,6 +17,7 @@ import pytest
 from hotato import cli
 from hotato import conversation_test as CT
 from hotato import importers as I
+from hotato.importers import _emit
 from hotato import scenario as SCN
 from hotato.assert_ import parse_assertions_yaml, validate_assertions_doc
 from hotato.rubric import load_rubrics_file
@@ -470,3 +471,29 @@ def test_every_vendor_module_names_its_sources():
         mod = I.vendor_module(v)
         assert mod.TITLE and mod.BASE_URL.startswith("https://") and mod.ENV_KEYS
         assert "http" in (mod.__doc__ or "")  # the documented format's source URL
+
+
+def test_import_report_masks_webhooks_and_credentials(tmp_path):
+    # hotato-tests/ is a folder people commit: a Slack webhook or a key carried over
+    # from the vendor export must not land in import-report.json in the clear.
+    rep, out = _run("vapi", tmp_path)
+    text = (out / "import-report.json").read_text("utf-8")
+    assert "hooks.example/x" not in text
+    entry = [u for u in json.loads(text)["unmapped"] if u.get("field", "").endswith("slackWebhookUrl")]
+    assert entry and all(u["value"] == _emit.SECRET_MASK for u in entry)
+
+
+def test_secret_masking_rules():
+    m, mask = _emit._mask_secrets, _emit.SECRET_MASK
+    slack = "https://hooks." + "slack.com/services/T/B/C"
+    assert m({"field": "x.slackWebhookUrl", "value": slack})["value"] == mask
+    assert m({"field": "x.note", "value": "post to " + slack})["value"] == mask
+    assert m({"field": "x.headers", "value": {"Authorization": "Bearer abc", "X-Trace": "1"}})["value"] == \
+        {"Authorization": mask, "X-Trace": "1"}
+    assert m({"field": "x.note", "value": "call https://api.example.com/v1?api_key=abc123"})["value"] == mask
+    assert m({"field": "x.note", "value": "sk-abcdefghijklmnop"})["value"] == mask
+    # ordinary content stays readable
+    assert m({"field": "scenario[].latencyExpectations", "value": {"p95_ms": 900}})["value"] == {"p95_ms": 900}
+    assert m({"field": "x.instructions", "value": "Ask to move your Tuesday booking"})["value"] == \
+        "Ask to move your Tuesday booking"
+    assert m({"field": "x.monkey", "value": "banana"})["value"] == "banana"
