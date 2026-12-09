@@ -383,7 +383,7 @@ def _cmd_simulate_chat(args, doc) -> int:
     """``hotato simulate <scenario> --chat URL``: drive the scripted caller
     turn plan at the user's chat agent over HTTP (localhost by default; a
     non-local URL needs --egress-opt-in) and write the timestamped transcript
-    ``hotato investigate --transcript`` consumes, with origin=simulated
+    the judge command reads (``hotato judge run --transcript``), with origin=simulated
     provenance. The next step is printed on both surfaces."""
     import shlex
 
@@ -405,14 +405,35 @@ def _cmd_simulate_chat(args, doc) -> int:
         "origin_kind": result["origin"]["kind"],
         "turns": result["turns"],
         "transcript_path": path,
-        "next": f"hotato investigate --transcript {shlex.quote(path)}",
+        "next": f"hotato judge run --pack task-completion --transcript {shlex.quote(path)} --save",
         "exit_code": 0,
     }
+    if getattr(args, "record", False):
+        payload["store"] = _record_chat_in_store(result, payload)
     if args.format == "json":
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
         print(_render_simulate_chat_text(payload), end="")
     return 0
+
+
+def _record_chat_in_store(result, payload) -> dict:
+    """``--record`` with ``--chat``: one run and one call (platform "simulated") in the
+    shared results store, holding the chat run's JSON envelope, labelled simulated."""
+    from hotato import store as _store
+
+    with _store.open_store() as db:
+        run_id = db.start_run("simulate", label=result["scenario_id"],
+                              meta={"origin": "simulated", "route": "chat"})
+        call = db.add_call(
+            platform="simulated",
+            external_id=f"{result['scenario_id']}:{result['conversation_id']}",
+            tags=["simulated", "chat"],
+            meta={"origin": "simulated", "seed": result["seed"],
+                  "transcript": payload["transcript_path"]})
+        db.add_result(run_id, call, payload, kind="simulate", ok=True)
+        db.finish_run(run_id, "done", meta={"turns": len(result["turns"])})
+        return {"run_id": run_id, "path": db.path}
 
 
 def _render_simulate_chat_text(p: dict) -> str:

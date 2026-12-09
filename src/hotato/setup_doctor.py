@@ -61,6 +61,27 @@ def cached(repo: str) -> Optional[str]:
     return path if os.path.isdir(snaps) and os.listdir(snaps) else None
 
 
+ALLOW_DOWNLOAD_ENV = "HOTATO_ALLOW_MODEL_DOWNLOAD"
+
+
+def require_weights(repo: str, how: str) -> None:
+    """Refuse a first-use weight download that nobody asked for.
+
+    Weights already in the Hugging Face cache load offline. When they are not,
+    the run stops and names how to fetch them (``how``, e.g. ``hotato models
+    pull kokoro``) instead of reaching the network on its own.
+    ``HOTATO_ALLOW_MODEL_DOWNLOAD=1`` allows the download on first use.
+    A local checkpoint (an existing file or folder) loads without a download."""
+    if os.environ.get(ALLOW_DOWNLOAD_ENV) == "1" or cached(repo):
+        return
+    if os.path.exists(os.path.expanduser(repo)):
+        return
+    raise ValueError(
+        f"the weights {repo} are not downloaded, and hotato does not fetch weights "
+        f"on its own. Fetch them with: {how} (or set {ALLOW_DOWNLOAD_ENV}=1 to "
+        "allow the download on first use)")
+
+
 def _writable_dir(path: str) -> bool:
     d = os.path.dirname(os.path.abspath(path))
     while d and not os.path.exists(d):

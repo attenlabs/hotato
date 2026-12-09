@@ -31,13 +31,17 @@ def render() -> str:
         "Edit the table there, then rerun the script. -->",
         "",
         "hotato 2.0 is the core: `check`, `scan`, `pin`, `prove` and `init`. "
-        "Every other command was folded into one of those five, cut, or moved to a "
-        "private repo. Typing a removed command prints one line to stderr saying what "
+        "Every other command was folded into one of those five, cut, or moved out of "
+        "the package. Typing a removed command prints one line to stderr saying what "
         "to do instead, and exits 2. It never touches stdout, so JSON output stays valid:",
         "",
         "```",
         retire.notice_text(next(r for r in retire.REMOVED if r.old == "run")),
         "```",
+        "",
+        "A command that came back in a later release (`simulate`, `judge`, `monitor`, "
+        "`doctor` and the rest of `hotato --help`) runs as typed and is not listed here. "
+        "Only the commands below are still removed.",
         "",
         "To keep a removed command, stay on 1.x: `pip install 'hotato<2'`.",
         "",
