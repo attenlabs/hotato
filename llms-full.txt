@@ -154,7 +154,7 @@ hotato is built to be run by coding agents; [AGENTS.md](AGENTS.md) is written fo
 | Surface | How |
 |---|---|
 | MCP server | `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`), one tool each for `check`, `scan`, `pin`, `prove` and `init`. Claude Code: `claude mcp add hotato -- uvx hotato-mcp` |
-| Claude Code plugin | `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato` (the server plus three skills) |
+| Claude Code plugin | `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato` (the server plus five skills) |
 | Agent Skills | [skills/](skills/) for finding the talk-over, pinning it and proving the fix, and adding the CI check |
 | In your repo | `hotato init` adds a marked hotato section to AGENTS.md (and CLAUDE.md), so every agent working there runs the checks |
 | Machine output | `--format json` on every command, exit codes 0 pass, 1 fail, 2 refused |
@@ -234,7 +234,7 @@ uvx hotato-mcp                              # the MCP server (or: uvx --from hot
 claude mcp add hotato -- uvx hotato-mcp     # add the server to Claude Code
 ```
 
-Claude Code plugin (the MCP server plus three skills):
+Claude Code plugin (the MCP server plus five skills):
 `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato`.
 The skills alone, for any Agent Skills client, are in `skills/`.
 
@@ -267,10 +267,13 @@ refreshes only that section, `--no-agents-md` skips it. Other CI systems:
 
 ## MCP tools
 
-`hotato-mcp` serves one tool per command: `check`, `scan`, `pin`, `prove`,
-`init`. Each takes the command's main flags as JSON (plus `extra_args`), runs
-it in-process with `--format json` and returns
-`{ok, exit_code, command, result, stderr}`; `ok` is false only on exit 2.
+`hotato-mcp` serves one tool per job: `check`, `scan`, `pin`, `prove`, `init` (the core loop), then `simulate`,
+`scenario`, `judge`, `redteam`, `load`, `improve`, `monitor`, `ui`. A tool is listed only when its command is
+installed. Each takes the command's main flags as JSON (plus `extra_args`; tools that span several commands take an
+`action` or `mode`), runs it locally with `--format json` and returns `{ok, exit_code, command, result, stderr}`;
+`ok` is false only on exit 2. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
+(`HOTATO_MCP_ALLOW_TELEPHONY=1`) and alerts (`send_alerts`) stay off until the operator turns them on.
+Commands with no tool: `persona`, `mock`, `judge calibrate`, `monitor test-alert`, `ingest`, `release compare`, `cloud`.
 
 ## Output
 
@@ -3817,7 +3820,13 @@ Full scope, artifacts, commands, and claim ceiling:
 ## MCP server
 
 `hotato-mcp` (or `python -m hotato.mcp_server`) speaks MCP over stdio and
-serves one tool per public command: `check`, `scan`, `pin`, `prove`, `init`.
+serves one tool per job: `check`, `scan`, `pin`, `prove`, `init` (the core loop),
+then `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. A
+tool is listed only when its command is installed; a tool that spans several
+commands takes an `action` (or `mode`). Remote targets
+(`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls (`HOTATO_MCP_ALLOW_TELEPHONY=1`)
+and alerts (`send_alerts=true`) stay off until the operator turns them on, and long
+runs stop after `timeout_sec`.
 Install: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).
 
 Each tool takes the command's main flags as JSON properties (plus
@@ -3839,54 +3848,6 @@ runs count such events in `summary.not_scorable`, keeping their 0/1
 semantics. Malformed input (bad WAV, out-of-range channel, negative onset,
 unknown suite or stack) raises `ValueError`, surfaced as exit code 2: only
 a file the scorer can fully read gets scored.
-
-
-================================================================================
-FILE: docs/AB.md
-================================================================================
-
-# `hotato prove --ab`: two agent versions, one suite
-
-Question: is version B of my voice agent better than version A on the calls
-I pinned? `hotato prove --ab` replays the same pinned calls against both
-versions and reports the pass-rate difference with a confidence interval.
-(`hotato ab` is the same command.)
-
-```bash
-hotato prove --ab --contracts contracts \
-  --agent-a 'cmd:python agent.py --config v1.json' \
-  --agent-b 'cmd:python agent.py --config v2.json' \
-  --variants 10
-```
-
-The suite is the pinned contracts under `--contracts` (see `hotato pin`).
-Each is replayed once as pinned and, with `--variants N`, as N caller-timing
-variants (earlier or later start, a shorter or longer turn, a pause, line
-noise). Both agents hear the same caller audio, so every trial is a pair.
-Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`; see [REPLAY.md](REPLAY.md)).
-
-## What it reports
-
-- The pass rate of A and of B over the trials that could be scored on both.
-- The difference B - A with an interval (Newcombe's hybrid score interval,
-  95% by default, `--confidence` changes it).
-- The pairs where only A held and only B held, with the exact McNemar p-value.
-- A verdict: `b_better` or `b_worse` only when the interval excludes zero,
-  else `no_difference_detected`. That is not proof the agents are equal: a
-  small suite rarely excludes zero, so add variants.
-
-Trials one agent could not complete (a recording that cannot be scored) are
-left out and listed. `ab.json` and `ab.md` are written to `--out`
-(default `.hotato/ab/`).
-
-## Exit codes
-
-- `0` the comparison ran (it measures; it does not gate).
-- `1` with `--fail-on-worse`: B is worse and the interval excludes zero.
-- `2` unusable input (no contracts, a bad target, a bad `--confidence`).
-
-No model is called and nothing leaves your machine except the replay itself.
 
 
 ================================================================================
@@ -4272,11 +4233,9 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
-| [`ab`](#hotato-ab) | Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence inter... |
 | [`doctor`](#hotato-doctor) | check this machine is ready: |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
-| [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
 | [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
@@ -4285,7 +4244,6 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
-| [`release`](#hotato-release) | compare two releases from the registry per dimension (hotato release compare) |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 | [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
@@ -4511,26 +4469,6 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
-<a id="hotato-ab"></a>
-
-## hotato ab
-
-Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence interval. Also reachable as `hotato prove --ab ...`.
-
-Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--fail-on-worse`, `--format`.
-
-Exit codes:
-
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
-
-Example:
-
-```bash
-hotato ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10
-```
-
 <a id="hotato-doctor"></a>
 
 ## hotato doctor
@@ -4590,28 +4528,8 @@ Exit codes:
 Example:
 
 ```bash
-hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
 hotato generate --from-prompt agent-prompt.txt --out tests
-```
-
-<a id="hotato-improve"></a>
-
-## hotato improve
-
-Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is kept. Writes improve.patch and the best file; your config and your vendor are never written.
-
-Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--variants`, `--variants-seed`, `--out`, `--replay-pace`, `--format`.
-
-Exit codes:
-
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
-
-Example:
-
-```bash
-hotato improve --contracts contracts --config agent.json --agent 'cmd:python agent.py --config {config}' --proposer 'sweep:vad.hangover_ms=100,200,300'
+hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
 ```
 
 <a id="hotato-ingest"></a>
@@ -4692,7 +4610,6 @@ Exit codes:
 Example:
 
 ```bash
-hotato mock init toolmock.json
 hotato mock init toolmock.json --format json
 hotato mock serve toolmock.json --format json
 ```
@@ -4778,26 +4695,6 @@ Example:
 ```bash
 hotato redteam --list
 hotato redteam --chat http://localhost:8080/chat
-```
-
-<a id="hotato-release"></a>
-
-## hotato release
-
-compare two releases from the registry per dimension (hotato release compare)
-
-Subcommands: `release compare`.
-
-Exit codes:
-
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
-
-Example:
-
-```bash
-hotato release compare support-v3-rc1 support-v3-rc2
 ```
 
 <a id="hotato-scenario"></a>
@@ -6127,57 +6024,6 @@ ranked, see [EVIDENCE-PACK.md](EVIDENCE-PACK.md) and
 
 
 ================================================================================
-FILE: docs/IMPROVE.md
-================================================================================
-
-# `hotato improve`: let a coding agent tune one setting, keep what the suite proves
-
-`hotato improve` tunes one prompt or settings file of your voice agent against
-your pinned calls. Each round a proposer suggests a changed file, the suite is
-replayed against your agent running with it, and the candidate is kept only
-when its pass rate is higher. The result is `improve.patch`, a diff you read
-and apply yourself. hotato never edits your config file and never writes to
-your agent's vendor or any API.
-
-```bash
-hotato improve --contracts contracts --config agent.json \
-  --agent 'cmd:python agent.py --config {config}' \
-  --proposer 'sweep:vad.hangover_ms=100,200,300' --variants 5
-```
-
-## Your agent
-
-`--agent` must be a `cmd:` command that starts your agent for a replay
-([REPLAY.md](REPLAY.md)). Put `{config}` where the candidate file goes, or read
-`$HOTATO_AGENT_CONFIG`. The candidate keeps your file's name.
-
-## Proposers
-
-- `cmd:<command>`: your coding agent or a script. It gets one JSON object on
-  stdin (`config`, `config_path`, `failures`, `history`, `round`) and prints
-  `{"config": "<the whole new file>", "rationale": "..."}`; `{"config": null}`
-  ends the loop.
-- `llm` (default): the local model of `hotato.llm` (Ollama or llama.cpp; see
-  [CONTRIBUTING-PACKAGES.md](CONTRIBUTING-PACKAGES.md)). With no server it
-  exits 2 and says how to start one.
-- `sweep:KEY=a,b,c;KEY2=x,y`: no model; tries each value of a key of a JSON
-  config, one change at a time from the best so far.
-
-## Output (`--out`, default `.hotato/improve/`)
-
-`improve.json` (every round with its rate and whether it was kept),
-`improve.patch` (empty when nothing beat your config), `best-<config>`, and one
-`round-NN/` per round with the candidate and its replayed recordings. Apply
-with `patch -p1 < improve.patch` or `git apply`, then re-run
-`hotato prove --contracts DIR --replay-agent TARGET`.
-
-The loop stops after `--rounds` (default 5), when the proposer has nothing
-more, or when every trial holds. The report states the final A/B interval from
-[`prove --ab`](AB.md); with few trials a gain may be luck, so add
-`--variants`. The `improve` extra adds no dependency.
-
-
-================================================================================
 FILE: docs/INCIDENT-RESPONSE.md
 ================================================================================
 
@@ -6482,7 +6328,7 @@ pytest -q tests/test_hotato_turn_taking.py
 | `hotato.checks.json` | always | The recordings to check (a glob for your stack) and the limits for talk-over, cut-off and dead air. |
 | `tests/test_hotato_turn_taking.py` | always | A pytest test on the `hotato_turn_taking` fixture from the hotato pytest plugin. It checks every recording the glob matches, or the bundled sample until one exists, and proves the checks are live on the bundled failing demo call. |
 | `.github/workflows/hotato.yml` | `--ci github` | Runs that test on push and pull request; once `contracts/` has a pinned call, runs the hotato GitHub Action on it. |
-| `AGENTS.md` section | always, unless `--no-agents-md` | How a coding agent runs the checks, reads one call, and pins a failing call, so every agent in the repo uses them. Fenced by `<!-- hotato:init:begin -->` and `<!-- hotato:init:end -->`. The same section goes into `CLAUDE.md` when the repo has one. |
+| `AGENTS.md` section | always, unless `--no-agents-md` | How a coding agent runs the checks, reads one call, and pins a failing call, plus a "Beyond the core loop" block naming the simulate, judge, red-team, load, monitor and console commands this install has, so every agent in the repo uses them. Fenced by `<!-- hotato:init:begin -->` and `<!-- hotato:init:end -->`. The same section goes into `CLAUDE.md` when the repo has one. |
 
 A file that exists is never overwritten. It is reported as `keep` when it
 already holds the generated bytes and as `skip` otherwise; delete or rename it
@@ -8609,96 +8455,6 @@ noise does not.
 
 - [ ] Smoke-test the README quickstart commands exactly as written.
 - [ ] File follow-ups for anything that needed a manual touch, so the next release is one pass.
-
-
-================================================================================
-FILE: docs/RELEASE-COMPARE.md
-================================================================================
-
-# `hotato release compare`: diff two releases, per dimension
-
-`hotato release compare BASELINE CANDIDATE` (also spelled `hotato prove --release BASELINE CANDIDATE`) reads two releases from the fleet
-registry and reports what moved between them -- `BASELINE` first, `CANDIDATE`
-second. It reports movement only; gating a release on that movement is a
-separate step (a `required_for_release` suite).
-
-Each release is a snapshot in the fleet registry (default `~/.hotato/fleet`):
-the suite runner records one run per scenario under a release id. Run the same
-suite twice under two stable release ids in the same workspace and registry,
-then diff them. To compare two agent versions on pinned calls without a
-registry, use [`hotato prove --ab`](AB.md).
-
-## What it reports
-
-- **Per-dimension counts for each side, plus the delta.** Each dimension
-  (`outcome`, `policy`, `conversation`, `speech`, `reliability`) keeps its
-  own three counts (pass / fail / inconclusive) and its own delta -- every
-  dimension scored on its own lane.
-- **New failures** -- a `scenario x dimension` that PASSED on the baseline
-  and FAILs on the candidate. **Fixed-since** -- the reverse. Both diff
-  **only** where BOTH releases ran the same `scenario x dimension`; a
-  scenario only one side ran counts as new coverage, separate from a
-  regression.
-- **Per-scenario status changes** -- every `scenario x dimension` whose
-  status differs between the two, diffed only where both sides have a
-  comparable result.
-
-The releases' pinned digests are surfaced, so the reader knows exactly
-which two snapshots were compared, every time.
-
-## Empty state
-
-A side with no runs is stated plainly:
-
-- a release id absent from the workspace is reported as unregistered;
-- a release that is registered but has **zero runs** is reported as an
-  empty state.
-
-When no `scenario x dimension` result is comparable across both releases,
-the report says so: new-failures / fixed-since needs a scenario BOTH
-releases ran.
-
-## Compare
-
-```bash
-hotato release compare reference-agent-v1 reference-agent-rc2
-```
-
-`--workspace`/`-w ID` selects the fleet-registry workspace (default `default`);
-`--registry PATH` sets the registry home (default `~/.hotato/fleet`);
-`--format {text,json}` picks the output.
-
-## Output
-
-The text output has this shape (the counts are placeholders):
-
-```
-hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace reference)
-baseline runs=375 conv=375 eval=...  candidate runs=375 conv=375 eval=...
-per-dimension counts (baseline -> candidate, delta; never blended):
-  outcome       ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
-  policy        ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
-  conversation  ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
-  speech        ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
-  reliability   ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
-new failures (PASS on baseline -> FAIL on candidate): N
-  - <scenario> / <dimension>
-fixed since (FAIL on baseline -> PASS on candidate): N
-  + <scenario> / <dimension>
-all per-scenario status changes:
-  ~ <scenario> / <dimension>: PASS -> FAIL
-```
-
-## Exit codes
-
-- **`0`** -- the two releases were compared (per-dimension deltas and
-  new-failures / fixed-since printed; a side with no runs is reported as an
-  empty state, exit stays `0`).
-- **`2`** -- a usage error or an unreadable registry `--registry`.
-
-## See also
-
-- [AB.md](AB.md) -- two agent versions on the same pinned calls, with an interval.
 
 
 ================================================================================

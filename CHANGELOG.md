@@ -9,6 +9,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato-mcp` has one tool per job beyond the core loop: `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`. Each takes an `action` (or `mode`) and is listed only when its command is installed. Long runs stop after `timeout_sec`; remote targets, paid phone calls and alerts stay off until the operator sets `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`, `HOTATO_MCP_ALLOW_TELEPHONY=1` or the call passes `send_alerts=true`. The server also offers two prompts, `simulate_before_release` and `watch_production`.
+- Two Agent Skills, `simulate-before-release` and `watch-production-calls`, mirrored into the Claude Code plugin.
+- `hotato init` writes a "Beyond the core loop" block into the AGENTS.md section (and `init --agents` into its registration) naming the simulate, judge, red-team, load, monitor and console commands this install has; a line whose command is not installed is left out.
 - `hotato simulate --record`: write the run to the local results store, labelled simulated.
 - `hotato persona build --language LOCALE`: a simulated caller in another language (Kokoro voices for the locales listed by `hotato persona list`).
 - `hotato persona build --dtmf --ivr-path` and `hotato dtmf decode`: keypad presses and IVR menu paths for a simulated caller, and a decoder that reads the keys back out of a WAV to check them.
@@ -49,9 +52,6 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Documented
 - ElevenLabs: the conversation audio endpoint documents no per-party channels (checked 8 Dec 2026), so `hotato scan --from elevenlabs` stays on the mono path with `--allow-mono`; see `docs/INTEGRATIONS.md`.
-- `hotato prove --ab` (also `hotato ab`): the same pinned calls, and optionally the same caller variants, replayed against two agent versions; reports each pass rate, the difference with a Newcombe interval, the paired McNemar p-value and a verdict that is `b_better` or `b_worse` only when the interval excludes zero. See `docs/AB.md`.
-- `hotato improve`: a loop where a proposer (your coding agent via `cmd:`, the local model, or a value sweep) suggests a changed prompt or settings file, the suite is replayed against it, and the better one is kept; writes `improve.patch` and never your config or any vendor. See `docs/IMPROVE.md`.
-- `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 
 ## [2.0.1](https://github.com/attenlabs/hotato/compare/v2.0.0...v2.0.1) (2026-12-08)
 

@@ -33,16 +33,11 @@
   "record": [
     "hotato record render result.json --all --out records"
   ],
-  "scenario": [
-    "hotato scenario generate --prompt agent-prompt.txt --out scenarios",
-    "hotato scenario validate tests"
+  "monitor": [
+    "hotato monitor run --stack vapi --once --rules rules.json"
   ],
-  "generate": [
-    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests",
-    "hotato generate --from-prompt agent-prompt.txt --out tests"
-  ],
-  "suite": [
-    "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
+  "ingest": [
+    "hotato ingest --stack vapi --event payload.json"
   ],
   "simulate": [
     "hotato simulate --example --out ./sim"
@@ -52,27 +47,22 @@
     "hotato persona build angry-commuter --emotion angry --format json"
   ],
   "mock": [
-    "hotato mock init toolmock.json",
     "hotato mock init toolmock.json --format json",
     "hotato mock serve toolmock.json --format json"
   ],
+  "scenario": [
+    "hotato scenario generate --prompt agent-prompt.txt --out scenarios",
+    "hotato scenario validate tests"
+  ],
+  "generate": [
+    "hotato generate --from-prompt agent-prompt.txt --out tests",
+    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests"
+  ],
+  "suite": [
+    "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
+  ],
   "dtmf": [
     "hotato dtmf decode caller.wav --expect 4821#"
-  ],
-  "ab": [
-    "hotato ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10"
-  ],
-  "improve": [
-    "hotato improve --contracts contracts --config agent.json --agent 'cmd:python agent.py --config {config}' --proposer 'sweep:vad.hangover_ms=100,200,300'"
-  ],
-  "release": [
-    "hotato release compare support-v3-rc1 support-v3-rc2"
-  ],
-  "monitor": [
-    "hotato monitor run --stack vapi --once --rules rules.json"
-  ],
-  "ingest": [
-    "hotato ingest --stack vapi --event payload.json"
   ],
   "judge": [
     "hotato judge run --pack task-completion --transcript call.json",

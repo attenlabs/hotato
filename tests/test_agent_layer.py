@@ -33,7 +33,7 @@ def _rpc(*messages, cwd):
     return {r["id"]: r for r in map(json.loads, proc.stdout.splitlines())}
 
 
-def test_mcp_server_over_stdio_lists_five_tools_and_runs_check_demo(tmp_path):
+def test_mcp_server_over_stdio_lists_the_tools_and_runs_check_demo(tmp_path):
     replies = _rpc(
         {"jsonrpc": "2.0", "id": 1, "method": "initialize",
          "params": {"protocolVersion": "2025-06-18"}},
@@ -43,8 +43,9 @@ def test_mcp_server_over_stdio_lists_five_tools_and_runs_check_demo(tmp_path):
         cwd=tmp_path)
     assert replies[1]["result"]["serverInfo"]["version"] == hotato.__version__
     tools = [t["name"] for t in replies[2]["result"]["tools"]]
-    assert tools == list(mcp_server.TOOL_NAMES) == ["check", "scan", "pin", "prove", "init"]
-    assert set(tools) == cli._PUBLIC_SURFACE
+    assert tools == list(mcp_server.available_tools())
+    assert tools[:5] == list(mcp_server.CORE_TOOL_NAMES) == ["check", "scan", "pin", "prove", "init"]
+    assert set(tools[:5]) == cli._PUBLIC_SURFACE
     call = replies[3]["result"]
     out = call["structuredContent"]
     assert call["isError"] is False and out["exit_code"] == 0
@@ -55,7 +56,7 @@ def test_mcp_server_over_stdio_lists_five_tools_and_runs_check_demo(tmp_path):
     assert (tmp_path / out["result"]["report_path"]).is_file()
 
 
-@pytest.mark.parametrize("command", mcp_server.TOOL_NAMES)
+@pytest.mark.parametrize("command", mcp_server.CORE_TOOL_NAMES)
 def test_every_tool_property_is_a_flag_of_its_command(command):
     parser = mcp_server._command_parser(command)
     subs = mcp_server._subparsers(parser)
@@ -109,7 +110,7 @@ def _hotato_commands(text):
 def test_skills_exist_and_the_plugin_mirrors_them():
     names = sorted(p.parent.name for p in ROOT.glob("skills/*/SKILL.md"))
     assert names == ["add-voice-regression-ci", "find-voice-agent-interruptions",
-                     "pin-and-prove-a-voice-fix"]
+                     "pin-and-prove-a-voice-fix", "simulate-before-release", "watch-production-calls"]
     for name in names:
         text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
         assert text.startswith(f"---\nname: {name}\ndescription: ")
@@ -117,12 +118,14 @@ def test_skills_exist_and_the_plugin_mirrors_them():
             encoding="utf-8") == text
 
 
-def test_every_command_in_the_skills_and_plugin_is_public_with_real_flags():
+def test_every_command_in_the_skills_and_plugin_is_registered_with_real_flags():
+    from hotato import commands
     seen = 0
     for path in _DOCS:
         for words in _hotato_commands(path.read_text(encoding="utf-8")):
             command = words[1]
-            assert command in cli._PUBLIC_SURFACE, f"{path}: hotato {command}"
+            known = cli._PUBLIC_SURFACE | commands.registered_names()
+            assert command in known, f"{path}: hotato {command}"
             parser = mcp_server._command_parser(command)
             parsers = [parser, *mcp_server._subparsers(parser).values()]
             flags = {f for p in parsers for a in p._actions for f in a.option_strings}
@@ -130,13 +133,27 @@ def test_every_command_in_the_skills_and_plugin_is_public_with_real_flags():
                 if word.startswith("--"):
                     assert word.split("=")[0] in flags, f"{path}: {' '.join(words)}"
             seen += 1
-    assert seen >= 10
+    assert seen >= 25
     for rel in ("plugins/hotato/.mcp.json", "packages/hotato-mcp/registry/mcp-so.json"):
         doc = json.loads((ROOT / rel).read_text(encoding="utf-8"))
         servers = doc.get("mcpServers") or doc["server_config"]["mcpServers"]
         assert servers["hotato"]["args"] == ["--from", "hotato", "hotato-mcp"]
     mcp_so = json.loads((ROOT / "packages/hotato-mcp/registry/mcp-so.json").read_text("utf-8"))
-    assert mcp_so["tools"] == list(mcp_server.TOOL_NAMES)
+    assert mcp_so["tools"] == list(mcp_server.available_tools())
+
+
+def test_plugin_text_counts_the_tools_and_skills_it_ships():
+    for rel in ("plugins/hotato/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert f"MCP server ({len(mcp_server.available_tools())} tools) and five skills" in text, rel
+
+
+def test_skills_name_only_tools_the_server_can_list():
+    for path in ROOT.glob("skills/*/SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        for line in re.findall(r"MCP: ([^.]*(?:\n[^.]*)*)\.", text):
+            for name in re.findall(r"`(\w+)`", line):
+                assert name in mcp_server.TOOL_NAMES, f"{path}: {name}"
 
 
 def test_registry_and_plugin_files_carry_the_release_version_and_sync_with_it():
