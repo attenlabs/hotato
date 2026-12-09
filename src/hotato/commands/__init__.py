@@ -26,15 +26,20 @@ registered command runs instead.
 
 Third-party packages can register the same way through the ``hotato.commands``
 entry-point group (``name = "pkg.module"``; the module defines ``COMMAND`` or
-``COMMANDS``). A plugin that fails to import is skipped with one stderr line;
-it never breaks the built-in commands.
+``COMMANDS``). A plugin that fails to import, reuses a built-in name or whose
+``configure`` raises is skipped with one stderr line; it never breaks the
+built-in commands.
 
 Rules a command module keeps (tests/test_commands_seam.py holds them):
 
 * the module imports only the standard library and ``hotato.commands`` at its
   top, so ``hotato --help`` stays fast and works on a plain install;
 * the name is new: it may not reuse a built-in command name (:func:`builtin_names`);
-* ``run(args)`` returns the exit code (0 pass, 1 regression/fail, 2 refuse);
+* ``run(args)`` returns the exit code (0 pass, 1 regression/fail, 2 refuse), and
+  ``exit_codes`` says what each code means (``--help`` and ``hotato describe``
+  print it); ``examples`` are runnable ``hotato NAME ...`` lines (tests parse them);
+* a nested subcommand may ``set_defaults(func=...)``: the seam still runs the
+  ``requires`` check first, then calls that function instead of ``run``;
   raise ``ValueError``/``OSError`` for bad input and the CLI prints the one
   error shape and exits 2;
 * when ``requires`` names modules that an extra provides and one is missing,
@@ -50,13 +55,13 @@ import importlib
 import importlib.util
 import pkgutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, List, Optional, Tuple
 
 ENTRY_POINT_GROUP = "hotato.commands"
 
-__all__ = ["Command", "ENTRY_POINT_GROUP", "MissingExtra", "builtin_names", "discover",
-           "registered_names", "register_into"]
+__all__ = ["Command", "DEFAULT_EXIT_CODES", "ENTRY_POINT_GROUP", "MissingExtra",
+           "builtin_names", "discover", "get", "registered_names", "register_into"]
 
 
 try:  # the CLI's handled-error class, so a missing extra exits 2 with one line
@@ -67,6 +72,14 @@ except Exception:  # pragma: no cover - the engine always ships
 
 class MissingExtra(_Unavailable):
     """A registered command needs an optional extra that is not installed."""
+
+
+#: What a command's exit codes mean unless it says otherwise.
+DEFAULT_EXIT_CODES: Tuple[Tuple[int, str], ...] = (
+    (0, "pass"), (1, "a check failed"), (2, "refused: bad input or a missing extra"))
+
+#: Where nested subcommands' own ``func`` defaults are moved, so Command.invoke runs first.
+SUB_FUNC = "_hotato_sub_func"
 
 
 @dataclass(frozen=True)
@@ -80,8 +93,11 @@ class Command:
     extra:       the pip extra the command needs (``hotato[extra]``), if any.
     requires:    importable module names the extra provides; checked before ``run``.
     description: the longer text for ``hotato NAME --help`` (defaults to ``help``).
-    epilog:      text after the arguments in ``hotato NAME --help``.
+    epilog:      text after the arguments in ``hotato NAME --help`` (the exit codes follow it).
     listed:      False registers the command without listing it in ``hotato --help``.
+    exit_codes:  ((code, meaning), ...) for ``--help`` and ``hotato describe``.
+    examples:    runnable command lines, each starting ``hotato NAME``.
+    origin:      set by :func:`discover`: ``package`` or ``entry-point:NAME``.
     """
 
     name: str
@@ -93,6 +109,16 @@ class Command:
     description: Optional[str] = None
     epilog: Optional[str] = None
     listed: bool = True
+    exit_codes: Tuple[Tuple[int, str], ...] = DEFAULT_EXIT_CODES
+    examples: Tuple[str, ...] = ()
+    origin: str = "package"
+
+    @property
+    def third_party(self) -> bool:
+        return self.origin != "package"
+
+    def exit_codes_line(self) -> str:
+        return "Exit codes: " + ", ".join(f"{c} = {m}" for c, m in self.exit_codes) + "."
 
     def missing(self) -> List[str]:
         """The ``requires`` modules that cannot be imported here."""
@@ -112,7 +138,7 @@ class Command:
             how = (f"pip install 'hotato[{self.extra}]'" if self.extra
                    else "pip install " + " ".join(gone))
             raise MissingExtra(f"hotato {self.name} needs {', '.join(gone)}: {how}")
-        rc = self.run(args)
+        rc = (getattr(args, SUB_FUNC, None) or self.run)(args)
         return 0 if rc is None else int(rc)
 
 
@@ -181,6 +207,7 @@ def discover(*, refresh: bool = False, entry_points: bool = True) -> Tuple[Comma
                 _warn(f"skipped plugin {ep.name!r}: {type(exc).__name__}: {exc}")
                 continue
             for c in cmds:
+                c = replace(c, origin=f"entry-point:{ep.name}")
                 if c.name in found:
                     _warn(f"plugin {ep.name!r}: command {c.name!r} already registered; skipped")
                     continue
@@ -211,32 +238,72 @@ def builtin_names() -> frozenset:
     return _BUILTIN
 
 
+def _drop_parser(subparsers, name: str) -> None:
+    """Take a half-registered parser back out (a plugin whose configure raised)."""
+    action = getattr(subparsers, "_action", subparsers)
+    action._name_parser_map.pop(name, None)
+    action._choices_actions[:] = [a for a in action._choices_actions if a.dest != name]
+
+
+def _hoist_nested_funcs(parser) -> None:
+    """Move every nested subparser's ``func`` default to SUB_FUNC, so the
+    top-level ``func`` (Command.invoke) is never clobbered."""
+    for act in parser._actions:
+        if isinstance(act, argparse._SubParsersAction):
+            for sp in act.choices.values():
+                if "func" in sp._defaults:
+                    sp._defaults[SUB_FUNC] = sp._defaults.pop("func")
+                _hoist_nested_funcs(sp)
+
+
 def register_into(subparsers, commands=None) -> List[str]:
     """Add each command's parser to ``subparsers`` (cli.build_parser calls this).
 
     ``subparsers`` is the top-level subparsers action (or cli's router, which
-    takes ``listed=``). A name already present is a built-in: refused with
-    ValueError, because the two would shadow each other. Returns the names
-    registered."""
+    takes ``listed=``). A name already present is a built-in: for a module in
+    this package that is a ValueError (a test catches it); a third-party
+    plugin is skipped with one stderr line, as is one whose ``configure``
+    raises. Returns the names registered."""
     commands = discover() if commands is None else commands
     taken = set(getattr(subparsers, "choices", {}) or {})
     names = []
     for c in commands:
         if c.name in taken:
+            if c.third_party:
+                _warn(f"skipped plugin command {c.name!r} ({c.origin}): the name is taken")
+                continue
             raise ValueError(f"hotato.commands: {c.name!r} is a built-in command name; "
                              "pick another name")
-        kwargs = dict(help=c.help, description=c.description or c.help,
+        epilog = (c.epilog.rstrip() + "\n\n" if c.epilog else "") + c.exit_codes_line()
+        kwargs = dict(help=c.help, description=c.description or c.help, epilog=epilog,
                       formatter_class=argparse.RawDescriptionHelpFormatter)
-        if c.epilog:
-            kwargs["epilog"] = c.epilog
         try:
             sp = subparsers.add_parser(c.name, listed=c.listed, **kwargs)
         except TypeError:  # a plain argparse subparsers action
             if not c.listed:
                 kwargs.pop("help")
             sp = subparsers.add_parser(c.name, **kwargs)
-        c.configure(sp)
+        try:
+            c.configure(sp)
+        except Exception as exc:
+            if not c.third_party:
+                raise
+            _drop_parser(subparsers, c.name)
+            _warn(f"skipped plugin command {c.name!r} ({c.origin}): "
+                  f"{type(exc).__name__}: {exc}")
+            continue
+        _hoist_nested_funcs(sp)
         sp.set_defaults(func=c.invoke, _hotato_command=c.name)
         taken.add(c.name)
         names.append(c.name)
     return names
+
+
+def in_package() -> Tuple[Command, ...]:
+    """The commands this package's own modules register (no third-party plugin)."""
+    return tuple(c for c in discover() if not c.third_party)
+
+
+def get(name: str) -> Optional[Command]:
+    """The registered command of that name, or None."""
+    return next((c for c in discover() if c.name == name), None)

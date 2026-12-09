@@ -388,9 +388,9 @@ def test_no_doc_teaches_a_removed_command():
 
 def test_retired_doc_lists_every_row():
     text = open(os.path.join(ROOT, "docs", "RETIRED.md"), encoding="utf-8").read()
-    for row in retire.active_removed():  # a registered command shadows its row
+    for row in retire.documented_removed():  # static: REEXPOSED names are left out
         assert f"`hotato {row.display or row.old}`" in text, row.old
-        assert retire.removed_notice(row.old.split()) in text
+        assert retire.notice_text(row) in text
     for path in retire.EXEMPT:
         assert path in text, path
 
