@@ -41,5 +41,8 @@
   ],
   "mock": [
     "hotato mock init toolmock.json"
+  ],
+  "dtmf": [
+    "hotato dtmf decode caller.wav --expect 4821#"
   ]
 }
