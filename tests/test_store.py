@@ -144,6 +144,14 @@ def test_concurrent_writers_share_one_store(tmp_path):
         assert db.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 300
 
 
+def test_a_file_store_is_wal_without_an_fsync_per_commit(tmp_path):
+    # synchronous=NORMAL (1) keeps WAL corruption-safe and keeps the write lock short,
+    # so concurrent writers do not starve past the busy timeout on a slow disk.
+    with store.open_store(str(tmp_path / "h.db")) as db:
+        assert db.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert db.conn.execute("PRAGMA synchronous").fetchone()[0] == 1
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 def test_the_store_is_private(tmp_path, monkeypatch):
     old = os.umask(0o002)
