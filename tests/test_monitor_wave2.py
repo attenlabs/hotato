@@ -300,6 +300,55 @@ def test_one_assistant_scopes_a_platform_list_that_takes_an_agent_id(tmp_path, m
     assert seen and seen[0]["agent_id"] == "agent-7"
 
 
+def test_one_assistant_scores_a_cartesia_list_scoped_to_that_agent(tmp_path, monkeypatch, capsys):
+    """Cartesia lists one agent's calls (agent_id is a request parameter), so its
+    rows carry that agent and --assistant keeps them."""
+    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CARTESIA_API_KEY", _key("sk_car", "1"))
+    monkeypatch.delenv("CARTESIA_AGENT_ID", raising=False)
+    page = {"data": [{"id": "c1", "start_time": "2026-12-08T10:00:00Z"},
+                     {"id": "c2", "start_time": "2026-12-08T10:05:00Z"}],
+            "has_more": False}
+    seen = []
+    h.install(monkeypatch, {"api.cartesia.ai/agents/calls?": page}, seen)
+    v = FakeVendor(tmp_path)
+    v.add("c1", T0, None, BARGE)
+    v.add("c2", T0 + 1, None, DEAD)
+    store = str(tmp_path / "s")
+    assert mon.run_monitor("cartesia", once=True, allow_mono=True, store=store, since="30d",
+                           assistants=["A1"], use_default_rules=False,
+                           fetcher=v.fetcher) == 0
+    assert "agent_id=A1" in seen[0].full_url
+    assert sorted(v.fetches) == ["c1", "c2"]
+    assert "name no assistant" not in capsys.readouterr().err
+    for cid in ("c1", "c2"):
+        with open(os.path.join(store, "events", f"{cid}.json")) as fh:
+            assert json.load(fh)["agent_id"] == "A1"
+
+
+def test_assistant_filter_keeps_untagged_rows_of_a_list_scoped_to_it(tmp_path, capsys):
+    v = FakeVendor(tmp_path)
+    v.add("u1", T0, None, BARGE)
+    v.add("u2", T0 + 1, None, DEAD)
+    store = mon.Store(str(tmp_path / "s"))
+    m = mon.Monitor("cartesia", store, [], mon.Destinations(use_env=False),
+                    creds={"agent_id": "A1"}, lister=v.lister, fetcher=v.fetcher,
+                    backfill="30d", assistants=["A1"], allow_mono=True, clock=Clock())
+    assert m.run_cycle()["scored"] == 2
+    assert sorted(v.fetches) == ["u1", "u2"]
+    assert "name no assistant" not in capsys.readouterr().err
+    # a list scoped to another agent is not taken as this one's
+    v2 = FakeVendor(tmp_path)
+    v2.add("x1", T0, None, BARGE)
+    m2 = mon.Monitor("cartesia", mon.Store(str(tmp_path / "s2")), [],
+                     mon.Destinations(use_env=False), creds={"agent_id": "A2"},
+                     lister=v2.lister, fetcher=v2.fetcher, backfill="30d",
+                     assistants=["A1"], allow_mono=True, clock=Clock())
+    m2.run_cycle()
+    assert v2.fetches == []
+    assert "1 listed cartesia call(s) name no assistant" in capsys.readouterr().err
+
+
 def test_first_pull_is_resumable_and_idempotent(tmp_path):
     from hotato import store as rstore
 

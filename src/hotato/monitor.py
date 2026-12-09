@@ -1155,9 +1155,15 @@ class Monitor:
 
     def _only_assistants(self, items: List[dict]) -> List[dict]:
         """The listed calls from the --assistant ids (all of them without one).
-        A call whose listing names no assistant is left out, and counted."""
+        A call whose listing names no assistant is left out, and counted, unless
+        the list request itself was scoped to one of those assistants."""
         if not self.assistants:
             return items
+        scoped = self.creds.get("agent_id")
+        if scoped and str(scoped) in self.assistants:
+            # the vendor list was already limited to this assistant
+            items = [it if it.get("agent_id") else {**it, "agent_id": str(scoped)}
+                     for it in items]
         keep = [it for it in items if it.get("agent_id") in self.assistants]
         unnamed = sum(1 for it in items if not it.get("agent_id"))
         if unnamed:
