@@ -17,9 +17,9 @@ import pytest
 from hotato import cli
 from hotato import conversation_test as CT
 from hotato import importers as I
-from hotato.importers import _emit
 from hotato import scenario as SCN
 from hotato.assert_ import parse_assertions_yaml, validate_assertions_doc
+from hotato.importers import _emit
 from hotato.rubric import load_rubrics_file
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures", "import")
