@@ -33,10 +33,21 @@
   "record": [
     "hotato record render result.json --all --out records"
   ],
+<<<<<<< HEAD
   "monitor": [
     "hotato monitor run --stack vapi --once --rules rules.json"
   ],
   "ingest": [
     "hotato ingest --stack vapi --event payload.json"
+=======
+  "simulate": [
+    "hotato simulate --example --out ./sim"
+  ],
+  "persona": [
+    "hotato persona list"
+  ],
+  "mock": [
+    "hotato mock init toolmock.json"
+>>>>>>> origin/main
   ]
 }

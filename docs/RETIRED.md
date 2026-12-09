@@ -94,7 +94,6 @@ Hidden commands that still run as typed, and why:
 | `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato simulate` | nothing | Persona simulation moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato drive` | nothing | Re-running the live agent moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato telephony` | nothing | Placing calls moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato caller` | nothing | Scripted callers moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
@@ -181,7 +180,6 @@ hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to
 hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato simulate was removed in 2.0.0: persona simulation moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato drive was removed in 2.0.0: re-running the live agent moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato telephony was removed in 2.0.0: placing calls moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato caller was removed in 2.0.0: scripted callers moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'

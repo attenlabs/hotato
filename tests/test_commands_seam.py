@@ -90,15 +90,15 @@ def test_built_in_commands_are_unchanged_by_the_seam():
 
 
 def test_a_registered_command_shadows_its_removed_row(drop_module):
-    assert retire.removed_notice(["simulate"]) is not None
-    row = next(r for r in retire.REMOVED if r.old == "simulate")
+    assert retire.removed_notice(["bench"]) is not None
+    row = next(r for r in retire.REMOVED if r.old == "bench")
     assert row in retire.active_removed()
-    drop_module("simulate_cmd", GREET.replace("{name}", "simulate"))
-    assert retire.removed_notice(["simulate", "x"]) is None
+    drop_module("bench_cmd", GREET.replace("{name}", "bench"))
+    assert retire.removed_notice(["bench", "x"]) is None
     assert row not in retire.active_removed()
-    assert _run(["simulate", "bo"]) == (0, "hello bo\n", "")
+    assert _run(["bench", "bo"]) == (0, "hello bo\n", "")
     # the lab prefix still names the lab row, never runs the command under it
-    assert retire.removed_notice(["lab", "simulate"]).startswith("hotato lab was removed")
+    assert retire.removed_notice(["lab", "bench"]).startswith("hotato lab was removed")
     # an unregistered removed command still prints its one line
     assert _run(["monitor"])[0] == 2
 
