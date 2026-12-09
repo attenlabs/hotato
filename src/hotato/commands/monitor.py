@@ -17,17 +17,20 @@ from . import Command
 # Kept in step with hotato.monitor.STACKS / hotato.ingest.STACKS by
 # tests/test_monitor_command.py, so --help does not import the engine.
 MONITOR_STACKS = ("vapi", "retell", "twilio", "telnyx", "elevenlabs", "cartesia",
-                  "bland", "synthflow", "millis", "livekit", "pipecat")
+                  "bland", "synthflow", "millis", "ultravox", "vocode", "daily", "plivo",
+                  "genesys", "amazon-connect", "dialogflow-cx", "kore", "livekit", "pipecat")
 INGEST_STACKS = ("vapi", "retell", "twilio", "livekit", "pipecat", "deepgram")
 
 _FMT = dict(default="text", choices=["text", "json"], help="output format (default text)")
 
 _EXIT = {
     "run": "0 ran the requested cycle(s) or was stopped by the operator; 2 usage error (bad rules, "
-           "interval or window, a rule naming a channel with no destination, missing credentials, "
-           "a mono-only stack without --allow-mono, an unusable store)",
-    "test-alert": "0 every test alert delivered; 1 at least one not delivered; 2 unusable rules or "
-                  "a rule naming a channel with no destination",
+           "interval or history window, a rule naming a channel with no destination, missing "
+           "credentials, a mono-only stack without --allow-mono, neither --stack nor --all, --all "
+           "with no usable saved connection, an unusable store)",
+    "test-alert": "0 every test alert delivered, or the preview printed; 1 at least one not "
+                  "delivered; 2 unusable rules, a rule naming a channel with no destination, no "
+                  "--rules without --preview, or --preview on a store that is not a monitor store",
     "pin": "0 pinned into a .hotato contract; 2 refused with the reason and no artifact",
     "promote": "0 every cluster pinned (now or earlier), or dry run, or nothing to promote; "
                "1 a cluster could not be pinned; 2 usage error",
@@ -67,16 +70,26 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
         help="score new calls and fire alert rules, once or every interval",
         description="Each cycle: list calls newer than the stored cursor, fetch each recording, "
                     "score it, write STORE/events/<call>.json, evaluate the rules and send "
-                    "alerts. A mono recording needs --allow-mono and is then reported "
+                    "alerts. The first cycle pulls the history window (--since, default 7 "
+                    "days); a rerun skips every call already scored. Without --rules four "
+                    "default rules are on (talk-over rate, dead air, slow reply P95, failed-call "
+                    "rate). A mono recording needs --allow-mono and is then reported "
                     "best-effort with a null score.",
         epilog="Exit codes: " + _EXIT["run"] + "\n\nExamples:\n"
-               "  hotato monitor run --stack vapi --once --rules rules.json\n"
+               "  hotato monitor run --stack vapi --once --since 30d\n"
+               "  hotato monitor run --all --allow-mono --since 90d --every 5m\n"
                "  hotato monitor run --stack retell --every 5m --rules rules.json "
                "--slack-webhook-url $URL\n"
+               "  hotato monitor run --stack vapi --since 2026-11-01 --assistant ID1 --assistant ID2\n"
                "  hotato monitor run --stack livekit --sessions hotato-output --every 30s")
-    r.add_argument("--stack", required=True, choices=list(MONITOR_STACKS),
-                   help="the voice platform to monitor (elevenlabs, cartesia, bland, synthflow "
-                        "and millis need --allow-mono; livekit and pipecat need --sessions)")
+    which = r.add_mutually_exclusive_group()
+    which.add_argument("--stack", default=None, choices=list(MONITOR_STACKS),
+                       help="the voice platform to monitor (all but vapi, retell, twilio, telnyx "
+                            "and amazon-connect need --allow-mono; livekit and pipecat need "
+                            "--sessions)")
+    which.add_argument("--all", dest="all_connections", action="store_true",
+                       help="poll every platform saved with hotato connect, in turn, into one "
+                            "store (a mono platform needs --allow-mono, or it is left out)")
     r.add_argument("--sessions", default=None, metavar="DIR",
                    help="livekit/pipecat: the folder the reporter writes one folder per "
                         "finished session into")
@@ -84,12 +97,18 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
                    help="time between cycles, e.g. 30s, 5m, 1h (default 5m)")
     r.add_argument("--once", action="store_true", help="run one cycle and exit")
     r.add_argument("--rules", default=None, metavar="FILE",
-                   help="alert rules JSON (docs/MONITOR.md); without it calls are scored and "
-                        "recorded but nothing is sent")
+                   help="alert rules JSON (docs/MONITOR.md); without it the four default rules "
+                        "are on, sending to every alert target you set")
+    r.add_argument("--no-default-rules", action="store_true",
+                   help="without --rules, score and record calls but evaluate no rule")
     _store_arg(r, "state, event and recording directory")
-    r.add_argument("--since", default="1h", metavar="WINDOW",
-                   help="how far back the first cycle looks when the store has no cursor "
-                        "(default 1h)")
+    r.add_argument("--since", default="7d", metavar="WINDOW",
+                   help="history for the first pull, when the store has no cursor: 7d, 30d, "
+                        "90d (any duration), a date YYYY-MM-DD, or skip (default 7d)")
+    r.add_argument("--history-limit", type=int, default=1000, metavar="N",
+                   help="most calls the first pull lists (default 1000)")
+    r.add_argument("--assistant", action="append", default=None, metavar="ID",
+                   help="score only calls from this assistant / agent id (repeatable)")
     r.add_argument("--limit", type=int, default=50, metavar="N",
                    help="maximum calls listed per cycle (default 50)")
     r.add_argument("--allow-mono", action="store_true",
@@ -107,10 +126,21 @@ def _configure_monitor(parser: argparse.ArgumentParser) -> None:
 
     t = sub.add_parser(
         "test-alert", formatter_class=fmt,
-        help="send a labelled test alert through every channel the rules name",
-        description="Posts one clearly marked TEST alert per rule and channel.",
-        epilog="Exit codes: " + _EXIT["test-alert"])
-    t.add_argument("--rules", required=True, metavar="FILE", help="alert rules JSON")
+        help="send a labelled test alert through every channel the rules name, or preview "
+             "what the rules would have fired on stored calls",
+        description="Posts one clearly marked TEST alert per rule and channel. With --preview "
+                    "it sends nothing: it replays every call in the store through the rules "
+                    "(the default rules without --rules) and lists what would have fired and "
+                    "resolved.",
+        epilog="Exit codes: " + _EXIT["test-alert"] + "\n\nExamples:\n"
+               "  hotato monitor test-alert --rules rules.json --slack-webhook-url $URL\n"
+               "  hotato monitor test-alert --preview --store hotato-monitor\n"
+               "  hotato monitor test-alert --preview --rules rules.json")
+    t.add_argument("--rules", default=None, metavar="FILE",
+                   help="alert rules JSON (required unless --preview)")
+    t.add_argument("--preview", action="store_true",
+                   help="send nothing; replay the store's calls through the rules")
+    _store_arg(t, "the monitor store --preview replays")
     _dest_args(t)
     t.add_argument("--format", **_FMT)
 
@@ -202,6 +232,9 @@ def _run_monitor(args) -> int:
         # runs, scored calls and fired alerts also go to the shared results store
         # (hotato.store), so they show in `hotato ui` dashboards and trends
         from .. import store as _store
+        if not args.stack and not args.all_connections:
+            raise ValueError("monitor run needs --stack PLATFORM, or --all for every "
+                             "platform saved with hotato connect")
         with _store.open_store() as results:
             return _monitor.run_monitor(
                 args.stack, every=args.every, once=args.once, rules_path=args.rules,
@@ -209,8 +242,16 @@ def _run_monitor(args) -> int:
                 since=args.since, limit=args.limit, dest=_dest(args), fmt=args.format,
                 sessions=args.sessions, account_sid=args.account_sid,
                 auth_token=args.auth_token, agent_id=args.agent_id,
-                model_id=args.model_id, results=results)
+                model_id=args.model_id, results=results,
+                all_connections=args.all_connections, history_limit=args.history_limit,
+                assistants=args.assistant, use_default_rules=not args.no_default_rules)
     if cmd == "test-alert":
+        if args.preview:
+            return _monitor.run_alert_preview(args.rules, store=args.store, fmt=args.format,
+                                              dest=_dest(args))
+        if not args.rules:
+            raise ValueError("test-alert needs --rules FILE (or --preview to replay the "
+                             "store's calls through the default rules)")
         return _monitor.run_test_alert(args.rules, dest=_dest(args), fmt=args.format)
     if cmd == "pin":
         result = _monitor.run_monitor_pin(
@@ -284,10 +325,13 @@ COMMANDS = [
         help="score every new call on your voice platform as it arrives and alert Slack, email "
              "or a webhook on your rules",
         description="Production call monitoring. `monitor run` lists new calls on a Vapi, "
-                    "Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis "
-                    "account (or new finished LiveKit / Pipecat sessions), fetches each "
-                    "recording, checks it, writes one event file per call and fires the alert "
-                    "rules in your rules file. A call is scored once; a restart resumes from "
+                    "Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, "
+                    "Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow "
+                    "CX or Kore.ai account (or new finished LiveKit / Pipecat sessions; --all "
+                    "polls every saved connection), fetches each recording, checks it, writes "
+                    "one event file per call and fires the alert rules in your rules file, or "
+                    "four default rules without one. The first pull takes the history window "
+                    "you choose (--since). A call is scored once; a restart resumes from "
                     "the stored cursor. Alert targets are off until you set a flag or "
                     "environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), "
                     "HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, "

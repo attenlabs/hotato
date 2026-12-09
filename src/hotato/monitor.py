@@ -83,6 +83,12 @@ __all__ = [
     "Monitor",
     "run_monitor",
     "run_test_alert",
+    "run_alert_preview",
+    "preview_rules",
+    "default_rules",
+    "DEFAULT_RULES",
+    "history_start",
+    "StackStore",
     "run_monitor_pin",
     "run_monitor_promote",
     "render_promote_text",
@@ -100,12 +106,23 @@ EVENT_SCHEMA = "hotato.monitorevent.v1"
 # with a null score. LiveKit and Pipecat have no vendor call API: their
 # finished sessions are read from the folders the in-process integrations write
 # (--sessions DIR).
+# The platforms with a pull module (capture.PLATFORM_MODULES: Ultravox, Vocode,
+# Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX, Kore.ai) list and
+# fetch through the same capture seam; all but Amazon Connect export one
+# combined channel (capture.STACK_CHANNELS), so they also need --allow-mono.
 API_STACKS = ("vapi", "retell", "twilio", "telnyx", "elevenlabs", "cartesia",
-              "bland", "synthflow", "millis")
+              "bland", "synthflow", "millis") + tuple(_capture.PLATFORM_MODULES)
 STACKS = API_STACKS + SESSION_STACKS
 CHANNELS = ("slack", "pagerduty", "webhook", "teams", "email")
 METRICS = ("score", "incident_count", "critical_count", "warning_count",
-           "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s")
+           "dead_air_s", "latency_gap_s", "talk_over_s", "duration_s",
+           "reply_p50_s", "reply_max_s")
+# A metric rule may judge a statistic over its window of calls instead of one
+# call: e.g. the P95 of each call's typical reply time over the last 50 calls.
+STATS = ("mean", "p50", "p90", "p95", "p99", "max")
+# A rate or statistic window judges nothing until it holds this many calls
+# (or the whole window, when that is smaller), so one bad first call never pages.
+DEFAULT_MIN_CALLS = 10
 OPS = {"<": lambda a, b: a < b, ">": lambda a, b: a > b,
        ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
 SEVERITIES = ("warning", "critical")
@@ -121,7 +138,14 @@ SEVERITIES = ("warning", "critical")
 MAX_FETCH_ATTEMPTS = 5
 
 DEFAULT_COOLDOWN_MIN = 15
-DEFAULT_BACKFILL = "1h"
+# The first pull's history window: how far back the first cycle lists calls
+# when the store has no cursor yet ("skip" starts from now), and how many calls
+# that one listing may take.
+DEFAULT_BACKFILL = "7d"
+DEFAULT_HISTORY_LIMIT = 1000
+SKIP_HISTORY = "skip"
+# How often the first pull saves its progress while it scores history.
+HISTORY_CHECKPOINT = 25
 PAGERDUTY_EVENTS_URL = "https://events.pagerduty.com/v2/enqueue"
 
 ENV_SLACK = "HOTATO_SLACK_WEBHOOK_URL"
@@ -182,7 +206,7 @@ def load_rules(path: str) -> List[dict]:
     return rules
 
 
-def _validate_rule(raw: Any, i: int, seen: set) -> dict:
+def _validate_rule(raw: Any, i: int, seen: set, *, need_channels: bool = True) -> dict:
     if not isinstance(raw, dict):
         raise ValueError(f"rule #{i} is not an object")
     rid = raw.get("id")
@@ -206,6 +230,10 @@ def _validate_rule(raw: Any, i: int, seen: set) -> dict:
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             raise ValueError(f"{where}: value must be a number")
         norm_when = {"metric": when["metric"], "op": when["op"], "value": float(v)}
+        if when.get("stat") is not None:
+            if when["stat"] not in STATS:
+                raise ValueError(f"{where}: stat must be one of {', '.join(STATS)}")
+            norm_when["stat"] = when["stat"]
     elif "incident_type" in when:
         itype = when["incident_type"]
         if not isinstance(itype, str) or not itype:
@@ -223,23 +251,12 @@ def _validate_rule(raw: Any, i: int, seen: set) -> dict:
         raise ValueError(f"{where}: when needs a metric, an incident_type or "
                          "a drift object")
     window = raw.get("window")
-    norm_window = None
     if window is not None and "drift" in norm_when:
         raise ValueError(f"{where}: a drift rule carries its own windows "
                          "(baseline_calls, recent_calls); drop window")
-    if window is not None:
-        if (not isinstance(window, dict)
-                or not isinstance(window.get("calls"), int)
-                or not isinstance(window.get("min_hits"), int)
-                or isinstance(window.get("calls"), bool)
-                or window["calls"] < 1
-                or not 1 <= window["min_hits"] <= window["calls"]):
-            raise ValueError(
-                f"{where}: window needs integer calls >= 1 and "
-                "1 <= min_hits <= calls")
-        norm_window = {"calls": window["calls"], "min_hits": window["min_hits"]}
+    norm_window = _validate_window(window, where, stat=norm_when.get("stat"))
     channels = raw.get("channels")
-    if (not isinstance(channels, list) or not channels
+    if (not isinstance(channels, list) or (need_channels and not channels)
             or any(c not in CHANNELS for c in channels)):
         raise ValueError(f"{where}: channels must be a non-empty list drawn "
                          f"from {', '.join(CHANNELS)}")
@@ -249,6 +266,109 @@ def _validate_rule(raw: Any, i: int, seen: set) -> dict:
     return {"id": rid, "when": norm_when, "window": norm_window,
             "channels": list(dict.fromkeys(channels)),
             "cooldown_min": float(cooldown)}
+
+
+def _is_int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _validate_window(window: Any, where: str, *, stat: Optional[str]) -> Optional[dict]:
+    """The rule's window over the agent's last ``calls`` calls, in one of three
+    forms: ``min_hits`` (at least that many matching calls), ``min_rate`` (at
+    least that share of the calls, 0..1) or, for a metric rule with a ``stat``,
+    the statistic of the metric over the calls. A rate or statistic window
+    judges nothing until it holds ``min_calls`` calls."""
+    if window is None:
+        if stat is not None:
+            raise ValueError(f"{where}: a {stat} rule needs a window "
+                             '({"calls": N}) to take the statistic over')
+        return None
+    if not isinstance(window, dict) or not _is_int(window.get("calls")) or window["calls"] < 1:
+        raise ValueError(f"{where}: window needs integer calls >= 1 and "
+                         "1 <= min_hits <= calls")
+    unknown = set(window) - {"calls", "min_hits", "min_rate", "min_calls"}
+    if unknown:
+        raise ValueError(f"{where}: window has unknown field(s) {', '.join(sorted(unknown))}")
+    calls = window["calls"]
+    min_calls = window.get("min_calls", min(calls, DEFAULT_MIN_CALLS))
+    if not _is_int(min_calls) or not 1 <= min_calls <= calls:
+        raise ValueError(f"{where}: window min_calls must be an integer 1..calls")
+    has_hits, has_rate = "min_hits" in window, "min_rate" in window
+    if stat is not None:
+        if has_hits or has_rate:
+            raise ValueError(f"{where}: a {stat} rule is judged on the statistic; "
+                             "drop min_hits and min_rate from its window")
+        return {"calls": calls, "min_calls": min_calls}
+    if has_rate:
+        rate = window["min_rate"]
+        if has_hits or isinstance(rate, bool) or not isinstance(rate, (int, float)) \
+                or not 0 < rate <= 1:
+            raise ValueError(f"{where}: window needs one of min_hits or min_rate "
+                             "(a share of the calls, above 0 and at most 1)")
+        return {"calls": calls, "min_rate": float(rate), "min_calls": min_calls}
+    if "min_calls" in window:
+        raise ValueError(f"{where}: min_calls goes with min_rate or a stat")
+    hits = window.get("min_hits")
+    if not _is_int(hits) or not 1 <= hits <= calls:
+        raise ValueError(f"{where}: window needs integer calls >= 1 and "
+                         "1 <= min_hits <= calls")
+    return {"calls": calls, "min_hits": hits}
+
+
+# The rules ``hotato monitor run`` keeps on when no --rules file is given, per
+# agent, each over that agent's recent calls: talk-over in 20% or more of the
+# last 20 calls, dead air in 10% or more of them, the P95 of each call's typical
+# reply time over the last 50 calls above 2 s, and a critical fault (a failed
+# check) in 25% or more of the last 20. Each judges nothing before 10 calls,
+# pages at most once an hour, and resolves once it has not matched for an hour.
+DEFAULT_RULES: Tuple[dict, ...] = (
+    {"id": "talk-over-rate", "when": {"incident_type": "talk-over"},
+     "window": {"calls": 20, "min_rate": 0.2}, "cooldown_min": 60},
+    {"id": "dead-air", "when": {"incident_type": "dead-air"},
+     "window": {"calls": 20, "min_rate": 0.1}, "cooldown_min": 60},
+    {"id": "slow-reply-p95",
+     "when": {"metric": "reply_p50_s", "stat": "p95", "op": ">", "value": 2.0},
+     "window": {"calls": 50}, "cooldown_min": 60},
+    {"id": "failed-call-rate", "when": {"metric": "critical_count", "op": ">=", "value": 1},
+     "window": {"calls": 20, "min_rate": 0.25}, "cooldown_min": 60},
+)
+
+
+def default_rules(dest: Optional["Destinations"] = None) -> List[dict]:
+    """The four prebuilt rules, sending to every destination ``dest`` has set
+    (none set: each transition is still written to the alert log and the
+    results store, so ``hotato monitor alerts`` and ``hotato ui`` show it)."""
+    channels = [c for c in CHANNELS if dest is not None and dest.configured(c)]
+    seen: set = set()
+    return [_validate_rule(dict(json.loads(json.dumps(r)), channels=channels), i, seen,
+                           need_channels=False)
+            for i, r in enumerate(DEFAULT_RULES, 1)]
+
+
+def history_start(spec: Optional[str]) -> Optional[float]:
+    """The first pull's ``--since``: a duration back from now (``7d``, ``30d``,
+    ``90d``, ``12h``), a date (``YYYY-MM-DD``, from 00:00 UTC), or ``skip`` (no
+    history: the monitor starts from now). Returns the epoch cutoff, or None
+    for ``skip``. A malformed value is a ``ValueError``."""
+    text = (spec or DEFAULT_BACKFILL).strip().lower()
+    if text in (SKIP_HISTORY, "now", "none"):
+        return None
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", text)
+    if m:
+        try:
+            day = datetime.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)),
+                                    tzinfo=datetime.timezone.utc)
+        except ValueError:
+            raise ValueError(f"--since {spec!r} is not a calendar date") from None
+        if day.timestamp() > time.time():
+            raise ValueError(f"--since {spec!r} is in the future")
+        return day.timestamp()
+    try:
+        return _capture.since_epoch(text)
+    except ValueError:
+        raise ValueError(
+            f"--since {spec!r} is not a history window; use a duration (7d, 30d, "
+            "90d, 12h), a date (YYYY-MM-DD) or skip") from None
 
 
 MAX_DRIFT_CALLS = 5000
@@ -337,6 +457,33 @@ def _drift_update(spec: dict, value: Optional[float], rs: dict) -> Optional[bool
     return None if value is None else result
 
 
+def window_stat(stat: str, values: List[float]) -> Optional[float]:
+    """``mean``, ``max`` or a percentile (``p95`` = nearest rank, always one of
+    the measured values) of ``values``; None when there are none."""
+    from . import _stats
+
+    if not values:
+        return None
+    if stat == "mean":
+        return sum(values) / len(values)
+    if stat == "max":
+        return max(values)
+    return _stats.nearest_rank(values, int(stat[1:]) / 100.0)
+
+
+def _stat_update(rule: dict, value: float, rs: dict) -> bool:
+    """Add this call's metric value to the rule's per-agent window and judge
+    the window's statistic. Before the window holds ``min_calls`` values the
+    rule judges nothing (False). The observation is kept in ``rs["observed"]``
+    for the alert text."""
+    when, window = rule["when"], rule["window"]
+    vals = ((rs.get("values") or []) + [value])[-window["calls"]:]
+    rs["values"] = vals
+    stat = window_stat(when["stat"], vals) if len(vals) >= window["min_calls"] else None
+    rs["observed"] = {"value": None if stat is None else round(stat, 4), "calls": len(vals)}
+    return stat is not None and bool(OPS[when["op"]](stat, when["value"]))
+
+
 # --- per-call measurement ----------------------------------------------------
 
 def call_score(incidents: List[dict]) -> float:
@@ -377,8 +524,13 @@ def _event_incidents(result: dict) -> Tuple[List[dict], Dict[str, Optional[float
         out.append({"type": kind, "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]),
                     "detail": str(inc.get("detail") or "")})
-    return out, {"dead_air_s": dead_air, "latency_gap_s": latency,
-                 "talk_over_s": talk_over}
+    extra: Dict[str, Optional[float]] = {"dead_air_s": dead_air, "latency_gap_s": latency,
+                                         "talk_over_s": talk_over}
+    # the call's reply times, from the autopsy scorecard (two-channel calls only)
+    reply = ((result.get("scorecard") or {}).get("reply_time") or {})
+    extra["reply_p50_s"] = _num(reply, "typical_sec")
+    extra["reply_max_s"] = _num(reply, "slowest_sec")
+    return out, extra
 
 
 def _metrics(event: dict, extra: Dict[str, Optional[float]]) -> Dict[str, Optional[float]]:
@@ -393,6 +545,8 @@ def _metrics(event: dict, extra: Dict[str, Optional[float]]) -> Dict[str, Option
         "dead_air_s": extra.get("dead_air_s") if scored else None,
         "latency_gap_s": extra.get("latency_gap_s") if scored else None,
         "talk_over_s": extra.get("talk_over_s") if scored else None,
+        "reply_p50_s": extra.get("reply_p50_s") if scored else None,
+        "reply_max_s": extra.get("reply_max_s") if scored else None,
     }
     return m
 
@@ -593,13 +747,26 @@ def _describe_hit(rule: dict, event: dict) -> str:
             what += (f" ({obs['baseline_mean']:g} -> {obs['recent_mean']:g}, "
                      f"change {obs['change']:+g}{unit})")
         return what
+    win = rule.get("window") or {}
+    seen = (event.get("_observed") or {}).get(rule["id"]) or {}
+    if "metric" in w and w.get("stat"):
+        what = (f"{w['stat'].upper()} of {w['metric']} over the last {win['calls']} "
+                f"calls {w['op']} {w['value']:g}")
+        if seen.get("value") is not None:
+            what += f" (now {seen['value']:g} over {seen['calls']} calls)"
+        return what
     if "metric" in w:
         what = f"{w['metric']} {w['op']} {w['value']:g}"
     else:
         what = (f"{w['incident_type']} incident, {w['severity_at_least']} or worse")
-    if rule.get("window"):
-        what += (f" in at least {rule['window']['min_hits']} of the last "
-                 f"{rule['window']['calls']} calls")
+    if "min_rate" in win:
+        what += (f" in at least {win['min_rate'] * 100:g}% of the last "
+                 f"{win['calls']} calls")
+        if seen.get("calls"):
+            what += f" (now {seen['hits']} of {seen['calls']})"
+    elif win:
+        what += (f" in at least {win['min_hits']} of the last "
+                 f"{win['calls']} calls")
     return what
 
 
@@ -888,7 +1055,8 @@ class Monitor:
     def __init__(self, stack: str, store: Store, rules: List[dict],
                  dest: Destinations, *, creds: Optional[dict] = None,
                  allow_mono: bool = False, backfill: str = DEFAULT_BACKFILL,
-                 limit: int = 50,
+                 limit: int = 50, history_limit: int = DEFAULT_HISTORY_LIMIT,
+                 assistants: Optional[List[str]] = None,
                  lister: Optional[Callable] = None,
                  fetcher: Optional[Callable] = None,
                  clock: Callable[[], float] = time.time,
@@ -900,6 +1068,9 @@ class Monitor:
         self.allow_mono = allow_mono
         self.backfill = backfill
         self.limit = max(1, int(limit))
+        self.history_limit = max(1, int(history_limit))
+        # only calls from these assistants (agents) are scored; None = every one
+        self.assistants = set(assistants) if assistants else None
         self.lister = lister or _capture.list_calls
         self.fetcher = fetcher or _capture.fetch_one
         self.clock = clock
@@ -911,12 +1082,28 @@ class Monitor:
         st = self.store.load_state()
         now = self.clock()
         since = st["cursor"]
-        if since is None:
-            since = _capture.since_epoch(self.backfill)
-        items = self.lister(self.stack, self.creds, since=since, limit=self.limit)
-        if len(items) >= self.limit:
+        first = since is None
+        limit = self.limit
+        if first:
+            # the first pull: the history window (--since), up to --history-limit calls
+            since = history_start(self.backfill)
+            if since is None:  # --since skip: no history, start from now
+                st["cursor"] = now
+                st["history"] = {"since": None, "listed": 0, "skipped": True}
+                self._sweep(st, now)
+                self.store.save_state(st)
+                return {"listed": 0, "scored": 0, "unscored": 0, "retry": 0,
+                        "alerts": 0, "events": [], "history": st["history"]}
+            limit = max(self.limit, self.history_limit)
+        items = self.lister(self.stack, self.creds, since=since, limit=limit)
+        if first and len(items) >= limit:
+            _log(f"{len(items)} calls listed for the history window (the "
+                 "--history-limit); older calls in the window are left out: raise "
+                 "--history-limit or shorten --since")
+        elif len(items) >= limit:
             _log(f"{len(items)} calls listed (the --limit); raise --limit or "
                  "shorten --every if calls are arriving faster than that")
+        items = self._only_assistants(items)
         todo: Dict[str, dict] = {}
         for it in items:
             if not self.store.has_event(it["id"]):
@@ -929,7 +1116,15 @@ class Monitor:
         summary = {"listed": len(items), "scored": 0, "unscored": 0,
                    "retry": 0, "alerts": 0, "events": []}
         newest = st["cursor"]
-        for it in order:
+        if first:
+            st["history"] = {"since": _now_iso(since), "listed": len(items),
+                             "to_score": len(order),
+                             "assistants": sorted(self.assistants or [])}
+        for n, it in enumerate(order, 1):
+            if first and n % HISTORY_CHECKPOINT == 0:
+                # a long first pull saves its rule state as it goes; a restart
+                # lists the window again and skips every call already scored
+                self.store.save_state(st)
             res = self._handle(it, st)
             if res == "retry":
                 summary["retry"] += 1
@@ -946,7 +1141,21 @@ class Monitor:
         st["cursor"] = newest
         self._sweep(st, now)
         self.store.save_state(st)
+        if first:
+            summary["history"] = st["history"]
         return summary
+
+    def _only_assistants(self, items: List[dict]) -> List[dict]:
+        """The listed calls from the --assistant ids (all of them without one).
+        A call whose listing names no assistant is left out, and counted."""
+        if not self.assistants:
+            return items
+        keep = [it for it in items if it.get("agent_id") in self.assistants]
+        unnamed = sum(1 for it in items if not it.get("agent_id"))
+        if unnamed:
+            _log(f"{unnamed} listed {self.stack} call(s) name no assistant, so "
+                 "--assistant leaves them out")
+        return keep
 
     def _handle(self, it: dict, st: dict):
         cid = it["id"]
@@ -1066,24 +1275,37 @@ class Monitor:
         agent = event.get("agent_id")
         for rule in self.rules:
             key = f"{rule['id']}|{agent or ''}"
-            if "drift" in rule["when"]:
-                spec = rule["when"]["drift"]
+            when, window = rule["when"], rule["window"]
+            if "drift" in when:
+                spec = when["drift"]
                 if metrics.get(spec["metric"]) is None:
                     continue  # no data on this call: the series is unchanged
                 rs = st["rules"].setdefault(key, {})
                 hit = _drift_update(spec, metrics[spec["metric"]], rs)
                 event.setdefault("_drift", {})[rule["id"]] = rs["drift"]
+            elif when.get("stat"):
+                value = metrics.get(when["metric"])
+                if value is None:
+                    continue  # no data on this call: the window is unchanged
+                rs = st["rules"].setdefault(key, {})
+                hit = _stat_update(rule, float(value), rs)
+                event.setdefault("_observed", {})[rule["id"]] = dict(rs["observed"])
             else:
                 hit = _hit(rule, event, metrics)
             if hit is None:
                 continue
             rs = st["rules"].setdefault(key, {})
-            window = rule["window"]
-            if window:
+            if window and not when.get("stat"):
                 hist = (rs.get("history") or []) + [bool(hit)]
                 hist = hist[-window["calls"]:]
                 rs["history"] = hist
-                active = sum(hist) >= window["min_hits"]
+                if "min_rate" in window:
+                    rs["observed"] = {"hits": sum(hist), "calls": len(hist)}
+                    event.setdefault("_observed", {})[rule["id"]] = dict(rs["observed"])
+                    active = (len(hist) >= window["min_calls"]
+                              and sum(hist) >= window["min_rate"] * len(hist) - 1e-9)
+                else:
+                    active = sum(hist) >= window["min_hits"]
             else:
                 active = bool(hit)
             if hit:
@@ -1092,9 +1314,11 @@ class Monitor:
             if active:
                 cooled = (now - rs.get("last_fired", 0.0)) >= rule["cooldown_min"] * 60
                 if hit and (not rs.get("open") or cooled):
-                    delivered = self._deliver(rule, event)
+                    # a rule with no channel (a default rule with no destination
+                    # set) is recorded: the alert log and the results store
+                    delivered = self._deliver(rule, event) if rule["channels"] else None
                     self._log_transition("FIRING", rule, event, now, delivered)
-                    if delivered:
+                    if delivered or not rule["channels"]:
                         rs["last_fired"], rs["open"] = now, True
                         fired.append(rule["id"])
             elif rs.get("open") and self._quiet(rule, rs, now):
@@ -1170,7 +1394,7 @@ def _autopsy_envelope(result: dict) -> dict:
 
 # --- commands ---------------------------------------------------------------
 
-def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
+def run_monitor(stack: Optional[str], *, every: str = "5m", once: bool = False,
                 rules_path: Optional[str] = None, store: str = "hotato-monitor",
                 api_key: Optional[str] = None, allow_mono: bool = False,
                 since: str = DEFAULT_BACKFILL, limit: int = 50,
@@ -1183,16 +1407,71 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 auth_token: Optional[str] = None,
                 agent_id: Optional[str] = None,
                 model_id: Optional[str] = None,
-                results=None) -> int:
-    stack = (stack or "").strip().lower()
-    if stack not in STACKS:
-        raise ValueError(f"monitor supports {', '.join(STACKS)}; got {stack!r}")
+                results=None, all_connections: bool = False,
+                history_limit: int = DEFAULT_HISTORY_LIMIT,
+                assistants: Optional[List[str]] = None,
+                use_default_rules: bool = True) -> int:
+    """``hotato monitor run``: one stack (``stack``), or with
+    ``all_connections`` every stack saved with ``hotato connect``, each cycle
+    polling them in turn into one store. Without ``rules_path`` the four
+    prebuilt rules (:data:`DEFAULT_RULES`) are on unless ``use_default_rules``
+    is False."""
     interval = parse_every(every)
-    _capture.since_epoch(since)  # validate the window up front
-    rules = load_rules(rules_path) if rules_path else []
+    history_start(since)  # validate the window up front
     dest = dest or Destinations()
+    if rules_path:
+        rules = load_rules(rules_path)
+    else:
+        rules = default_rules(dest) if use_default_rules else []
     dest.require(rules)
-    creds = {}
+    if all_connections:
+        if stack:
+            raise ValueError("pass --stack or --all, not both")
+        plans = _connected_plans(allow_mono, sessions, lister, fetcher)
+    else:
+        stack = (stack or "").strip().lower()
+        if stack not in STACKS:
+            raise ValueError(f"monitor supports {', '.join(STACKS)}; got {stack!r}")
+        if not agent_id and assistants and len(assistants) == 1 and \
+                "agent_id" in _capture.CONNECT_SPECS.get(stack, {}).get("optional", ()):
+            agent_id = assistants[0]  # the list endpoint can scope to that one agent
+        plans = [_stack_plan(stack, allow_mono=allow_mono, sessions=sessions,
+                             lister=lister, fetcher=fetcher, api_key=api_key,
+                             account_sid=account_sid, auth_token=auth_token,
+                             agent_id=agent_id, model_id=model_id)]
+    label = "all" if all_connections else plans[0][0]
+    run_id = (results.start_run("monitor", label=label, meta={"every": every})
+              if results is not None else None)
+    root = Store(store)
+    mons = []
+    for st_name, creds, lst, fch in plans:
+        view = StackStore(root, st_name) if all_connections else root
+        mons.append(Monitor(st_name, view, rules, dest, creds=creds,
+                            allow_mono=allow_mono, backfill=since, limit=limit,
+                            history_limit=history_limit, assistants=assistants,
+                            lister=lst, fetcher=fch, results=results,
+                            results_run=run_id))
+    try:
+        return _monitor_loop(mons, interval, once, max_cycles, fmt)
+    finally:
+        if results is not None:
+            try:
+                results.finish_run(run_id)
+            except Exception as exc:  # noqa: BLE001
+                _log(f"results store not written ({type(exc).__name__}: {exc})")
+
+
+def _is_mono(stack: str) -> bool:
+    return stack in _capture.MONO_STACKS or _capture.STACK_CHANNELS.get(stack) == "mono"
+
+
+def _stack_plan(stack: str, *, allow_mono: bool, sessions: Optional[str],
+                lister: Optional[Callable], fetcher: Optional[Callable],
+                **flags: Optional[str]) -> Tuple[str, dict, Optional[Callable],
+                                                 Optional[Callable]]:
+    """(stack, credentials, lister, fetcher) for one stack, or a ValueError
+    naming what is missing (a usage error before the first cycle)."""
+    creds: dict = {}
     if stack in SESSION_STACKS:
         if lister is None or fetcher is None:
             if not sessions:
@@ -1209,17 +1488,13 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
         raise ValueError(
             f"--sessions is for {' and '.join(SESSION_STACKS)}; {stack} calls are "
             "listed through its API.")
-    if stack in _capture.MONO_STACKS and not allow_mono:
+    if _is_mono(stack) and not allow_mono:
         raise ValueError(
             f"{stack} exports one combined channel: pass --allow-mono to score "
             "its calls best-effort (silence timing and incident rules; the "
             "per-call score is null).")
     if lister is None or fetcher is None:
-        overrides = {k: v for k, v in (("api_key", api_key),
-                                       ("account_sid", account_sid),
-                                       ("auth_token", auth_token),
-                                       ("agent_id", agent_id),
-                                       ("model_id", model_id)) if v}
+        overrides = {k: v for k, v in flags.items() if v}
         try:
             creds = _capture.resolve_creds(stack, overrides or None)
         except ValueError as exc:
@@ -1231,44 +1506,77 @@ def run_monitor(stack: str, *, every: str = "5m", once: bool = False,
                 f"monitor lists {stack} calls per {need.replace('_', ' ')}: pass "
                 f"--{need.replace('_', '-')} or export {env}=..., or run "
                 f"hotato connect {stack}.")
-    run_id = (results.start_run("monitor", label=stack, meta={"every": every})
-              if results is not None else None)
-    mon = Monitor(stack, Store(store), rules, dest, creds=creds,
-                  allow_mono=allow_mono, backfill=since, limit=limit,
-                  lister=lister, fetcher=fetcher, results=results, results_run=run_id)
-    try:
-        return _monitor_loop(mon, stack, interval, every, once, max_cycles, fmt)
-    finally:
-        if results is not None:
-            try:
-                results.finish_run(run_id)
-            except Exception as exc:  # noqa: BLE001
-                _log(f"results store not written ({type(exc).__name__}: {exc})")
+    return stack, creds, lister, fetcher
 
 
-def _monitor_loop(mon, stack, interval, every, once, max_cycles, fmt) -> int:
+def _connected_plans(allow_mono: bool, sessions: Optional[str],
+                     lister: Optional[Callable], fetcher: Optional[Callable]) -> list:
+    """One plan per platform saved with ``hotato connect`` (or, with an
+    injected lister, per platform it is asked about). A connection that cannot
+    be polled as configured (a mono platform without --allow-mono, a missing
+    agent or model id) is named on stderr and left out; none left is a usage
+    error."""
+    from . import connections as _connections
+
+    if sessions:
+        raise ValueError("--all polls the platforms saved with hotato connect; "
+                         "monitor a LiveKit or Pipecat sessions folder with --stack")
+    saved = [s for s in _connections.connected_stacks() if s in API_STACKS]
+    if not saved:
+        raise ValueError("--all found no saved connection: run hotato connect <platform> "
+                         f"first (one of: {', '.join(API_STACKS)}), or pass --stack.")
+    plans, left_out = [], []
+    for st_name in saved:
+        try:
+            plans.append(_stack_plan(st_name, allow_mono=allow_mono, sessions=None,
+                                     lister=lister, fetcher=fetcher))
+        except ValueError as exc:
+            left_out.append(st_name)
+            _log(f"{st_name}: left out of --all: {exc}")
+    if not plans:
+        raise ValueError(f"--all can poll none of the saved connections "
+                         f"({', '.join(left_out)}); see the lines above.")
+    return plans
+
+
+class StackStore:
+    """One stack's view of a shared :class:`Store` (``monitor run --all``): the
+    cursor, the fetch retry queue and the first-pull record are the stack's own
+    (``state.json`` ``stacks.<stack>``); the events, rule state and alert log
+    are shared, so ``monitor trends``, ``alerts`` and ``promote`` read one store."""
+
+    _OWN = ("cursor", "pending", "history")
+
+    def __init__(self, store: Store, stack: str):
+        self._store, self.stack = store, stack
+
+    def __getattr__(self, name: str):
+        return getattr(self._store, name)
+
+    def load_state(self) -> dict:
+        st = self._store.load_state()
+        own = (st.get("stacks") or {}).get(self.stack) or {}
+        view = {k: v for k, v in st.items() if k not in self._OWN and k != "stacks"}
+        view.update(cursor=own.get("cursor"), pending=own.get("pending") or {})
+        if "history" in own:
+            view["history"] = own["history"]
+        return view
+
+    def save_state(self, st: dict) -> None:
+        full = self._store.load_state()
+        stacks = dict(full.get("stacks") or {})
+        stacks[self.stack] = {k: st[k] for k in self._OWN if k in st}
+        full.update({k: v for k, v in st.items() if k not in self._OWN})
+        full["stacks"] = stacks
+        self._store.save_state(full)
+
+
+def _monitor_loop(mons, interval, once, max_cycles, fmt) -> int:
     cycles = 0
     while True:
         cycles += 1
-        try:
-            s = mon.run_cycle()
-        except ValueError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - a flaky vendor API must not kill a daemon
-            if once:
-                raise
-            _log(f"cycle failed, will retry: {exc}")
-            s = {"listed": 0, "scored": 0, "unscored": 0, "retry": 0,
-                 "alerts": 0, "events": [], "error": str(exc)}
-        if fmt == "json":
-            print(_errors.safe_json_dumps(
-                dict(s, kind="monitor-cycle", stack=stack,
-                     at=_now_iso(time.time())), indent=None))
-        else:
-            print(f"hotato monitor {stack}: {s['listed']} listed, "
-                  f"{s['scored']} scored, {s['unscored']} unscored, "
-                  f"{s['retry']} waiting for a recording, "
-                  f"{s['alerts']} alert(s) fired -> {mon.store.events_dir}")
+        for mon in mons:
+            _one_cycle(mon, once, fmt)
         sys.stdout.flush()
         if once or (max_cycles is not None and cycles >= max_cycles):
             return 0
@@ -1276,6 +1584,36 @@ def _monitor_loop(mon, stack, interval, every, once, max_cycles, fmt) -> int:
             time.sleep(interval)
         except KeyboardInterrupt:
             return 0
+
+
+def _one_cycle(mon: "Monitor", once: bool, fmt: str) -> None:
+    stack = mon.stack
+    try:
+        s = mon.run_cycle()
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a flaky vendor API must not kill a daemon
+        if once:
+            raise
+        _log(f"{stack}: cycle failed, will retry: {exc}")
+        s = {"listed": 0, "scored": 0, "unscored": 0, "retry": 0,
+             "alerts": 0, "events": [], "error": str(exc)}
+    if fmt == "json":
+        print(_errors.safe_json_dumps(
+            dict(s, kind="monitor-cycle", stack=stack,
+                 at=_now_iso(time.time())), indent=None))
+        return
+    hist = s.get("history")
+    if hist and hist.get("skipped"):
+        print(f"hotato monitor {stack}: history skipped (--since skip); "
+              "new calls are scored from now")
+    elif hist:
+        print(f"hotato monitor {stack}: first pull, calls since {hist['since']}: "
+              f"{hist['listed']} listed")
+    print(f"hotato monitor {stack}: {s['listed']} listed, "
+          f"{s['scored']} scored, {s['unscored']} unscored, "
+          f"{s['retry']} waiting for a recording, "
+          f"{s['alerts']} alert(s) fired -> {mon.store.events_dir}")
 
 
 # The list endpoint of these stacks is scoped to one agent or model, so the
@@ -1360,6 +1698,139 @@ def run_test_alert(rules_path: str, *, dest: Optional[Destinations] = None,
               + ("every test alert was delivered" if ok_all
                  else "at least one test alert failed (see the lines above)"))
     return 0 if ok_all else 1
+
+
+# --- preview: what the rules would have fired on stored calls ---------------
+
+class _PreviewMonitor(Monitor):
+    """The rule engine of :class:`Monitor` replayed over stored events: the
+    clock is each call's own time, nothing is sent and nothing is written."""
+
+    def __init__(self, rules: List[dict]):  # noqa: D107 - no vendor, no store
+        self.rules, self.stack, self.results = rules, "preview", None
+        self.now = 0.0
+        self.clock = lambda: self.now
+        self.transitions: List[dict] = []
+
+    def _deliver(self, rule: dict, event: dict) -> bool:
+        return True
+
+    def _resolve(self, rule: dict, agent: Optional[str]) -> None:
+        return None
+
+    def _log_transition(self, state: str, rule: dict, event: dict, now: float,
+                        delivered: Optional[bool]) -> None:
+        self.transitions.append({
+            "state": state, "rule_id": rule["id"], "at": _now_iso(now),
+            "call_id": event.get("call_id"), "agent_id": event.get("agent_id"),
+            "stack": event.get("stack"), "detail": _describe_hit(rule, event)})
+
+
+def _stored_envelope(store_root: str, event: dict, index: dict) -> Optional[dict]:
+    """The autopsy envelope a stored event was scored from, when the store
+    still has it (beside ``report_path``, else by the state's call index)."""
+    paths = []
+    if event.get("report_path"):
+        paths.append(os.path.splitext(str(event["report_path"]))[0] + ".json")
+    apx = index.get(event.get("call_id"))
+    if isinstance(apx, str):
+        paths.append(os.path.join(store_root, "autopsy", f"autopsy-{_safe(apx)}.json"))
+    for path in paths:
+        try:
+            with _errors.open_regular(path, "r", encoding="utf-8") as fh:
+                env = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(env, dict) and isinstance(env.get("incidents"), list):
+            return env
+    return None
+
+
+def _stored_metrics(store_root: str, event: dict, index: dict) -> Dict[str, Optional[float]]:
+    """The rule metrics of a stored call: from its autopsy envelope when the
+    store kept it (every metric), else from the event alone (score, counts and
+    length; the timing metrics read as no data)."""
+    env = _stored_envelope(store_root, event, index)
+    if env is not None:
+        try:
+            _inc, extra = _event_incidents(env)
+            extra["scored"] = True
+            event["_analyzed"] = True
+            return _metrics(event, extra)
+        except (KeyError, TypeError, ValueError):
+            pass
+    scored = event.get("score") is not None or bool(event.get("incidents"))
+    event["_analyzed"] = scored
+    return _metrics(event, {"scored": scored})
+
+
+def preview_rules(rules: List[dict], store: str) -> dict:
+    """Replay every stored call of a monitor store, oldest first, through
+    ``rules`` with fresh rule state, and report each FIRING and RESOLVED
+    transition the monitor would have made. Cooldowns and auto-resolve run on
+    the calls' own times. Sends nothing, writes nothing."""
+    from . import monitor_trends as _trends
+
+    data = _trends.read_events(store)
+    root = os.path.abspath(store)
+    try:
+        index = _trends._read_state(_trends._store_paths(store)).get("index") or {}
+    except ValueError:
+        index = {}
+    pm = _PreviewMonitor(rules)
+    st: dict = {"rules": {}}
+    replayed = 0
+    for doc in data["events"]:
+        event = {k: v for k, v in doc.items() if not k.startswith("_")}
+        if not isinstance(event.get("incidents"), list):
+            continue
+        event.setdefault("score", None)
+        event.setdefault("duration_s", None)
+        metrics = _stored_metrics(root, event, index)
+        pm.now = doc.get("_at") or pm.now
+        pm._evaluate(event, metrics, st)
+        pm._sweep(st, pm.now)
+        replayed += 1
+    per_rule = []
+    for rule in rules:
+        rows = [t for t in pm.transitions if t["rule_id"] == rule["id"]]
+        fires = [t for t in rows if t["state"] == "FIRING"]
+        per_rule.append({
+            "rule": rule["id"], "describe": _describe_hit(rule, {}),
+            "channels": rule["channels"], "would_fire": len(fires),
+            "would_resolve": len(rows) - len(fires),
+            "calls": [t["call_id"] for t in fires]})
+    return {"kind": "monitor-alert-preview", "store": root, "calls": replayed,
+            "unreadable": len(data["unreadable"]), "rules": per_rule,
+            "transitions": pm.transitions}
+
+
+def render_preview_text(model: dict) -> str:
+    lines = [f"hotato monitor test-alert --preview: {model['calls']} stored call(s) "
+             f"replayed from {model['store']}; nothing sent"]
+    if model["unreadable"]:
+        lines.append(f"  {model['unreadable']} event file(s) could not be read")
+    for r in model["rules"]:
+        lines.append(f"  {r['rule']}: {r['describe']}")
+        if r["would_fire"]:
+            shown = ", ".join(r["calls"][:5]) + (" ..." if len(r["calls"]) > 5 else "")
+            lines.append(f"    would have fired {r['would_fire']} time(s) "
+                         f"(calls {shown}), resolved {r['would_resolve']} time(s)")
+        else:
+            lines.append("    would not have fired")
+    return "\n".join(lines)
+
+
+def run_alert_preview(rules_path: Optional[str], *, store: str = "hotato-monitor",
+                      fmt: str = "text", dest: Optional[Destinations] = None) -> int:
+    """``hotato monitor test-alert --preview``: what the rules file (or, without
+    one, the default rules) would have fired on the calls already in the
+    store. Exit 0; a usage error (no store, a bad rules file) is a ValueError."""
+    rules = load_rules(rules_path) if rules_path else default_rules(dest or Destinations())
+    model = preview_rules(rules, store)
+    print(_errors.safe_json_dumps(model, indent=2) if fmt == "json"
+          else render_preview_text(model))
+    return 0
 
 
 def run_monitor_pin(call_id: str, *, store: str = "hotato-monitor",

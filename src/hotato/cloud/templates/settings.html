@@ -91,7 +91,7 @@
 {% if monitor_error %}<p class="err" role="alert">{{ monitor_error }}</p>{% endif %}
 <dl class="kv">
   <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
-  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ providers.get(mon.provider, mon.provider) }}</dd>{% endif %}
+  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ 'Every saved connection' if mon.provider == 'all' else providers.get(mon.provider, mon.provider) }}</dd>{% endif %}
   {% if mon and mon.last_run_at %}
   <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
   <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
@@ -108,13 +108,14 @@
   {% for skey, slabel in schedules.items() %}<option value="{{ skey }}" {% if (mon.schedule if mon else 'off') == skey %}selected{% endif %}>{{ slabel }}</option>{% endfor %}
   </select></div>
   <div><label for="mon-provider">Connection</label><select id="mon-provider" name="provider">
-  {% if mon_conns|length != 1 %}<option value="">Pick a connection</option>{% endif %}
+  {% if not mon_conns %}<option value="">Pick a connection</option>{% endif %}
+  {% if mon_conns|length > 1 %}<option value="all" {% if not mon or mon.provider in (none, 'all') %}selected{% endif %}>All saved connections</option>{% endif %}
   {% for ckey, clabel in mon_conns %}<option value="{{ ckey }}" {% if mon and mon.provider == ckey %}selected{% endif %}>{{ clabel }}</option>{% endfor %}
   </select></div>
   <div class="fit"><button type="submit">Save monitor</button></div>
 </form>
 {% endif %}
-<p class="muted">Each run pulls the calls created since the last run from the connection, scores each one as a scored call on the plan, and sends the alerts the rules under <a href="/p/{{ project.id }}/alerts">Alerts</a> fire.</p>
+<p class="muted">Each run pulls the calls created since the last run from the connection (or from each saved connection in turn), scores each one as a scored call on the plan, and sends the alerts the rules under <a href="/p/{{ project.id }}/alerts">Alerts</a> fire.</p>
 </div>
 </section>
 

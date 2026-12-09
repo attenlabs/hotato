@@ -121,13 +121,20 @@ def test_a_schedule_the_owner_chose_is_not_overridden(tmp_path):
         assert db.get(m.ProjectMonitor, b.pid).schedule == "daily"
 
 
-def test_a_platform_without_a_pull_still_saves_after_its_test():
-    app = make()
+def test_every_saved_platform_starts_its_first_pull(tmp_path):
+    # every platform the console saves a key for has a pull (hotato.capture), so
+    # saving one starts its first pull as the three original ones always did;
+    # ElevenLabs exports one mixed channel, so its calls are stored best-effort
+    v = Recording(tmp_path)
+    v.add("e1", time.time() - 600, "agent-1", DEAD)
+    app = make(vendor=v)
     b = Browser(app).signup("o@example.com")
     r = b.post(f"/p/{b.pid}/settings/connections", {"provider": "elevenlabs", "api_key": "xi-1"},
                form_page=f"/p/{b.pid}/settings")
-    assert r.status_code == 303 and "job=" not in r.headers["location"]
+    assert r.status_code == 303 and "job=" in r.headers["location"]
     assert [c.provider for c in conn_rows(app, b.pid)] == ["elevenlabs"]
+    assert v.lists and v.lists[0][:2] == ("elevenlabs", {"api_key": "xi-1"})
+    assert set(stored(app, b.pid)) == {"e1"}
 
 
 # ----------------------------------------------------------------------- webhook
