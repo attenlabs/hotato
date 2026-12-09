@@ -81,6 +81,7 @@ def test_partial_python_support_is_a_marker_not_a_failed_install(key):
 
 BLOCKER = textwrap.dedent(r"""
     import importlib.abc, sys, io, contextlib
+    BEFORE = {m.split(".")[0] for m in sys.modules}  # loaded at startup by site hooks, before us
     STD = set(sys.stdlib_module_names) | {"hotato", "__main__"}
     tried = []
 
@@ -103,7 +104,7 @@ BLOCKER = textwrap.dedent(r"""
         except SystemExit as e:
             rc = e.code
         assert rc in (0, None), (argv, rc)
-    third = sorted({m.split(".")[0] for m in sys.modules} - STD - {"_distutils_hack"})
+    third = sorted({m.split(".")[0] for m in sys.modules} - STD - BEFORE)
     print("THIRD", ",".join(third))
 """)
 
