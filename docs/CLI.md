@@ -26,9 +26,12 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`ab`](#hotato-ab) | Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence inter... |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
+| [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
+| [`release`](#hotato-release) | compare two releases from the registry per dimension (hotato release compare) |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 
 <a id="hotato-connect"></a>
@@ -252,6 +255,26 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
+<a id="hotato-ab"></a>
+
+## hotato ab
+
+Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence interval. Also reachable as `hotato prove --ab ...`.
+
+Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--fail-on-worse`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10
+```
+
 <a id="hotato-dtmf"></a>
 
 ## hotato dtmf
@@ -270,6 +293,26 @@ Example:
 
 ```bash
 hotato dtmf decode caller.wav --expect 4821#
+```
+
+<a id="hotato-improve"></a>
+
+## hotato improve
+
+Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is kept. Writes improve.patch and the best file; your config and your vendor are never written.
+
+Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--variants`, `--variants-seed`, `--out`, `--replay-pace`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato improve --contracts contracts --config agent.json --agent 'cmd:python agent.py --config {config}' --proposer 'sweep:vad.hangover_ms=100,200,300'
 ```
 
 <a id="hotato-mock"></a>
@@ -310,6 +353,26 @@ Example:
 
 ```bash
 hotato persona list
+```
+
+<a id="hotato-release"></a>
+
+## hotato release
+
+compare two releases from the registry per dimension (hotato release compare)
+
+Subcommands: `release compare`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato release compare support-v3-rc1 support-v3-rc2
 ```
 
 <a id="hotato-simulate"></a>
