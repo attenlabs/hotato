@@ -30,6 +30,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
+| [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
@@ -339,6 +340,26 @@ Example:
 ```bash
 hotato judge run --pack task-completion --transcript call.json
 hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
+```
+
+<a id="hotato-load"></a>
+
+## hotato load
+
+Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. `load caller run` places caller programs over the WebSocket sidecar; `load telephony run` drives provider call lifecycles. `verify` re-derives the verdict offline from the package.
+
+Subcommands: `load telephony`, `load caller`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/
 ```
 
 <a id="hotato-mock"></a>
