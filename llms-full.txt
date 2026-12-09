@@ -5772,7 +5772,6 @@ server on `127.0.0.1` and refuses any other host.
 | `cloud/connections.py` | Connecting a platform in the console or team server (`hotato ui`, `hotato cloud serve`): a key check and the agent list | Off until you save a platform key. Fixed vendor hosts only; the URL never comes from input. |
 | `cloud/monitoring.py`, `cloud/simcases.py` | Monitor pulls, alert destinations and simulated-call targets set up in the team server | Off until you configure them. `HOTATO_CLOUD_PRIVATE_TARGETS=0` refuses destinations that resolve to a private address (allowed by default on a self-hosted server). |
 | `cloud/oidc.py` | Single sign-on, when an identity provider is configured for an organisation | Off. Talks only to the configured provider; redirects are not followed. |
-| `cloud/security.py` | The breached-password check at sign-up, `HOTATO_CLOUD_PWNED_CHECK=1` | Off. Sends only the first 5 hex characters of the password's SHA-1, with padding. |
 | `cloud/storage.py` | `HOTATO_CLOUD_ARTIFACT_BUCKET`: recordings kept in a Cloud Storage bucket | Off. Without it, recordings stay in the local artifact folder. |
 | `cloud_cli.py` | `hotato cloud push --url URL` (or `HOTATO_CLOUD_URL`) | Off. Posts results only to the team server you name. |
 | `state_adapter.py` | A library call to `load_state_adapter` with an `http` adapter or a `sql` adapter over a network DSN. No command does this: `suite run` uses the local mock. | The config must set `egress_opt_in: true`, or the load is refused before any connection. |
