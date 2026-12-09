@@ -1105,6 +1105,7 @@ class Monitor:
         elif len(items) >= limit:
             _log(f"{len(items)} calls listed (the --limit); raise --limit or "
                  "shorten --every if calls are arriving faster than that")
+        listed_all = items
         items = self._only_assistants(items)
         todo: Dict[str, dict] = {}
         for it in items:
@@ -1136,10 +1137,15 @@ class Monitor:
             summary["scored" if res["_analyzed"] else "unscored"] += 1
             summary["alerts"] += len(res["alerts_fired"])
             summary["events"].append(res["call_id"])
-        for it in items:
+        # the cursor moves past every listed call, kept or filtered out by
+        # --assistant, and a first pull that listed nothing starts from now:
+        # otherwise each tick of --every would list the whole history again
+        for it in listed_all:
             c = it.get("created")
             if c is not None and (newest is None or c > newest):
                 newest = c
+        if newest is None and first:
+            newest = now
         st["cursor"] = newest
         self._sweep(st, now)
         self.store.save_state(st)

@@ -227,6 +227,33 @@ def test_first_pull_takes_the_history_limit_then_the_cycle_limit(tmp_path):
     assert v.lists[1] == ("vapi", T0 + 3, 2)
 
 
+def test_an_empty_or_filtered_first_pull_does_not_repeat_the_history(tmp_path):
+    # a quiet account, or one whose calls are all filtered out by --assistant,
+    # lists the history window once; later ticks list only from the cursor
+    lists = []
+
+    def empty(stack, creds, since=None, limit=50):
+        lists.append((stack, since, limit))
+        return []
+
+    store = mon.Store(str(tmp_path / "empty"))
+    m = mon.Monitor("vapi", store, [], mon.Destinations(use_env=False), lister=empty,
+                    fetcher=None, backfill="7d", limit=2, history_limit=500,
+                    clock=Clock(T0 + 1000))
+    m.run_cycle()
+    m.run_cycle()
+    assert lists[0][2] == 500 and lists[1] == ("vapi", T0 + 1000, 2)
+    v2 = MultiVendor(tmp_path)
+    v2.add("vapi", "theirs", T0 + 5, "other", BARGE)
+    store2 = mon.Store(str(tmp_path / "filtered"))
+    m2 = mon.Monitor("vapi", store2, [], mon.Destinations(use_env=False), lister=v2.lister,
+                     fetcher=v2.fetcher, backfill="7d", limit=2, history_limit=500,
+                     clock=Clock(T0 + 1000), assistants=["mine"])
+    assert m2.run_cycle()["scored"] == 0
+    m2.run_cycle()
+    assert v2.lists[1] == ("vapi", T0 + 5, 2)
+
+
 def test_since_skip_scores_no_history(tmp_path):
     v = MultiVendor(tmp_path)
     v.add("vapi", "old", T0, "a", BARGE)
