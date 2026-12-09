@@ -55,6 +55,7 @@ The first release of this work on PyPI. The v2.1.0 tag was cut but not published
 - `hotato improve`: a loop where a proposer (your coding agent via `cmd:`, the local model, or a value sweep) suggests a changed prompt or settings file, the suite is replayed against it, and the better one is kept; writes `improve.patch` and never your config or any vendor. See `docs/IMPROVE.md`.
 - `hotato release compare` (also `hotato prove --release`): the per-dimension, digest-exact diff of two registry releases returns, with `docs/RELEASE-COMPARE.md`. `ab`, `improve` and `release compare` also record each run in the local results store.
 - `hotato cloud serve`: `HOTATO_CLOUD_PWNED_CHECK=1` also refuses a new password (sign-up, invite, password change) found in the Have I Been Pwned breach corpus, by its k-anonymity range API: only the first 5 hex characters of the password's SHA-1 leave the server, with padding. Off by default; when the service cannot be reached the password is accepted.
+- A `Dockerfile` that runs `hotato-mcp` over stdio from the checkout, and `glama.json` at the repository root naming the maintainer, so Glama can build a release of the MCP server and its maintainer can claim the listing.
 
 ### Changed
 - Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.

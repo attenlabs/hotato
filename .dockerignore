@@ -1,0 +1,13 @@
+# The image needs only the package source and its license files (see Dockerfile).
+*
+!pyproject.toml
+!MANIFEST.in
+!README.md
+!README.pypi.md
+!LICENSE
+!NOTICE
+!THIRD-PARTY-NOTICES.md
+!LICENSES
+!src
+**/__pycache__
+**/*.py[cod]
