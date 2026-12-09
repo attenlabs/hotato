@@ -10,12 +10,12 @@ import json
 
 from hotato.commands import Command
 
-EXIT_CODES = "Exit codes: 0 done, 2 an unknown choice or bad input."
+EXIT_CODES = "Exit codes: 0 = done, 2 = an unknown choice or bad input."
 
 
 def configure(parser):
     sub = parser.add_subparsers(dest="persona_cmd", metavar="build|list")
-    b = sub.add_parser("build", help="write a persona file",
+    b = sub.add_parser("build", epilog=EXIT_CODES, help="write a persona file",
                        description="Compose a persona from plain choices and write it as JSON.")
     b.add_argument("name", help="the persona's name, e.g. angry-commuter")
     b.add_argument("--accent", default=None, help="an accent label (see `hotato persona list`)")
@@ -48,7 +48,7 @@ def configure(parser):
     b.add_argument("--format", default="text", choices=["text", "json"],
                    help="output format (default text); json prints the persona, or with --out "
                         "the path and the persona")
-    li = sub.add_parser("list", help="list the accents, backgrounds, lines, interruption styles "
+    li = sub.add_parser("list", epilog=EXIT_CODES, help="list the accents, backgrounds, lines, interruption styles "
                                      "and emotions")
     li.add_argument("--format", default="text", choices=["text", "json"])
 
