@@ -19,7 +19,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.0.2
+> Version 2.1.0
 
 ## Start here
 

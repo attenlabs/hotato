@@ -75,10 +75,10 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.0.2
+         - uses: attenlabs/hotato@v2.1.0
            with:
              contracts: contracts/
-             hotato-version: 2.0.2
+             hotato-version: 2.1.0
    ```
 
    Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your changed agent; that is how the setting change is proven ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
