@@ -26,6 +26,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Fixed
 - `hotato check --demo --format csv --out DIR` writes `events.csv`, `frames.csv` and `envelope.json` into `DIR` for the bundled demo battery, as the docs and 2.0.0 notes promise; it exited 2 with a usage error before.
+- `hotato judge`: model-judged rubrics (task completion, hallucination against a `--knowledge` file, sentiment trajectory, instruction following, resolution, empathy) on the local model, and deterministic transcript assertions (`judge assert`). Judged results are labelled non-deterministic, kept apart from the timing verdicts, and advisory unless `--gate`. See `docs/JUDGE.md`.
 - `hotato generate --describe "SENTENCE"`: a local model (Ollama or llama.cpp, through `hotato.llm`) writes one test scenario from one sentence; with no model reachable it exits 2 and says how to start one. `--from-prompt FILE --llm` writes the whole set with the same model.
 - `hotato generate --from-dataset FILE`: one scenario per row of a `.csv` or `.jsonl` file (goal, success criteria, forbidden, tools, any other column as a `{{variable}}`); a bad row exits 2 naming the file and line. See `docs/SCENARIOS.md`.
 - `hotato scenario init|generate|validate`, `hotato generate --from-prompt|--from-call` and `hotato suite run` are back as registered commands, with the same files and exit codes as 1.27.0. `generate` no longer takes `--judge-provider`; the model is the local one.
