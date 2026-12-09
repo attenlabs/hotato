@@ -56,6 +56,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato generate --from-prompt` writes cases that carry `kind: hotato.test-case`, and `hotato scenario validate DIR` accepts them, reads a generate folder's `scenarios/` and skips its `evaluators.json` and `prompt-tests.json`, so generate then validate exits 0.
 - `hotato persona` and `hotato mock` and every subcommand end their help with an `Exit codes:` line; `hotato load telephony` and `hotato load caller` take `--format`.
 - `hotato.llm.is_local_url` no longer treats the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) as local; only loopback, private, link-local, unique-local and localhost names are.
+- Windows and Python 3.10 fixes: `hotato improve --proposer cmd:` keeps the backslashes of a Windows path (it split with POSIX escaping); the `hotato-mcp` tools stop a run that overruns `timeout_sec`, or a console that does not start, as a whole process tree on Windows (`taskkill /T`; `os.killpg` is POSIX only), and check whether the console is running without `os.kill(pid, 0)`, which on Windows sends Ctrl+C; `hotato init` loads when `tomllib` is missing or its import is refused with `ImportError`.
 
 ## [2.0.2](https://github.com/attenlabs/hotato/compare/v2.0.1...v2.0.2) (2026-12-08)
 

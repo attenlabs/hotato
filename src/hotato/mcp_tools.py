@@ -792,20 +792,49 @@ def _child_env(send_alerts: bool) -> Dict[str, str]:
     return env
 
 
+def _group_kwargs() -> Dict[str, Any]:
+    """Popen arguments that start a child as the leader of its own group, so a stop reaches
+    everything it started and the caller's Ctrl+C does not: a new session on POSIX, a new process
+    group on Windows (where start_new_session does nothing)."""
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+    return {"start_new_session": True}
+
+
+def _stop_tree(pid: int, *, hard: bool) -> bool:
+    """Stop a child started with :func:`_group_kwargs` and everything it started; True when the
+    stop was delivered. POSIX signals the process group the child leads (SIGKILL when ``hard``, else
+    SIGTERM); Windows has no process group signals (nor SIGKILL), so ``taskkill /T /F`` ends the tree."""
+    if os.name == "nt":
+        try:
+            done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+    try:
+        os.killpg(pid, signal.SIGKILL if hard else signal.SIGTERM)
+    except OSError:
+        return False
+    return True
+
+
 def _run_child(argv: List[str], controls: dict) -> dict:
     from . import mcp_server as core
 
     command = "hotato " + " ".join(argv)
     proc = subprocess.Popen([sys.executable, "-m", "hotato", *argv], cwd=os.getcwd(),
                             env=_child_env(controls["send_alerts"]), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stderr=subprocess.PIPE, text=True, **_group_kwargs())
     try:
         out, err = proc.communicate(timeout=controls["timeout"])
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (OSError, AttributeError):
-            proc.kill()
+        if not _stop_tree(proc.pid, hard=True):
+            try:
+                proc.kill()
+            except OSError:
+                pass
         proc.communicate()
         where = controls.get("out") or "the output folder"
         return _refusal(f"timed out after {controls['timeout']} s; files written so far are in {where}; "
@@ -881,6 +910,8 @@ def _ui_default_port() -> int:
 
 
 def _alive(pid: int) -> bool:
+    if os.name == "nt":
+        return _alive_windows(pid)
     try:
         os.kill(pid, 0)
     except (OSError, ValueError):
@@ -888,7 +919,41 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _alive_windows(pid: int) -> bool:
+    """os.kill(pid, 0) is not a probe on Windows (signal 0 is CTRL_C_EVENT): ask the kernel whether
+    the process exists and has not exited."""
+    if pid <= 0:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it exists, owned by someone else
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _cmdline(pid: int) -> str:
+    if os.name == "nt":
+        try:
+            return subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
     try:
         # open-ok: a /proc file of a process id, read by hotato itself, never a user path
         with open(f"/proc/{pid}/cmdline", "rb") as fh:
@@ -937,8 +1002,8 @@ def _ui_argv(root: str, port: int, args: dict) -> List[str]:
 
 def _spawn(argv: List[str]):
     env = dict(os.environ, HOTATO_NO_BROWSER="1")
-    return subprocess.Popen(argv, start_new_session=True, env=env, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, **_group_kwargs())
 
 
 def _ui_result(command: str, result: dict, code: int = 0) -> dict:
@@ -970,10 +1035,7 @@ def ui_start(args: dict, argv: List[str]) -> dict:
                             "hotato ui")
         time.sleep(0.1)
     else:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except OSError:
-            pass
+        _stop_tree(proc.pid, hard=False)
         return _refusal(f"the console did not open port {port} within 15 s", "hotato ui")
     url = f"http://127.0.0.1:{port}/"
     state = {"pid": proc.pid, "port": port, "url": url, "started_at": time.time()}

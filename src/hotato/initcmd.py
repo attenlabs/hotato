@@ -17,7 +17,7 @@ from . import errors as _errors
 
 try:  # stdlib on 3.11+; the >=3.9 floor keeps a text fallback for 3.9/3.10.
     import tomllib as _tomllib
-except ModuleNotFoundError:  # pragma: no cover - exercised via monkeypatch below
+except ImportError:  # pragma: no cover - a missing or blocked module raises either subclass
     _tomllib = None
 
 __all__ = [
