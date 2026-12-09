@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 
 import pytest
 
@@ -340,4 +341,5 @@ def test_online_run_offline_fails_closed_with_a_line_not_a_traceback(monkeypatch
     monkeypatch.setattr(cps.urllib.request, "urlopen", offline)
     assert cps.main(["--online"]) == cps.EXIT_FAIL
     out = capsys.readouterr().out
-    assert "UNREACHABLE" in out and "registry.modelcontextprotocol.io" in out
+    assert "UNREACHABLE" in out
+    assert re.search(r"\bregistry\.modelcontextprotocol\.io\b", out)

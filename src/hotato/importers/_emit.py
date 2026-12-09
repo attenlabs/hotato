@@ -493,8 +493,8 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
                   "personas": sorted(persona_paths.values()),
                   "assertions": assertions_path, "rubrics": rubrics_path},
     }
-    report["unmapped"] = _mask_secrets(report["unmapped"])
-    report["cases"] = _mask_secrets(report["cases"])
+    report["unmapped"] = _redact_report_values(report["unmapped"])
+    report["cases"] = _redact_report_values(report["cases"])
     report_path = os.path.join(out_dir, "import-report.json")
     _write(report_path, report)
     report["files"]["report"] = report_path
@@ -526,7 +526,7 @@ def _mask_all(value: Any) -> Any:
     return value
 
 
-def _mask_secrets(value: Any, name: str = "") -> Any:
+def _redact_report_values(value: Any, name: str = "") -> Any:
     """Mask strings under a field whose name names a credential or webhook, and
     any string that looks like one wherever it sits. An unmapped entry
     {"field": "suite[].slackWebhookUrl", "value": ...} is judged by its field."""
@@ -535,7 +535,7 @@ def _mask_secrets(value: Any, name: str = "") -> Any:
     if isinstance(value, str):
         return SECRET_MASK if _SECRET_VALUE.search(value) else value
     if isinstance(value, list):
-        return [_mask_secrets(v, name) for v in value]
+        return [_redact_report_values(v, name) for v in value]
     if isinstance(value, dict):
         field = value.get("field") if isinstance(value.get("field"), str) else ""
         out = {}
@@ -543,9 +543,9 @@ def _mask_secrets(value: Any, name: str = "") -> Any:
             if k == "field":
                 out[k] = v
             elif k == "value" and field:
-                out[k] = _mask_secrets(v, field.rsplit(".", 1)[-1])
+                out[k] = _redact_report_values(v, field.rsplit(".", 1)[-1])
             else:
-                out[k] = _mask_secrets(v, k)
+                out[k] = _redact_report_values(v, k)
         return out
     return value
 

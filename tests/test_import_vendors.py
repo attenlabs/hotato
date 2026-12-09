@@ -484,7 +484,7 @@ def test_import_report_masks_webhooks_and_credentials(tmp_path):
 
 
 def test_secret_masking_rules():
-    m, mask = _emit._mask_secrets, _emit.SECRET_MASK
+    m, mask = _emit._redact_report_values, _emit.SECRET_MASK
     slack = "https://hooks." + "slack.com/services/T/B/C"
     assert m({"field": "x.slackWebhookUrl", "value": slack})["value"] == mask
     assert m({"field": "x.note", "value": "post to " + slack})["value"] == mask
