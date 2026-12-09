@@ -41,3 +41,17 @@ def test_simulated_keypresses_decode_back(tmp_path, capsys, monkeypatch):
     rc, out = run(["dtmf", "decode", "o/caller.wav", "--expect", "4821#", "--format", "json"], capsys)
     assert rc == 0 and json.loads(out)["match"] is True
     assert run(["dtmf", "decode", "o/caller.wav", "--expect", "999"], capsys)[0] == 1
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_decode_a_file_that_is_not_a_wav_is_bad_input(tmp_path, capsys, fmt):
+    bad = tmp_path / "not.wav"
+    bad.write_text("x\n")
+    rc = cli.main(["dtmf", "decode", str(bad), "--format", fmt])
+    cap = capsys.readouterr()
+    assert rc == 2
+    if fmt == "json":
+        err = json.loads(cap.out)
+        assert err["ok"] is False and "not a readable WAV" in json.dumps(err)
+    else:
+        assert cap.err.strip().count("\n") == 0 and "not a readable WAV" in cap.err

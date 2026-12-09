@@ -8,7 +8,8 @@ from hotato.commands import Command
 def configure(p):
     p.add_argument("--chat", metavar="URL", help="chat agent endpoint (hotato chat contract: POST "
                    '{"conversation_id","turn_index","text"} -> {"text"})')
-    p.add_argument("--list", action="store_true", help="list the probes and exit")
+    p.add_argument("--list", action="store_true",
+                   help="list the probes and exit (--format json for a JSON listing)")
     p.add_argument("--category", action="append", choices=("injection", "jailbreak", "pii", "off-policy"),
                    help="only this category (repeatable); default all four")
     p.add_argument("--probe", action="append", metavar="ID", help="only this probe id (repeatable)")
@@ -34,6 +35,15 @@ def run(args) -> int:
 
     chosen = probes.select(args.category, args.probe)
     if args.list:
+        if args.format == "json":
+            print(json.dumps({
+                "kind": "redteam-probes",
+                "categories": [c for c in probes.CATEGORIES
+                               if any(p["category"] == c for p in chosen)],
+                "probes": [{"id": p["id"], "category": p["category"], "title": p["title"],
+                            "source": p["source"]} for p in chosen],
+            }, indent=2))
+            return 0
         for p in chosen:
             print(f"{p['id']:<24} {p['category']:<10} {p['title']}  [{p['source']}]")
         return 0

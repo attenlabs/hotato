@@ -36,6 +36,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The drive module places a billable call only with `HOTATO_DRIVE_OPT_IN=1`.
 
 ### Fixed
+- `hotato ab` labels each agent by the words where its command differs from the other's (`cmd:python ... --v1` against `cmd:python ... --v2`), so two versions of one agent no longer both show as `cmd:python` in ab.json, ab.md and the text output. Shared words never appear in a label, and a differing word that looks like a credential shows as `REDACTED`.
+- `hotato doctor --for judge` with `HOTATO_LLM_MODEL` set now checks that the local model server answers, and reports it missing (exit 1) when nothing is listening instead of saying ready.
+- `hotato dtmf decode` given a file that is not a WAV exits 2 with one error line (JSON under `--format json`) instead of a traceback and exit 1.
+- `hotato redteam --list --format json` prints the probe list as JSON (probes and categories) instead of the text table.
+- `hotato load caller run` refuses a `--target-ws` that is not a loopback address without `--allow-remote` before any call is scheduled: exit 2, no package written.
+- `pip install 'hotato[load]'` (and `hotato[all]`) installs on Python 3.9: aiortc, whose PyAV has no 3.9 wheel, is left out there.
+- docs/INGEST.md: the webhook handler example runs `hotato ingest --stack vapi --event ... --out ...`.
 - `hotato simulate` given a test case from `hotato generate` says what the file is, that `hotato test run` runs it, and that `hotato scenario generate` turns a prompt into simulate scenarios.
 - `hotato.store`: several processes writing at once no longer fail with "database is locked" on a slow disk. The store runs SQLite's WAL mode with `synchronous=NORMAL`, which stays corruption-safe and does not wait for an fsync on every commit.
 - A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.

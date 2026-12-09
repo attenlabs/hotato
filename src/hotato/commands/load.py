@@ -370,6 +370,23 @@ def _model_factory(args: argparse.Namespace) -> Optional[_OllamaFactory]:
 
 
 
+def _refuse_remote_target(args: argparse.Namespace) -> None:
+    """Refuse a non-loopback --target-ws without --allow-remote before any call
+    is scheduled or any package is written. The transport keeps its own gate
+    per connection; this only moves the refusal to the start (exit 2)."""
+    if args.allow_remote or not args.target_ws:
+        return
+    from hotato.errors import sanitize_url
+    from hotato.websocket_transport import endpoint_is_loopback
+
+    if not endpoint_is_loopback(args.target_ws):
+        raise ValueError(
+            f"--target-ws {sanitize_url(args.target_ws)} is not a loopback address; a remote "
+            "target needs --allow-remote and a safety.remote_execution block in the plan. "
+            "Nothing was run."
+        )
+
+
 def _load(args: argparse.Namespace) -> int:
     if args.load_family == "telephony":
         from hotato import loadtest
@@ -421,6 +438,7 @@ def _load(args: argparse.Namespace) -> int:
             ],
         )
         return 0 if verification.get("ok") else 2
+    _refuse_remote_target(args)
     try:
         plan = caller_load.load_plan(args.plan)
         _validate_caller_options(args, plan)

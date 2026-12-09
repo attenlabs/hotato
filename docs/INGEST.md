@@ -63,7 +63,7 @@ def on_call_completed(request):
         event_path = fh.name
     # ingest is one process; run it out-of-band so the webhook returns fast.
     subprocess.Popen([
-        "hotato", "monitor", "run", "--webhook", "--stack", "vapi",
+        "hotato", "ingest", "--stack", "vapi",
         "--event", event_path,
         "--out", f"candidates/{request_id}.html",
     ], env={**os.environ, "VAPI_API_KEY": os.environ["VAPI_API_KEY"]})

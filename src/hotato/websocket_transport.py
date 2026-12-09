@@ -109,6 +109,26 @@ def _is_loopback(sockaddr: tuple) -> bool:
         return False
 
 
+def endpoint_is_loopback(url: str) -> bool:
+    """True when every address ``url``'s host resolves to is loopback: the test
+    :func:`connect` applies before it opens a socket, so a caller can refuse a
+    remote target up front. Nothing is connected; an unresolvable host is not
+    loopback."""
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"invalid WebSocket URL: {exc}") from exc
+    if not parsed.hostname:
+        return False
+    port = port or (443 if parsed.scheme.lower() == "wss" else 80)
+    try:
+        addresses = _resolved_addresses(parsed.hostname, port)
+    except WebSocketError:
+        return False
+    return bool(addresses) and all(_is_loopback(row[4]) for row in addresses)
+
+
 def _connect_socket(
     addresses: list,
     *,

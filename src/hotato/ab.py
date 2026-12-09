@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from statistics import NormalDist
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -147,6 +148,107 @@ def _replay_opts(target: str, out_dir: str, pace: Optional[str],
     }
 
 
+_LABEL_MAX = 72
+
+
+def _shorten(text: str) -> str:
+    """Keep the head and the tail (where a version flag usually sits)."""
+    if len(text) <= _LABEL_MAX:
+        return text
+    keep = _LABEL_MAX - 3
+    head = keep // 3
+    return text[:head] + "..." + text[len(text) - (keep - head):]
+
+
+# A label goes into ab.json, ab.md and CI comments, so it shows only the words
+# where the two commands differ (shared words, where a key usually sits, never
+# appear), and a differing word that looks like a credential is masked.
+_SECRET_PARTS = {"key", "apikey", "token", "secret", "password", "passwd", "pwd", "pass",
+                 "auth", "authorization", "credential", "credentials", "bearer", "cookie",
+                 "sig", "signature", "private", "pw"}
+_TOKEN_PREFIX = re.compile(r"^(sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|github_pat_|xox[abpors]-|AKIA|hto_|eyJ)")
+_MASK = "REDACTED"
+
+
+_SECRET_ROOTS = ("pass", "pwd", "secret", "apikey", "credential")
+
+
+def _names_a_secret(text: str) -> bool:
+    low = text.lower()
+    return any(r in low.replace("_", "").replace("-", "") for r in _SECRET_ROOTS) or \
+        any(part in _SECRET_PARTS for part in re.split(r"[^a-z0-9]+", low) if part)
+
+
+def _looks_secret(word: str) -> bool:
+    if _TOKEN_PREFIX.match(word) or "://" in word or re.search(r"(?i)\b(bearer|basic)\s", word):
+        return True
+    parts = word.split("=")
+    if len(parts) > 1 and any(_names_a_secret(p.lstrip("-")) for p in parts[:-1]):
+        return True
+    if ":" in word and _names_a_secret(word.split(":", 1)[0]):
+        return True
+    # a long mixed letters-and-digits run reads as a key, not a setting
+    return bool(re.search(r"[A-Za-z0-9_\-]{20,}", word)) and bool(re.search(r"\d", word)) \
+        and bool(re.search(r"[A-Za-z]", word)) and "/" not in word
+
+
+def _diff_words(a: List[str], b: List[str]) -> Tuple[List[str], List[str]]:
+    """The words of each command that the other lacks, each with the flag before
+    it for context. A value after a flag that names a secret is masked."""
+    import difflib
+
+    def side(words: List[str], lo: int, hi: int) -> List[str]:
+        out: List[str] = []
+        if lo > 0 and words[lo - 1].startswith("-") and not words[lo].startswith("-"):
+            out.append(words[lo - 1])
+        for k in range(lo, hi):
+            w = words[k]
+            prev = words[k - 1] if k > 0 else ""
+            is_value = prev.startswith("-") and not w.startswith("--")
+            if prev.lower() in ("bearer", "basic") or (prev == "--" and k > 1 and _names_a_secret(words[k - 2])):
+                out.append(_MASK)
+                continue
+            # a one-letter flag says nothing about its value: show only a short,
+            # numeric or path-like value after it
+            opaque = (is_value and re.fullmatch(r"-[A-Za-z]", prev) is not None
+                      and len(w) > 6 and not re.fullmatch(r"[\d.]+", w) and "/" not in w
+                      and "." not in w)
+            secret_value = is_value and (_names_a_secret(prev) or opaque)
+            out.append(_MASK if secret_value or _looks_secret(w) else w)
+        return out
+
+    da: List[str] = []
+    db: List[str] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            da += side(a, i1, i2) if i2 > i1 else []
+            db += side(b, j1, j2) if j2 > j1 else []
+    return da, db
+
+
+def agent_labels(target_a: Dict[str, Any], target_b: Dict[str, Any]) -> Tuple[str, str]:
+    """Labels that tell the two agent versions apart. A ``cmd:`` target's replay
+    display is only its executable (``cmd:python``), the same for two versions of
+    one agent, so each label adds the words where its command differs from the
+    other's: ``cmd:python ... --v1`` against ``cmd:python ... --v2``."""
+    import shlex
+
+    if target_a.get("kind") != "cmd" or target_b.get("kind") != "cmd":
+        return target_a["display"], target_b["display"]
+    a, b = list(target_a["argv"]), list(target_b["argv"])
+    da, db = _diff_words(a, b)
+
+    def label(argv: List[str], diff: List[str], tag: str) -> str:
+        base = "cmd:" + os.path.basename(argv[0])
+        text = base + (" ... " + " ".join(shlex.quote(w) for w in diff) if diff else "")
+        return _shorten(text) + ("" if diff and diff != [_MASK] * len(diff) else f" ({tag})")
+
+    la, lb = label(a, da, "A"), label(b, db, "B")
+    if la == lb:
+        la, lb = la + " (A)", lb + " (B)"
+    return la, lb
+
+
 def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
            seed: Optional[int] = None, confidence: float = 0.95,
            out_dir: str = "hotato-ab", pace: Optional[str] = None,
@@ -163,9 +265,10 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
     ta = collect_trials(contracts, ra, variants, seed)
     tb = collect_trials(contracts, rb, variants, seed)
     res = compare_trials(ta, tb, confidence=confidence)
+    label_a, label_b = agent_labels(ra["target"], rb["target"])
     res.update({
         "kind": KIND, "version": VERSION,
-        "agent_a": ra["target"]["display"], "agent_b": rb["target"]["display"],
+        "agent_a": label_a, "agent_b": label_b,
         "variants_per_contract": variants,
         "trial_results": [{"trial": k, "a": ta.get(k), "b": tb.get(k)}
                           for k in sorted(set(ta) | set(tb))],
