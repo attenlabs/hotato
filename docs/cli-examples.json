@@ -41,5 +41,14 @@
   ],
   "suite": [
     "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
+  ],
+  "simulate": [
+    "hotato simulate --example --out ./sim"
+  ],
+  "persona": [
+    "hotato persona list"
+  ],
+  "mock": [
+    "hotato mock init toolmock.json"
   ]
 }

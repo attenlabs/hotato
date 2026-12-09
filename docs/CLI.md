@@ -27,7 +27,10 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
+| [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
+| [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 | [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
 
 <a id="hotato-connect"></a>
@@ -265,6 +268,34 @@ Example:
 hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
 ```
 
+<a id="hotato-mock"></a>
+
+## hotato mock
+
+a local mock server for the tools your agent calls during a simulated call
+
+Subcommands: `mock init`, `mock serve`, `mock calls`.
+
+Example:
+
+```bash
+hotato mock init toolmock.json
+```
+
+<a id="hotato-persona"></a>
+
+## hotato persona
+
+build the simulated caller's persona: accent, background, line, interruptions, emotion
+
+Subcommands: `persona build`, `persona list`.
+
+Example:
+
+```bash
+hotato persona list
+```
+
 <a id="hotato-scenario"></a>
 
 ## hotato scenario
@@ -277,6 +308,22 @@ Example:
 
 ```bash
 hotato scenario generate --prompt agent-prompt.txt --out scenarios
+```
+
+<a id="hotato-simulate"></a>
+
+## hotato simulate
+
+Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (never real, never merged into a real bucket). The render path is offline: no live agent, no TTS, no network. A SEEDED REPLAY is byte-identical (the produced transcript is content-hashed); different seeds differ only where the scenario allows (probabilistic backchannels). Each produced conversation is checked for faithfulness to its scenario -- a bad rendering is reported as SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. --repetitions expands the variation matrix and reports Reliability (pass@1 / pass@k / pass^k); pass^k == pass@1 for this deterministic caller (zero variance by construction). No overall_score anywhere. --chat URL drives the same scripted turn plan at YOUR live chat agent over HTTP (localhost by default; --egress-opt-in for a non-local URL) and writes the timestamped transcript.
+
+Arguments: `scenario`.
+
+Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
+
+Example:
+
+```bash
+hotato simulate --example --out ./sim
 ```
 
 <a id="hotato-suite"></a>
