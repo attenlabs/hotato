@@ -46,7 +46,7 @@ from .errors import open_regular as _open_regular
 
 __all__ = [
     "SCHEMA", "LLM", "AgentTarget", "AgentReply", "SimError", "load_cases",
-    "parse_case", "make_llm", "make_agent", "run_case", "run_cases",
+    "parse_case", "CASE_KIND", "make_llm", "make_agent", "run_case", "run_cases",
     "judge_run", "check_tool_calls", "case_from_transcript", "starter_case",
     "render_text", "render_html", "dump_case",
 ]
@@ -57,7 +57,8 @@ DEFAULT_REPEAT = 3
 END_REACHED = "[END:goal_reached]"
 END_IMPOSSIBLE = "[END:impossible]"
 _UA = "hotato-test-run"
-_CASE_KEYS = {"name", "persona", "goal", "success_criteria", "forbidden",
+CASE_KIND = "hotato.test-case"
+_CASE_KEYS = {"kind", "name", "persona", "goal", "success_criteria", "forbidden",
               "expected_tool_calls", "max_turns", "repeat", "variables"}
 _HTTP_TIMEOUT = 120.0
 
@@ -167,6 +168,8 @@ def parse_case(doc: Any, path: str, default_name: str = "case") -> Dict[str, Any
     if unknown:
         raise SimError(f"{path}: unknown key(s) {', '.join(unknown)}; allowed: "
                        f"{', '.join(sorted(_CASE_KEYS))}")
+    if "kind" in doc and doc["kind"] != CASE_KIND:
+        raise SimError(f"{path}: 'kind' must be {CASE_KIND!r}, got {doc['kind']!r}")
     for key in ("persona", "goal"):
         if not isinstance(doc.get(key), str) or not doc[key].strip():
             raise SimError(f"{path}: {key} is required (a non-empty string)")
@@ -257,7 +260,7 @@ def looks_like_case_path(path: str) -> bool:
             doc = _parse_text(fh.read(), path)
     except (OSError, SimError):
         return False
-    return (isinstance(doc, dict) and "kind" not in doc
+    return (isinstance(doc, dict) and doc.get("kind", CASE_KIND) == CASE_KIND
             and ("persona" in doc or "success_criteria" in doc))
 
 

@@ -41,11 +41,11 @@ def _emit(payload: Mapping[str, Any], output_format: str, lines: Sequence[str]) 
 
 
 
-def _add_format(parser: argparse.ArgumentParser) -> None:
+def _add_format(parser: argparse.ArgumentParser, *, default: str = "json") -> None:
     parser.add_argument(
         "--format",
         choices=_FORMATS,
-        default="json",
+        default=default,
         help="stdout representation (default: json)",
     )
 
@@ -557,6 +557,7 @@ def configure(parser: argparse.ArgumentParser) -> None:
 def _configure(parser: argparse.ArgumentParser) -> None:
     families = parser.add_subparsers(dest="load_family", required=True)
     telephony = families.add_parser("telephony", help="provider lifecycle workload")
+    _add_format(telephony, default=argparse.SUPPRESS)
     telephony_commands = telephony.add_subparsers(dest="load_command", required=True)
     telephony_run = telephony_commands.add_parser("run")
     telephony_run.add_argument("plan", metavar="PLAN.json")
@@ -567,6 +568,7 @@ def _configure(parser: argparse.ArgumentParser) -> None:
     _add_format(telephony_verify)
 
     caller = families.add_parser("caller", help="full caller-program workload")
+    _add_format(caller, default=argparse.SUPPRESS)
     caller_commands = caller.add_subparsers(dest="load_command", required=True)
     caller_run = caller_commands.add_parser("run")
     caller_run.add_argument("plan", metavar="PLAN.json")

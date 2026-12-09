@@ -676,7 +676,8 @@ def case_yaml(item: Mapping[str, Any]) -> str:
         head = REDTEAM_MARK + "\n"
     if item.get("origin") == "replay":
         head += REPLAY_MARK + "\n"
-    return head + sim_test.dump_case(dict(item["case"]), True)
+    case = {"kind": sim_test.CASE_KIND, **dict(item["case"])}
+    return head + sim_test.dump_case(case, True)
 
 
 def _atomic_write(path: str, text: str) -> None:
