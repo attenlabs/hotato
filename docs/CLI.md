@@ -26,13 +26,10 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
-<<<<<<< HEAD
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
-=======
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
->>>>>>> origin/main
 
 <a id="hotato-connect"></a>
 
@@ -255,7 +252,6 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
-<<<<<<< HEAD
 <a id="hotato-judge"></a>
 
 ## hotato judge
@@ -263,15 +259,6 @@ hotato pr comment result.json --out pr-report.md
 Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
 
 Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
-=======
-<a id="hotato-mock"></a>
-
-## hotato mock
-
-a local mock server for the tools your agent calls during a simulated call
-
-Subcommands: `mock init`, `mock serve`, `mock calls`.
->>>>>>> origin/main
 
 Exit codes:
 
@@ -282,10 +269,27 @@ Exit codes:
 Example:
 
 ```bash
-<<<<<<< HEAD
 hotato judge run --pack task-completion --transcript call.json
 hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
-=======
+```
+
+<a id="hotato-mock"></a>
+
+## hotato mock
+
+a local mock server for the tools your agent calls during a simulated call
+
+Subcommands: `mock init`, `mock serve`, `mock calls`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
 hotato mock init toolmock.json
 ```
 
@@ -329,5 +333,4 @@ Example:
 
 ```bash
 hotato simulate --example --out ./sim
->>>>>>> origin/main
 ```
