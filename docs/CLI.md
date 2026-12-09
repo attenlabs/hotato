@@ -473,7 +473,7 @@ Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one o
 
 Arguments: `scenario`.
 
-Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
+Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--record`, `--persona`, `--format`.
 
 Exit codes:
 
