@@ -156,6 +156,21 @@ def is_local_url(url: str) -> bool:
     return ip.is_loopback or ip.is_private or ip.is_link_local
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # a 3xx becomes an HTTPError: never a hop to another host
+
+
+def _local_opener(allow_remote: bool):
+    """urllib's opener without redirects and, unless remote endpoints are allowed,
+    without the HTTP(S)_PROXY settings: a prompt goes straight to the endpoint
+    that passed the local check, never through a proxy or a redirect."""
+    handlers = [_NoRedirect()]
+    if not allow_remote:
+        handlers.insert(0, urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers)
+
+
 class Client:
     """A chat client for one OpenAI-compatible endpoint.
 
@@ -164,7 +179,7 @@ class Client:
     def __init__(self, cfg: Optional[LLMConfig] = None,
                  opener: Optional[Callable[..., Any]] = None):
         self.cfg = cfg or config()
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or _local_opener(self.cfg.allow_remote).open
         self._url: Optional[str] = None
         self._model: Optional[str] = None
         if self.cfg.url:
@@ -193,6 +208,9 @@ class Client:
             with self._open(req, timeout=timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                raise LLMError(f"llm: {url} answered a redirect (HTTP {exc.code}); hotato does "
+                               "not follow redirects: set the server's own URL")
             detail = ""
             try:
                 detail = exc.read().decode("utf-8", "replace")[:300]

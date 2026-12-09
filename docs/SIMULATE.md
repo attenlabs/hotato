@@ -466,6 +466,14 @@ the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
 
+## Keypad presses and IVR menus
+
+`hotato persona build --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
+presses into the persona (`DIGITS@SECONDS`, repeatable). With `--audio` they are
+rendered as ITU-T Q.23 tones. `hotato dtmf decode caller.wav --expect 4821#`
+reads the keys back out of a recording with a Goertzel detector (exit 1 when the
+keys differ), so a test can check what was actually sent.
+
 ## Related
 
 - [`schema/scenario.v1.json`](../src/hotato/schema/scenario.v1.json) -- the

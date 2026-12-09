@@ -10,17 +10,31 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Added
 - `hotato persona build --language LOCALE`: a simulated caller in another language (Kokoro voices for the locales listed by `hotato persona list`).
+- `hotato persona build --dtmf --ivr-path` and `hotato dtmf decode`: keypad presses and IVR menu paths for a simulated caller, and a decoder that reads the keys back out of a WAV to check them.
 - `hotato mock init|serve|calls`: a local mock server for the tools a voice agent calls during a simulated call, with conditional canned responses, delays, a seeded failure rate and a JSONL call log you can assert on (`--expect-tool`). Standard library only.
 - `hotato simulate` is back: render a scenario into labelled `origin=simulated` conversations, run its variation matrix, voice the caller with `--audio` (tone, Piper or Kokoro voices, background noise, phone-line effects, DTMF), or drive a chat agent with `--chat`. It is a registered command (`src/hotato/sim/`, `src/hotato/commands/simulate.py`); the removal line for `simulate` is gone. See `docs/SIMULATE.md`.
 - `hotato persona build|list` and `hotato simulate --persona FILE`: a persona from an accent (Kokoro/Piper voice), a background setting, a phone line, an interruption style and an emotion (speaking-rate multiplier and pitch shift).
 - `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe`, and replaces the removal line of a command of the same name. See `docs/CONTRIBUTING-PACKAGES.md`.
 - `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations.
 - `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; with no server it exits 2 and says how to start one.
+- `hotato.commands`: a package adds a `hotato` subcommand by dropping one module into `src/hotato/commands/` (or through a `hotato.commands` entry point), without editing `cli.py`. A registered command is listed in `--help` and `hotato describe` (with its own exit codes), and replaces the removal line of a command of the same name. A third-party plugin that fails to import, reuses a built-in name or fails to set up its arguments is skipped with one line and never stops the other commands. See `docs/CONTRIBUTING-PACKAGES.md`.
+- `hotato.store`: one local SQLite results store (`~/.hotato/hotato.db`, or `$HOTATO_STORE`) with a versioned schema for calls, runs, results, verdicts, model judgments and alerts; packages add their own tables through namespaced migrations. The folder is created 0700 and the database 0600, and several processes can write to it at once.
+- `hotato.llm`: one client for a local model server with an OpenAI-compatible API (Ollama or llama.cpp), set with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` or `~/.hotato/llm.json`. Endpoints off the local network are refused unless `HOTATO_LLM_ALLOW_REMOTE=1`; requests never follow a redirect and ignore `HTTP_PROXY`/`HTTPS_PROXY` for a local endpoint. With no server it exits 2 and says how to start one.
 - Extras for the command packages: `sim`, `redact`, `monitor`, `ui`, `sso`, `cloud`, `scenarios`, `load`, `redteam`, `improve` and `integrations`. The core still installs no third-party dependency.
+- `docs/RETIRED.md` no longer lists the commands the next releases bring back as registered commands (`retire.REEXPOSED`); each still prints its removal line until its package registers it.
+
 ## [2.0.2](https://github.com/attenlabs/hotato/compare/v2.0.1...v2.0.2) (2026-12-08)
 
 ### Fixed
 - `hotato check --demo --format csv --out DIR` writes `events.csv`, `frames.csv` and `envelope.json` into `DIR` for the bundled demo battery, as the docs and 2.0.0 notes promise; it exited 2 with a usage error before.
+## [Unreleased]
+
+### Added
+- `@hotato/sdk` TypeScript client restored under `sdk/typescript` (typed `runSuite` and `verifyContracts` over the CLI's JSON; counterexample calls dropped because that command left the CLI in 2.0). Built and tested here; not published to npm.
+- `hotato.sdk` Python facade restored from 1.27 (`run_suite`, `run_single`, `verify_contracts`, `replay`, `investigate`, `transcribe` and their typed results; the counterexample functions are not restored). See `docs/SDK.md`.
+
+### Documented
+- ElevenLabs: the conversation audio endpoint documents no per-party channels (checked 8 Dec 2026), so `hotato scan --from elevenlabs` stays on the mono path with `--allow-mono`; see `docs/INTEGRATIONS.md`.
 
 ## [2.0.1](https://github.com/attenlabs/hotato/compare/v2.0.0...v2.0.1) (2026-12-08)
 

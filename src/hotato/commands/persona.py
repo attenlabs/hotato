@@ -35,6 +35,13 @@ def configure(parser):
     b.add_argument("--language", default=None,
                    help="the caller's language as a locale (e.g. es-ES, fr-FR, ja-JP; see `persona list`); "
                         "picks a Kokoro voice, so the scenario's scripted lines must be in that language")
+    b.add_argument("--dtmf", action="append", default=None, metavar="DIGITS@SEC",
+                   help="keypad presses at a time, e.g. 1234#@4.5 (repeatable); rendered as "
+                        "ITU-T Q.23 tones with --audio")
+    b.add_argument("--ivr-path", default=None, metavar="KEYS",
+                   help="an IVR menu path as comma-separated key presses, e.g. 1,3,2")
+    b.add_argument("--ivr-at", type=float, default=None, metavar="SEC",
+                   help="when the first IVR press happens")
     b.add_argument("--voice", default=None, help="a specific Piper or Kokoro voice id")
     b.add_argument("--out", default=None, metavar="FILE", help="write here (default: print)")
     b.add_argument("--force", action="store_true", help="overwrite --out")
@@ -84,7 +91,9 @@ def run(args) -> int:
         args.name, accent=args.accent, background=args.background, snr_db=args.snr_db,
         noise_category=args.noise_category, line=args.line, interruption=args.interruption,
         emotion=args.emotion, rate=args.rate, engine=args.engine, voice_id=args.voice,
-        language=args.language)
+        language=args.language,
+        dtmf=args.dtmf, ivr_path=args.ivr_path.split(",") if args.ivr_path else None,
+        ivr_at_s=args.ivr_at)
     text = json.dumps(persona, indent=2) + "\n"
     as_json = args.format == "json"
     if not args.out:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 
 import pytest
 
@@ -110,3 +112,49 @@ def test_a_newer_schema_is_refused(tmp_path):
 def test_memory_store():
     with store.open_store(":memory:") as db:
         assert db.add_call() == 1
+
+
+def test_re_adding_a_call_merges_tags_and_replaces_given_fields(tmp_path):
+    with store.open_store(str(tmp_path / "h.db")) as db:
+        cid = db.add_call(platform="vapi", external_id="x", tags=["a"], agent="v1",
+                          audio_path="a.wav")
+        assert db.add_call(platform="vapi", external_id="x", tags=["prod"], agent="v2") == cid
+        got = db.get_call(cid)
+        assert got["tags"] == ["a", "prod"]
+        assert got["agent"] == "v2" and got["audio_path"] == "a.wav"
+
+
+def _add_many(path, n):
+    with store.open_store(path) as db:
+        for i in range(n):
+            db.add_call(platform="vapi", external_id=f"c{i}")
+
+
+def test_concurrent_writers_share_one_store(tmp_path):
+    import multiprocessing as mp
+    path = str(tmp_path / "h.db")
+    ctx = mp.get_context("spawn")
+    procs = [ctx.Process(target=_add_many, args=(path, 300)) for _ in range(4)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(60)
+    assert [p.exitcode for p in procs] == [0, 0, 0, 0]
+    with store.open_store(path) as db:
+        assert db.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 300
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_the_store_is_private(tmp_path, monkeypatch):
+    old = os.umask(0o002)
+    try:
+        home = tmp_path / "home"
+        monkeypatch.setenv("HOTATO_HOME", str(home))
+        monkeypatch.delenv(store.STORE_ENV, raising=False)
+        with store.open_store() as db:
+            db.add_judgment(rubric="r", model="m", reasoning="caller said a card number")
+        assert stat.S_IMODE(os.stat(home).st_mode) == 0o700
+        for f in os.listdir(home):
+            assert stat.S_IMODE(os.stat(home / f).st_mode) == 0o600, f
+    finally:
+        os.umask(old)
