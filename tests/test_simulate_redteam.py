@@ -338,6 +338,6 @@ def test_redteam_doc_lists_every_probe_and_assert_pack():
     for name in {e["assert_pack"] for e in _probes()}:
         assert f"`{name}`" in doc, name
     assert f"{len(_probes())} probes" in doc
-    assert "REDTEAM.md" in _read_doc("docs/retired/SIMULATE.md")
+    assert "REDTEAM.md" in _read_doc("docs/SIMULATE.md")
 
 
