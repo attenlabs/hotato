@@ -45,6 +45,7 @@ from . import scenario as _scn
 from . import simulate as _sim
 from . import simulate_channel as _ch
 from . import simulate_voices as _voices
+from .sim import persona as _persona
 
 __all__ = [
     "AUDIO_KIND",
@@ -160,7 +161,9 @@ class CallerAudioRenderer:
                  noise_dir: Optional[str] = None,
                  piper_voices: Optional[str] = None, piper_command: str = "piper",
                  augment_backend: str = "builtin",
-                 kokoro_module: Any = None, audiomentations_module: Any = None) -> None:
+                 kokoro_module: Any = None, audiomentations_module: Any = None,
+                 emotion: Optional[str] = None) -> None:
+        self.emotion = emotion  # a delivery override from --persona (see hotato.sim.persona)
         if engine not in _voices.ENGINES:
             raise ValueError(f"--tts must be one of {list(_voices.ENGINES)}, got {engine!r}")
         if augment_backend not in ("builtin", "audiomentations"):
@@ -321,6 +324,8 @@ class CallerAudioRenderer:
             "speaking_rate", _scn.DEFAULT_SPEAKING_RATE))
         engine, voice_id, why = _voices.choose_voice(self.engine, persona, env.get("locale"))
         voice = self._voice(engine, voice_id)
+        voice = _persona.wrap_voice(voice, {**persona, "emotion": self.emotion}
+                                    if self.emotion else persona)
 
         track: List[float] = []
         turns: List[Dict[str, Any]] = []
@@ -371,8 +376,9 @@ class CallerAudioRenderer:
             "scenario_id": rendered["scenario_id"],
             "seed": seed,
             "transcript_content_hash": rendered["content_hash"],
-            "persona": {k: persona[k] for k in ("name", "version", "accent")
-                        if k in persona} or None,
+            "persona": ({k: persona[k] for k in ("name", "version", "accent") if k in persona}
+                        or None),
+            "emotion": self.emotion,
             "voice": {"engine": engine, "id": voice_id, "chosen_by": why,
                       "provider": last_meta.get("provider"),
                       "model": last_meta.get("model"),

@@ -142,8 +142,9 @@ def test_describe_json_exit_codes_present_for_every_command_that_has_them(capsys
             yield c
             yield from _flat(c.get("subcommands", []))
 
-    # commands packages register carry their own exit codes (hotato.commands)
-    registered = commands.registered_names()
+    from hotato import commands
+
+    registered = commands.registered_names()  # a package's commands carry their own epilog
     by_name = {c["name"]: c for c in _flat(manifest["subcommands"])
                if c["name"].split()[0] not in registered}
     assert set(by_name) <= set(cli._EXIT_CODES)

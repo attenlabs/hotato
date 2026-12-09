@@ -33,8 +33,19 @@
   "record": [
     "hotato record render result.json --all --out records"
   ],
+<<<<<<< HEAD
   "judge": [
     "hotato judge run --pack task-completion --transcript call.json",
     "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
+=======
+  "simulate": [
+    "hotato simulate --example --out ./sim"
+  ],
+  "persona": [
+    "hotato persona list"
+  ],
+  "mock": [
+    "hotato mock init toolmock.json"
+>>>>>>> origin/main
   ]
 }
