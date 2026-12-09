@@ -4,9 +4,7 @@ This page covers what Hotato sends where, how to report a vulnerability, what
 we do with a report and which versions get fixes. It applies to:
 
 - **The open-source package**: the `hotato` CLI, the Python API, the MCP
-  server, the pytest plugin, the GitHub Action and the container images built
-  from this repository (`ghcr.io/attenlabs/hotato`), including the team console
-  you run yourself (`Dockerfile.cloud`).
+  server, the pytest plugin and the GitHub Action.
 
 ## Posture: the open-source package
 
