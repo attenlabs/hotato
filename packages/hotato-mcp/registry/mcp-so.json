@@ -33,6 +33,14 @@
     "scan",
     "pin",
     "prove",
-    "init"
+    "init",
+    "simulate",
+    "scenario",
+    "judge",
+    "redteam",
+    "load",
+    "improve",
+    "monitor",
+    "ui"
   ]
 }

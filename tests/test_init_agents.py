@@ -44,7 +44,8 @@ def test_agents_md_created_when_absent_with_the_core_loop(tmp_path):
     for cmd, _blurb in _START_HERE_STEPS:
         assert cmd in text
     assert "hotato describe --format json" in text
-    assert "hotato-mcp" not in text
+    assert "### Beyond the core loop" in text
+    assert text.index("### Beyond the core loop") < text.index("Machine contract")
 
 
 def test_agents_md_appended_when_present_never_destroys_user_content(tmp_path):
@@ -256,3 +257,34 @@ def test_cli_init_subcommands_still_dispatch(tmp_path, monkeypatch, capsys):
     assert cli.main(["init", "starter", "--stack", "generic",
                      "--out", str(tmp_path / "kit")]) == 0
     assert (tmp_path / "kit" / "HOTATO.md").exists()
+
+
+# ---------------------------------------------------------------------------
+# The beyond-the-core-loop block: one text on every surface, only for installed commands
+# ---------------------------------------------------------------------------
+
+
+def test_every_registration_surface_carries_the_same_block(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".cursor").mkdir()
+    initcmd.register_agents(str(tmp_path))
+    block = initcmd.agent_surface_markdown(None)
+    assert block.startswith("### Beyond the core loop")
+    for path in ("AGENTS.md", ".claude/skills/hotato/SKILL.md", ".cursor/rules/hotato.mdc"):
+        assert block in _read(tmp_path / path), path
+
+
+def test_a_block_line_is_dropped_when_its_command_is_not_installed(monkeypatch):
+    from hotato import commands
+
+    everything = frozenset({"scenario", "simulate", "judge", "redteam", "ab", "load", "monitor", "ui"})
+    monkeypatch.setattr(commands, "registered_names", lambda: everything)
+    full = initcmd.agent_surface_markdown(None)
+    assert "hotato ab --contracts" in full and "Console for a person: `hotato ui`" in full
+    monkeypatch.setattr(commands, "registered_names", lambda: everything - {"judge"})
+    cut = initcmd.agent_surface_markdown(None)
+    assert "Skill: simulate-before-release" not in cut and "Model-judged results" not in cut
+    assert "hotato ab --contracts" in cut and "watch-production-calls" in cut
+    monkeypatch.setattr(commands, "registered_names", lambda: frozenset({"check"}))
+    assert initcmd.agent_surface_markdown(None) == ""
+    assert "Beyond the core loop" not in initcmd._registration_body()
