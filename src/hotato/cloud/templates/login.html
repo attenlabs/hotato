@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Sign in - hotato{% endblock %}
+{% block body %}
+<div class="auth card">
+<h1>Sign in to hotato</h1>
+<p class="lead">hotato scores every call your voice agent takes and finds the talk-over, missed interruptions, dead air and slow replies in it.{% if free_calls %} Free: {{ free_calls }} scored calls a month, no card.{% endif %}</p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/login">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" autocomplete="username" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <p><button type="submit">Sign in</button></p>
+</form>
+{% if email_links %}
+<h2>Or sign in without a password</h2>
+<form method="post" action="/login/email">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label for="link_email">Email</label>
+  <input id="link_email" name="email" type="email" autocomplete="username" required>
+  <p><button type="submit">Email me a sign-in link</button></p>
+</form>
+{% endif %}
+{% if sso_ready %}
+<p><a href="/sso?next={{ next|urlencode }}">Sign in with SSO</a></p>
+{% endif %}
+{% if invite_only %}
+<p class="muted">Invite only: open the invite link an owner sent you. To find the calls where your voice agent broke on your own machine, start with the <a href="{{ cli_quickstart_url }}">CLI quickstart</a>.</p>
+{% else %}
+<p class="muted">New here? <a href="/signup">Create an account</a>, or open the invite link an owner sent you.</p>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Agents - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<div class="pagehead"><div><h1>Agents</h1>
+<p class="sub">The agents on this project's connected platforms and the agents its calls come from.</p></div>
+<span class="grow"></span>
+{% if has_conns %}<form method="post" action="/p/{{ project.id }}/agents/refresh" class="nm">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Refresh</button></form>{% endif %}
+</div>
+{% if refreshed %}<p class="ok" role="status">Agent lists refreshed from each platform.</p>{% endif %}
+{% if has_conns %}<p class="muted small">Each platform's agent list is kept for {{ cache_min }} minutes; Refresh lists it again now.</p>{% endif %}
+{% for n in notes %}<p class="err" role="alert">{{ n }}</p>{% endfor %}
+{% if rows %}
+{% set tm = agent_timing(project.id) %}
+<div class="card tablewrap"><table>
+<thead><tr><th>Agent</th><th>Platform</th><th>Last call</th><th class="num">Calls, 7 days</th><th class="num">Pass rate, 7 days</th><th class="num">Reply P50, 7 days</th><th class="num">Reply P95, 7 days</th><th>Trends</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr><td><a href="/p/{{ project.id }}/agents/{{ r.stack|urlencode }}/{{ r.ref|urlencode }}">{{ r.name or r.agent_id or 'No agent id' }}</a>
+  {% if r.name and r.agent_id %}<br><span class="muted mono">{{ r.agent_id }}</span>{% endif %}</td>
+<td>{{ r.platform }}{% if r.connected %} <span class="chip">connected</span>{% endif %}</td>
+<td>{{ fmt_ts(r.last_ts) if r.last_ts else '-' }}</td>
+<td class="num">{{ r.calls_7d }}</td>
+<td class="num">{{ fmt_pct(r.pass_rate) if r.pass_rate is not none else '-' }}</td>
+{% set t = tm.get(r.agent_id) %}<td class="num">{{ t.p50 if t else '-' }}</td><td class="num">{{ t.p95 if t else '-' }}</td>
+<td>{% if r.agent_id %}<a href="/p/{{ project.id }}/trends?period=7d&amp;agent={{ r.agent_id|urlencode }}">Trends</a>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+<p class="muted">Pass rate: the share of the last 7 days' scored calls with no critical incident, from each call's stability score.</p>
+{% else %}
+<div class="card"><h2>Connect your platform</h2>
+<p>Connect your voice platform and its agents are listed here with their calls.</p>
+<p><a class="btn" href="/p/{{ project.id }}/onboarding">Connect a platform</a></p></div>
+{% endif %}
+{% endblock %}

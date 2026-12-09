@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Audit log - {{ sec_org.name }} - hotato{% endblock %}
+{% block body %}
+<h1>Audit log</h1>
+<p class="sub">{{ sec_org.name }} / <a href="/orgs/{{ sec_org.id }}/security">Security</a></p>
+{% if chain_ok %}<p class="ok" role="status"><span class="chip pass">intact</span> All {{ checked }} entries match their hash chain.</p>
+{% else %}<p class="err" role="alert"><span class="chip fail">broken</span> {{ problem }}. Entries before it ({{ checked }}) check out.</p>{% endif %}
+<p>Download the whole log: <a href="/orgs/{{ sec_org.id }}/audit.jsonl">JSON Lines</a> or <a href="/orgs/{{ sec_org.id }}/audit.csv">CSV</a>. Each entry carries the hash of the one before it.</p>
+{% if rows %}
+<div class="tablewrap"><table><thead><tr><th class="num">#</th><th>Time</th><th>Who</th><th>Action</th><th>Target</th><th class="num">Status</th><th>Address</th></tr></thead><tbody>
+{% for e in rows %}<tr><td class="num">{{ e.seq }}</td><td>{{ fmt_ts(e.at) }}</td>
+<td>{{ e.actor_label or e.actor_kind }}{% if e.actor_kind != 'user' %} <span class="chip">{{ e.actor_kind }}</span>{% endif %}</td>
+<td class="mono">{{ e.action }}</td><td class="mono">{% for k, v in (e.target or {}).items() %}{{ k }}={{ v }} {% endfor %}</td>
+<td class="num">{{ e.status if e.status is not none else '-' }}</td><td class="mono">{{ e.ip }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if older %}<p><a href="/orgs/{{ sec_org.id }}/audit?before={{ older }}">Older entries</a></p>{% endif %}
+{% else %}<p class="muted">The log has no entries yet.</p>{% endif %}
+{% endblock %}

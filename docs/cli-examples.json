@@ -90,5 +90,11 @@
   ],
   "models": [
     "hotato models pull qwen2.5:7b"
+  ],
+  "ui": [
+    "hotato ui --demo"
+  ],
+  "cloud": [
+    "hotato cloud serve --host 127.0.0.1 --port 8080"
   ]
 }

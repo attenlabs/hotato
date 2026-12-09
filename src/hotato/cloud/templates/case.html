@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ case.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/tests/{{ run.id }}">&larr; Run {{ run.run_id }}</a></p>
+<h1>{{ case.name }}</h1>
+{% if sim_case %}<p class="sub verdict"><span class="chip {{ sim_case.status }}">{{ sim_case.status }}</span>{% if reason %} <span class="why">{{ reason }}</span>{% endif %}{% if sim_case.seconds %} <span class="muted">&middot; {{ fmt_num(sim_case.seconds, 1) }} s call</span>{% endif %}</p>
+{% elif pinned %}<p class="sub verdict"><span class="chip {{ 'pass' if case.pass_all else 'fail' }}">{{ 'pass' if case.pass_all else 'fail' }}</span>{% if reason %} <span class="why">{{ reason }}</span>{% endif %}</p>
+{% else %}<p class="sub"><span class="chip {{ 'pass' if case.pass_all else 'fail' }}">pass_all: {{ 'pass' if case.pass_all else 'fail' }}</span>
+ {{ case.passed }} of {{ case.repeats }} repeats passed ({{ fmt_pct(case.pass_rate) }}).</p>{% endif %}
+{% if sim_case %}
+<section class="card" aria-labelledby="tl"><h2 id="tl">Turn timeline</h2>
+<div class="tl">{{ timeline_svg(sim_case.timeline) }}</div>
+{% if summary %}<p class="muted nm">Measured: {{ summary }}{% if sim_case.timeline.source %} Source: {{ sim_case.timeline.source }}.{% endif %}</p>
+{% elif sim_case.timeline and sim_case.timeline.source %}<p class="muted nm">Source: {{ sim_case.timeline.source }}.</p>{% endif %}</section>
+{% if has_audio %}
+<section class="card" aria-labelledby="aud"><h2 id="aud">Recording</h2>
+<audio controls preload="metadata" src="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ case.id }}/audio"></audio></section>
+{% endif %}
+{% if pin_cmd %}
+<section class="card pin" aria-labelledby="pin"><h2 id="pin">Pin as a CI test</h2>
+{% if testset_error %}<p class="err" role="alert">{{ testset_error }}</p>{% endif %}
+{% if can_pin %}
+<form method="post" action="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ case.id }}/testset" class="actions">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<button type="submit">Add to test set</button>
+<span class="muted small">Makes the contract on the server and adds it to this project's test set.</span>
+</form>
+<p>Or pin it from your own checkout with the open-source <code>hotato</code> CLI. Save the recording as <code>call.wav</code>, then run:</p>
+{% else %}
+<p>Turn this failure into a regression test with the open-source <code>hotato</code> CLI. Save the recording as <code>call.wav</code>, then run:</p>
+{% endif %}
+<pre id="pin-cmd">{{ pin_cmd }}</pre>
+<p class="actions"><button type="button" class="secondary" data-copy="pin-cmd">Copy commands</button>
+<a class="btn secondary" href="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ case.id }}/audio" download="call.wav">Download the recording</a></p>
+<p class="muted nm"><code>hotato pin</code> freezes this moment as a contract under <code>contracts/</code>; <code>hotato prove</code> in CI fails when an agent build repeats it.</p>
+</section>
+{% endif %}
+{% endif %}
+{% if pinned %}
+<section class="card pin" aria-labelledby="ctr"><h2 id="ctr">Pinned contract</h2>
+<dl class="kv"><dt>Contract</dt><dd class="mono">{{ pinned.contract_id }}</dd>
+<dt>Moment</dt><dd>{{ pinned.incident_type }} at {{ fmt_num(pinned.onset_s, 2) }} s of <a href="{{ pinned_href }}">{{ pinned.source_label }}</a></dd>
+<dt>Expect</dt><dd>{{ pinned.expect }}</dd></dl>
+<p>The contract re-measures its stored evidence on every run, so a pinned failure stays failing until the agent is fixed and the moment is recaptured. Gate CI on it from your repo:</p>
+<pre id="verify-cmd">{{ pinned_cmd }}</pre>
+<p class="actions"><button type="button" class="secondary" data-copy="verify-cmd">Copy command</button>
+{% if pinned_bundle %}<a class="btn secondary" href="/p/{{ project.id }}/testset/{{ pinned.id }}/bundle.zip">Download the contract bundle</a>{% endif %}
+<a href="/p/{{ project.id }}/testset">Open the test set</a></p>
+</section>
+{% endif %}
+<section class="card" aria-labelledby="scn"><h2 id="scn">Scenario</h2>
+<p><strong>{{ 'Used' if sim_case else 'Persona' }}.</strong> {{ case.persona }}</p><p class="nm"><strong>{{ 'What it tests' if sim_case else 'Goal' }}.</strong> {{ case.goal }}</p>
+{% if sim_case and sim_case.error %}<p class="muted">{{ sim_case.error }}</p>{% endif %}</section>
+{% if panel is defined %}{% include "_evals.html" %}{% endif %}
+{% if sim_case %}
+{% if incidents %}
+<section class="card" aria-labelledby="inc"><h2 id="inc">Turn-taking incidents</h2>
+<div class="tablewrap"><table><thead><tr><th>Type</th><th>Severity</th><th class="num">At</th><th>Detail</th></tr></thead><tbody>
+{% for i in incidents %}<tr><td>{{ i.type }}</td><td><span class="chip sev-{{ i.severity }}">{{ i.severity }}</span></td><td class="num">{{ fmt_num(i.at_s, 2) }}s</td><td>{{ i.detail }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+<section class="card" aria-labelledby="met"><h2 id="met">Metrics</h2>
+{% if sim_case.metrics %}<div class="tablewrap"><table><thead><tr><th>Metric</th><th class="num">Value</th></tr></thead><tbody>
+{% for k, val in sim_case.metrics.items() %}<tr><td>{{ k|replace('_', ' ') }}</td><td class="num">{{ '-' if val is none else val }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted">No metrics were recorded for this call.</p>{% endif %}</section>
+{% elif case.criteria and not pinned %}
+<section class="card" aria-labelledby="crit"><h2 id="crit">Criteria</h2>
+<div class="tablewrap"><table><thead><tr><th>Criterion</th><th class="num">Pass rate</th></tr></thead><tbody>
+{% for c in case.criteria %}<tr><td>{{ c.name }}</td><td class="num">{{ fmt_pct(c.pass_rate) }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% set plain = sim_case or pinned %}
+{% for r in case.runs %}
+{% if r.error or r.verdicts or r.transcript or not plain %}
+<section class="card" aria-labelledby="rep{{ r.run_index }}">
+  <h2 id="rep{{ r.run_index }}">{{ 'Verdicts' if plain else 'Repeat ' ~ r.run_index }}</h2>
+  {% if r.error %}<p class="err" role="alert">Error: {{ r.error }}</p>{% endif %}
+  {% if r.verdicts %}
+  <div class="tablewrap"><table><thead><tr><th>Criterion</th><th>Verdict</th><th>Explanation</th>{% if not plain %}<th class="num">Confidence</th><th>Evidence</th>{% endif %}</tr></thead><tbody>
+  {% for v in r.verdicts %}
+  <tr><td>{{ v.criterion }}</td><td><span class="chip {{ v.verdict }}">{{ v.verdict }}</span></td><td>{{ v.explanation }}</td>
+  {% if not plain %}<td class="num">{{ fmt_pct(v.confidence) }}</td><td>{% if v.evidence %}<q>{{ v.evidence }}</q>{% else %}-{% endif %}</td>{% endif %}</tr>
+  {% endfor %}</tbody></table></div>
+  {% elif not plain %}<p class="muted">No verdicts were recorded for this repeat.</p>{% endif %}
+  {% if r.transcript %}
+  <details open><summary>Transcript ({{ r.transcript|length }} turns)</summary>
+  {% for t in r.transcript %}
+  <div class="turn {{ t.role }}"><span class="who">{{ t.role }}</span><span class="t mono">{{ fmt_num(t.t, 1) }}s</span><span class="txt">{{ t.text }}</span></div>
+  {% endfor %}
+  </details>
+  {% elif not plain %}<p class="muted">The transcript is empty.</p>{% endif %}
+</section>
+{% endif %}
+{% else %}{% if not plain %}<div class="card"><p class="muted">This case has no recorded repeats.</p></div>{% endif %}
+{% endfor %}
+{% endblock %}
