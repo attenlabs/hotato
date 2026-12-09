@@ -278,3 +278,21 @@ def test_runs_are_kept_in_the_results_store(contracts, tmp_path, monkeypatch, ca
             res = db.results(run_id=runs[0]["id"])
             assert len(res) == 1 and res[0]["kind"] == kind
             assert res[0]["payload"]["kind"].startswith("hotato.")
+
+
+def test_a_cmd_proposer_keeps_windows_backslashes(monkeypatch):
+    """--proposer cmd: splits like an --agent cmd: target: on Windows a backslash is a path
+    separator, not an escape (shlex.split would turn C:\\Py\\python.exe into C:Pypython.exe)."""
+    import types
+
+    from hotato import replay
+
+    seen = []
+
+    def run(argv, **k):
+        seen.append(argv)
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"config": "{}"}), stderr="")
+    monkeypatch.setattr(improve.subprocess, "run", run)
+    monkeypatch.setattr(replay.os, "name", "nt")
+    improve.cmd_proposer(r'"C:\Py 3\python.exe" C:\a\prop.py')({"config": "{}"})
+    assert seen == [[r"C:\Py 3\python.exe", r"C:\a\prop.py"]]

@@ -314,3 +314,47 @@ def test_starter_tests_run_offline(stack):
     r = _pytest(os.path.join(ROOT, "examples", f"{stack}-starter"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "2 passed" in r.stdout
+
+
+# ---------------------------------------------------------------------------
+# The beyond-the-core-loop block in the AGENTS.md section
+# ---------------------------------------------------------------------------
+
+_MONITOR_BY_STACK = {
+    "vapi": "`hotato monitor run --stack vapi --once --rules rules.json`",
+    "retell": "`hotato monitor run --stack retell --once --rules rules.json`",
+    "twilio": "`hotato monitor run --stack twilio --once --rules rules.json`",
+    "elevenlabs": "`hotato monitor run --stack elevenlabs --once --rules rules.json --allow-mono`",
+    "livekit": "`hotato monitor run --stack livekit --sessions hotato-output --once`",
+    "pipecat": "`hotato monitor run --stack pipecat --sessions hotato-output --once`",
+    "deepgram": "`hotato monitor run --once` (platforms: `hotato monitor run --help`)",
+    "generic": "`hotato monitor run --once` (platforms: `hotato monitor run --help`)",
+}
+
+
+@pytest.mark.parametrize("stack", initwire.STACKS)
+def test_agents_section_names_the_monitor_command_for_the_stack(tmp_path, stack):
+    initwire.run_init(str(tmp_path), stack=stack)
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "### Beyond the core loop" in text
+    want = _MONITOR_BY_STACK.get(stack, "`hotato monitor run --stack telnyx --once --rules rules.json`")
+    assert f"- In production: {want}, `hotato monitor trends`" in text
+    assert text.index("Pin a failing call") < text.index("Beyond the core loop") < text.index(
+        "Every command and flag")
+    assert set(_actions(initwire.run_init(str(tmp_path), stack=stack)).values()) == {"unchanged"}
+
+
+def test_no_agents_md_writes_no_block(tmp_path):
+    initwire.run_init(str(tmp_path), stack="vapi", agents=False)
+    assert not (tmp_path / "AGENTS.md").exists()
+
+
+def test_block_lines_for_missing_commands_are_left_out(tmp_path, monkeypatch):
+    from hotato import commands
+
+    have = commands.registered_names()
+    monkeypatch.setattr(commands, "registered_names", lambda: have - {"judge"})
+    initwire.run_init(str(tmp_path), stack="vapi")
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "simulate-before-release" not in text and "Model-judged results" not in text
+    assert "watch-production-calls" in text and "uvx --from hotato hotato-mcp" in text

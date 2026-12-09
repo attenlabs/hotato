@@ -314,7 +314,10 @@ def _workflow_text(generated_by: str) -> str:
 
 
 def _section_text(stack: str) -> str:
+    from .initcmd import agent_surface_markdown
+
     glob_, _how = _CAPTURE[stack]
+    surface = agent_surface_markdown(stack)
     return "\n".join([
         SECTION_BEGIN,
         "## hotato: voice-call turn-taking checks",
@@ -333,6 +336,7 @@ def _section_text(stack: str) -> str:
         "Commit `contracts/`; CI stays red until the fix lands.",
         "- Exit codes: 0 pass, 1 fail, 2 refused (for example a one-channel "
         "recording). Gate on the exit code, not on stdout.",
+        *(["", surface, ""] if surface else []),
         "- Every command and flag: `hotato describe --format json`.",
         SECTION_END,
     ])

@@ -17,7 +17,7 @@ from . import errors as _errors
 
 try:  # stdlib on 3.11+; the >=3.9 floor keeps a text fallback for 3.9/3.10.
     import tomllib as _tomllib
-except ModuleNotFoundError:  # pragma: no cover - exercised via monkeypatch below
+except ImportError:  # pragma: no cover - a missing or blocked module raises either subclass
     _tomllib = None
 
 __all__ = [
@@ -973,6 +973,67 @@ def _core_loop_markdown() -> str:
     )
 
 
+_MONITOR_LINE = {
+    "vapi": "`hotato monitor run --stack vapi --once --rules rules.json`",
+    "retell": "`hotato monitor run --stack retell --once --rules rules.json`",
+    "twilio": "`hotato monitor run --stack twilio --once --rules rules.json`",
+    "telnyx": "`hotato monitor run --stack telnyx --once --rules rules.json`",
+    "elevenlabs": "`hotato monitor run --stack elevenlabs --once --rules rules.json --allow-mono`",
+    "livekit": "`hotato monitor run --stack livekit --sessions hotato-output --once`",
+    "pipecat": "`hotato monitor run --stack pipecat --sessions hotato-output --once`",
+}
+_MONITOR_DEFAULT = "`hotato monitor run --once` (platforms: `hotato monitor run --help`)"
+
+
+def agent_surface_markdown(stack=None) -> str:
+    """The 'beyond the core loop' lines for AGENTS.md / CLAUDE.md, one per job, kept
+    only when every command a line names is registered here (hotato.commands).
+    Empty when no line survives."""
+    from . import commands
+
+    have = commands.registered_names()
+
+    def ok(*names):
+        return all(n in have for n in names)
+
+    lines = []
+    if ok("scenario", "simulate", "judge", "redteam"):
+        lines.append(
+            "- Before a release: `hotato scenario generate --prompt PROMPT.txt --out scenarios`, then "
+            "`hotato simulate scenarios/<file> --chat URL` (or `--audio`), "
+            "`hotato judge run --pack task-completion --transcript T.json`, "
+            "`hotato redteam --chat URL`. Skill: simulate-before-release.")
+    second = []
+    if ok("ab"):
+        second.append("Compare two agent versions on the pinned calls: "
+                      "`hotato ab --contracts contracts --agent-a A --agent-b B`.")
+    if ok("load"):
+        second.append("Load test: `hotato load caller run PLAN.json --out DIR --target-ws URL`.")
+    if second:
+        lines.append("- " + " ".join(second))
+    if ok("monitor"):
+        monitor = _MONITOR_LINE.get(stack or "", _MONITOR_DEFAULT)
+        text = (f"- In production: {monitor}, `hotato monitor trends`, `hotato monitor promote --dry-run`. "
+                "Skill: watch-production-calls.")
+        if ok("ui"):
+            text += " Console for a person: `hotato ui`."
+        lines.append(text)
+    if ok("judge"):
+        lines.append(
+            "- Model-judged results (`judge run`, `redteam --judge llm`) come from a local model (Ollama or "
+            "llama.cpp; `HOTATO_LLM_URL`) and are labelled non-deterministic. Gate on `hotato prove`, never "
+            "on them.")
+    if not lines:
+        return ""
+    lines.append("- The same commands are MCP tools: `uvx --from hotato hotato-mcp`.")
+    return "### Beyond the core loop\n\n" + "\n".join(lines)
+
+
+def _surface_block() -> str:
+    text = agent_surface_markdown(None)
+    return f"{text}\n\n" if text else ""
+
+
 def _registration_body() -> str:
     """The one registration text every surface carries: what hotato measures,
     the two-channel precondition, the core loop, the exit codes, and the
@@ -994,6 +1055,7 @@ def _registration_body() -> str:
         "\n"
         f"{_core_loop_markdown()}\n"
         "\n"
+        f"{_surface_block()}"
         "Machine contract: `hotato describe --format json` emits every "
         "command, flag,\n"
         "and exit code, generated from the CLI itself; read it before "

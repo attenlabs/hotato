@@ -24,7 +24,7 @@ uvx hotato-mcp                              # the MCP server (or: uvx --from hot
 claude mcp add hotato -- uvx hotato-mcp     # add the server to Claude Code
 ```
 
-Claude Code plugin (the MCP server plus three skills):
+Claude Code plugin (the MCP server plus five skills):
 `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato`.
 The skills alone, for any Agent Skills client, are in `skills/`.
 
@@ -57,10 +57,13 @@ refreshes only that section, `--no-agents-md` skips it. Other CI systems:
 
 ## MCP tools
 
-`hotato-mcp` serves one tool per command: `check`, `scan`, `pin`, `prove`,
-`init`. Each takes the command's main flags as JSON (plus `extra_args`), runs
-it in-process with `--format json` and returns
-`{ok, exit_code, command, result, stderr}`; `ok` is false only on exit 2.
+`hotato-mcp` serves one tool per job: `check`, `scan`, `pin`, `prove`, `init` (the core loop), then `simulate`,
+`scenario`, `judge`, `redteam`, `load`, `improve`, `monitor`, `ui`. A tool is listed only when its command is
+installed. Each takes the command's main flags as JSON (plus `extra_args`; tools that span several commands take an
+`action` or `mode`), runs it locally with `--format json` and returns `{ok, exit_code, command, result, stderr}`;
+`ok` is false only on exit 2. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
+(`HOTATO_MCP_ALLOW_TELEPHONY=1`) and alerts (`send_alerts`) stay off until the operator turns them on.
+Commands with no tool: `persona`, `mock`, `judge calibrate`, `monitor test-alert`, `ingest`, `release compare`, `cloud`.
 
 ## Output
 
