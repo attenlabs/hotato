@@ -90,6 +90,14 @@ Each package has an extra in `pyproject.toml` under
 your dependencies to your own extra with a lower bound and a comment naming
 each licence. An empty extra means the package needs only the standard library.
 
+hotato supports Python 3.9 to 3.13. When a dependency does not publish for part
+of that range, give it an environment marker instead of letting the install
+fail, for example `'kokoro>=0.9; python_version >= "3.10" and python_version < "3.13"'`.
+On the other Pythons the extra installs without it, and your command's
+`requires` makes the command exit 2 with the install line. Add the new extra's
+requirements to `all` too: `tests/test_extras.py` checks that `all` is the
+union of every extra except `dev` and the two diarization alternatives.
+
 ## 3. Keep results in the store
 
 `hotato.store` is one SQLite file shared by the CLI, the console and the

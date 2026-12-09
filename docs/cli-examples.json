@@ -34,10 +34,12 @@
     "hotato record render result.json --all --out records"
   ],
   "scenario": [
-    "hotato scenario generate --prompt agent-prompt.txt --out scenarios"
+    "hotato scenario generate --prompt agent-prompt.txt --out scenarios",
+    "hotato scenario validate tests"
   ],
   "generate": [
-    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests"
+    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests",
+    "hotato generate --from-prompt agent-prompt.txt --out tests"
   ],
   "suite": [
     "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
@@ -46,10 +48,13 @@
     "hotato simulate --example --out ./sim"
   ],
   "persona": [
-    "hotato persona list"
+    "hotato persona list",
+    "hotato persona build angry-commuter --emotion angry --format json"
   ],
   "mock": [
-    "hotato mock init toolmock.json"
+    "hotato mock init toolmock.json",
+    "hotato mock init toolmock.json --format json",
+    "hotato mock serve toolmock.json --format json"
   ],
   "dtmf": [
     "hotato dtmf decode caller.wav --expect 4821#"
@@ -62,5 +67,28 @@
   ],
   "release": [
     "hotato release compare support-v3-rc1 support-v3-rc2"
+  ],
+  "monitor": [
+    "hotato monitor run --stack vapi --once --rules rules.json"
+  ],
+  "ingest": [
+    "hotato ingest --stack vapi --event payload.json"
+  ],
+  "judge": [
+    "hotato judge run --pack task-completion --transcript call.json",
+    "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
+  ],
+  "redteam": [
+    "hotato redteam --list",
+    "hotato redteam --chat http://localhost:8080/chat"
+  ],
+  "load": [
+    "hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/"
+  ],
+  "doctor": [
+    "hotato doctor --for judge"
+  ],
+  "models": [
+    "hotato models pull qwen2.5:7b"
   ]
 }

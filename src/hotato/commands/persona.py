@@ -10,12 +10,12 @@ import json
 
 from hotato.commands import Command
 
-EXIT_CODES = "Exit codes: 0 done, 2 an unknown choice or bad input."
+EXIT_CODES = "Exit codes: 0 = done, 2 = an unknown choice or bad input."
 
 
 def configure(parser):
     sub = parser.add_subparsers(dest="persona_cmd", metavar="build|list")
-    b = sub.add_parser("build", help="write a persona file",
+    b = sub.add_parser("build", epilog=EXIT_CODES, help="write a persona file",
                        description="Compose a persona from plain choices and write it as JSON.")
     b.add_argument("name", help="the persona's name, e.g. angry-commuter")
     b.add_argument("--accent", default=None, help="an accent label (see `hotato persona list`)")
@@ -32,6 +32,9 @@ def configure(parser):
     b.add_argument("--rate", type=float, default=None, help="base speaking rate (1.0 = normal)")
     b.add_argument("--engine", default=None, choices=("tone", "piper", "kokoro"),
                    help="voice engine (default: the simulate run's --tts)")
+    b.add_argument("--language", default=None,
+                   help="the caller's language as a locale (e.g. es-ES, fr-FR, ja-JP; see `persona list`); "
+                        "picks a Kokoro voice, so the scenario's scripted lines must be in that language")
     b.add_argument("--dtmf", action="append", default=None, metavar="DIGITS@SEC",
                    help="keypad presses at a time, e.g. 1234#@4.5 (repeatable); rendered as "
                         "ITU-T Q.23 tones with --audio")
@@ -45,7 +48,7 @@ def configure(parser):
     b.add_argument("--format", default="text", choices=["text", "json"],
                    help="output format (default text); json prints the persona, or with --out "
                         "the path and the persona")
-    li = sub.add_parser("list", help="list the accents, backgrounds, lines, interruption styles "
+    li = sub.add_parser("list", epilog=EXIT_CODES, help="list the accents, backgrounds, lines, interruption styles "
                                      "and emotions")
     li.add_argument("--format", default="text", choices=["text", "json"])
 
@@ -55,6 +58,7 @@ def _menu():
 
     return {
         "accents": P.accents(),
+        "languages": P.languages(),
         "backgrounds": {k: {"kind": v[0], "snr_db": v[1]} for k, v in P.BACKGROUNDS.items()},
         "lines": list(P.LINES),
         "interruptions": list(P.INTERRUPTIONS),
@@ -73,6 +77,7 @@ def run(args) -> int:
             print(json.dumps(m, indent=2))
             return 0
         print("accents:       " + ", ".join(m["accents"]))
+        print("languages:     " + ", ".join(m["languages"]))
         print("backgrounds:   " + ", ".join(f"{k} ({v['kind']} {v['snr_db']:g} dB)"
                                             for k, v in m["backgrounds"].items()) + ", file")
         print("lines:         " + ", ".join(m["lines"]))
@@ -86,6 +91,7 @@ def run(args) -> int:
         args.name, accent=args.accent, background=args.background, snr_db=args.snr_db,
         noise_category=args.noise_category, line=args.line, interruption=args.interruption,
         emotion=args.emotion, rate=args.rate, engine=args.engine, voice_id=args.voice,
+        language=args.language,
         dtmf=args.dtmf, ivr_path=args.ivr_path.split(",") if args.ivr_path else None,
         ivr_at_s=args.ivr_at)
     text = json.dumps(persona, indent=2) + "\n"

@@ -171,15 +171,49 @@ def _read_head(path: str, limit: int = 4096) -> str:
         return ""
 
 
+# Files `hotato generate` writes next to the scenarios: not scenarios themselves.
+_SIDECARS = frozenset({"evaluators.json", "prompt-tests.json"})
+
+
+def _scenario_files(path: str):
+    """The scenario files of a folder: its own *.yaml/*.yml/*.json and, when it
+    is a `hotato generate --out` folder, its ``scenarios/`` subfolder; generate's
+    sidecar outputs (evaluators.json, prompt-tests.json) are skipped."""
+    def own(d):
+        return [os.path.join(d, f) for f in os.listdir(d)
+                if f.endswith((".yaml", ".yml", ".json")) and f not in _SIDECARS
+                and os.path.isfile(os.path.join(d, f))]
+    files = own(path)
+    sub = os.path.join(path, "scenarios")
+    if os.path.isdir(sub):
+        files += own(sub)
+    return sorted(files)
+
+
+def _validate_case_file(path: str):
+    """The case (a `hotato test run` case, as `hotato generate` writes) or None
+    when the file is not one."""
+    from .. import errors as _errors
+    from .. import sim_test as _st
+    try:
+        if not _st.looks_like_case_path(path):
+            return None
+        with _errors.open_regular(path, "r", encoding="utf-8") as fh:
+            doc = _st._parse_text(fh.read(), path)
+        return _st.parse_case(doc, path, default_name=os.path.splitext(os.path.basename(path))[0])
+    except (ValueError, OSError) as exc:
+        return str(exc)
+
+
 def _scenario_validate(args) -> int:
     from .. import conversation_test as CT
     from .. import errors as _errors
     from .. import scenario as _scn
+    from .. import sim_test as _st
 
     path = args.path
     if os.path.isdir(path):
-        files = sorted(os.path.join(path, f) for f in os.listdir(path)
-                       if f.endswith((".yaml", ".yml", ".json")))
+        files = _scenario_files(path)
         if not files:
             raise ValueError(f"{path!r} contains no conversation-test files "
                              "(*.yaml / *.yml / *.json)")
@@ -195,10 +229,15 @@ def _scenario_validate(args) -> int:
             try:
                 doc = _scn.load_scenario_file(f)
             except (ValueError, OSError) as scn_exc:
+                case = _validate_case_file(f)
+                if isinstance(case, dict):
+                    results.append({"path": f, "ok": True, "kind": _st.CASE_KIND,
+                                    "id": case["name"], "agent": None})
+                    continue
                 all_ok = False
                 claims = _scn.KIND in _read_head(f)
                 results.append({"path": f, "ok": False,
-                                "error": str(scn_exc if claims else exc)})
+                                "error": str(scn_exc if claims else (case or exc))})
             else:
                 results.append({"path": f, "ok": True, "kind": _scn.KIND, "id": doc["id"],
                                 "agent": None})

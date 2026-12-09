@@ -142,6 +142,10 @@ def config(**overrides: Any) -> LLMConfig:
                      allow_remote=bool(allow))
 
 
+_DOC_RANGES = tuple(ipaddress.ip_network(n) for n in (
+    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"))
+
+
 def is_local_url(url: str) -> bool:
     """True for loopback, private-network and ``.local`` hosts (and ``localhost``)."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -153,6 +157,8 @@ def is_local_url(url: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    if any(ip in net for net in _DOC_RANGES if ip.version == net.version):
+        return False  # documentation ranges are "private" to Python but not local
     return ip.is_loopback or ip.is_private or ip.is_link_local
 
 
