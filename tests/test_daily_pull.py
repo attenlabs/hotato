@@ -2,6 +2,7 @@
 named by content), raw-tracks refusal, WebVTT transcript record. Offline."""
 
 import json
+from urllib.parse import urlparse
 
 import pytest
 
@@ -47,7 +48,7 @@ def test_fetch_downloads_presigned_without_key_and_names_m4a(monkeypatch, tmp_pa
                    allow_mono=True)
     entry = res["pulled"][0]
     assert entry["path"].endswith(".m4a")
-    cdn = [r for r in seen if "cdn.example.com" in r.full_url]
+    cdn = [r for r in seen if urlparse(r.full_url).hostname == "cdn.example.com"]
     assert cdn and all(h.header(r, "Authorization") is None for r in cdn)
     rec = json.load(open(entry["record"]))
     assert rec["agent_id"] == "bot-room" and rec["duration_sec"] == 33.0

@@ -3,6 +3,7 @@ recording mediaUri download, region host allowlist. Offline."""
 
 import base64
 import json
+from urllib.parse import urlparse
 
 import pytest
 
@@ -81,7 +82,7 @@ def test_fetch_media_uri(monkeypatch, tmp_path):
     assert res["pulled"] and not res["skipped"]
     rec_req = [r for r in seen if "/recordings" in r.full_url][0]
     assert "formatId=WAV" in rec_req.full_url
-    media = [r for r in seen if "media.example.com" in r.full_url][0]
+    media = [r for r in seen if urlparse(r.full_url).hostname == "media.example.com"][0]
     assert h.header(media, "Authorization") is None
 
 
