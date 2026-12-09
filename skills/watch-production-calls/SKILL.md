@@ -42,6 +42,8 @@ license: MIT
    hotato prove --contracts contracts --format json
    ```
 
+5. For a person to look at calls with audio: `hotato ui`.
+
 Rules: the yield/hold label on a pinned call is the person's call; ask before
 `--expect hold`. Never delete or relabel a contract to turn CI green. MCP: the
-same steps are the `monitor` and `prove` tools (`monitor` never loops).
+same steps are the `monitor`, `prove` and `ui` tools (`monitor` never loops).

@@ -1,6 +1,6 @@
 ---
 name: simulate-before-release
-description: Use before shipping a voice or chat agent change, when the user wants simulated callers, test scenarios from the agent's prompt, model-graded checks (task completion, hallucination, sentiment), or a red-team pass. Runs locally; a local model (Ollama or llama.cpp) grades the model-judged checks.
+description: Use before shipping a voice or chat agent change, when the user wants simulated callers, test scenarios from the agent's prompt, model-graded checks (task completion, hallucination, sentiment), a red-team pass, or a comparison of two agent versions. Runs locally; a local model (Ollama or llama.cpp) grades the model-judged checks.
 license: MIT
 ---
 
@@ -40,7 +40,13 @@ license: MIT
    hotato redteam --chat http://127.0.0.1:8080/chat --secret "a line of your system prompt" --format json
    ```
 
-5. The gate. Report the release ready only when this exits 0:
+5. Compare the new version with the current one on the pinned calls:
+
+   ```bash
+   hotato ab --contracts contracts --agent-a 'cmd:python agent.py --v1' --agent-b 'cmd:python agent.py --v2' --variants 10 --fail-on-worse --format json
+   ```
+
+6. The gate. Report the release ready only when this exits 0:
 
    ```bash
    hotato prove --contracts contracts --replay-agent 'cmd:python agent.py' --format json
@@ -49,5 +55,5 @@ license: MIT
 Rules: simulated runs are labelled origin=simulated and are never evidence about real
 calls. A judge FAIL is a finding to read, not a gate, unless the user asked for
 `--gate`. Never send a conversation to a host off this machine without the user's
-yes. MCP: the same steps are the `scenario`, `simulate`, `judge`, `redteam`
-and `prove` tools.
+yes. MCP: the same steps are the `scenario`, `simulate`, `judge`, `redteam`,
+`improve` and `prove` tools.

@@ -14,8 +14,8 @@ This repo checks its voice agent's recorded calls with hotato (stack: pipecat).
 ### Beyond the core loop
 
 - Before a release: `hotato scenario generate --prompt PROMPT.txt --out scenarios`, then `hotato simulate scenarios/<file> --chat URL` (or `--audio`), `hotato judge run --pack task-completion --transcript T.json`, `hotato redteam --chat URL`. Skill: simulate-before-release.
-- Load test: `hotato load caller run PLAN.json --out DIR --target-ws URL`.
-- In production: `hotato monitor run --stack pipecat --sessions hotato-output --once`, `hotato monitor trends`, `hotato monitor promote --dry-run`. Skill: watch-production-calls.
+- Compare two agent versions on the pinned calls: `hotato ab --contracts contracts --agent-a A --agent-b B`. Load test: `hotato load caller run PLAN.json --out DIR --target-ws URL`.
+- In production: `hotato monitor run --stack pipecat --sessions hotato-output --once`, `hotato monitor trends`, `hotato monitor promote --dry-run`. Skill: watch-production-calls. Console for a person: `hotato ui`.
 - Model-judged results (`judge run`, `redteam --judge llm`) come from a local model (Ollama or llama.cpp; `HOTATO_LLM_URL`) and are labelled non-deterministic. Gate on `hotato prove`, never on them.
 - The same commands are MCP tools: `uvx --from hotato hotato-mcp`.
 

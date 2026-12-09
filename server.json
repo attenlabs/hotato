@@ -33,7 +33,7 @@
         {
           "type": "positional",
           "value": "hotato-mcp",
-          "description": "the hotato MCP server over stdio: one tool per job (core loop, simulate, scenario, judge, redteam, load, monitor)"
+          "description": "the hotato MCP server over stdio: one tool per job (core loop, simulate, scenario, judge, redteam, load, improve, monitor, ui)"
         }
       ]
     }

@@ -39,6 +39,8 @@
     "judge",
     "redteam",
     "load",
-    "monitor"
+    "improve",
+    "monitor",
+    "ui"
   ]
 }

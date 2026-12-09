@@ -137,6 +137,10 @@ def _live_routes():
 @pytest.mark.parametrize("tool, action", list(_live_routes()))
 def test_every_route_flag_is_a_flag_of_its_command(tool, action):
     route = tool.routes[action]
+    if not route.head:
+        # an in-process engine with no argv of its own; test_ui_routes_match_the_console checks the ui ones
+        assert route.engine and all(flag is None for flag, _kind in route.props.values())
+        return
     flags = mcp_tools.route_flags(route)
     for name, (flag, _kind) in route.props.items():
         assert not flag or flag in flags, f"{tool.name}.{action}.{name}: {flag}"
@@ -291,6 +295,13 @@ def test_loopback_and_cmd_targets_need_no_opt_in(everything):
     argv = _argv("judge", {"transcript": "t", "model": "ollama:qwen2.5:7b"})
     assert "--judge-egress-opt-in" not in argv
     assert mcp_tools.is_loopback_url("http://[::1]:80/x") and not mcp_tools.is_loopback_url("http://10.0.0.5/x")
+
+
+def test_improve_tune_never_adds_a_flag_its_parser_lacks(everything, monkeypatch):
+    # hotato improve takes only a cmd: agent and has no --replay-allow-remote; improve itself refuses a URL
+    monkeypatch.setenv(mcp_tools.REMOTE_ENV, "1")
+    tune = {"mode": "tune", "contracts": "c", "agent": "ws://agent.example.org/a", "config": "p.txt"}
+    assert "--replay-allow-remote" not in _argv("improve", tune)
 
 
 def test_telephony_runs_only_when_the_operator_allows(everything, monkeypatch):
@@ -591,6 +602,36 @@ def test_ui_start_twice_then_stop(tmp_path, monkeypatch):
         stopped = call("ui", {"action": "stop", "dir": root})
     assert stopped["result"]["stopped"] is True
     assert not os.path.exists(os.path.join(root, ".hotato-ui.json"))
+
+
+def test_ui_routes_match_the_console(tmp_path, monkeypatch):
+    import inspect
+
+    if "ui" not in mcp_server.available_tools():
+        pytest.skip("hotato ui is not registered here")
+    ui = mcp_server._command_parser("ui")
+    flags = {f for a in ui._actions for f in a.option_strings}
+    argv = mcp_tools._ui_argv(str(tmp_path), 8765, {"demo": True, "watch": ["w"], "use_store": False})
+    assert argv[1:4] == ["-m", "hotato", "ui"]
+    assert {w for w in argv[4:] if w.startswith("--")} <= flags
+    assert {"import", "sync-store"} <= set(mcp_server._subparsers(ui))
+    from hotato import localui
+
+    for name, positional in (("import_once", ["root", "path"]), ("sync_store_once", ["root"])):
+        params = inspect.signature(getattr(localui, name)).parameters.values()
+        assert [p.name for p in params if p.kind is p.POSITIONAL_OR_KEYWORD] == positional
+        assert {"out", "summary"} <= {p.name for p in params if p.kind is p.KEYWORD_ONLY}
+    cmd = next(c for c in commands.discover() if c.name == "ui")
+    if cmd.missing():
+        pytest.skip("the [ui] extra is not installed")
+    root = str(tmp_path / "console")
+    gone = call("ui", {"action": "import", "dir": root, "path": str(tmp_path / "nope")})
+    assert gone["command"] == "hotato ui import" and gone["exit_code"] == 2
+    assert "does not exist" in gone["result"]["messages"][0]
+    monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "no-store.db"))
+    empty = call("ui", {"action": "sync_store", "dir": root})
+    assert empty["command"] == "hotato ui sync-store" and empty["exit_code"] == 2
+    assert "no results store" in empty["result"]["messages"][0]
 
 
 def test_ui_start_names_the_missing_extra(tmp_path, monkeypatch):

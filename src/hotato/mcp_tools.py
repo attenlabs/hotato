@@ -434,9 +434,10 @@ IMPROVE = AgentTool(
         "difference with a confidence interval and a verdict: b_better, b_worse or no_difference_detected. "
         "mode=tune changes one setting or prompt in config each round (proposer: sweep:KEY=a,b,c, llm for the "
         "local model, or cmd:<command> for your coding agent), reruns the pinned calls and keeps the better "
-        "version; it writes improve.patch and the best file, and never edits config or your voice platform. Agent "
-        "targets are written as for prove replay_agent: cmd:<command> or ws://127.0.0.1:PORT/PATH. Exit codes: "
-        "0 compared or the loop ran, 1 with fail_on_worse, B is worse, 2 refused or bad input."),
+        "version; it writes improve.patch and the best file, and never edits config or your voice platform. "
+        "agent_a and agent_b are written as for prove replay_agent: cmd:<command> or ws://127.0.0.1:PORT/PATH; "
+        "agent (mode=tune) is a cmd:<command>, since the loop starts the agent with each candidate config. "
+        "Exit codes: 0 compared or the loop ran, 1 with fail_on_worse, B is worse, 2 refused or bad input."),
     annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
     routes={
         "ab": Route(("ab",), {
@@ -455,7 +456,7 @@ IMPROVE = AgentTool(
         "contracts": "the folder of pinned contracts",
         "agent_a": "the current agent: cmd:<command> or ws://127.0.0.1:PORT/PATH",
         "agent_b": "the new agent, same forms",
-        "agent": "the agent command with {config} where the config file goes",
+        "agent": "cmd:<command> that starts the agent, with {config} where the config file goes",
         "config": "the config or prompt file to tune",
         "proposer": "sweep:KEY=a,b,c, llm (default) or cmd:<command>",
         "rounds": "rounds, 1 to 20",
@@ -466,8 +467,7 @@ IMPROVE = AgentTool(
         "pace": "lockstep or realtime",
         "out": "folder for the results",
     },
-    remote={"agent_a": ("url", "--replay-allow-remote"), "agent_b": ("url", "--replay-allow-remote"),
-            "agent": ("url", "--replay-allow-remote")},
+    remote={"agent_a": ("url", "--replay-allow-remote"), "agent_b": ("url", "--replay-allow-remote")},
 )
 
 MONITOR = AgentTool(
@@ -999,20 +999,34 @@ def ui_stop(args: dict, argv: List[str]) -> dict:
             os.remove(os.path.join(root, _UI_FILE))
         except OSError:
             pass
-    return _ui_result("hotato ui --stop", {"kind": "ui-stop", "stopped": stopped, "dir": root})
+    return _ui_result("hotato ui", {"kind": "ui-stop", "stopped": stopped, "dir": root})
 
 
-def _ui_engine(kind: str, name: str, args: dict, *rest) -> dict:
+def _ui_engine(sub: str, name: str, args: dict, *rest) -> dict:
+    """``hotato ui import`` / ``hotato ui sync-store`` in-process: localui.import_once(root, path, out=,
+    summary=) and localui.sync_store_once(root, out=, summary=), the calls the CLI makes."""
+    from . import commands
+
+    command = f"hotato ui {sub}"
+    cmd = next((c for c in commands.discover() if c.name == "ui"), None)
+    gone = cmd.missing() if cmd else ["ui"]
+    if gone:
+        return _refusal("hotato ui needs " + ", ".join(gone) + ": pip install 'hotato[ui]'", command)
+    from pathlib import Path
+
     from . import localui
 
     lines: List[str] = []
-    code = getattr(localui, name)(_ui_dir(args), *rest, out=lines.append)
-    return _ui_result("hotato ui", {"kind": kind, "lines": lines, "exit_code": int(code or 0)}, int(code or 0))
+    summary: dict = {}
+    code = int(getattr(localui, name)(Path(_ui_dir(args)), *rest, out=lines.append, summary=summary) or 0)
+    result = {"kind": f"ui-{sub}", "messages": lines, "exit_code": code}
+    result.update(summary)
+    return _ui_result(command, result, code)
 
 
 def ui_import(args: dict, argv: List[str]) -> dict:
-    return _ui_engine("ui-import", "import_once", args, args["path"])
+    return _ui_engine("import", "import_once", args, args["path"])
 
 
 def ui_sync_store(args: dict, argv: List[str]) -> dict:
-    return _ui_engine("ui-sync-store", "sync_store_once", args)
+    return _ui_engine("sync-store", "sync_store_once", args)
