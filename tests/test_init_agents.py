@@ -288,3 +288,26 @@ def test_a_block_line_is_dropped_when_its_command_is_not_installed(monkeypatch):
     monkeypatch.setattr(commands, "registered_names", lambda: frozenset({"check"}))
     assert initcmd.agent_surface_markdown(None) == ""
     assert "Beyond the core loop" not in initcmd._registration_body()
+
+
+def test_registration_block_carries_the_stable_marker_once(tmp_path):
+    initcmd.register_agents(str(tmp_path))
+    text = _read(tmp_path / "AGENTS.md")
+    assert (initcmd.AGENTS_BLOCK_BEGIN + "\n" + initcmd.AGENTS_MARKER + "\n") in text
+    assert text.count(initcmd.AGENTS_MARKER) == 1
+    result = initcmd.register_agents(str(tmp_path))
+    assert _by_surface(result)["agents-md"]["action"] == "unchanged"
+    assert _read(tmp_path / "AGENTS.md") == text
+
+
+def test_both_blocks_in_one_file_each_carry_the_marker(tmp_path, monkeypatch):
+    # `hotato init --agents` writes the registration block; `hotato init
+    # --stack S` adds its own section beside it. Each carries the marker.
+    monkeypatch.chdir(tmp_path)
+    assert cli._dispatch(["init", "--agents"]) == 0
+    assert cli._dispatch(["init", "--stack", "livekit"]) == 0
+    text = _read(tmp_path / "AGENTS.md")
+    assert text.count(initcmd.AGENTS_MARKER) == 2
+    assert cli._dispatch(["init", "--agents"]) == 0
+    assert cli._dispatch(["init", "--stack", "livekit"]) == 0
+    assert _read(tmp_path / "AGENTS.md") == text

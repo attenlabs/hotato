@@ -38,6 +38,7 @@ from . import errors as _errors
 from .initcmd import (
     _DEP_FILES,
     _DEP_PARSERS,
+    AGENTS_MARKER,
     FRAMEWORK_REGISTRY,
     InitError,
     _as_posix,
@@ -47,7 +48,7 @@ from .initcmd import (
 
 __all__ = [
     "STACKS", "CI_CHOICES", "CONFIG_PATH", "TEST_PATH", "WORKFLOW_PATH",
-    "AGENTS_PATH", "SECTION_BEGIN", "SECTION_END", "detect_stack",
+    "AGENTS_PATH", "AGENTS_MARKER", "SECTION_BEGIN", "SECTION_END", "detect_stack",
     "plan_init", "run_init", "render_text", "result_json",
 ]
 
@@ -320,6 +321,7 @@ def _section_text(stack: str) -> str:
     surface = agent_surface_markdown(stack)
     return "\n".join([
         SECTION_BEGIN,
+        AGENTS_MARKER,
         "## hotato: voice-call turn-taking checks",
         "",
         f"This repo checks its voice agent's recorded calls with hotato (stack: {stack}).",

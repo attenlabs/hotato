@@ -16,14 +16,24 @@ Two check groups:
      ``hotato.__version__`` == the git tag ``vX.Y.Z`` (when HEAD is tagged or the
      tag exists) == the README action pin (``attenlabs/hotato@vX.Y.Z`` and
      ``hotato-version: X.Y.Z``) == the top ``## [X.Y.Z]`` CHANGELOG entry ==
-     ``llms.txt``'s ``Version X.Y.Z``. This is the part CI runs with no egress.
+     ``llms.txt``'s ``Version X.Y.Z`` == the MCP registry entry ``server.json``
+     (its own ``version`` and every package ``version``) == the Claude Code
+     plugin files (``plugins/hotato/.claude-plugin/plugin.json`` and the
+     ``.claude-plugin/marketplace.json`` entry) == the ``hotato-mcp`` package's
+     ``pyproject.toml``. This is the part CI runs with no egress.
 
   B. PUBLIC SURFACE RECONCILIATION (network; gated behind ``--online`` so a
      no-egress CI job skips it cleanly). PyPI's per-version JSON, the site's
      ``release.json``, the CDN-served ``llms.txt`` and landing page are fetched
      with a crawler UA + ``Cache-Control: no-cache`` and asserted to carry the
      CURRENT version and positioning markers (never the retired overclaim, never
-     the stale product-identity ``<title>``).
+     the stale product-identity ``<title>``). The same group also reads the
+     ``hotato-mcp`` PyPI JSON, the official MCP registry's latest entry for
+     ``io.github.attenlabs/hotato``, the plugin files as served from the default
+     branch (what ``/plugin install`` reads), and the GitHub release (the
+     ``vX.Y.Z`` release exists, is published, and is the latest one).
+     Without ``--online`` group B is skipped and does no network at all, so an
+     offline ``make ready`` or CI job is never failed by it.
 
 Usage:
     python3 scripts/check_public_surfaces.py                 # group A only
@@ -65,6 +75,23 @@ _NO_CACHE_HEADERS = {
 }
 
 _PYPI_URL = "https://pypi.org/pypi/hotato/{version}/json"
+_PYPI_MCP_URL = "https://pypi.org/pypi/hotato-mcp/{version}/json"
+_MCP_SERVER_NAME = "io.github.attenlabs/hotato"
+_REGISTRY_URL = (
+    "https://registry.modelcontextprotocol.io/v0.1/servers/"
+    "io.github.attenlabs%2Fhotato/versions/latest"
+)
+_RAW_BASE = "https://raw.githubusercontent.com/attenlabs/hotato/main/"
+_PLUGIN_PATH = "plugins/hotato/.claude-plugin/plugin.json"
+_MARKETPLACE_PATH = ".claude-plugin/marketplace.json"
+_GH_RELEASE_TAG_URL = "https://api.github.com/repos/attenlabs/hotato/releases/tags/v{version}"
+_GH_RELEASE_LATEST_URL = "https://api.github.com/repos/attenlabs/hotato/releases/latest"
+# APIs get a plain client UA (the crawler UA above is for the CDN-served pages).
+_API_HEADERS = {
+    "User-Agent": "hotato-release-check",
+    "Accept": "application/json",
+    "Cache-Control": "no-cache",
+}
 _RELEASE_JSON_URL = "https://hotato.dev/release.json"
 _LLMS_URL = "https://hotato.dev/llms.txt"
 _SITE_URL = "https://hotato.dev/"
@@ -168,6 +195,53 @@ def read_git_tag(root: Path, version: str) -> str | None:
     return None
 
 
+def _read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_server_json_version(root: Path) -> str | None:
+    """The MCP registry entry's own ``version`` (``server.json``)."""
+    v = _read_json(root / "server.json").get("version")
+    return _normalize(v) if isinstance(v, str) else None
+
+
+def read_server_json_package_version(root: Path) -> str | None:
+    """The ``version`` every ``server.json`` package pins. When the packages
+    disagree with each other the first one that differs from the first is
+    returned, so the row shows a mismatch."""
+    pkgs = _read_json(root / "server.json").get("packages") or []
+    found = [_normalize(p.get("version")) for p in pkgs
+             if isinstance(p, dict) and isinstance(p.get("version"), str)]
+    if not found:
+        return None
+    odd = [v for v in found if v != found[0]]
+    return odd[0] if odd else found[0]
+
+
+def read_plugin_json_version(root: Path) -> str | None:
+    v = _read_json(root / _PLUGIN_PATH).get("version")
+    return _normalize(v) if isinstance(v, str) else None
+
+
+def _marketplace_hotato_version(doc: dict) -> str | None:
+    for entry in doc.get("plugins") or []:
+        if isinstance(entry, dict) and entry.get("name") == "hotato":
+            v = entry.get("version")
+            return _normalize(v) if isinstance(v, str) else None
+    return None
+
+
+def read_marketplace_version(root: Path) -> str | None:
+    return _marketplace_hotato_version(_read_json(root / _MARKETPLACE_PATH))
+
+
+def read_mcp_package_version(root: Path) -> str | None:
+    """``version`` in ``packages/hotato-mcp/pyproject.toml``."""
+    text = (root / "packages" / "hotato-mcp" / "pyproject.toml").read_text(encoding="utf-8")
+    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+    return _normalize(m.group(1)) if m else None
+
+
 # Ordered (label, reader) pairs for the file-backed sources. Git is handled
 # separately because it needs the expected version to resolve its tag.
 _LOCAL_SOURCES = [
@@ -177,7 +251,16 @@ _LOCAL_SOURCES = [
     ("README hotato-version input", read_readme_hotato_version),
     ("CHANGELOG top entry", read_changelog_top),
     ("llms.txt Version", read_llms_version),
+    ("server.json version (MCP registry)", read_server_json_version),
+    ("server.json package versions", read_server_json_package_version),
+    ("plugin.json version", read_plugin_json_version),
+    ("marketplace.json hotato version", read_marketplace_version),
+    ("packages/hotato-mcp version", read_mcp_package_version),
 ]
+
+# Shown when a file is present but cannot be parsed: never equal to a version,
+# so the row is a MISMATCH rather than a silent n/a.
+_UNREADABLE = "(unreadable)"
 
 
 def collect_local_sources(root: Path, version: str) -> list[tuple[str, str | None]]:
@@ -189,6 +272,8 @@ def collect_local_sources(root: Path, version: str) -> list[tuple[str, str | Non
             rows.append((label, reader(root)))
         except FileNotFoundError:
             rows.append((label, None))
+        except (ValueError, AttributeError, UnicodeDecodeError):
+            rows.append((label, _UNREADABLE))
     try:
         rows.append(("git tag vX.Y.Z", read_git_tag(root, version)))
     except Exception:  # noqa: BLE001 - git absence must never crash group A
@@ -228,8 +313,8 @@ class SurfaceError(Exception):
     single-line human message naming the failing URL; never a traceback."""
 
 
-def _fetch_bytes(url: str, timeout: float = 15.0) -> bytes:
-    req = urllib.request.Request(url, headers=_NO_CACHE_HEADERS)  # noqa: S310 - https only
+def _fetch_bytes(url: str, timeout: float = 15.0, headers: dict | None = None) -> bytes:
+    req = urllib.request.Request(url, headers=headers or _NO_CACHE_HEADERS)  # noqa: S310 - https only
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             return resp.read()
@@ -240,8 +325,8 @@ def _fetch_bytes(url: str, timeout: float = 15.0) -> bytes:
         raise SurfaceError(f"{url} -> unreachable ({reason})") from exc
 
 
-def _fetch_json(url: str) -> dict:
-    raw = _fetch_bytes(url)
+def _fetch_json(url: str, headers: dict | None = None) -> dict:
+    raw = _fetch_bytes(url, headers=headers)
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
@@ -276,6 +361,70 @@ def check_pypi_doc(doc: dict, version: str) -> list[str]:
         problems.append(
             f"summary is missing the required phrase {_REQUIRED_PYPI_SUMMARY!r}"
         )
+    return problems
+
+
+def check_mcp_pypi_doc(doc: dict, version: str) -> list[str]:
+    """PyPI's per-version JSON for ``hotato-mcp``: right version, files present."""
+    problems: list[str] = []
+    got = (doc.get("info") or {}).get("version")
+    if got != version:
+        problems.append(f"info.version is {got!r}, expected {version!r}")
+    if not doc.get("urls"):
+        problems.append("doc.urls is empty (no release files for this version)")
+    return problems
+
+
+def check_registry_doc(doc: dict, version: str) -> list[str]:
+    """The official MCP registry's latest entry: the server name, its version,
+    and every package version it pins."""
+    problems: list[str] = []
+    server = doc.get("server") if isinstance(doc.get("server"), dict) else doc
+    name = server.get("name")
+    if name != _MCP_SERVER_NAME:
+        problems.append(f"name is {name!r}, expected {_MCP_SERVER_NAME!r}")
+    got = server.get("version")
+    if got != version:
+        problems.append(f"version is {got!r}, expected {version!r}")
+    for pkg in server.get("packages") or []:
+        if not isinstance(pkg, dict):
+            continue
+        pv = pkg.get("version")
+        if pv != version:
+            problems.append(
+                f"package {pkg.get('identifier')!r} pins {pv!r}, expected {version!r}"
+            )
+    return problems
+
+
+def check_plugin_doc(doc: dict, version: str) -> list[str]:
+    got = doc.get("version")
+    if got != version:
+        return [f"version is {got!r}, expected {version!r}"]
+    return []
+
+
+def check_marketplace_doc(doc: dict, version: str) -> list[str]:
+    got = _marketplace_hotato_version(doc)
+    if got != version:
+        return [f"the hotato plugin entry's version is {got!r}, expected {version!r}"]
+    return []
+
+
+def check_github_release(tag_doc: dict, latest_doc: dict, version: str) -> list[str]:
+    """The ``vX.Y.Z`` GitHub release is published (not a draft or prerelease)
+    and is the one GitHub marks latest."""
+    problems: list[str] = []
+    want = f"v{version}"
+    if tag_doc.get("tag_name") != want:
+        problems.append(f"release tag is {tag_doc.get('tag_name')!r}, expected {want!r}")
+    if tag_doc.get("draft"):
+        problems.append(f"release {want} is a draft")
+    if tag_doc.get("prerelease"):
+        problems.append(f"release {want} is marked prerelease")
+    latest = latest_doc.get("tag_name")
+    if latest != want:
+        problems.append(f"latest release is {latest!r}, expected {want!r}")
     return problems
 
 
@@ -322,6 +471,21 @@ def run_group_b(version: str) -> tuple[bool, list[str]]:
          lambda: check_llms_text(_fetch_text(_LLMS_URL), version)),
         ("hotato.dev/ (crawler UA)", _SITE_URL,
          lambda: check_site_html(_fetch_text(_SITE_URL), version)),
+        ("PyPI /pypi/hotato-mcp/{v}/json", _PYPI_MCP_URL.format(version=version),
+         lambda: check_mcp_pypi_doc(
+             _fetch_json(_PYPI_MCP_URL.format(version=version), _API_HEADERS), version)),
+        ("MCP registry latest entry", _REGISTRY_URL,
+         lambda: check_registry_doc(_fetch_json(_REGISTRY_URL, _API_HEADERS), version)),
+        ("plugin.json on main", _RAW_BASE + _PLUGIN_PATH,
+         lambda: check_plugin_doc(
+             _fetch_json(_RAW_BASE + _PLUGIN_PATH, _API_HEADERS), version)),
+        ("marketplace.json on main", _RAW_BASE + _MARKETPLACE_PATH,
+         lambda: check_marketplace_doc(
+             _fetch_json(_RAW_BASE + _MARKETPLACE_PATH, _API_HEADERS), version)),
+        ("GitHub release v{v}", _GH_RELEASE_TAG_URL.format(version=version),
+         lambda: check_github_release(
+             _fetch_json(_GH_RELEASE_TAG_URL.format(version=version), _API_HEADERS),
+             _fetch_json(_GH_RELEASE_LATEST_URL, _API_HEADERS), version)),
     ]
     lines: list[str] = []
     ok = True

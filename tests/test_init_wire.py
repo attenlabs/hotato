@@ -358,3 +358,35 @@ def test_block_lines_for_missing_commands_are_left_out(tmp_path, monkeypatch):
     text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert "simulate-before-release" not in text and "Model-judged results" not in text
     assert "watch-production-calls" in text and "uvx --from hotato hotato-mcp" in text
+
+
+def test_agents_section_carries_the_stable_marker_once(tmp_path):
+    # The marker line is the one string a code search counts; it sits right
+    # after the begin marker, appears once per section, and a re-run keeps
+    # the file byte-identical.
+    assert initwire.AGENTS_MARKER == "<!-- hotato:agents-block v1 -->"
+    initwire.run_init(str(tmp_path), stack="pipecat", agents=True)
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert initwire.SECTION_BEGIN + "\n" + initwire.AGENTS_MARKER + "\n" in text
+    assert text.count(initwire.AGENTS_MARKER) == 1
+    again = initwire.run_init(str(tmp_path), stack="pipecat", agents=True)
+    assert _actions(again)["AGENTS.md"] == "unchanged"
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == text
+
+
+def test_agents_section_from_before_the_marker_gains_it_once(tmp_path):
+    old = (f"# AGENTS.md\n\n{initwire.SECTION_BEGIN}\n## hotato: old\n"
+           f"{initwire.SECTION_END}\n")
+    (tmp_path / "AGENTS.md").write_text(old, encoding="utf-8")
+    result = initwire.run_init(str(tmp_path), stack="pipecat", agents=True)
+    assert _actions(result)["AGENTS.md"] == "replace"
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert text.count(initwire.AGENTS_MARKER) == 1
+
+
+@pytest.mark.parametrize("starter", ["livekit-starter", "pipecat-starter"])
+def test_committed_starter_agents_md_carries_the_marker(starter):
+    with open(os.path.join(ROOT, "examples", starter, "AGENTS.md"),
+              encoding="utf-8") as fh:
+        text = fh.read()
+    assert initwire.SECTION_BEGIN + "\n" + initwire.AGENTS_MARKER + "\n" in text
