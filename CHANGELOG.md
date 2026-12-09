@@ -34,6 +34,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato monitor` (run, test-alert, pin, promote, trends, alerts) is back: it scores every new call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, LiveKit or Pipecat as it arrives and sends alerts from your rules. Slack incoming-webhook and email (SMTP) targets, plus PagerDuty, Teams and a JSON webhook, are off until you pass a flag or set its environment variable. `hotato ingest` returns too, for a call-completed webhook. See `docs/MONITOR.md` and `docs/INGEST.md`.
 - `hotato scan --from` and the monitor can pull from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore again.
 - `docs/RETIRED.md` no longer lists the commands the next releases bring back as registered commands (`retire.REEXPOSED`); each still prints its removal line until its package registers it.
+- A `Dockerfile` that runs `hotato-mcp` over stdio from the checkout, and `glama.json` at the repository root naming the maintainer, so Glama can build a release of the MCP server and its maintainer can claim the listing.
 
 ### Changed
 - Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.
