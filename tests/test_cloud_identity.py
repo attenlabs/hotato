@@ -128,6 +128,16 @@ def test_signup_refuses_a_weak_password(app):
     assert r.status_code == 400 and "too common" in r.text
 
 
+def test_breached_password_check_is_opt_in(tmp_path):
+    app = make_app(tmp_path, pwned_check=True)
+    full = hashlib.sha1(PW.encode()).hexdigest().upper()
+    import httpx
+    app.state.pwned_transport = httpx.MockTransport(
+        lambda req: httpx.Response(200, text=f"{full[5:]}:42\r\nABC:1"))
+    r = Browser(app).post("/signup", {"email": "x@acme.test", "password": PW, "org_name": "X"})
+    assert r.status_code == 400 and "known data breaches" in r.text
+
+
 def test_wrong_passwords_lock_the_account_with_backoff(app):
     b = owner(app)
     logout(b)
