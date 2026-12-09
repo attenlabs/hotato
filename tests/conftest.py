@@ -92,3 +92,11 @@ def pytest_terminal_summary(terminalreporter):
     if flakes:
         with open(path, "a", encoding="utf-8") as fh:
             fh.writelines(n + "\n" for n in flakes)
+
+
+@pytest.fixture(autouse=True)
+def _drive_opt_in(monkeypatch):
+    """The drive module places a billable call only when HOTATO_DRIVE_OPT_IN=1.
+    Tests that use its fake providers run with the opt-in set; the test that
+    checks the refusal removes it."""
+    monkeypatch.setenv("HOTATO_DRIVE_OPT_IN", "1")

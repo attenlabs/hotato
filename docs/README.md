@@ -66,7 +66,7 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 - [BENCHMARK.md](BENCHMARK.md) - the measurement-error harness over labelled recordings
 - [SECURITY-PACKET.md](SECURITY-PACKET.md) - one page for a security review: licence, data flow, provenance, SBOM, reporting
 - [THREAT-MODEL.md](THREAT-MODEL.md) - which commands are offline, which reach the network
-- [EGRESS.md](EGRESS.md) - every network call site mapped to its command
+- [EGRESS.md](EGRESS.md) - every network path in the package, with the flag that turns it on and its default
 - [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) - how releases are built, signed and verified
 - [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md) - severity levels, roles, notification and post-mortems
 - [VERSIONING.md](VERSIONING.md) - SemVer, the public surface, deprecation windows

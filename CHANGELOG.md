@@ -9,6 +9,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
+- One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. Steps for `ui` and `prove --ab` turn on when those commands are registered.
+- `docs/EGRESS.md` is rewritten for the current package: every module that can open a connection, start a server or download weights, with the command or flag that turns it on and its default. A test fails when a module with a network path is not listed.
 - `hotato simulate --record`: write the run to the local results store, labelled simulated.
 - `hotato persona build --language LOCALE`: a simulated caller in another language (Kokoro voices for the locales listed by `hotato persona list`).
 - `hotato persona build --dtmf --ivr-path` and `hotato dtmf decode`: keypad presses and IVR menu paths for a simulated caller, and a decoder that reads the keys back out of a WAV to check them.
@@ -28,7 +31,14 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato scan --from` and the monitor can pull from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore again.
 - `docs/RETIRED.md` no longer lists the commands the next releases bring back as registered commands (`retire.REEXPOSED`); each still prints its removal line until its package registers it.
 
+### Changed
+- Model weights are never downloaded on first use: `check --transcribe`, `simulate --audio --tts kokoro` and the pyannote and Sortformer diarizers stop with the `hotato models pull` line when the weights are not cached. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download.
+- The drive module places a billable call only with `HOTATO_DRIVE_OPT_IN=1`.
+
 ### Fixed
+- A registered command's help prints one `Exit codes:` line; commands that wrote their own line printed it twice, with the generic line after it.
+- `docs/RETIRED.md` no longer says commands moved to a private repo for commands that are back (`doctor` is listed as running, and the page says that returned commands are not listed).
+- `hotato simulate --chat --record` writes the run to the results store (it was ignored with `--chat`), and the printed next step is `hotato judge run --transcript` instead of a command removed in 2.0.
 - `hotato generate --from-prompt` writes cases that carry `kind: hotato.test-case`, and `hotato scenario validate DIR` accepts them, reads a generate folder's `scenarios/` and skips its `evaluators.json` and `prompt-tests.json`, so generate then validate exits 0.
 - `hotato persona` and `hotato mock` and every subcommand end their help with an `Exit codes:` line; `hotato load telephony` and `hotato load caller` take `--format`.
 - `hotato.llm.is_local_url` no longer treats the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) as local; only loopback, private, link-local, unique-local and localhost names are.
