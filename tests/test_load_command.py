@@ -169,7 +169,9 @@ def test_telephony_run_reports_concurrency_percentiles_and_verifies(tmp_path, ca
 
 
 def test_telephony_slo_failure_exits_1(tmp_path, capsys):
-    plan = _telephony_plan(tmp_path, max_p95_terminal_seconds=1e-9)
+    # A completion-rate floor above 1.0 fails on every OS. A tiny p95 limit did not: Windows' coarse
+    # monotonic clock can time a local call at exactly 0 s, which passes any limit >= 0.
+    plan = _telephony_plan(tmp_path, min_lifecycle_completion_rate=1.01)
     rc, out, _ = _run(capsys, "load", "telephony", "run", plan, "--out", str(tmp_path / "p"))
     assert rc == 1
     assert json.loads(out)["summary"]["status"] == "FAIL"

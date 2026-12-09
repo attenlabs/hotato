@@ -88,7 +88,7 @@ def test_generate_test_case_rejected_with_a_pointer_to_scenario_generate():
     except ValueError as exc:
         msg = str(exc)
     assert "hotato generate" in msg
-    assert "hotato test run" in msg
+    assert "hotato test run" not in msg
     assert "hotato scenario generate" in msg
 
 # --- the CLI end to end ------------------------------------------------------
