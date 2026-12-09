@@ -465,6 +465,14 @@ the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
 
+## Record runs in the results store
+
+`hotato simulate ... --record` also writes the run to the local results store
+(`$HOTATO_STORE`, else `~/.hotato/hotato.db`): one run, one call per produced
+conversation (platform `simulated`, tagged `simulated`) and one result with the
+command's JSON. Without `--record` nothing is written. The caller is scripted, so
+no model writes its words and nothing here calls a language model.
+
 ## Related
 
 - [`schema/scenario.v1.json`](../src/hotato/schema/scenario.v1.json) -- the
