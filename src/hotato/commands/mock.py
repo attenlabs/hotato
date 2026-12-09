@@ -10,16 +10,16 @@ import json
 
 from hotato.commands import Command
 
-EXIT_CODES = "Exit codes: 0 done, 1 an --expect-tool call was not seen, 2 bad input."
+EXIT_CODES = "Exit codes: 0 = done, 1 = an --expect-tool call was not seen, 2 = bad input."
 
 
 def configure(parser):
     sub = parser.add_subparsers(dest="mock_cmd", metavar="init|serve|calls")
-    i = sub.add_parser("init", help="write a starter tool-mock spec")
+    i = sub.add_parser("init", epilog=EXIT_CODES, help="write a starter tool-mock spec")
     i.add_argument("path", nargs="?", default="toolmock.json")
     i.add_argument("--force", action="store_true")
     i.add_argument("--format", default="text", choices=["text", "json"])
-    s = sub.add_parser("serve", help="run the mock server until interrupted",
+    s = sub.add_parser("serve", epilog=EXIT_CODES, help="run the mock server until interrupted",
                        description="Serve the spec's tools on localhost. Point your agent's tool "
                                    "URLs at it; every call is appended to --log as JSONL.")
     s.add_argument("spec", metavar="SPEC.json")
@@ -30,7 +30,7 @@ def configure(parser):
                    help="json prints the startup info and the stop summary as JSON lines")
     s.add_argument("--duration", type=float, default=None, metavar="SEC",
                    help="stop after this many seconds (default: run until Ctrl-C)")
-    c = sub.add_parser("calls", help="summarise a call log")
+    c = sub.add_parser("calls", epilog=EXIT_CODES, help="summarise a call log")
     c.add_argument("log", metavar="CALLS.jsonl")
     c.add_argument("--expect-tool", action="append", default=[], metavar="NAME",
                    help="exit 1 unless this tool was called at least once (repeatable)")

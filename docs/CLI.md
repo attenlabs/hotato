@@ -321,6 +321,7 @@ Exit codes:
 Example:
 
 ```bash
+hotato generate --from-prompt agent-prompt.txt --out tests
 hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
 ```
 
@@ -402,7 +403,8 @@ Exit codes:
 Example:
 
 ```bash
-hotato mock init toolmock.json
+hotato mock init toolmock.json --format json
+hotato mock serve toolmock.json --format json
 ```
 
 <a id="hotato-models"></a>
@@ -463,6 +465,7 @@ Example:
 
 ```bash
 hotato persona list
+hotato persona build angry-commuter --emotion angry --format json
 ```
 
 <a id="hotato-redteam"></a>
@@ -505,6 +508,7 @@ Example:
 
 ```bash
 hotato scenario generate --prompt agent-prompt.txt --out scenarios
+hotato scenario validate tests
 ```
 
 <a id="hotato-simulate"></a>
