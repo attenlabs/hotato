@@ -620,6 +620,13 @@ def _promote_id(ref, expect=None):
 
 
 def _fold_prove(a):
+    # A/B and release comparison live in their own commands (`hotato ab`,
+    # `hotato release compare`); the prove forms fold into them only once a
+    # package registers those names, so this row is inert until then.
+    for flag, target in (("--ab", ["ab"]), ("--release", ["release", "compare"])):
+        if _has(a, flag) and target[0] in _registered():
+            _, r = _take(a, flag, 0)
+            return target + r
     if _has(a, "--badge"):
         v, r = _take(a, "--badge")
         if _has(r, "--gauntlet"):

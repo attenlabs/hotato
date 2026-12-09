@@ -77,6 +77,8 @@ def build_persona(name: str, *, accent: Optional[str] = None,
                   noise_category: Optional[str] = None,
                   line: Optional[str] = None, interruption: Optional[str] = None,
                   emotion: Optional[str] = None, rate: Optional[float] = None,
+                  dtmf: Optional[List[str]] = None, ivr_path: Optional[List[str]] = None,
+                  ivr_at_s: Optional[float] = None,
                   engine: Optional[str] = None, voice_id: Optional[str] = None,
                   version: int = 1) -> Dict[str, Any]:
     """One persona block. Raises ``ValueError`` (exit 2) on an unknown choice."""
@@ -124,6 +126,21 @@ def build_persona(name: str, *, accent: Optional[str] = None,
         if emotion not in EMOTIONS:
             raise ValueError(f"unknown emotion {emotion!r}; one of {', '.join(EMOTIONS)}")
         p["emotion"] = emotion
+    if dtmf:
+        presses = []
+        for item in dtmf:
+            digits, sep, at = str(item).partition("@")
+            if not sep:
+                raise ValueError(f"--dtmf {item!r}: write DIGITS@SECONDS, e.g. 1234#@4.5")
+            try:
+                presses.append({"digits": digits, "at_s": float(at)})
+            except ValueError:
+                raise ValueError(f"--dtmf {item!r}: seconds must be a number") from None
+        p["dtmf"] = presses
+    if ivr_path:
+        p["ivr"] = {"menu_path": [str(x) for x in ivr_path]}
+        if ivr_at_s is not None:
+            p["ivr"]["at_s"] = float(ivr_at_s)
     if rate is not None:
         if float(rate) <= 0:
             raise ValueError("--rate must be above 0")
