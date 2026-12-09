@@ -273,6 +273,12 @@ a local mock server for the tools your agent calls during a simulated call
 Subcommands: `mock init`, `mock serve`, `mock calls`.
 >>>>>>> origin/main
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -291,6 +297,12 @@ build the simulated caller's persona: accent, background, line, interruptions, e
 
 Subcommands: `persona build`, `persona list`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -306,6 +318,12 @@ Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one o
 Arguments: `scenario`.
 
 Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
