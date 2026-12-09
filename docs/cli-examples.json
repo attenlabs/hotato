@@ -41,5 +41,21 @@
   ],
   "mock": [
     "hotato mock init toolmock.json"
+  ],
+  "judge": [
+    "hotato judge run --pack task-completion --transcript call.json",
+    "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
+  ],
+  "scenario": [
+    "hotato scenario generate --prompt agent-prompt.txt --out scenarios"
+  ],
+  "generate": [
+    "hotato generate --describe \"the caller interrupts while the agent reads back the refund\" --out tests"
+  ],
+  "suite": [
+    "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
+  ],
+  "dtmf": [
+    "hotato dtmf decode caller.wav --expect 4821#"
   ]
 }
