@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Set up - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<h1>Set up {{ project.name }}</h1>
+<p class="sub">hotato scores every call your voice agent takes and finds the talk-over, missed interruptions, dead air and slow replies in it.{% if free_calls %} Free: {{ free_calls }} scored calls a month, no card.{% endif %} <a href="/p/{{ project.id }}/?setup=skip">Go to the Overview</a></p>
+<p><strong>Next: connect your platform.</strong> Paste its API key below; hotato tests it, pulls your recent calls and scores each new call as it ends. No platform yet? <a href="/p/{{ project.id }}/upload">Upload recordings</a> instead.</p>
+
+<section class="card" aria-labelledby="s1" id="platform">
+<h2 id="s1">1. Pick your platform</h2>
+<div class="grid" role="list">
+{% for key, label in providers.items() %}
+<a class="stat" role="listitem" href="/p/{{ project.id }}/onboarding?provider={{ key }}#key" {% if key == provider %}aria-current="true"{% endif %}>
+  <div class="v sm">{{ label }}</div>
+  <div class="k">{% if conns.get(key) %}<span class="chip pass">key saved</span>{% elif key == provider %}<span class="chip">selected</span>{% endif %}</div>
+</a>
+{% endfor %}
+</div>
+</section>
+
+<section class="card" aria-labelledby="s2" id="key">
+<h2 id="s2">2. Paste your {{ providers[provider] if provider else 'platform' }} key</h2>
+{% if not provider %}
+<p class="muted">Pick a platform above.</p>
+{% else %}
+{% if key_error %}<p class="err" role="alert">{{ key_error }}</p>{% endif %}
+{% if conn %}<p><span class="chip pass">key saved</span>
+  {% if conn.last_test_at %}<span class="chip {{ 'pass' if conn.last_test_ok else 'fail' }}">{{ 'connected' if conn.last_test_ok else 'failed' }}</span>
+  <span class="muted">{{ conn.last_test_detail }} ({{ fmt_ts(conn.last_test_at) }})</span>{% endif %}</p>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/onboarding/connection" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}">
+  <div><label for="api_key">{{ 'Replace the' if conn else 'The' }} {{ key_hints[provider] }}</label>
+  <input id="api_key" name="api_key" type="password" autocomplete="off" required></div>
+  <div class="fit"><button type="submit">Save key</button></div>
+</form>
+{% if conn %}
+<form method="post" action="/p/{{ project.id }}/onboarding/{{ provider }}/test" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><p><button class="secondary" type="submit">Test connection</button></p>
+</form>
+{% endif %}
+<p class="muted">Keys are encrypted at rest and never shown again after saving.</p>
+{% else %}
+<p class="muted">An organisation owner saves platform keys.</p>
+{% endif %}
+{% endif %}
+</section>
+
+<section class="card" aria-labelledby="s3" id="pull">
+<h2 id="s3">3. Pull your calls</h2>
+{% if not conn %}
+<p class="muted">Save a key in step 2 first.</p>
+{% else %}
+{% include "_pull_job.html" %}
+{% if pull_result %}
+{% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ providers[provider] }}{% if pull_result.alerts %}; {{ pull_result.alerts }} alert{{ '' if pull_result.alerts == 1 else 's' }} fired{% endif %}.</p>
+{% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
+{% if pull_result.notes %}<ul class="muted">{% for n in pull_result.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if provider in pull_providers and ctx.can_run %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/{{ provider }}/pull" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="onboarding">
+  <p><button type="submit">Pull calls now</button></p>
+</form>
+<p class="muted">The first pull takes the newest calls of the last 7 days; later pulls take the calls created since. Each call is stored; a two-channel recording is scored and counted as a scored call on the plan. Set a schedule under <a href="/p/{{ project.id }}/settings#monitor">Settings &gt; Connections</a>.</p>
+{% endif %}
+{% if provider in ingest_providers %}
+{% include "_webhook_setup.html" %}
+{% endif %}
+{% if first_calls %}
+<h3 class="h3">Latest calls</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th class="num">Stability score</th><th>Incidents</th></tr></thead>
+<tbody>
+{% for c in first_calls %}
+<tr><td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a></td>
+<td>{{ c.agent_id or '-' }} <span class="muted">{{ c.stack }}</span></td>
+<td class="num">{{ fmt_dur(c.duration_s) }}</td><td class="num">{{ fmt_num(c.score) }}</td>
+<td>{% if c.n_incidents %}{{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+<p class="actions"><a class="btn" href="/p/{{ project.id }}/calls/{{ first_calls[0].id }}">Open the latest call</a>
+<a class="btn secondary" href="/p/{{ project.id }}/calls">All calls</a></p>
+{% endif %}
+{% endif %}
+</section>
+
+<section class="card" aria-labelledby="none" id="sample">
+<h2 id="none">Try it on a sample</h2>
+{% if sample_error %}<p class="err" role="alert">{{ sample_error }}</p>{% endif %}
+{% if sample_provider and ctx.can_run %}
+<p>Run a sample test: two simulated callers call your {{ providers[sample_provider] }} agent, one who takes the floor (the agent should stop) and one who backchannels (the agent should keep talking). Each call lands on the run page with its timeline, timing metrics and verdict.</p>
+<form method="post" action="/p/{{ project.id }}/onboarding/sample-run" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ sample_provider }}">
+  <div><label for="agent_id">Agent</label>
+  {% if sample_agents %}<select id="agent_id" name="agent_id">{% for a in sample_agents %}<option value="{{ a.id }}">{{ a.name or a.id }}{% if a.name %} ({{ a.id }}){% endif %}</option>{% endfor %}</select>
+  {% else %}<input id="agent_id" name="agent_id" placeholder="assistant or agent id" autocomplete="off" required>{% endif %}</div>
+  <div class="fit"><button type="submit">Run a sample test</button></div>
+</form>
+{% if sample_note %}<p class="muted">The agent list could not be read: {{ sample_note }}</p>{% endif %}
+{% elif ctx.can_run %}
+<p><a class="btn" href="/p/{{ project.id }}/tests/new">Run a sample test</a> Simulated callers call your agent; pick the target and the personas on the next page.</p>
+{% endif %}
+{% if demo_href %}<p><a class="btn secondary" href="{{ demo_href }}">Open the demo workspace</a> Example calls, runs and alerts from the bundled sample recordings, read-only.</p>{% endif %}
+{% if local_ui|default(none) %}
+{% include "_next_step.html" %}
+{% else %}
+<details><summary>Send results from your machine</summary>
+{% include "_next_step.html" %}
+</details>
+{% endif %}
+</section>
+{% endblock %}

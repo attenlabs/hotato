@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Account - hotato{% endblock %}
+{% block body %}
+<h1>Account</h1>
+<p class="muted">{{ user.email }}</p>
+{% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+
+<section class="card" aria-labelledby="pw"><h2 id="pw">Password</h2>
+{% if has_password %}
+<form method="post" action="/account/password">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="current">Current password</label>
+  <input id="current" name="current" type="password" autocomplete="current-password" required>
+  <label for="new">New password (at least 10 characters, not a common one)</label>
+  <input id="new" name="new" type="password" autocomplete="new-password" minlength="10" required>
+  <p><button type="submit">Change password</button> <span class="muted">Your other sessions are signed out.</span></p>
+</form>
+{% else %}<p class="muted">This account signs in with SSO or an emailed link; it has no password.</p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="tf"><h2 id="tf">Two-factor sign-in</h2>
+{% if codes %}
+<p class="ok" role="status">Two-factor sign-in is on. Keep these recovery codes somewhere safe; each works once and they are not shown again.</p>
+<ul class="mono">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ul>
+{% elif setup %}
+<p>Add this account to an authenticator app, then type the 6-digit code it shows.</p>
+<p>Setup key: <code class="token">{{ setup.secret }}</code></p>
+<p class="muted">Or open this link on the device with the app: <a href="{{ setup.uri }}">add to authenticator</a></p>
+<form method="post" action="/account/mfa/confirm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="mfa-code">Code</label>
+  <input id="mfa-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+  <p><button type="submit">Turn on</button></p>
+</form>
+{% elif mfa_on %}
+<p>On, with an authenticator app. Recovery codes left: {{ mfa_codes_left }}.</p>
+<form method="post" action="/account/mfa/recovery">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="rc-code">New recovery codes: type a current code</label>
+  <input id="rc-code" name="code" autocomplete="one-time-code" maxlength="20" required>
+  <p><button type="submit" class="secondary">Make new recovery codes</button></p>
+</form>
+{% if mfa_required %}<p class="muted">A workspace you belong to requires two-factor sign-in, so it stays on.</p>
+{% else %}
+<form method="post" action="/account/mfa/disable">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if has_password %}<label for="off-pw">Password</label>
+  <input id="off-pw" name="password" type="password" autocomplete="current-password" required>{% endif %}
+  <label for="off-code">Code</label>
+  <input id="off-code" name="code" autocomplete="one-time-code" maxlength="20" required>
+  <p><button type="submit" class="secondary">Turn off</button></p>
+</form>
+{% endif %}
+{% else %}
+<p>Off.{% if mfa_required %} A workspace you belong to requires it: you will set it up at your next sign-in.{% endif %}</p>
+<form method="post" action="/account/mfa/setup">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p><button type="submit">Set up two-factor sign-in</button></p>
+</form>
+{% endif %}
+</section>
+
+<section class="card" aria-labelledby="ss"><h2 id="ss">Sessions</h2>
+<div class="tablewrap"><table><thead><tr><th>Signed in</th><th>Last seen</th><th>How</th><th>Address</th><th>Browser</th><th></th></tr></thead><tbody>
+{% for s in sessions %}<tr><td>{{ fmt_ts(s.created_at) }}</td><td>{{ fmt_ts(s.last_seen_at) if s.last_seen_at else '-' }}</td>
+<td>{{ s.method }}{% if s.mfa %} + 2FA{% endif %}</td><td class="mono">{{ s.ip }}</td><td>{{ s.user_agent[:60] }}</td>
+<td>{% if s.id_hash == here %}<span class="chip">this session</span>{% else %}
+<form method="post" action="/account/sessions/{{ s.id_hash[:ref_len] }}/revoke" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Sign out</button></form>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+<form method="post" action="/account/sessions/revoke-others">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p><button type="submit" class="secondary">Sign out every other session</button></p>
+</form>
+</section>
+
+<section class="card" aria-labelledby="dt"><h2 id="dt">Your data</h2>
+<p><a href="/account/export.json">Download your personal data</a> (JSON).</p>
+<details><summary>Delete this account</summary>
+<p>Removes your account, sessions and sign-in factors now. Your call comments stay, signed "deleted account"; audit entries about you keep no name or address. Workspaces where you are the only owner must get another owner or be deleted first.</p>
+<form method="post" action="/account/delete">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="del-confirm">Type your email address to confirm</label>
+  <input id="del-confirm" name="confirm" type="email" autocomplete="off" required>
+  {% if has_password %}<label for="del-pw">Password</label>
+  <input id="del-pw" name="password" type="password" autocomplete="current-password" required>{% endif %}
+  {% if mfa_on %}<label for="del-code">Two-factor code</label>
+  <input id="del-code" name="code" autocomplete="one-time-code" maxlength="20" required>{% endif %}
+  <p><button type="submit" class="danger">Delete my account</button></p>
+</form>
+</details>
+</section>
+{% endblock %}
