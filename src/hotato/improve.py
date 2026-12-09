@@ -100,7 +100,9 @@ def sweep_proposer(spec: str):
 
 
 def cmd_proposer(command: str, *, timeout: float = 600.0):
-    argv = shlex.split(command)
+    from .replay import _split_command
+
+    argv = _split_command(command)
     if not argv:
         raise ValueError("--proposer cmd: needs a command")
 
