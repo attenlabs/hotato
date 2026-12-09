@@ -2197,32 +2197,13 @@ Hidden commands that still run as typed, and why:
 | `hotato pr create` | nothing | The GitHub Action posts the PR comment; hotato init --ci github installs it |
 | `hotato card` | nothing | The share card is no longer in the package |
 | `hotato synth` | nothing | Synthetic clip generation is no longer in the package |
-| `hotato test` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato assert` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato rubric` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato scenario` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato generate` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato conversation` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato suite` | nothing | The scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato production` | nothing | The production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato trace` | nothing | The voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato metrics` | nothing | The metric catalog moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato ui` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato serve` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato console` | nothing | Use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato ui-console` | nothing | The team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato cloud` | nothing | The team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato drive` | nothing | Re-running the live agent moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato telephony` | nothing | Placing calls moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato caller` | nothing | Scripted callers moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato load` | nothing | Load tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 
 ## Removed earlier
@@ -2283,32 +2264,13 @@ hotato issue was removed in 2.0.0: opening a GitHub issue is an outward write; o
 hotato pr create was removed in 2.0.0: the GitHub Action posts the PR comment; hotato init --ci github installs it
 hotato card was removed in 2.0.0: the share card is no longer in the package
 hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the package
-hotato test was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato assert was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato rubric was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato scenario was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato generate was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato conversation was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato suite was removed in 2.0.0: the scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato production was removed in 2.0.0: the production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato trace was removed in 2.0.0: the voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato metrics was removed in 2.0.0: the metric catalog moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato ui was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato serve was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato console was removed in 2.0.0: use: hotato check WAV --out report.html to write the report; the local viewer moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato ui-console was removed in 2.0.0: the team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato cloud was removed in 2.0.0: the team web app moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato drive was removed in 2.0.0: re-running the live agent moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato telephony was removed in 2.0.0: placing calls moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato caller was removed in 2.0.0: scripted callers moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato load was removed in 2.0.0: load tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 ```
 
@@ -4497,6 +4459,12 @@ Parses a platform webhook payload for the call id or recording locator, fetches 
 
 Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--stereo`, `--caller`, `--agent`, `--keep`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -4510,6 +4478,12 @@ hotato ingest --stack vapi --event payload.json
 a local mock server for the tools your agent calls during a simulated call
 
 Subcommands: `mock init`, `mock serve`, `mock calls`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -4525,6 +4499,12 @@ Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twi
 
 Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -4538,6 +4518,12 @@ hotato monitor run --stack vapi --once --rules rules.json
 build the simulated caller's persona: accent, background, line, interruptions, emotion
 
 Subcommands: `persona build`, `persona list`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -4554,6 +4540,12 @@ Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one o
 Arguments: `scenario`.
 
 Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -4693,6 +4685,8 @@ COMMAND = Command(
     run=run,
     extra="sim",              # the pip extra this command needs, if any
     requires=("kokoro",),     # modules that extra provides; missing = exit 2 with the install line
+    exit_codes=((0, "pass"), (1, "a check failed"), (2, "refused")),  # shown in --help and describe
+    examples=("hotato greet ana",),  # runnable lines; tests parse each one
 )
 ```
 
@@ -4702,12 +4696,22 @@ That is all: `hotato greet ana` runs, `hotato --help` lists it, and
 - Raise `ValueError` or `OSError` for bad input: the CLI prints one error line
   (or the JSON error object under `--format json`) and exits 2.
 - A missing `requires` module exits 2 with `pip install 'hotato[EXTRA]'`.
-- `listed=False` registers a command without listing it in `--help`.
+- `listed=False` registers a command without listing it in `--help`; `describe`
+  then reports it as `hidden`, otherwise `public`.
+- `--help` ends with the `exit_codes` line; `describe` carries the same codes.
+- Sub-subcommands may use `set_defaults(func=...)`: the `requires` check still
+  runs first, then that function runs instead of `run`.
 - If the name has a row in `src/hotato/retire.py` (`REMOVED`), the registered
   command replaces that row: the removal line stops printing and the command
   runs. `retire.REEXPOSED` lists the names the parity plan brings back.
-  Run `make gen` afterwards: `docs/RETIRED.md` drops the row.
 - A name `cli.py` already uses is refused (`hotato.commands.builtin_names()`).
+
+Then add an example for `hotato NAME` to `docs/cli-examples.json`, run
+`make gen` and commit `docs/CLI.md` and `llms-full.txt` (CI's gen-check fails
+otherwise). `docs/RETIRED.md` does not change: it lists the static table minus
+`retire.REEXPOSED`. Document your command on your own page
+(`docs/<YOUR-PACKAGE>.md`). After a merge, regenerate rather than hand-merge
+these files: `make gen`.
 
 Keep the module top to standard-library imports and `hotato.commands`: every
 module here is imported when `hotato --help` runs.
@@ -4720,7 +4724,8 @@ A separate Python package can register the same way through an entry point:
 greet = "my_package.greet_command"
 ```
 
-A third-party plugin that fails to import is skipped with one stderr line.
+A third-party plugin that fails to import, reuses a built-in name or whose
+`configure` raises is skipped with one stderr line; the other commands run.
 
 ## 2. Declare the extra
 

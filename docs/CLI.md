@@ -261,6 +261,12 @@ Parses a platform webhook payload for the call id or recording locator, fetches 
 
 Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--stereo`, `--caller`, `--agent`, `--keep`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -274,6 +280,12 @@ hotato ingest --stack vapi --event payload.json
 a local mock server for the tools your agent calls during a simulated call
 
 Subcommands: `mock init`, `mock serve`, `mock calls`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -289,6 +301,12 @@ Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twi
 
 Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
 
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
 Example:
 
 ```bash
@@ -302,6 +320,12 @@ hotato monitor run --stack vapi --once --rules rules.json
 build the simulated caller's persona: accent, background, line, interruptions, emotion
 
 Subcommands: `persona build`, `persona list`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 
@@ -318,6 +342,12 @@ Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one o
 Arguments: `scenario`.
 
 Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-test`, `--parallel`, `--seed`, `--repetitions`, `--out`, `--agent`, `--created-at`, `--chat`, `--egress-opt-in`, `--audio`, `--tts`, `--piper-voices`, `--noise-dir`, `--audio-rate`, `--augment-backend`, `--persona`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
 
 Example:
 

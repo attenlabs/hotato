@@ -2560,8 +2560,14 @@ def _describe_subcommand(name: str, parser: argparse.ArgumentParser, prefix: str
         # Top-level commands carry their surface: "public" (listed in
         # --help) or "hidden" (runs as typed, not listed). Nested subcommands
         # inherit the surface of their top-level parent.
-        out["surface"] = "public" if name in _PUBLIC_SURFACE else "hidden"
+        reg = _commands.get(name)
+        listed = name in _PUBLIC_SURFACE or (reg is not None and reg.listed)
+        out["surface"] = "public" if listed else "hidden"
         out["canonical"] = name
+        if reg is not None:
+            # a command a package registered (hotato.commands) states its own codes
+            out["registered"] = True
+            out["exit_codes"] = [{"code": c, "meaning": m} for c, m in reg.exit_codes]
     row = _retire.removed_row(full_name.split())
     if row is not None:
         out["removed"] = {"in": row.removed_in, "replacement": row.new, "note": row.why}
@@ -2575,7 +2581,8 @@ def _describe_subcommand(name: str, parser: argparse.ArgumentParser, prefix: str
     return out
 
 
-def build_capability_manifest() -> dict:
+def build_capability_manifest(include_registered: bool = True,
+                              entry_points: bool = True) -> dict:
     """Generate the CAPABILITY MANIFEST straight from ``build_parser()``'s own
     argparse structure: every subcommand's name, purpose, argument list, and
     documented exit codes, plus the tool version and the two schema URLs. This
@@ -2585,8 +2592,13 @@ def build_capability_manifest() -> dict:
     drift from the real flags; it is otherwise pure and deterministic."""
     from importlib import resources
 
-    parser = build_parser()
-    registered = _commands.registered_names()
+    parser = build_parser(include_registered=include_registered, entry_points=entry_points)
+    if not include_registered:
+        registered = frozenset()
+    elif entry_points:
+        registered = _commands.registered_names()
+    else:
+        registered = frozenset(c.name for c in _commands.in_package())
     subs_action = None
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
@@ -2878,9 +2890,12 @@ class _SurfaceRouter:
         return getattr(self._action, attr)
 
 
-def build_parser(include_registered: bool = True) -> argparse.ArgumentParser:
+def build_parser(include_registered: bool = True,
+                 entry_points: bool = True) -> argparse.ArgumentParser:
     """The whole CLI. ``include_registered=False`` leaves out the commands
-    packages register through hotato.commands (the built-ins only)."""
+    packages register through hotato.commands (the built-ins only);
+    ``entry_points=False`` keeps this package's own commands and leaves out
+    third-party plugins (what the generated docs describe)."""
     p = argparse.ArgumentParser(
         prog="hotato",
         description=(
@@ -5528,7 +5543,7 @@ def build_parser(include_registered: bool = True) -> argparse.ArgumentParser:
     # hotato.commands entry point): registered after the built-ins, which
     # they may not shadow. See docs/CONTRIBUTING-PACKAGES.md.
     if include_registered:
-        _commands.register_into(sub)
+        _commands.register_into(sub, None if entry_points else _commands.in_package())
 
     # The lab listing (`hotato lab --help`) renders from the (name, help)
     # pairs the router collected while the commands above registered.
