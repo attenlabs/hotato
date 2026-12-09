@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato persona build --language LOCALE`: a simulated caller in another language (Kokoro voices for the locales listed by `hotato persona list`).
 - `hotato persona build --dtmf --ivr-path` and `hotato dtmf decode`: keypad presses and IVR menu paths for a simulated caller, and a decoder that reads the keys back out of a WAV to check them.
 - `hotato mock init|serve|calls`: a local mock server for the tools a voice agent calls during a simulated call, with conditional canned responses, delays, a seeded failure rate and a JSONL call log you can assert on (`--expect-tool`). Standard library only.
 - `hotato simulate` is back: render a scenario into labelled `origin=simulated` conversations, run its variation matrix, voice the caller with `--audio` (tone, Piper or Kokoro voices, background noise, phone-line effects, DTMF), or drive a chat agent with `--chat`. It is a registered command (`src/hotato/sim/`, `src/hotato/commands/simulate.py`); the removal line for `simulate` is gone. See `docs/SIMULATE.md`.

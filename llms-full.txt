@@ -8652,6 +8652,7 @@ hotato simulate demo.scenario.json --persona persona.json --audio --tts kokoro -
 | Choice | What it does |
 |---|---|
 | `--accent` | picks the caller's voice for the chosen engine (Kokoro and Piper voices; `persona list` shows the labels) |
+| `--language` | the caller's language as a locale (es-ES, fr-FR, ja-JP, ...): picks a Kokoro voice for it; the scenario's scripted lines must be written in that language |
 | `--background` | a noise bed at an SNR: quiet, office, cafe, call-centre, street, car, crowd, wind, or `file` (your own clips under `--noise-dir`, e.g. MUSAN; nothing is bundled or downloaded) |
 | `--line` | the phone line: clean, phone (G.711 mu-law, 8 kHz), landline (A-law, narrowband), poor (mu-law with 5% packet loss and clipping) |
 | `--interruption` | none, occasional or frequent; adds barge-ins only when the scenario declares none |
