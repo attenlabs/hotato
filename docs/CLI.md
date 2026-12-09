@@ -26,10 +26,13 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`doctor`](#hotato-doctor) | check this machine is ready: |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
+| [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
+| [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
@@ -257,6 +260,28 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
+<a id="hotato-doctor"></a>
+
+## hotato doctor
+
+check this machine is ready: Python, results store, local model server, each command's extra, external tools and cached weights
+
+Arguments: `legacy_input`.
+
+Flags: `--for`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato doctor --for judge
+```
+
 <a id="hotato-dtmf"></a>
 
 ## hotato dtmf
@@ -318,6 +343,26 @@ hotato judge run --pack task-completion --transcript call.json
 hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
 ```
 
+<a id="hotato-load"></a>
+
+## hotato load
+
+Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. `load caller run` places caller programs over the WebSocket sidecar; `load telephony run` drives provider call lifecycles. `verify` re-derives the verdict offline from the package.
+
+Subcommands: `load telephony`, `load caller`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/
+```
+
 <a id="hotato-mock"></a>
 
 ## hotato mock
@@ -336,6 +381,26 @@ Example:
 
 ```bash
 hotato mock init toolmock.json
+```
+
+<a id="hotato-models"></a>
+
+## hotato models
+
+list or pull local model weights (an Ollama model, Kokoro voices, Whisper)
+
+Subcommands: `models list`, `models pull`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato models pull qwen2.5:7b
 ```
 
 <a id="hotato-persona"></a>
