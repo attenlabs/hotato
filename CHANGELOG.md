@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `hotato import <vendor>` is back: bring a Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura test library over from its export file or, with `--api`, its read API (the key comes from the vendor's environment variable and is never printed). Each test becomes a `simulate` scenario, a conversation-test listed in `suite.json` for `suite run`, a rubrics file for `judge run`, and a persona file for `simulate --persona` where the source names an accent, language, emotion or background; vendor checks go to `assertions.json` (`judge assert`) and `rubrics.json` (`judge run`). `import-report.json` lists every field that did not map, with its value and the reason. The removal line for `import` is gone. See `docs/IMPORT.md`.
 - A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
 - One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. Steps for `ui` and `prove --ab` turn on when those commands are registered.
 - `docs/EGRESS.md` is rewritten for the current package: every module that can open a connection, start a server or download weights, with the command or flag that turns it on and its default. A test fails when a module with a network path is not listed.

@@ -78,3 +78,12 @@ def test_no_arguments_never_fails_with_a_crash(name, capsys, tmp_path, monkeypat
         rc = stop.code
     capsys.readouterr()
     assert rc in (0, 2, None), f"hotato {name} with no arguments exited {rc}"
+
+
+def test_import_is_registered_and_keeps_the_contract(capsys):
+    # restored in 2.x: `hotato import VENDOR` runs instead of printing its 1.27 removal line
+    assert "import" in NAMES
+    out = _help(["import"], capsys)
+    assert out.count("Exit codes:") == 1
+    for vendor in ("bluejay", "roark", "coval", "vapi", "elevenlabs", "cekura"):
+        assert vendor in out

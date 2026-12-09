@@ -96,5 +96,9 @@
   ],
   "cloud": [
     "hotato cloud serve --host 127.0.0.1 --port 8080"
+  ],
+  "import": [
+    "hotato import coval test-set.csv --out hotato-tests/coval",
+    "hotato import vapi --api --id SUITE_ID"
   ]
 }

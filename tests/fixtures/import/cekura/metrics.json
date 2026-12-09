@@ -1,0 +1,8 @@
+[
+  {"id": 7, "name": "Confirms slot", "type": "llm_judge", "eval_type": "binary",
+   "prompt": "Did the agent confirm the new slot back to the caller?", "simulation_enabled": true},
+  {"id": 9, "name": "CSAT", "type": "custom_prompt", "eval_type": "numeric",
+   "description": "Rate caller satisfaction 1-5"},
+  {"id": 11, "name": "Talk ratio", "type": "custom_code", "eval_type": "numeric",
+   "custom_code": "def evaluate(t):\n    return 0.5", "function_name": "evaluate"}
+]
