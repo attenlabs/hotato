@@ -27,27 +27,11 @@
   "init": [
     "hotato init --agents"
   ],
-  "load": [
-    "hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/"
-  ],
   "pr": [
     "hotato pr comment result.json --out pr-report.md"
   ],
   "record": [
     "hotato record render result.json --all --out records"
-  ],
-  "simulate": [
-    "hotato simulate --example --out ./sim"
-  ],
-  "persona": [
-    "hotato persona list"
-  ],
-  "mock": [
-    "hotato mock init toolmock.json"
-  ],
-  "judge": [
-    "hotato judge run --pack task-completion --transcript call.json",
-    "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
   ],
   "scenario": [
     "hotato scenario generate --prompt agent-prompt.txt --out scenarios"
@@ -58,7 +42,33 @@
   "suite": [
     "hotato suite run smoke.suite.json --agent support-v3 --out suite-out"
   ],
+  "simulate": [
+    "hotato simulate --example --out ./sim"
+  ],
+  "persona": [
+    "hotato persona list"
+  ],
+  "mock": [
+    "hotato mock init toolmock.json"
+  ],
+  "redteam": [
+    "hotato redteam --list",
+    "hotato redteam --chat http://localhost:8080/chat"
+  ],
   "dtmf": [
     "hotato dtmf decode caller.wav --expect 4821#"
+  ],
+  "judge": [
+    "hotato judge run --pack task-completion --transcript call.json",
+    "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
+  ],
+  "load": [
+    "hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/"
+  ],
+  "doctor": [
+    "hotato doctor --for judge"
+  ],
+  "models": [
+    "hotato models pull qwen2.5:7b"
   ]
 }

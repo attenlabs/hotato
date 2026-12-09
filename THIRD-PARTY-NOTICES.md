@@ -21,6 +21,7 @@ How a component reaches you:
 | Component | Licence | Used for | Notes |
 |---|---|---|---|
 | Silero VAD (the bundled voice-activity model file) | MIT ([silero-vad](https://github.com/snakers4/silero-vad/blob/master/LICENSE)) | `--backend neural` cross-check (`[neural]`) | Shipped unmodified. Attribution in `NOTICE` and the notice file next to the model. |
+| Red-team probe wording (`hotato redteam`) | MIT for the PyRIT families, Apache-2.0 for the garak families | The caller turns in `src/hotato/redteam/probes.py` | Adapted and rewritten from garak and PyRIT probe families. Attribution in `NOTICE`; licence texts in `LICENSES/garak-Apache-2.0.txt` and `LICENSES/PyRIT-MIT.txt`. |
 
 ## Simulated callers: voices, ears and noise
 
