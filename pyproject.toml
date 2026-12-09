@@ -25,6 +25,7 @@ keywords = [
     "offline", "barge-in", "interruption", "talk-over", "turn-taking", "reliability",
     "vapi", "retell", "twilio", "livekit", "pipecat",
     "turn-detection", "endpointing", "dead-air", "latency", "call-recording",
+    "mcp", "claude-code", "agent-skills", "ai-agents",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

@@ -1,6 +1,7 @@
 # AGENTS.md
 
 <!-- hotato:init:begin -->
+<!-- hotato:agents-block v1 -->
 ## hotato: voice-call turn-taking checks
 
 This repo checks its voice agent's recorded calls with hotato (stack: pipecat).

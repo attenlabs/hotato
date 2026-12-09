@@ -14,7 +14,7 @@ authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
     "mcp", "mcp-server", "model-context-protocol", "voice-agents", "hotato",
     "voice-ai", "ai-agents", "llm-eval", "regression-testing", "barge-in",
-    "turn-taking",
+    "turn-taking", "claude-code", "agent-skills",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

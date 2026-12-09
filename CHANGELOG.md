@@ -9,6 +9,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Added
+- `scripts/check_public_surfaces.py` also checks the MCP registry entry (`server.json` and its package versions), the Claude Code plugin files (`plugin.json` and the marketplace entry) and the `hotato-mcp` package against the release version offline; with `--online` it also reads the registry's latest entry, the `hotato-mcp` PyPI release, the plugin files on the default branch and the GitHub release (published and marked latest). Without `--online` it opens no connection.
+- The block `hotato init` and `hotato init --agents` write into AGENTS.md (and CLAUDE.md or `.cursorrules`) carries one fixed line, `<!-- hotato:agents-block v1 -->`, right after its begin marker. A re-run leaves the file byte-identical; an older block gains the line once.
+- PyPI keywords `mcp`, `claude-code`, `agent-skills` and `ai-agents` on `hotato` (and `claude-code`, `agent-skills` on `hotato-mcp`); the plugin keywords name the stacks it covers: `vapi`, `retell`, `livekit`, `pipecat`.
 - A contract test over every registered command: the order of `hotato --help`, one `Exit codes:` line per help, the structured JSON error and exit 2 on a usage error, and no crash with no arguments.
 - One test runs the whole chain offline: `scenario generate`, `simulate` with a persona and a tool mock, `judge`, the results store, a `monitor` alert, `pin` and `prove`. Steps for `ui` and `prove --ab` turn on when those commands are registered.
 - `docs/EGRESS.md` is rewritten for the current package: every module that can open a connection, start a server or download weights, with the command or flag that turns it on and its default. A test fails when a module with a network path is not listed.

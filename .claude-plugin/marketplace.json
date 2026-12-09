@@ -21,7 +21,11 @@
         "ci",
         "skills",
         "turn-taking",
-        "barge-in"
+        "barge-in",
+        "vapi",
+        "retell",
+        "livekit",
+        "pipecat"
       ]
     }
   ]
