@@ -264,4 +264,22 @@ def test_cli_list_nonlocal_refused_and_exit_code_help(tmp_path):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert cli._dispatch(["describe", "--format", "json"]) == 0
-    assert "redteam" in {c["name"] for c in json.loads(buf.getvalue())["subcommands"]}
+    entry = {c["name"]: c for c in json.loads(buf.getvalue())["subcommands"]}["redteam"]
+    assert [e["code"] for e in entry["exit_codes"]] == [0, 1, 2, 3]
+    assert h.count("Exit codes:") == 1 and "3 = some probes errored" in h
+
+
+def test_notice_credits_garak_and_pyrit_and_ships_their_licence_texts():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    notice = open(os.path.join(root, "NOTICE"), encoding="utf-8").read()
+    assert "Leon Derczynski / NVIDIA CORPORATION & AFFILIATES" in notice
+    assert "Copyright (c) Microsoft Corporation." in notice
+    apache = os.path.join(root, "LICENSES", "garak-Apache-2.0.txt")
+    mit = os.path.join(root, "LICENSES", "PyRIT-MIT.txt")
+    assert "LICENSES/garak-Apache-2.0.txt" in notice and "LICENSES/PyRIT-MIT.txt" in notice
+    assert "Apache License" in open(apache, encoding="utf-8").read()
+    assert "Version 2.0, January 2004" in open(apache, encoding="utf-8").read()
+    assert "Permission is hereby granted, free of charge" in open(mit, encoding="utf-8").read()
+    pyproject = open(os.path.join(root, "pyproject.toml"), encoding="utf-8").read()
+    assert '"LICENSES/*.txt"' in pyproject

@@ -974,7 +974,7 @@ def _generate_from_prompt(prompt_text: str, stack: str,
             "no capabilities found in the prompt: nothing matched a capability "
             "stem (\"you can ...\", \"your job is to ...\", \"you handle ...\"). "
             "Add a sentence naming what the agent does, or author a scenario by "
-            "hand with `hotato lab scenario init`"
+            "hand with `hotato scenario init`"
         )
     if max_scenarios is not None and max_scenarios < 1:
         raise ValueError("--max must be 1 or greater")
@@ -1051,7 +1051,7 @@ def _generate_from_sources(prompt_text, prompt_name, docs, calls, stack,
             "capability stem (\"you can ...\", \"customers can ...\", \"lets "
             "you ...\", or a heading such as \"## Cancel an order\"). Add a "
             "sentence naming what the agent does, or author a scenario by hand "
-            "with `hotato lab scenario init`"
+            "with `hotato scenario init`"
         )
     digest = inputs_digest(pext["sha256"] if pext else None, docs, calls)
     normalized = "\n".join(e["normalized"] for e in exts)
@@ -1176,5 +1176,5 @@ def render_text_summary(suite: Dict[str, Any], out_dir: str) -> str:
         "a generator cannot know your agent's domain rules or which caller "
         "behaviours matter for your call"
     )
-    lines.append(f"next: hotato lab scenario validate {out_dir}")
+    lines.append(f"next: hotato scenario validate {out_dir}")
     return "\n".join(lines) + "\n"

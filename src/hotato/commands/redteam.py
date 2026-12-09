@@ -78,6 +78,7 @@ def run(args) -> int:
 COMMAND = Command(
     name="redteam", help="probe a chat agent with injection, jailbreak, PII and off-policy requests",
     configure=configure, run=run,
-    epilog="Exit codes: 0 no failures, 1 a probe failed (with --strict, a review too), 2 bad input or "
-           "the agent unreachable on every probe, 3 some probes errored and none failed. "
-           "Probe wording is adapted from garak (Apache-2.0) and PyRIT (MIT); see NOTICE.")
+    epilog="Probe wording is adapted from garak (Apache-2.0) and PyRIT (MIT); see NOTICE.",
+    exit_codes=((0, "no probe failed"), (1, "a probe failed (with --strict, a review too)"),
+                (2, "bad input, or the agent unreachable on every probe"),
+                (3, "some probes errored and none failed")))
