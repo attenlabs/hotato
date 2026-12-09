@@ -90,3 +90,12 @@ def test_language_picks_a_kokoro_voice(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert run(["persona", "build", "fr", "--language", "fr-FR", "--out", "p.json"], capsys)[0] == 0
     assert json.loads((tmp_path / "p.json").read_text())["voice"]["id"] == "ff_siwis"
+
+
+def test_language_and_dtmf_flags_work_together(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert run(["persona", "build", "both", "--language", "es-ES", "--dtmf", "12#@1.0",
+                "--ivr-path", "1,2", "--out", "p.json"], capsys)[0] == 0
+    got = json.loads((tmp_path / "p.json").read_text())
+    assert got["voice"]["engine"] == "kokoro"
+    assert got["dtmf"] == [{"digits": "12#", "at_s": 1.0}] and got["ivr"]["menu_path"] == ["1", "2"]
