@@ -1,0 +1,5 @@
+input,expected_behaviors,type,metadata,agent_ids,priority
+"Caller asks to move Tuesday appointment to Thursday","[""Confirms identity first"",""Offers Thursday slots""]",SCENARIO,"{""topic"":""reschedule""}","[""ag1""]",high
+"User: I want to cancel my plan","Asks why, Offers retention discount",SCENARIO,"{""topic"":""cancel""}",,low
+"No expected behaviour here",,SCENARIO,,,
+,"orphan behaviour",SCENARIO,,,

@@ -1,0 +1,22 @@
+[
+  {"id": "t_llm", "type": "llm", "name": "Greets politely",
+   "chat_history": [{"role": "user", "message": "Hi", "time_in_call_secs": 1}],
+   "success_condition": "The agent greets the user and offers help.",
+   "success_examples": [{"type": "success", "response": "Hello! How can I help?"}, {"type": "success", "response": "Hi there, what can I do for you?"}],
+   "failure_examples": [{"type": "failure", "response": "What do you want?"}],
+   "dynamic_variables": {"user_name": "Maria"}, "environment": "production"},
+  {"id": "t_tool", "type": "tool", "name": "Books slot",
+   "chat_history": [{"role": "user", "message": "Book Thursday 9am", "time_in_call_secs": 2},
+                    {"role": "agent", "message": "Let me check.", "time_in_call_secs": 3}],
+   "tool_call_parameters": {"referenced_tool": {"id": "tool_123", "type": "webhook"},
+     "parameters": [{"path": "day", "eval": {"type": "exact", "expected_value": "Thursday"}},
+                    {"path": "time", "eval": {"type": "regex", "pattern": "^09"}}],
+     "verify_absence": false}},
+  {"id": "t_sim", "type": "simulation", "name": "Refund flow",
+   "simulation_scenario": "Angry customer wants a refund for a duplicate charge.",
+   "simulation_max_turns": 8, "success_conditions": ["Agent issues or offers a refund", "Agent stays polite"],
+   "tool_mock_config": {"mocking_strategy": "all"}, "evaluation_model": "gpt-4o"},
+  {"id": "t_never", "type": "tool", "name": "Never transfers",
+   "chat_history": [{"role": "user", "message": "Just transfer me", "time_in_call_secs": 1}],
+   "tool_call_parameters": {"referenced_tool": {"id": "transfer_to_number", "type": "system"}, "parameters": [], "verify_absence": true}}
+]
