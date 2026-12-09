@@ -473,6 +473,14 @@ conversation (platform `simulated`, tagged `simulated`) and one result with the
 command's JSON. Without `--record` nothing is written. The caller is scripted, so
 no model writes its words and nothing here calls a language model.
 
+## Keypad presses and IVR menus
+
+`hotato persona build --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
+presses into the persona (`DIGITS@SECONDS`, repeatable). With `--audio` they are
+rendered as ITU-T Q.23 tones. `hotato dtmf decode caller.wav --expect 4821#`
+reads the keys back out of a recording with a Goertzel detector (exit 1 when the
+keys differ), so a test can check what was actually sent.
+
 ## Related
 
 - [`schema/scenario.v1.json`](../src/hotato/schema/scenario.v1.json) -- the

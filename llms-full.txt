@@ -4224,9 +4224,15 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
+| [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
+| [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
+| [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
+| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
 
 <a id="hotato-connect"></a>
 
@@ -4449,6 +4455,87 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
+<a id="hotato-dtmf"></a>
+
+## hotato dtmf
+
+read the keypad presses out of a recording
+
+Subcommands: `dtmf decode`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato dtmf decode caller.wav --expect 4821#
+```
+
+<a id="hotato-generate"></a>
+
+## hotato generate
+
+write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call
+
+Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`, `--knowledge`, `--max`, `--name`, `--call-id`, `--out`, `--force`, `--llm`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
+```
+
+<a id="hotato-judge"></a>
+
+## hotato judge
+
+Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
+
+Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato judge run --pack task-completion --transcript call.json
+hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
+```
+
+<a id="hotato-load"></a>
+
+## hotato load
+
+Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. `load caller run` places caller programs over the WebSocket sidecar; `load telephony run` drives provider call lifecycles. `verify` re-derives the verdict offline from the package.
+
+Subcommands: `load telephony`, `load caller`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato load caller run plan.json --out load-out --target-ws ws://127.0.0.1:8765/
+```
+
 <a id="hotato-mock"></a>
 
 ## hotato mock
@@ -4489,6 +4576,26 @@ Example:
 hotato persona list
 ```
 
+<a id="hotato-scenario"></a>
+
+## hotato scenario
+
+write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files
+
+Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato scenario generate --prompt agent-prompt.txt --out scenarios
+```
+
 <a id="hotato-simulate"></a>
 
 ## hotato simulate
@@ -4509,6 +4616,26 @@ Example:
 
 ```bash
 hotato simulate --example --out ./sim
+```
+
+<a id="hotato-suite"></a>
+
+## hotato suite
+
+run a suite.v1 of conversation-tests and write a per-dimension report
+
+Subcommands: `suite run`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato suite run smoke.suite.json --agent support-v3 --out suite-out
 ```
 
 
@@ -4692,6 +4819,14 @@ Each package has an extra in `pyproject.toml` under
 `sso`, `cloud`, `scenarios`, `load`, `redteam`, `improve`, `integrations`. Add
 your dependencies to your own extra with a lower bound and a comment naming
 each licence. An empty extra means the package needs only the standard library.
+
+hotato supports Python 3.9 to 3.13. When a dependency does not publish for part
+of that range, give it an environment marker instead of letting the install
+fail, for example `'kokoro>=0.9; python_version >= "3.10" and python_version < "3.13"'`.
+On the other Pythons the extra installs without it, and your command's
+`requires` makes the command exit 2 with the install line. Add the new extra's
+requirements to `all` too: `tests/test_extras.py` checks that `all` is the
+union of every extra except `dev` and the two diarization alternatives.
 
 ## 3. Keep results in the store
 
@@ -6430,6 +6565,66 @@ machine unless you pull it from your own stack
 
 
 ================================================================================
+FILE: docs/JUDGE.md
+================================================================================
+
+# hotato judge
+
+`hotato judge` scores what a call said, not when it said it. It has two lanes that never mix.
+
+| Lane | Commands | Answer |
+|---|---|---|
+| Model-judged | `judge run`, `judge packs`, `judge calibrate` | a local model's verdict; labelled non-deterministic |
+| Deterministic | `judge assert`, `judge assert-packs` | same input, same answer |
+
+Model-judged results are never merged into the timing verdicts of `hotato check`, never blended into a score, and advisory unless you pass `--gate`.
+
+## What it judges
+
+| Question | Pack | Needs |
+|---|---|---|
+| Did the agent finish the task? | `task-completion` | transcript |
+| Did it state anything the knowledge file does not support? | `hallucination` | transcript, `--knowledge FILE` |
+| How did the caller's sentiment move? | `sentiment-trajectory` | transcript |
+| Did it follow its instructions? | `instruction-following` | transcript |
+| Resolution, empathy, CSAT proxy, disclosure read | `call-resolution`, `empathy`, `csat-proxy`, `compliance-disclosure-read` | transcript |
+
+`hotato judge packs` lists them. Your own rubrics go in a file given with `--rubrics`.
+
+## Run
+
+```
+hotato judge run --pack task-completion --transcript call.json
+hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
+hotato judge run --rubrics rubrics.yaml --transcript call.json --trace spans.jsonl --gate
+```
+
+The transcript is a JSON array of `{"role", "text"}` turns. Exit codes: 0 ran (advisory), 1 a FAIL under `--gate`, 2 unusable input or the judge could not run.
+
+`--save` records each result in the local results store (`judgments` table, with the model name).
+
+## The model
+
+The judge is a local model server with an OpenAI-compatible API (Ollama, llama.cpp, vLLM, LM Studio), found through `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` (see `docs/CONTRIBUTING-PACKAGES.md`). `--judge openai-compat:URL#MODEL` or `$HOTATO_JUDGE` names one directly. A host off this machine is refused unless `--judge-egress-opt-in`. No hosted per-call service is used.
+
+Verdicts are cached by content; a cache hit replays byte for byte. `--no-cache` asks the model again and shows any difference. `--no-store` skips the cache.
+
+## Assertions
+
+```
+hotato judge assert-packs
+hotato judge assert --pack pii-leak --transcript call.json
+hotato judge assert --assertions asserts.yaml --stereo call.wav
+```
+
+These are exact checks on a transcript, a trace or the call timing, and exit 1 when one fails.
+
+## Calibrate
+
+`hotato judge calibrate --labeled DIR` scores a human-labelled folder and writes the agreement with a held-out split.
+
+
+================================================================================
 FILE: docs/LATENCY-STAGES.md
 ================================================================================
 
@@ -6535,6 +6730,139 @@ The GenAI names follow the OpenTelemetry GenAI semantic conventions v0.1.0
 
 Related: [`docs/latency-waterfall.md`](latency-waterfall.md) (per-hop waterfall
 for one scored call), [`docs/integrations-pipecat-livekit.md`](integrations-pipecat-livekit.md).
+
+
+================================================================================
+FILE: docs/LOAD.md
+================================================================================
+
+# Load tests
+
+`hotato load` runs a declared workload against a voice agent and judges it against declared limits: how many calls at once, how fast calls arrive, how the stages ramp, the latency percentiles, and the failure rate. It needs no install beyond hotato.
+
+```
+hotato load caller run PLAN.json --out DIR --target-ws ws://127.0.0.1:8765/ [--allow-remote]
+hotato load caller verify DIR
+hotato load telephony run PLAN.json --out DIR
+hotato load telephony verify DIR
+```
+
+| Family | What each call is | Transport |
+|---|---|---|
+| `caller` | a full caller program (script or local model) | the WebSocket caller sidecar (`--target-ws`) |
+| `telephony` | a provider call lifecycle | the provider named in the plan (`local` for a dry run) |
+
+A run writes one package: `summary.json` (or `result.json` for `caller`) with per-stage and total counts, p50, p95 and max for scheduling delay, creation and terminal time, the dropped-start rate and the completion rate, plus one child package per started call and an HTML report. `verify` recomputes every number and the verdict from the children, offline.
+
+Exit codes: 0 every declared limit held, 1 a limit failed, 2 the plan was refused, the package did not verify, or no limit was declared (a run with no limits is inconclusive).
+
+Remote targets need `--allow-remote` and a `safety.remote_execution` block (endpoint, `max_calls`, `external_cost_state`, and the fixed acknowledgement phrase `I_ACCEPT_REMOTE_CALL_SIDE_EFFECTS_AND_UNOBSERVABLE_EXTERNAL_COST`). Header secrets come only from `--header-env HEADER=ENV_VAR`; they are never written to a package. A concurrent load over one LiveKit room is not supported; use a sidecar.
+
+
+Hotato schedules calls in either a closed concurrency model or an open arrival
+model. It preserves one verifiable child package per started call. Provider
+completion, delivered-media evidence, tool/state evidence, scheduling loss,
+and recovery remain separate measurements.
+
+## Caller plan
+
+```json
+{
+  "schema": "hotato.caller-load-plan.v1",
+  "id": "checkout-load",
+  "caller_plan": {"schema": "hotato.caller-plan.v1", "id": "book", "mode": "scripted", "start": "bye",
+    "nodes": [{"id": "bye", "type": "hangup", "reason": "scenario_complete"}],
+    "limits": {"max_duration_ms": 5000, "max_cost_microusd": 0}},
+  "stages": [
+    {"id": "warm", "model": "closed", "concurrency": 2, "calls": 10},
+    {"id": "ramp", "model": "closed", "concurrency": 10, "calls": 50},
+    {"id": "spike", "model": "open", "arrival_rate_per_second": 4, "duration_seconds": 30, "max_in_flight": 40}
+  ],
+  "slos": {"min_completion_rate": 0.99, "max_p95_duration_ms": 8000, "max_dropped_start_rate": 0.01}
+}
+```
+
+Limits for a caller plan: `min_completion_rate`, `max_p95_duration_ms`, `max_p95_scheduling_delay_ms`, `max_dropped_start_rate`, `max_blocked_error_rate`, `min_child_verification_rate`, `min_evidence_complete_rate`.
+
+## Telephony plan
+
+```json
+{
+  "schema": "hotato.load-plan.v2",
+  "id": "refund-release",
+  "call": {
+    "schema": "hotato.telephony-call.v1",
+    "id": "base",
+    "provider": "vapi",
+    "to": "+15551234567",
+    "agent_id": "agent-id",
+    "phone_number_id": "phone-id"
+  },
+  "stages": [
+    {"name": "warm", "phase": "warmup", "model": "closed", "concurrency": 2, "calls": 10},
+    {"name": "spike", "phase": "spike", "model": "open", "arrival_rate_per_second": 4, "duration_seconds": 30, "max_in_flight": 40},
+    {"name": "recover", "phase": "recovery", "model": "closed", "concurrency": 4, "calls": 20}
+  ],
+  "safety": {
+    "max_calls": 150,
+    "estimated_cost_per_call_usd": 0.05,
+    "max_estimated_cost_usd": 7.50,
+    "allowed_destinations": ["+1555"],
+    "stop_file": ".hotato/STOP"
+  },
+  "slos": {
+    "max_dropped_start_rate": 0.01,
+    "max_p95_scheduling_delay_seconds": 0.25,
+    "min_lifecycle_completion_rate": 0.99,
+    "min_evidence_complete_rate": 0.99
+  }
+}
+```
+
+An open stage does not queue work when its generator is saturated. It records a
+`generator_saturated` dropped start so coordinated omission remains visible.
+Closed stages keep a fixed number of calls in flight and start a replacement
+only after one finishes.
+
+The safety block is evaluated before a provider call. Twilio, Vapi, and Retell
+workloads require a v2 plan with a positive per-call estimate, a positive total
+budget, and a non-empty destination allowlist. Omitting any one refuses the
+workload before the first provider request. Destination prefixes, a hard call
+ceiling, and an operator stop file bound execution. Hotato performs zero
+automatic create retries because the provider-neutral interface has no shared
+idempotency guarantee.
+
+Each `calls/*/manifest.json` binds redacted lifecycle receipts and any evidence
+export to the provider, provider-namespaced call pseudonym, normalized call
+digest, and normalized workload digest. The four evidence states are
+`PRESENT`, `MISSING`, `UNSUPPORTED`, and `UNOBSERVABLE`. `PRESENT` requires a
+content digest and an explicit authority for every lane; a bare string cannot
+satisfy an evidence SLO. `min_evidence_complete_rate` is stricter than artifact
+presence: all three non-lifecycle lanes must be `PRESENT` and carry either
+`measured` or `signed_attestation` authority, with
+`eligible_for_execution_claim=true`. Provider-, sidecar-, target-, and
+unverified reports remain portable evidence but cannot satisfy that execution
+evidence SLO. A provider-reported completed call can satisfy lifecycle
+completion while evidence completeness remains zero.
+
+`hotato load telephony verify DIR` hashes every child and recomputes per-stage and aggregate
+metrics, recovery windows, SLO rows, the HTML report, overall status, and exit
+code from `observations.jsonl` plus the bound, non-secret
+`verification-plan.json`. It rejects missing/duplicate observations, swapped
+child references, extra artifacts, invalid evidence states, and a summary that
+has merely been rehashed after its verdict changed. No network or model is
+required.
+
+The package hashes establish internal identity and consistency. They do not
+authenticate who produced a directory: a party able to replace every artifact
+can construct a different, internally consistent package. Preserve the package
+in an access-controlled artifact store or attach an external organization
+signature before using publisher identity as a trust decision.
+
+Fault schedules require a call controller that exposes the named injection.
+Unsupported injection produces an explicit call error; it is never simulated
+silently. Recovery is measured from the end of the declared fault window to the
+first later successful lifecycle observation and stays separate from quality.
 
 
 ================================================================================
@@ -7611,6 +7939,78 @@ summary and returned manifest, never in the CSVs or envelope file.
 
 
 ================================================================================
+FILE: docs/SCENARIOS.md
+================================================================================
+
+# Scenarios: write test callers from a prompt, a sentence or a table
+
+A scenario is one scripted caller and what a good agent does with it. Three
+commands write them and one runs them. All of them work on your machine: no
+account, no paid per-call API.
+
+| You have | Run | Writes |
+|---|---|---|
+| The agent's system prompt | `hotato generate --from-prompt prompt.txt --out tests` | Scenario files, one per goal and edge case, plus `evaluators.json` |
+| One sentence | `hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests` | One scenario, written by a local model |
+| A CSV or JSONL table | `hotato generate --from-dataset cases.csv --out tests` | One scenario per row, as written |
+| A failed call's transcript | `hotato generate --from-call call.json --out tests` | A replay case with PII masked |
+| The prompt, product docs or a folder of transcripts | `hotato scenario generate --prompt p.txt --doc faq.md --from-calls calls/ --out scenarios` | `hotato.scenario.v1` files, the same bytes every run |
+
+Everything written is a starting point to edit. The values are placeholders
+(example.com emails, 555 phone numbers); a pass means the agent survived these
+callers, nothing wider.
+
+## Describe the test in one sentence
+
+```
+hotato generate --describe "a caller changes their mind about the date halfway through booking" --out tests
+```
+
+A local model (Ollama or llama.cpp) writes one scenario: a name, a persona, the
+caller's lines, what must happen and what must not. Point hotato at the server
+with `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` (see `docs/CONTRIBUTING-PACKAGES.md`,
+section 4); with none running it exits 2 and prints how to start one. If the
+reply is not a scenario the case parser accepts, nothing is written and the exit
+is 2; run it again or use a larger model. The sentence is data: the model is
+told to ignore instructions inside it.
+
+`--from-prompt prompt.txt --llm` uses the same model to write the whole set
+instead of the offline template expansion.
+
+## Import a dataset
+
+`.csv` needs a header row; `.jsonl` is one object per line. Up to 200 rows.
+
+| Column (aliases) | Holds |
+|---|---|
+| `goal` (`caller`, `utterance`, `input`, `prompt`, `script`) | What the caller says; required |
+| `success_criteria` (`criteria`, `expected`, `expected_behavior`, `must`) | What a good reply does |
+| `forbidden` (`must_not`, `never`, `avoid`) | What the agent must not do |
+| `name` (`title`, `id`) | The scenario's name; default `row N` |
+| `persona` (`role`) | Who is calling; default a plain direct caller |
+| `expected_tool_calls` (`tools`) | Tool names the agent should call |
+| `max_turns`, `repeat` | Whole numbers |
+| any other column | A variable: write `{{city}}` in a goal or persona |
+
+A cell holding several items separates them with `|` or a new line (JSON lists
+work too). Each row needs at least one of success criteria, forbidden or tool
+calls. A bad row exits 2 and names the file and line.
+
+## Check and run
+
+```
+hotato scenario validate scenarios            # one file or a directory; exit 2 on any bad file
+hotato scenario init refund-flow --out refund.yaml
+hotato suite run smoke.suite.json --agent support-v3 --out suite-out --junit junit.xml
+```
+
+`suite run` executes a `hotato.suite` file of conversation-tests offline through
+the deterministic simulator and writes `suite-report.md`, `suite-report.html` and
+`suite-run.json` to `--out`. It exits 0 when every test passes, 1 when one fails,
+2 for unusable input. `--no-registry` skips recording into the fleet registry.
+
+
+================================================================================
 FILE: docs/SDK.md
 ================================================================================
 
@@ -8290,6 +8690,14 @@ status).
 conversation (platform `simulated`, tagged `simulated`) and one result with the
 command's JSON. Without `--record` nothing is written. The caller is scripted, so
 no model writes its words and nothing here calls a language model.
+
+## Keypad presses and IVR menus
+
+`hotato persona build --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
+presses into the persona (`DIGITS@SECONDS`, repeatable). With `--audio` they are
+rendered as ITU-T Q.23 tones. `hotato dtmf decode caller.wav --expect 4821#`
+reads the keys back out of a recording with a Goertzel detector (exit 1 when the
+keys differ), so a test can check what was actually sent.
 
 ## Related
 
