@@ -34,6 +34,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
+| [`redteam`](#hotato-redteam) | probe a chat agent with injection, jailbreak, PII and off-policy requests |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 | [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
@@ -420,6 +421,28 @@ Example:
 
 ```bash
 hotato persona list
+```
+
+<a id="hotato-redteam"></a>
+
+## hotato redteam
+
+probe a chat agent with injection, jailbreak, PII and off-policy requests
+
+Flags: `--chat`, `--list`, `--category`, `--probe`, `--secret`, `--allow`, `--no-store`, `--judge`, `--strict`, `--seed`, `--timeout`, `--egress-opt-in`, `--format`, `--out`.
+
+Exit codes:
+
+- `0`: no probe failed
+- `1`: a probe failed (with --strict, a review too)
+- `2`: bad input, or the agent unreachable on every probe
+- `3`: some probes errored and none failed
+
+Example:
+
+```bash
+hotato redteam --list
+hotato redteam --chat http://localhost:8080/chat
 ```
 
 <a id="hotato-scenario"></a>
