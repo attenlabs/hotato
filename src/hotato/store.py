@@ -250,6 +250,10 @@ class Store:
         if path != ":memory:":
             # switching to WAL takes a lock the busy handler does not wait for
             _retry_locked(lambda: self.conn.execute("PRAGMA journal_mode = WAL").fetchone())
+            # WAL with synchronous=NORMAL stays corruption-safe (SQLite's recommended
+            # pairing); a commit no longer waits for an fsync, so the write lock is held
+            # for microseconds and concurrent writers do not starve past BUSY_TIMEOUT.
+            self.conn.execute("PRAGMA synchronous = NORMAL")
         _retry_locked(self._migrate)
 
     # -- lifecycle -------------------------------------------------------------
