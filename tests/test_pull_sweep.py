@@ -180,6 +180,8 @@ def test_list_cartesia_parses_data_and_requires_agent_id(monkeypatch):
     _install(monkeypatch, {"/agents/calls": json.dumps(body).encode()}, seen)
     items = cap.list_calls("cartesia", {"api_key": "k", "agent_id": "a1"}, limit=50)
     assert [it["id"] for it in items] == ["c1"]
+    # the list is scoped to that agent, so each row names it
+    assert [it["agent_id"] for it in items] == ["a1"]
     assert seen[0].get_header("Cartesia-version") == "2026-03-01"
     _install(monkeypatch, {"/agents/calls": body and json.dumps(body).encode()})
     with pytest.raises(ValueError, match="agent_id"):

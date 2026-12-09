@@ -8,6 +8,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Added
+- `hotato monitor` for a team moving from another platform: `monitor run --stack` takes Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and Kore.ai, and `--all` polls every platform saved with `hotato connect` into one store; the first pull scores a history window you choose (`--since 7d|30d|90d|YYYY-MM-DD|skip`, `--history-limit`, `--assistant ID`, repeatable), resumable and with no call stored twice; without `--rules` four default rules are on (talk-over rate, dead air, slow reply P95, failed-call rate) with a cooldown and auto-resolve (`--no-default-rules` turns them off); rules can be rate-based (`window.min_rate`) and P95-based (`when.stat` over `window.calls`, new metrics `reply_p50_s` and `reply_max_s`); `monitor test-alert --preview` replays the store's calls through the rules and sends nothing. The console's scheduled monitor pulls from every platform it saves a key for, can pull all of a project's connections in turn, and runs the default rules for a project with no rules of its own. See `docs/MONITOR.md`.
+
+### Changed
+- `hotato monitor run --since` defaults to `7d` (it was `1h`), and the first pull lists up to `--history-limit` calls (default 1000) instead of `--limit`.
+
 ## [2.1.1](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.1) (2026-12-09)
 
 The first release of this work on PyPI. The v2.1.0 tag was cut but not published: the Windows and Python 3.10 fixes below came first.

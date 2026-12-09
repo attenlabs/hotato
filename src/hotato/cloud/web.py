@@ -630,6 +630,8 @@ def _alerts_ctx(request, ctx, user, db, **extra):
     c = _base(
         request, ctx, user, db, "alerts", text=pretty_json(row.rules if row else []),
         rules=row.rules if row else [], error=None, saved=request.query_params.get("saved"),
+        default_rules=([(r["id"], monitor_describe(r)) for r in _mon_defaults()]
+                       if row is None else []),
         example=pretty_json(EXAMPLE_RULES), base_url=str(request.base_url).rstrip("/"),
         mon=mon, mon_notes=st.get("notes") or [], schedules=schemas.SCHEDULE_LABELS,
         mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
@@ -665,6 +667,16 @@ METRIC_LABELS = {
 }
 TEST_ALERT_KEEP = 5
 HISTORY_ROWS = 30
+
+
+def _mon_defaults() -> list:
+    from .. import monitor as _mon
+    return _mon.default_rules()
+
+
+def monitor_describe(rule: dict) -> str:
+    from .. import monitor as _mon
+    return _mon._describe_hit(rule, {})
 
 
 def metric_label(name: str) -> str:
@@ -821,17 +833,18 @@ def monitor_save(request: Request, schedule: str = Form("off"), provider: str = 
     err = None
     if schedule not in schemas.MONITOR_SCHEDULES:
         err = "Pick a schedule from the list."
-    elif provider and provider not in conns:
+    elif provider and provider not in conns and not (provider == monitoring.ALL and conns):
         err = "Pick one of the saved connections."
     elif schedule != "off" and not provider and not conns:
-        err = "Save a Vapi, Retell or Twilio key in Settings first; the monitor pulls calls from it."
-    elif schedule != "off" and not provider and len(conns) > 1:
-        err = "Several connections are saved: pick the one to monitor."
+        err = ("Save a voice platform key in Settings first; the monitor pulls calls "
+               "from it.")
     if err:
         return render(request, "settings.html", 400, **_settings_ctx(
             request, ctx, user, db, monitor_error=err))
     row = _monitor_row(db, ctx.project.id)
-    provider = provider or (conns[0] if len(conns) == 1 else None)
+    # no choice with several saved: the monitor pulls every one of them
+    provider = provider or (conns[0] if len(conns) == 1 else
+                            monitoring.ALL if conns else None)
     if provider != row.provider:
         _revoke_webhook_tokens(db, request.app.state.vault, row)  # the state below is wiped
         row.provider, row.cursor, row.state = provider, None, {}

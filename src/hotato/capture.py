@@ -2165,10 +2165,12 @@ def _list_cartesia(creds, since, limit):
     rows = data.get("data") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         raise _bad_payload("cartesia", "data[] array")
+    # the endpoint is scoped to agent_id, so every row is that agent's call
     out = []
     for r in rows:
         if isinstance(r, dict) and r.get("id"):
-            out.append({"id": str(r["id"]), "created": _as_epoch(r.get("start_time"))})
+            out.append({"id": str(r["id"]), "created": _as_epoch(r.get("start_time")),
+                        "agent_id": str(agent_id)})
     return out
 
 

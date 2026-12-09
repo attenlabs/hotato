@@ -1,8 +1,11 @@
 """Scheduled production monitor, one per project.
 
 A project picks a schedule (off, every hour, every 6 hours, every day) and one of
-its saved connections (Vapi, Retell or Twilio). Each due run pulls the calls
-created since the project's cursor, scores each recording with the autopsy
+its saved connections, or all of them (every platform with a saved key: Vapi,
+Retell, Twilio, Telnyx, ElevenLabs, Bland, Ultravox, Vocode, Daily, Plivo,
+Genesys Cloud, Amazon Connect, Kore.ai). Each due run pulls the calls
+created since the project's cursor (one cursor per connection when it polls
+all of them), scores each recording with the autopsy
 engine, stores it as a Call (the same row an ingested monitor event makes),
 counts it as a scored call under the plan and evaluates the project's alert
 rules, which post to the destinations the project saved: Slack, Microsoft Teams,
@@ -50,6 +53,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session as DbSession
 
+from .. import capture as _capture
 from .. import errors as _errors
 from .. import monitor as _mon
 from . import connections, evidence, schemas, timing
@@ -57,7 +61,10 @@ from . import db as m
 from .security import new_id
 from .simcases import _host_is_private
 
-PROVIDERS = ("vapi", "retell", "twilio")
+# Every platform the console saves a key for whose calls hotato.capture can list
+# and fetch. A project's monitor pulls one of them, or ALL its saved ones.
+PROVIDERS = tuple(p for p in connections.PROVIDERS if p in _capture.LIST_STACKS)
+ALL = "all"
 MAX_CALLS_PER_RUN = 100
 # Cloud rules use the ingest severities; the monitor compares warning and critical.
 SEVERITY_FLOOR = {"info": "warning", "low": "warning", "medium": "warning",
@@ -338,8 +345,11 @@ class DbStore:
 
     def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
                  work_dir: str, default_cursor: float, now: dt.datetime, *,
-                 count_usage: bool = True, settings: Any = None):
+                 count_usage: bool = True, settings: Any = None, slot: Optional[str] = None):
         self.db, self.project, self.row, self.now = db, project, row, now
+        # a monitor polling every connection keeps one cursor and retry queue per
+        # connection (state "cursors" / "pending_by"); the rule state is shared
+        self.slot = slot
         self.count_usage, self.settings = count_usage, settings
         self.kept = {"recording": 0, "timeline": 0, "transcript": 0}
         self.alerts: List[dict] = []   # transitions of the call being stored
@@ -369,19 +379,30 @@ class DbStore:
 
     def load_state(self) -> dict:
         st = self.row.state if isinstance(self.row.state, dict) else {}
-        cursor = self.row.cursor if self.row.cursor is not None else self.default_cursor
+        if self.slot is None:
+            cursor, pending = self.row.cursor, st.get("pending")
+        else:
+            cursor = (st.get("cursors") or {}).get(self.slot)
+            pending = (st.get("pending_by") or {}).get(self.slot)
+        cursor = cursor if cursor is not None else self.default_cursor
         # Deep copies: the monitor mutates the nested dicts in place, and an in-place
         # change to the loaded JSON would make SQLAlchemy see no change to save.
         return {"cursor": cursor, "index": {},
-                "pending": json.loads(json.dumps(st.get("pending") or {})),
+                "pending": json.loads(json.dumps(pending or {})),
                 "rules": json.loads(json.dumps(st.get("rules") or {}))}
 
     def save_state(self, st: dict) -> None:
         old = self.row.state if isinstance(self.row.state, dict) else {}
-        self.row.cursor = st["cursor"]
+        if self.slot is None:
+            self.row.cursor = st["cursor"]
+            new = dict(old, pending=st["pending"], rules=st["rules"])
+        else:
+            new = dict(old, rules=st["rules"],
+                       cursors=dict(old.get("cursors") or {}, **{self.slot: st["cursor"]}),
+                       pending_by=dict(old.get("pending_by") or {},
+                                       **{self.slot: st["pending"]}))
         # a fresh object, so the JSON column is seen as changed
-        self.row.state = json.loads(json.dumps(
-            dict(old, pending=st["pending"], rules=st["rules"])))
+        self.row.state = json.loads(json.dumps(new))
         self._add_alerts()  # a resolve the end-of-run sweep logged
 
     def write_event(self, event: dict) -> str:
@@ -535,26 +556,29 @@ class MonitorError(Exception):
     run's error, never raised to the tick."""
 
 
-def _connection(db: DbSession, vault, project_id: str,
-                provider: Optional[str]) -> Tuple[str, str]:
+def _connections(db: DbSession, vault, project_id: str,
+                 provider: Optional[str]) -> List[Tuple[str, str]]:
+    """[(provider, decrypted key)] the run pulls from: the one the monitor
+    names, else every saved connection (ALL, or no choice with several saved)."""
     rows = {c.provider: c for c in db.scalars(select(m.Connection).where(
         m.Connection.project_id == project_id, m.Connection.provider.in_(PROVIDERS)))}
-    if provider:
+    if provider and provider != ALL:
         row = rows.get(provider)
         if row is None:
             raise MonitorError(f"the {connections.PROVIDERS.get(provider, provider)} connection "
                                "was removed; save its key in Settings")
-    elif len(rows) == 1:
-        row = next(iter(rows.values()))
+        picked = [row]
     elif not rows:
-        raise MonitorError("no connection to pull from: save a Vapi, Retell or Twilio key "
-                           "in Settings")
+        raise MonitorError("no connection to pull from: save a voice platform key in Settings")
     else:
-        raise MonitorError("several connections are saved: pick the one to monitor")
-    try:
-        return row.provider, vault.decrypt(row.secret_enc)
-    except ValueError as exc:
-        raise MonitorError(str(exc)) from None
+        picked = [rows[p] for p in PROVIDERS if p in rows]
+    out = []
+    for row in picked:
+        try:
+            out.append((row.provider, vault.decrypt(row.secret_enc)))
+        except ValueError as exc:
+            raise MonitorError(str(exc)) from None
+    return out
 
 
 def creds_for(provider: str, secret: str) -> dict:
@@ -564,6 +588,11 @@ def creds_for(provider: str, secret: str) -> dict:
         except ValueError as exc:
             raise MonitorError(str(exc)) from None
         return {"account_sid": sid, "auth_token": tok}
+    if provider in connections._PLATFORM_PROVIDERS:
+        try:
+            return connections.split_key(provider, secret)
+        except ValueError as exc:
+            raise MonitorError(str(exc)) from None
     return {"api_key": secret}
 
 
@@ -626,23 +655,37 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     A row with no cursor yet starts ``backfill_s`` back (default one schedule
     interval); ``limit`` caps the calls one run lists. ``details`` fetches a
     call's provider record for its transcript (default: the provider API when
-    ``fetcher`` is the real one)."""
+    ``fetcher`` is the real one).
+
+    A monitor on ALL connections (or on none with several saved) pulls each
+    saved connection in turn, each from its own cursor, through one rule state:
+    a connection whose pull fails is a note, and the run is an error only when
+    every pull failed."""
     project = db.get(m.Project, row.project_id)
     settings = state.settings
     base = settings.public_url
-    secret = None
+    secrets: List[str] = []
     try:
-        provider, secret = _connection(db, state.vault, project.id, row.provider)
-        creds = creds_for(provider, secret)
+        conns = _connections(db, state.vault, project.id, row.provider)
+        secrets = [sec for _p, sec in conns]
+        plans = [(provider, creds_for(provider, sec), sec) for provider, sec in conns]
+        # the secret parts of a split key may reach an error text on their own
+        secrets += [str(v) for _p, c, _s in plans for k, v in c.items()
+                    if v and any(w in k for w in ("key", "secret", "token"))]
         dest, refused = build_destinations(settings, load_destinations(state.vault, row),
                                            resolver=resolver)
     except (MonitorError, ValueError) as exc:
-        return _record(row, now, "error", error=_safe_error(exc, secret))
+        return _record(row, now, "error", error=_safe_errors(exc, secrets))
+    multi = len(plans) > 1 or row.provider == ALL
     notes = [f"{dict(schemas.DESTINATION_FIELDS)[k]} reaches a loopback or private-network "
              "host and is not used" for k in refused]
     room = None
     rules_row = db.get(m.ProjectRules, project.id)
     rules, skipped = core_rules(rules_row.rules if rules_row else [])
+    if rules_row is None:
+        # a project that never saved rules runs the four default rules, sending
+        # to the destinations it saved (none: each transition is an AlertEvent row)
+        rules = _mon.default_rules(dest)
     notes += [f"rule {rid} is not evaluated by the monitor (unknown metric, severity or "
               "no channel)" for rid in skipped]
     interval = schemas.SCHEDULE_SECONDS.get(row.schedule, 3600)
@@ -654,31 +697,59 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
                 evidence.retry_uploads(settings, db, project.id)   # staged recordings
         except Exception:  # noqa: BLE001 - the rows stay staged for the next run
             log.exception("project %s: recording upload retry failed", project.id)
-    with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
-        store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now,
-                        settings=settings)
-        mon = CloudMonitor(
-            provider, store, rules, dest, creds=creds, limit=limit,
-            lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
-            email_room=max(0, cap - emailed), details=_details_for(fetcher, details),
-            link_for=lambda cid: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
-        try:
-            summary = mon.run_cycle()
-        except Exception as exc:  # noqa: BLE001 - a vendor outage is this run's error
-            db.rollback()
-            note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
-            return _record(row, now, "error", calls=store.written,
-                           error=_safe_error(exc, secret), notes=notes + ([note] if note else []))
-    note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
-    if note:
-        notes.append(note)
+    calls = alerts = retry = 0
+    errors: List[str] = []
+    unconfigured: set = set()
+    for provider, creds, _secret in plans:
+        with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
+            store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now,
+                            settings=settings, slot=provider if multi else None)
+            mon = CloudMonitor(
+                provider, store, rules, dest, creds=creds, limit=limit,
+                allow_mono=_mon._is_mono(provider),
+                lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
+                email_room=max(0, cap - emailed), details=_details_for(fetcher, details),
+                link_for=lambda cid, store=store: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
+            try:
+                summary = mon.run_cycle()
+            except Exception as exc:  # noqa: BLE001 - a vendor outage is this pull's error
+                db.rollback()
+                calls += store.written
+                text = _safe_errors(exc, secrets)
+                errors.append(f"{connections.PROVIDERS.get(provider, provider)}: {text}"
+                              if multi else text)
+                summary = None
+        note = _count_email(row, project.org_id, day, mon, cap, cap_logged)
+        if note and note not in notes:
+            notes.append(note)
+        emailed += mon.email_sent
+        cap_logged = cap_logged or mon.email_capped
+        if summary is None:
+            continue
+        if multi:
+            db.commit()   # this connection's cursor and rule state, whatever the next does
+        unconfigured |= mon.unconfigured
+        calls += summary["scored"] + summary["unscored"]
+        alerts += summary["alerts"]
+        retry += summary["retry"]
     notes += [f"a rule sends to {ch} but no {ch} destination is saved"
-              for ch in sorted(mon.unconfigured)]
-    if summary["retry"]:
-        notes.append(f"{summary['retry']} call(s) have no recording yet; the next run "
+              for ch in sorted(unconfigured)]
+    if retry:
+        notes.append(f"{retry} call(s) have no recording yet; the next run "
                      "tries again")
-    return _record(row, now, "ok", calls=summary["scored"] + summary["unscored"],
-                   alerts=summary["alerts"], notes=notes)
+    if errors and len(errors) == len(plans):
+        return _record(row, now, "error", calls=calls, alerts=alerts,
+                       error="; ".join(errors), notes=notes)
+    notes += [f"pull failed: {e}" for e in errors]
+    return _record(row, now, "ok", calls=calls, alerts=alerts, notes=notes)
+
+
+def _safe_errors(exc: BaseException, secrets: List[str]) -> str:
+    text = _safe_error(exc)
+    for sec in sorted(secrets, key=len, reverse=True):  # the whole key before its parts
+        if sec:
+            text = text.replace(sec, "<redacted>")
+    return text
 
 
 def due_filter(now: dt.datetime):

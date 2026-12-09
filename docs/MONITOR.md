@@ -1,10 +1,12 @@
 # Production call monitoring: `hotato monitor`
 
 Monitor every call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia,
-Bland, Synthflow, Millis, LiveKit and Pipecat: each new call is
-checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
-Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
-with one command.
+Bland, Synthflow, Millis, Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon
+Connect, Dialogflow CX, Kore.ai, LiveKit and Pipecat: the first pull scores the
+history you choose, each new call is checked as it arrives, a rule that matches
+(four default rules are on until you write your own) sends an alert to Slack,
+Microsoft Teams, PagerDuty, email or a webhook, and a bad call becomes a
+regression test with one command.
 
 | Stack | `--stack` | Where calls come from | Score |
 | --- | --- | --- | --- |
@@ -19,6 +21,26 @@ with one command.
 | Bland | `bland` | the Bland API; one combined channel, so `--allow-mono` | incident rules only |
 | Synthflow | `synthflow` | the Synthflow API, per model (`--model-id` or `SYNTHFLOW_MODEL_ID`); one combined channel, so `--allow-mono` | incident rules only |
 | Millis | `millis` | the Millis API; one combined channel, so `--allow-mono` | incident rules only |
+| Ultravox | `ultravox` | the Ultravox API (`ULTRAVOX_API_KEY`); one combined channel, so `--allow-mono` | incident rules only |
+| Vocode | `vocode` | the Vocode API (`VOCODE_API_KEY`); `--allow-mono` | incident rules only |
+| Daily / Pipecat Cloud | `daily` | the Daily recordings API (`DAILY_API_KEY`); `--allow-mono` | incident rules only |
+| Plivo | `plivo` | the Plivo recordings API (`PLIVO_AUTH_ID` + `PLIVO_AUTH_TOKEN`); `--allow-mono` | incident rules only |
+| Genesys Cloud | `genesys` | the Genesys Cloud API (`GENESYS_CLIENT_ID` + `GENESYS_CLIENT_SECRET`); `--allow-mono` | incident rules only |
+| Amazon Connect | `amazon-connect` | Amazon Connect contacts and their S3 recordings (`AWS_*`, `AMAZON_CONNECT_INSTANCE_ID`); customer left, agent right | per call |
+| Dialogflow CX | `dialogflow-cx` | the Dialogflow CX conversation history (`GOOGLE_OAUTH_ACCESS_TOKEN`, `DIALOGFLOW_AGENT`); `--allow-mono` | incident rules only |
+| Kore.ai | `kore` | the Kore.ai conversation history (`KORE_API_KEY`, `KORE_PROJECT_ID`); `--allow-mono` | incident rules only |
+
+Credentials resolve as in `hotato scan --from`: the flag, then the connection
+saved with `hotato connect <platform>`, then the environment variable.
+
+`--all` instead of `--stack` polls every platform saved with `hotato connect`,
+one after another each cycle, into one store: each platform keeps its own
+cursor and retry queue (`state.json` `stacks.<platform>`), and the events,
+rule state and alert log are shared, so `monitor trends`, `alerts` and
+`promote` read them together. A saved platform that cannot be polled as
+configured (a mono platform without `--allow-mono`, a Cartesia or Synthflow
+connection without its agent or model id) is named on stderr and left out.
+Give `--all` its own `--store`, not one a single-platform run already uses.
 
 A mono-only stack without `--allow-mono`, missing credentials, or a missing
 agent / model id is refused (exit 2) with the flag and variable to set, before
@@ -27,6 +49,8 @@ any call is touched.
 ```
 export VAPI_API_KEY=...
 export HOTATO_SLACK_WEBHOOK_URL=<your incoming-webhook URL>
+hotato monitor run --stack vapi --once --since 30d --store ./monitor  # 30 days of history
+hotato monitor test-alert --preview --store ./monitor   # what the default rules fire on it
 hotato monitor test-alert --rules rules.json  # prove the wiring first
 hotato monitor run --stack vapi --every 5m --rules rules.json --store ./monitor
 hotato monitor pin CALL_ID --store ./monitor  # a bad call -> a contract
@@ -35,8 +59,8 @@ hotato prove --contracts contracts
 
 ## What a cycle does
 
-1. List calls newer than the stored cursor (the first cycle looks back
-   `--since`, default 1h).
+1. List calls newer than the stored cursor. The first cycle, when the store
+   has no cursor yet, pulls the history window instead (below).
 2. Fetch each recording with the same adapters as `hotato scan --from`, so credentials
    resolve identically (flag, then the stored connection, then `VAPI_API_KEY` /
    `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
@@ -51,6 +75,23 @@ recorded with a null score. Alerts are at-least-once: a crash between a send and
 the event write can repeat that one alert; the cooldown and PagerDuty's dedup
 key absorb it. If more than `--limit` calls arrive between cycles the oldest are
 skipped and a warning says so.
+
+### The first pull: history
+
+| Flag | Meaning |
+| --- | --- |
+| `--since 7d` | how far back the first pull lists calls: any duration (`7d`, `30d`, `90d`, `12h`), a date `YYYY-MM-DD` (from 00:00 UTC), or `skip` to score only calls from now on. Default `7d` |
+| `--history-limit N` | the most calls that listing takes (default 1000); when the window holds more, a warning says the oldest were left out |
+| `--assistant ID` | repeatable: score only calls from these assistants (agents), on the first pull and every cycle after it. A call the platform lists with no assistant id is left out and counted on stderr. With one `--assistant` on ElevenLabs, Cartesia or Ultravox the list itself is scoped to that agent |
+
+The history is scored oldest first, with the same rules as live calls, so each
+rule pages at most once per agent and cooldown while it runs. It is resumable
+and idempotent: every scored call has its event file, so a stopped first pull
+started again lists the window again and scores only what it had not, and
+`state.json` saves the rule state every 25 calls. Running the same window
+again (even after deleting `state.json`) adds no call twice, to the store or
+to the results store. `state.json` `history` records the window, the count
+listed and the assistants.
 
 In the team app, the monitor (scheduled pulls, "Pull calls now" and the
 end-of-call webhooks) also:
@@ -105,7 +146,8 @@ windows, cooldowns, channels and `monitor pin`. What the adapter reads:
 
 Sessions are taken oldest first after the cursor, so a backlog larger than
 `--limit` is caught up over the next cycles. The folder is read, never
-changed. Run one store per stack. Per-stage latency from OpenTelemetry spans
+changed. Run one store per stack (or `--all`, for the platforms saved with
+`hotato connect`). Per-stage latency from OpenTelemetry spans
 ([LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
 report; the monitor's rules read the recording's timing (`latency_gap_s`,
 `dead_air_s`, `talk_over_s`).
@@ -163,7 +205,7 @@ A `barge-in` (or `any`) rule counts only interruptions the agent did not yield t
 | --- | --- |
 | `id` | unique name; part of the PagerDuty dedup key |
 | `when` | a metric test, an incident test, or a drift test |
-| `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
+| `window` | optional, over the agent's last N calls: `{"calls": N, "min_hits": M}` fires when at least M of them hit; `{"calls": N, "min_rate": R}` when at least the share R (above 0, at most 1) of them hit; with a `stat`, `{"calls": N}` is the calls the statistic is taken over. A rate or statistic window judges nothing until it holds `min_calls` calls (default 10, or N when smaller) |
 | `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
 | `cooldown_min` | minutes after an alert before the rule alerts again, and minutes without a match before an open incident resolves (default 15) |
 
@@ -171,7 +213,14 @@ Metric test: `{"metric", "op", "value"}`; `op` is `<`, `>`, `<=` or `>=`.
 Metrics: `score`, `incident_count`, `critical_count`, `warning_count`,
 `dead_air_s` (longest dead-air silence), `latency_gap_s` (longest dead-air or
 latency-spike gap), `talk_over_s` (longest barge-in or talk-over overlap),
-`duration_s`. Incident test: `{"incident_type", "severity_at_least"}`, where
+`duration_s`, `reply_p50_s` (the call's typical, median reply time) and
+`reply_max_s` (its slowest reply); the two reply times are measured on
+two-channel calls only. Add `"stat"` (`mean`, `p50`, `p90`, `p95`, `p99`,
+`max`) to judge that statistic of the metric over the rule's window instead of
+one call: `{"metric": "reply_p50_s", "stat": "p95", "op": ">", "value": 2}`
+with `"window": {"calls": 50}` fires when the P95 over the agent's last 50
+calls is above 2 s (percentiles are nearest-rank, so always a measured value).
+Incident test: `{"incident_type", "severity_at_least"}`, where
 `incident_type` is a kind above or `any`, and severity defaults to `warning`.
 A call with no data for a metric (unscored, or a score on a mono call) is neither
 a hit nor a clear. A rule naming a channel with no destination is refused (exit
@@ -193,6 +242,26 @@ state and shown by `hotato monitor trends`.
  "when": {"drift": {"metric": "score", "baseline_calls": 50,
                     "recent_calls": 10, "delta": -20}}}
 ```
+
+### Default rules
+
+Without `--rules`, `monitor run` keeps four rules on, per agent, sending to every
+alert target you set (none set: each transition is still written to
+`alerts.jsonl` and the results store, so `monitor alerts` and `hotato ui` show it).
+`--no-default-rules` turns them off. The console runs them too for a project that
+has not saved rules of its own.
+
+| Rule | Fires when | Cooldown |
+| --- | --- | --- |
+| `talk-over-rate` | a talk-over in 20% or more of the last 20 calls | 60 min |
+| `dead-air` | dead air in 10% or more of the last 20 calls | 60 min |
+| `slow-reply-p95` | the P95 of each call's typical reply time over the last 50 calls is above 2 s | 60 min |
+| `failed-call-rate` | a critical fault (a failed check) in 25% or more of the last 20 calls | 60 min |
+
+Each judges nothing before 10 calls, and resolves on its own once it has not
+matched for its cooldown.
+
+### Alert state
 
 State is per rule and agent. A rule alerts when it matches and is not within its
 cooldown; a delivery that fails does not start the cooldown, so the next call
@@ -227,11 +296,20 @@ fail-open: a down receiver logs one line and the monitor keeps running. Alerts
 carry timing numbers only, never audio, credentials or transcript text. See
 `docs/EGRESS.md`.
 
-## Test the wiring
+## Test the wiring, preview a rule
 
 `hotato monitor test-alert --rules rules.json` sends one labelled TEST alert per
 rule and channel (PagerDuty gets a trigger and an immediate resolve of a
 test-only key). Exit 0 when every send was delivered, 1 when any failed.
+
+`hotato monitor test-alert --preview --store DIR [--rules rules.json]` sends
+nothing: it replays every call in the store, oldest first, through the rules
+(the default rules without `--rules`) with fresh rule state, on the calls' own
+times, so windows, cooldowns and auto-resolve behave as they would have. It
+prints, per rule, how many times it would have fired and resolved and on which
+calls (`--format json` adds every transition). Metrics come from each call's
+autopsy envelope in the store; a call whose envelope is gone has its score,
+counts and length only. The store is read, never changed.
 
 ## Pin a bad call
 
@@ -267,8 +345,11 @@ credential, audio or transcript text.
 
 ## Exit codes
 
-`monitor run`: 0 after the requested cycle(s) or when stopped; 2 usage error.
-`monitor test-alert`: 0 all delivered, 1 any failed, 2 usage error.
+`monitor run`: 0 after the requested cycle(s) or when stopped; 2 usage error
+(including neither `--stack` nor `--all`, or `--all` with no usable saved
+connection).
+`monitor test-alert`: 0 all delivered or the preview printed, 1 any failed, 2
+usage error.
 `monitor pin`: 0 pinned, 2 refused.
 `monitor promote`: 0 every group pinned (or a dry run), 1 a group whose every
 call was refused, 2 usage error.
