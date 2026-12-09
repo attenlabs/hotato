@@ -1,0 +1,13 @@
+{# Sample data in an owner's own project: copies of the demo's failing calls
+   (samples.py). The flow it points at: open one, Add to test set, Run test set. #}
+<div class="card" role="note" id="samples">
+  <h2>Sample data</h2>
+  <p>{{ n_samples }} failing call{{ 's' if n_samples != 1 }} copied from the demo workspace, tagged <a class="chip tag" href="/p/{{ project.id }}/calls?tag=sample&amp;since=all">sample</a>.{% if ctx.can_run %} Open one, press <strong>Add to test set</strong>, then <strong>Run test set</strong>: the pinned failure becomes a CI contract.{% endif %}</p>
+  {% if ctx.is_owner %}
+  <form method="post" action="/p/{{ project.id }}/samples/delete" class="nm">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="secondary">Remove sample data</button>
+    <span class="muted small">Deletes the sample calls and their recordings; contracts already in the test set stay.</span>
+  </form>
+  {% endif %}
+</div>

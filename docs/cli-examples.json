@@ -48,7 +48,8 @@
   ],
   "mock": [
     "hotato mock init toolmock.json --format json",
-    "hotato mock serve toolmock.json --format json"
+    "hotato mock serve toolmock.json --format json",
+    "hotato mock init toolmock.json"
   ],
   "scenario": [
     "hotato scenario generate --prompt agent-prompt.txt --out scenarios",
@@ -80,5 +81,11 @@
   ],
   "models": [
     "hotato models pull qwen2.5:7b"
+  ],
+  "ui": [
+    "hotato ui --demo"
+  ],
+  "cloud": [
+    "hotato cloud serve --host 127.0.0.1 --port 8080"
   ]
 }

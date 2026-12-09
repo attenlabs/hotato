@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{% if link.purpose == "signup" %}Open your workspace{% else %}Sign in{% endif %} - hotato{% endblock %}
+{% block body %}
+<div class="auth card">
+{% if link.purpose == "signup" %}
+<h1>Open your workspace</h1>
+<p>Create the account <strong>{{ link.email }}</strong> and the organisation <strong>{{ link.org_name }}</strong>.</p>
+{% else %}
+<h1>Sign in</h1>
+<p>Sign in as <strong>{{ link.email }}</strong>.</p>
+{% endif %}
+<form method="post" action="/auth/email">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="t" value="{{ token }}">
+  <p><button type="submit">{% if link.purpose == "signup" %}Create account{% else %}Sign in{% endif %}</button></p>
+</form>
+</div>
+{% endblock %}

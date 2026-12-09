@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}CI and schedule - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/testset">&larr; Test set</a></p>
+<h1>CI and schedule</h1>
+<p class="sub">Run the {{ n_items }} pinned moment{{ 's' if n_items != 1 }} on a schedule, and fail a build when one turns red.</p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if saved %}<p class="ok" role="status">Saved.</p>{% endif %}
+
+<section class="card" aria-labelledby="gates"><h2 id="gates">Schedule and gates</h2>
+<form method="post" action="/p/{{ project.id }}/testset/settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="ts-sched">Run the test set</label>
+  <select id="ts-sched" name="schedule" {% if not can_write %}disabled{% endif %}>{% for s in schedules %}<option value="{{ s }}" {% if cfg.schedule == s %}selected{% endif %}>{{ {'off': 'only when I press Run', 'hourly': 'every hour', 'daily': 'every day', 'weekly': 'every week'}[s] }}</option>{% endfor %}</select>
+  {% if cfg.schedule != 'off' and cfg.next_run_at %}<p class="muted">Next run {{ fmt_ts(cfg.next_run_at) }}.</p>{% endif %}
+  <label for="ts-reply">Fail the build when the reply time P95 is above (seconds)</label>
+  <input id="ts-reply" name="max_reply_p95_s" inputmode="decimal" maxlength="8" value="{{ cfg.max_reply_p95_s if cfg.max_reply_p95_s is not none else '' }}" placeholder="no gate" {% if not can_write %}disabled{% endif %}>
+  <label for="ts-over">Fail the build when talk-over is above (seconds per minute)</label>
+  <input id="ts-over" name="max_talk_over_per_min" inputmode="decimal" maxlength="8" value="{{ cfg.max_talk_over_per_min if cfg.max_talk_over_per_min is not none else '' }}" placeholder="no gate" {% if not can_write %}disabled{% endif %}>
+  <p class="muted">Reply time is the time from the caller stopping to the agent speaking. Both are measured over the pinned moments' recordings. A pinned moment that passed when it was pinned fails the build when it turns red; one that was already failing is listed and never fails it.</p>
+  {% if can_write %}<p><button type="submit">Save</button></p>{% endif %}
+</form>
+</section>
+
+<section class="card" aria-labelledby="action"><h2 id="action">GitHub Action</h2>
+<p>Create a project API token in <a href="/p/{{ project.id }}/settings">Settings</a>, store it as the repository secret <code>HOTATO_TOKEN</code>, then add this step:</p>
+<pre id="ci-snippet">- uses: attenlabs/hotato@&lt;full commit sha&gt;
+  with:
+    app-url: {{ app_url }}
+    project: {{ project.id }}
+    token: ${{ '{{' }} secrets.HOTATO_TOKEN {{ '}}' }}</pre>
+<p class="actions nm"><button type="button" class="secondary" data-copy="ci-snippet">Copy step</button></p>
+</section>
+
+{% if ci_runs %}<section class="card" aria-labelledby="ci-runs"><h2 id="ci-runs">Runs reported by CI</h2>
+<div class="tablewrap"><table><thead><tr><th>Run</th><th>From</th><th>Reported</th><th class="num">Passed</th></tr></thead><tbody>
+{% for r in ci_runs %}<tr><td><a href="/p/{{ project.id }}/tests/{{ r.id }}">{{ r.run_id }}</a></td><td>{{ r.agent_id }}</td><td>{{ fmt_ts(r.started_at) }}</td><td class="num">{{ r.n_pass_all }} of {{ r.n_cases }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endblock %}

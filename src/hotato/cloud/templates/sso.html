@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Single sign-on - hotato{% endblock %}
+{% block body %}
+<div class="auth card">
+<h1>Sign in with SSO</h1>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+<p class="muted">Enter your work email. If your company has set up single sign-on, you continue at its sign-in page.</p>
+<form method="post" action="/sso">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label for="email">Work email</label>
+  <input id="email" name="email" type="email" autocomplete="username" value="{{ email }}" required>
+  <p><button type="submit">Continue</button></p>
+</form>
+<p class="muted"><a href="/login">Sign in with email or password</a></p>
+</div>
+{% endblock %}

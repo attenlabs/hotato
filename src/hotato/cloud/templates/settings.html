@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Settings - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<h1>Settings</h1>
+<p class="sub">{{ org.name }} / {{ project.name }}. Project id <code>{{ project.id }}</code></p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if new_token %}<div class="ok" role="status"><strong>Copy this token now. It is shown once.</strong>
+<p class="secret mono">{{ new_token }}</p></div>{% endif %}
+{% if invite_link %}<div class="ok" role="status"><strong>Send this link to the person you invite. It works once and expires in 7 days.</strong>
+<p class="secret mono">{{ invite_link }}</p></div>{% endif %}
+
+<section class="card" aria-labelledby="tok"><h2 id="tok">API tokens</h2>
+<p class="muted">A token works for this one project, only for the scopes it was given: ingest (send calls and runs), read (read rules), audit:read (read the workspace audit log). Stored as a hash; only the first characters are shown. Send it as <code>Authorization: Bearer</code>.</p>
+{% if tokens %}<div class="tablewrap"><table><thead><tr><th>Name</th><th>Token</th><th>Scopes</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
+{% for t in tokens %}<tr><td>{{ t.name }}</td><td class="mono">{{ t.hint }}...</td><td class="mono">{{ (t.scopes or '').replace(',', ', ') }}</td><td>{{ fmt_ts(t.created_at) }}</td>
+<td>{% if t.expires_at %}{{ fmt_ts(t.expires_at) }}{% if t.expires_at <= now %} <span class="chip">expired</span>{% elif t.rotated_to %} <span class="chip">rotated</span>{% endif %}{% else %}never{% endif %}</td>
+<td>{{ fmt_ts(t.last_used_at) if t.last_used_at else 'never' }}{% if t.last_used_ip %} <span class="mono muted">{{ t.last_used_ip }}</span>{% endif %}</td>
+<td>{% if t.revoked_at %}<span class="chip">revoked</span>{% elif ctx.is_owner and not (t.expires_at and t.expires_at <= now) %}
+{% if not t.rotated_to %}<form method="post" action="/p/{{ project.id }}/settings/tokens/{{ t.id }}/rotate" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Rotate</button></form>{% endif %}
+<form method="post" action="/p/{{ project.id }}/settings/tokens/{{ t.id }}/revoke" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Revoke</button></form>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>{% else %}<p>No tokens yet.</p>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/tokens" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="tn">Token name</label><input id="tn" name="name" maxlength="100" placeholder="ci, monitor"></div>
+  <fieldset><legend class="muted">Scopes</legend><div class="checks">{% for sc in token_scopes %}<label><input type="checkbox" name="scope" value="{{ sc }}" {% if sc in ('ingest', 'read') %}checked{% endif %}><span>{{ sc }}</span></label>{% endfor %}</div></fieldset>
+  <div><label for="tx">Expires</label><select id="tx" name="expires_days"><option value="">never</option>{% for d in token_expiry %}<option value="{{ d }}" {% if d == 90 %}selected{% endif %}>in {{ d }} days</option>{% endfor %}</select></div>
+  <div class="fit"><button type="submit">Create token</button></div>
+</form>
+<p class="muted">Rotate makes a new token with the same name and scopes; the old one keeps working for 24 hours.</p>
+<p class="muted">Use it with: <code>hotato cloud push &lt;file-or-dir&gt; --url {{ base_url }} --project {{ project.id }} --token ...</code></p>
+{% else %}<p class="muted">Only owners create tokens.</p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="con"><h2 id="con">Connections</h2>
+<p class="muted">Voice-platform API keys are tested with the platform when you save them, encrypted at rest and never shown again.</p>
+{% for key, label in providers.items() %}
+{% set c = conns.get(key) %}
+<div class="conn">
+<strong>{{ label }}</strong>
+{% if c %}
+  <span class="chip">key saved</span>
+  {% if c.last_test_at %}<span class="chip {{ 'pass' if c.last_test_ok else 'fail' }}">{{ 'connected' if c.last_test_ok else 'failed' }}</span>
+  <span class="muted">{{ c.last_test_detail }} ({{ fmt_ts(c.last_test_at) }})</span>{% endif %}
+  {% if ctx.is_owner %}
+  <form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/test" class="di"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Test connection</button></form>
+  <form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/delete" class="di"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove key</button></form>
+  {% endif %}
+{% else %}<span class="muted">no key saved</span>{% endif %}
+{% if key_error and key_error_provider == key %}<p class="err" role="alert">{{ key_error }}</p>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/connections" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ key }}">
+  <div><label for="k-{{ key }}">{{ 'Replace' if c else 'Save' }} {{ label }} API key ({{ key_hints[key] }})</label>
+  <input id="k-{{ key }}" name="api_key" type="password" autocomplete="off" required></div>
+  <div class="fit"><button type="submit">Save key</button></div>
+</form>
+{% endif %}
+{% if c %}
+{% if pull_provider == key %}{% include "_pull_job.html" %}{% endif %}
+{% if pull_result and pull_provider == key %}
+{% if pull_result.status == 'ok' %}<p class="ok" role="status">Pulled {{ pull_result.calls }} call{{ '' if pull_result.calls == 1 else 's' }} from {{ label }}. <a href="/p/{{ project.id }}/calls">Open Calls</a></p>
+{% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
+{% if pull_result.notes %}<ul class="muted">{% for n in pull_result.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if key in pull_providers and ctx.can_run %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/{{ key }}/pull" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="settings">
+  <p><button class="secondary" type="submit">Pull calls now</button></p>
+</form>
+{% endif %}
+{% if key in ingest_providers %}
+{% set provider = key %}{% set wh_back = 'settings' %}
+{% include "_webhook_setup.html" %}
+{% if key == 'vapi' and c and ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/connections/vapi/webhook-secret" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="vapi-ws">Vapi server URL secret{% if c.webhook_secret_enc %} <span class="chip">saved</span>{% endif %}</label><input id="vapi-ws" name="secret" type="password" autocomplete="off" maxlength="500" placeholder="The secret set on the Vapi assistant; blank removes it"></div>
+  <div class="fit"><button type="submit" class="secondary">Save secret</button></div>
+</form>
+<p class="muted">Once saved, each Vapi webhook must carry it in <code>X-Vapi-Secret</code>.</p>
+{% endif %}
+{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+
+<div class="conn" id="monitor">
+<h3 class="h3">Scheduled monitor</h3>
+{% if monitor_saved %}<p class="ok" role="status">Monitor settings saved.</p>{% endif %}
+{% if monitor_error %}<p class="err" role="alert">{{ monitor_error }}</p>{% endif %}
+<dl class="kv">
+  <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
+  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ providers.get(mon.provider, mon.provider) }}</dd>{% endif %}
+  {% if mon and mon.last_run_at %}
+  <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
+  <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
+  <dt>Alerts fired</dt><dd>{{ mon.last_alerts }}</dd>
+  {% if mon.last_error %}<dt>{{ 'Error' if mon.last_status == 'error' else 'Detail' }}</dt><dd>{{ mon.last_error }}</dd>{% endif %}
+  {% endif %}
+  {% if mon and mon.next_run_at and mon.schedule != 'off' %}<dt>Next run</dt><dd>{{ fmt_ts(mon.next_run_at) }} or later</dd>{% endif %}
+</dl>
+{% if mon_notes %}<ul class="muted">{% for n in mon_notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/monitor" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="schedule">Run</label><select id="schedule" name="schedule">
+  {% for skey, slabel in schedules.items() %}<option value="{{ skey }}" {% if (mon.schedule if mon else 'off') == skey %}selected{% endif %}>{{ slabel }}</option>{% endfor %}
+  </select></div>
+  <div><label for="mon-provider">Connection</label><select id="mon-provider" name="provider">
+  {% if mon_conns|length != 1 %}<option value="">Pick a connection</option>{% endif %}
+  {% for ckey, clabel in mon_conns %}<option value="{{ ckey }}" {% if mon and mon.provider == ckey %}selected{% endif %}>{{ clabel }}</option>{% endfor %}
+  </select></div>
+  <div class="fit"><button type="submit">Save monitor</button></div>
+</form>
+{% endif %}
+<p class="muted">Each run pulls the calls created since the last run from the connection, scores each one as a scored call on the plan, and sends the alerts the rules under <a href="/p/{{ project.id }}/alerts">Alerts</a> fire.</p>
+</div>
+</section>
+
+<section class="card" aria-labelledby="mem"><h2 id="mem">Members of {{ org.name }}</h2>
+<p class="muted">Roles: owner (everything), member (work in projects), viewer (read only), auditor (read only plus the audit log). A project role narrows or widens one person's access to this project only; owners always keep full access.</p>
+<div class="tablewrap"><table><thead><tr><th>Email</th><th>Workspace role</th><th>This project</th><th></th></tr></thead><tbody>
+{% for mem, u in members %}<tr><td>{{ u.email }}</td>
+<td>{% if ctx.is_owner %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/role" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<select name="role" aria-label="Workspace role for {{ u.email }}">{% for r in roles %}<option value="{{ r }}" {% if r == mem.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select> <button class="secondary" type="submit">Set</button></form>
+{% else %}<span class="chip">{{ mem.role }}</span>{% endif %}</td>
+<td>{% if ctx.is_owner and mem.role != 'owner' %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/project-role" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<select name="role" aria-label="Project role for {{ u.email }}"><option value="">same as workspace</option>{% for r in project_role_choices %}<option value="{{ r }}" {% if project_roles.get(u.id) == r %}selected{% endif %}>{{ 'no access' if r == 'none' else r }}</option>{% endfor %}</select> <button class="secondary" type="submit">Set</button></form>
+{% else %}{{ project_roles.get(u.id) or 'same as workspace' }}{% endif %}</td>
+<td>{% if ctx.is_owner %}<form method="post" action="/p/{{ project.id }}/settings/members/{{ u.id }}/remove" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove</button></form>
+<form method="post" action="/orgs/{{ org.id }}/members/{{ u.id }}/sessions/revoke" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Sign out everywhere</button></form>
+<a href="/orgs/{{ org.id }}/members/{{ u.id }}/export.json">Data export</a>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if ctx.is_owner %}
+<form method="post" action="/p/{{ project.id }}/settings/invites" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="role">Invite as</label><select id="role" name="role"><option value="member">member</option><option value="viewer">viewer (read only)</option><option value="auditor">auditor (read only + audit log)</option><option value="owner">owner</option></select></div>
+  <div class="fit"><button type="submit">Create invite link</button></div>
+</form>
+{% endif %}
+</section>
+{% if ctx.is_owner %}
+<section class="card" aria-labelledby="del"><h2 id="del">Delete this project</h2>
+<p>Schedules the project, its calls, recordings and runs for deletion after {{ delete_grace_days }} days. An owner can cancel it on the workspace Security page until then.</p>
+<form method="post" action="/p/{{ project.id }}/settings/delete" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div><label for="del-name">Type the project name to confirm</label><input id="del-name" name="confirm" autocomplete="off" required></div>
+  <div class="fit"><button type="submit" class="danger">Delete project</button></div>
+</form>
+</section>
+{% endif %}
+{% endblock %}
