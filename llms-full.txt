@@ -2204,8 +2204,6 @@ Hidden commands that still run as typed, and why:
 | `hotato generate` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato conversation` | nothing | Conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato suite` | nothing | The scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato monitor` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato ingest` | nothing | Monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato production` | nothing | The production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato trace` | nothing | The voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
@@ -2292,8 +2290,6 @@ hotato scenario was removed in 2.0.0: conversation tests moved to a private repo
 hotato generate was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato conversation was removed in 2.0.0: conversation tests moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato suite was removed in 2.0.0: the scenario suite runner moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato monitor was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato ingest was removed in 2.0.0: monitoring moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato production was removed in 2.0.0: the production store moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
 hotato trace was removed in 2.0.0: the voice-trace bridge moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
@@ -4266,7 +4262,9 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
+| [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
+| [`monitor`](#hotato-monitor) | Production call monitoring. |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
 
@@ -4491,6 +4489,20 @@ Example:
 hotato pr comment result.json --out pr-report.md
 ```
 
+<a id="hotato-ingest"></a>
+
+## hotato ingest
+
+Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candidate turn-taking moments. Discovery, never a verdict: promote a candidate with `hotato pin`. You own the trigger (a webhook handler or a cron). Docs: docs/INGEST.md.
+
+Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--caller-channel`, `--agent-channel`, `--top`, `--min-gap`, `--format`, `--out`, `--stereo`, `--caller`, `--agent`, `--keep`.
+
+Example:
+
+```bash
+hotato ingest --stack vapi --event payload.json
+```
+
 <a id="hotato-mock"></a>
 
 ## hotato mock
@@ -4503,6 +4515,20 @@ Example:
 
 ```bash
 hotato mock init toolmock.json
+```
+
+<a id="hotato-monitor"></a>
+
+## hotato monitor
+
+Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis account (or new finished LiveKit / Pipecat sessions), fetches each recording, checks it, writes one event file per call and fires the alert rules in your rules file. A call is scored once; a restart resumes from the stored cursor. Alert targets are off until you set a flag or environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.
+
+Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
+
+Example:
+
+```bash
+hotato monitor run --stack vapi --once --rules rules.json
 ```
 
 <a id="hotato-persona"></a>
@@ -5886,6 +5912,179 @@ shows is missing.
 
 
 ================================================================================
+FILE: docs/INGEST.md
+================================================================================
+
+# `hotato ingest` -- the composable passive on-ramp
+
+Wire a webhook to `hotato ingest` once, and every completed call is
+scanned for **candidate** turn-taking moments, automatically.
+
+`ingest` surfaces candidates; you decide which matter and promote them
+with `hotato pin` -- the yield/hold label always comes from
+you.
+
+Built by **composition**, adding only a per-stack webhook parser:
+
+```
+parse the webhook payload   ->  extract the call id / recording locator
+fetch the recording         ->  hotato.capture (the SAME fetch the adapters use)
+scan for candidates         ->  hotato.scan (no labels, no verdict)
+write a candidate report     ->  JSON always; --out an HTML report (optional)
+```
+
+## How it runs
+
+- **You own the trigger.** Wire it to a webhook handler, a serverless
+  function, or a cron over your call log. It runs offline, self-hosted;
+  the only network call is the same fetch `hotato scan --from` makes.
+- **You own the label.** A candidate is a timing event. Only you know
+  whether a caller sound was "mhm" or "stop," so the label is yours.
+
+## Contract
+
+```
+hotato ingest --stack {vapi|retell|twilio|livekit|pipecat} \
+    (--event PAYLOAD.json | --call-id ID | --recording-sid RE...) \
+    [--out report.html] [--format text|json] [--allow-mono] [--top N] [--min-gap S]
+
+hotato ingest --stack deepgram --event EVENTS.jsonl \
+    (--stereo CALL.wav | --caller CALLER.wav --agent AGENT.wav) \
+    [--keep DIR] [--out report.html] [--format text|json] [--top N] [--min-gap S]
+```
+
+- **Exit 0** -- ran (candidates reported, possibly zero).
+- **Exit 2** -- parse / fetch / IO error, or not-scorable input (a mono
+  recording, for example, which can't attribute overlap to caller vs
+  agent). Never a pass/fail.
+
+`--format` controls stdout (`text` listing, or `json` candidates capped by
+`--top`). `--out` additionally writes an HTML report with every
+candidate. A webhook payload is **untrusted DATA**: `ingest` reads only
+the named locator fields.
+
+## Wire your webhook -> `hotato ingest`
+
+Point your platform's call-completed webhook at a small handler that saves
+the payload and shells out to `ingest` -- identical for every stack:
+
+```python
+# a minimal webhook handler (framework-agnostic pseudocode)
+import json, subprocess, tempfile, os
+
+def on_call_completed(request):
+    payload = request.body                       # the platform's webhook payload
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".json", delete=False) as fh:
+        fh.write(payload)
+        event_path = fh.name
+    # ingest is one process; run it out-of-band so the webhook returns fast.
+    subprocess.Popen([
+        "hotato", "monitor", "run", "--webhook", "--stack", "vapi",
+        "--event", event_path,
+        "--out", f"candidates/{request_id}.html",
+    ], env={**os.environ, "VAPI_API_KEY": os.environ["VAPI_API_KEY"]})
+    return 200
+```
+
+A cron over your call log works just as well when you'd rather batch:
+
+```bash
+# nightly: scan yesterday's calls for candidates
+for id in $(your-call-log --since yesterday --ids); do
+  hotato ingest --stack vapi --call-id "$id" \
+      --format json --out "candidates/$id.html" >> candidates/$id.json
+done
+```
+
+### Per-stack recipe
+
+Webhook field paths verified against live vendor docs (2026-07-07); an
+unconfirmed field is parsed **defensively** -- missing, never fabricated.
+
+| Stack | Webhook | Field ingest reads | Credentials for the fetch |
+|-------|---------|--------------------|---------------------------|
+| **vapi** | end-of-call-report | `message.call.id` (confirmed) | `VAPI_API_KEY` |
+| **retell** | call webhook | top-level `event` + `call.call_id` (confirmed) | `RETELL_API_KEY` |
+| **twilio** | `recordingStatusCallback` | `RecordingSid` (confirmed; form-encoded body) | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` |
+| **livekit** | egress webhook | `egressInfo.fileResults[].location` / `.filename` (defensive) | none -- egress lands in your storage |
+| **pipecat** | your own event | `recording_path` / `recording_url` (defensive) | none -- you produced the file |
+| **deepgram** | none (no webhook, no call history) | the agent's own event log of Deepgram server messages (`--event`) | none -- you recorded the audio |
+
+For **vapi / retell / twilio**, `ingest` extracts the identifier and
+delegates the fetch to the same adapter `hotato scan --from` uses
+([ADAPTER-STATUS.md](ADAPTER-STATUS.md)) -- the recording URL always comes
+from that validated fetch, not the raw payload.
+
+For **livekit / pipecat**, the recording lands in *your* infra, so the
+event carries the locator directly: `recording_url` (downloaded) or
+`recording_path` (read locally). A Pipecat event is whatever you emit:
+
+```json
+{ "recording_path": "captured.wav" }
+```
+
+Or skip the payload entirely with a direct id:
+
+```bash
+hotato ingest --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_API_KEY
+hotato ingest --stack twilio --recording-sid RE... --format json       # + TWILIO_*
+hotato ingest --stack pipecat --event event.json                        # local file
+```
+
+### Deepgram Voice Agent: the agent's own recording and event log
+
+Deepgram's Voice Agent API is a live WebSocket and keeps no call history, so
+there is nothing to fetch. The agent process has what is needed: the audio it
+sent and played (one two-channel WAV, caller on channel 0 and agent on
+channel 1, or two mono WAVs at one sample rate) and the server messages it
+received, logged one JSON object per line with a client timestamp
+(`t_sec`, or `timestamp` in epoch seconds/ms or ISO 8601):
+
+```json
+{"t_sec": 0.0, "message": {"type": "Welcome", "request_id": "req-123"}}
+{"t_sec": 2.5, "message": {"type": "ConversationText", "role": "user", "content": "Where is my order?"}}
+{"t_sec": 3.0, "message": {"type": "AgentStartedSpeaking", "total_latency": 0.45}}
+```
+
+```bash
+hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --keep calls/
+```
+
+The scan runs on the two-channel WAV as for any other stack. With `--keep`,
+the WAV and a `hotato.call-record.v1` record (transcript, function calls,
+`UserStartedSpeaking` / `AgentStartedSpeaking` / `AgentAudioDone` times and
+latencies) are written as `calls/deepgram__<request_id>.wav` and
+`.call.json`; `--format json` also carries the record as `call_record`. The
+audio paths are your own files, read directly. Nothing touches the network.
+Setup per provider: [INTEGRATIONS.md](INTEGRATIONS.md).
+
+## From a candidate to a regression test
+
+`ingest` finds the moment; you decide what should have happened and
+freeze it:
+
+```bash
+# 1. ingest surfaces a candidate at t=42.18s in a call recording
+# 2. you listen, decide the agent should have yielded, and promote it:
+hotato pin --stereo call.wav --onset 42.18 \
+    --expect yield --id refund-cutoff-001 --out tests/hotato
+# 3. it is now a permanent test:
+hotato prove --contracts tests/hotato
+```
+
+See [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) for the full loop.
+
+## Notes on `--allow-mono`
+
+Discovery needs one party per channel to attribute overlap. `--allow-mono`
+(or `HOTATO_ALLOW_MONO=1`) lets the *fetch* pull a mono-only recording on
+retell/twilio (matching `hotato scan --from`), but a mono mix still reports
+**not-scorable** (exit 2): overlap can't split between caller and agent.
+Record dual-channel for candidates.
+
+
+================================================================================
 FILE: docs/INIT.md
 ================================================================================
 
@@ -6546,6 +6745,287 @@ The GenAI names follow the OpenTelemetry GenAI semantic conventions v0.1.0
 
 Related: [`docs/latency-waterfall.md`](latency-waterfall.md) (per-hop waterfall
 for one scored call), [`docs/integrations-pipecat-livekit.md`](integrations-pipecat-livekit.md).
+
+
+================================================================================
+FILE: docs/MONITOR.md
+================================================================================
+
+# Production call monitoring: `hotato monitor`
+
+Monitor every call on Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia,
+Bland, Synthflow, Millis, LiveKit and Pipecat: each new call is
+checked as it arrives, a rule that matches sends an alert to Slack, Microsoft
+Teams, PagerDuty, email or a webhook, and a bad call becomes a regression test
+with one command.
+
+| Stack | `--stack` | Where calls come from | Score |
+| --- | --- | --- | --- |
+| Vapi | `vapi` | the Vapi API (`VAPI_API_KEY`) | per call |
+| Retell | `retell` | the Retell API (`RETELL_API_KEY`) | per call |
+| LiveKit Agents | `livekit` | `--sessions DIR`: the folders `HotatoReporter` writes | per session |
+| Pipecat | `pipecat` | `--sessions DIR`: the folders `HotatoObserver` writes | per session |
+| Twilio | `twilio` | the Twilio Recordings API (`TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, `--account-sid`/`--auth-token`,) | per call (dual-channel recordings) |
+| Telnyx | `telnyx` | the Telnyx recordings API (`TELNYX_API_KEY`) | per call |
+| ElevenLabs | `elevenlabs` | the ElevenLabs API; one combined channel, so `--allow-mono` and a null score; `--agent-id` narrows the list | incident rules only |
+| Cartesia | `cartesia` | the Cartesia agents API, per agent (`--agent-id` or `CARTESIA_AGENT_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Bland | `bland` | the Bland API; one combined channel, so `--allow-mono` | incident rules only |
+| Synthflow | `synthflow` | the Synthflow API, per model (`--model-id` or `SYNTHFLOW_MODEL_ID`); one combined channel, so `--allow-mono` | incident rules only |
+| Millis | `millis` | the Millis API; one combined channel, so `--allow-mono` | incident rules only |
+
+A mono-only stack without `--allow-mono`, missing credentials, or a missing
+agent / model id is refused (exit 2) with the flag and variable to set, before
+any call is touched.
+
+```
+export VAPI_API_KEY=...
+export HOTATO_SLACK_WEBHOOK_URL=<your incoming-webhook URL>
+hotato monitor test-alert --rules rules.json  # prove the wiring first
+hotato monitor run --stack vapi --every 5m --rules rules.json --store ./monitor
+hotato monitor pin CALL_ID --store ./monitor  # a bad call -> a contract
+hotato prove --contracts contracts
+```
+
+## What a cycle does
+
+1. List calls newer than the stored cursor (the first cycle looks back
+   `--since`, default 1h).
+2. Fetch each recording with the same adapters as `hotato scan --from`, so credentials
+   resolve identically (flag, then the stored connection, then `VAPI_API_KEY` /
+   `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
+   recording out of its folder (below).
+3. Check it with the autopsy engine, unchanged.
+4. Write `STORE/events/<call>.json`, evaluate every rule, send alerts.
+
+A call is scored once: an existing event file means it is done, so restarting
+resumes from the cursor without rescoring. A recording that cannot be fetched
+yet (the call may still be running) is retried each cycle for 5 attempts, then
+recorded with a null score. Alerts are at-least-once: a crash between a send and
+the event write can repeat that one alert; the cooldown and PagerDuty's dedup
+key absorb it. If more than `--limit` calls arrive between cycles the oldest are
+skipped and a warning says so.
+
+In the team app, the monitor (scheduled pulls, "Pull calls now" and the
+end-of-call webhooks) also:
+
+- skips a call that started before the workspace's calls retention window. It
+  is not fetched, scored, stored or alerted on, and opens no incident.
+- keeps a scored call's recording, speech timeline and vendor transcript on the
+  call page, under the recordings and transcripts retention windows.
+- uploads the recording to the artifact bucket when one is configured. If the
+  bucket refuses it twice, the bytes wait in the database (up to 25 MB a file
+  and 500 MB a project), and the project's next run uploads them from any
+  instance. Over those limits, or if the database write fails, the call keeps
+  no recording and its page says "Recording not kept: storage was unavailable".
+
+Mono recordings follow the project's usual rule: they are refused unless you
+pass `--allow-mono`, and are then reported best-effort (silence timing only)
+with `score: null`. Rules on `score` skip such calls; incident rules still
+evaluate.
+
+## LiveKit and Pipecat sessions
+
+A self-hosted LiveKit or Pipecat agent has no call-listing API. Its sessions
+are the folders hotato's in-process integration already writes, one per
+finished session, under its `out_dir` (default `hotato-output`):
+
+- LiveKit Agents: `HotatoReporter(out_dir=...).attach(session, ctx)` with
+  `session.start(record=RECORD_AUDIO_ONLY)` writes `livekit-<sha>.wav`
+  ([livekit-reporter.md](livekit-reporter.md));
+- Pipecat: `PipelineWorker(..., observers=[HotatoObserver(out_dir=...)])`
+  writes `session.wav` ([pipecat-observer.md](pipecat-observer.md)).
+
+Point the monitor at that folder:
+
+```
+hotato monitor run --stack livekit --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor
+hotato monitor run --stack pipecat --sessions ./hotato-output --every 30s \
+  --rules rules.json --store ./monitor-pipecat
+```
+
+From there a session is a call: the same autopsy scoring, event file, rules,
+windows, cooldowns, channels and `monitor pin`. What the adapter reads:
+
+- a session is ready once its `summary.txt` exists (written last);
+- its recording is the file named by `turn-taking.json` `source`, user on
+  channel 0, agent on channel 1;
+- `call_id` is `<folder>-<first 12 hex of the recording's sha256>`, so a
+  labelled folder reused by the next session is a new call;
+- `agent_id` is the integration's `label` when you set one, else null (rule
+  windows and PagerDuty keys then group all sessions together);
+- `started_at` is the `summary.txt` time minus the recording length.
+
+Sessions are taken oldest first after the cursor, so a backlog larger than
+`--limit` is caught up over the next cycles. The folder is read, never
+changed. Run one store per stack. Per-stage latency from OpenTelemetry spans
+([LATENCY-STAGES.md](LATENCY-STAGES.md)) is a separate
+report; the monitor's rules read the recording's timing (`latency_gap_s`,
+`dead_air_s`, `talk_over_s`).
+
+## The store
+
+```
+STORE/state.json            cursor, retry queue, call -> autopsy id, rule state
+STORE/events/<call>.json    one event per call
+STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
+STORE/audio/                the downloaded recordings (hotato monitor pin needs them)
+STORE/autopsy/              autopsy-<id>.html report and .json envelope
+```
+
+## Event schema `hotato.monitorevent.v1`
+
+```json
+{"schema": "hotato.monitorevent.v1", "call_id": "...", "stack": "vapi",
+ "agent_id": "...", "started_at": "2026-11-26T10:00:00Z", "duration_s": 12.0,
+ "score": 0.0,
+ "incidents": [{"type": "barge-in", "severity": "critical", "at_s": 3.2, "detail": "..."}],
+ "alerts_fired": ["rule-id"], "report_path": "STORE/autopsy/autopsy-apx-....html",
+ "scored_at": "2026-11-26T10:05:00Z"}
+```
+
+`agent_id`, `started_at`, `duration_s`, `score` and `report_path` are `null`
+when unknown. `type` is the autopsy kind: `barge-in`, `talk-over`, `dead-air`,
+`latency-spike`, `echo-suspected`; `severity` is `warning` or `critical`.
+
+`score` is the Voice Stability Score for one call: 100 when the call has no
+critical incident, 0 when it has at least one. The Voice Stability Score that
+`hotato scan --from vapi`, `hotato scan` reports and the site show is the share of
+dual-channel calls with no critical incident, times 100, so the mean of the
+monitored per-call scores is that same number. It is `null` for mono
+recordings, where the score is not defined.
+
+## Rules file
+
+A JSON list (or `{"rules": [...]}`) of:
+
+```json
+[
+  {"id": "low-score", "when": {"metric": "score", "op": "<", "value": 60},
+   "channels": ["slack"], "cooldown_min": 30},
+  {"id": "dead-air", "when": {"incident_type": "dead-air", "severity_at_least": "critical"},
+   "channels": ["slack", "pagerduty"]},
+  {"id": "barge-in-rate", "when": {"incident_type": "barge-in", "severity_at_least": "warning"},
+   "window": {"calls": 20, "min_hits": 5}, "channels": ["pagerduty", "webhook"]}
+]
+```
+
+A `barge-in` (or `any`) rule counts only interruptions the agent did not yield to: a barge-in whose detail reads "agent went silent after ..." is a yield, and no rule fires on it.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | unique name; part of the PagerDuty dedup key |
+| `when` | a metric test, an incident test, or a drift test |
+| `window` | optional, `{"calls": N, "min_hits": M}`: fire only when at least M of the last N calls (per agent) hit |
+| `channels` | any of `slack`, `pagerduty`, `webhook`, `teams`, `email` |
+| `cooldown_min` | minutes after an alert before the rule alerts again, and minutes without a match before an open incident resolves (default 15) |
+
+Metric test: `{"metric", "op", "value"}`; `op` is `<`, `>`, `<=` or `>=`.
+Metrics: `score`, `incident_count`, `critical_count`, `warning_count`,
+`dead_air_s` (longest dead-air silence), `latency_gap_s` (longest dead-air or
+latency-spike gap), `talk_over_s` (longest barge-in or talk-over overlap),
+`duration_s`. Incident test: `{"incident_type", "severity_at_least"}`, where
+`incident_type` is a kind above or `any`, and severity defaults to `warning`.
+A call with no data for a metric (unscored, or a score on a mono call) is neither
+a hit nor a clear. A rule naming a channel with no destination is refused (exit
+2) before any call is touched.
+
+Drift test: `{"drift": {"metric", "baseline_calls", "recent_calls", "delta"
+or "delta_pct"}}`. Per agent, it compares the mean of the metric over the last
+`recent_calls` calls with the mean over the `baseline_calls` calls before them.
+The sign of the threshold is the direction: `"delta": -20` fires when the
+recent mean is 20 or more below the baseline, `"delta_pct": 50` when it is 50%
+or more above it. Until both windows are full the status is `INCONCLUSIVE` and
+the rule neither fires nor clears; a call with no value for the metric leaves
+the series unchanged. A drift rule takes no `window`. Its last status
+(`INCONCLUSIVE`, `STEADY` or `DRIFTING`, with both means) is kept in the rule
+state and shown by `hotato monitor trends`.
+
+```json
+{"id": "score-drop", "channels": ["slack"],
+ "when": {"drift": {"metric": "score", "baseline_calls": 50,
+                    "recent_calls": 10, "delta": -20}}}
+```
+
+State is per rule and agent. A rule alerts when it matches and is not within its
+cooldown; a delivery that fails does not start the cooldown, so the next call
+retries it. An open incident resolves once its last scored call was clean and
+`cooldown_min` has passed since the rule last matched, checked on each call and
+at the end of every cycle, so it resolves without waiting for another call. A
+rule that flaps (a match, a clean call, a match) inside its cooldown stays one
+incident.
+
+## Channels
+
+Every channel is off until you configure it. With no destination set, calls are scored and written to the store and nothing leaves your machine.
+
+| Channel | Destination | Behaviour |
+| --- | --- | --- |
+| `slack` | `--slack-webhook-url` or `HOTATO_SLACK_WEBHOOK_URL` | Block Kit message: rule, call id, stack and agent, score, incidents, report link |
+| `pagerduty` | `--pagerduty-routing-key` or `HOTATO_PAGERDUTY_ROUTING_KEY` (Events API v2) | `trigger` with `dedup_key` `hotato-<rule id>-<agent id>`; `resolve` with the same key when the incident resolves (see above) |
+| `webhook` | `--webhook-url` or `HOTATO_MONITOR_WEBHOOK_URL` | JSON via the same sender as `--notify`: `kind: "monitor-alert"`, rule, call, agent, score, incidents, report path |
+| `teams` | `--teams-webhook-url` or `HOTATO_TEAMS_WEBHOOK_URL` (a Teams incoming webhook) | MessageCard: rule, call id, stack and agent, score, incidents, an "Open in hotato" button when the report link is a URL |
+| `email` | `--email-to` or `HOTATO_ALERT_EMAIL_TO` (comma separated, up to 20), plus the SMTP relay below | Plain-text message, subject `Hotato alert: <rule> on call <id>`: rule, call, score, incidents, report link |
+
+Email goes through one SMTP relay set in the environment: `HOTATO_SMTP_HOST`
+and `HOTATO_SMTP_FROM` (required), `HOTATO_SMTP_PORT` (default 587),
+`HOTATO_SMTP_USER` and `HOTATO_SMTP_PASSWORD` (optional login). The connection
+always upgrades with STARTTLS and verifies the relay's certificate; a relay
+without STARTTLS is a failed delivery. Logs name only the relay's host and port.
+
+`HOTATO_PAGERDUTY_EVENTS_URL` overrides the Events API URL (for example the EU
+service region). `--report-url-base URL` makes alerts link to `URL/<report file>`
+instead of a local path. URLs and keys are never written to logs. Delivery is
+fail-open: a down receiver logs one line and the monitor keeps running. Alerts
+carry timing numbers only, never audio, credentials or transcript text. See
+`docs/EGRESS.md`.
+
+## Test the wiring
+
+`hotato monitor test-alert --rules rules.json` sends one labelled TEST alert per
+rule and channel (PagerDuty gets a trigger and an immediate resolve of a
+test-only key). Exit 0 when every send was delivered, 1 when any failed.
+
+## Pin a bad call
+
+`hotato monitor pin CALL_ID --store DIR [--incident N] [--out contracts]` pins the
+call's top critical incident (or incident N) through `hotato pin`, with all of its
+refusals: a mono recording, a call with no critical incident, or a changed source
+file exits 2 with the reason.
+
+## Promote failing calls
+
+`hotato monitor promote --store DIR [--out contracts] [--since 24h] [--call ID]
+[--dry-run]` groups the store's failing dual-channel calls by agent and by the
+type of their top critical barge-in or talk-over incident, and pins one
+contract per group from its worst call (most critical incidents first) through
+`monitor pin`, with every pin refusal kept; a refused call is skipped for the
+next-worst. `OUT/monitor-promoted.json` records each group's contract, so a
+rerun pins only new groups. Mono calls and calls whose critical incidents carry
+no yield/hold decision (dead air, latency spikes) are listed as skipped with the
+reason. `--dry-run` lists what would be pinned and writes nothing.
+
+## Trends and the alert log
+
+`hotato monitor trends --store DIR [--days 14] [--end YYYY-MM-DD] [--agent ID]`
+prints one row per UTC day: calls, the Voice Stability Score over that day's
+dual-channel calls, critical incidents, alerts fired, and each drift rule's
+status. A day with no monitored call reads "no data", never 0.
+
+`hotato monitor alerts --store DIR [--limit 50] [--rule ID] [--state
+firing|resolved]` prints the alert transitions from `STORE/alerts.jsonl`,
+newest first, and the rules that are firing now. The log holds rule, agent,
+call, score and whether the send was delivered; never a destination, a
+credential, audio or transcript text.
+
+## Exit codes
+
+`monitor run`: 0 after the requested cycle(s) or when stopped; 2 usage error.
+`monitor test-alert`: 0 all delivered, 1 any failed, 2 usage error.
+`monitor pin`: 0 pinned, 2 refused.
+`monitor promote`: 0 every group pinned (or a dry run), 1 a group whose every
+call was refused, 2 usage error.
+`monitor trends`, `monitor alerts`: 0 printed, 2 usage error.
 
 
 ================================================================================
