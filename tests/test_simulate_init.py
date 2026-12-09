@@ -78,6 +78,19 @@ def test_conversation_test_doc_rejected_with_actionable_error():
     assert "SIMULATE.md" in msg
 
 
+
+def test_generate_test_case_rejected_with_a_pointer_to_scenario_generate():
+    # the kind `hotato generate --from-prompt` writes, fed to the scenario loader
+    doc = {"kind": "hotato.test-case", "name": "refund", "goal": "get a refund"}
+    try:
+        SC.validate_scenario_doc(doc)
+        assert False, "expected ValueError on a generate test-case doc"
+    except ValueError as exc:
+        msg = str(exc)
+    assert "hotato generate" in msg
+    assert "hotato test run" in msg
+    assert "hotato scenario generate" in msg
+
 # --- the CLI end to end ------------------------------------------------------
 
 
