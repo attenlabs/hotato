@@ -27,9 +27,12 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`init`](#hotato-init) | Scaffolding for adding hotato to a voice-agent repository. |
 | [`pr`](#hotato-pr) | Render one pull request comment from a check result: verdict, the cases that did not pass, and the evidence paths (see hotato pr comment --help). |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
+| [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`persona`](#hotato-persona) | build the simulated caller's persona: |
+| [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
+| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
 
 <a id="hotato-connect"></a>
 
@@ -272,6 +275,26 @@ Example:
 hotato dtmf decode caller.wav --expect 4821#
 ```
 
+<a id="hotato-generate"></a>
+
+## hotato generate
+
+write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call
+
+Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`, `--knowledge`, `--max`, `--name`, `--call-id`, `--out`, `--force`, `--llm`, `--format`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato generate --describe "the caller interrupts while the agent reads back the refund" --out tests
+```
+
 <a id="hotato-mock"></a>
 
 ## hotato mock
@@ -312,6 +335,26 @@ Example:
 hotato persona list
 ```
 
+<a id="hotato-scenario"></a>
+
+## hotato scenario
+
+write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files
+
+Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato scenario generate --prompt agent-prompt.txt --out scenarios
+```
+
 <a id="hotato-simulate"></a>
 
 ## hotato simulate
@@ -332,4 +375,24 @@ Example:
 
 ```bash
 hotato simulate --example --out ./sim
+```
+
+<a id="hotato-suite"></a>
+
+## hotato suite
+
+run a suite.v1 of conversation-tests and write a per-dimension report
+
+Subcommands: `suite run`.
+
+Exit codes:
+
+- `0`: pass
+- `1`: a check failed
+- `2`: refused: bad input or a missing extra
+
+Example:
+
+```bash
+hotato suite run smoke.suite.json --agent support-v3 --out suite-out
 ```
