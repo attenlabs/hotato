@@ -12,6 +12,8 @@ FILE: README.md
 
 hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
+Open-source testing for voice agents: free, MIT, scoring runs offline.
+
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -41,6 +43,8 @@ No account; it runs offline.
    ```
 
    ```text
+   hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
+     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
      [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
          the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
          change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
@@ -50,14 +54,24 @@ No account; it runs offline.
    ```
 
    The `change` line is the setting to move, which way, and why.
+   Open the `report:` file in a browser to see both tracks and the talk-over.
+   `check` writes `hotato-output/` into the current folder.
    `--platform` takes `vapi`, `retell`, `livekit` or `pipecat` ([docs/FIX.md](docs/FIX.md)).
 
 3. **Find.** Check your own two-channel call, or pull recent calls from Vapi, Retell or Twilio.
 
    ```bash
-   hotato check ./call.wav --platform vapi
+   hotato check path/to/your-call.wav --platform vapi
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
+
+   A two-channel recording has the caller on one track and the agent on the other.
+   That is what lets hotato tell who was speaking, so talk-over and missed barge-in need it.
+   A mono file (one track) still runs: it measures dead air and slow replies, and those findings cannot be pinned.
+   A stereo file that carries the same audio on both tracks is refused as not scorable (exit 2).
+   WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which must be installed.
+   hotato assumes the caller is the left channel (0).
+   If your stack records the caller on the right, add `--caller-channel right`; the report warns when a recording looks swapped.
 
 4. **Pin.** Turn the finding into a contract file in your repo.
 
@@ -65,11 +79,22 @@ No account; it runs offline.
    hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** The check exits 1 while the failure holds, and the GitHub Action keeps CI red until the fix works.
+5. **Prove.** `hotato prove` exits 1 while a contract still fails, and the GitHub Action keeps CI red until the fix holds.
 
    ```bash
    hotato prove --contracts contracts
    ```
+
+   On its own this re-scores the frozen recording, so it stays red.
+   See it go green with the bundled stand-in agent, which yields to the caller:
+
+   ```bash
+   hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+   ```
+
+   (`--buggy` keeps talking, so the contract stays red.)
+   To test your own agent, put the command that runs it in place of the stand-in.
+   `check` writes `hotato-output/` and `prove` writes `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
    ```yaml
    # .github/workflows/voice-qa.yml
@@ -85,7 +110,10 @@ No account; it runs offline.
              hotato-version: 2.2.0
    ```
 
-   Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your changed agent; that is how the setting change is proven ([docs/REPLAY.md](docs/REPLAY.md)).
+   Replay streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call ([docs/REPLAY.md](docs/REPLAY.md)).
+   On a hosted Vapi or Retell assistant, `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
+   Make the change, place the call again, pull the new recording (`hotato scan --from vapi --call-id <new id>`, or `--from retell`), and pin it as a new contract with the same limits ([docs/RECAPTURE.md](docs/RECAPTURE.md)).
+   Automatic replay needs an agent that CI can run: LiveKit, Pipecat or a local process (`--replay-agent`).
    Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](docs/CI.md)).
 
 The same run step by step, with the pin and prove output: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
@@ -98,7 +126,7 @@ As `hotato --help` lists them:
 1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
-4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+4. `hotato pin apx-<id>` -- pin the finding as a contract in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 
@@ -130,8 +158,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](docs/
 
 ## Why it is different
 
-- **Measured from the audio, one channel per party.** No LLM judge in the loop; the same recording gives the same verdict, byte for byte.
-- **Free, MIT, offline.** It runs in your repo and your CI; no call leaves your machine.
+- **Measured from the audio, one channel per party.** Turn-timing findings use no LLM: the same recording gives the same verdict, byte for byte. Optional rubric scoring (`hotato judge`) runs a local model, labelled judged, not measured.
+- **Free, MIT, offline.** It runs in your repo and your CI. Scoring runs offline; hotato connects out only to services you configure, such as your voice platform or alert channel ([docs/EGRESS.md](docs/EGRESS.md)).
 - **The public [Failure Atlas](https://hotato.dev/atlas/):** voice-agent failure modes, each linked to public reports and the stack it was seen on.
 - **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](corpus/real/README.md), [the method](METHODOLOGY.md)). Reproduce it: `PYTHONPATH=src python3 -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio` (the same command with no arguments scores the 16 synthetic fixtures instead).
 
@@ -177,6 +205,13 @@ def test_agent_yields_to_interruption(hotato_score):
 ```
 
 More in [docs/PYTEST.md](docs/PYTEST.md).
+
+</details>
+
+<details>
+<summary>For a team</summary>
+
+`pip install "hotato[cloud]"`, then `hotato cloud serve`: accounts, roles and a shared Postgres or SQLite database, self-hosted as one Python process ([docs/SELF-HOST.md](docs/SELF-HOST.md)).
 
 </details>
 
@@ -244,7 +279,7 @@ The skills alone, for any Agent Skills client, are in `skills/`.
 1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
-4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+4. `hotato pin apx-<id>` -- pin the finding as a contract in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 
@@ -345,26 +380,46 @@ No account; everything below runs offline until you pull from a platform.
 ### 2. Try the demo
 
 ```bash
-hotato check --demo
+hotato check --demo --platform vapi
 ```
 
 ```console
+hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
+  channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
+  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+      the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
+      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+  1 incident: 1 critical, 0 warning
+  report: hotato-output/autopsy-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
+Open the `report:` file in a browser to see both tracks and the talk-over.
+`check` writes `hotato-output/` into the current folder.
 
 ### 3. Find: check your own call, or pull one
 
 ```bash
-hotato check ./call.wav
+hotato check path/to/your-call.wav --platform vapi
 ```
 
-Scoring needs two separate channels (caller on one, agent on the other). A mono
-or mixed export is refused: marked NOT SCORABLE, exit 2. Check a file before
-you score it with `hotato check call.wav --trust-only`.
+A two-channel recording has the caller on one track and the agent on the other.
+That is what lets hotato tell who was speaking, so talk-over and missed
+barge-in need it. A mono file (one track) still runs: it measures dead air and
+slow replies, and those findings cannot be pinned. A stereo file whose two
+tracks carry the same audio is refused as NOT SCORABLE (exit 2), because caller
+and agent cannot be told apart. Check a file before you score it with
+`hotato check call.wav --trust-only`.
+
+WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which
+must be installed.
+
+hotato assumes the caller is the left channel (0). If your stack records the
+caller on the right, add `--caller-channel right`; the report warns when a
+recording looks swapped.
 
 Or pull recent calls from Vapi, Retell or Twilio and write the health report:
 
@@ -389,7 +444,19 @@ hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interrupti
   limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
 created hotato contract: pin-6b6440627a76-1-barge-in
   dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
+  expect:   yield
+  scorable: yes
+  label:    asserted (reviewer=unsigned; no signing key configured, so this is an operator-asserted expectation, not a cryptographically signed human label)
+  passed:   False
+  measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
+  vs check: check printed overlap=2.48s (inside the caller's burst); the contract's talk_over=2.50s runs from the caller's onset to the agent's yield or the window end, and is the number prove re-checks
 ```
+
+`passed: False` is expected: the contract records a call that failed. No
+signing key is needed; without one the label is marked `asserted`. The two
+talk-over figures differ because they are two measurements: `check` counts the
+overlap inside the caller's burst (2.48 s); the contract counts from the
+caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
 This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
 is content-addressed: the clipped audio, the frame-level evidence, the policy,
@@ -412,8 +479,18 @@ FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
 ```
 
-Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against
-your changed agent ([`REPLAY.md`](REPLAY.md)): that is how the setting change is proven.
+On its own this re-scores the frozen recording, so it stays red. To see it go
+green, replay the pinned caller against the bundled stand-in agent, which
+yields to the caller ([`REPLAY.md`](REPLAY.md)):
+
+```bash
+hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+```
+
+Use `--buggy` instead of `--fixed` for a stand-in that keeps talking: the
+contract stays red. To test your own agent, put the command that runs it in
+place of the stand-in. `check` writes `hotato-output/` and `prove` writes
+`.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
 This re-measures the stored evidence deterministically: exit 0 pass, exit 1
 while the failure reproduces. Run the same check on every pull request with the
@@ -453,9 +530,14 @@ hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay
 
 Replay streams the contract's caller channel into the agent under test, records
 the new call and scores it with the same policy: red while the agent still fails
-the moment, green once it does not ([`REPLAY.md`](REPLAY.md)). To check the
-deployed agent over its real phone path, recapture the call and follow
-[`RECAPTURE.md`](RECAPTURE.md).
+the moment, green once it does not ([`REPLAY.md`](REPLAY.md)).
+
+On a hosted Vapi or Retell assistant, `prove` re-scores a recording, not your
+live assistant, so the gate stays red until a new recording is scored: make the
+change, place the call again, pull the new recording (`hotato scan --from vapi
+--call-id <new id>`, or `--from retell`) and follow
+[`RECAPTURE.md`](RECAPTURE.md). Automatic replay needs an agent that CI can run:
+LiveKit, Pipecat or a local process (`--replay-agent`).
 
 ## Reference
 
@@ -1774,6 +1856,25 @@ completed, `2` a usage error (a bad `--agent`, a flag without `--replay`).
 
 Without `--replay`, nothing changes: the frozen recording is re-scored,
 exactly as before.
+
+## Try it with the bundled stand-in agent
+
+`hotato.demo_agent` ships in the package: a tiny agent that speaks
+`hotato.replay.v1` (the source is `src/hotato/demo_agent.py`, about 60 lines,
+a working example to copy). It "talks" from 0.3 s to 5.5 s of the call.
+
+```bash
+hotato check --demo
+hotato pin apx-6b6440627a76
+hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+```
+
+`--fixed` stops talking once it has heard 60 ms of the caller, so the contract
+passes (exit 0). `--buggy` keeps talking whatever the caller does, so the same
+contract stays red (exit 1). It is a stand-in, not your agent: to test your own,
+put the command that runs it in place of `python -m hotato.demo_agent --fixed`.
+If `python` is not found, use `python3`, or the interpreter you installed hotato
+with.
 
 ## Agent targets
 
@@ -5125,9 +5226,11 @@ managed platform is the stronger fit.
 
 ## Where hotato is the clear pick
 
-- **Your data stays yours.** Recordings, traces, prompts, and backend state
-  never leave your machine, and a contract or proof stays verifiable if you
-  stop using hotato, if the vendor changes, or if the service is down.
+- **Your data stays yours.** Scoring runs on your machine, so recordings,
+  traces and prompts go only where you send them (the voice platform you pull
+  from, an alert channel you set; [EGRESS.md](EGRESS.md)). A contract or proof
+  stays verifiable if you stop using hotato, if the vendor changes, or if the
+  service is down.
 - **Verdicts you can gate on.** The deterministic lanes score the same input
   the same way on every machine, byte for byte, so an exit code can block a
   merge. A model-judged score that varies run to run cannot.
@@ -7116,6 +7219,15 @@ calls, and the provider's own fields. `authority` says where it came from:
 `provider_reported` (the provider's API) or `client_event_log` (your agent's
 log). A turn's `end` stays `null` when the provider reports only its start.
 The record is a plain JSON transcript file you can read next to the score.
+
+## Hosted Vapi and Retell: proving a fix
+
+`hotato prove` re-scores the recording a contract was pinned from; it does not
+call a hosted assistant. On Vapi or Retell, make the change, place the call
+again, pull the new recording (`hotato scan --from vapi --call-id NEW_CALL_ID`,
+or `--from retell`), and pin it as a new contract with the same limits
+([RECAPTURE.md](RECAPTURE.md)). Automatic replay with `--replay-agent` needs an
+agent that CI can run: LiveKit, Pipecat or a local process ([REPLAY.md](REPLAY.md)).
 
 ## ElevenLabs Agents
 
