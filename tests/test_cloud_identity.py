@@ -138,6 +138,49 @@ def test_breached_password_check_is_opt_in(tmp_path):
     assert r.status_code == 400 and "known data breaches" in r.text
 
 
+def test_breached_password_check_sends_only_a_prefix_once(tmp_path):
+    app = make_app(tmp_path, pwned_check=True)
+    full = hashlib.sha1(PW.encode()).hexdigest().upper()
+    import httpx
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        return httpx.Response(200, text=f"{full[5:]}:3")
+
+    app.state.pwned_transport = httpx.MockTransport(handler)
+    r = Browser(app).post("/signup", {"email": "x@acme.test", "password": PW, "org_name": "X"})
+    assert r.status_code == 400
+    assert len(seen) == 1
+    assert seen[0].url.path == "/range/" + full[:5]
+    assert seen[0].headers["Add-Padding"] == "true"
+    assert PW not in str(seen[0].url) and full[5:] not in str(seen[0].url)
+
+
+def test_breached_password_check_off_by_default_and_fails_open(tmp_path):
+    import httpx
+
+    from hotato.cloud.security import pwned_count
+
+    def boom(req):
+        raise httpx.ConnectError("unreachable")
+
+    off = make_app(tmp_path / "off")
+    off.state.pwned_transport = httpx.MockTransport(boom)
+    r = Browser(off).post("/signup", {"email": "x@acme.test", "password": PW, "org_name": "X"})
+    assert r.status_code in (200, 303) and "known data breaches" not in r.text
+
+    assert pwned_count(PW, transport=httpx.MockTransport(boom)) is None
+    assert pwned_count(PW, transport=httpx.MockTransport(
+        lambda req: httpx.Response(503))) is None
+    assert pwned_count(PW, transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, text="ABC:1"))) == 0
+    on = make_app(tmp_path / "on", pwned_check=True)
+    on.state.pwned_transport = httpx.MockTransport(boom)
+    r = Browser(on).post("/signup", {"email": "y@acme.test", "password": PW, "org_name": "Y"})
+    assert "known data breaches" not in r.text and r.status_code != 400
+
+
 def test_wrong_passwords_lock_the_account_with_backoff(app):
     b = owner(app)
     logout(b)
