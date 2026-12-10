@@ -480,11 +480,11 @@ def test_import_report_masks_webhooks_and_credentials(tmp_path):
     text = (out / "import-report.json").read_text("utf-8")
     assert "hooks.example/x" not in text
     entry = [u for u in json.loads(text)["unmapped"] if u.get("field", "").endswith("slackWebhookUrl")]
-    assert entry and all(u["value"] == _emit.SECRET_MASK for u in entry)
+    assert entry and all(u["value"] == _emit.MASKED_TEXT for u in entry)
 
 
 def test_secret_masking_rules():
-    m, mask = _emit._redact_report_values, _emit.SECRET_MASK
+    m, mask = _emit._redact_report_values, _emit.MASKED_TEXT
     slack = "https://hooks." + "slack.com/services/T/B/C"
     assert m({"field": "x.slackWebhookUrl", "value": slack})["value"] == mask
     assert m({"field": "x.note", "value": "post to " + slack})["value"] == mask

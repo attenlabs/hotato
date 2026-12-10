@@ -501,24 +501,24 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
     return report
 
 
-SECRET_MASK = "REDACTED (credential or webhook; see the source export)"
-_SECRET_WORDS = ("webhook", "secret", "password", "passwd", "apikey", "token", "credential",
-                 "authorization", "bearer", "cookie", "signingkey", "privatekey", "accesskey")
-_SECRET_VALUE = re.compile(
+MASKED_TEXT = "REDACTED (credential or webhook; see the source export)"
+_MASK_WORDS = ("webhook", "secret", "password", "passwd", "apikey", "token", "credential",
+              "authorization", "bearer", "cookie", "signingkey", "privatekey", "accesskey")
+_MASK_VALUE_RE = re.compile(
     r"(?i)^(sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|github_pat_|xox[abpors]-|AKIA|eyJ[A-Za-z0-9_-]{10,}\.)"
     r"|hooks\.slack\.com/|discord(app)?\.com/api/webhooks/|outlook\.office\.com/webhook"
     r"|[?&](key|api_key|apikey|token|access_token|secret|sig|signature)=[^&\s]+"
     r"|^\s*bearer\s+\S+")
 
 
-def _names_secret(name: str) -> bool:
+def _name_is_masked(name: str) -> bool:
     flat = re.sub(r"[^a-z0-9]", "", name.lower())
-    return any(w in flat for w in _SECRET_WORDS) or bool(re.search(r"(?i)(^|[^a-z])(api)?key$", name))
+    return any(w in flat for w in _MASK_WORDS) or bool(re.search(r"(?i)(^|[^a-z])(api)?key$", name))
 
 
 def _mask_all(value: Any) -> Any:
     if isinstance(value, str):
-        return SECRET_MASK if value else value
+        return MASKED_TEXT if value else value
     if isinstance(value, list):
         return [_mask_all(v) for v in value]
     if isinstance(value, dict):
@@ -530,10 +530,10 @@ def _redact_report_values(value: Any, name: str = "") -> Any:
     """Mask strings under a field whose name names a credential or webhook, and
     any string that looks like one wherever it sits. An unmapped entry
     {"field": "suite[].slackWebhookUrl", "value": ...} is judged by its field."""
-    if name and _names_secret(name):
+    if name and _name_is_masked(name):
         return _mask_all(value)
     if isinstance(value, str):
-        return SECRET_MASK if _SECRET_VALUE.search(value) else value
+        return MASKED_TEXT if _MASK_VALUE_RE.search(value) else value
     if isinstance(value, list):
         return [_redact_report_values(v, name) for v in value]
     if isinstance(value, dict):
