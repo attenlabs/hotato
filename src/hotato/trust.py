@@ -1321,6 +1321,19 @@ def _finalize(base: dict, *, channels, crosstalk, scorability, warnings,
     return base
 
 
+def diarized_mono_score_command(diarizer: str = "pyannote", *,
+                                egress_opt_in: bool = False) -> str:
+    """The command a scorable diarized-mono file is scored with, as printed in the
+    --diarize recommendation. ``hotato run --mono`` left in 2.0.0; contract create
+    is the live path (docs/DIARIZE.md). FILE, SECONDS and ID are placeholders."""
+    cmd = "hotato contract create --mono FILE --diarize"
+    if diarizer != "pyannote":
+        cmd += f" --diarizer {diarizer}"
+    if egress_opt_in:
+        cmd += " --egress-opt-in"
+    return cmd + " --onset SECONDS --expect yield --id ID --out contracts"
+
+
 def _diarize_trust(base: dict, signal, *, diarizer: str, egress_opt_in: bool,
                    cfg: ScoreConfig, mode: str = VERDICT_MODE_SCAN,
                    channel_map_confirmed: bool = False) -> dict:
@@ -1364,7 +1377,7 @@ def _diarize_trust(base: dict, signal, *, diarizer: str, egress_opt_in: bool,
         base["scorable"] = True
         base["recommendation"] = (
             f"SCORABLE via diarized-mono ({label}); score with: "
-            "hotato run --mono FILE --diarize"
+            + diarized_mono_score_command(diarizer, egress_opt_in=egress_opt_in)
         )
         # "clean" scorable; a below-bar tier carries indicative_only, not a
         # verdict-changing input-health warning, so the input itself reads clean.

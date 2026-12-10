@@ -8,6 +8,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Fixed
+- `hotato check --trust-only --diarize` on a scorable mono file now names `hotato contract create --mono FILE --diarize ...` as the scoring command (with the chosen `--diarizer`), not the `hotato run --mono` form removed in 2.0.0.
+- docs/CI.md "Drop it in" now hands you `ci/github_action.yml`, a workflow that installs hotato from PyPI, checks a recorded call and re-scores pinned contracts in your own repository. It used to point at hotato's own self-test workflow, which installs from hotato's source tree and needs a script only hotato's repository has.
+
 ## [2.2.1](https://github.com/attenlabs/hotato/compare/v2.2.0...v2.2.1) (2026-12-10)
 
 ### Added

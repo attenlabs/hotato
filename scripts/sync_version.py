@@ -29,6 +29,7 @@ SITES = [
     "llms.txt",
     "README.md",
     "docs/CI.md",
+    "ci/github_action.yml",
     "docs/GETTING-STARTED.md",
     "docs/TRUST-GALLERY.md",
     ".claude-plugin/marketplace.json",
