@@ -1,4 +1,4 @@
-# PyPI Trusted Publishing (OIDC) -- additive, disarmed by default.
+# PyPI Trusted Publishing (OIDC) -- the release path's PyPI step, dispatch only.
 #
 # One run publishes both packages: hotato (the repository root) and hotato-mcp
 # (packages/hotato-mcp, the launcher `uvx hotato-mcp` runs), same version, one
@@ -6,10 +6,11 @@
 # workflow file and the `pypi` environment. A successful run starts
 # mcp-registry.yml, which publishes server.json to the MCP registry.
 #
-# This workflow does NOT replace or touch the existing release path
-# (docs/RELEASE-CHECKLIST.md's manual "Publish to PyPI" step, done by hand
-# with an API token). It exists so that path is available once an operator
-# opts in, and until then it is inert:
+# This workflow is how a release reaches PyPI: docs/RELEASE-CHECKLIST.md,
+# "The release path" step 5, dispatched after the release tag is pushed. The
+# manual twine upload with a project-scoped API token is the documented
+# fallback, not the default. Nothing publishes unless an operator dispatches
+# it on purpose:
 #
 #   - it only runs on workflow_dispatch (never on push/tag), AND
 #   - it requires a `confirm` input equal to the literal string "PUBLISH", AND

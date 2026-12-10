@@ -50,6 +50,10 @@ jobs:
         run: python -m pip install .
 
       # STEP 2, replaceable. Score the frozen self-test suite to a JSON envelope.
+      # Its command, hotato run --suite, stays live in 2.0 for this self-test
+      # only; the other run forms were removed (docs/RETIRED.md). To score your
+      # own agent, swap in `hotato check your_call.wav --onset <seconds>
+      # --expect yield --format json > head.json || true` (docs/CI.md).
       # --no-fail keeps the envelope flowing even on a regression, so the comment
       # still posts; the true pass/fail lives in the envelope's exit_code field,
       # which the gate step below reads.
