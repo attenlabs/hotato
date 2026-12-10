@@ -34,7 +34,7 @@ jobs:
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
-        if: hashFiles('contracts/**/contract.json') != ''
+        if: always() && hashFiles('contracts/**/contract.json') != ''
         run: hotato prove --contracts contracts/ --out hotato-proof --contracts-junit contracts-junit.xml
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
