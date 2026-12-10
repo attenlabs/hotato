@@ -277,7 +277,7 @@ _SLOW_YIELD_CHECKLIST = [
     "Re-run the same fixture over a local loopback transport; if the yield is "
     "fast locally, the latency lives in the transport path, not in detection "
     "config.",
-    "Run hotato run --dump-frames on the recording and read when the caller "
+    "Run hotato check WAV --format csv --out DIR on the recording (frames.csv) and read when the caller "
     "channel goes active versus when the agent channel goes quiet; that "
     "isolates VAD smoothing from everything upstream.",
     "Add an opposite-risk backchannel fixture that passes, so any later "
@@ -289,7 +289,7 @@ _ECHO_CHECKLIST = [
     "caller and agent on separate channels end to end.",
     "Enable echo cancellation on the input path and re-capture the same "
     "scenario.",
-    "Run hotato run --dump-frames and check whether caller-channel activity "
+    "Run hotato check WAV --format csv --out DIR and check frames.csv for whether caller-channel activity "
     "aligns with agent speech segments; alignment indicates bleed, not a "
     "caller.",
     "Only after the audio path is clean, re-run the battery; do not tune "
@@ -311,7 +311,7 @@ _TWILIO_CHECKLIST = [
     "Twilio carries the audio; it does not decide when the agent yields. No "
     "Twilio setting is proposed for a turn-taking failure.",
     "Confirm the recording is dual-channel and the caller/agent channel "
-    "assignment is correct: hotato run --dump-frames shows which channel is "
+    "assignment is correct: hotato check WAV --format csv --out DIR (frames.csv) shows which channel is "
     "active while the agent speaks.",
     "Identify the upstream voice-agent stack behind this number (for example "
     "Vapi, Retell, LiveKit, or Pipecat) and re-plan against it: "

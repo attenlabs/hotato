@@ -4,7 +4,7 @@ saved runs.
 Reads a tolerance file (the same dependency-free YAML subset / JSON
 ``assertions.yaml`` uses; see :func:`hotato.assert_.parse_assertions_yaml`)
 mapping a timing dimension to the increase it may absorb, plus a BASELINE and
-a CANDIDATE result JSON in the shape ``hotato run --format json`` emits (the
+a CANDIDATE result JSON in the shape ``hotato run --suite barge-in --format json`` emits (the
 run envelope from :mod:`hotato.core`: ``tool: "hotato"`` with an ``events``
 list -- the envelope that carries the raw timing measurements; a
 ``hotato release compare`` envelope carries per-dimension PASS/FAIL counts,
@@ -153,7 +153,7 @@ def load_run_envelope(path: str) -> dict:
         raise ValueError(
             f"{path!r} is a `hotato release compare` envelope, which carries "
             "per-dimension PASS/FAIL counts, not timings. `baseline check` "
-            "reads the run envelope `hotato run --format json` emits, where "
+            "reads the run envelope `hotato run --suite barge-in --format json` emits, where "
             "the timing measurements live."
         )
     if not (isinstance(data, dict) and data.get("tool") == "hotato"

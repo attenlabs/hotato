@@ -8,6 +8,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Changed
+- New contracts store a live replay command, so their digests differ from contracts made by 2.2.1 and earlier; old contracts still verify unchanged.
+- The result envelope's `best_input` text names `hotato contract create --mono call.wav --diarize`, not the `hotato run --mono` form removed in 2.0.0.
+
+### Added
+- `hotato check --format csv|md` is declared on the check parser and listed in `check --help`. Without `--out` it exits 2 with one line (csv needs a folder, md a file) and writes nothing.
+- `hotato pin --inspect` prints a `now: <live command>` line under the stored replay command for contracts that store a removed `hotato run ...` spelling; the contract file itself is unchanged, so it still verifies.
+- Help and error text that named removed spellings (`hotato run --format json`, `--dump-frames`, `--scenarios`) now names live commands (`hotato run --suite barge-in --format json`, `hotato check WAV --format csv --out DIR`).
+
 ### Fixed
 - `hotato check --trust-only --diarize` on a scorable mono file now names `hotato contract create --mono FILE --diarize ...` as the scoring command (with the chosen `--diarizer`), not the `hotato run --mono` form removed in 2.0.0.
 - docs/CI.md "Drop it in" now hands you `ci/github_action.yml`, a workflow that installs hotato from PyPI, checks a recorded call and re-scores pinned contracts in your own repository. It used to point at hotato's own self-test workflow, which installs from hotato's source tree and needs a script only hotato's repository has.

@@ -32,6 +32,7 @@ import json
 import math
 import os
 import pathlib
+import shlex
 import struct
 import tempfile
 import wave
@@ -1378,3 +1379,115 @@ def test_verify_pr_comment_and_step_summary_write_both_leaves(tmp_path):
     assert rc == 0
     assert "### hotato contract verify" in ss.read_text(encoding="utf-8")
     assert _contract._PR_COMMENT_MARKER in pr.read_text(encoding="utf-8")
+
+
+# --- the stored replay.command is a PUBLIC command that runs from the bundle --
+
+def _run_stored(bundle, capsys):
+    """Run the stored replay.command through the public main() (removed-command
+    gate included) from inside the bundle folder; return (rc, stdout, stderr)."""
+    import shlex
+
+    cmd = _contract.inspect_contract(str(bundle))["replay"]["command"]
+    toks = shlex.split(cmd)
+    assert toks[0] == "hotato"
+    cwd = os.getcwd()
+    os.chdir(bundle)
+    try:
+        rc = cli.main(toks[1:])
+    finally:
+        os.chdir(cwd)
+    out = capsys.readouterr()
+    return rc, out.out, out.err
+
+
+def test_stereo_replay_command_runs_publicly_from_the_bundle(tmp_path, capsys):
+    assert _create(tmp_path, cid="ct-replay-stereo") == 0
+    b = _bundle(tmp_path, "ct-replay-stereo")
+    c = _contract_json(tmp_path, "ct-replay-stereo")
+    cmd = c["replay"]["command"]
+    assert "hotato run" not in cmd
+    assert cmd.startswith("hotato check audio/event.wav --onset ")
+    assert f"--onset {c['event']['onset_sec']} --expect yield" in cmd
+    capsys.readouterr()
+    toks = shlex.split(cmd)[1:] + ["--format", "json"]
+    cwd = os.getcwd()
+    os.chdir(b)
+    try:
+        rc = cli.main(toks)
+    finally:
+        os.chdir(cwd)
+    cap = capsys.readouterr()
+    assert rc == 0, cap.err
+    assert "removed" not in cap.err
+    # the same moment and the same measurement the contract recorded
+    v = json.loads(cap.out)["events"][0]
+    m = c["measurement"]
+    assert v["measurements"]["onset_effective_sec"] == c["event"]["onset_sec"]
+    assert v["verdict"]["did_yield"] == m["did_yield"]
+    assert v["verdict"]["seconds_to_yield"] == m["seconds_to_yield"]
+    assert v["verdict"]["talk_over_sec"] == m["talk_over_sec"]
+    # the replay left the bundle intact
+    assert cli._dispatch(["contract", "verify", str(b)]) == 0
+
+
+def test_diarized_mono_replay_command_runs_publicly_from_the_bundle(
+    tmp_path, stub_diarizer, capsys,
+):
+    mono = _write_mono(tmp_path / "mono.wav",
+                       segments=_DIARIZE_AGENT_SEGMENTS + _DIARIZE_CALLER_SEGMENTS)
+    stub_diarizer("pyannote", {
+        _diarize.SPEAKER_A: _timeline(_DIARIZE_CALLER_SEGMENTS),
+        _diarize.SPEAKER_B: _timeline(_DIARIZE_AGENT_SEGMENTS),
+    }, posterior=0.9, embedding_margin=0.6)
+    assert cli._dispatch([
+        "contract", "create", "--mono", mono, "--diarize",
+        "--onset", _DIARIZE_ONSET,
+        "--caller-speaker", _diarize.SPEAKER_A, "--agent-speaker", _diarize.SPEAKER_B,
+        "--id", "ct-replay-mono", "--expect", "yield", "--out", str(tmp_path),
+    ]) == 0
+    c = _contract_json(tmp_path, "ct-replay-mono")
+    assert c["replay"]["command"] == "hotato contract verify ."
+    capsys.readouterr()
+    rc, out, err = _run_stored(_bundle(tmp_path, "ct-replay-mono"), capsys)
+    assert rc == 0, err
+    assert "removed" not in err
+
+
+
+
+def test_legacy_replay_command_still_verifies_and_inspect_shows_live_line(
+    tmp_path, capsys,
+):
+    assert _create(tmp_path, cid="ct-legacy") == 0
+    c = _contract_json(tmp_path, "ct-legacy")
+    legacy = dict(c)
+    legacy["replay"] = dict(c["replay"],
+                            command="hotato run --stereo audio/event.wav --expect yield --stack generic")
+    live = _contract.live_replay_command(legacy)
+    assert live == c["replay"]["command"]
+    text = _contract.render_inspect_text(legacy)
+    assert "hotato run --stereo audio/event.wav --expect yield --stack generic" in text
+    assert f"now:       {live}" in text
+    # a current command gets no extra line
+    assert _contract.live_replay_command(c) is None
+    assert "now:" not in _contract.render_inspect_text(c)
+    # the legacy text is only display-time: the bundle on disk still verifies
+    assert cli._dispatch(["contract", "verify", str(_bundle(tmp_path, "ct-legacy"))]) == 0
+
+
+@pytest.mark.parametrize("fmt", ["csv", "md"])
+def test_check_csv_md_without_out_is_refused(tmp_path, capsys, fmt):
+    from hotato import investigate as _inv
+    wav = _inv.demo_recording_path()
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        rc = cli.main(["check", wav, "--format", fmt])
+    finally:
+        os.chdir(cwd)
+    cap = capsys.readouterr()
+    assert rc == 2
+    assert "needs --out" in cap.err
+    assert len(cap.err.strip().splitlines()) == 1
+    assert not (tmp_path / "hotato-output").exists()

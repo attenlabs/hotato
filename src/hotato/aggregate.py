@@ -1,7 +1,7 @@
 """Team mode: aggregate many run envelopes into one honest trend view.
 
 Input: a directory of hotato envelope JSONs, the exact files a run already
-produces (``hotato run --format json > runs/001.json``). Output: an aggregate
+produces (``hotato run --suite barge-in --format json > runs/001.json``). Output: an aggregate
 envelope (machine JSON) plus an optional self-contained HTML page with a
 pass-rate trend line (inline SVG, zero external requests).
 

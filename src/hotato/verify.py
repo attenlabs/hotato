@@ -125,7 +125,7 @@ def _load_side(path: str, label: str) -> Tuple[list, list]:
         if not is_envelope(obj):
             raise ValueError(
                 f"--{label} {path!r} is not a hotato run envelope (save one with "
-                "hotato run --scenarios DIR --audio DIR --format json > run.json)"
+                "hotato run --suite barge-in --format json > run.json)"
             )
         envelopes.append((os.path.basename(path), obj))
     else:

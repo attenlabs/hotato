@@ -30,7 +30,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import sys
 import tempfile
 from typing import Optional
@@ -382,8 +381,7 @@ def create_fixture(
         "validation": validation,
         "onset": {"source_sec": round(onset_sec, 3),
                   "fixture_sec": fixture_onset},
-        "next": (f"hotato run --scenarios {shlex.quote(scenarios_dir)} "
-                 f"--audio {shlex.quote(audio_dir)} --format text"),
+        "next": "hotato pin --inspect <bundle>  (or hotato check <audio file> --onset SECONDS --expect yield)",
     }
 
 

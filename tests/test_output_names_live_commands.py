@@ -25,10 +25,12 @@ from hotato import investigate as _investigate
 _CMD = re.compile(r"hotato ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
 
 # Printed text that names a retired command on purpose, with the reason.
+# Empty on purpose. ``hotato run --suite ...`` (printed in help and error text
+# as the way to save a run envelope) is NOT an exception: retire.EXEMPT_WITH_FLAG
+# keeps ``run --suite`` live, so ``removed_row`` is False for it. Every other
+# ``hotato run`` form (--stereo, --mono, --scenarios, --dump-frames, bare
+# ``--format json``) is removed and must not be printed.
 _ALLOWED = {
-    # the result envelope's frozen `best_input` field (golden files and the
-    # SDK fixtures pin it byte for byte)
-    "hotato run --mono call.wav --diarize",
 }
 
 
@@ -142,3 +144,9 @@ def test_the_matcher_catches_a_retired_banner():
     assert _retired_mentions("hotato investigate [run 1]: x.wav") == ["hotato investigate"]
     assert _retired_mentions("hotato run --suite barge-in --format json") == []
     assert _retired_mentions("  hotato check ./call.wav --rank") == []
+
+
+def test_check_help_declares_format():
+    rc, out = _run(["check", "--help"])
+    assert rc == 0
+    assert "{text,json,csv,md}" in out

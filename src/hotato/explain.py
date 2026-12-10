@@ -8,7 +8,7 @@ evidence cannot support picking one cause, a refusal instead of a guess.
 
 Three input shapes, auto-detected from the one argument:
 
-* a finished run envelope (``hotato run --format json > result.json``);
+* a finished run envelope (``hotato run --suite barge-in --format json > result.json``);
 * a sweep/analyze candidate ref (``hotato-sweep.json#N`` or
   ``hotato-sweep.json#call_id:N``), the same ref
   :func:`hotato.fixture.parse_candidate_ref` resolves. A candidate carries no
@@ -105,7 +105,7 @@ def explain(source: str) -> dict:
     if not source:
         raise ValueError(
             "provide a result to explain: a run envelope (hotato run "
-            "--format json > result.json), a sweep/analyze candidate ref "
+            "--suite barge-in --format json > result.json), a sweep/analyze candidate ref "
             "(hotato-sweep.json#N), or a contract bundle directory "
             "(<id>.hotato)"
         )
@@ -543,8 +543,8 @@ def _explain_contract_bundle(path: str) -> dict:
                         "from a contract bundle alone",
                     ],
                     safe_next_action=(
-                        "re-run the original recording through hotato run "
-                        "--dump-frames or hotato diagnose on the full run "
+                        "re-run the original recording through hotato check "
+                        "WAV --format csv --out DIR (frames.csv) or hotato check --diagnose on the full run "
                         "envelope this contract came from to rule out echo "
                         "bleed and ambient noise"
                     ),
