@@ -4262,7 +4262,11 @@ def build_parser(include_registered: bool = True,
     au.add_argument("--call-id", default=None, metavar="ID",
                     help="with --from: the call id; its config is read as "
                          "it ran (Vapi call overrides, Retell agent version)")
-    _add_format_arg(au, choices=("text", "json"))
+    _add_format_arg(au, choices=("text", "json", "csv", "md"),
+                    help="output format (default text). With --out, csv "
+                         "writes the research export (CSV files) into the "
+                         "--out folder and md writes a Markdown report to "
+                         "the --out file.")
     au.set_defaults(func=_cmd_autopsy)
 
     # --- pin: one autopsy incident -> the portable contract -----------------

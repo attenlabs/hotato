@@ -35,8 +35,6 @@ FENCE = re.compile(r"^[ \t]*```(?:bash|sh|shell|console)[ \t]*\n(.*?)^[ \t]*```"
 KNOWN_DRIFT = {
     # hidden route the CLI accepts (check --trust-only forwards --diarize); the manifest omits it
     ('docs/DIARIZE.md', 'hotato check call.wav --trust-only --diarize'),
-    ('docs/REPORTS.md', 'hotato check call.wav --format csv --out research/'),
-    ('docs/REPORTS.md', 'hotato check call.wav --format md --out report.md'),
 }
 
 
