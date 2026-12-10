@@ -41,5 +41,5 @@ with `patch -p1 < improve.patch` or `git apply`, then re-run
 
 The loop stops after `--rounds` (default 5), when the proposer has nothing
 more, or when every trial holds. The report states the final A/B interval from
-[`prove --ab`](AB.md); with few trials a gain may be luck, so add
+[`hotato ab`](AB.md); with few trials a gain may be luck, so add
 `--variants`. The `improve` extra adds no dependency.

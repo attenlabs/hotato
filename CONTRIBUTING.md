@@ -69,8 +69,7 @@ make ready                              # exactly the CI fast lane, in parallel
    first: it refuses a tree with uncommitted changes.
 3. **Open the PR** with a conventional title, `type: summary` (`feat`, `fix`, `perf`,
    `docs`, `test`, `ci`, `build`, `chore`, `refactor`). The title becomes the commit
-   message and the changelog line; `feat` makes a minor release, `fix` a patch.
-   Do not edit `CHANGELOG.md` or any version number.
+   message. Do not edit any version number; the release pull request sets it.
 4. **Merge**: maintainers queue the branch (our ship queue checks the `make ready`
    stamp at the branch tip) and it lands as one squash commit once the required
    `fast-lane` check is green.
@@ -81,11 +80,13 @@ the metric pages and the rest) are never merged by hand: after a merge from `mai
 a flake: it goes into [`tests/QUARANTINE.md`](tests/QUARANTINE.md) with an owner and is
 fixed, never deleted.
 
-**How a release happens.** release-please keeps one release PR open with the next
-version and the changelog built from the merged titles; a workflow carries that version
-to every file that names it. Merging the release PR tags `vX.Y.Z` and creates the GitHub
-Release; the tag builds the release artifacts and images, and a maintainer publishes to
-PyPI ([`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)).
+**How a release happens.** A maintainer opens a `chore: release X.Y.Z` pull request:
+the new version in `pyproject.toml`, a dated `CHANGELOG.md` section, and
+`make release-sync` to carry the version to every file that names it. The maintainer
+tags its tip `vX.Y.Z` and pushes the tag before queueing it; the tag push builds and
+smoke-tests both packages and creates the GitHub Release. Publishing to PyPI is a
+manual dispatch of `publish-pypi-oidc.yml`
+([`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)).
 
 Try the tool end to end with no account, keys, or network:
 

@@ -9,7 +9,7 @@ Each release is a snapshot in the fleet registry (default `~/.hotato/fleet`):
 the suite runner records one run per scenario under a release id. Run the same
 suite twice under two stable release ids in the same workspace and registry,
 then diff them. To compare two agent versions on pinned calls without a
-registry, use [`hotato prove --ab`](AB.md).
+registry, use [`hotato ab`](AB.md).
 
 ## What it reports
 

@@ -155,7 +155,7 @@ config family. Agreement is checked against **your** label, not against an
 opaque key.
 
 ```text
-$ hotato check --demo --all --no-open --format text
+$ hotato check --demo --all --format text
 hotato check --demo --all : bundled calls an agent fails
 hotato [suite] stack=generic offline=True
   0/2 events pass  (failed=2)

@@ -16,16 +16,17 @@ uvx hotato check --demo       # the bundled call, same flow
 ```
 
 Runs offline end to end. With `--onset` and `--expect`, exit codes follow the
-verdict: `0` all pass, `1` a regression (`--no-fail` forces `0`), `2`
+verdict: `0` all pass, `1` a regression, `2`
 usage/IO error or a not-scorable recording -- meaning it lacks a moment to
 measure (the caller channel is silent, or the agent wasn't talking when
 the caller started), reported plainly instead of a verdict.
 
-**Your own recording gets its audio embedded in the report by default.**
-Scoring a call writes the scored audio into the HTML file as a base64
-data URI, so hearing the moment next to its timeline works offline (the
-bundled demo call stays unembedded). Sharing, mailing, or posting the resulting `report.html`
-shares the raw recording -- treat it with the same care.
+**The report carries clips of your call's audio by default.** Each problem
+in the `hotato check` report carries a short clip of the scored audio (2 MB
+in all at most) as a base64 data URI, so hearing the moment next to its
+timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
+or posting the report shares parts of the raw recording -- treat it with the
+same care.
 
 ## The visual report
 
@@ -35,15 +36,10 @@ One self-contained file -- inline CSS, inline SVG, zero external requests
 ```bash
 uvx hotato check call.wav --out report.html
 uvx hotato check call.wav --format md --out report.md
-uvx hotato check call.wav --embed-audio --out report.html  # opt-in: embed the audio too
 ```
 
-`--embed-audio` embeds the exact scored audio (base64, under a size cap)
-so the report is a fully self-contained, hearable artifact. Same caution:
-a report built with `--embed-audio` (or `hotato check` on your own
-recording, which sets it by default) carries the call audio inside the
-HTML -- give it the same care as the raw recording before posting it
-publicly or attaching it to a public issue/PR.
+A report written with `--out` carries the timelines and numbers, not the
+audio.
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -67,12 +63,13 @@ above every render.
 
 ### Voice-trace context with `--trace`
 
-Pass `--trace voice_trace.jsonl` (a `hotato.voice_trace.v1` file), or
-`--otel spans.otel.jsonl` (a raw OTel export, parsed in memory), to attach a
-voice trace as **context** next to the timing:
+Pass `--trace voice_trace.jsonl` (a `hotato.voice_trace.v1` file) to attach
+a voice trace as **context** next to the timing. A raw OTel export becomes
+one with `hotato.trace.ingest_otel` (see
+[latency-waterfall.md](latency-waterfall.md)):
 
 ```bash
-hotato check call.wav --otel spans.otel.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl --out report.html
 ```
 
 The report gains one collapsed "Trace (context, not a score)" section:
@@ -82,7 +79,7 @@ partials, tool calls -- as a mono span table. It stays scoped to context:
 verdict come from the scorer alone; the trace folds into the envelope as
 an additive `trace_context` key. The trace changes nothing else: leave
 `--trace` off and the report renders byte-identical. Redaction carries
-through: a span ingested without `--include-text` shows `[redacted]`
+through: a span ingested without `include_text=True` shows `[redacted]`
 instead of its text, so a shared report carries only what the trace
 already chose to keep. Same `trace=` parameter on `build_report_html` /
 `build_report_md`.
@@ -117,18 +114,20 @@ From a single run the dimension prints "not measured: no
 repeated runs in this report", and the page stays byte-identical to one
 built without the parameter.
 
-### Regression deltas with `--base`
+### Regression deltas against a saved run
 
 Save an envelope, then compare a later run against it:
 
 ```bash
 hotato check call.wav --onset 3 --expect yield --format json > base.json
-hotato check call.wav --onset 3 --expect yield --base base.json --out report.html
+hotato check call.wav --onset 3 --expect yield --format json > head.json
+hotato prove --tolerances tolerances.yaml --before base.json --after head.json
 ```
 
-The report renders per-scenario talk-over and time-to-yield deltas, worse
-and better marks clearly flagged. The same `--base` flag drives
-`scripts/pr_comment.py`'s CI comment (`docs/CI.md`).
+`prove --tolerances` prints the talk-over and time-to-yield change per
+dimension and exits `1` when one grew past its tolerance (the tolerance file
+is in [CI.md](CI.md)). `scripts/pr_comment.py --base base.json head.json`
+renders the same comparison as the CI comment.
 
 ### PDF
 

@@ -1,7 +1,6 @@
-# A pull request lands as one squash commit whose message is its title, and release-please
-# reads those titles to pick the next version and write the changelog. So the title must be
+# A pull request lands as one squash commit whose message is its title, so the title must be
 # a conventional commit: `type: summary` or `type(scope): summary`, `!` before the colon for a
-# breaking change. feat = minor release, fix and perf = patch; the others do not release.
+# breaking change. A release pull request is titled `chore: release X.Y.Z`.
 name: pr-title
 on:
   pull_request:

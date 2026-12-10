@@ -1058,7 +1058,7 @@ gate re-run it, and it alone enters the Voice Stability denominator.
 A mixed single channel cannot attribute energy to a speaker by itself, but
 metadata a provider or pipeline supplies alongside it can: a
 speaker-attributed transcript, a voice-pipeline trace, tool-call logs, or a
-diarizer's turn labels (`hotato pin --mono call.wav --diarize`,
+diarizer's turn labels (`hotato contract create --mono call.wav --diarize`,
 [DIARIZE.md](DIARIZE.md)). A finding here is **attributable**: something
 assigned the speech to a speaker, and the finding names that source. The
 production evidence plane records it, weakest claim first -- `submitted`,
@@ -1695,12 +1695,13 @@ turn-taking (head)`, with your own capture and score:
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato check your_call.wav --expect yield --format json --no-fail > head.json
+hotato check your_call.wav --onset <seconds> --expect yield --format json > head.json || true
 ```
 
 The envelope shape and exit codes are identical, so render, comment, and
-gate steps stay exactly as they are. Keep `--no-fail` on the score step so
-the comment still posts on a regression -- the true pass/fail lives in the
+gate steps stay exactly as they are. `--onset` is the second the caller
+starts in that corpus scenario. Keep `|| true` on the score step so the
+comment still posts on a regression -- the true pass/fail lives in the
 envelope's `exit_code`, which the `Fail on regression` step reads.
 
 ## Deltas against the base branch
@@ -1726,8 +1727,8 @@ seconds_to_yield: "+0.05"    # absolute seconds
 ```
 
 ```bash
-hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail > baseline.json   # once, on main
-hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail > candidate.json  # per PR
+hotato check baseline.wav --onset 3.0 --expect yield --format json > baseline.json || true   # once, on main
+hotato check candidate.wav --onset 3.0 --expect yield --format json > candidate.json || true  # per PR
 hotato prove --tolerances tolerances.yaml --before baseline.json --after candidate.json --junit drift.xml
 ```
 
@@ -1769,7 +1770,7 @@ For the envelope this workflow scores,
 emits, so you can preview the comment locally:
 
 ```bash
-hotato check call.wav --onset 3.0 --expect yield --format json --no-fail | python3 scripts/pr_comment.py
+hotato check call.wav --onset 3.0 --expect yield --format json | python3 scripts/pr_comment.py
 ```
 
 Add `--base base.json` to include deltas against a saved baseline run.
@@ -3949,15 +3950,14 @@ a file the scorer can fully read gets scored.
 FILE: docs/AB.md
 ================================================================================
 
-# `hotato prove --ab`: two agent versions, one suite
+# `hotato ab`: two agent versions, one suite
 
 Question: is version B of my voice agent better than version A on the calls
-I pinned? `hotato prove --ab` replays the same pinned calls against both
+I pinned? `hotato ab` replays the same pinned calls against both
 versions and reports the pass-rate difference with a confidence interval.
-(`hotato ab` is the same command.)
 
 ```bash
-hotato prove --ab --contracts contracts \
+hotato ab --contracts contracts \
   --agent-a 'cmd:python agent.py --config v1.json' \
   --agent-b 'cmd:python agent.py --config v2.json' \
   --variants 10
@@ -4169,26 +4169,23 @@ codes are the contract: 0 all pass, 1 a regression, 2 unusable input.
 
 ## Step 3: fix your agent, then compare
 
-Change the setting, re-capture the same scenario, let the numbers speak:
+Change the setting, re-capture the same scenario, and score the new take at
+the same moment with the same label:
 
 ```bash
-hotato prove --before bad-call.wav --after new-take.wav \
-    --onset 42.18 --expect yield
+hotato check new-take.wav --onset 42.18 --expect yield
 ```
 
 ```
-hotato prove : bad-call.wav -> new-take.wav
-  verdict:           FAIL -> PASS
-  did_yield:         false -> true
-  seconds_to_yield:  - -> 0.42s
-  talk_over_sec:     2.65s -> 0.42s  improved -2.23s
-
-result: fixed
+  1/1 events pass  (failed=0)
+  [PASS] new-take.wav: did_yield=True seconds_to_yield=0.42s talk_over=0.42s
+  exit_code=0
 ```
 
-Moment shifted between takes? Pass `--before-onset` and `--after-onset`
-separately. `--out report.html` writes a shareable HTML report. An
-unjudgeable side renders NOT SCORABLE and exits 2.
+The bad take failed at this moment in step 2; the new take passes. Moment
+shifted between takes? Use the new take's own onset. `--out report.html`
+writes a shareable HTML report. An unjudgeable take renders NOT SCORABLE and
+exits 2.
 
 ## Step 4: gate CI on it
 
@@ -5620,7 +5617,7 @@ room it was recorded in.
 FILE: docs/DIARIZE.md
 ================================================================================
 
-# `hotato pin --mono call.wav --diarize`: score a single-channel recording
+# `hotato contract create --mono call.wav --diarize`: score a single-channel recording
 
 Hotato's gold reference is **two-channel** audio: caller on one channel,
 agent on the other, no separation needed. That path, and every published
@@ -5655,13 +5652,12 @@ after scoring and never fed back into it.
 pip install 'hotato[diarize]'
 export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions first
 
-# Check first whether the mono is confidently separable (no scoring):
-hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
-
 # Score the mono and pin it:
-hotato pin --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
+hotato contract create --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
 ```
 
+The confidence gate below runs before scoring: a file that is not
+confidently separable is refused with exit `2` and no bundle is written.
 Without the extra (or the token/model), `--diarize` exits `2` with a clean
 error -- it always requires the diarizer to run before scoring.
 
@@ -5926,7 +5922,7 @@ and names the command that fetches them.
 | Module | Turned on by | Default |
 |---|---|---|
 | `setup_doctor.py` | `hotato models pull NAME`: an Ollama model through your local Ollama, `kokoro`, or `whisper:SIZE` through Hugging Face. `require_weights` in this file is the check the modules below call. | Off. `models pull` is the one command that downloads. |
-| `transcribe.py` | `check --transcribe` | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
+| `transcribe.py` | `run_single(transcribe=True)` (Python) | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
 | `simulate_voices.py` | `simulate --audio --tts kokoro` | Same rule and variable. |
 | `diarize.py` | The pyannote and Sortformer diarizers (library use) | Same rule and variable. A local checkpoint folder or file in `HOTATO_DIARIZE_MODEL` or `HOTATO_SORTFORMER_MODEL` loads with no check. The hosted `pyannoteai` diarizer uploads audio and is refused without `egress_opt_in`. |
 
@@ -6005,10 +6001,13 @@ first when deciding how much to trust any single piece below.
 Every artifact above is re-derivable from a command:
 
 ```bash
-hotato check --demo --all --no-open --format text          # the two bundled failures
+hotato check --demo --all --format text          # the two bundled failures
 hotato check FILE.wav --expect yield  # diff two runs, get nothing
 hotato check FILE.wav --trust-only               # the refusal contract, live
 ```
+
+The demo opens its report in a browser; set `HOTATO_NO_BROWSER=1` (or run
+in CI) to only write and print the path.
 
 Every command runs offline, on your machine -- reproduce it yourself
 instead of taking the claim on faith.
@@ -6695,7 +6694,7 @@ with `patch -p1 < improve.patch` or `git apply`, then re-run
 
 The loop stops after `--rounds` (default 5), when the proposer has nothing
 more, or when every trial holds. The report states the final A/B interval from
-[`prove --ab`](AB.md); with few trials a gain may be luck, so add
+[`hotato ab`](AB.md); with few trials a gain may be luck, so add
 `--variants`. The `improve` extra adds no dependency.
 
 
@@ -9270,11 +9269,25 @@ FILE: docs/RELEASE-CHECKLIST.md
 
 Every gate to clear before a release ships, top to bottom: green means proceed.
 
-The release pull request is opened by release-please (`.github/workflows/release-please.yml`):
-it sets the next version from the conventional PR titles merged since the last tag, writes the
-CHANGELOG entry, and its `release-sync` job runs `make release-sync` (every lockstep site below,
-the Atlas re-mint, the generated files). Merging it tags `vX.Y.Z` and creates the GitHub Release,
-so the version-bump and tag steps below are checks of what the automation did, not hand edits.
+## The release path
+
+1. Branch `release-X.Y.Z` from `main`. Set `version` in `pyproject.toml`, write the
+   release's entries under a dated `## [X.Y.Z]` heading in `CHANGELOG.md` (with any
+   `[Unreleased]` lines), then run
+   `make release-sync`: it carries the version to every lockstep site, smoke-tests the
+   built packages and rebuilds the generated files. Commit as `chore: release X.Y.Z`.
+2. `make ready`, then tag the tip and push the tag:
+   `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`. The tag goes first
+   because the pull request's tests check that the tag the README pins exists.
+3. The tag push runs `release.yml`: `sanity` builds, leak-scans and smoke-tests both
+   packages and their SBOMs; `github-release` creates the GitHub Release with that
+   version's `CHANGELOG.md` section and attaches the files. Nothing goes to PyPI yet.
+4. Queue the branch with the title `chore: release X.Y.Z`. It squash-merges with the
+   same tree as the tag.
+5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below). A successful run starts
+   `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
+6. Work through the checks below; the release is done when
+   `scripts/check_public_surfaces.py --online` exits 0.
 
 ## Code and tests
 
@@ -9299,7 +9312,7 @@ so the version-bump and tag steps below are checks of what the automation did, n
 
 ## Package
 
-- [ ] **The tag exists** (release-please creates `vX.Y.Z` when the release pull request merges; by hand only if it did not: `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`) -- before the build: the build step below is tag-locked and builds from the tag's committed tree, refusing (exit 2) if the tag does not yet exist.
+- [ ] **The tag exists** (step 2 of the release path: `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`) -- before the build: the build step below is tag-locked and builds from the tag's committed tree, refusing (exit 2) if the tag does not yet exist.
 - [ ] Build the release artifacts with `python3 scripts/build_release.py` -- the REQUIRED build step: it checks out the release tag and exports that tag's committed tree into a fresh temporary directory (so only files committed at the tag can enter the artifacts -- generated corpus renders, `examples/reference-agent/.out/`, and other working-tree leftovers cannot), forces `umask 022` for mode-stable bytes, builds with `SOURCE_DATE_EPOCH` from the tagged commit, and writes the sdist, wheel, and their sha256s to `./dist`. It refuses a drifted HEAD by default; `--ref <tag>` selects a specific tag and `--allow-drift` builds from HEAD (never publish an `--allow-drift` build). `tests/test_release_supply_chain.py` holds the same tag-faithfulness invariant in CI.
 - [ ] **Run the pre-publish leak scan with the private ban list required**, on the artifacts `scripts/build_release.py` just wrote: `HOTATO_REQUIRE_PRIVATE_BANLIST=1 python3 scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl`. Both archives must print `clean` and the summary must read `internal-name check: on`; exit 2 means the private ban list is absent, empty or malformed, and the release stops there. Internal names are not in the repo in any form: they live as sha256 digests in a maintainers-only file outside it (`$HOTATO_PRIVATE_BANLIST`, default `~/.config/hotato/private-banlist.sha256`, mode 600; format in `scripts/private_banlist.py`). CI and the publish workflow run the same scan without that file, so the name check is skipped there with a notice and this local run is where it is enforced before an upload.
 - [ ] Install the built wheel in a fresh venv and run `hotato check --demo`. The `release.yml` `sanity` job smoke-tests the installed wheel on every version tag.
@@ -9405,7 +9418,7 @@ Each release is a snapshot in the fleet registry (default `~/.hotato/fleet`):
 the suite runner records one run per scenario under a release id. Run the same
 suite twice under two stable release ids in the same workspace and registry,
 then diff them. To compare two agent versions on pinned calls without a
-registry, use [`hotato prove --ab`](AB.md).
+registry, use [`hotato ab`](AB.md).
 
 ## What it reports
 
@@ -9502,16 +9515,17 @@ uvx hotato check --demo       # the bundled call, same flow
 ```
 
 Runs offline end to end. With `--onset` and `--expect`, exit codes follow the
-verdict: `0` all pass, `1` a regression (`--no-fail` forces `0`), `2`
+verdict: `0` all pass, `1` a regression, `2`
 usage/IO error or a not-scorable recording -- meaning it lacks a moment to
 measure (the caller channel is silent, or the agent wasn't talking when
 the caller started), reported plainly instead of a verdict.
 
-**Your own recording gets its audio embedded in the report by default.**
-Scoring a call writes the scored audio into the HTML file as a base64
-data URI, so hearing the moment next to its timeline works offline (the
-bundled demo call stays unembedded). Sharing, mailing, or posting the resulting `report.html`
-shares the raw recording -- treat it with the same care.
+**The report carries clips of your call's audio by default.** Each problem
+in the `hotato check` report carries a short clip of the scored audio (2 MB
+in all at most) as a base64 data URI, so hearing the moment next to its
+timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
+or posting the report shares parts of the raw recording -- treat it with the
+same care.
 
 ## The visual report
 
@@ -9521,15 +9535,10 @@ One self-contained file -- inline CSS, inline SVG, zero external requests
 ```bash
 uvx hotato check call.wav --out report.html
 uvx hotato check call.wav --format md --out report.md
-uvx hotato check call.wav --embed-audio --out report.html  # opt-in: embed the audio too
 ```
 
-`--embed-audio` embeds the exact scored audio (base64, under a size cap)
-so the report is a fully self-contained, hearable artifact. Same caution:
-a report built with `--embed-audio` (or `hotato check` on your own
-recording, which sets it by default) carries the call audio inside the
-HTML -- give it the same care as the raw recording before posting it
-publicly or attaching it to a public issue/PR.
+A report written with `--out` carries the timelines and numbers, not the
+audio.
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -9553,12 +9562,13 @@ above every render.
 
 ### Voice-trace context with `--trace`
 
-Pass `--trace voice_trace.jsonl` (a `hotato.voice_trace.v1` file), or
-`--otel spans.otel.jsonl` (a raw OTel export, parsed in memory), to attach a
-voice trace as **context** next to the timing:
+Pass `--trace voice_trace.jsonl` (a `hotato.voice_trace.v1` file) to attach
+a voice trace as **context** next to the timing. A raw OTel export becomes
+one with `hotato.trace.ingest_otel` (see
+[latency-waterfall.md](latency-waterfall.md)):
 
 ```bash
-hotato check call.wav --otel spans.otel.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl --out report.html
 ```
 
 The report gains one collapsed "Trace (context, not a score)" section:
@@ -9568,7 +9578,7 @@ partials, tool calls -- as a mono span table. It stays scoped to context:
 verdict come from the scorer alone; the trace folds into the envelope as
 an additive `trace_context` key. The trace changes nothing else: leave
 `--trace` off and the report renders byte-identical. Redaction carries
-through: a span ingested without `--include-text` shows `[redacted]`
+through: a span ingested without `include_text=True` shows `[redacted]`
 instead of its text, so a shared report carries only what the trace
 already chose to keep. Same `trace=` parameter on `build_report_html` /
 `build_report_md`.
@@ -9603,18 +9613,20 @@ From a single run the dimension prints "not measured: no
 repeated runs in this report", and the page stays byte-identical to one
 built without the parameter.
 
-### Regression deltas with `--base`
+### Regression deltas against a saved run
 
 Save an envelope, then compare a later run against it:
 
 ```bash
 hotato check call.wav --onset 3 --expect yield --format json > base.json
-hotato check call.wav --onset 3 --expect yield --base base.json --out report.html
+hotato check call.wav --onset 3 --expect yield --format json > head.json
+hotato prove --tolerances tolerances.yaml --before base.json --after head.json
 ```
 
-The report renders per-scenario talk-over and time-to-yield deltas, worse
-and better marks clearly flagged. The same `--base` flag drives
-`scripts/pr_comment.py`'s CI comment (`docs/CI.md`).
+`prove --tolerances` prints the talk-over and time-to-yield change per
+dimension and exits `1` when one grew past its tolerance (the tolerance file
+is in [CI.md](CI.md)). `scripts/pr_comment.py --base base.json head.json`
+renders the same comparison as the CI comment.
 
 ### PDF
 
@@ -11157,7 +11169,7 @@ See [`docs/DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md) and the drive-a-call rows 
 FILE: docs/TRANSCRIBE.md
 ================================================================================
 
-# `hotato check call.wav --transcribe`: read a transcript next to the score
+# Read a transcript next to the score: `hotato.run_single(..., transcribe=True)`
 
 Hotato's gold reference is a deterministic **energy VAD**: `did_yield`,
 `talk_over_sec`, and `seconds_to_yield` come from frame energy alone, and
@@ -11168,13 +11180,13 @@ agent, sees WHAT was said next to WHEN the timing engine says it was said.
 
 That is the entire feature: a transcript is attached as **context** beside
 the score, computed strictly after scoring is final, and never feeds back
-into it.
+into it. It is reached from Python, through `hotato.run_single`.
 
 ## What stays unchanged
 
 - **The timing score stays grounded in the audio.** `did_yield` /
   `talk_over_sec` / `seconds_to_yield` / every other field computes
-  identically with or without `--transcribe`; adding it produces
+  identically with or without `transcribe=True`; adding it produces
   byte-identical timing numbers, pinned by a test
   (`tests/test_transcribe.py`).
 - **Plain text, not a quality judgment.** The transcript reports what was
@@ -11189,43 +11201,47 @@ into it.
 ```bash
 # Install the opt-in extra (local, offline; no gated token, unlike [diarize]):
 pip install 'hotato[transcribe]'
-
-# Score a call and attach a transcript next to the verdict:
-hotato check call.wav --transcribe --format json
 ```
 
-With the extra absent, `--transcribe` fails loud: a clean error, exit `2`,
-never a silent skip.
+```python
+import hotato
+
+# Score a call and attach a transcript next to the verdict:
+env = hotato.run_single(stereo="call.wav", transcribe=True)
+print(env["transcript"]["text"])
+```
+
+With the extra absent, `transcribe=True` fails loud: it raises
+`BackendUnavailable` naming `pip install 'hotato[transcribe]'`, never a
+silent skip.
 
 ## Usage
 
-```bash
+```python
 # base.en, device auto-detected:
-hotato check call.wav --transcribe
+env = hotato.run_single(stereo="call.wav", transcribe=True)
 
 # pick a model + device:
-hotato check call.wav --transcribe --transcribe-model small.en \
-  --transcribe-device cpu
+env = hotato.run_single(stereo="call.wav", transcribe=True,
+                        transcribe_model="small.en", transcribe_device="cpu")
 ```
 
-`--transcribe` needs a **single** audio file: a two-channel recording, or a
-mono file scored through the `--diarize` front-end (it transcribes the same
-mono file the diarizer separated). Two separate `--caller`/`--agent` files
-raise a clean usage error, rather than guessing which
-channel to transcribe or silently dropping one. Combining `--transcribe`
-with the self-test battery also raises
-a clean usage error, not a silent no-op, so CI never mistakes "flag ignored"
-for "flag applied."
+`transcribe=True` needs a **single** audio file: a two-channel recording
+(`stereo=`), or a mono file scored through the diarize front-end
+(`mono=` with `diarize=True`; it transcribes the same mono file the
+diarizer separated). Two separate `caller=`/`agent=` files raise a clean
+`ValueError`, rather than guessing which channel to transcribe or silently
+dropping one.
 
 ## Models and device
 
 - Default model: `base.en` (English-only, the fastest useful size).
-  Override with `--transcribe-model NAME` -- any name or local path
+  Override with `transcribe_model=NAME` -- any name or local path
   `faster-whisper`/CTranslate2 accepts.
 - Default device: `auto` -- `cuda` if CTranslate2 reports a CUDA device,
   else `cpu`. `compute_type` defaults to `float16` on GPU and `int8` on CPU
   (CTranslate2's documented fast defaults per device, not an accuracy
-  claim); both overridable.
+  claim); both overridable in `hotato.transcribe.transcribe()`.
 - Every choice used is stamped in the output (`transcript.model` /
   `.device` / `.compute_type` / `.language`), so a report is reproducible.
 
@@ -11261,7 +11277,7 @@ same audio the score already used, and attached on a new top-level key of
 the envelope -- nothing already there is read or rewritten:
 
 - `events`, `verdict`, `measurements`, and `signals` are the exact same
-  values with or without `--transcribe`.
+  values with or without `transcribe=True`.
 - The energy VAD's frame-level activity stays the ground truth for timing.
   A transcript word boundary is a separate thing -- ASR timestamps are a
   model estimate, read alongside it, never substituted in.
@@ -11273,7 +11289,7 @@ the envelope -- nothing already there is read or rewritten:
 
 ## JSON shape (agents)
 
-A `--transcribe` run is the same envelope as any single run, plus one
+A `transcribe=True` run is the same envelope as any single run, plus one
 additive top-level `transcript` block. `events[0].verdict` is identical to
 a run without it:
 
@@ -11302,7 +11318,7 @@ a run without it:
 }
 ```
 
-Branch on the presence of `transcript`: present only when `--transcribe`
+Branch on the presence of `transcript`: present only when `transcribe=True`
 was passed, additive only -- the meaning of everything under `events` stays
 the same. On the diarized-mono path, `transcript` still attaches even when
 the diarization confidence gate refuses or downgrades the verdict: ASR runs
@@ -12035,7 +12051,7 @@ config family. Agreement is checked against **your** label, not against an
 opaque key.
 
 ```text
-$ hotato check --demo --all --no-open --format text
+$ hotato check --demo --all --format text
 hotato check --demo --all : bundled calls an agent fails
 hotato [suite] stack=generic offline=True
   0/2 events pass  (failed=2)
@@ -12572,26 +12588,24 @@ instead of a hunch.
 
 ## From a trace to the waterfall
 
-One command: score the recording with its trace alongside. The trace is a
-standard OTel JSON export or hotato's documented bridge JSONL; the repo ships a
-worked example at `tests/data/otel/demo-trace.otel.jsonl`, and the two-channel
-example recording ships in the package:
+Two steps: turn the trace into a `hotato.voice_trace.v1` file, then score the
+recording with it alongside. The trace can be a standard OTel JSON export or
+hotato's documented bridge JSONL; the repo ships a worked example at
+`tests/data/otel/demo-trace.otel.jsonl`, and the two-channel example recording
+ships in the package:
 
 ```console
+$ python3 -c "from hotato.trace import ingest_otel; ingest_otel('tests/data/otel/demo-trace.otel.jsonl', out_path='voice_trace.jsonl')"
 $ hotato check src/hotato/data/audio/01-hard-interruption.example.wav \
-    --otel tests/data/otel/demo-trace.otel.jsonl --format md --out report.md --no-fail
-wrote markdown report (1 events) to report.md
+    --trace voice_trace.jsonl --out report.html
+wrote self-contained HTML report (1 events) to report.html
 ```
-
-`--format md` writes Markdown; the default self-contained HTML report carries
-the same block.
 
 ## Read the waterfall
 
 The report's forensic section is derived entirely from evidence already in the
 report: the timing verdict, the attached voice trace's span timestamps, and
-the evaluated assertions. This is the block the command above produces,
-verbatim:
+the evaluated assertions. This is the table the command above produces:
 
 ```markdown
 ### Per-hop latency waterfall

@@ -1,4 +1,4 @@
-# `hotato pin --mono call.wav --diarize`: score a single-channel recording
+# `hotato contract create --mono call.wav --diarize`: score a single-channel recording
 
 Hotato's gold reference is **two-channel** audio: caller on one channel,
 agent on the other, no separation needed. That path, and every published
@@ -33,13 +33,12 @@ after scoring and never fed back into it.
 pip install 'hotato[diarize]'
 export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions first
 
-# Check first whether the mono is confidently separable (no scoring):
-hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
-
 # Score the mono and pin it:
-hotato pin --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
+hotato contract create --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
 ```
 
+The confidence gate below runs before scoring: a file that is not
+confidently separable is refused with exit `2` and no bundle is written.
 Without the extra (or the token/model), `--diarize` exits `2` with a clean
 error -- it always requires the diarizer to run before scoring.
 
