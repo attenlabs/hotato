@@ -199,7 +199,10 @@ def _check_archive(path: str, tracked: set[str], root: str = "") -> list[str]:
 
 def _wheel_member_tracked(member: str, tracked: set[str], prefix: str) -> bool:
     top = member.split("/", 1)[0]
-    if top.endswith((".dist-info", ".data")):
+    # Only the generated *.dist-info/ metadata is exempt. Neither wheel the
+    # build produces has a *.data/ member (no scripts, shared-data or
+    # data-files), so a *.data/ member must be tracked like any other.
+    if top.endswith(".dist-info"):
         return True
     return (prefix + "src/" + member in tracked) or (prefix + member in tracked)
 

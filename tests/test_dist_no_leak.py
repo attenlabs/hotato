@@ -275,3 +275,20 @@ def test_check_archive_flags_an_untracked_module_in_a_wheel(tmp_path):
         zf.writestr("hotato_mcp/__init__.py", "x")
         zf.writestr("hotato_mcp-1.0.0.dist-info/METADATA", "x")
     assert scanner._check_archive(str(m), tracked, "packages/hotato-mcp") == []
+
+
+def test_check_archive_flags_an_untracked_file_under_data_in_a_wheel(tmp_path):
+    # *.data/ used to be exempt wholesale; the build produces none, so an
+    # untracked member there must be reported.
+    import zipfile
+    scanner = _load_scanner()
+    tracked = {"src/hotato/cli.py"}
+    p = tmp_path / "hotato-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(p, "w") as zf:
+        for member in ["hotato/cli.py",
+                       "hotato-1.0.0.dist-info/METADATA",
+                       "hotato-1.0.0.data/data/share/hotato/scratch.txt"]:
+            zf.writestr(member, "x")
+    joined = "\n".join(scanner._check_archive(str(p), tracked))
+    assert "scratch.txt" in joined
+    assert "cli.py" not in joined and "dist-info" not in joined

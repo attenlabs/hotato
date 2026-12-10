@@ -27,25 +27,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FENCE = re.compile(r"^[ \t]*```(?:bash|sh|shell|console)[ \t]*\n(.*?)^[ \t]*```",
                    re.S | re.M)
 
-# (file, first 60 characters of the normalised command)
+# (file, full normalised command: whitespace collapsed, line continuations joined)
 KNOWN_DRIFT = {
-    ('docs/AB.md', "hotato prove --ab --contracts contracts --agent-a 'cmd:pytho"),
-    ('docs/BAD-CALL-TO-CI.md', 'hotato prove --before bad-call.wav --after new-take.wav --on'),
-    ('docs/CI.md', 'hotato check baseline.wav --onset 3.0 --expect yield --forma'),
-    ('docs/CI.md', 'hotato check call.wav --onset 3.0 --expect yield --format js'),
-    ('docs/CI.md', 'hotato check candidate.wav --onset 3.0 --expect yield --form'),
-    ('docs/CI.md', 'hotato check your_call.wav --expect yield --format json --no'),
+    ('docs/AB.md', "hotato prove --ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10"),
+    ('docs/BAD-CALL-TO-CI.md', 'hotato prove --before bad-call.wav --after new-take.wav --onset 42.18 --expect yield'),
+    ('docs/CI.md', 'hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail'),
+    ('docs/CI.md', 'hotato check call.wav --onset 3.0 --expect yield --format json --no-fail'),
+    ('docs/CI.md', 'hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail'),
+    ('docs/CI.md', 'hotato check your_call.wav --expect yield --format json --no-fail'),
     ('docs/DIARIZE.md', 'hotato check call.wav --trust-only --diarize'),
-    ('docs/DIARIZE.md', 'hotato pin --mono call.wav --diarize --onset 3.0 --expect yi'),
+    ('docs/DIARIZE.md', 'hotato pin --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts'),
     ('docs/EVIDENCE-PACK.md', 'hotato check --demo --all --no-open --format text'),
     ('docs/REPORTS.md', 'hotato check call.wav --embed-audio --out report.html'),
     ('docs/REPORTS.md', 'hotato check call.wav --format csv --out research/'),
     ('docs/REPORTS.md', 'hotato check call.wav --format md --out report.md'),
-    ('docs/REPORTS.md', 'hotato check call.wav --onset 3 --expect yield --base base.j'),
+    ('docs/REPORTS.md', 'hotato check call.wav --onset 3 --expect yield --base base.json --out report.html'),
     ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe'),
     ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe --format json'),
-    ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe --transcribe-model small.'),
-    ('docs/latency-waterfall.md', 'hotato check src/hotato/data/audio/01-hard-interruption.exam'),
+    ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe --transcribe-model small.en --transcribe-device cpu'),
+    ('docs/latency-waterfall.md', 'hotato check src/hotato/data/audio/01-hard-interruption.example.wav --otel tests/data/otel/demo-trace.otel.jsonl --format md --out report.md --no-fail'),
 }
 
 
@@ -96,7 +96,7 @@ def _problems():
             why = ("no such subcommand" if name is None
                    else "; ".join(tc.parse_problems(name, rest, index)))
             if why:
-                found[(rel, cmd[:60])] = f"{rel}: `{cmd}`: {why}"
+                found[(rel, cmd)] = f"{rel}: `{cmd}`: {why}"
     return found
 
 
@@ -105,6 +105,22 @@ def test_docs_teach_only_commands_and_flags_the_cli_accepts():
     new = sorted(v for k, v in found.items() if k not in KNOWN_DRIFT)
     assert not new, ("docs teach commands or flags the CLI rejects "
                      "(fix the doc, or the CLI):\n  " + "\n  ".join(new))
+
+
+def test_a_new_bad_flag_on_an_allow_listed_command_is_caught():
+    # Keyed on the full command, so appending a bad flag to a listed line is a
+    # new key and cannot hide behind the listed entry's first 60 characters.
+    tc = _truth_check()
+    index = tc.command_index(cli.build_capability_manifest(entry_points=False))
+    rel, listed = sorted(KNOWN_DRIFT)[0]
+    mutant = listed + " --no-such-flag-xyz"
+    assert (rel, mutant) not in KNOWN_DRIFT
+    assert mutant[:60] == listed[:60]
+    name, rest = tc.resolve(shlex.split(mutant)[1:], index)
+    assert "no-such-flag-xyz" in "; ".join(tc.parse_problems(name, rest, index))
+    # and the found-key logic treats it as new
+    found = {(rel, mutant): "x"}
+    assert [k for k in found if k not in KNOWN_DRIFT]
 
 
 def test_known_drift_list_only_shrinks():
