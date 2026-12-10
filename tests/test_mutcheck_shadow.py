@@ -104,7 +104,8 @@ def test_no_survivor_asks_nothing_and_a_missing_file_has_no_context(monkeypatch)
     monkeypatch.setenv("DECIDE_URL", "http://127.0.0.1:9")           # nothing listens: a call would be None
     assert ms.ask_jev([]) == []
     assert ms.context_for(ROOT, "HEAD", "no/such/file.py", 3) == ""
-    assert "3: " in ms.context_for(ROOT, "HEAD", "scripts/mutcheck_shadow.py", 3)
+    if (ROOT / ".git").exists():                                       # an sdist tree has no git history
+        assert "3: " in ms.context_for(ROOT, "HEAD", "scripts/mutcheck_shadow.py", 3)
 
 
 def test_changed_tests_are_only_test_files(tmp_path):
