@@ -20,11 +20,15 @@ per source test, plus rubrics (model-judged checks) and a report. Every field
 with no hotato equivalent is listed in `import-report.json` with its value and
 the reason. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
 
-Then run what was written:
+Each import ends with `next:` lines. They show two routes:
 
-```sh
-hotato suite run hotato-tests/<tool>/suite.json --agent my-agent --no-registry
-```
+- `hotato suite run` replays the scripted caller from the files and checks the
+  files themselves. It does not contact your agent (`--agent` is only a label),
+  so a pass there says the import is well formed.
+- `hotato simulate <scenario> --chat URL --out sim` sends that scripted caller
+  to your agent's chat endpoint, then `hotato judge run --rubrics ... --transcript
+  sim/chat-transcript.json` scores the reply with the imported rubrics. This route
+  tests your agent.
 
 ### Bluejay
 
@@ -57,6 +61,10 @@ NOT mapped (3 source field(s); values in import-report.json):
   digital_humans[].voicemail_behavior (1x)
   personas[] (1x)
 report: hotato-tests/bluejay/import-report.json
+next:
+  hotato suite run hotato-tests/bluejay/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/bluejay/scenarios/001-scheduling-coverage-maria-alvarez-careful-retiree.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/bluejay/checks/001-scheduling-coverage-maria-alvarez-careful-retiree.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 ### Roark
@@ -104,6 +112,10 @@ NOT mapped (9 source field(s); values in import-report.json):
   simulationPlan[].maxDurationSeconds (1x)
   simulationPlan[].metrics[].minPassRate (1x)
 report: hotato-tests/roark/import-report.json
+next:
+  hotato suite run hotato-tests/roark/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/roark/scenarios/001-scheduling-rebook-cleaning.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/roark/checks/001-scheduling-rebook-cleaning.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 ### Coval
@@ -127,6 +139,10 @@ mapped 5 source field(s):
 NOT mapped (1 source field(s); values in import-report.json):
   rows[] (1x)
 report: hotato-tests/coval/import-report.json
+next:
+  hotato suite run hotato-tests/coval/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/coval/scenarios/001-caller-asks-to-move-tuesday-appointment-to-thursday.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/coval/checks/001-caller-asks-to-move-tuesday-appointment-to-thursday.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 ### Vapi
@@ -173,6 +189,10 @@ NOT mapped (6 source field(s); values in import-report.json):
   scenario[].toolMocks (1x)
   suite[].slackWebhookUrl (1x)
 report: hotato-tests/vapi/import-report.json
+next:
+  hotato suite run hotato-tests/vapi/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/vapi/scenarios/001-scheduling-maria-reschedules.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/vapi/checks/001-scheduling-maria-reschedules.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 ### ElevenLabs
@@ -206,6 +226,10 @@ NOT mapped (5 source field(s); values in import-report.json):
   test[].success_examples[] (1x)
   test[].tool_mock_config (1x)
 report: hotato-tests/elevenlabs/import-report.json
+next:
+  hotato suite run hotato-tests/elevenlabs/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/elevenlabs/scenarios/001-greets-politely.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/elevenlabs/checks/001-greets-politely.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 ### Cekura
@@ -243,6 +267,10 @@ NOT mapped (4 source field(s); values in import-report.json):
   scenario[].max_duration (1x)
 note: metric CSAT: a numeric metric was written as a pass/fail rubric; edit its criterion to state the pass bar
 report: hotato-tests/cekura/import-report.json
+next:
+  hotato suite run hotato-tests/cekura/suite.json --agent my-agent --no-registry
+  hotato simulate hotato-tests/cekura/scenarios/001-scheduling-reschedule-reschedule.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+  hotato judge run --rubrics hotato-tests/cekura/checks/001-scheduling-reschedule-reschedule.rubrics.json --transcript sim/chat-transcript.json
 ```
 
 With `--api`, the key comes from the tool's environment variable and goes only
@@ -259,8 +287,9 @@ hotato check --demo
 ```
 
 ```text
+# the path line is shortened to <install path>; hotato prints the full absolute path
 check --demo: the call bundled in this install
-  src/hotato/data/demo/failing/audio/fd-01-missed-interruption.example.wav
+  <install path>/hotato/data/demo/failing/audio/fd-01-missed-interruption.example.wav
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
   channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
   [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
@@ -280,21 +309,21 @@ hotato check call.wav --fail-on critical   # exit 1 on a critical incident, for 
 
 ## 3. Comparison
 
-Cells hold only what the linked page said when opened on 10 Dec 2026. A dash
-means the page did not say, so the cell is left empty.
+Cells hold only what the linked page said when opened on 10 Dec 2026. An empty
+cell means the page did not say.
 
 | | hotato | Hamming | Coval | Cekura | Roark | Bluejay |
 |---|---|---|---|---|---|---|
-| MIT licence | yes | – | – | – | – | – |
-| Command-line tool | yes | – | – | – | yes [4] | – |
-| Fails a CI build when scores drop | yes (`--fail-on`) | yes [1] | – | – | – | – |
-| Free way to start | free to install | – | free trial [2] | – | $50 credit [4] | free start [5] |
-| Runs offline on your machine | yes | – | – | – | – | – |
+| Command-line tool | yes | | yes [2] | | yes [4] | |
+| Fails a CI build on a finding or a score drop | yes (`--fail-on`) | yes [1] | | | | |
+| Free way to start | free to install | | free trial [2] | | $50 credit [4] | free start [5] |
+| Runs offline on your machine | yes | | | | | |
+| MIT licence | yes | | | | | |
 
 Sources, each opened on 10 Dec 2026:
 
 1. Hamming home page, <https://hamming.ai>: "Run 50K+ concurrent calls in CI/CD and fail the build when scores drop."
-2. Coval home page, <https://www.coval.ai/> (redirected from coval.dev): offers a "Start Free Trial".
+2. Coval home page, <https://www.coval.ai/> (redirected from coval.dev): offers a "Start Free Trial" and says "To first simulation via CLI".
 3. Cekura home page, <https://www.cekura.ai>: opened; it backs no cell in the table.
 4. Roark home page, <https://roark.ai>: shows `roark get-started`, `roark config apply` and `roark simulation run`; offers "$50 in credit with a work email".
 5. Bluejay home page, <https://getbluejay.ai>: offers "Start for Free".

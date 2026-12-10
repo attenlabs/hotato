@@ -33,12 +33,14 @@ uvx hotato check --demo
 | Job | One command |
 |---|---|
 | Find talk-over and missed interruptions on a recorded call, with the setting to change | `hotato check call.wav --platform vapi` |
-| Drive a scripted, seeded caller (missed barge-in, backchannel, dead air, fast interrupter) at your chat endpoint, text only; add `--audio` to render the caller's voice | `hotato simulate barge-in-missed --chat http://localhost:8080/chat --out ./sim` |
-| Score a transcript with a judge pack (task completion, hallucination) | `hotato judge run --pack task-completion --transcript call.json` |
+| Send a scripted test caller to your chat endpoint | `hotato simulate barge-in-missed --chat http://localhost:8080/chat --out ./sim` |
+| Score a transcript with a judge pack (a ready-made set of model-judged checks, such as task completion) | `hotato judge run --pack task-completion --transcript call.json` |
 | Red-team the agent (prompt injection, data leaks, policy breaks) | `hotato redteam --chat http://localhost:8080/chat` |
 | Load-test a voice agent over a WebSocket with many concurrent callers | `hotato load caller run PLAN.json --out ./load --target-ws ws://127.0.0.1:8765/` |
-| Pin a bad call as a contract, then replay that caller against your agent in CI | `hotato pin apx-<id>` then `hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'` |
+| Pin a bad call as a contract (a saved test that stays red until fixed), then replay that caller against your agent in CI | `hotato pin apx-<id>` then `hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'` |
 | Move tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura | `hotato import roark ./roark` |
+
+The scripted callers include a missed barge-in (the caller cuts in and the agent keeps talking), a backchannel (a short "mm-hm" that should not stop the agent), dead air and a fast interrupter. Add `--audio` to `simulate` to render the caller's voice.
 
 Coding agent? `claude mcp add hotato -- uvx hotato-mcp` gives Claude Code, Cursor and others one tool per job.
 
