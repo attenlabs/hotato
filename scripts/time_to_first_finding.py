@@ -10,10 +10,12 @@ What it does:
      host has setuptools, else with pip's normal isolated build);
   2. creates a fresh temporary virtualenv (timed separately, reported as
      ``venv_seconds``);
-  3. runs the README's first quickstart block (the first ```bash fence)
-     command by command, exactly as written, inside that venv and in an empty
-     working directory. The one substitution: ``pip install hotato`` installs
-     the wheel from step 1 (``--no-index``, so nothing is fetched);
+  3. runs the README's ``## Quickstart`` section, every ```bash fence in it
+     in order (the fences may be indented under a numbered list), command by
+     command, exactly as written, inside that venv and in an empty working
+     directory, and stops after the command that reports the first finding.
+     The one substitution: ``pip install hotato`` installs the wheel from
+     step 1 (``--no-index``, so nothing is fetched);
   4. stamps the moment the first finding appears on stdout: the first
      incident line (``[CRITICAL]`` / ``[WARNING]``) or, failing that, the
      first ``apx-`` id.
@@ -21,6 +23,8 @@ What it does:
 ``seconds_to_first_finding`` runs from the start of the first README command
 (the install) to that line. Prints one JSON object; ``--out FILE`` also writes
 it. Exit 0 when a finding was reported, 1 when none was, 2 on a setup error.
+``tests/test_time_to_first_finding.py`` runs the same walk, so a README edit
+that breaks the path fails the test suite, not only this measurement.
 Stdlib only.
 
     python3 scripts/time_to_first_finding.py [--out ttff.json]
@@ -38,26 +42,73 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FINDING = re.compile(r"\[(CRITICAL|WARNING)\]|\bapx-[0-9a-f]{6,}")
 
 
+QUICKSTART = "## Quickstart"
+FENCE = re.compile(r"^([ \t]*)```bash[ \t]*\n(.*?)^[ \t]*```", re.S | re.M)
+STEP_TIMEOUT = 300
+
+
 def readme_commands(readme: str) -> list:
-    """The first ```bash block of the README, one command per line, with
-    trailing ``# comments`` dropped."""
+    """Every command of the README's quickstart, in order: each ```bash fence
+    of the ``## Quickstart`` section (indented fences dedented), one command a
+    line, with trailing ``# comments`` dropped."""
     with open(readme, encoding="utf-8") as fh:
         text = fh.read()
-    m = re.search(r"```bash\n(.*?)```", text, re.S)
-    if not m:
-        raise SystemExit("README.md has no ```bash block")
+    start = text.find("\n" + QUICKSTART + "\n")
+    if start < 0:
+        raise SystemExit(f"README.md has no '{QUICKSTART}' section")
+    end = text.find("\n## ", start + 1)
+    section = text[start:end if end >= 0 else len(text)]
     cmds = []
-    for line in m.group(1).splitlines():
-        line = line.split(" #", 1)[0].strip()
-        if line and not line.startswith("#"):
-            cmds.append(line)
+    for indent, body in FENCE.findall(section):
+        for line in body.splitlines():
+            if line.startswith(indent):
+                line = line[len(indent):]
+            line = line.split(" #", 1)[0].strip()
+            if line and not line.startswith("#"):
+                cmds.append(line)
+    if not cmds:
+        raise SystemExit(f"README.md '{QUICKSTART}' has no ```bash commands")
     return cmds
+
+
+def walk(cmds: list, argv_of, cwd: str, env: dict) -> dict:
+    """Run ``cmds`` in order until one prints a finding; stop after that
+    command. ``argv_of(cmd)`` gives the argv to run. The clock starts at the
+    first command."""
+    steps = []
+    first = None
+    first_line = None
+    start = time.monotonic()
+    for cmd in cmds:
+        t0 = time.monotonic()
+        proc = subprocess.Popen(argv_of(cmd), cwd=cwd, env=env,
+                                stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        # a command that hangs (a prompt, a network wait) is killed, not waited on
+        timer = threading.Timer(STEP_TIMEOUT, proc.kill)
+        timer.start()
+        try:
+            for line in proc.stdout:
+                if first is None and FINDING.search(line):
+                    first = time.monotonic() - start
+                    first_line = line.strip()
+            code = proc.wait()
+        finally:
+            timer.cancel()
+        steps.append({"command": cmd, "exit_code": code,
+                      "seconds": round(time.monotonic() - t0, 3)})
+        if first is not None:
+            break
+    return {"steps": steps, "first": first, "first_line": first_line,
+            "total": time.monotonic() - start}
 
 
 def build_wheel(dest: str) -> str:
@@ -117,30 +168,16 @@ def run(out_path=None) -> int:
         env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
         env["VIRTUAL_ENV"] = venv
 
-        steps = []
-        first = None
-        first_line = None
-        start = time.monotonic()
-        for cmd in cmds:
-            t0 = time.monotonic()
-            proc = subprocess.Popen(_argv(cmd, bindir, wheel), cwd=work, env=env,
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True)
-            for line in proc.stdout:
-                if first is None and FINDING.search(line):
-                    first = time.monotonic() - start
-                    first_line = line.strip()
-            code = proc.wait()
-            steps.append({"command": cmd, "exit_code": code,
-                          "seconds": round(time.monotonic() - t0, 3)})
-        total = time.monotonic() - start
+        w = walk(cmds, lambda cmd: _argv(cmd, bindir, wheel), work, env)
+    first, total = w["first"], w["total"]
 
     result = {
         "seconds_to_first_finding": None if first is None else round(first, 3),
-        "first_finding": first_line,
+        "first_finding": w["first_line"],
         "readme_commands_seconds": round(total, 3),
         "venv_seconds": round(venv_seconds, 3),
-        "steps": steps,
+        "steps": w["steps"],
+        "quickstart_commands": len(cmds),
         "install_source": "wheel built from this checkout, installed --no-index",
         "machine": {
             "system": platform.system(),
