@@ -8,6 +8,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.2.2](https://github.com/attenlabs/hotato/compare/v2.2.1...v2.2.2) (2026-12-10)
+
 ### Changed
 - New contracts store a live replay command, so their digests differ from contracts made by 2.2.1 and earlier; old contracts still verify unchanged.
 - The result envelope's `best_input` text names `hotato contract create --mono call.wav --diarize`, not the `hotato run --mono` form removed in 2.0.0.
@@ -20,6 +22,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Fixed
 - `hotato check --trust-only --diarize` on a scorable mono file now names `hotato contract create --mono FILE --diarize ...` as the scoring command (with the chosen `--diarizer`), not the `hotato run --mono` form removed in 2.0.0.
 - docs/CI.md "Drop it in" now hands you `ci/github_action.yml`, a workflow that installs hotato from PyPI, checks a recorded call and re-scores pinned contracts in your own repository. It used to point at hotato's own self-test workflow, which installs from hotato's source tree and needs a script only hotato's repository has.
+
+### Documentation
+- README first screen leads with the whole toolbox (check, simulate, judge, red-team, load, pin and prove), with two recorded terminal GIFs.
+- docs/MIGRATE.md, "Moving from a hosted tool": one `hotato import` command per source (Bluejay, Roark, Coval, Vapi, ElevenLabs, Cekura), then the recorded-call route, with a dated, sourced comparison table.
+- docs/good-first-issues.md lists starter tasks with file paths and a done-when line each; scripts/outside_activity.py counts outside stars, issues, referrers and downloads.
+- Examples and CONTRIBUTING name live commands only; links to files removed in 2.0 are gone.
 
 ## [2.2.1](https://github.com/attenlabs/hotato/compare/v2.2.0...v2.2.1) (2026-12-10)
 
