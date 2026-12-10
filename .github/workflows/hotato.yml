@@ -1,4 +1,8 @@
-# hotato turn-taking eval, on every pull request.
+# hotato's OWN turn-taking self-test, on every pull request to this repository.
+# NOT a template: it installs hotato from this source tree (pip install .) and
+# runs scripts/pr_comment.py, so it only works inside the hotato repository.
+# The drop-in workflow for YOUR repository is ci/github_action.yml (docs/CI.md,
+# "Drop it in"); the root Action (action.yml) gates on pinned contracts.
 #
 # What it does, all offline and dependency light:
 #   1. install the package (pip install .)
@@ -8,14 +12,8 @@
 #   5. post (or update in place) one STICKY PR comment, found by a hidden marker
 #   6. fail the job on any regression, read straight from the scored envelope
 #
-# Drop this file in your repo at .github/workflows/hotato.yml and you get a
-# turn-taking gate plus a running comment on each PR, with no extra services.
-#
 # The score step (step 2) is a self-test of the harness against the FROZEN
-# reference fixtures. To gate on YOUR agent instead, REPLACE that one step: play
-# each corpus *.caller.wav into your agent, record its reply, and score
-# [caller + your recording]. The envelope shape and exit codes are identical, so
-# nothing else in this file has to change. See docs/CI.md.
+# reference fixtures.
 
 name: hotato turn-taking eval
 
@@ -49,11 +47,9 @@ jobs:
       - name: Install hotato
         run: python -m pip install .
 
-      # STEP 2, replaceable. Score the frozen self-test suite to a JSON envelope.
-      # Its command, hotato run --suite, stays live in 2.0 for this self-test
-      # only; the other run forms were removed (docs/RETIRED.md). To score your
-      # own agent, swap in `hotato check your_call.wav --onset <seconds>
-      # --expect yield --format json > head.json || true` (docs/CI.md).
+      # STEP 2. Score the frozen self-test suite to a JSON envelope. Its command,
+      # hotato run --suite, stays live in 2.0 for this self-test only; the other
+      # run forms were removed (docs/RETIRED.md).
       # --no-fail keeps the envelope flowing even on a regression, so the comment
       # still posts; the true pass/fail lives in the envelope's exit_code field,
       # which the gate step below reads.
