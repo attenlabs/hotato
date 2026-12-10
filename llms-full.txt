@@ -5652,6 +5652,9 @@ after scoring and never fed back into it.
 pip install 'hotato[diarize]'
 export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions first
 
+# Check first whether the mono is confidently separable (no scoring):
+hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
+
 # Score the mono and pin it:
 hotato contract create --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
 ```

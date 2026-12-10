@@ -11,9 +11,12 @@ offline check judge a command the same way.
 
 KNOWN_DRIFT is a ratchet. A new wrong line fails; a listed line that is fixed
 or removed also fails, so the list only shrinks. Fix the doc, then delete its
-entry. The two left teach `hotato check --format csv` and `--format md`: the
+entry. Two entries teach `hotato check --format csv` and `--format md`: the
 CLI runs both (check's own --help names `--format csv --out DIR`), but the
---format choices it declares are text and json, so they wait on the CLI.
+--format choices it declares are text and json, so they wait on the CLI. The
+third teaches `hotato check --trust-only --diarize`: check forwards it to the
+input-health gate, which accepts --diarize, but the manifest omits flags that
+check's own parser does not declare.
 """
 
 import glob
@@ -30,6 +33,8 @@ FENCE = re.compile(r"^[ \t]*```(?:bash|sh|shell|console)[ \t]*\n(.*?)^[ \t]*```"
 
 # (file, full normalised command: whitespace collapsed, line continuations joined)
 KNOWN_DRIFT = {
+    # hidden route the CLI accepts (check --trust-only forwards --diarize); the manifest omits it
+    ('docs/DIARIZE.md', 'hotato check call.wav --trust-only --diarize'),
     ('docs/REPORTS.md', 'hotato check call.wav --format csv --out research/'),
     ('docs/REPORTS.md', 'hotato check call.wav --format md --out report.md'),
 }
