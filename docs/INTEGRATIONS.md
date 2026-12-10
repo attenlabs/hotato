@@ -27,6 +27,15 @@ calls, and the provider's own fields. `authority` says where it came from:
 log). A turn's `end` stays `null` when the provider reports only its start.
 The record is a plain JSON transcript file you can read next to the score.
 
+## Hosted Vapi and Retell: proving a fix
+
+`hotato prove` re-scores the recording a contract was pinned from; it does not
+call a hosted assistant. On Vapi or Retell, make the change, place the call
+again, pull the new recording (`hotato scan --from vapi --call-id NEW_CALL_ID`,
+or `--from retell`), and pin it as a new contract with the same limits
+([RECAPTURE.md](RECAPTURE.md)). Automatic replay with `--replay-agent` needs an
+agent that CI can run: LiveKit, Pipecat or a local process ([REPLAY.md](REPLAY.md)).
+
 ## ElevenLabs Agents
 
 | Variable | Needed for |

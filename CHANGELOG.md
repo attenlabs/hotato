@@ -8,6 +8,14 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.2.1](https://github.com/attenlabs/hotato/compare/v2.2.0...v2.2.1) (2026-12-10)
+
+### Added
+- `python -m hotato.demo_agent`: a small stand-in agent that speaks `hotato.replay.v1`, so the quickstart's replay step runs as written. `--fixed` yields to the caller (the pinned demo contract goes green); `--buggy` keeps talking (it stays red). The `hotato pin` and `hotato prove` hints print the exact command.
+
+### Changed
+- Docs and help text: scoring runs offline and hotato connects out only to services you configure (replaces "nothing leaves your machine"); mono recordings run and measure silence timing but cannot be pinned, and two-channel is explained in plain words; the hosted Vapi and Retell caveat (`prove` re-scores a recording, so a new recording is scored to show a fix); the one-line description now opens with "Open-source testing for voice agents"; `hotato judge` is named beside the no-LLM turn-timing claim; the quickstart shows the full check output and where the report and output folders land.
+
 ## [2.2.0](https://github.com/attenlabs/hotato/compare/v2.1.1...v2.2.0) (2026-12-09)
 
 ### Added

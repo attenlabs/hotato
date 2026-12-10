@@ -22,26 +22,46 @@ No account; everything below runs offline until you pull from a platform.
 ### 2. Try the demo
 
 ```bash
-hotato check --demo
+hotato check --demo --platform vapi
 ```
 
 ```console
+hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
+  channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
+  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+      the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
+      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+  1 incident: 1 critical, 0 warning
+  report: hotato-output/autopsy-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
+Open the `report:` file in a browser to see both tracks and the talk-over.
+`check` writes `hotato-output/` into the current folder.
 
 ### 3. Find: check your own call, or pull one
 
 ```bash
-hotato check ./call.wav
+hotato check path/to/your-call.wav --platform vapi
 ```
 
-Scoring needs two separate channels (caller on one, agent on the other). A mono
-or mixed export is refused: marked NOT SCORABLE, exit 2. Check a file before
-you score it with `hotato check call.wav --trust-only`.
+A two-channel recording has the caller on one track and the agent on the other.
+That is what lets hotato tell who was speaking, so talk-over and missed
+barge-in need it. A mono file (one track) still runs: it measures dead air and
+slow replies, and those findings cannot be pinned. A stereo file whose two
+tracks carry the same audio is refused as NOT SCORABLE (exit 2), because caller
+and agent cannot be told apart. Check a file before you score it with
+`hotato check call.wav --trust-only`.
+
+WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which
+must be installed.
+
+hotato assumes the caller is the left channel (0). If your stack records the
+caller on the right, add `--caller-channel right`; the report warns when a
+recording looks swapped.
 
 Or pull recent calls from Vapi, Retell or Twilio and write the health report:
 
@@ -66,7 +86,19 @@ hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interrupti
   limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
 created hotato contract: pin-6b6440627a76-1-barge-in
   dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
+  expect:   yield
+  scorable: yes
+  label:    asserted (reviewer=unsigned; no signing key configured, so this is an operator-asserted expectation, not a cryptographically signed human label)
+  passed:   False
+  measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
+  vs check: check printed overlap=2.48s (inside the caller's burst); the contract's talk_over=2.50s runs from the caller's onset to the agent's yield or the window end, and is the number prove re-checks
 ```
+
+`passed: False` is expected: the contract records a call that failed. No
+signing key is needed; without one the label is marked `asserted`. The two
+talk-over figures differ because they are two measurements: `check` counts the
+overlap inside the caller's burst (2.48 s); the contract counts from the
+caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
 This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
 is content-addressed: the clipped audio, the frame-level evidence, the policy,
@@ -89,8 +121,19 @@ FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
 ```
 
-Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against
-your changed agent ([`REPLAY.md`](REPLAY.md)): that is how the setting change is proven.
+On its own this re-scores the frozen recording, so it stays red. To see it go
+green, replay the pinned caller against the bundled stand-in agent, which
+yields to the caller ([`REPLAY.md`](REPLAY.md)):
+
+```bash
+hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+```
+
+If `python` is not found, use `python3` or the interpreter hotato was
+installed with; `hotato pin` prints the exact command. Use `--buggy` instead
+of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
+place of the stand-in. `check` writes `hotato-output/` and `prove` writes
+`.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
 This re-measures the stored evidence deterministically: exit 0 pass, exit 1
 while the failure reproduces. Run the same check on every pull request with the
@@ -104,10 +147,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.2.0
+      - uses: attenlabs/hotato@v2.2.1
         with:
           contracts: contracts/
-          hotato-version: 2.2.0
+          hotato-version: 2.2.1
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
@@ -130,9 +173,14 @@ hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay
 
 Replay streams the contract's caller channel into the agent under test, records
 the new call and scores it with the same policy: red while the agent still fails
-the moment, green once it does not ([`REPLAY.md`](REPLAY.md)). To check the
-deployed agent over its real phone path, recapture the call and follow
-[`RECAPTURE.md`](RECAPTURE.md).
+the moment, green once it does not ([`REPLAY.md`](REPLAY.md)).
+
+On a hosted Vapi or Retell assistant, `prove` re-scores a recording, not your
+live assistant, so the gate stays red until a new recording is scored: make the
+change, place the call again, pull the new recording (`hotato scan --from vapi
+--call-id <new id>`, or `--from retell`) and follow
+[`RECAPTURE.md`](RECAPTURE.md). Automatic replay needs an agent that CI can run:
+LiveKit, Pipecat or a local process (`--replay-agent`).
 
 ## Reference
 

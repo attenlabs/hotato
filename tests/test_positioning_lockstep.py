@@ -112,7 +112,10 @@ def test_readme_tagline_sits_in_the_canonical_slot():
 
 def test_llms_txt_leads_with_the_tagline():
     lines = (ROOT / "llms.txt").read_text(encoding="utf-8").splitlines()
-    assert lines[2] == f"> {_TAGLINE}"
+    # line 3 names the category (open-source testing for voice agents); the
+    # tagline follows within the first five lines
+    assert lines[2].startswith("> hotato is an open-source (MIT)")
+    assert f"> {_TAGLINE}" in lines[:5]
 
 
 def test_every_surface_carries_the_tagline():

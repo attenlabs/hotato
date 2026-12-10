@@ -29,6 +29,25 @@ completed, `2` a usage error (a bad `--agent`, a flag without `--replay`).
 Without `--replay`, nothing changes: the frozen recording is re-scored,
 exactly as before.
 
+## Try it with the bundled stand-in agent
+
+`hotato.demo_agent` ships in the package: a tiny agent that speaks
+`hotato.replay.v1` (the source is `src/hotato/demo_agent.py`, about 60 lines,
+a working example to copy). It "talks" from 0.3 s to 5.5 s of the call.
+
+```bash
+hotato check --demo
+hotato pin apx-6b6440627a76
+hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+```
+
+`--fixed` stops talking once it has heard 60 ms of the caller, so the contract
+passes (exit 0). `--buggy` keeps talking whatever the caller does, so the same
+contract stays red (exit 1). It is a stand-in, not your agent: to test your own,
+put the command that runs it in place of `python -m hotato.demo_agent --fixed`.
+If `python` is not found, use `python3`, or the interpreter you installed hotato
+with.
+
 ## Agent targets
 
 | `--agent` | What it is |

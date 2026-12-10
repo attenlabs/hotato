@@ -41,4 +41,12 @@ Gate CI on what you pinned:
 hotato prove --contracts contracts
 ```
 
+This re-scores the recording you pinned. On a hosted Retell assistant, `prove`
+does not call your live assistant, so CI stays red until a new recording is
+scored: make the change in Retell, place the call again, pull the new recording
+(`hotato scan --from retell --call-id NEW_CALL_ID`), and pin it as a new contract
+with the same limits ([`docs/RECAPTURE.md`](../../docs/RECAPTURE.md)).
+Automatic replay needs an agent that CI can run: LiveKit, Pipecat or a local
+process (`--replay-agent`, [`docs/REPLAY.md`](../../docs/REPLAY.md)).
+
 See [`docs/CI.md`](../../docs/CI.md) for the workflow file.

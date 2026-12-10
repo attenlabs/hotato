@@ -73,6 +73,8 @@ DEFAULT_OUT_DIR = "contracts"
 DEFAULT_MAX_TIME_TO_YIELD_SEC = _ScoreConfig().max_search_sec / 2.0
 DEFAULT_MAX_TALK_OVER_SEC = DEFAULT_MAX_TIME_TO_YIELD_SEC
 
+# The agent target for your own agent; the pin hint shows the bundled stand-in
+# (hotato.demo_agent) so the first command it prints actually runs.
 REPLAY_AGENT_PLACEHOLDER = "cmd:<command speaking hotato.replay.v1>"
 
 # scan candidate kind -> the default expect decision. The two overlap kinds
@@ -306,9 +308,10 @@ def run_pin(
         "check_overlap_sec": (inc.get("measurements") or {}).get("overlap_sec"),
     }
     result["prove"] = f"hotato prove --contracts {shlex.quote(out_dir)}"
+    from .demo_agent import demo_replay_target
     result["prove_replay"] = (
         f"{result['prove']} --replay-agent "
-        f"{shlex.quote(REPLAY_AGENT_PLACEHOLDER)}")
+        f"{shlex.quote(demo_replay_target('--fixed'))}")
     return result
 
 
@@ -360,9 +363,11 @@ def render_text(result: dict) -> str:
           if pin.get("max_time_to_yield_sec") is not None else []),
         _with_measure_note(_contract.render_create_text(result), result),
         "",
-        "test your current agent against this moment (put your agent's",
-        "command in place of the placeholder; without --replay-agent this",
-        "only re-scores the frozen clip):",
+        "without --replay-agent, prove only re-scores the frozen clip.",
+        "see the loop go green with the bundled stand-in agent (it yields, so",
+        "the contract passes; hotato.demo_agent --buggy keeps it red):",
         f"  {result['prove_replay']}",
+        "to test your own agent, replace the cmd: part with the command that",
+        "runs it, a program speaking hotato.replay.v1 (docs/REPLAY.md).",
     ]
     return "\n".join(lines)

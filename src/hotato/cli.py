@@ -2801,7 +2801,7 @@ _START_HERE_STEPS = (
     ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to change"),
     ("hotato check ./call.wav", "your own two-channel call recording"),
     ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
-    ("hotato pin apx-<id>", "pin the finding as a check in your repo"),
+    ("hotato pin apx-<id>", "pin the finding as a contract in your repo"),
     ("hotato prove --contracts contracts", "the CI check; the GitHub Action runs it on every pull request"),
 )
 
@@ -2904,7 +2904,10 @@ def build_parser(include_registered: bool = True,
             "and proves the fix in CI.\n\n"
             + _get_started_block()
             + "\n\n"
-            "It reads a two-channel call recording on your machine; nothing leaves it.\n"
+            "It reads a call recording on your machine; scoring runs offline, and hotato\n"
+            "connects out only to services you configure (your voice platform, your\n"
+            "alert channel). Caller on one channel and agent on the other gives\n"
+            "talk-over and barge-in; a mono file gets silence timing.\n"
             "It lists talk-over, missed barge-in, stopped for a backchannel, dead air\n"
             "and slow reply, with measured timings and no accuracy percentage. MIT."
         ),
