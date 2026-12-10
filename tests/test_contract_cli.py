@@ -31,8 +31,8 @@ import hashlib
 import json
 import math
 import os
-import shlex
 import pathlib
+import shlex
 import struct
 import tempfile
 import wave
