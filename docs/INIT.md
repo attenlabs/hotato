@@ -66,10 +66,13 @@ file differs.
 `scripts/time_to_first_finding.py` measures how long the README quickstart
 takes to report its first finding. It builds a wheel from the checkout (the
 stand-in for the PyPI download, not timed), creates a fresh virtualenv, then
-runs the README's first `bash` block command by command, exactly as written, in
-an empty directory; `pip install hotato` installs that wheel with
+runs the `bash` blocks of the README's Quickstart section in order, command by
+command, exactly as written, in an empty directory, and stops after the command
+that reports the first finding; `pip install hotato` installs that wheel with
 `--no-index`. The clock starts at the install and stops at the first incident
-line `hotato check --demo` prints. It prints one JSON object with the per-command
+line `hotato check --demo` prints. `tests/test_time_to_first_finding.py` runs
+the same walk in the test suite, so a README edit that breaks the path fails
+the tests rather than leaving the measurement empty. It prints one JSON object with the per-command
 times and the machine. The `time to first finding` workflow runs it on
 `ubuntu-latest` on each push to `main` and uploads the JSON as an artifact.
 
