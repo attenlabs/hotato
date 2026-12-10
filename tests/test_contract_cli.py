@@ -31,6 +31,7 @@ import hashlib
 import json
 import math
 import os
+import shlex
 import pathlib
 import struct
 import tempfile
@@ -1409,11 +1410,23 @@ def test_stereo_replay_command_runs_publicly_from_the_bundle(tmp_path, capsys):
     assert cmd.startswith("hotato check audio/event.wav --onset ")
     assert f"--onset {c['event']['onset_sec']} --expect yield" in cmd
     capsys.readouterr()
-    rc, out, err = _run_stored(b, capsys)
-    assert rc == 0, err
-    assert "removed" not in err
-    # the same moment the contract measured
-    assert str(c["event"]["onset_sec"]) in out or "yield" in out.lower()
+    toks = shlex.split(cmd)[1:] + ["--format", "json"]
+    cwd = os.getcwd()
+    os.chdir(b)
+    try:
+        rc = cli.main(toks)
+    finally:
+        os.chdir(cwd)
+    cap = capsys.readouterr()
+    assert rc == 0, cap.err
+    assert "removed" not in cap.err
+    # the same moment and the same measurement the contract recorded
+    v = json.loads(cap.out)["events"][0]
+    m = c["measurement"]
+    assert v["measurements"]["onset_effective_sec"] == c["event"]["onset_sec"]
+    assert v["verdict"]["did_yield"] == m["did_yield"]
+    assert v["verdict"]["seconds_to_yield"] == m["seconds_to_yield"]
+    assert v["verdict"]["talk_over_sec"] == m["talk_over_sec"]
     # the replay left the bundle intact
     assert cli._dispatch(["contract", "verify", str(b)]) == 0
 
@@ -1461,3 +1474,20 @@ def test_legacy_replay_command_still_verifies_and_inspect_shows_live_line(
     assert "now:" not in _contract.render_inspect_text(c)
     # the legacy text is only display-time: the bundle on disk still verifies
     assert cli._dispatch(["contract", "verify", str(_bundle(tmp_path, "ct-legacy"))]) == 0
+
+
+@pytest.mark.parametrize("fmt", ["csv", "md"])
+def test_check_csv_md_without_out_is_refused(tmp_path, capsys, fmt):
+    from hotato import investigate as _inv
+    wav = _inv.demo_recording_path()
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        rc = cli.main(["check", wav, "--format", fmt])
+    finally:
+        os.chdir(cwd)
+    cap = capsys.readouterr()
+    assert rc == 2
+    assert "needs --out" in cap.err
+    assert len(cap.err.strip().splitlines()) == 1
+    assert not (tmp_path / "hotato-output").exists()

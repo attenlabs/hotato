@@ -70,6 +70,8 @@ def test_check_demo_format_csv_writes_the_csvs_to_out_dir(tmp_path, capsys):
 def test_check_format_csv_without_demo_or_wav_is_still_a_usage_error(tmp_path):
     import pytest
 
-    with pytest.raises(SystemExit) as e:
-        cli.main(["check", "--format", "csv", "--out", str(tmp_path / "d")])
-    assert e.value.code == 2
+    try:
+        rc = cli.main(["check", "--format", "csv", "--out", str(tmp_path / "d")])
+    except SystemExit as e:
+        rc = e.code
+    assert rc == 2

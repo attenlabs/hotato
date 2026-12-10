@@ -1,7 +1,7 @@
 """Zero-install CLI.
 
     # score one recording (two-channel: caller on one channel, agent on the other)
-    uvx hotato run --stereo call.wav --stack livekit --format json
+    uvx hotato check call.wav --onset 2.0 --expect yield --stack livekit --format json
 
     # run the bundled 8-scenario battery; exits non-zero on any regression (for CI)
     uvx hotato run --suite barge-in --stack pipecat --format json
@@ -75,8 +75,7 @@ def _atomic_write_json(path: str, obj) -> None:
 _SUITE_ENERGY_ONLY_NOTE = (
     "note: --backend neural is ignored for --suite -- the bundled self-test is the "
     "ENERGY reference and always scores with energy so the numbers stay reproducible. "
-    "Point --backend neural at your OWN recording: "
-    "hotato run --stereo your_call.wav --backend neural"
+    "--backend neural scores only your own recording, not the bundled suite."
 )
 
 
@@ -1069,7 +1068,7 @@ def _cmd_diagnose(args) -> int:
 
     if not args.envelope:
         raise ValueError(
-            "hotato diagnose needs a RESULT.json envelope (hotato run --format "
+            "hotato diagnose needs a RESULT.json envelope (hotato run --suite barge-in --format "
             "json > result.json), or --fleet DIR to cluster a folder of them"
         )
     env = _load_envelope_for(args.envelope, "diagnose")
@@ -1985,6 +1984,14 @@ def _cmd_autopsy(args) -> int:
         args.recording = _investigate.demo_recording_path()
         print(f"check --demo: the call bundled in this install\n"
               f"  {args.recording}", file=sys.stderr)
+    if getattr(args, "format", "text") in ("csv", "md") and not getattr(args, "out", None):
+        print(f"hotato check: --format {args.format} needs --out DIR/FILE "
+              "(csv writes a folder, md a file)", file=sys.stderr)
+        return 2
+    if getattr(args, "format", "text") in ("csv", "md") and not args.recording:
+        print(f"hotato check: --format {args.format} needs a recording (or --demo)",
+              file=sys.stderr)
+        return 2
     if not args.recording:
         # The zero-config greeting, not an error: the usage line plus the one
         # command to try on the bundled rendered example call.
@@ -3264,7 +3271,7 @@ def build_parser(include_registered: bool = True,
                          "'md' (same content as Markdown tables). For PDF, print "
                          "the HTML from any browser; the page ships print CSS.")
     rp.add_argument("--base", default=None, metavar="BASE.json",
-                    help="a previous envelope JSON (hotato run --format json > "
+                    help="a previous envelope JSON (hotato run --suite barge-in --format json > "
                          "base.json) to compare against: renders per-scenario "
                          "talk-over and time-to-yield deltas with clear "
                          "worse/better marks")
@@ -3425,7 +3432,7 @@ def build_parser(include_registered: bool = True,
         help="explain a finished run: per-failure diagnosis + a battery-level "
              "decision (read-only)",
         description=(
-            "Read a hotato envelope JSON (hotato run --format json > result.json) "
+            "Read a hotato envelope JSON (hotato run --suite barge-in --format json > result.json) "
             "and emit one diagnosis per failing event (finding, measured evidence, "
             "likely layer, config_only_safe, plain-language notes) plus a "
             "battery-level decision. Honesty rules are built in: a battery that "
@@ -3532,7 +3539,7 @@ def build_parser(include_registered: bool = True,
              "layer, fixability, evidence for/against, unknowns, and a safe "
              "next action (read-only; refuses rather than guesses)",
         description=(
-            "Read a finished result -- a run envelope (hotato run --format "
+            "Read a finished result -- a run envelope (hotato run --suite barge-in --format "
             "json > result.json), a sweep/analyze candidate ref "
             "(hotato-sweep.json#N), or a contract bundle directory "
             "(<id>.hotato) -- and emit a layer-general attribution per "
@@ -3897,7 +3904,7 @@ def build_parser(include_registered: bool = True,
         help="gate a candidate run against a saved baseline run with "
              "per-dimension timing tolerances",
         description=(
-            "Operate on saved run envelopes (`hotato run --format json`). "
+            "Operate on saved run envelopes (`hotato run --suite barge-in --format json`). "
             "`check` compares a candidate run to a baseline run per timing "
             "dimension and gates the drift against a committed tolerance "
             "file."
@@ -3941,7 +3948,7 @@ def build_parser(include_registered: bool = True,
                           "seconds_to_yield: \"+0.05\"")
     blc.add_argument("baseline", metavar="BASELINE.json",
                      help="the baseline run envelope "
-                          "(hotato run --format json)")
+                          "(hotato run --suite barge-in --format json)")
     blc.add_argument("candidate", metavar="CANDIDATE.json",
                      help="the candidate run envelope to gate")
     blc.add_argument("--junit", default=None, metavar="PATH",

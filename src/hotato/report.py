@@ -3743,8 +3743,8 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
     L.append(f"- Reproducible. {LIMITS['reproducible']}")
     L.append(f"- Ceiling. {LIMITS['ceiling']}")
     L.append("- Out of scope: " + "; ".join(LIMITS["does_not_do"]) + ".")
-    L.append("- Frame-level evidence: `hotato export` writes frames.csv; "
-             "`hotato run --dump-frames` writes the same frames as JSON.")
+    L.append("- Frame-level evidence: `hotato check WAV --format csv --out DIR` "
+             "writes frames.csv.")
     L.append("")
     L.append("Reproducible timing measurements with an exposed method and an "
              "explicit ceiling. No accuracy score.")
