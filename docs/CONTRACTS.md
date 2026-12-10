@@ -148,9 +148,9 @@ Exit codes are the CI contract:
 | `1` | at least one regressed (or is no longer scorable), or an embedded assertion deterministically FAILed (below -- it still counts toward this exit) |
 | `2` | usage error, empty directory, or corrupt `contract.json` |
 
-`--junit` writes one `<testcase>` per contract; the shipped
-`ci/github_action.yml` scaffold runs this on push, on PR, and weekly,
-and publishes the JUnit file as an artifact.
+`--junit` writes one `<testcase>` per contract; the workflow
+`hotato init starter` writes runs this on push, on PR, and weekly, and
+publishes the JUnit file as an artifact.
 
 Every text and HTML render of `verify` also prints, verbatim: *"This
 result re-measures stored evidence. It does not test the current
@@ -237,7 +237,9 @@ matching the packed manifest.
 
 ## CI
 
-The shipped `ci/github_action.yml` is the minimal wiring:
+The minimal wiring (the workflow `hotato init starter` writes runs it; the
+drop-in [`ci/github_action.yml`](../ci/github_action.yml) runs the same
+check through `hotato prove --contracts`):
 
 ```bash
 uvx hotato contract verify contracts/ --junit contracts-junit.xml \

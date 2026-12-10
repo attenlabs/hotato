@@ -61,11 +61,11 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.0.2), pinned
+Composite Action since v1.4.0. Adopt the current release (v2.2.1), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.0.2
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.2.1
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.0.2
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.2.1
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -132,7 +132,7 @@ selects what runs. Everything else is optional:
 | Value | Effect |
 |---|---|
 | `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.0.2` | `pip install --no-deps hotato==2.0.2` |
+| an exact version, e.g. `2.2.1` | `pip install --no-deps hotato==2.2.1` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -221,7 +221,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.0.2
+      - uses: attenlabs/hotato@v2.2.1
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -245,7 +245,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.0.2
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.2.1
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -278,55 +278,89 @@ the frozen re-score. Protocol, determinism and limits: [REPLAY.md](REPLAY.md).
 
 ## Drop it in
 
-Copy [`.github/workflows/hotato.yml`](../.github/workflows/hotato.yml) into
-your repository at the same path. That is the whole setup. On the next
-pull request it will:
+No contracts yet? Copy [`ci/github_action.yml`](../ci/github_action.yml)
+into your repository as `.github/workflows/hotato.yml`. It installs the
+released hotato from PyPI and needs nothing else from this repository:
 
-- install the package with `pip install .`
-- score the bundled barge-in suite to a JSON envelope
-- render a Markdown summary with [`scripts/pr_comment.py`](../scripts/pr_comment.py)
-- post or update one sticky comment (found by a hidden marker, so it stays
-  a single comment across runs)
-- fail the job on any regression
+```yaml
+name: hotato
 
-The sticky comment shows a pass/fail line, a per scenario table (expect,
-yielded, time to yield, talk over, result), and a short regressions
-section.
+on:
+  push:
+  pull_request:
 
-The job needs `pull-requests: write` to post the comment -- the workflow
-already requests it; if your org restricts the default `GITHUB_TOKEN`,
-grant that scope.
+permissions:
+  contents: read
+
+jobs:
+  turn-taking:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install hotato
+        run: python -m pip install "hotato==2.2.1"
+      - name: Check one recorded call
+        run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
+      - name: Re-score the pinned calls
+        if: always() && hashFiles('contracts/**/contract.json') != ''
+        run: hotato prove --contracts contracts/ --out hotato-proof --contracts-junit contracts-junit.xml
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hotato
+          path: |
+            hotato-check.json
+            contracts-junit.xml
+            hotato-proof/
+          if-no-files-found: ignore
+```
+
+On every push and pull request it:
+
+- checks one recorded call, caller on channel 0 and your agent on channel 1,
+  and exits 1 when the agent did not yield in time
+- once `contracts/` holds a pinned call, re-scores every contract with
+  `hotato prove --contracts` and writes a JUnit report
+- uploads the JSON result, the JUnit report and the proof, pass or fail
+
+Replace `calls/barge-in.wav` and `--onset 2.0` with your own recording and
+the second the caller starts talking; add one check step per recording. For
+a pull-request comment, a base-branch comparison or a replay against the PR
+build, use [the root Action](#the-root-action-verify-your-pinned-contracts-from-any-repository)
+instead.
+
+hotato's own `.github/workflows/hotato.yml` is not a template: it installs
+hotato from its own source tree and scores the bundled self-test suite, so
+it only runs inside the hotato repository.
 
 ## Point it at your own recordings
 
-The bundled suite is a self-test: it scores frozen synthetic fixtures,
-proving the harness works. The strongest gate for your agent is a suite of
-your OWN bad moments, pinned with `hotato pin` and run with
-`hotato prove --contracts contracts/`; full loop:
-[BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md). Or replace one step, `Score
-turn-taking (head)`, with your own capture and score:
+The strongest gate for your agent is a suite of your OWN bad moments,
+pinned with `hotato pin` and run with `hotato prove --contracts contracts/`;
+full loop: [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md). To score a fresh call on
+every run instead:
 
-1. play each corpus `*.caller.wav` into your agent
+1. play the caller audio into your agent
 2. record your agent's reply
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato check your_call.wav --expect yield --format json --no-fail > head.json
+hotato check your_call.wav --onset <seconds> --expect yield --format json > hotato-check.json
 ```
 
-The envelope shape and exit codes are identical, so render, comment, and
-gate steps stay exactly as they are. Keep `--no-fail` on the score step so
-the comment still posts on a regression -- the true pass/fail lives in the
-envelope's `exit_code`, which the `Fail on regression` step reads.
+`--onset` is the second the caller starts. Exit 0 is a pass, 1 means the
+agent missed the expectation, 2 means the call was not scorable or the
+command was wrong; the JSON's `exit_code` field carries the same value.
 
 ## Deltas against the base branch
 
-When the workflow can install and score the base branch, it runs the same
-suite there in an isolated venv as the baseline. Any scenario where
-overlap grew (talk-over up) or the agent stopped later (time to yield up)
-lists under Regressions with the delta. Best effort: when it can't run,
-the comment falls back to the current pass/fail table and the gate still
-holds.
+The root Action compares a run with the base branch: pass the base branch's
+`contract-verify.json` as `baseline` and the PR report lists which contracts
+went red or green. To fail the job when timing drifts, use the tolerance gate
+below.
 
 ## Gate timing drift against a saved baseline
 
@@ -342,8 +376,8 @@ seconds_to_yield: "+0.05"    # absolute seconds
 ```
 
 ```bash
-hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail > baseline.json   # once, on main
-hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail > candidate.json  # per PR
+hotato check baseline.wav --onset 3.0 --expect yield --format json > baseline.json || true   # once, on main
+hotato check candidate.wav --onset 3.0 --expect yield --format json > candidate.json || true  # per PR
 hotato prove --tolerances tolerances.yaml --before baseline.json --after candidate.json --junit drift.xml
 ```
 
@@ -380,12 +414,12 @@ repeat run.
 
 ## Render a comment yourself
 
-For the envelope this workflow scores,
-`scripts/pr_comment.py` is stdlib only and reads the same JSON the CLI
-emits, so you can preview the comment locally:
+In a clone of the hotato repository, `scripts/pr_comment.py` (stdlib only,
+used by hotato's own self-test workflow) reads the JSON `hotato check`
+emits, so you can preview a comment locally:
 
 ```bash
-hotato check call.wav --onset 3.0 --expect yield --format json --no-fail | python3 scripts/pr_comment.py
+hotato check call.wav --onset 3.0 --expect yield --format json | python3 scripts/pr_comment.py
 ```
 
 Add `--base base.json` to include deltas against a saved baseline run.

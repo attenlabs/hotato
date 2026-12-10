@@ -33,6 +33,7 @@ from .deps import (
 from .security import (
     hash_password,
     new_login_refusal,
+    pwned_count,
     sha256_hex,
     verify_password,
 )
@@ -49,8 +50,14 @@ def _user(request: Request, user: m.User = Depends(require_user)) -> m.User:
 
 
 def check_new_password(request: Request, password: str, email: str) -> Optional[str]:
-    """The reason a new password is refused, or None (offline rules)."""
-    return new_login_refusal(password, email)
+    """The reason a new password is refused, or None (offline rules, then the
+    opt-in breached-password check)."""
+    err = new_login_refusal(password, email)
+    if err is None and request.app.state.settings.pwned_check:
+        n = pwned_count(password, transport=getattr(request.app.state, "pwned_transport", None))
+        if n:
+            err = ("That password appears in known data breaches. Pick another.")
+    return err
 
 
 def _page(request: Request, db: DbSession, user: m.User, status: int = 200, **extra):

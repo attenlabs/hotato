@@ -34,6 +34,7 @@ server on `127.0.0.1` and refuses any other host.
 | `integrations/elevenlabs.py` | `scan --from elevenlabs` | Off. One GET through `capture.py`. |
 | `mcp_tools.py` | The MCP `ui` tool, when an agent asks for the console's state | Loopback only: one connect to `127.0.0.1` on the console's own port to see whether it is up. Nothing leaves the machine. |
 | `candidate.py` | A Vapi assistant fetch when you bind a candidate with an assistant id and key | Off. One GET through `capture.py`. |
+| `importers/_common.py` | `import VENDOR --api` reads your tests from the vendor's API (Bluejay, Roark, Coval, Vapi, ElevenLabs, Cekura) with the key in its environment variable. | Off. Without `--api` the import reads a file you already hold and makes no call. GETs only, through `capture.py`; the key goes only to the vendor's API host or `--base-url` (https, or http to localhost) and is never printed. |
 | `ingest.py` | `hotato ingest --stack S --event PAYLOAD.json` | Off. It is not a server: you call it once per webhook event. It downloads the `recording_url` in an event only when the host passes `HOTATO_INGEST_ALLOWED_HOSTS` and the private-host check. A LiveKit or Pipecat event reads a local file inside `HOTATO_INGEST_DIR`. |
 | `inspectcfg.py` | The hidden `plan --assistant-id` path that reads one Vapi or Retell assistant config (GET only) | Off. No public command starts it. |
 | `monitor.py` | `monitor run --stack STACK` pulls new calls through `capture.py`. An alert goes out only when a rule fires and you set that destination. | A rule that names a channel with no destination is refused (exit 2) before the first cycle. |
@@ -49,6 +50,7 @@ server on `127.0.0.1` and refuses any other host.
 | `cloud/connections.py` | Connecting a platform in the console or team server (`hotato ui`, `hotato cloud serve`): a key check and the agent list | Off until you save a platform key. Fixed vendor hosts only; the URL never comes from input. |
 | `cloud/monitoring.py`, `cloud/simcases.py` | Monitor pulls, alert destinations and simulated-call targets set up in the team server | Off until you configure them. `HOTATO_CLOUD_PRIVATE_TARGETS=0` refuses destinations that resolve to a private address (allowed by default on a self-hosted server). |
 | `cloud/oidc.py` | Single sign-on, when an identity provider is configured for an organisation | Off. Talks only to the configured provider; redirects are not followed. |
+| `cloud/security.py` | The breached-password check when a new password is set (sign-up, invite, password change), `HOTATO_CLOUD_PWNED_CHECK=1` | Off. Sends only the first 5 hex characters of the password's SHA-1, with padding. |
 | `cloud/storage.py` | `HOTATO_CLOUD_ARTIFACT_BUCKET`: recordings kept in a Cloud Storage bucket | Off. Without it, recordings stay in the local artifact folder. |
 | `cloud_cli.py` | `hotato cloud push --url URL` (or `HOTATO_CLOUD_URL`) | Off. Posts results only to the team server you name. |
 | `state_adapter.py` | A library call to `load_state_adapter` with an `http` adapter or a `sql` adapter over a network DSN. No command does this: `suite run` uses the local mock. | The config must set `egress_opt_in: true`, or the load is refused before any connection. |
@@ -71,7 +73,7 @@ and names the command that fetches them.
 | Module | Turned on by | Default |
 |---|---|---|
 | `setup_doctor.py` | `hotato models pull NAME`: an Ollama model through your local Ollama, `kokoro`, or `whisper:SIZE` through Hugging Face. `require_weights` in this file is the check the modules below call. | Off. `models pull` is the one command that downloads. |
-| `transcribe.py` | `check --transcribe` | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
+| `transcribe.py` | `run_single(transcribe=True)` (Python) | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
 | `simulate_voices.py` | `simulate --audio --tts kokoro` | Same rule and variable. |
 | `diarize.py` | The pyannote and Sortformer diarizers (library use) | Same rule and variable. A local checkpoint folder or file in `HOTATO_DIARIZE_MODEL` or `HOTATO_SORTFORMER_MODEL` loads with no check. The hosted `pyannoteai` diarizer uploads audio and is refused without `egress_opt_in`. |
 

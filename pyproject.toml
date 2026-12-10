@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato"
-version = "2.0.2"
-description = "Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI."
+version = "2.2.1"
+description = "Open-source testing for voice agents. Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
 # on purpose -- an upper pin (e.g. <3.14) locks installs out of new interpreters
@@ -25,6 +25,7 @@ keywords = [
     "offline", "barge-in", "interruption", "talk-over", "turn-taking", "reliability",
     "vapi", "retell", "twilio", "livekit", "pipecat",
     "turn-detection", "endpointing", "dead-air", "latency", "call-recording",
+    "mcp", "claude-code", "agent-skills", "ai-agents", "pytest", "github-actions",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

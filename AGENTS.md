@@ -34,7 +34,7 @@ The skills alone, for any Agent Skills client, are in `skills/`.
 1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
-4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+4. `hotato pin apx-<id>` -- pin the finding as a contract in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 

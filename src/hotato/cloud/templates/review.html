@@ -38,7 +38,7 @@
 </dl>
 {% if detail.files %}
 <p class="actions"><a class="btn" href="{{ base }}/{{ item.id }}/fixture.zip">Download the fixture</a></p>
-<p class="muted nm">Unzip into your repo's <code>fixtures/</code> and gate CI on it: <code>hotato run --scenarios fixtures/scenarios --audio fixtures/audio</code>. The label is an asserted expectation; sign it as a human review from the CLI with <code>hotato fixture promote</code>.</p>
+<p class="muted nm">Unzip into your repo's <code>fixtures/</code> and gate CI on it: <code>hotato check fixtures/audio/FILE.wav --onset SECONDS --expect yield</code>. The label is an asserted expectation; sign it as a human review from the CLI with <code>hotato fixture promote</code>.</p>
 {% endif %}
 </section>
 {% endif %}

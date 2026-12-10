@@ -43,10 +43,13 @@ first when deciding how much to trust any single piece below.
 Every artifact above is re-derivable from a command:
 
 ```bash
-hotato check --demo --all --no-open --format text          # the two bundled failures
+hotato check --demo --all --format text          # the two bundled failures
 hotato check FILE.wav --expect yield  # diff two runs, get nothing
 hotato check FILE.wav --trust-only               # the refusal contract, live
 ```
+
+The demo opens its report in a browser; set `HOTATO_NO_BROWSER=1` (or run
+in CI) to only write and print the path.
 
 Every command runs offline, on your machine -- reproduce it yourself
 instead of taking the claim on faith.

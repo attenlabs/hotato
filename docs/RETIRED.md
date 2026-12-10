@@ -82,16 +82,9 @@ Hidden commands that still run as typed, and why:
 | `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 | `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
 
-## Removed earlier
-
-| Removed command | In | Why |
-|---|---|---|
-| `hotato import` | 1.27.0 | The third-party test-format importers are gone |
-
 Each line the CLI prints, word for word:
 
 ```
-hotato import was removed in 1.27.0: the third-party test-format importers are gone
 hotato run was removed in 2.0.0: use: hotato check WAV --onset SECONDS --expect yield
 hotato autopsy was removed in 2.0.0: use: hotato check
 hotato report was removed in 2.0.0: use: hotato check WAV --out report.html

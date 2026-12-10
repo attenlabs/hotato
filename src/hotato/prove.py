@@ -42,9 +42,11 @@ import hashlib
 import json
 import os
 import re
+import shlex
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from .demo_agent import demo_replay_target
 from .errors import open_regular
 
 __all__ = [
@@ -673,7 +675,10 @@ def render_text(proof: Dict[str, Any],
             lines.append(
                 "to test the agent itself: add --replay-agent "
                 "'livekit:ws://HOST:PORT', 'pipecat:ws://HOST:PORT' or "
-                "'cmd:<command speaking hotato.replay.v1>' (docs/REPLAY.md)")
+                "'cmd:<command that runs your agent>' (docs/REPLAY.md)")
+            lines.append(
+                "to see it go green first, use the bundled stand-in agent: "
+                "--replay-agent " + shlex.quote(demo_replay_target("--fixed")))
     return "\n".join(lines) + "\n"
 
 

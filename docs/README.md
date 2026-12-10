@@ -38,6 +38,7 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 ## Your platform
 
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once
+- [IMPORT.md](IMPORT.md) - `hotato import`: bring tests from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
 - [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks

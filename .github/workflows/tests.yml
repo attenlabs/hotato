@@ -229,9 +229,35 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
   # ---------------------------------------------------------------- full lane
+  # Whether a pull request touches code the full-lane jobs below exercise (src/**, tests/**,
+  # pyproject.toml). Those jobs (3.10/3.11/3.13 and Windows/macOS) then also run on such a
+  # pull request, so a failure there shows before merge instead of in the nightly run.
+  changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE...$HEAD" | grep -Eq '^(src/|tests/|pyproject\.toml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane.
   pytest-versions:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+    needs: changes
+    # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')) }}
     name: pytest (${{ matrix.python-version }}, no extras)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -275,7 +301,9 @@ jobs:
   # it is not. One python version per OS (not a full cross product) -- this is
   # about OS coverage, not another python-version sweep.
   portability:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+    needs: changes
+    # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -430,16 +458,18 @@ jobs:
           python-version: "3.12"
           cache: 'pip'
 
-      - name: Build the sdist
+      - name: Build the sdist and the wheel
         run: |
           python -m pip install --upgrade pip build
-          python -m build --sdist
+          python -m build --sdist --wheel
 
       # Crown-jewel packaging guard (2026-07-22 law): .gitignore does NOT keep a
-      # file out of a built sdist, so scan the built artifact fail-closed for any
-      # untracked or internal/secret file before it is trusted or extracted.
-      - name: Scan the built sdist for leaked internal files (fail closed)
-        run: python scripts/check_dist_no_leak.py dist/*.tar.gz
+      # file out of a built sdist, so scan the built artifacts fail-closed for any
+      # untracked or internal/secret file before they are trusted or extracted.
+      # Both, as release.yml does: a wheel-only leak passed a wheel-blind scan
+      # in the 9 Dec 2026 mutation test.
+      - name: Scan the built sdist and wheel for leaked internal files (fail closed)
+        run: python scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
 
       - name: Extract the sdist to a clean directory
         run: |

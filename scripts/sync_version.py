@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Carry pyproject.toml's version to every lockstep site.
 
-release-please bumps the version in pyproject.toml (and CHANGELOG.md) on its
-release pull request; this script carries it to the other places that name the
-current release, the same edit every release commit before it made by hand.
+A release pull request sets the version in pyproject.toml (and a CHANGELOG.md
+section) by hand; this script carries it to the other places that name the
+current release (docs/RELEASE-CHECKLIST.md, "The release path").
 The previous version is read from server.json, which only this script writes,
 and only exact, whole-version matches of it are replaced, so historical
 mentions of other versions ("since v1.4.0") stay as they are.
@@ -29,6 +29,7 @@ SITES = [
     "llms.txt",
     "README.md",
     "docs/CI.md",
+    "ci/github_action.yml",
     "docs/GETTING-STARTED.md",
     "docs/TRUST-GALLERY.md",
     ".claude-plugin/marketplace.json",

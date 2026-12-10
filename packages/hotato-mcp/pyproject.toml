@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato-mcp"
-version = "2.0.2"
+version = "2.2.1"
 description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin launcher for hotato."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -14,7 +14,7 @@ authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
     "mcp", "mcp-server", "model-context-protocol", "voice-agents", "hotato",
     "voice-ai", "ai-agents", "llm-eval", "regression-testing", "barge-in",
-    "turn-taking",
+    "turn-taking", "claude-code", "agent-skills",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Natural Language :: English",
 ]
-dependencies = ["hotato>=2.0.2"]
+dependencies = ["hotato>=2.2.1"]
 
 [project.scripts]
 hotato-mcp = "hotato_mcp:main"

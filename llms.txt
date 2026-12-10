@@ -1,34 +1,59 @@
 # hotato
 
+> hotato is an open-source (MIT) Python CLI and MCP server for testing voice agents: it finds barge-in, talk-over, dead air and latency in call recordings, and fails CI until a pinned fix holds.
 > Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
-> Point it at a recording and it prints the incidents it measured -- barge-in,
-> talk-over, dead air, latency -- each with a timestamp, an id, and a
-> self-contained HTML report. Pin one incident and it becomes a portable
-> `.hotato` bundle -- the audio, the frames, the check; `hotato prove` re-runs
-> that evidence in CI and fails the build when it stops holding.
->
-> Timing comes from audio energy over time, one channel per party. It measures
-> turn timing, not intent. Any recording works: a mixed channel measures silence timing and says so, while
-> barge-in and talk-over need the two parties on separate channels.
-> Runs offline, MIT, free at any scale, zero required dependencies, and nothing
-> leaves the machine that invokes it. Built to be called by an AI agent
-> mid-task, as a CLI: `--format json` on every scoring command,
-> exit codes 0 pass / 1 fail / 2 refuse to guess, one error shape.
+> Barge-in and talk-over need the caller and the agent on separate channels (a two-channel recording); a mono recording gets silence timing (dead air, latency gaps).
 >
 > This file is the machine-readable index: what hotato measures, what it
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.0.2
+> Version 2.2.1
+
+## What it measures
+
+Point it at a recording and it prints the incidents it measured -- barge-in,
+talk-over, dead air, latency -- each with a timestamp, an id, and a
+self-contained HTML report. Pin one incident and it becomes a portable
+`.hotato` bundle -- the audio, the frames, the check; `hotato prove` re-runs
+that evidence in CI and fails the build when it stops holding.
+
+Timing comes from audio energy over time, one channel per party. It measures
+turn timing, not intent. Any recording works: a mixed channel measures silence
+timing and says so, while barge-in and talk-over need the two parties on
+separate channels. A recording with the caller on one channel and the agent on
+the other is a two-channel recording; the caller is read from the left channel
+unless you pass `--caller-channel right`.
+
+Free, MIT, free at any scale, zero required dependencies. Recordings are scored
+locally and offline; hotato connects out only to services you configure (your
+voice platform, your alert channel; every path is listed in docs/EGRESS.md).
+Built to be called by an AI agent mid-task, as a CLI: `--format json` on every
+scoring command, exit codes 0 pass / 1 fail / 2 refuse to guess, one error
+shape.
+
+On a hosted Vapi or Retell assistant, `hotato prove` re-scores a recording, not
+the live assistant: make the change, place the call again, pull the new
+recording and pin it as a new contract (docs/RECAPTURE.md). Automatic replay
+(`--replay-agent`) needs an agent CI can run: LiveKit, Pipecat or a local
+process.
+
+Hosted dashboards and managed test runs instead of a local CLI: see
+docs/COMPARE.md.
 
 ## Start here
 
 - Install: `pip install hotato` (or `uvx hotato ...` for zero-install).
 - One recording to an incident list: `hotato check ./call.wav`.
 - Agent wiring a repo: AGENTS.md (when to use it, the loop, output, exit codes).
-- MCP server: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`); tools
-  `check`, `scan`, `pin`, `prove`, `init`, each returning the command's
-  `--format json` output with its exit code.
+- MCP server: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`); stdio,
+  standard library only. Tools: `check`, `scan`, `pin`, `prove`, `init`, then
+  `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and
+  `ui`, each listed only when its command is installed and each returning the
+  command's `--format json` output with its exit code. Remote targets and paid
+  phone calls stay off until you set `HOTATO_MCP_ALLOW_REMOTE_TARGET=1` or
+  `HOTATO_MCP_ALLOW_TELEPHONY=1`; alerts go out only when the call passes
+  `send_alerts=true` and the operator has set a destination.
 - Claude Code plugin: `/plugin marketplace add attenlabs/hotato`, then
   `/plugin install hotato@hotato`. Agent Skills: skills/.
 - Each command's JSON keys: `src/hotato/schema/output.v1.json`.
@@ -44,7 +69,7 @@ docs/AUTOPSY.md, docs/CONNECT.md, docs/CONTRACTS.md, docs/ADAPTER-STATUS.md.
 1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
-4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+4. `hotato pin apx-<id>` -- pin the finding as a contract in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 

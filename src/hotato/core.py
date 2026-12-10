@@ -93,7 +93,7 @@ LIMITS = {
         "VAD has a real ceiling. Treat these as reproducible timing measurements, "
         "not ground-truth judgements of a detector's internal quality."
     ),
-    "best_input": "stereo / two-channel recording with the caller and the agent on separate channels is the gold reference. A single-channel (mono) recording is scorable via the opt-in, quality-gated [diarize] front-end (hotato run --mono call.wav --diarize); below the confidence bar its verdict is labeled indicative-only, and it is never equivalent to a true dual-channel measurement.",
+    "best_input": "stereo / two-channel recording with the caller and the agent on separate channels is the gold reference. A single-channel (mono) recording is scorable via the opt-in, quality-gated [diarize] front-end (hotato contract create --mono call.wav --diarize); below the confidence bar its verdict is labeled indicative-only, and it is never equivalent to a true dual-channel measurement.",
     "does_not_do": [
         "no speaker identification (a diarizer assigns anonymous SPEAKER_00/01; it never says who a person is)",
         "no speech-to-text / transcription",

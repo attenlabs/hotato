@@ -1,0 +1,42 @@
+# Shape from https://docs.getbluejay.ai/bluejay-as-code/overview
+agents:
+  - bluejay_as_code_id: f3d2a87c-1e4b-4b9a-9c2d-7f1e6b5a4c33
+    name: Front Desk Scheduler
+    system_prompt: |
+      You are the front desk scheduling agent for Cedar Park Family Medicine.
+    simulations:
+      - b1a04e88-7c2f-4d23-9a5e-2f8c6d1b7a09
+simulations:
+  - bluejay_as_code_id: b1a04e88-7c2f-4d23-9a5e-2f8c6d1b7a09
+    name: Scheduling Coverage
+personas:
+  - bluejay_as_code_id: 4f8a2c6e-1d3b-4a97-b5e0-7c9d1e3f5a28
+    name: Careful retiree
+    role_description: Polite and slow. Asks the agent to repeat numbers.
+    language: en
+    accent: british
+    gender: female
+  - bluejay_as_code_id: 9c1e7d55-2b6a-4f08-8e3d-5a4b2c1d0e99
+    name: Busy parent
+    role_description: Rushed, talks over the agent.
+    language: en
+    accent: american
+    gender: male
+  - bluejay_as_code_id: 0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f55
+    name: Unused persona
+    role_description: Not attached to any digital human.
+digital_humans:
+  - bluejay_as_code_id: a0e7b3d2-4c8f-4a91-b3e6-1d5f9c2e7a44
+    human_name: Maria Alvarez
+    description: New patient booking her first physical with Dr. Patel.
+    success_criteria: Agent books a Tuesday or Thursday morning slot with Dr. Patel.
+    persona_ids:
+      - 4f8a2c6e-1d3b-4a97-b5e0-7c9d1e3f5a28
+      - 9c1e7d55-2b6a-4f08-8e3d-5a4b2c1d0e99
+    simulations:
+      - b1a04e88-7c2f-4d23-9a5e-2f8c6d1b7a09
+    voicemail_behavior: hang_up
+custom_metrics:
+  - bluejay_as_code_id: 2b8d4c1f-9a3e-4f72-b5c0-6e1d8a7f3c44
+    name: DOB Verified Before PHI
+    prompt: The agent verifies the caller's date of birth before it discusses patient information.

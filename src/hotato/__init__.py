@@ -10,8 +10,8 @@ Five commands, one loop, on two-channel call audio:
 * ``hotato prove``: re-check the pinned contracts; the CI gate;
 * ``hotato init``: add the GitHub Action and the starter files.
 
-Measured from the audio, one channel per party; no LLM judge in the loop, so
-the same recording gives the same verdict. Free (MIT), zero-dependency and
+Measured from the audio, one channel per party; turn-timing findings use no
+LLM, so the same recording gives the same verdict. Free (MIT), zero-dependency and
 offline. The numbers are timing measurements with an exposed method and an
 explicit ceiling; there is no accuracy percentage.
 """
@@ -61,6 +61,6 @@ _register_diarizer_backend("pyannoteai", _build_pyannoteai_backend)
 # absent or can describe a DIFFERENT installed copy than the code executing.
 # tests/test_version_lockstep.py enforces the match; 0.4.0 shipped
 # self-reporting 0.3.1 because nothing did.
-__version__ = "2.0.2"
+__version__ = "2.2.1"
 
 __all__ = ["run_single", "run_suite", "LIMITS", "SUITE_ID", "__version__"]

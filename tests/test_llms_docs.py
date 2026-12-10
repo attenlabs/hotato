@@ -163,17 +163,8 @@ def test_llms_txt_quotes_the_schema_urls():
         assert ENVELOPE_SCHEMA_URL in text, f"{path} missing envelope schema URL"
 
 
-# ---------------------------------------------------------------------------
-# ci/github_action.yml no longer instructs a blind copy; release.yml exists
-# and its registry-publish job stays hard-gated.
-# ---------------------------------------------------------------------------
-
-
-def test_ci_github_action_yml_does_not_claim_to_be_a_template():
-    text = _read("ci", "github_action.yml")
-    assert "Copy this to .github/workflows/hotato.yml in your repository." not in text
-    assert "NOT a template" in text
-    assert ".github/workflows/hotato.yml" in text  # still points at the real one
+# ci/github_action.yml is the drop-in consumer workflow now; its checks live in
+# tests/test_ci_dropin_workflow.py.
 
 
 # ---------------------------------------------------------------------------

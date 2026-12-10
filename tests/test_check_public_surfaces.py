@@ -12,7 +12,9 @@ a fixture JSON, so no test ever performs I/O against pypi.org / hotato.dev.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import re
 
 import pytest
 
@@ -72,6 +74,25 @@ def _write_fake_repo(root, *, version=VERSION, overrides=None):
     with open(os.path.join(root, "llms.txt"), "w", encoding="utf-8") as fh:
         fh.write(f"# hotato\n\n> some index text\n>\n> Version {v('llms')}\n")
 
+    def dump(rel, doc):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+
+    dump("server.json", {
+        "name": "io.github.attenlabs/hotato", "version": v("server"),
+        "packages": [{"identifier": "hotato", "version": v("server_pkg")}],
+    })
+    dump(os.path.join("plugins", "hotato", ".claude-plugin", "plugin.json"),
+         {"name": "hotato", "version": v("plugin")})
+    dump(os.path.join(".claude-plugin", "marketplace.json"),
+         {"name": "hotato", "plugins": [{"name": "hotato", "version": v("marketplace")}]})
+    os.makedirs(os.path.join(root, "packages", "hotato-mcp"), exist_ok=True)
+    with open(os.path.join(root, "packages", "hotato-mcp", "pyproject.toml"), "w",
+              encoding="utf-8") as fh:
+        fh.write(f'[project]\nname = "hotato-mcp"\nversion = "{v("mcp_pkg")}"\n')
+
     return root
 
 
@@ -86,7 +107,8 @@ def test_group_a_passes_when_all_sources_agree(tmp_path):
 
 @pytest.mark.parametrize(
     "drift_key",
-    ["pyproject", "init", "readme_pin", "readme_input", "changelog", "llms"],
+    ["pyproject", "init", "readme_pin", "readme_input", "changelog", "llms",
+     "server", "server_pkg", "plugin", "marketplace", "mcp_pkg"],
 )
 def test_group_a_fails_on_single_source_drift(tmp_path, drift_key):
     """A drift in ANY single in-repo surface must fail group A -- this is the
@@ -184,3 +206,140 @@ def test_check_site_html_positioning_markers():
                    "<h1>Hotato: call forensics and regression guards for AI agents</h1>")
     problems = cps.check_site_html(stale_title, VERSION)
     assert any("<title>" in p for p in problems)
+
+
+# --------------------------------------------------------------------------- #
+# Registry, plugin and GitHub release surfaces (row 1 of the 9 Dec plan)
+# --------------------------------------------------------------------------- #
+def test_group_a_reads_registry_plugin_and_mcp_package(tmp_path):
+    root = cps.Path(_write_fake_repo(tmp_path))
+    assert cps.read_server_json_version(root) == VERSION
+    assert cps.read_server_json_package_version(root) == VERSION
+    assert cps.read_plugin_json_version(root) == VERSION
+    assert cps.read_marketplace_version(root) == VERSION
+    assert cps.read_mcp_package_version(root) == VERSION
+
+
+def test_group_a_flags_an_unparseable_manifest(tmp_path):
+    root = _write_fake_repo(tmp_path)
+    with open(os.path.join(root, "server.json"), "w", encoding="utf-8") as fh:
+        fh.write("{not json")
+    ok, lines = cps.run_group_a(cps.Path(root), VERSION)
+    assert not ok
+    assert any("server.json" in line and "MISMATCH" in line for line in lines)
+
+
+def test_group_a_new_sources_are_na_when_absent(tmp_path):
+    root = _write_fake_repo(tmp_path)
+    os.remove(os.path.join(root, "server.json"))
+    ok, lines = cps.run_group_a(cps.Path(root), VERSION)
+    assert ok, "\n".join(lines)
+
+
+def test_repo_itself_is_reconciled_offline():
+    ok, lines = cps.run_group_a(cps.Path(_ROOT), cps.read_pyproject_version(cps.Path(_ROOT)))
+    assert ok, "\n".join(lines)
+
+
+def _registry_fixture(version=VERSION, pkg_version=None):
+    return {"server": {
+        "name": "io.github.attenlabs/hotato", "version": version,
+        "packages": [{"identifier": "hotato", "version": pkg_version or version}],
+    }, "_meta": {}}
+
+
+def test_check_registry_doc():
+    assert cps.check_registry_doc(_registry_fixture(), VERSION) == []
+    assert any("version is" in p for p in cps.check_registry_doc(_registry_fixture("0.4.1"), VERSION))
+    assert any("pins" in p for p in
+               cps.check_registry_doc(_registry_fixture(pkg_version="0.4.1"), VERSION))
+    wrong = _registry_fixture()
+    wrong["server"]["name"] = "io.github.someone/else"
+    assert any("name is" in p for p in cps.check_registry_doc(wrong, VERSION))
+
+
+def test_check_plugin_and_marketplace_docs():
+    assert cps.check_plugin_doc({"version": VERSION}, VERSION) == []
+    assert cps.check_plugin_doc({"version": "1.0.0"}, VERSION) != []
+    good = {"plugins": [{"name": "other", "version": "0.1.0"},
+                        {"name": "hotato", "version": VERSION}]}
+    assert cps.check_marketplace_doc(good, VERSION) == []
+    assert cps.check_marketplace_doc({"plugins": []}, VERSION) != []
+
+
+def test_check_mcp_pypi_doc():
+    assert cps.check_mcp_pypi_doc({"info": {"version": VERSION}, "urls": [{}]}, VERSION) == []
+    problems = cps.check_mcp_pypi_doc({"info": {"version": "1.0.0"}, "urls": []}, VERSION)
+    assert len(problems) == 2
+
+
+def test_check_github_release():
+    tag = {"tag_name": f"v{VERSION}", "draft": False, "prerelease": False}
+    assert cps.check_github_release(tag, {"tag_name": f"v{VERSION}"}, VERSION) == []
+    assert any("latest release" in p for p in
+               cps.check_github_release(tag, {"tag_name": "v9.9.9"}, VERSION))
+    draft = dict(tag, draft=True)
+    assert any("draft" in p for p in
+               cps.check_github_release(draft, {"tag_name": f"v{VERSION}"}, VERSION))
+    pre = dict(tag, prerelease=True)
+    assert any("prerelease" in p for p in
+               cps.check_github_release(pre, {"tag_name": f"v{VERSION}"}, VERSION))
+
+
+def test_group_b_reports_each_new_surface_from_fixtures(monkeypatch):
+    docs = {
+        cps._PYPI_URL.format(version=VERSION): _pypi_fixture(),
+        cps._RELEASE_JSON_URL: {"version": VERSION},
+        cps._PYPI_MCP_URL.format(version=VERSION): {"info": {"version": VERSION}, "urls": [{}]},
+        cps._REGISTRY_URL: _registry_fixture(),
+        cps._RAW_BASE + cps._PLUGIN_PATH: {"version": VERSION},
+        cps._RAW_BASE + cps._MARKETPLACE_PATH: {"plugins": [{"name": "hotato", "version": VERSION}]},
+        cps._GH_RELEASE_TAG_URL.format(version=VERSION):
+            {"tag_name": f"v{VERSION}", "draft": False, "prerelease": False},
+        cps._GH_RELEASE_LATEST_URL: {"tag_name": f"v{VERSION}"},
+    }
+    texts = {
+        cps._LLMS_URL: f"> Version {VERSION}\n",
+        cps._SITE_URL: "<title>hotato</title>call forensics and regression guards for AI agents",
+    }
+
+    def fake_fetch(url, timeout=15.0, headers=None):
+        if url in docs:
+            return json.dumps(docs[url]).encode("utf-8")
+        if url in texts:
+            return texts[url].encode("utf-8")
+        raise cps.SurfaceError(f"{url} -> unexpected in test")
+
+    monkeypatch.setattr(cps, "_fetch_bytes", fake_fetch)
+    ok, lines = cps.run_group_b(VERSION)
+    assert ok, "\n".join(lines)
+    for label in ("MCP registry", "plugin.json", "marketplace.json", "GitHub release",
+                  "hotato-mcp"):
+        assert any(label in line and "OK" in line for line in lines), label
+
+    docs[cps._GH_RELEASE_LATEST_URL] = {"tag_name": "v9.9.9"}
+    ok, lines = cps.run_group_b(VERSION)
+    assert not ok and any("GitHub release" in line and "STALE" in line for line in lines)
+
+
+def test_default_run_does_no_network_and_passes_offline(monkeypatch, capsys):
+    """Without --online group B never opens a socket, so an offline make ready
+    (or a no-egress CI job) cannot fail on it."""
+    def no_network(*_a, **_k):
+        raise AssertionError("network used without --online")
+
+    monkeypatch.setattr(cps.urllib.request, "urlopen", no_network)
+    monkeypatch.setattr(cps, "_fetch_bytes", no_network)
+    assert cps.main([]) == cps.EXIT_OK
+    assert "SKIPPED" in capsys.readouterr().out
+
+
+def test_online_run_offline_fails_closed_with_a_line_not_a_traceback(monkeypatch, capsys):
+    def offline(req, timeout=15.0):
+        raise cps.urllib.error.URLError("network is unreachable")
+
+    monkeypatch.setattr(cps.urllib.request, "urlopen", offline)
+    assert cps.main(["--online"]) == cps.EXIT_FAIL
+    out = capsys.readouterr().out
+    assert "UNREACHABLE" in out
+    assert re.search(r"\bregistry\.modelcontextprotocol\.io\b", out)

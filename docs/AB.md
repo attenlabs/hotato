@@ -1,12 +1,11 @@
-# `hotato prove --ab`: two agent versions, one suite
+# `hotato ab`: two agent versions, one suite
 
 Question: is version B of my voice agent better than version A on the calls
-I pinned? `hotato prove --ab` replays the same pinned calls against both
+I pinned? `hotato ab` replays the same pinned calls against both
 versions and reports the pass-rate difference with a confidence interval.
-(`hotato ab` is the same command.)
 
 ```bash
-hotato prove --ab --contracts contracts \
+hotato ab --contracts contracts \
   --agent-a 'cmd:python agent.py --config v1.json' \
   --agent-b 'cmd:python agent.py --config v2.json' \
   --variants 10

@@ -2,13 +2,20 @@
 # order, and on success writes <git-dir>/hotato-ready = the HEAD sha it passed at.
 # The ship queue takes a branch only when that stamp equals the branch tip.
 #
-#   make ready     lint + generated files + tests (parallel) + package smoke + stamp
+#   make ready     lint + generated files + tests (parallel) + package smoke + mutcheck + stamp
+#                  mutcheck (scripts/mutcheck_shadow.py): verify-kit mutcheck on HEAD's changed lines,
+#                  survivors in a listed guard file block (rule floor); the rest are advisory, with
+#                  the local judge Jev's view logged as a note only. Shadow by default: never blocks, logs to
+#                  ~/.local/state/hotato/mutcheck-ready-shadow.jsonl, adds one line to the stamp after
+#                  the sha. Fails open ("mutcheck: not run (...)"). MUTCHECK=0 skips; live mode
+#                  (HOTATO_MUTCHECK_MODE=live) refuses the stamp on a guard-file survivor unless
+#                  HOTATO_MUTCHECK_OVERRIDE=<reason> (logged).
 #   make gen       rebuild every generated file (after a merge, never hand-merge them)
 #   make test      the full suite, parallel (pytest-xdist)
 #   make smoke     build hotato's and hotato-mcp's sdist + wheel, leak-scan them, install both wheels
 #                  in a fresh venv outside the repo, run the demo check and one MCP handshake
-#   make release-sync   on release-please's release PR: carry the new version to every lockstep site,
-#                       re-mint the Atlas records with the packaged wheel, rebuild the generated files
+#   make release-sync   on a release PR, after setting the version in pyproject.toml: carry it to every
+#                       lockstep site, smoke-test the packages, rebuild the generated files
 #
 # Python: .venv/bin/python when present, else python3. Setup once:
 #   python3 -m venv .venv && .venv/bin/pip install -e ".[dev,sign,otel]" pyyaml -r ci/requirements-ci.txt
@@ -28,15 +35,17 @@ ready: clean-stamp
 	  { echo "make ready: commit or stash tracked changes first (the stamp names a commit)"; exit 1; }
 	@git rev-parse HEAD > "$$(git rev-parse --absolute-git-dir)/hotato-ready.pending"
 	$(MAKE) lint gen-check test smoke
+	@$(PY) scripts/mutcheck_shadow.py --python $(PY) --out "$$(git rev-parse --absolute-git-dir)/hotato-ready.mutcheck"
 	@d="$$(git rev-parse --absolute-git-dir)"; \
 	  test "$$(git rev-parse HEAD)" = "$$(cat "$$d/hotato-ready.pending")" && \
 	  test -z "$$(git status --porcelain --untracked-files=no)" || \
 	  { echo "make ready: HEAD moved or the run changed tracked files; not stamped"; exit 1; }; \
-	  mv "$$d/hotato-ready.pending" "$$d/hotato-ready"
+	  mv "$$d/hotato-ready.pending" "$$d/hotato-ready"; \
+	  cat "$$d/hotato-ready.mutcheck" >> "$$d/hotato-ready" 2>/dev/null || true
 	@echo "ready: $$(git rev-parse --short HEAD) stamped"
 
 clean-stamp:
-	@rm -f "$$(git rev-parse --absolute-git-dir)/hotato-ready"
+	@rm -f "$$(git rev-parse --absolute-git-dir)/hotato-ready" "$$(git rev-parse --absolute-git-dir)/hotato-ready.mutcheck"
 
 gen:
 	@for g in $(GENERATORS); do $(PY) scripts/$$g.py > /dev/null || exit 1; done
@@ -68,7 +77,7 @@ MCP_INIT = {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVers
 smoke:
 	@rm -rf dist $(MCP_PKG)/build && $(PY) -m build --sdist --wheel > /dev/null
 	@$(PY) -m build --sdist --wheel --outdir dist/hotato-mcp $(MCP_PKG) > /dev/null && rm -rf $(MCP_PKG)/build
-	$(PY) scripts/check_dist_no_leak.py dist/*.tar.gz
+	$(PY) scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
 	$(PY) scripts/check_dist_no_leak.py --root $(MCP_PKG) dist/hotato-mcp/*
 	@unset PYTHONPATH; $(PY) -m venv --clear "$(SMOKE)" && \
 	  "$(SMOKE)/bin/pip" install -q dist/*.whl dist/hotato-mcp/*.whl && \

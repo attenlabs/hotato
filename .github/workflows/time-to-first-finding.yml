@@ -2,7 +2,8 @@
 # quickstart block run exactly as written (pip install from this checkout), and
 # the wall-clock seconds until hotato reports its first finding.
 # scripts/time_to_first_finding.py does the measuring; the JSON is uploaded as an
-# artifact. Measurement only: it never gates a merge.
+# artifact. It runs on pull requests too, so a quickstart that no longer reaches a
+# finding is red on the PR (not a required check; the PR author sees it).
 
 name: time to first finding
 
@@ -10,6 +11,18 @@ on:
   push:
     branches: [main]
     # Only what the quickstart measures: the package, its build, the README and the script.
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "README.md"
+      - "README.pypi.md"
+      - "MANIFEST.in"
+      - "LICENSE"
+      - "scripts/time_to_first_finding.py"
+      - ".github/workflows/time-to-first-finding.yml"
+  # Also on pull requests, with the same paths: a README change that breaks the
+  # first run (as #170 did on 7 Dec 2026, unseen for 40 runs) is red before merge.
+  pull_request:
     paths:
       - "src/**"
       - "pyproject.toml"

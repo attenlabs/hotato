@@ -309,7 +309,7 @@ def test_slow_yield_without_coverage_gets_a_checklist_never_a_knob():
     assert plan["config_only_safe"] is False
     assert len(plan["checklist"]) >= 3
     joined = " ".join(plan["checklist"])
-    assert "dump-frames" in joined
+    assert "frames.csv" in joined
     assert "loopback" in joined
 
 

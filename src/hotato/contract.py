@@ -993,8 +993,11 @@ def _create_from_fixture_path(
         "policy": policy,
         "fix": event.get("fix"),
         "replay": {
+            # the PUBLIC check form, scoring the in-clip onset, run from the
+            # bundle folder
             "command": (
-                f"hotato run --stereo {_REL['audio']} --expect {expect}"
+                f"hotato check {_REL['audio']} "
+                f"--onset {scenario['caller_onset_sec']} --expect {expect}"
                 + (f" --stack {stack}" if stack else "")
             ),
             "ci_command": "hotato contract verify . --junit junit.xml",
@@ -1112,11 +1115,9 @@ def _create_diarized_mono(
         "policy": policy,
         "fix": event.get("fix"),
         "replay": {
-            "command": (
-                f"hotato run --mono {_REL['audio']} --diarize "
-                f"--diarizer {diarizer} --expect {expect}"
-                + (f" --stack {stack}" if stack else "")
-            ),
+            # no public check spelling scores a mono file with diarization,
+            # so the replay is the public re-score of this bundle
+            "command": "hotato contract verify .",
             "ci_command": "hotato contract verify . --junit junit.xml",
         },
         "bundle": {"paths": _bundle_paths_rel()},
@@ -2222,6 +2223,27 @@ def inspect_contract(path: str) -> dict:
     return _load_contract(bundle_dir)
 
 
+def live_replay_command(contract: dict) -> Optional[str]:
+    """The live equivalent of a stored ``replay.command`` that starts with a
+    removed spelling (``hotato run ...``), computed at display time; None when
+    the stored command still runs. The stored bytes are never touched."""
+    from . import retire as _retire
+
+    try:
+        toks = shlex.split(contract["replay"]["command"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if toks[:1] != ["hotato"] or _retire.removed_row(toks[1:]) is None:
+        return None
+    if "--stereo" in toks:
+        cmd = (f"hotato check {_REL['audio']} --onset "
+               f"{contract['event']['onset_sec']} --expect "
+               f"{contract['label']['expected_behavior']}")
+        stack = toks[toks.index("--stack") + 1] if "--stack" in toks[:-1] else None
+        return cmd + (f" --stack {stack}" if stack else "")
+    return "hotato contract verify ."
+
+
 def render_inspect_text(contract: dict) -> str:
     lines = [
         f"hotato contract: {contract['id']}",
@@ -2244,6 +2266,9 @@ def render_inspect_text(contract: dict) -> str:
     else:
         lines.append(f"  measured:  NOT SCORABLE ({m['not_scorable_reason']})")
     lines.append(f"  replay:    {contract['replay']['command']}")
+    live = live_replay_command(contract)
+    if live:
+        lines.append(f"  now:       {live} (that spelling was removed)")
     lines.append(f"  ci:        {contract['replay']['ci_command']}")
     return "\n".join(lines)
 

@@ -620,6 +620,51 @@ def test_mono_diarize_reports_high_tier_and_is_scorable(tmp_path, stub_diarizer)
         assert banned not in text
 
 
+def _printed_score_command(report):
+    """The `hotato ...` command the --diarize recommendation tells the user to run."""
+    rec = report["recommendation"]
+    assert "score with: hotato " in rec, rec
+    return rec.split("score with: ", 1)[1]
+
+
+@pytest.mark.parametrize("diarizer,egress", [
+    ("pyannote", False), ("sortformer", False), ("pyannoteai", True),
+])
+def test_mono_diarize_score_hint_is_a_live_command(tmp_path, stub_diarizer,
+                                                   diarizer, egress):
+    """The printed next step must parse against the live CLI and must not be a
+    retired form (it once said `hotato run --mono FILE --diarize`, removed in 2.0.0)."""
+    import importlib.util
+    import shlex
+
+    from hotato import retire
+
+    p = _write_mono(tmp_path / "mono.wav", segments=[(0.2, 5.8)])
+    stub_diarizer(diarizer, {
+        _diarize.SPEAKER_A: _timeline([(0.5, 2.0)]),
+        _diarize.SPEAKER_B: _timeline([(2.5, 5.5)]),
+    }, embedding_margin=0.6)
+    r = trust_report(p, diarize=True, diarizer=diarizer, egress_opt_in=egress)
+    cmd = _printed_score_command(r)
+    assert cmd in trust_mod.render_text(r)
+    tokens = shlex.split(cmd)[1:]
+    assert retire.removed_row(tokens) is None, cmd
+    # judged the same way tests/test_docs_commands_exist.py judges the docs
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "hotato_truth_check", os.path.join(root, "scripts", "truth_check.py"))
+    tc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tc)
+    index = tc.command_index(cli.build_capability_manifest(entry_points=False))
+    name, rest = tc.resolve(tokens, index)
+    assert name == "contract create", cmd
+    assert tc.parse_problems(name, rest, index) == [], cmd
+    # the backend the file was checked with is the one it is scored with
+    if diarizer != "pyannote":
+        assert f"--diarizer {diarizer}" in cmd
+    assert ("--egress-opt-in" in cmd) is egress
+
+
 def test_mono_diarize_refuse_is_not_scorable_exit_two(tmp_path, stub_diarizer):
     p = _write_mono(tmp_path / "mono.wav", segments=[(0.2, 5.8)])
     # Only one speaker detected -> not two clean parties -> refuse.

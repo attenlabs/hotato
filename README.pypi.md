@@ -8,6 +8,8 @@
 
 hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 
+Open-source testing for voice agents: free, MIT, scoring runs offline.
+
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
 [![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -37,6 +39,8 @@ No account; it runs offline.
    ```
 
    ```text
+   hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
+     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
      [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
          the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
          change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
@@ -46,14 +50,24 @@ No account; it runs offline.
    ```
 
    The `change` line is the setting to move, which way, and why.
+   Open the `report:` file in a browser to see both tracks and the talk-over.
+   `check` writes `hotato-output/` into the current folder.
    `--platform` takes `vapi`, `retell`, `livekit` or `pipecat` ([docs/FIX.md](https://github.com/attenlabs/hotato/blob/main/docs/FIX.md)).
 
 3. **Find.** Check your own two-channel call, or pull recent calls from Vapi, Retell or Twilio.
 
    ```bash
-   hotato check ./call.wav --platform vapi
+   hotato check path/to/your-call.wav --platform vapi
    hotato scan --from vapi    # or --from retell, --from twilio; export the API key first, or store it once with hotato connect
    ```
+
+   A two-channel recording has the caller on one track and the agent on the other.
+   That is what lets hotato tell who was speaking, so talk-over and missed barge-in need it.
+   A mono file (one track) still runs: it measures dead air and slow replies, and those findings cannot be pinned.
+   A stereo file that carries the same audio on both tracks is refused as not scorable (exit 2).
+   WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which must be installed.
+   hotato assumes the caller is the left channel (0).
+   If your stack records the caller on the right, add `--caller-channel right`; the report warns when a recording looks swapped.
 
 4. **Pin.** Turn the finding into a contract file in your repo.
 
@@ -61,11 +75,22 @@ No account; it runs offline.
    hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** The check exits 1 while the failure holds, and the GitHub Action keeps CI red until the fix works.
+5. **Prove.** `hotato prove` exits 1 while a contract still fails, and the GitHub Action keeps CI red until the fix holds.
 
    ```bash
    hotato prove --contracts contracts
    ```
+
+   On its own this re-scores the frozen recording, so it stays red.
+   See it go green with the bundled stand-in agent, which yields to the caller:
+
+   ```bash
+   hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+   ```
+
+   (`--buggy` keeps talking, so the contract stays red. If `python` is not found, use `python3` or the interpreter hotato was installed with; `hotato pin` prints the exact command.)
+   To test your own agent, put the command that runs it in place of the stand-in.
+   `check` writes `hotato-output/` and `prove` writes `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
    ```yaml
    # .github/workflows/voice-qa.yml
@@ -75,13 +100,16 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.0.2
+         - uses: attenlabs/hotato@v2.2.1
            with:
              contracts: contracts/
-             hotato-version: 2.0.2
+             hotato-version: 2.2.1
    ```
 
-   Add `--replay-agent 'cmd:python agent.py'` to replay the pinned caller against your changed agent; that is how the setting change is proven ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
+   Replay streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).
+   On a hosted Vapi or Retell assistant, `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
+   Make the change, place the call again, pull the new recording (`hotato scan --from vapi --call-id <new id>`, or `--from retell`), and pin it as a new contract with the same limits ([docs/RECAPTURE.md](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md)).
+   Automatic replay needs an agent that CI can run: LiveKit, Pipecat or a local process (`--replay-agent`).
    Add `comment-pr: true` (with `pull-requests: write`) for one pull request comment, updated in place ([docs/CI.md](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)).
 
 The same run step by step, with the pin and prove output: [docs/GETTING-STARTED.md](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
@@ -94,7 +122,7 @@ As `hotato --help` lists them:
 1. `hotato check --demo --platform vapi` -- a finding on a bundled call and the setting to change
 2. `hotato check ./call.wav` -- your own two-channel call recording
 3. `hotato scan --from vapi` -- or pull recent calls from Vapi, Retell or Twilio
-4. `hotato pin apx-<id>` -- pin the finding as a check in your repo
+4. `hotato pin apx-<id>` -- pin the finding as a contract in your repo
 5. `hotato prove --contracts contracts` -- the CI check; the GitHub Action runs it on every pull request
 <!-- core-loop:end -->
 
@@ -126,8 +154,8 @@ Every finding names the evidence it stands on ([docs/EVIDENCE-CONTRACT.md](https
 
 ## Why it is different
 
-- **Measured from the audio, one channel per party.** No LLM judge in the loop; the same recording gives the same verdict, byte for byte.
-- **Free, MIT, offline.** It runs in your repo and your CI; no call leaves your machine.
+- **Measured from the audio, one channel per party.** Turn-timing findings use no LLM: the same recording gives the same verdict, byte for byte. Optional rubric scoring (`hotato judge`) runs a local model, labelled judged, not measured.
+- **Free, MIT, offline.** It runs in your repo and your CI. Scoring runs offline; hotato connects out only to services you configure, such as your voice platform or alert channel ([docs/EGRESS.md](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md)).
 - **The public [Failure Atlas](https://hotato.dev/atlas/):** voice-agent failure modes, each linked to public reports and the stack it was seen on.
 - **Measurement error published against human labels.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms** ([the clips](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md), [the method](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md)). Reproduce it: `PYTHONPATH=src python3 -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio` (the same command with no arguments scores the 16 synthetic fixtures instead).
 
@@ -173,6 +201,13 @@ def test_agent_yields_to_interruption(hotato_score):
 ```
 
 More in [docs/PYTEST.md](https://github.com/attenlabs/hotato/blob/main/docs/PYTEST.md).
+
+</details>
+
+<details>
+<summary>For a team</summary>
+
+`pip install "hotato[cloud]"`, then `hotato cloud serve`: accounts, roles and a shared Postgres or SQLite database, self-hosted as one Python process ([docs/SELF-HOST.md](https://github.com/attenlabs/hotato/blob/main/docs/SELF-HOST.md)).
 
 </details>
 
