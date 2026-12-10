@@ -36,8 +36,9 @@ def test_readme_snippet_runs_and_passes(tmp_path):
 
 def _bash_blocks():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    # skip a leading ```text art block: it is a banner, not an example
-    text = re.sub(r"\A```text\n.*?```\n", "", text, count=1, flags=re.S)
+    # the first screen above "## Quickstart" carries its own one-line demo
+    # command; the five-step first run starts at the Quickstart heading
+    text = text[text.index("## Quickstart"):]
     first_fence = re.search(r"```(\w*)\n", text)
     assert first_fence.group(1) == "bash", "the first code block in README.md is the quickstart"
     return re.findall(r"```bash\n(.*?)```", text, re.S)
