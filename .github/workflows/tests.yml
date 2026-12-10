@@ -256,7 +256,8 @@ jobs:
   # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane.
   pytest-versions:
     needs: changes
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') }}
+    # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')) }}
     name: pytest (${{ matrix.python-version }}, no extras)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -301,7 +302,8 @@ jobs:
   # about OS coverage, not another python-version sweep.
   portability:
     needs: changes
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true') }}
+    # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')) }}
     strategy:
       fail-fast: false
       matrix:
