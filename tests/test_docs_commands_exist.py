@@ -59,7 +59,9 @@ def _truth_check():
 
 def _doc_files():
     files = ["README.md", "README.pypi.md"]
-    files += sorted(os.path.relpath(p, ROOT) for p in
+    # Keys use forward slashes on every OS, so the allow-list and the
+    # docs/retired/ skip also match on Windows.
+    files += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in
                     glob.glob(os.path.join(ROOT, "docs", "**", "*.md"), recursive=True))
     return [f for f in files if not f.startswith("docs/retired/")]
 
