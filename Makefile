@@ -68,7 +68,7 @@ MCP_INIT = {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVers
 smoke:
 	@rm -rf dist $(MCP_PKG)/build && $(PY) -m build --sdist --wheel > /dev/null
 	@$(PY) -m build --sdist --wheel --outdir dist/hotato-mcp $(MCP_PKG) > /dev/null && rm -rf $(MCP_PKG)/build
-	$(PY) scripts/check_dist_no_leak.py dist/*.tar.gz
+	$(PY) scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl
 	$(PY) scripts/check_dist_no_leak.py --root $(MCP_PKG) dist/hotato-mcp/*
 	@unset PYTHONPATH; $(PY) -m venv --clear "$(SMOKE)" && \
 	  "$(SMOKE)/bin/pip" install -q dist/*.whl dist/hotato-mcp/*.whl && \

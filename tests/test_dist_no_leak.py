@@ -252,3 +252,43 @@ def test_scanner_is_wired_into_ci_and_publish():
         with open(pub, encoding="utf-8") as fh:
             assert "check_dist_no_leak.py" in fh.read(), (
                 "the publish workflow does not run the leak scan before upload")
+
+
+def test_check_archive_flags_an_untracked_module_in_a_wheel(tmp_path):
+    # A wheel-only scan once passed an untracked src/hotato/internal_scratch.py
+    # (9 Dec 2026 mutation test): wheel members must be tracked under src/.
+    import zipfile
+    scanner = _load_scanner()
+    tracked = {"src/hotato/cli.py", "packages/hotato-mcp/src/hotato_mcp/__init__.py"}
+    p = tmp_path / "hotato-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(p, "w") as zf:
+        for member in ["hotato/cli.py",
+                       "hotato-1.0.0.dist-info/METADATA",
+                       "hotato-1.0.0.dist-info/RECORD",
+                       "hotato/internal_scratch.py"]:
+            zf.writestr(member, "x")
+    joined = "\n".join(scanner._check_archive(str(p), tracked))
+    assert "internal_scratch.py" in joined
+    assert "cli.py" not in joined and "dist-info" not in joined
+    m = tmp_path / "hotato_mcp-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(m, "w") as zf:
+        zf.writestr("hotato_mcp/__init__.py", "x")
+        zf.writestr("hotato_mcp-1.0.0.dist-info/METADATA", "x")
+    assert scanner._check_archive(str(m), tracked, "packages/hotato-mcp") == []
+
+
+def test_check_archive_flags_an_untracked_file_under_data_in_a_wheel(tmp_path):
+    # *.data/ used to be exempt wholesale; the build produces none, so an
+    # untracked member there must be reported.
+    import zipfile
+    scanner = _load_scanner()
+    tracked = {"src/hotato/cli.py"}
+    p = tmp_path / "hotato-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(p, "w") as zf:
+        for member in ["hotato/cli.py",
+                       "hotato-1.0.0.dist-info/METADATA",
+                       "hotato-1.0.0.data/data/share/hotato/scratch.txt"]:
+            zf.writestr(member, "x")
+    joined = "\n".join(scanner._check_archive(str(p), tracked))
+    assert "scratch.txt" in joined
+    assert "cli.py" not in joined and "dist-info" not in joined

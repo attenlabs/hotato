@@ -16,6 +16,8 @@ Two checks:
      ``setup.cfg``). Any other member is an untracked leak. This is the
      root-cause check: it catches any future untracked leak,
      because a gitignored file is by definition not tracked.
+  1b. TRACKED-ONLY (wheel): every package member must be tracked at
+     ``src/<member>``; only ``*.dist-info/`` metadata is exempt.
   2. NO FORBIDDEN PATTERNS (sdist AND wheel): no member path may match an
      internal / secret path pattern, and no member path or text body may name
      an entry of the maintainers' private ban list (scripts/private_banlist.py).
@@ -180,13 +182,29 @@ def _check_archive(path: str, tracked: set[str], root: str = "") -> list[str]:
         if why is not None:
             findings.append(f"FORBIDDEN [{why}]: {member}")
             continue
-        # (1) tracked-only check runs on the sdist (a repo-tree mirror). A wheel
-        # is a built package and is not expected to mirror git, so it gets the
-        # forbidden-pattern guard only.
-        if (is_sdist and prefix + rel not in tracked
-                and not _is_allowlisted_generated(rel)):
+        # (1) tracked-only check. The sdist is a repo-tree mirror. A wheel is
+        # not, but every package file in it comes from the src/ layout, so a
+        # wheel member must be tracked at src/<member> (or <member>); only the
+        # generated *.dist-info/ metadata is exempt. A wheel-only scan once
+        # missed an untracked module (9 Dec 2026 mutation test).
+        if is_sdist:
+            if (prefix + rel not in tracked
+                    and not _is_allowlisted_generated(rel)):
+                findings.append(
+                    f"UNTRACKED (not in git, not build-generated): {member}")
+        elif not _wheel_member_tracked(member, tracked, prefix):
             findings.append(f"UNTRACKED (not in git, not build-generated): {member}")
     return findings
+
+
+def _wheel_member_tracked(member: str, tracked: set[str], prefix: str) -> bool:
+    top = member.split("/", 1)[0]
+    # Only the generated *.dist-info/ metadata is exempt. Neither wheel the
+    # build produces has a *.data/ member (no scripts, shared-data or
+    # data-files), so a *.data/ member must be tracked like any other.
+    if top.endswith(".dist-info"):
+        return True
+    return (prefix + "src/" + member in tracked) or (prefix + member in tracked)
 
 
 def main(argv: list[str] | None = None) -> int:
