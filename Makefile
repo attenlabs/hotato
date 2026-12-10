@@ -2,7 +2,14 @@
 # order, and on success writes <git-dir>/hotato-ready = the HEAD sha it passed at.
 # The ship queue takes a branch only when that stamp equals the branch tip.
 #
-#   make ready     lint + generated files + tests (parallel) + package smoke + stamp
+#   make ready     lint + generated files + tests (parallel) + package smoke + mutcheck + stamp
+#                  mutcheck (scripts/mutcheck_shadow.py): verify-kit mutcheck on HEAD's changed lines,
+#                  survivors in a listed guard file block (rule floor); the rest are advisory, with
+#                  the local judge Jev's view logged as a note only. Shadow by default: never blocks, logs to
+#                  ~/.local/state/hotato/mutcheck-ready-shadow.jsonl, adds one line to the stamp after
+#                  the sha. Fails open ("mutcheck: not run (...)"). MUTCHECK=0 skips; live mode
+#                  (HOTATO_MUTCHECK_MODE=live) refuses the stamp on a guard-file survivor unless
+#                  HOTATO_MUTCHECK_OVERRIDE=<reason> (logged).
 #   make gen       rebuild every generated file (after a merge, never hand-merge them)
 #   make test      the full suite, parallel (pytest-xdist)
 #   make smoke     build hotato's and hotato-mcp's sdist + wheel, leak-scan them, install both wheels
@@ -28,15 +35,17 @@ ready: clean-stamp
 	  { echo "make ready: commit or stash tracked changes first (the stamp names a commit)"; exit 1; }
 	@git rev-parse HEAD > "$$(git rev-parse --absolute-git-dir)/hotato-ready.pending"
 	$(MAKE) lint gen-check test smoke
+	@$(PY) scripts/mutcheck_shadow.py --python $(PY) --out "$$(git rev-parse --absolute-git-dir)/hotato-ready.mutcheck"
 	@d="$$(git rev-parse --absolute-git-dir)"; \
 	  test "$$(git rev-parse HEAD)" = "$$(cat "$$d/hotato-ready.pending")" && \
 	  test -z "$$(git status --porcelain --untracked-files=no)" || \
 	  { echo "make ready: HEAD moved or the run changed tracked files; not stamped"; exit 1; }; \
-	  mv "$$d/hotato-ready.pending" "$$d/hotato-ready"
+	  mv "$$d/hotato-ready.pending" "$$d/hotato-ready"; \
+	  cat "$$d/hotato-ready.mutcheck" >> "$$d/hotato-ready" 2>/dev/null || true
 	@echo "ready: $$(git rev-parse --short HEAD) stamped"
 
 clean-stamp:
-	@rm -f "$$(git rev-parse --absolute-git-dir)/hotato-ready"
+	@rm -f "$$(git rev-parse --absolute-git-dir)/hotato-ready" "$$(git rev-parse --absolute-git-dir)/hotato-ready.mutcheck"
 
 gen:
 	@for g in $(GENERATORS); do $(PY) scripts/$$g.py > /dev/null || exit 1; done
