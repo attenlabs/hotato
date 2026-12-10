@@ -8,7 +8,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.2.0
+> Version 2.2.1
 
 ## What it measures
 
@@ -53,7 +53,7 @@ docs/COMPARE.md.
   command's `--format json` output with its exit code. Remote targets and paid
   phone calls stay off until you set `HOTATO_MCP_ALLOW_REMOTE_TARGET=1` or
   `HOTATO_MCP_ALLOW_TELEPHONY=1`; alerts go out only when the call passes
-  `send_alerts=true`.
+  `send_alerts=true` and the operator has set a destination.
 - Claude Code plugin: `/plugin marketplace add attenlabs/hotato`, then
   `/plugin install hotato@hotato`. Agent Skills: skills/.
 - Each command's JSON keys: `src/hotato/schema/output.v1.json`.
