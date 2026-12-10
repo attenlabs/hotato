@@ -9,7 +9,7 @@ This page covers two routes:
 2. **Check recorded calls.** `hotato check` reads call recordings exported from
    the platform and reports the incidents in them.
 
-Both routes run offline. Each output below came from running hotato 2.2.1 on
+Both routes run offline. Each output below came from running hotato on
 the small sample files in `tests/fixtures/import/`.
 
 ## 1. Bring the tests over

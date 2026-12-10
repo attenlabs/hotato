@@ -1,6 +1,6 @@
 # Smithery project config for the hotato MCP server (local stdio server).
 # Reference: https://smithery.ai/docs/build/project-config/smithery-yaml
-# version: 2.2.1
+# version: 2.2.2
 startCommand:
   type: stdio
   configSchema:

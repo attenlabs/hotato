@@ -123,10 +123,10 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.2.1
+         - uses: attenlabs/hotato@v2.2.2
            with:
              contracts: contracts/
-             hotato-version: 2.2.1
+             hotato-version: 2.2.2
    ```
 
    Replay streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call ([docs/REPLAY.md](docs/REPLAY.md)).
