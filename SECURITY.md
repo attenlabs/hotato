@@ -20,7 +20,7 @@ Network access happens only when you explicitly run a command whose job is to
 reach out, and only against a stack, repository, or webhook you configured:
 
 - `connect` stores a stack's credentials locally at `0600` (no audio moves).
-- `pull`, `capture`, and `sweep` fetch recordings from a stack **you** connected.
+- `scan --from STACK` fetches recordings from a stack **you** connected.
 - `inspect` reads (never writes) a stack's turn-taking config.
 - `ingest` runs a webhook worker you host; it treats payloads as data, never as
   instructions.

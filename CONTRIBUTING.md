@@ -35,8 +35,9 @@ Pick whatever fits the time you have:
   a doc fix straight as a PR.
 - **Add a synthetic scenario** that stresses a timing edge the suites miss. Start
   from [`corpus/README.md`](corpus/README.md).
-- **Write a stack adapter or a fix-map entry.** Adapters live in
-  [`adapters/`](adapters/README.md).
+- **Add a stack or a fix-map entry.** Which stacks hotato pulls from is in
+  [`docs/ADAPTER-STATUS.md`](docs/ADAPTER-STATUS.md); the setting each incident
+  points to is in [`docs/FIX.md`](docs/FIX.md) and `src/hotato/fixmap.py`.
 - **Contribute a labeled call recording.** The highest-value contribution, and the
   one this guide spends the most words on. Jump to
   [the corpus](#the-highest-value-contribution-a-labeled-call-recording).
@@ -152,10 +153,7 @@ Audio of people carries obligations. These are non-negotiable, and
 - **No PHI**, ever, regardless of consent.
 
 Synthetic and role-played clips need no caller release, but must still carry no
-identifier of any person. For the repeatable role-play recipe -- script shape,
-the consent/PII/attestation checklist mapped to the schema, dual-channel
-capture, and the defect-performed-on-purpose labeling -- follow
-[`docs/RFC-ROLEPLAY-FIXTURES.md`](docs/RFC-ROLEPLAY-FIXTURES.md).
+identifier of any person.
 
 ## Ground rules (these bind code and copy)
 
