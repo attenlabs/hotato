@@ -493,7 +493,7 @@ def test_console_monitor_settings_and_last_run(tmp_path):
     # no connection yet (the old Alerts URL still accepts the form)
     r = b.post(f"{p}/alerts/monitor", {"schedule": "hourly", "provider": ""},
                form_page=f"{p}/settings")
-    assert r.status_code == 400 and "Save a Vapi, Retell or Twilio key" in r.text
+    assert r.status_code == 400 and "Save a voice platform key" in r.text
     assert b.post(f"{p}/settings/connections", {"provider": "vapi", "api_key": "vk-1"},
                   form_page=f"{p}/settings").status_code == 303
     assert b.post(f"{p}/settings/monitor", {"schedule": "weekly", "provider": ""},

@@ -13,7 +13,7 @@
 <dl class="kv">
   <dt>Alerts fired, all calls</dt><dd>{{ fired_total }}</dd>
   <dt>Schedule</dt><dd>{{ schedules[mon.schedule] if mon else schedules['off'] }}</dd>
-  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ mon.provider|capitalize }}</dd>{% endif %}
+  {% if mon and mon.provider %}<dt>Pulls from</dt><dd>{{ 'Every saved connection' if mon.provider == 'all' else mon.provider|capitalize }}</dd>{% endif %}
   {% if mon and mon.last_run_at %}
   <dt>Last run</dt><dd>{{ fmt_ts(mon.last_run_at) }} <span class="chip {{ {'ok': 'pass', 'error': 'fail', 'limit': 'blocked'}.get(mon.last_status, 'unknown') }}">{{ mon.last_status }}</span></dd>
   <dt>Calls pulled</dt><dd>{{ mon.last_calls }}</dd>
@@ -51,6 +51,12 @@
 {% endif %}
 </section>
 
+{% if default_rules %}
+<section class="card" aria-labelledby="dflt"><h2 id="dflt">Default rules</h2>
+<p class="muted">On until this project saves its own rules; each judges an agent's recent calls and resolves on its own.</p>
+<ul>{% for rid, text in default_rules %}<li><code>{{ rid }}</code>: {{ text }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
 <div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>

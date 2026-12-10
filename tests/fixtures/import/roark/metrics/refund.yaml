@@ -1,0 +1,15 @@
+kind: metric
+name: refund_policy_accuracy
+displayName: Refund Policy Accuracy
+type: BOOLEAN
+prompt: |
+  Using {{transcript}} and {{world_context}}, did the agent state the refund policy correctly?
+trueLabel: Accurate
+falseLabel: Inaccurate
+---
+kind: metric
+name: slow_turns
+calculationType: THRESHOLD
+sourceMetric: latency
+operator: GREATER_THAN
+value: 2000

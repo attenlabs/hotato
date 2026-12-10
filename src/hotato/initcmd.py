@@ -25,7 +25,7 @@ __all__ = [
     "STARTER_STACKS", "scaffold_starter", "render_starter_text",
     "CI_SYSTEMS", "scaffold_ci", "render_ci_text",
     "register_agents", "render_agents_text",
-    "agents_result_json",
+    "agents_result_json", "AGENTS_MARKER",
     "FRAMEWORK_REGISTRY", "RECORDING_DIRS", "detect_frameworks",
     "locate_recordings", "choose_stack", "scaffold_auto", "render_auto_text",
     "auto_result_json",
@@ -953,6 +953,13 @@ def render_ci_text(result: dict) -> str:
 AGENTS_BLOCK_BEGIN = "<!-- hotato:begin -->"
 AGENTS_BLOCK_END = "<!-- hotato:end -->"
 
+# One stable line inside every block hotato writes into a USER-owned markdown
+# file (this registration block and the `hotato init` section), right after
+# the begin marker. It never changes between releases, so a code search for
+# it counts the repos that carry a hotato block. Bump the v-number only when
+# the block's meaning changes, never for wording.
+AGENTS_MARKER = "<!-- hotato:agents-block v1 -->"
+
 # Marker carried by files hotato owns whole (SKILL.md, the Cursor rule). A
 # copy without it has been taken over by the user and is left alone.
 _MANAGED_MARK = "<!-- managed by `hotato init --agents`; re-run it to refresh -->"
@@ -1067,6 +1074,7 @@ def _registration_body() -> str:
 def _delimited_block() -> str:
     return (
         f"{AGENTS_BLOCK_BEGIN}\n"
+        f"{AGENTS_MARKER}\n"
         "## hotato: turn-taking regression checks for recorded voice calls\n"
         "\n"
         f"{_registration_body()}\n"

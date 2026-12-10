@@ -31,6 +31,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`doctor`](#hotato-doctor) | check this machine is ready: |
 | [`dtmf`](#hotato-dtmf) | read the keypad presses out of a recording |
 | [`generate`](#hotato-generate) | write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a failed call |
+| [`import`](#hotato-import) | Read a vendor's exported tests (a file or directory you already hold: |
 | [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
 | [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
@@ -370,6 +371,28 @@ hotato generate --describe "the caller interrupts while the agent reads back the
 hotato generate --from-prompt agent-prompt.txt --out tests
 ```
 
+<a id="hotato-import"></a>
+
+## hotato import
+
+Read a vendor's exported tests (a file or directory you already hold: the default, offline) or fetch them with --api using your own key from the vendor's environment variable, and write them as the files today's commands run: one scenario per test under scenarios/ (hotato simulate), one conversation-test per test under tests/ listed in suite.json (hotato suite run), the test's success criteria as a rubrics file under checks/ (hotato judge run --rubrics), persona files under personas/ (hotato simulate --persona), vendor regex and exact-text checks in assertions.json (hotato judge assert) and model-judged metrics in rubrics.json (hotato judge run). Every source field with no hotato equivalent is listed in import-report.json with its value and the reason; nothing is dropped silently. A test with no success condition is written under incomplete/ with the reason. Field maps: docs/IMPORT.md.
+
+Arguments: `vendor`, `file`.
+
+Flags: `--api`, `--id`, `--base-url`, `--out`, `--force`, `--format`.
+
+Exit codes:
+
+- `0`: the tests were mapped and written, with import-report.json listing every field that did not map
+- `2`: refused: an unknown vendor, neither or both of FILE and --api, an unreadable or malformed export, --api with no key, an API error, no tests found, or an --out that already holds files without --force
+
+Example:
+
+```bash
+hotato import coval test-set.csv --out hotato-tests/coval
+hotato import vapi --api --id SUITE_ID
+```
+
 <a id="hotato-improve"></a>
 
 ## hotato improve
@@ -497,7 +520,7 @@ hotato models pull qwen2.5:7b
 
 ## hotato monitor
 
-Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow or Millis account (or new finished LiveKit / Pipecat sessions), fetches each recording, checks it, writes one event file per call and fires the alert rules in your rules file. A call is scored once; a restart resumes from the stored cursor. Alert targets are off until you set a flag or environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.
+Production call monitoring. `monitor run` lists new calls on a Vapi, Retell, Twilio, Telnyx, ElevenLabs, Cartesia, Bland, Synthflow, Millis, Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX or Kore.ai account (or new finished LiveKit / Pipecat sessions; --all polls every saved connection), fetches each recording, checks it, writes one event file per call and fires the alert rules in your rules file, or four default rules without one. The first pull takes the history window you choose (--since). A call is scored once; a restart resumes from the stored cursor. Alert targets are off until you set a flag or environment variable: HOTATO_SLACK_WEBHOOK_URL (Slack incoming webhook), HOTATO_ALERT_EMAIL_TO with the HOTATO_SMTP_* relay settings, HOTATO_PAGERDUTY_ROUTING_KEY, HOTATO_TEAMS_WEBHOOK_URL, HOTATO_MONITOR_WEBHOOK_URL. Format and rules: docs/MONITOR.md.
 
 Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promote`, `monitor trends`, `monitor alerts`.
 

@@ -8,6 +8,20 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.2.0](https://github.com/attenlabs/hotato/compare/v2.1.1...v2.2.0) (2026-12-09)
+
+### Added
+- `hotato monitor` for a team moving from another platform: `monitor run --stack` takes Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and Kore.ai, and `--all` polls every platform saved with `hotato connect` into one store; the first pull scores a history window you choose (`--since 7d|30d|90d|YYYY-MM-DD|skip`, `--history-limit`, `--assistant ID`, repeatable), resumable and with no call stored twice; without `--rules` four default rules are on (talk-over rate, dead air, slow reply P95, failed-call rate) with a cooldown and auto-resolve (`--no-default-rules` turns them off); rules can be rate-based (`window.min_rate`) and P95-based (`when.stat` over `window.calls`, new metrics `reply_p50_s` and `reply_max_s`); `monitor test-alert --preview` replays the store's calls through the rules and sends nothing. The console's scheduled monitor pulls from every platform it saves a key for, can pull all of a project's connections in turn, and runs the default rules for a project with no rules of its own. See `docs/MONITOR.md`.
+- `hotato import <vendor>` is back: bring a Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura test library over from its export file or, with `--api`, its read API (the key comes from the vendor's environment variable and is never printed). Each test becomes a `simulate` scenario, a conversation-test listed in `suite.json` for `suite run`, a rubrics file for `judge run`, and a persona file for `simulate --persona` where the source names an accent, language, emotion or background; vendor checks go to `assertions.json` (`judge assert`) and `rubrics.json` (`judge run`). `import-report.json` lists every field that did not map, with its value and the reason; a value that holds a credential or a webhook URL (a Slack webhook, an API key, a bearer token) is masked, because `hotato-tests/` is a folder people commit. The removal line for `import` is gone. See `docs/IMPORT.md`.
+- `scripts/check_public_surfaces.py` also checks the MCP registry entry (`server.json` and its package versions), the Claude Code plugin files (`plugin.json` and the marketplace entry) and the `hotato-mcp` package against the release version offline; with `--online` it also reads the registry's latest entry, the `hotato-mcp` PyPI release, the plugin files on the default branch and the GitHub release (published and marked latest). Without `--online` it opens no connection.
+- The block `hotato init` and `hotato init --agents` write into AGENTS.md (and CLAUDE.md or `.cursorrules`) carries one fixed line, `<!-- hotato:agents-block v1 -->`, right after its begin marker. A re-run leaves the file byte-identical; an older block gains the line once.
+- PyPI keywords `mcp`, `claude-code`, `agent-skills` and `ai-agents` on `hotato` (and `claude-code`, `agent-skills` on `hotato-mcp`); the plugin keywords name the stacks it covers: `vapi`, `retell`, `livekit`, `pipecat`.
+- `hotato cloud serve`: `HOTATO_CLOUD_PWNED_CHECK=1` also refuses a new password (sign-up, invite, password change) found in the Have I Been Pwned breach corpus, by its k-anonymity range API: only the first 5 hex characters of the password's SHA-1 leave the server, with padding. Off by default; when the service cannot be reached the password is accepted.
+- A `Dockerfile` that runs `hotato-mcp` over stdio from the checkout, and `glama.json` at the repository root naming the maintainer, so Glama can build a release of the MCP server and its maintainer can claim the listing.
+
+### Changed
+- `hotato monitor run --since` defaults to `7d` (it was `1h`), and the first pull lists up to `--history-limit` calls (default 1000) instead of `--limit`.
+
 ## [2.1.1](https://github.com/attenlabs/hotato/compare/v2.0.2...v2.1.1) (2026-12-09)
 
 The first release of this work on PyPI. The v2.1.0 tag was cut but not published: the Windows and Python 3.10 fixes below came first.
