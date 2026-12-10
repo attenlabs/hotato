@@ -69,26 +69,23 @@ codes are the contract: 0 all pass, 1 a regression, 2 unusable input.
 
 ## Step 3: fix your agent, then compare
 
-Change the setting, re-capture the same scenario, let the numbers speak:
+Change the setting, re-capture the same scenario, and score the new take at
+the same moment with the same label:
 
 ```bash
-hotato prove --before bad-call.wav --after new-take.wav \
-    --onset 42.18 --expect yield
+hotato check new-take.wav --onset 42.18 --expect yield
 ```
 
 ```
-hotato prove : bad-call.wav -> new-take.wav
-  verdict:           FAIL -> PASS
-  did_yield:         false -> true
-  seconds_to_yield:  - -> 0.42s
-  talk_over_sec:     2.65s -> 0.42s  improved -2.23s
-
-result: fixed
+  1/1 events pass  (failed=0)
+  [PASS] new-take.wav: did_yield=True seconds_to_yield=0.42s talk_over=0.42s
+  exit_code=0
 ```
 
-Moment shifted between takes? Pass `--before-onset` and `--after-onset`
-separately. `--out report.html` writes a shareable HTML report. An
-unjudgeable side renders NOT SCORABLE and exits 2.
+The bad take failed at this moment in step 2; the new take passes. Moment
+shifted between takes? Use the new take's own onset. `--out report.html`
+writes a shareable HTML report. An unjudgeable take renders NOT SCORABLE and
+exits 2.
 
 ## Step 4: gate CI on it
 

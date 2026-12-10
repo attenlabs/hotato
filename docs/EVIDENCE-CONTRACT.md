@@ -22,7 +22,7 @@ gate re-run it, and it alone enters the Voice Stability denominator.
 A mixed single channel cannot attribute energy to a speaker by itself, but
 metadata a provider or pipeline supplies alongside it can: a
 speaker-attributed transcript, a voice-pipeline trace, tool-call logs, or a
-diarizer's turn labels (`hotato pin --mono call.wav --diarize`,
+diarizer's turn labels (`hotato contract create --mono call.wav --diarize`,
 [DIARIZE.md](DIARIZE.md)). A finding here is **attributable**: something
 assigned the speech to a speaker, and the finding names that source. The
 production evidence plane records it, weakest claim first -- `submitted`,

@@ -53,9 +53,8 @@ llms-full.txt linguist-generated=true
 README.pypi.md linguist-generated=true
 
 # --- Merges --------------------------------------------------------------------
-# CHANGELOG.md is written by release-please from PR titles; a branch from before that
-# which still adds lines under [Unreleased] keeps both sides' lines on a merge instead
-# of stopping on a conflict (git's built-in union driver). Generated files are rebuilt
+# A branch that adds lines under CHANGELOG.md's [Unreleased] keeps both sides' lines on
+# a merge instead of stopping on a conflict (git's built-in union driver). Generated files are rebuilt
 # with `make gen`, never merged by hand.
 CHANGELOG.md merge=union
 docs/CLI.md linguist-generated=true

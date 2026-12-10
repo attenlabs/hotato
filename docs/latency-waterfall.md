@@ -9,26 +9,24 @@ instead of a hunch.
 
 ## From a trace to the waterfall
 
-One command: score the recording with its trace alongside. The trace is a
-standard OTel JSON export or hotato's documented bridge JSONL; the repo ships a
-worked example at `tests/data/otel/demo-trace.otel.jsonl`, and the two-channel
-example recording ships in the package:
+Two steps: turn the trace into a `hotato.voice_trace.v1` file, then score the
+recording with it alongside. The trace can be a standard OTel JSON export or
+hotato's documented bridge JSONL; the repo ships a worked example at
+`tests/data/otel/demo-trace.otel.jsonl`, and the two-channel example recording
+ships in the package:
 
 ```console
+$ python3 -c "from hotato.trace import ingest_otel; ingest_otel('tests/data/otel/demo-trace.otel.jsonl', out_path='voice_trace.jsonl')"
 $ hotato check src/hotato/data/audio/01-hard-interruption.example.wav \
-    --otel tests/data/otel/demo-trace.otel.jsonl --format md --out report.md --no-fail
-wrote markdown report (1 events) to report.md
+    --trace voice_trace.jsonl --out report.html
+wrote self-contained HTML report (1 events) to report.html
 ```
-
-`--format md` writes Markdown; the default self-contained HTML report carries
-the same block.
 
 ## Read the waterfall
 
 The report's forensic section is derived entirely from evidence already in the
 report: the timing verdict, the attached voice trace's span timestamps, and
-the evaluated assertions. This is the block the command above produces,
-verbatim:
+the evaluated assertions. This is the table the command above produces:
 
 ```markdown
 ### Per-hop latency waterfall

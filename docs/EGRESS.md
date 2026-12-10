@@ -73,7 +73,7 @@ and names the command that fetches them.
 | Module | Turned on by | Default |
 |---|---|---|
 | `setup_doctor.py` | `hotato models pull NAME`: an Ollama model through your local Ollama, `kokoro`, or `whisper:SIZE` through Hugging Face. `require_weights` in this file is the check the modules below call. | Off. `models pull` is the one command that downloads. |
-| `transcribe.py` | `check --transcribe` | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
+| `transcribe.py` | `run_single(transcribe=True)` (Python) | Loads Whisper only from the local cache or a local folder. An uncached model stops with the `models pull` line. `HOTATO_ALLOW_MODEL_DOWNLOAD=1` allows the download on first use. |
 | `simulate_voices.py` | `simulate --audio --tts kokoro` | Same rule and variable. |
 | `diarize.py` | The pyannote and Sortformer diarizers (library use) | Same rule and variable. A local checkpoint folder or file in `HOTATO_DIARIZE_MODEL` or `HOTATO_SORTFORMER_MODEL` loads with no check. The hosted `pyannoteai` diarizer uploads audio and is refused without `egress_opt_in`. |
 

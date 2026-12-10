@@ -311,12 +311,13 @@ turn-taking (head)`, with your own capture and score:
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato check your_call.wav --expect yield --format json --no-fail > head.json
+hotato check your_call.wav --onset <seconds> --expect yield --format json > head.json || true
 ```
 
 The envelope shape and exit codes are identical, so render, comment, and
-gate steps stay exactly as they are. Keep `--no-fail` on the score step so
-the comment still posts on a regression -- the true pass/fail lives in the
+gate steps stay exactly as they are. `--onset` is the second the caller
+starts in that corpus scenario. Keep `|| true` on the score step so the
+comment still posts on a regression -- the true pass/fail lives in the
 envelope's `exit_code`, which the `Fail on regression` step reads.
 
 ## Deltas against the base branch
@@ -342,8 +343,8 @@ seconds_to_yield: "+0.05"    # absolute seconds
 ```
 
 ```bash
-hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail > baseline.json   # once, on main
-hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail > candidate.json  # per PR
+hotato check baseline.wav --onset 3.0 --expect yield --format json > baseline.json || true   # once, on main
+hotato check candidate.wav --onset 3.0 --expect yield --format json > candidate.json || true  # per PR
 hotato prove --tolerances tolerances.yaml --before baseline.json --after candidate.json --junit drift.xml
 ```
 
@@ -385,7 +386,7 @@ For the envelope this workflow scores,
 emits, so you can preview the comment locally:
 
 ```bash
-hotato check call.wav --onset 3.0 --expect yield --format json --no-fail | python3 scripts/pr_comment.py
+hotato check call.wav --onset 3.0 --expect yield --format json | python3 scripts/pr_comment.py
 ```
 
 Add `--base base.json` to include deltas against a saved baseline run.

@@ -7,8 +7,8 @@
 #   make test      the full suite, parallel (pytest-xdist)
 #   make smoke     build hotato's and hotato-mcp's sdist + wheel, leak-scan them, install both wheels
 #                  in a fresh venv outside the repo, run the demo check and one MCP handshake
-#   make release-sync   on release-please's release PR: carry the new version to every lockstep site,
-#                       re-mint the Atlas records with the packaged wheel, rebuild the generated files
+#   make release-sync   on a release PR, after setting the version in pyproject.toml: carry it to every
+#                       lockstep site, smoke-test the packages, rebuild the generated files
 #
 # Python: .venv/bin/python when present, else python3. Setup once:
 #   python3 -m venv .venv && .venv/bin/pip install -e ".[dev,sign,otel]" pyyaml -r ci/requirements-ci.txt

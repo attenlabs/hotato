@@ -2,11 +2,25 @@
 
 Every gate to clear before a release ships, top to bottom: green means proceed.
 
-The release pull request is opened by release-please (`.github/workflows/release-please.yml`):
-it sets the next version from the conventional PR titles merged since the last tag, writes the
-CHANGELOG entry, and its `release-sync` job runs `make release-sync` (every lockstep site below,
-the Atlas re-mint, the generated files). Merging it tags `vX.Y.Z` and creates the GitHub Release,
-so the version-bump and tag steps below are checks of what the automation did, not hand edits.
+## The release path
+
+1. Branch `release-X.Y.Z` from `main`. Set `version` in `pyproject.toml`, write the
+   release's entries under a dated `## [X.Y.Z]` heading in `CHANGELOG.md` (with any
+   `[Unreleased]` lines), then run
+   `make release-sync`: it carries the version to every lockstep site, smoke-tests the
+   built packages and rebuilds the generated files. Commit as `chore: release X.Y.Z`.
+2. `make ready`, then tag the tip and push the tag:
+   `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`. The tag goes first
+   because the pull request's tests check that the tag the README pins exists.
+3. The tag push runs `release.yml`: `sanity` builds, leak-scans and smoke-tests both
+   packages and their SBOMs; `github-release` creates the GitHub Release with that
+   version's `CHANGELOG.md` section and attaches the files. Nothing goes to PyPI yet.
+4. Queue the branch with the title `chore: release X.Y.Z`. It squash-merges with the
+   same tree as the tag.
+5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below). A successful run starts
+   `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
+6. Work through the checks below; the release is done when
+   `scripts/check_public_surfaces.py --online` exits 0.
 
 ## Code and tests
 
@@ -31,7 +45,7 @@ so the version-bump and tag steps below are checks of what the automation did, n
 
 ## Package
 
-- [ ] **The tag exists** (release-please creates `vX.Y.Z` when the release pull request merges; by hand only if it did not: `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`) -- before the build: the build step below is tag-locked and builds from the tag's committed tree, refusing (exit 2) if the tag does not yet exist.
+- [ ] **The tag exists** (step 2 of the release path: `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`) -- before the build: the build step below is tag-locked and builds from the tag's committed tree, refusing (exit 2) if the tag does not yet exist.
 - [ ] Build the release artifacts with `python3 scripts/build_release.py` -- the REQUIRED build step: it checks out the release tag and exports that tag's committed tree into a fresh temporary directory (so only files committed at the tag can enter the artifacts -- generated corpus renders, `examples/reference-agent/.out/`, and other working-tree leftovers cannot), forces `umask 022` for mode-stable bytes, builds with `SOURCE_DATE_EPOCH` from the tagged commit, and writes the sdist, wheel, and their sha256s to `./dist`. It refuses a drifted HEAD by default; `--ref <tag>` selects a specific tag and `--allow-drift` builds from HEAD (never publish an `--allow-drift` build). `tests/test_release_supply_chain.py` holds the same tag-faithfulness invariant in CI.
 - [ ] **Run the pre-publish leak scan with the private ban list required**, on the artifacts `scripts/build_release.py` just wrote: `HOTATO_REQUIRE_PRIVATE_BANLIST=1 python3 scripts/check_dist_no_leak.py dist/*.tar.gz dist/*.whl`. Both archives must print `clean` and the summary must read `internal-name check: on`; exit 2 means the private ban list is absent, empty or malformed, and the release stops there. Internal names are not in the repo in any form: they live as sha256 digests in a maintainers-only file outside it (`$HOTATO_PRIVATE_BANLIST`, default `~/.config/hotato/private-banlist.sha256`, mode 600; format in `scripts/private_banlist.py`). CI and the publish workflow run the same scan without that file, so the name check is skipped there with a notice and this local run is where it is enforced before an upload.
 - [ ] Install the built wheel in a fresh venv and run `hotato check --demo`. The `release.yml` `sanity` job smoke-tests the installed wheel on every version tag.

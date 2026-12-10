@@ -9,10 +9,11 @@ describe` prints: the subcommand exists and every --flag is one it accepts.
 It reuses scripts/truth_check.py's parser, so the live-site check and this
 offline check judge a command the same way.
 
-KNOWN_DRIFT is a ratchet. It lists the lines that were already wrong when the
-test landed (most teach flags `hotato check` no longer accepts). A new wrong
-line fails; a listed line that is fixed or removed also fails, so the list only
-shrinks. Fix the doc, then delete its entry.
+KNOWN_DRIFT is a ratchet. A new wrong line fails; a listed line that is fixed
+or removed also fails, so the list only shrinks. Fix the doc, then delete its
+entry. The two left teach `hotato check --format csv` and `--format md`: the
+CLI runs both (check's own --help names `--format csv --out DIR`), but the
+--format choices it declares are text and json, so they wait on the CLI.
 """
 
 import glob
@@ -29,23 +30,8 @@ FENCE = re.compile(r"^[ \t]*```(?:bash|sh|shell|console)[ \t]*\n(.*?)^[ \t]*```"
 
 # (file, full normalised command: whitespace collapsed, line continuations joined)
 KNOWN_DRIFT = {
-    ('docs/AB.md', "hotato prove --ab --contracts contracts --agent-a 'cmd:python agent.py --config v1.json' --agent-b 'cmd:python agent.py --config v2.json' --variants 10"),
-    ('docs/BAD-CALL-TO-CI.md', 'hotato prove --before bad-call.wav --after new-take.wav --onset 42.18 --expect yield'),
-    ('docs/CI.md', 'hotato check baseline.wav --onset 3.0 --expect yield --format json --no-fail'),
-    ('docs/CI.md', 'hotato check call.wav --onset 3.0 --expect yield --format json --no-fail'),
-    ('docs/CI.md', 'hotato check candidate.wav --onset 3.0 --expect yield --format json --no-fail'),
-    ('docs/CI.md', 'hotato check your_call.wav --expect yield --format json --no-fail'),
-    ('docs/DIARIZE.md', 'hotato check call.wav --trust-only --diarize'),
-    ('docs/DIARIZE.md', 'hotato pin --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts'),
-    ('docs/EVIDENCE-PACK.md', 'hotato check --demo --all --no-open --format text'),
-    ('docs/REPORTS.md', 'hotato check call.wav --embed-audio --out report.html'),
     ('docs/REPORTS.md', 'hotato check call.wav --format csv --out research/'),
     ('docs/REPORTS.md', 'hotato check call.wav --format md --out report.md'),
-    ('docs/REPORTS.md', 'hotato check call.wav --onset 3 --expect yield --base base.json --out report.html'),
-    ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe'),
-    ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe --format json'),
-    ('docs/TRANSCRIBE.md', 'hotato check call.wav --transcribe --transcribe-model small.en --transcribe-device cpu'),
-    ('docs/latency-waterfall.md', 'hotato check src/hotato/data/audio/01-hard-interruption.example.wav --otel tests/data/otel/demo-trace.otel.jsonl --format md --out report.md --no-fail'),
 }
 
 
@@ -112,17 +98,21 @@ def test_docs_teach_only_commands_and_flags_the_cli_accepts():
 def test_a_new_bad_flag_on_an_allow_listed_command_is_caught():
     # Keyed on the full command, so appending a bad flag to a listed line is a
     # new key and cannot hide behind the listed entry's first 60 characters.
+    # The listed line is a stand-in (longer than 60 characters), so the check
+    # holds however short or empty KNOWN_DRIFT gets.
     tc = _truth_check()
     index = tc.command_index(cli.build_capability_manifest(entry_points=False))
-    rel, listed = sorted(KNOWN_DRIFT)[0]
+    rel = "docs/REPORTS.md"
+    listed = "hotato check call.wav --onset 3 --expect yield --format md --out report.md"
+    allowed = KNOWN_DRIFT | {(rel, listed)}
     mutant = listed + " --no-such-flag-xyz"
-    assert (rel, mutant) not in KNOWN_DRIFT
+    assert (rel, mutant) not in allowed
     assert mutant[:60] == listed[:60]
     name, rest = tc.resolve(shlex.split(mutant)[1:], index)
     assert "no-such-flag-xyz" in "; ".join(tc.parse_problems(name, rest, index))
     # and the found-key logic treats it as new
     found = {(rel, mutant): "x"}
-    assert [k for k in found if k not in KNOWN_DRIFT]
+    assert [k for k in found if k not in allowed]
 
 
 def test_known_drift_list_only_shrinks():
