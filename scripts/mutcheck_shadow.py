@@ -5,38 +5,34 @@
 green. After the tests pass, this runs verify-kit's `mutcheck` (deterministic, zero model calls) on
 the HEAD commit's changed lines and sorts every surviving mutant:
 
-  guard (rule)   the file is a guard file (GUARD_PATH below: leak, policy, gate, redact, banlist,
-                 truth_check, secret, auth, permission). The rule decides; Jev's answer is logged only.
-  guard-like     not a guard file, but Jev (the fleet's local judge, decide-local) puts
-                 P(the line is part of a check that blocks, refuses, raises or protects) >= THRESHOLD.
-                 Advisory only: it is printed and logged, it never blocks.
-  advisory       everything else.
-  unjudged       Jev was down or refused; logged with jev_p = null.
+  guard (rule)   the file is a guard file: its whole file name is in GUARD_FILES below (an explicit list,
+                 not a substring match). The rule decides.
+  advisory       every other survivor: printed and logged, never blocks.
+
+Jev (the fleet's local judge, decide-local) is NOT part of the decision. Law 54 rule 4: Jev measured weak
+on this classification, so the rule floor carries it. Its P(the changed line is part of a check that blocks,
+refuses, raises or protects) is only logged as a shadow note (jev_note: guard-like / below-cut / unjudged,
+plus jev_p) for the two weeks of review. Any exception from the judge is caught and counts as unjudged.
 
 Mode (HOTATO_MUTCHECK_MODE):
   shadow (default, the first two weeks) -- prints the survivors, writes one summary line into the
          stamp (after the sha, so shipq's first-word read is unchanged) and appends one JSONL record
          per survivor to the shadow log next to the current behaviour ("stamp written, not blocked").
          Exit is always 0.
-  live   -- `make ready` refuses to stamp only when a survivor sits in a GUARD file (the rule floor).
-         Jev can never cause or lift a block: it only routes non-guard survivors into "guard-like",
-         an advisory label (law 54 rule 6: Jev narrows or routes, never widens).
+  live   -- `make ready` refuses to stamp only when a survivor sits in a guard file (the rule floor).
+         Jev can neither cause nor lift a block.
 
-Threshold: THRESHOLD = 0.8 on Jev's P(guard), question mutcheck_guard_v2 (the v1 wording plus class
-examples). Measured 9 Dec 2026 on 41 labelled seeded mutants of hotato's own gate code
-(tests/data/jev_mutcheck_cases.json, replayed by tests/test_mutcheck_shadow.py): at 0.8, 11 of 11
-flagged are guards (no false flag), 11 of 16 guards found, accuracy 0.88; the 0.8-1.0 bin is 11/11
-guards, every lower bin is at most 1 in 3. 0.8 is chosen because the label is advisory: a false
-"guard-like" is noise that teaches people to ignore it, a miss costs only the plain advisory line.
-v1 without examples peaked at 0.88 too but was not monotone (its 0.0-0.2 bin was half guards).
+Shadow note cut: THRESHOLD = 0.8 on Jev's P(guard), question mutcheck_guard_v2. Measured 9 Dec 2026 on
+41 labelled seeded mutants of hotato's own gate code (tests/data/jev_mutcheck_cases.json): at 0.8, 11 of 11
+flagged are guards, 11 of 16 guards found, accuracy 0.88. THESE FIGURES ARE IN-SAMPLE: the v2 class examples
+were written from the same cases' labels. On a held-out set of 24 fresh mutants (verified independently) the
+same wording gives accuracy 0.67 and recall 0.43 at 0.8, which is why Jev does not decide here.
 Weak class: a mutant of a `return <verdict>` line (the redaction result, the gate's exit code) scores
-low in both wordings; the rule floor carries it (those files match GUARD_PATH), Jev is not trusted there.
-Jev is also asked about guard-file survivors, in the log only (jev_p, never acted on), so the two weeks
-of shadow show whether the rule floor's guard files hold many non-guard survivors.
+low in both wordings; the rule floor carries it.
 
 Failure modes (all open: this is a quality gate, not an outward or irreversible step):
   mutcheck missing, timed out, load too high, or errored -> "mutcheck: not run (<why>)" in the stamp,
-  ready is not blocked. Jev down -> survivors are logged "unjudged", nothing else changes.
+  ready is not blocked. Jev down or raising -> survivors are noted "unjudged", nothing else changes.
 
 Override (logged): HOTATO_MUTCHECK_OVERRIDE="<reason>" lets a live-mode stamp through despite
 guard-file survivors; the reason goes into the stamp line and every shadow record. MUTCHECK=0 skips
@@ -63,8 +59,11 @@ import urllib.request
 from pathlib import Path
 
 # The rule floor: a survivor in one of these files is a guard survivor without asking anyone.
-GUARD_PATH = re.compile(r"(^|/)[^/]*(leak|policy|guard|gate|redact|secret|banlist|truth_check|auth|permission)"
-                        r"[^/]*\.py$")
+# Whole file names from an explicit list, never a substring (a substring rule caught aggregate.py and
+# investigate.py through "gate"). A new guard file is added here by name.
+GUARD_FILES = ("check_dist_no_leak.py", "private_banlist.py", "truth_check.py", "redact.py", "scangate.py",
+               "gate.py", "emailauth.py")
+GUARD_PATH = re.compile(r"(^|/)(" + "|".join(re.escape(n) for n in GUARD_FILES) + r")$")
 # The cut on Jev's P(guard): chosen on the calibration fixture (see module docstring and the fixture).
 THRESHOLD = 0.8
 QUESTION_NAME = "mutcheck_guard_v2"
@@ -144,14 +143,19 @@ def classify(survivors: list[dict], judge=ask_jev) -> list[dict]:
     """Rule floor first; Jev only for survivors the rule does not settle."""
     out = [dict(s, rule="guard-file" if GUARD_PATH.search(s["file"]) else "none") for s in survivors]
     # one batch for every survivor; on a guard file the answer is only logged (the rule already decided)
-    ps = judge([state_for(r) for r in out]) if out else []
+    try:
+        ps = judge([state_for(r) for r in out]) if out else []
+    except Exception:  # noqa: BLE001 - any judge failure means unjudged, never a crash or a block
+        ps = None
     for i, r in enumerate(out):
         p = None if ps is None or i >= len(ps) else ps[i]
         r["jev_p"] = p
         if r["rule"] == "guard-file":
             r["cls"] = "guard (rule)"
         else:
-            r["cls"] = "unjudged" if p is None else ("guard-like" if p >= THRESHOLD else "advisory")
+            r["cls"] = "advisory"      # the decision never rests on Jev (law 54 rule 4: Jev is weak here)
+        # Shadow note only: what Jev thought, for the two weeks of review. Never read by a gate.
+        r["jev_note"] = "unjudged" if p is None else ("guard-like" if p >= THRESHOLD else "below-cut")
     return out
 
 
@@ -262,16 +266,17 @@ def main(argv=None, verdict=None, judge=ask_jev) -> int:
             "ts": now(), "sha": sha, "event": "survivor", "mode": mode, "file": r["file"], "line": r["line"],
             "kind": r["kind"], "original": r["original"], "mutant": r["mutant"], "rule": r["rule"],
             "jev_question": QUESTION_NAME, "jev_p": r["jev_p"], "threshold": THRESHOLD,
-            "jev_answer": None if r["jev_p"] is None else r["jev_p"] >= THRESHOLD, "cls": r["cls"],
+            "jev_answer": None if r["jev_p"] is None else r["jev_p"] >= THRESHOLD, "jev_note": r["jev_note"],
+            "cls": r["cls"],
             "would_block_live": r["cls"] == "guard (rule)" and not override, "current_behaviour": current,
             "override": override or None} for r in rows] or [{
             "ts": now(), "sha": sha, "event": "clean", "mode": mode, "tested": verdict.get("tested"),
             "killed": verdict.get("killed"), "coverage": verdict.get("coverage")}])
         for r in rows:
             p = "-" if r["jev_p"] is None else f"{r['jev_p']:.2f}"
-            print(f"  survived [{r['cls']}, jev {p}] {Path(r['file']).name}:{r['line']} {r['kind']}: "
+            print(f"  survived [{r['cls']}, jev note {r['jev_note']} {p}] {Path(r['file']).name}:{r['line']} {r['kind']}: "
                   f"{r['original'][:50]} -> {r['mutant'][:50]}")
-        counts = {c: sum(r["cls"] == c for r in rows) for c in ("guard (rule)", "guard-like", "advisory", "unjudged")}
+        counts = {c: sum(r["cls"] == c for r in rows) for c in ("guard (rule)", "advisory")}
         line = (f"mutcheck: {verdict.get('tested', 0)} tested, {verdict.get('killed', 0)} killed, {len(rows)} survived"
                 + (" (" + ", ".join(f"{v} {k}" for k, v in counts.items() if v) + ")" if rows else "")
                 + f"; coverage {verdict.get('coverage', '?')}; mode {mode}"

@@ -51,7 +51,7 @@ def test_replay_threshold_matches_recorded_calibration():
     assert acc >= 0.85
 
 
-def test_rule_floor_decides_guard_files_and_jev_only_routes_the_rest():
+def test_rule_floor_decides_guard_files_and_jev_is_only_a_note():
     judge = stub_from_fixture()
     rows = ms.classify(CASES, judge=judge)
     assert len(judge.seen) == 1 and len(judge.seen[0]) == len(CASES)     # one batch call
@@ -60,7 +60,8 @@ def test_rule_floor_decides_guard_files_and_jev_only_routes_the_rest():
             assert r["cls"] == "guard (rule)" and r["rule"] == "guard-file"   # Jev's p logged, not used
             assert r["jev_p"] == c["jev_p_v2"]
         else:
-            assert r["cls"] == ("guard-like" if c["jev_p_v2"] >= ms.THRESHOLD else "advisory")
+            assert r["cls"] == "advisory"                                     # Jev never decides
+            assert r["jev_note"] == ("guard-like" if c["jev_p_v2"] >= ms.THRESHOLD else "below-cut")
 
 
 def test_weak_class_is_carried_by_the_rule_floor():
@@ -72,13 +73,31 @@ def test_weak_class_is_carried_by_the_rule_floor():
 
 def test_jev_down_is_unjudged_and_never_blocks():
     rows = ms.classify([dict(CASES[-1], file="pkg/util.py")], judge=lambda states: None)
-    assert rows[0]["cls"] == "unjudged" and rows[0]["jev_p"] is None
+    assert rows[0]["cls"] == "advisory" and rows[0]["jev_note"] == "unjudged" and rows[0]["jev_p"] is None
+
+
+def test_judge_exception_is_unjudged_not_a_crash():
+    def boom(states):
+        raise RuntimeError("judge exploded")
+    rows = ms.classify([dict(CASES[-1], file="pkg/util.py"), dict(CASES[-1], file="src/hotato/cloud/redact.py")],
+                       judge=boom)
+    assert [r["jev_note"] for r in rows] == ["unjudged", "unjudged"]
+    assert [r["cls"] for r in rows] == ["advisory", "guard (rule)"]      # the rule floor still holds
+
+
+def test_guard_path_matches_whole_file_names_not_substrings():
+    for yes in ("ci/action/gate.py", "gate.py", "scripts/check_dist_no_leak.py", "src/hotato/scangate.py"):
+        assert ms.GUARD_PATH.search(yes), yes
+    for no in ("src/hotato/aggregate.py", "src/hotato/investigate.py", "pkg/gate.py.bak", "src/hotato/gates.py",
+               "scripts/leak_notes.py", "pkg/mygate.py"):
+        assert not ms.GUARD_PATH.search(no), no
 
 
 def test_cut_is_inclusive_and_a_short_answer_list_is_unjudged():
     two = [dict(CASES[-1], file="pkg/a.py"), dict(CASES[-1], file="pkg/b.py")]
     rows = ms.classify(two, judge=lambda s: [ms.THRESHOLD])          # one answer for two survivors
-    assert [r["cls"] for r in rows] == ["guard-like", "unjudged"]
+    assert [r["jev_note"] for r in rows] == ["guard-like", "unjudged"]
+    assert [r["cls"] for r in rows] == ["advisory", "advisory"]
 
 
 def test_no_survivor_asks_nothing_and_a_missing_file_has_no_context(monkeypatch):
@@ -127,7 +146,8 @@ def test_shadow_never_blocks_and_logs_jev_next_to_current_behaviour(env):
                  judge=lambda s: [0.3, 0.9])
     assert rc == 0
     recs = _records(log)
-    assert [r["cls"] for r in recs] == ["guard (rule)", "guard-like"]
+    assert [r["cls"] for r in recs] == ["guard (rule)", "advisory"]
+    assert recs[1]["jev_note"] == "guard-like"
     assert recs[0]["would_block_live"] is True and recs[1]["would_block_live"] is False
     assert all(r["current_behaviour"] == "stamp written, ready not blocked (shadow)" for r in recs)
     assert recs[1]["jev_p"] == 0.9 and recs[1]["jev_answer"] is True and recs[1]["threshold"] == ms.THRESHOLD

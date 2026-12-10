@@ -1,5 +1,5 @@
 {
- "about": "Labelled surviving-mutant cases for the mutcheck step of `make ready` (scripts/mutcheck_shadow.py). Each case is a mutant verify-kit mutcheck makes from hotato's own code at origin/main 07f8f528 (all lines, 6 per file, seed 7): guard code (dist leak scan, truth_check, cloud redaction, the CI action gate, scangate) and non-guard scripts (release notes, banner, CLI doc). label yes = the line is part of a check that blocks, refuses, raises, fails a run or protects data, so a survivor there means a guard can silently stop working. Labels by reading the code (field why). No past mutcheck run on this repo existed to mine (verify-kit has no run log), so the cases are seeded.",
+ "about": "Labelled surviving-mutant cases for the mutcheck step of `make ready` (scripts/mutcheck_shadow.py). Each case is a mutant verify-kit mutcheck makes from hotato's own code at origin/main 07f8f528 (all lines, 6 per file, seed 7): guard code (dist leak scan, truth_check, cloud redaction, the CI action gate, scangate) and non-guard scripts (release notes, banner, CLI doc). label yes = the line is part of a check that blocks, refuses, raises, fails a run or protects data, so a survivor there means a guard can silently stop working. Labels by reading the code (field why). No past mutcheck run on this repo existed to mine (verify-kit has no run log), so the cases are seeded. ACCURACY FIGURES ON THIS FIXTURE ARE IN-SAMPLE: the v2 class examples were written from these cases' own labels. Held-out check (24 fresh mutants, independent): v2 at 0.8 accuracy 0.67, recall 0.43, no false flags.",
  "calibration": {
   "date": "2026-12-09",
   "judge": "decide-local (Jev) batch endpoint, priority batch",
@@ -7,7 +7,9 @@
   "v2": "class examples (shipped): acc 0.88 at 0.7 and 0.8; at 0.8 tp 11 fp 0 fn 5; bins 0-.2 1/12, .2-.4 1/7, .4-.6 1/5, .6-.8 2/6, .8-1 11/11",
   "threshold": 0.8,
   "weak_class": "return of a verdict (seed-13 redaction result, seed-19 gate exit code): p<0.25 in both wordings; carried by the rule floor (guard files)",
-  "rule_floor": "28 of 41 cases sit in GUARD_PATH files; 15 of those are guards: the file rule alone over-blocks by about half at line level"
+  "rule_floor": "guard files are an explicit list of whole file names (GUARD_FILES); 28 of 41 cases sit in guard files, 15 of those are guards",
+  "in_sample": true,
+  "held_out": "24 fresh mutants: accuracy 0.67, recall 0.43 at 0.8; precision held. Jev is a shadow note only (law 54 rule 4)."
  },
  "cases": [
   {
