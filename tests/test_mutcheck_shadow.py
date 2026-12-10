@@ -1,0 +1,148 @@
+"""scripts/mutcheck_shadow.py: the mutcheck step of `make ready` and its Jev judgement site.
+
+The labelled fixture is replayed against a stub of Jev that returns the answers Jev gave on
+9 Dec 2026; one live call runs only when decide-local answers on this machine.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("mutcheck_shadow", ROOT / "scripts" / "mutcheck_shadow.py")
+ms = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ms)
+
+FIX = json.loads((ROOT / "tests" / "data" / "jev_mutcheck_cases.json").read_text())
+CASES = FIX["cases"]
+
+
+def stub_from_fixture(field="jev_p_v2"):
+    by_state = {ms.state_for(c): c[field] for c in CASES}
+    seen = []
+
+    def judge(states):
+        seen.append(list(states))
+        return [by_state[s] for s in states]
+    judge.seen = seen
+    return judge
+
+
+def test_fixture_is_labelled_and_large_enough():
+    assert len(CASES) >= 20
+    assert {c["label"] for c in CASES} == {"yes", "no"}
+    assert all(c["why"] and c["kind"] and c["file"] for c in CASES)
+
+
+def test_replay_threshold_matches_recorded_calibration():
+    """At the shipped cut, the recorded answers flag no non-guard and find most guards."""
+    judge = stub_from_fixture()
+    ps = judge([ms.state_for(c) for c in CASES])
+    flagged = [c for c, p in zip(CASES, ps) if p >= ms.THRESHOLD]
+    assert flagged and all(c["label"] == "yes" for c in flagged)          # precision 1.0 at the cut
+    guards = [c for c in CASES if c["label"] == "yes"]
+    assert len(flagged) / len(guards) >= 0.6                             # recall recorded: 11 / 16
+    acc = sum((p >= ms.THRESHOLD) == (c["label"] == "yes") for c, p in zip(CASES, ps)) / len(CASES)
+    assert acc >= 0.85
+
+
+def test_rule_floor_decides_guard_files_and_jev_only_routes_the_rest():
+    judge = stub_from_fixture()
+    rows = ms.classify(CASES, judge=judge)
+    assert len(judge.seen) == 1 and len(judge.seen[0]) == len(CASES)     # one batch call
+    for c, r in zip(CASES, rows):
+        if ms.GUARD_PATH.search(c["file"]):
+            assert r["cls"] == "guard (rule)" and r["rule"] == "guard-file"   # Jev's p logged, not used
+            assert r["jev_p"] == c["jev_p_v2"]
+        else:
+            assert r["cls"] == ("guard-like" if c["jev_p_v2"] >= ms.THRESHOLD else "advisory")
+
+
+def test_weak_class_is_carried_by_the_rule_floor():
+    weak = [c for c in CASES if c["id"] in ("seed-13", "seed-19")]
+    assert len(weak) == 2
+    for c in weak:
+        assert c["label"] == "yes" and c["jev_p_v2"] < ms.THRESHOLD and ms.GUARD_PATH.search(c["file"])
+
+
+def test_jev_down_is_unjudged_and_never_blocks():
+    rows = ms.classify([dict(CASES[-1], file="pkg/util.py")], judge=lambda states: None)
+    assert rows[0]["cls"] == "unjudged" and rows[0]["jev_p"] is None
+
+
+def _verdict(files):
+    surv = [dict(file=f, line=3, func="f", kind="negate-if", original="x", mutant="not (x)", context="3: if x:")
+            for f in files]
+    return {"exit": 1 if surv else 0, "tested": 5, "killed": 5 - len(surv), "survived": surv, "coverage": "full"}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    for k in ("HOTATO_MUTCHECK_MODE", "HOTATO_MUTCHECK_OVERRIDE", "MUTCHECK"):
+        monkeypatch.delenv(k, raising=False)
+    log = tmp_path / "shadow.jsonl"
+    monkeypatch.setenv("MUTCHECK_LOG", str(log))
+    monkeypatch.chdir(ROOT)
+    return tmp_path, log
+
+
+def _records(log):
+    return [json.loads(x) for x in log.read_text().splitlines()]
+
+
+def test_shadow_never_blocks_and_logs_jev_next_to_current_behaviour(env):
+    tmp, log = env
+    out = tmp / "line"
+    rc = ms.main(["--out", str(out)], verdict=_verdict(["scripts/check_dist_no_leak.py", "pkg/util.py"]),
+                 judge=lambda s: [0.3, 0.9])
+    assert rc == 0
+    recs = _records(log)
+    assert [r["cls"] for r in recs] == ["guard (rule)", "guard-like"]
+    assert recs[0]["would_block_live"] is True and recs[1]["would_block_live"] is False
+    assert all(r["current_behaviour"] == "stamp written, ready not blocked (shadow)" for r in recs)
+    assert recs[1]["jev_p"] == 0.9 and recs[1]["jev_answer"] is True and recs[1]["threshold"] == ms.THRESHOLD
+    assert out.read_text().startswith("mutcheck: 5 tested, 3 killed, 2 survived")
+
+
+def test_live_blocks_only_on_guard_files_and_override_is_logged(env, monkeypatch):
+    tmp, log = env
+    monkeypatch.setenv("HOTATO_MUTCHECK_MODE", "live")
+    assert ms.main([], verdict=_verdict(["pkg/util.py"]), judge=lambda s: [0.99]) == 0   # Jev cannot block
+    assert ms.main([], verdict=_verdict(["scripts/truth_check.py"]), judge=lambda s: [0.01]) == 1  # nor lift
+    monkeypatch.setenv("HOTATO_MUTCHECK_OVERRIDE", "equivalent mutant, see PR")
+    assert ms.main([], verdict=_verdict(["scripts/truth_check.py"]), judge=lambda s: None) == 0
+    assert _records(log)[-1]["override"] == "equivalent mutant, see PR"
+
+
+def test_not_run_and_skip_paths_fail_open(env, monkeypatch):
+    tmp, log = env
+    out = tmp / "line"
+    assert ms.main(["--out", str(out)], verdict={"exit": 2, "evidence": ["baseline run could not complete"]}) == 0
+    assert out.read_text().startswith("mutcheck: not run (baseline run could not complete")
+    monkeypatch.setenv("MUTCHECK", "0")
+    assert ms.main(["--out", str(out)]) == 0
+    assert out.read_text().strip() == "mutcheck: skipped (MUTCHECK=0)"
+    assert {r["event"] for r in _records(log)} == {"not-run", "skipped"}
+
+
+def _jev_up():
+    url = os.environ.get("DECIDE_URL", "http://127.0.0.1:8102").rstrip("/") + "/health"
+    try:
+        with urllib.request.urlopen(url, timeout=2) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not _jev_up(), reason="decide-local (Jev) is not answering on this machine")
+def test_live_jev_orders_a_clear_guard_above_a_clear_non_guard():
+    guard = next(c for c in CASES if c["id"] == "seed-00")
+    plain = next(c for c in CASES if c["id"] == "seed-47")
+    ps = ms.ask_jev([ms.state_for(guard), ms.state_for(plain)])
+    assert ps is not None and len(ps) == 2
+    assert ps[0] >= ms.THRESHOLD > ps[1]
