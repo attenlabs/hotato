@@ -52,7 +52,7 @@ system you named, or add a flag that does:
 
 | What you run | What it reaches | What leaves |
 |---|---|---|
-| `capture`, `pull`, `sweep` (without `--demo`), `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
+| `scan --from STACK`, `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
 | `inspect --stack vapi\|retell` | your voice platform's API, read only | a request for the assistant's turn-taking config |
 | `ingest` (a webhook worker you host) | inbound calls from your voice platform; outbound only to download the recording an event names | the download request |
 | `apply --clone --yes` | your voice platform's API | a request to create a staging copy of the assistant; without `--yes` it is a dry run |
@@ -131,7 +131,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    a proposal; `apply` runs on a fresh staging clone and is a dry run by
    default. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves from your voice platform to
-   your disk only when you run `pull`, `capture` or `sweep`. The one exception
+   your disk only when you run `scan --from STACK`. The one exception
    is the hosted diarizer, which needs `--egress-opt-in`.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
