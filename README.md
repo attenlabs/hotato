@@ -22,7 +22,9 @@ uvx hotato check --demo
 [![Discussions](https://img.shields.io/github/discussions/attenlabs/hotato?style=flat-square)](https://github.com/attenlabs/hotato/discussions)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/attenlabs/hotato)
 
-![hotato check --demo: the caller cuts in, the agent keeps talking, hotato names the setting to change](docs/media/hotato-check-demo.gif)
+<img src="docs/media/hotato-check-demo.gif" alt="hotato check --demo: the caller cuts in, the agent keeps talking, hotato names the setting to change" width="1100">
+
+<img src="docs/media/hotato-toolbox-demo.gif" alt="hotato simulate --list shows the scripted callers; hotato redteam probes a local chat agent and flags the reply that leaks its instructions" width="1100">
 
 </div>
 
