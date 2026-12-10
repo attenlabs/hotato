@@ -67,8 +67,7 @@ capture through CI.
    `record=RECORD_AUDIO_ONLY`); the WAV lands at
    `hotato-output/livekit-*/livekit-*.wav`. Without `AgentSession` recording,
    use two audio-only Track egresses (recipe in
-   [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md#livekit-track-egress-two-mono-files));
-   `adapters/livekit_capture.py` is the older in-process template.
+   [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md#livekit-track-egress-two-mono-files)).
 2. **Find the turn-taking config.** On `AgentSession(turn_handling=
    TurnHandlingOptions(...))`: `turn_detection`
    (`inference.TurnDetector()` / `"realtime_llm"` / `"vad"` / `"stt"` /
@@ -88,7 +87,6 @@ capture through CI.
 1. **Capture.** `hotato connect --setup pipecat` prints the one observer
    (`HotatoObserver(out_dir=...)`) that records the user on channel 0 and the
    bot on channel 1; the WAV lands at `hotato-output/pipecat-*/session.wav`.
-   `adapters/pipecat_capture.py` is the older in-process template.
 2. **Find the turn-taking config.** On `PipelineTask`'s user-turn
    strategies: start (`VADUserTurnStartStrategy`,
    `TranscriptionUserTurnStartStrategy`,

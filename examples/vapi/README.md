@@ -15,13 +15,13 @@ hotato pin apx-6b6440627a76
 1. `setup` prints the Vapi recording scaffold: the stereo artifact keeps the
    customer on channel 0 and the assistant on channel 1, plus the command that
    scores the result.
-2. `autopsy --demo` analyzes the bundled two-channel call and writes a
+2. `check --demo` analyzes the bundled two-channel call and writes a
    self-contained HTML report under `hotato-output/`. It lists the barge-in
    incident with its timestamp and measured overlap.
 3. `pin` turns that incident into a portable check you can commit.
 
-Run these from an empty working directory: step 2 writes `hotato-output/`. No
-audio leaves the machine.
+Run these from an empty working directory: step 2 writes `hotato-output/`. The
+bundled call is read from disk and nothing is uploaded.
 
 ## With your Vapi account
 

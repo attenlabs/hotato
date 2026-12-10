@@ -97,7 +97,7 @@ no hidden constants in the scoring path.
 
 ### `hotato scan` defaults (`ScanConfig`, separate from the scorer)
 
-`hotato scan` and `investigate` decide which candidate moments to list with
+`hotato scan` and `hotato check` decide which candidate moments to list with
 `ScanConfig` (`src/hotato/scan.py`). It sits above the scorer: `hotato check`,
 `run`, `--expect` and the goldens read `ScoreConfig` / `VADParams` only, so the
 scorer defaults above (`turn_end_silence_sec` 0.20 s, no `speech_range_db`) do

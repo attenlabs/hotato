@@ -1,93 +1,67 @@
 # Good first issues
 
-Nine small tasks, each found by reading the code or the docs. Every one names the
-file to change and what done looks like. Pick one, say so in an issue or a
-draft pull request so two people do not collide, and send the change. Setup and
-the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
+Nine small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, say so in an issue or a draft pull request so two people do not collide, and send the change. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
 
-Each task is worth one pull request. Run `python -m pytest -q` and
-`ruff check src tests` before you open it.
+Each task is worth one pull request. Run `python -m pytest -q` and `ruff check src tests` before you open it.
 
-## Docs and examples
+## Docs
 
-### 1. Add the missing pages to the docs index
+### 1. List the 19 missing pages in the docs index
 
 - **Where:** `docs/README.md`
-- **What:** `CLOUD.md`, `MONITOR.md` and `PR-COMMENT.md` exist in `docs/` and are
-  not listed in the index.
-- **Done when:** each page has a one-line entry under the section where it fits,
-  and every `docs/*.md` file appears in `docs/README.md`.
+- **What:** These pages exist in `docs/` and the index does not link them: `AB.md`, `CLOUD-API.md`, `CONTRIBUTING-PACKAGES.md`, `good-first-issues.md`, `IMPROVE.md`, `INGEST.md`, `INTEGRATIONS-COVERAGE.md`, `JUDGE.md`, `LOAD.md`, `LOCAL-MODELS.md`, `LOCAL-UI.md`, `MONITOR.md`, `REDTEAM.md`, `RELEASE-COMPARE.md`, `SCENARIOS.md`, `SDK.md`, `SELF-HOST.md`, `SIMULATE.md` and `TRUTH-CHECK.md`. A reader who starts at the index cannot find them.
+- **Done when:** Each page has a one-line entry, in the style of the existing entries, under the section where it fits, and this loop prints nothing: `for f in docs/*.md; do grep -q "$(basename $f)" docs/README.md || echo $f; done`.
 
 ### 2. List every example folder in the examples README
 
 - **Where:** `examples/README.md`
-- **What:** the Layout block names `scenarios/`, `audio/`, `funnel-demo/` and
-  `full-duplex/`. The folders `autopsy`, `bad-call-to-ci`, `counterexample`,
-  `custom-metrics`, `interrupted-tool-call`, `livekit-pytest`, `otel-export`,
-  `pipecat-eval`, `reference-agent`, `retell`, `set-and-forget`, `twilio`,
-  `vapi` and `verify-policy` are not listed.
-- **Done when:** each folder has a one-line description in the Layout block,
-  taken from that folder's own README or first docstring.
+- **What:** The Layout block names `scenarios/`, `audio/`, `funnel-demo/`, `full-duplex/` and `speech/`. These folders are not in it: `autopsy`, `bad-call-to-ci`, `demo`, `livekit-pytest`, `otel-export`, `pipecat-eval`, `retell`, `twilio`, `vapi` and `verify-policy`. Someone browsing `examples/` has no map of what each folder is for.
+- **Done when:** Each folder has a one-line description in the Layout block, taken from that folder's own README or first docstring, and every directory under `examples/` (not `__pycache__`) appears in the block.
 
-### 3. Give four example folders a README
+### 3. Add a README to four example folders
 
-- **Where:** `examples/livekit-pytest/`, `examples/autopsy/`,
-  `examples/funnel-demo/`, `examples/full-duplex/`
-- **What:** none has a `README.md`. `examples/vapi/README.md` is the template: a
-  "Try it offline" block of three commands, then the live-account commands.
-- **Done when:** each folder has a README whose offline commands run from an
-  empty directory, and `tests/test_examples_stacks.py` covers the new ones.
+- **Where:** `examples/autopsy/`, `examples/funnel-demo/`, `examples/full-duplex/`, `examples/livekit-pytest/`
+- **What:** None of these folders has a `README.md`; `examples/vapi/README.md` is the model. A folder with only `audio/` and `scenarios/` does not say which command to run on it or what the expected result is.
+- **Done when:** Each folder has a README with a "Try it offline" block of `hotato` commands that run from an empty directory and print what the README says they print (paste the real output), and the README is linked from `examples/README.md`.
 
 ## Docs that disagree with the code
 
-### 4. Reconcile what the docs say about listing Retell calls
+### 4. Retell list-calls: docs say there is no list endpoint, the code lists calls
 
-- **Where:** `docs/CONNECT.md` (around line 65), `docs/AUTOPSY.md` (the
-  `--call-id` row), `AGENTS.md` ("Other ways in")
-- **What:** these say Retell has no verified list endpoint, while
-  `src/hotato/capture.py` lists `retell` in `LIST_STACKS` and implements
-  `_list_retell` against `POST /v3/list-calls`.
-- **Done when:** the three files and the matching lines in `llms-full.txt` agree
-  with the code, and the edit is checked with a Retell API reference link in the
-  pull request.
+- **Where:** docs/CONNECT.md (lines 44 and 62), docs/AUTOPSY.md (the `--call-id` row, line 62), llms-full.txt (regenerate, do not hand-edit)
+- **What:** `src/hotato/capture.py` lists `retell` in `LIST_STACKS` and `_list_retell` calls `POST /v3/list-calls`. `docs/CONNECT.md` still says "Retell has no list endpoint" and `docs/AUTOPSY.md` says `--call-id` is required for Retell. A user who reads the docs pulls call by call when `hotato scan --from retell --since 7d` works.
+- **Done when:** Both docs say `scan --from retell` lists recent calls and `--call-id` is optional, the pull request links the Retell list-calls API reference, `python scripts/build_llms_full.py` has been run, and `python -m pytest -q tests/test_positioning_lockstep.py` passes.
 
-### 5. Match the supported-Python statement to the CI matrix
+### 5. AUTOPSY.md quick start names five platforms; the code pulls from nine
 
-- **Where:** `CONTRIBUTING.md` (the "Supported Python versions" paragraph),
-  `.github/workflows/tests.yml`
-- **What:** the paragraph says 3.9 to 3.13 is the tested matrix in CI, while the
-  `pytest` job in `tests.yml` runs 3.10, 3.11 and 3.12.
-- **Done when:** the workflow matrix and the sentence list the same versions, and
-  `tests/test_python_support_policy.py` still passes.
+- **Where:** docs/AUTOPSY.md (the heading at line 27 and the command list under it)
+- **What:** The heading reads "Vapi, Retell, Bland, Synthflow, Millis" and the list shows five `hotato scan --from` lines. `LIST_STACKS` in `src/hotato/capture.py` also holds `twilio`, `telnyx`, `elevenlabs` and `cartesia`.
+- **Done when:** The heading and the command list cover all nine stacks in `LIST_STACKS`, each line names its credential variable from the table in `docs/CONNECT.md`, and the generated files are rebuilt with `python scripts/build_llms_full.py`.
+
+## Docs
+
+### 6. Document NO_COLOR and FORCE_COLOR
+
+- **Where:** docs/CLI.md (or the generator that writes it, `scripts/build_cli_doc.py`), `src/hotato/intro.py`
+- **What:** `_use_color` in `src/hotato/intro.py` turns colour off when `NO_COLOR` is set and on when `FORCE_COLOR` is set, otherwise it follows whether the output is a terminal. No page under `docs/` mentions either variable, so a user piping output into a log cannot learn the switch.
+- **Done when:** A short section in the CLI reference names both variables, says which one wins when both are set (read `_use_color`), and says the first-run screen is the surface they apply to; the generated CLI doc check in `make` passes.
 
 ## Code and tests
 
-### 6. Add a recording scaffold for one more stack
+### 7. Add a recording scaffold for one more stack
 
-- **Where:** `src/hotato/capture.py` (the `_SETUP` mapping near
-  `_RETELL_SETUP_TEMPLATE`), `tests/test_capture.py`
-- **What:** `hotato connect --setup` accepts vapi, twilio, livekit, pipecat and
-  retell, while `hotato scan --from` also accepts bland, elevenlabs, synthflow,
-  millis and cartesia. Those five have no copy-paste recording scaffold.
-- **Done when:** one of them has a template that names the vendor's own
-  documented recording option, `hotato connect --setup <name>` prints it, the
-  `--stack` choices include it, and a test checks the output.
+- **Where:** src/hotato/capture.py (`STACKS` at line 95, `_SETUP` at line 1492), src/hotato/cli.py (the `--stack` choices at line 3088), `tests/test_capture.py`
+- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat` and `retell`. `hotato scan --from` also pulls from `telnyx`, `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
+- **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
 
-### 7. Test the first-run screen's colour and width handling
+### 8. Test the first-run screen's colour and width handling
 
-- **Where:** `src/hotato/intro.py`, a new `tests/test_intro.py`
-- **What:** `_use_color` (honours `NO_COLOR` and non-terminal streams) and
-  `render` (full logo at or above `_LOGO_WIDTH`, compact header below it) have no
-  test.
-- **Done when:** tests cover `NO_COLOR` set, a stream without `isatty`, a narrow
-  width, a wide width, and that `render(color=False)` contains no escape codes.
+- **Where:** `src/hotato/intro.py`, a new tests/test_intro.py
+- **What:** `_use_color` (honours `NO_COLOR`, `FORCE_COLOR` and non-terminal streams) and `render` (the full logo at or above `_LOGO_WIDTH`, a compact header below it) have no test of their own.
+- **Done when:** Tests cover `NO_COLOR` set, `FORCE_COLOR` set, a stream without `isatty`, a width of 40 and a width of 120, and that `render(color=False)` contains no escape sequence (`"\033"`); `python -m pytest -q tests/test_intro.py` passes.
 
-### 8. Pin the report palette's readable contrast
+### 9. Pin the report palette's readable contrast
 
-- **Where:** `src/hotato/theme.py`, a new `tests/test_theme_contrast.py`
-- **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every
-  report, and nothing checks that an edit to the palette keeps that text
-  readable.
-- **Done when:** a stdlib test computes the WCAG contrast ratio for each text and
-  background pair and fails below 4.5:1 for `INK` and `MUTED`; the current
-  palette passes.
+- **Where:** `src/hotato/theme.py`, a new tests/test_theme_contrast.py
+- **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every report. Nothing checks that an edit to the palette keeps that text readable.
+- **Done when:** A stdlib-only test computes the WCAG contrast ratio for each text and background pair, fails below 4.5:1 for `INK` and `MUTED`, and passes on the current palette; name the four ratios in the test's failure message.

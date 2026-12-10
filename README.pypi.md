@@ -4,22 +4,45 @@
 
 # hotato
 
-**Your voice agent cuts callers off.**
+**The open-source test suite for voice agents.**
 
-hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
+Simulated callers, judges, red-team tests and load tests, plus regression checks built from your recorded calls.
+Free, MIT, scoring runs offline. Works with Vapi, Retell, LiveKit, Pipecat and Twilio (two-channel recordings); ElevenLabs and Bland give one-channel recordings, scored as indicative only.
 
-Open-source testing for voice agents: free, MIT, scoring runs offline.
+```bash
+uvx hotato check --demo
+```
+
+[Try it in your browser](https://hotato.dev/try/) &#183; [Docs](https://hotato.dev/docs/) &#183; [Moving from a hosted tool](https://github.com/attenlabs/hotato/blob/main/docs/MIGRATE.md) &#183; [For coding agents](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) &#183; [Failure Atlas](https://hotato.dev/atlas/)
 
 [![PyPI version](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
-[![Python versions](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=ff5a1f&label=python)](https://pypi.org/project/hotato/)
 [![CI](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/pypi/l/hotato?style=flat-square&color=ff5a1f&label=license)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
+[![Try in browser](https://img.shields.io/badge/try-in%20browser-ff5a1f?style=flat-square)](https://hotato.dev/try/)
+[![Discussions](https://img.shields.io/github/discussions/attenlabs/hotato?style=flat-square)](https://github.com/attenlabs/hotato/discussions)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/attenlabs/hotato)
 
-[Website](https://hotato.dev/) &#183; [Docs](https://hotato.dev/docs/) &#183; [For coding agents](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) &#183; [Failure Atlas](https://hotato.dev/atlas/) &#183; [Changelog](https://github.com/attenlabs/hotato/blob/main/CHANGELOG.md)
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif" alt="hotato check --demo: the caller cuts in, the agent keeps talking, hotato names the setting to change" width="1100">
 
-![hotato check --demo finds the moment in under a second](https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif)
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-toolbox-demo.gif" alt="hotato simulate --list shows the scripted callers; hotato redteam probes a local chat agent and flags the reply that leaks its instructions" width="1100">
 
 </div>
+
+## What you can do
+
+| Job | One command |
+|---|---|
+| Find talk-over and missed interruptions on a recorded call, with the setting to change | `hotato check call.wav --platform vapi` |
+| Send a scripted test caller to your chat endpoint | `hotato simulate barge-in-missed --chat http://localhost:8080/chat --out ./sim` |
+| Score a transcript with a judge pack (a ready-made set of model-judged checks, such as task completion) | `hotato judge run --pack task-completion --transcript call.json` |
+| Red-team the agent (prompt injection, data leaks, policy breaks) | `hotato redteam --chat http://localhost:8080/chat` |
+| Load-test a voice agent over a WebSocket with many concurrent callers | `hotato load caller run PLAN.json --out ./load --target-ws ws://127.0.0.1:8765/` |
+| Pin a bad call as a contract (a saved test that stays red until fixed), then replay that caller against your agent in CI | `hotato pin apx-<id>` then `hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'` |
+| Move tests over from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura | `hotato import roark ./roark` |
+
+The scripted callers include a missed barge-in (the caller cuts in and the agent keeps talking), a backchannel (a short "mm-hm" that should not stop the agent), dead air and a fast interrupter. Add `--audio` to `simulate` to render the caller's voice.
+
+Coding agent? `claude mcp add hotato -- uvx hotato-mcp` gives Claude Code, Cursor and others one tool per job.
 
 ## Quickstart
 
@@ -100,10 +123,10 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.2.1
+         - uses: attenlabs/hotato@v2.2.2
            with:
              contracts: contracts/
-             hotato-version: 2.2.1
+             hotato-version: 2.2.2
    ```
 
    Replay streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call ([docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md)).

@@ -64,6 +64,8 @@ def _head(rel, n):
 def test_every_surface_says_the_promise():
     missing = []
     for rel, _n in _SURFACES:
+        if rel == "README.md":
+            continue  # leads with the category headline, see _README_HEADLINE
         full = (ROOT / rel).read_text(encoding="utf-8").lower()
         if _POSITIONING not in full:
             missing.append(rel)
@@ -93,21 +95,22 @@ _LINE = ("hotato finds where on your real calls, tells you which setting to "
          "change, and proves the fix in CI.")
 _TAGLINE = f"{_STATEMENT} {_LINE}"
 
+# The README (and its PyPI build) lead with the category headline (10 Dec 2026).
+_README_HEADLINE = "The open-source test suite for voice agents."
+
 _TAGLINE_SURFACES = [
-    "README.md",
-    "README.pypi.md",
     "llms.txt",
     "AGENTS.md",
     "docs/README.md",
 ]
 
 
-def test_readme_tagline_sits_in_the_canonical_slot():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    m = re.search(r"(?m)^# hotato\n\n\*\*(.+?)\*\*\n\n(.+)$", text)
-    assert m, "README lost the bold statement under '# hotato'"
-    assert m.group(1) == _STATEMENT
-    assert m.group(2) == _LINE
+def test_readme_headline_sits_in_the_canonical_slot():
+    for rel in ("README.md", "README.pypi.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        m = re.search(r"(?m)^# hotato\n\n\*\*(.+?)\*\*\n\n(.+)$", text)
+        assert m, f"{rel} lost the bold headline under '# hotato'"
+        assert m.group(1) == _README_HEADLINE
 
 
 def test_llms_txt_leads_with_the_tagline():

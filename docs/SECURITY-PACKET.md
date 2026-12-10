@@ -17,13 +17,13 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 |---|---|---|
 | Licence | MIT | [`LICENSE`](../LICENSE) |
 | Runtime dependencies | none; the core is standard-library Python | [`pyproject.toml`](../pyproject.toml) |
-| Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture) |
+| Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
 | Audio leaving your machine | one opt-in path: the hosted diarizer, behind `--egress-opt-in` | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
-| Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting) |
+| Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
 
 ## Licence
 
@@ -52,7 +52,7 @@ system you named, or add a flag that does:
 
 | What you run | What it reaches | What leaves |
 |---|---|---|
-| `capture`, `pull`, `sweep` (without `--demo`), `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
+| `scan --from STACK`, `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
 | `inspect --stack vapi\|retell` | your voice platform's API, read only | a request for the assistant's turn-taking config |
 | `ingest` (a webhook worker you host) | inbound calls from your voice platform; outbound only to download the recording an event names | the download request |
 | `apply --clone --yes` | your voice platform's API | a request to create a staging copy of the assistant; without `--yes` it is a dry run |
@@ -72,7 +72,7 @@ them. The complete command-by-command table, with the source file for each
 network call, is [`EGRESS.md`](EGRESS.md).
 
 Code you add runs locally too. Custom metric plugins
-([`CUSTOM-METRICS.md`](CUSTOM-METRICS.md)) are Python files that hotato imports
+are Python files that hotato imports
 only when an assertion names one, so point hotato only at plugin code you trust.
 
 ## Provenance and SBOM
@@ -131,7 +131,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    a proposal; `apply` runs on a fresh staging clone and is a dry run by
    default. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves from your voice platform to
-   your disk only when you run `pull`, `capture` or `sweep`. The one exception
+   your disk only when you run `scan --from STACK`. The one exception
    is the hosted diarizer, which needs `--egress-opt-in`.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
@@ -145,6 +145,6 @@ sharing reports and contract bundles.
 ## Reporting a vulnerability
 
 Report privately, never in a public issue, using the contact in
-[`SECURITY.md`](../SECURITY.md#reporting). Include what you found, how to
+[`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability). Include what you found, how to
 reproduce it, and the output of `hotato --version`. You will get an
 acknowledgement within 3 business days. Fixes land in the latest release.
