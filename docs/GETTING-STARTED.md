@@ -129,8 +129,9 @@ yields to the caller ([`REPLAY.md`](REPLAY.md)):
 hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
 ```
 
-Use `--buggy` instead of `--fixed` for a stand-in that keeps talking: the
-contract stays red. To test your own agent, put the command that runs it in
+If `python` is not found, use `python3` or the interpreter hotato was
+installed with; `hotato pin` prints the exact command. Use `--buggy` instead
+of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
 place of the stand-in. `check` writes `hotato-output/` and `prove` writes
 `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 

@@ -13,7 +13,7 @@ caller frame it reads, it writes one frame of agent audio back. It "talks" (a
 pinned talk-over still fails. ``--fixed`` stops talking once it has heard 60 ms
 of caller speech, so the same contract passes. It only ever hears caller audio
 up to the current frame. It is a stand-in, not your agent: put your own
-agent's command in its place for a real check. Standard library only.
+agent's command in its place for your own check. Standard library only.
 """
 
 from __future__ import annotations

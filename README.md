@@ -88,7 +88,7 @@ No account; it runs offline.
    hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
    ```
 
-   (`--buggy` keeps talking, so the contract stays red.)
+   (`--buggy` keeps talking, so the contract stays red. If `python` is not found, use `python3` or the interpreter hotato was installed with; `hotato pin` prints the exact command.)
    To test your own agent, put the command that runs it in place of the stand-in.
    `check` writes `hotato-output/` and `prove` writes `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
