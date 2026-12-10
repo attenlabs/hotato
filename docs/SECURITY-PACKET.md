@@ -17,13 +17,13 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 |---|---|---|
 | Licence | MIT | [`LICENSE`](../LICENSE) |
 | Runtime dependencies | none; the core is standard-library Python | [`pyproject.toml`](../pyproject.toml) |
-| Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture) |
+| Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
 | Audio leaving your machine | one opt-in path: the hosted diarizer, behind `--egress-opt-in` | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
-| Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting) |
+| Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
 
 ## Licence
 
@@ -72,7 +72,7 @@ them. The complete command-by-command table, with the source file for each
 network call, is [`EGRESS.md`](EGRESS.md).
 
 Code you add runs locally too. Custom metric plugins
-([`CUSTOM-METRICS.md`](CUSTOM-METRICS.md)) are Python files that hotato imports
+are Python files that hotato imports
 only when an assertion names one, so point hotato only at plugin code you trust.
 
 ## Provenance and SBOM
@@ -145,6 +145,6 @@ sharing reports and contract bundles.
 ## Reporting a vulnerability
 
 Report privately, never in a public issue, using the contact in
-[`SECURITY.md`](../SECURITY.md#reporting). Include what you found, how to
+[`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability). Include what you found, how to
 reproduce it, and the output of `hotato --version`. You will get an
 acknowledgement within 3 business days. Fixes land in the latest release.
