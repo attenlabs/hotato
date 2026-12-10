@@ -6,7 +6,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 
 ## Docs
 
-### 1. List the 18 missing pages in the docs index
+### 1. List the 19 missing pages in the docs index
 
 - **Where:** `docs/README.md`
 - **What:** These pages exist in `docs/` and the index does not link them: `AB.md`, `CLOUD-API.md`, `CONTRIBUTING-PACKAGES.md`, `good-first-issues.md`, `IMPROVE.md`, `INGEST.md`, `INTEGRATIONS-COVERAGE.md`, `JUDGE.md`, `LOAD.md`, `LOCAL-MODELS.md`, `LOCAL-UI.md`, `MONITOR.md`, `REDTEAM.md`, `RELEASE-COMPARE.md`, `SCENARIOS.md`, `SDK.md`, `SELF-HOST.md`, `SIMULATE.md` and `TRUTH-CHECK.md`. A reader who starts at the index cannot find them.
