@@ -75,6 +75,31 @@ def test_jev_down_is_unjudged_and_never_blocks():
     assert rows[0]["cls"] == "unjudged" and rows[0]["jev_p"] is None
 
 
+def test_cut_is_inclusive_and_a_short_answer_list_is_unjudged():
+    two = [dict(CASES[-1], file="pkg/a.py"), dict(CASES[-1], file="pkg/b.py")]
+    rows = ms.classify(two, judge=lambda s: [ms.THRESHOLD])          # one answer for two survivors
+    assert [r["cls"] for r in rows] == ["guard-like", "unjudged"]
+
+
+def test_no_survivor_asks_nothing_and_a_missing_file_has_no_context(monkeypatch):
+    monkeypatch.setenv("DECIDE_URL", "http://127.0.0.1:9")           # nothing listens: a call would be None
+    assert ms.ask_jev([]) == []
+    assert ms.context_for(ROOT, "HEAD", "no/such/file.py", 3) == ""
+    assert "3: " in ms.context_for(ROOT, "HEAD", "scripts/mutcheck_shadow.py", 3)
+
+
+def test_changed_tests_are_only_test_files(tmp_path):
+    assert ms.TEST_PATH.search("tests/data/jev_mutcheck_cases.json")
+    src, tests = ms.changed(ROOT, "HEAD")
+    assert all(Path(t).name.startswith("test_") for t in tests)
+
+
+def test_missing_mutcheck_is_not_run(monkeypatch, tmp_path):
+    monkeypatch.setenv("MUTCHECK_BIN", str(tmp_path / "absent"))
+    verdict, why = ms.run_mutcheck(ROOT, "HEAD", ["tests/test_mutcheck_shadow.py"], "python3", 10)
+    assert verdict is None and why == "verify-kit mutcheck not found"
+
+
 def _verdict(files):
     surv = [dict(file=f, line=3, func="f", kind="negate-if", original="x", mutant="not (x)", context="3: if x:")
             for f in files]
