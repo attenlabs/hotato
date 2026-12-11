@@ -14,11 +14,18 @@ FILE: README.md
 Simulated callers, red teaming and regression tests for Vapi, Retell, Twilio, LiveKit and Pipecat agents.<br>
 An MCP server and Agent Skills let Claude Code, Cursor or any MCP client run it for you.
 
-[![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&color=ff5a1f&label=pypi)](https://pypi.org/project/hotato/)
-[![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=30363d&label=python)](https://pypi.org/project/hotato/)
-[![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/attenlabs/hotato)
+[![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
+[![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
+
+[![Runs offline](https://img.shields.io/badge/runs-offline-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md)
+[![No API key](https://img.shields.io/badge/API%20key-not%20needed-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato#quickstart)
+[![Zero dependencies](https://img.shields.io/badge/dependencies-zero-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/pyproject.toml)
+[![MCP Registry](https://img.shields.io/badge/MCP-registry-ff5a1f?style=flat-square&labelColor=0d1117&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0/servers/io.github.attenlabs%2Fhotato/versions/latest)
+[![Agent Skills](https://img.shields.io/badge/agent%20skills-5-ff5a1f?style=flat-square&labelColor=0d1117&logo=claude&logoColor=white)](https://github.com/attenlabs/hotato/tree/main/skills)
+
+[![Works with Vapi, Retell, Twilio, LiveKit, Pipecat](https://img.shields.io/badge/works%20with-Vapi%20%C2%B7%20Retell%20%C2%B7%20Twilio%20%C2%B7%20LiveKit%20%C2%B7%20Pipecat-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/docs/ADAPTER-STATUS.md)
 
 [Website](https://hotato.dev) · [Docs](https://hotato.dev/docs/) · [Try it in your browser](https://hotato.dev/try/) · [CI setup](docs/CI.md) · [For coding agents](AGENTS.md) · [Discussions](https://github.com/attenlabs/hotato/discussions)
 
