@@ -14,7 +14,8 @@ What it does:
      in order (the fences may be indented under a numbered list), command by
      command, exactly as written, inside that venv and in an empty working
      directory, and stops after the command that reports the first finding.
-     The one substitution: ``pip install hotato`` installs the wheel from
+     The one substitution: ``uv tool install hotato`` (or ``pipx``/``pip install
+     hotato``) installs the wheel from
      step 1 (``--no-index``, so nothing is fetched);
   4. stamps the moment the first finding appears on stdout: the first
      incident line (``[CRITICAL]`` / ``[WARNING]``) or, failing that, the
@@ -144,8 +145,9 @@ def _venv_bin(venv: str) -> str:
 
 def _argv(cmd: str, bindir: str, wheel: str) -> list:
     argv = shlex.split(cmd)
-    if argv[:2] == ["pip", "install"]:
-        rest = [wheel if a == "hotato" else a for a in argv[2:]]
+    if argv[:2] in (["pip", "install"], ["pipx", "install"]) or argv[:3] == ["uv", "tool", "install"]:
+        rest = [wheel if a == "hotato" else a
+                for a in argv[3 if argv[0] == "uv" else 2:]]
         return [os.path.join(bindir, "python"), "-m", "pip", "install", "-q",
                 "--no-index", "--disable-pip-version-check"] + rest
     exe = os.path.join(bindir, argv[0])

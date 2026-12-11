@@ -29,6 +29,12 @@ In Claude Code the same is one command:
 claude mcp add hotato -- uvx hotato-mcp
 ```
 
+If Claude Code then says `Executable not found in $PATH: uvx`, give it the full path:
+
+```bash
+claude mcp add hotato -- "$(command -v uvx)" hotato-mcp
+```
+
 ## 3. Check it works
 
 Ask the server for its tools: it lists `check`, `scan`, `pin`, `prove` and `init`, then `simulate`, `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor` and `ui`.

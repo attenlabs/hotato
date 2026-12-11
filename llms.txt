@@ -44,7 +44,8 @@ docs/COMPARE.md.
 
 ## Start here
 
-- Install: `pip install hotato` (or `uvx hotato ...` for zero-install).
+- Install: `uv tool install hotato` (or `pipx install hotato`; `uvx hotato ...` for zero-install;
+  `pip install hotato` only inside a virtualenv, PEP 668). Check `hotato --version`.
 - One recording to an incident list: `hotato check ./call.wav`.
 - Agent wiring a repo: AGENTS.md (when to use it, the loop, output, exit codes).
 - MCP server: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`); stdio,
@@ -55,7 +56,7 @@ docs/COMPARE.md.
   phone calls stay off until you set `HOTATO_MCP_ALLOW_REMOTE_TARGET=1` or
   `HOTATO_MCP_ALLOW_TELEPHONY=1`; alerts go out only when the call passes
   `send_alerts=true` and the operator has set a destination.
-- Claude Code plugin: `/plugin marketplace add attenlabs/hotato`, then
+- Claude Code plugin, two separate commands: `/plugin marketplace add attenlabs/hotato`, then
   `/plugin install hotato@hotato`. Agent Skills: skills/.
 - Each command's JSON keys: `src/hotato/schema/output.v1.json`.
 - Human quickstart and scope: README.md.

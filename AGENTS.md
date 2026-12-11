@@ -19,13 +19,15 @@ gets dead air and gaps only; talk-over needs the two channels.
 ## Install
 
 ```bash
-pip install hotato                          # the CLI: five commands
+uv tool install hotato                      # the CLI (or: pipx install hotato; pip only inside a venv, PEP 668)
+hotato --version                            # must be the current release; an older one on PATH: remove it
 uvx hotato-mcp                              # the MCP server (or: uvx --from hotato hotato-mcp)
 claude mcp add hotato -- uvx hotato-mcp     # add the server to Claude Code
+claude mcp add hotato -- "$(command -v uvx)" hotato-mcp   # if Claude Code cannot find uvx on its PATH
 ```
 
 Claude Code plugin (the MCP server plus five skills):
-`/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato`.
+two separate commands: `/plugin marketplace add attenlabs/hotato` first, then `/plugin install hotato@hotato`.
 The skills alone, for any Agent Skills client: `npx skills add attenlabs/hotato` (they live in `skills/`).
 
 ## The loop

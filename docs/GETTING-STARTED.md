@@ -14,8 +14,11 @@ of a recording, pins one caught moment as a contract, and re-runs it in CI.
 ### 1. Install
 
 ```bash
-pip install hotato
+uv tool install hotato
 ```
+
+No uv: `pipx install hotato`. No install: `uvx hotato ...`. `pip install hotato` only inside a virtualenv (Ubuntu and Debian refuse it outside one, PEP 668).
+`hotato --version` should print the current release; an older one means an earlier install is first on PATH: remove it.
 
 No account; everything below runs offline until you pull from a platform.
 
