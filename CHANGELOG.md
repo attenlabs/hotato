@@ -8,6 +8,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.3.0](https://github.com/attenlabs/hotato/compare/v2.2.3...v2.3.0) (2026-12-11)
+
+### Added
+- `--brief` on `hotato check`, `hotato pin` and `hotato prove`: a few short lines of text output (each incident with the setting to change, the report and the pin id; the contract created and whether it passes now; the verdict and counts). Every line fits 80 columns. `--format json` is unchanged.
+- `--replay-agent demo` (and `--agent demo` on `contract verify --replay`) runs the bundled stand-in agent with hotato's own interpreter, so trying the loop needs no `python` path. `demo:buggy` runs the version that keeps talking.
+
+### Documentation
+- README: a first screen with the core loop recorded from `--brief` output, CI and coding-agent setup ahead of the reference sections, and one dark look for every animation.
+
 ## [2.2.3](https://github.com/attenlabs/hotato/compare/v2.2.2...v2.2.3) (2026-12-11)
 
 ### Documentation

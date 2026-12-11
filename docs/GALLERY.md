@@ -13,6 +13,18 @@ it:
   [`assets/hotato-demo-report.html`](assets/hotato-demo-report.html)
 - Terminal walkthrough: [`assets/hotato-demo.gif`](assets/hotato-demo.gif)
 
+## The README animations
+
+One look for all of them: the report's dark ground, one window frame, one width.
+`make readme-media` (scripts/render_readme_media.sh) re-records every one from
+hotato's own output on the bundled call.
+
+- The core loop, check to pin to prove: [`media/hotato-check-demo.gif`](media/hotato-check-demo.gif)
+- The HTML report and its call drawer: [`media/hotato-report-drawer.gif`](media/hotato-report-drawer.gif)
+- Red-team probes against a deliberately leaky stand-in agent: [`media/hotato-toolbox-demo.gif`](media/hotato-toolbox-demo.gif)
+- The loop diagram, one dark panel in both themes: [`media/flow.svg`](media/flow.svg).
+  Rendered by `python3 scripts/render_brand_art.py --fonts DIR`.
+
 ## Trust gallery: eight input conditions, eight verdicts
 
 The full worked set, with verbatim CLI output for every row of the

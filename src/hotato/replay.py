@@ -132,6 +132,14 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         raise ValueError("--agent needs a replay target: cmd:<command>, ws://host:port/path, "
                          "livekit:ws://host:port or pipecat:ws://host:port")
     spec = spec.strip()
+    if spec in ("demo", "demo:fixed", "demo:buggy"):
+        # The bundled stand-in agent (hotato.demo_agent), run with the
+        # interpreter running hotato now: `demo` and `demo:fixed` yield to
+        # the caller, `demo:buggy` keeps talking. Same as the cmd: form
+        # `hotato pin` prints, without the interpreter path to type.
+        from .demo_agent import demo_replay_target
+        mode = "--buggy" if spec == "demo:buggy" else "--fixed"
+        spec = demo_replay_target(mode)
     if spec.startswith("livekit:") or spec.startswith("pipecat:"):
         from . import replay_stacks as _stacks
         prefix, rest = spec.split(":", 1)

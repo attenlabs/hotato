@@ -28,7 +28,7 @@ export HOTATO_NO_BROWSER := 1
 # Order matters: llms-full.txt is built last from the files the others write.
 GENERATORS := sync_core_loop sync_skills build_cli_doc build_retired_doc build_pypi_readme build_llms_full
 
-.PHONY: ready gen gen-check lint test smoke clean-stamp release-sync
+.PHONY: ready gen gen-check lint test smoke clean-stamp release-sync readme-media
 
 ready: clean-stamp
 	@test -z "$$(git status --porcelain --untracked-files=no)" || \
@@ -91,3 +91,7 @@ release-sync:
 	$(PY) scripts/sync_version.py
 	$(MAKE) smoke
 	$(MAKE) gen
+
+# Re-render the README animations from hotato's own output (needs vhs, node + playwright).
+readme-media:
+	scripts/render_readme_media.sh
