@@ -708,6 +708,13 @@ _FOLDED_FLAGS = {
         ("--assistant-id", dict(metavar="ID", help="with --fix-plan: read this assistant's current setting first")),
         ("--agent-id", dict(metavar="ID", help="with --fix-plan: read this agent's current setting first")),
         ("--config", dict(metavar="FILE", help="with --fix-plan: read the setting from this config file")),
+        ("--dump-frames", dict(metavar="PATH", help="with --onset: write the per-frame evidence (t_sec, "
+                                                   "per-channel dBFS, active flags, threshold, noise floor) "
+                                                   "to PATH as JSON")),
+        ("--embed-audio", dict(action="store_true", help="with --out on one recording: embed the scored audio "
+                                                         "under each timeline as an inline WAV (HTML only)")),
+        ("--no-fail", dict(action="store_true", help="with --onset, or --out on one recording: always exit 0 "
+                                                     "(report, do not fail CI)")),
     ],
     "scan": [
         ("--from", dict(metavar="STACK", help="pull recent calls from a voice stack and write the health report "
@@ -740,6 +747,12 @@ _FOLDED_FLAGS = {
         ("--url", dict(metavar="URL", help="with --badge: the public raw URL of the badge file")),
         ("--candidate", dict(metavar="hash|verify", help="hash or verify the candidate's identity")),
         ("--tolerances", dict(metavar="FILE", help="with --before and --after: the tolerance file")),
+        ("--onset", dict(metavar="SECONDS", help="with --before/--after WAV: the caller onset for both takes "
+                                                 "(else detected per take)")),
+        ("--before-onset", dict(metavar="SECONDS", help="with --before/--after WAV: the onset of the before take")),
+        ("--after-onset", dict(metavar="SECONDS", help="with --before/--after WAV: the onset of the after take")),
+        ("--expect", dict(choices=("yield", "hold"), help="with --before/--after WAV: the behaviour expected at "
+                                                          "the onset (default yield)")),
     ],
 }
 

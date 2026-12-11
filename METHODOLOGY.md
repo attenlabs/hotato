@@ -480,7 +480,7 @@ end-to-end and catches regressions (a threshold change that moves a number shows
 up immediately against the frozen golden output). It is **not** production audio
 , no real accents, codecs, packet loss, or room acoustics. For validity on your
 system, bring **10-15 of your own labelled calls** (two-channel where you can
-get it) and run them through the same `run` / `--dump-frames` path; see
+get it) and run them through the same `hotato check --onset ... --dump-frames` path; see
 `CONTRIBUTING.md` and `docs/CORPUS-GOVERNANCE.md`.
 
 ## Say-do verification methodology
@@ -533,7 +533,7 @@ reference-agent suite above. Reliability aggregates repeated runs as
 
 ## How to verify a score on your own recordings
 
-1. Run `--dump-frames out.json` on the recording. Read the per-channel
+1. Run `hotato check call.wav --onset SECONDS --expect yield --dump-frames out.json`. Read the per-channel
  `*_threshold_db` and `*_noise_floor_db` from the header, and confirm
  `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, or the -60 dBFS
  gate) matches your levels.

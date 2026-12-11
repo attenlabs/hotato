@@ -9,7 +9,7 @@ credentials.
 - Schedule: `.github/workflows/truth-check.yml`, daily at 05:17 UTC, and by hand
   (`workflow_dispatch`).
 - On a FAIL the run fails, and one open issue labelled `truth-check` is created or commented
-  on with the table of results.
+  on with the table of results. A run with no FAIL closes that issue with a link to the run.
 
 ## The checks
 
