@@ -44,8 +44,8 @@
 #     failure never changes the gate.
 #   - every input is passed to python through the environment and used as an
 #     argv token; no input string is ever shell evaluated.
-name: hotato turn-taking gate
-description: "Gate CI on your voice agent's turn-taking: re-score the pinned hotato contracts offline."
+name: hotato voice agent tests
+description: "Re-scores your pinned voice agent calls offline. The pull request stays red while any still fails."
 author: Attention Labs
 branding:
   icon: check-circle

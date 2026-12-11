@@ -1,5 +1,5 @@
-"""hotato: your voice agent cuts callers off. hotato finds where on your real calls,
-tells you which setting to change, and proves the fix in CI.
+"""hotato: your voice agent talks over people. hotato has the timestamps. It finds
+where on your real calls, names the setting to change, and proves the fix in CI.
 
 Five commands, one loop, on two-channel call audio:
 

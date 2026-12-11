@@ -2922,17 +2922,14 @@ def build_parser(include_registered: bool = True,
     p = argparse.ArgumentParser(
         prog="hotato",
         description=(
-            "Your voice agent cuts callers off.\n"
-            "hotato finds where on your real calls, tells you which setting to change, "
+            "Your voice agent talks over people. hotato has the timestamps.\n"
+            "It finds where on your real calls, names the setting to change, "
             "and proves the fix in CI.\n\n"
             + _get_started_block()
             + "\n\n"
-            "It reads a call recording on your machine; scoring runs offline, and hotato\n"
-            "connects out only to services you configure (your voice platform, your\n"
-            "alert channel). Caller on one channel and agent on the other gives\n"
-            "talk-over and barge-in; a mono file gets silence timing.\n"
-            "It lists talk-over, missed barge-in, stopped for a backchannel, dead air\n"
-            "and slow reply, with measured timings and no accuracy percentage. MIT."
+            "Reads call recordings on your machine. Scoring runs offline; hotato connects\n"
+            "out only to services you configure. Caller and agent on separate channels\n"
+            "gives talk-over and barge-in; a mono file gets silence timing only. MIT."
         ),
         epilog=(
             "Pull from a platform: hotato scan --from STACK (vapi, retell, twilio, telnyx,\n"

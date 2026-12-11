@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hotato"
 version = "2.3.0"
-description = "Open-source test suite for voice agents: simulated callers, red teaming and CI regression tests. Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI."
+description = "Voice agent testing for Vapi, Retell, LiveKit and Pipecat: finds where your agent talks over callers, names the setting, proves the fix in CI."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
 # on purpose -- an upper pin (e.g. <3.14) locks installs out of new interpreters

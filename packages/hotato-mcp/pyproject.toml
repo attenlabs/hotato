@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hotato-mcp"
 version = "2.3.0"
-description = "The hotato MCP server under its own name, so `uvx hotato-mcp` works. A thin launcher for hotato."
+description = "MCP server for voice agent testing (Vapi, Retell, LiveKit, Pipecat): find where an agent talks over callers, pin it, prove the fix in CI."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
+> Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to change, and proves the fix in CI.
 
 hotato reads a two-channel call recording (caller on one channel, agent on the
 other) and lists where the agent talked over or cut off the caller, with

@@ -88,7 +88,7 @@ def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
 
 def test_readme_names_the_measured_edge():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert text.index("## Quickstart") < text.index("## Why it is different")
+    assert text.index("## Quickstart") < text.index("## Measured, not guessed")
     assert "median error between measured caller-onset and the human word-alignment label is **20 ms**" in text
 
 
