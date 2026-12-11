@@ -2,7 +2,7 @@ voice-agents
 voice-ai
 ai-agents
 conversational-ai
-voice-ai-testing
+voice-agent
 testing
 regression-testing
 llm-evaluation
@@ -17,4 +17,4 @@ agent-skills
 pipecat
 livekit
 vapi
-turn-taking
+ai-testing

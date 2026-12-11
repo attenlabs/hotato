@@ -2,7 +2,8 @@
 # Colours: src/hotato/theme.py (the palette hotato.dev and the HTML report use).
 Set Shell "bash"
 Set FontFamily "Spline Sans Mono"
-Set FontSize 23
+# 21 px gives 85 columns in the 1152 px frame, so an 80-column line never wraps.
+Set FontSize 21
 Set LineHeight 1.35
 Set Width 1152
 Set Height 540

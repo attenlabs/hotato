@@ -20,7 +20,7 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "LICENSES/*.txt"]
 authors = [{ name = "Attention Labs, Inc." }]
 keywords = [
-    "hotato", "voice-ai", "voice-agents", "voice-agent-testing", "voice-ai-testing",
+    "hotato", "voice-ai", "voice-agents", "voice-agent", "voice-agent-testing", "voice-ai-testing", "ai-testing",
     "ai-agents", "conversational-ai", "agent-testing", "evals", "llm-evaluation",
     "red-teaming", "simulation", "regression-testing", "ci", "github-actions", "pytest",
     "offline", "barge-in", "interruption", "talk-over", "turn-taking", "dead-air", "latency",

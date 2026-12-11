@@ -3,7 +3,7 @@
 # Re-render every animation the README shows, from hotato's own output, in one
 # look (docs/media/src/theme.tape + docs/media/src/frame.py):
 #
-#   docs/media/hotato-check-demo.gif    check -> pin -> prove (red) -> prove (green)
+#   docs/media/hotato-check-demo.gif    check -> pin -> prove (red) -> prove (green), --brief
 #   docs/media/hotato-toolbox-demo.gif  redteam against a deliberately leaky stand-in
 #   docs/media/hotato-report-drawer.gif the HTML report check --demo writes, dark theme
 #
@@ -51,10 +51,10 @@ trap 'rm -rf "$GUARD"; [ -n "${AGENT_PID:-}" ] && kill "$AGENT_PID" 2>/dev/null 
 (
   cd "$GUARD"
   export PATH="$HOTATO_DEMO/.venv/bin:$PATH"
-  hotato check --demo --platform vapi
-  hotato pin apx-6b6440627a76
-  hotato prove --contracts contracts && { echo "guard: frozen prove should fail" >&2; exit 1; }
-  hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+  hotato check --demo --brief
+  hotato pin apx-6b6440627a76 --brief
+  hotato prove --contracts contracts --brief && { echo "guard: frozen prove should fail" >&2; exit 1; }
+  hotato prove --contracts contracts --brief --replay-agent demo
 ) > "$GUARD/log" 2>&1 || { cat "$GUARD/log" >&2; echo "GUARD FAILED: the hero battery did not run clean" >&2; exit 1; }
 if grep -nE '^[[:space:]]*error:' "$GUARD/log"; then
   echo "GUARD FAILED: a step printed an error line" >&2; exit 1
