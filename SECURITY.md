@@ -11,21 +11,26 @@ we do with a report and which versions get fixes. It applies to:
 The package sends **no telemetry**. `pip install hotato` pulls zero runtime
 dependencies, so the core is standard-library Python with nothing to phone home.
 
-Your call recordings stay on your machine. Scoring, scanning, input-health
-checks, reports, fixtures, comparison, verification, diagnosis, plans, patches,
-and demos are **offline**: they read the local files you point them at and write
-local files, and open no sockets.
+Hotato does not upload your call recordings by default. Scoring, scanning a
+folder, input-health checks, reports, fixtures, comparison, verification,
+diagnosis, plans, patches and demos are **offline**: they read the local files
+you point them at and write local files, and open no sockets. The exceptions
+are the flags below that name a service (`--otel`, `--replay-agent`, `--notify`).
 
 Network access happens only when you explicitly run a command or pass a flag
 whose job is to reach out, and only to a service you configured:
 
 - `connect` stores a platform's credentials locally at mode `0600` (no audio moves).
-- `scan --from STACK` and `monitor run --stack STACK` fetch recordings from a
-  platform **you** connected.
+- `scan --from STACK` and `monitor run --stack STACK` call a platform **you**
+  connected with your stored credentials and download its recordings to your
+  machine.
 - `ingest` handles one call-completed webhook event per run. It treats the
   payload as data, never as instructions. It downloads only http(s)
   recording URLs, refuses private, loopback and cloud-metadata addresses, and,
   when you set `HOTATO_INGEST_ALLOWED_HOSTS`, only hosts on that list.
+- `contract verify --notify URL` posts a run summary to the URL you pass.
+- `check --otel` (or `HOTATO_OTEL_EXPORT=1`) exports one trace per call to the
+  OpenTelemetry endpoint you set: incident kinds and timing numbers, never audio.
 - `monitor` sends an alert only to a Slack, Teams, webhook, PagerDuty or email
   destination you set.
 - `cloud push` posts results to the team server URL you pass.
@@ -35,9 +40,13 @@ whose job is to reach out, and only to a service you configured:
   unless you pass `--host`.
 
 **Hotato never mutates production by default, never uploads your recordings
-off-box by default, and never uses a webhook payload as instructions.** The single
-off-box audio path is the hosted `--diarizer pyannoteai` backend, which requires
-an explicit `--egress-opt-in` flag; the default diarizer is local.
+off-box by default, and never uses a webhook payload as instructions.** Audio
+leaves the machine only on a path you switch on: the hosted
+`--diarizer pyannoteai` backend (needs `--egress-opt-in`; the default diarizer
+is local), a remote `--replay-agent` target (needs `--replay-allow-remote`), and
+the team server's Cloud Storage bucket (`HOTATO_CLOUD_ARTIFACT_BUCKET`). Model
+calls (`judge`, `generate`, `redteam --judge llm`) go to a local model unless
+you pass an explicit opt-in (`--judge-egress-opt-in`, `HOTATO_LLM_ALLOW_REMOTE=1`).
 
 **Proxy env vars are honored; TLS is never disabled.** Hotato's HTTP calls
 follow the standard `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` convention, like
