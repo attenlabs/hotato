@@ -17,7 +17,7 @@ cd sdk/typescript
 npm install && npm run build
 ```
 
-The client launches `hotato` from PATH (`pip install hotato`). `hotatoBin` accepts any launcher:
+The client launches `hotato` from PATH (`uv tool install hotato`). `hotatoBin` accepts any launcher:
 
 ```ts
 const suite = await runSuite({ hotatoBin: "uvx hotato" });

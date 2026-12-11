@@ -8,6 +8,14 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.3.1](https://github.com/attenlabs/hotato/compare/v2.3.0...v2.3.1) (2026-12-11)
+
+### Documentation
+- First-run install path: README, `docs/GETTING-STARTED.md`, `AGENTS.md` and `llms-install.md` lead with `uv tool install hotato`, check the installed version, fall back to a `uvx` PATH hint, and show the Claude Code plugin as two commands. Works on systems where `pip install` is blocked (PEP 668) (#251).
+- Wording: "no audio leaves the machine" is now "scoring runs offline; hotato connects only to services you configure", since hosted diarizers and platform connectors exist. Applies to the CLI help, `docs/AUTOPSY.md` and the module docstrings.
+- `llms.txt` counts the five bundled Agent Skills (it said three) and lists them.
+- The PyPI package description leads with the tagline; it and the Context7 docs index name Twilio next to Vapi, Retell, LiveKit and Pipecat.
+
 ## [2.3.0](https://github.com/attenlabs/hotato/compare/v2.2.3...v2.3.0) (2026-12-11)
 
 ### Added

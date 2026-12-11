@@ -5,7 +5,7 @@ no flags required: a WAV reads natively, an mp3/m4a converts through ffmpeg
 when it is on PATH, and the output is the incident list -- barge-in,
 talk-over, dead air, latency spikes -- each with a timestamp and the measured
 magnitude, plus ONE self-contained HTML report (waveform, incident markers,
-per-incident cards). Everything runs offline; no audio leaves the machine.
+per-incident cards). Scoring runs offline; hotato connects only to services you configure.
 
 Two analysis modes, split by what the recording physically supports:
 
@@ -922,7 +922,7 @@ def quick_start_text() -> str:
         "magnitude,\n"
         "plus a self-contained HTML report. WAV reads natively; mp3/m4a "
         "convert\n"
-        "through ffmpeg. Offline; no audio leaves the machine.\n"
+        "through ffmpeg. Scoring runs offline; hotato connects only to services you configure.\n"
         "\n"
         "Quick start, no recording needed: hotato check --demo"
     )

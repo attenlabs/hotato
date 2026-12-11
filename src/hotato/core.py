@@ -3,9 +3,8 @@
 Both entry points return the SAME machine-readable dict (see ``README.md`` for
 the schema) so an agent or a CI job can consume one shape regardless of mode.
 
-Everything here runs fully offline. No audio, transcript, or result ever leaves
-the machine: the only I/O is reading the WAV files you point at and reading the
-bundled scenario labels shipped inside this package.
+Scoring here runs offline: the only I/O is reading the WAV files you point at
+and reading the bundled scenario labels shipped inside this package.
 
 The scoring itself is delegated unchanged to the vendored ``_engine`` (the MIT
 ``barge_scoring`` engine: energy-VAD framing + three objective timing signals).

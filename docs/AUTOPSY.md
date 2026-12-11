@@ -21,7 +21,7 @@ hotato check : call.wav  (12.0s, 2 channels, stereo)
 
 WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
-Everything runs offline; no audio leaves the machine. `hotato check`
+Scoring runs offline; hotato connects only to services you configure. `hotato check`
 with no recording prints the quick start on the bundled rendered example.
 
 ## Quick start from your platform (Vapi, Retell, Twilio, Telnyx, Bland, Synthflow, Millis, ElevenLabs, Cartesia)

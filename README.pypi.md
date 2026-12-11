@@ -51,7 +51,7 @@ A first finding in under a minute.
 
    No uv: `pipx install hotato`. No install at all: put `uvx` in front, as in `uvx hotato check --demo`.
    Use `pip install hotato` only inside a virtualenv; Ubuntu and Debian refuse it outside one (PEP 668, "externally-managed-environment").
-   `hotato --version` should print the current release. An older version means an earlier install is first on PATH: remove it (for a `pip --user` one, `pip uninstall hotato`).
+   `hotato --version` should print the current release. An older version means an earlier install is first on PATH: remove it (for a `pip --user` one on Ubuntu or Debian, `python3 -m pip uninstall --break-system-packages hotato`). Upgrade later with `uv tool upgrade hotato`.
 
 2. **Try the demo.** A bundled call where the caller cuts in and the agent keeps talking.
 
@@ -124,10 +124,10 @@ A first finding in under a minute.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.3.0
+         - uses: attenlabs/hotato@v2.3.1
            with:
              contracts: contracts/
-             hotato-version: 2.3.0
+             hotato-version: 2.3.1
    ```
 
    <details>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato-mcp"
-version = "2.3.0"
+version = "2.3.1"
 description = "MCP server for voice agent testing (Vapi, Retell, LiveKit, Pipecat): find where an agent talks over callers, pin it, prove the fix in CI."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Natural Language :: English",
 ]
-dependencies = ["hotato>=2.3.0"]
+dependencies = ["hotato>=2.3.1"]
 
 [project.scripts]
 hotato-mcp = "hotato_mcp:main"

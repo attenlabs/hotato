@@ -6,7 +6,7 @@
     # run the bundled 8-scenario battery; exits non-zero on any regression (for CI)
     uvx hotato run --suite barge-in --stack pipecat --format json
 
-Everything runs offline; no audio leaves the machine.
+Scoring runs offline; hotato connects only to services you configure.
 """
 
 from __future__ import annotations
@@ -2963,14 +2963,14 @@ def build_parser(include_registered: bool = True,
         help="score one recording, or run the synthetic self-test battery",
         description=(
             "Score one dual-channel recording's turn-taking, or run the "
-            "bundled synthetic self-test battery. Offline; no audio leaves "
-            "the machine. There is no accuracy percentage anywhere: results "
-            "are reproducible timing measurements with every threshold "
+            "bundled synthetic self-test battery. Scoring runs offline; hotato "
+            "connects only to services you configure. There is no accuracy "
+            "percentage anywhere: results are reproducible timing measurements with every threshold "
             "exposed and every frame inspectable (see --dump-frames)."
         ),
         epilog=(
             _exit_codes_epilog("run") + "\n\n"
-            "Offline: runs locally; no audio leaves the machine. There is no "
+            "Scoring runs offline; hotato connects only to services you configure. There is no "
             "accuracy percentage anywhere -- results are reproducible timing "
             "measurements with every threshold exposed and every frame inspectable "
             "(see --dump-frames).\n\n" + _LABEL_NOTE
@@ -4187,7 +4187,7 @@ def build_parser(include_registered: bool = True,
             "requested against the caller onset and how long audio took to "
             "stop, or the tool-call and first-token time inside a gap. Only "
             "what the spans show; no cause is named. "
-            "Offline; no audio leaves the machine."
+            "Scoring runs offline; hotato connects only to services you configure."
         ),
         epilog=(
             _exit_codes_epilog("check") + "\n\n"

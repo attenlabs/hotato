@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "hotato",
-  "description": "Voice agent testing for Vapi, Retell, LiveKit and Pipecat: finds where your agent talks over callers in call recordings, names the setting to change, and keeps CI red until the fix holds. CLI and MCP server, offline scoring, MIT.",
+  "description": "Voice agent testing for Vapi, Retell, LiveKit, Pipecat and Twilio: finds where your agent talks over callers in call recordings, names the setting to change, and keeps CI red until the fix holds. CLI and MCP server, offline scoring, MIT.",
   "excludeFolders": [
     "src",
     "tests",
