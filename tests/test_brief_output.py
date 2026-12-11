@@ -24,7 +24,7 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
     rc, out, err = _run(capsys, ["check", "--demo", "--brief"])
     assert rc == 0
     assert err == ""  # the bundled-file notice stays out of the brief view
-    lines = out.splitlines()
+    lines = out.replace("\\", "/").splitlines()  # paths print natively; compare in POSIX form
     assert lines[0].startswith("[CRITICAL] BARGE-IN  t=2.00s  overlap=2.48s")
     assert lines[1] == "  change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s"
     assert lines[2].startswith("report: hotato-output/autopsy-apx-")
@@ -33,7 +33,7 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
 
     rc, out, _ = _run(capsys, ["pin", apx, "--brief"])
     assert rc == 0
-    assert out.strip() == ("pinned: contracts/pin-6b6440627a76-1-barge-in.hotato"
+    assert out.strip().replace("\\", "/") == ("pinned: contracts/pin-6b6440627a76-1-barge-in.hotato"
                            "  (expect yield, fails now)")
 
     rc, out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief"])
