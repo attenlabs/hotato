@@ -1,4 +1,7 @@
-"""docs/good-first-issues.md lists nine concrete tasks and CONTRIBUTING.md links it."""
+"""docs/good-first-issues.md lists concrete tasks and CONTRIBUTING.md links it.
+
+The count is not pinned: a task leaves the list when its fix lands.
+"""
 
 import re
 from pathlib import Path
@@ -13,9 +16,12 @@ def _tasks():
     return parts
 
 
-def test_nine_tasks_each_with_where_what_done():
+def test_tasks_numbered_in_order_each_with_where_what_done():
+    text = DOC.read_text(encoding="utf-8")
+    numbers = [int(n) for n in re.findall(r"^### (\d+)\. ", text, flags=re.M)]
+    assert numbers == list(range(1, len(numbers) + 1)), numbers
     tasks = _tasks()
-    assert len(tasks) == 9
+    assert tasks
     for body in tasks:
         assert "- **Where:**" in body
         assert "- **What:**" in body

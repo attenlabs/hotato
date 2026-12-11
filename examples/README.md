@@ -4,9 +4,9 @@ These fixtures live outside the shipped `hotato` package. The bundled `barge-in`
 battery inside the package stays at exactly 8 scenarios.
 
 Everything here is additive: extra labelled reference scenarios you run with
-`run_suite(scenarios_dir=..., audio_dir=...)` (or the CLI's `--scenarios` /
-`--audio`) to exercise dimensions beyond the 8-scenario smoke test, and to see
-what specific failures look like.
+`run_suite(scenarios_dir=..., audio_dir=...)` (or one call at a time with
+`hotato check WAV --onset SECONDS --expect yield|hold`) to exercise dimensions
+beyond the 8-scenario smoke test, and to see what specific failures look like.
 
 The audio here is synthetic speech: a caller voice and an agent voice
 (text-to-speech) saying each scenario's lines on its exact segment timings; see
@@ -33,19 +33,44 @@ offline against the sample call bundled with hotato (`pytest -q tests`).
 
 ## Layout
 
+Every folder under `examples/`, one line each:
+
 ```
 examples/
   render_examples.py            # deterministic renderer (stdlib + the vendored engine)
   speech/                       # spoken lines, TTS stems and voice_clips.py (one command re-voices every clip)
   scenarios/                    # good-reference labels (all PASS)
   audio/                        # rendered <id>.example.wav (stereo) + <id>.caller.wav (mono)
-  funnel-demo/
-    scenarios/                  # a deliberately-bad agent battery (all FAIL, on purpose)
+  autopsy/                      # three rendered bad calls for hotato check: barge-in, dead air, talk-over
+  funnel-demo/                  # a deliberately-bad agent battery (all FAIL, on purpose)
+    scenarios/
     audio/
-  full-duplex/
-    scenarios/                  # a barge-in pass/fail pair under sustained simultaneous speech
+  full-duplex/                  # a barge-in pass/fail pair under sustained simultaneous speech
+    scenarios/
     audio/
+  demo/                         # run-demo.sh: the site walkthrough, run against funnel-demo/
+  bad-call-to-ci/               # one bad call to a CI gate, offline, on the packaged demo battery
+  verify-policy/                # hotato.verify.yaml: a PASS/FAIL gate on prove's before/after rollup
+  otel-export/                  # send one call's findings to Langfuse, Phoenix, LangSmith or any OTLP collector
+  vapi/                         # score a Vapi call: offline first, then your account
+  retell/                       # score a Retell call: offline first, then your account
+  twilio/                       # score a Twilio call: offline first, then your account
+  pipecat-eval/                 # score a Pipecat bot: offline first, then a bot recorder and a pytest
+  livekit-pytest/               # a LiveKit Agents audio test with one turn-taking assertion
+  livekit-starter/              # a minimal LiveKit agent repo with hotato wired in
+  pipecat-starter/              # a minimal Pipecat repo with hotato wired in
 ```
+
+Each folder's own README says what to run and what it prints:
+[autopsy](autopsy/README.md), [funnel-demo](funnel-demo/README.md),
+[full-duplex](full-duplex/README.md), [demo](demo/README.md),
+[bad-call-to-ci](bad-call-to-ci/README.md),
+[verify-policy](verify-policy/README.md), [otel-export](otel-export/README.md),
+[vapi](vapi/README.md), [retell](retell/README.md), [twilio](twilio/README.md),
+[pipecat-eval](pipecat-eval/README.md),
+[livekit-pytest](livekit-pytest/README.md),
+[livekit-starter](livekit-starter/README.md),
+[pipecat-starter](pipecat-starter/README.md) and [speech](speech/README.md).
 
 ## Scenarios
 
@@ -96,8 +121,11 @@ Because fixing one failure means raising the interruption threshold and fixing
 the other means lowering it, the suite-level funnel pointer fires. Its message
 contains no numbers by design.
 
-The same fixtures also ship inside the package as `hotato check --demo --all`: `uvx hotato check --demo --all`
-runs this battery and opens its visual report with zero checkout.
+The same two scenario ids also ship inside the package as `hotato check --demo --all`:
+`uvx hotato check --demo --all` runs that battery and writes its visual report
+with zero checkout. Its `fd-01` is the same file as here; its `fd-02` is a
+role-played call recorded on Vapi's defaults. See
+[funnel-demo/README.md](funnel-demo/README.md).
 
 ### full-duplex/: overlap then yield, vs sustained talk-over: `full-duplex/scenarios/fdx-*`
 

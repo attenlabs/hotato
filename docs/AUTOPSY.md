@@ -437,9 +437,9 @@ Three deterministic rendered example calls live in `examples/autopsy/`
 rendered demonstrations of the failure patterns, one each:
 
 ```bash
-hotato check examples /autopsy/audio/autopsy-01-barge-in-say-do.example.wav
-hotato check examples /autopsy/audio/autopsy-02-latency-dead-air.example.wav
-hotato check examples /autopsy/audio/autopsy-03-talk-over.example.wav
+hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
+hotato check examples/autopsy/audio/autopsy-02-latency-dead-air.example.wav
+hotato check examples/autopsy/audio/autopsy-03-talk-over.example.wav
 ```
 
 ## From an incident to a regression gate
