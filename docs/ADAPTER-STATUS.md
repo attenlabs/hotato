@@ -43,6 +43,7 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
   - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
   - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`

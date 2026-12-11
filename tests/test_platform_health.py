@@ -24,8 +24,7 @@ here:
     the run actually had, and a lane whose evidence was absent from the
     run never renders as assessed;
   * a missing API key is one actionable line (export the env var or hotato
-    connect); retell without --call-id refuses (no fabricated list
-    endpoint); an empty window refuses; an all-fetch-failed pull refuses;
+    connect); an empty window refuses; an all-fetch-failed pull refuses;
   * bland / synthflow / millis (mono/mixed by spec) run autopsy's
     measured-confidence mono path -- the health check works, the scope
     line is stated, and the report carries the observations block without
