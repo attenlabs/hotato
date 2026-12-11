@@ -22,7 +22,7 @@ hotato's own output on the bundled call.
 - The core loop, check to pin to prove: [`media/hotato-check-demo.gif`](media/hotato-check-demo.gif)
 - The HTML report and its call drawer: [`media/hotato-report-drawer.gif`](media/hotato-report-drawer.gif)
 - Red-team probes against a deliberately leaky stand-in agent: [`media/hotato-toolbox-demo.gif`](media/hotato-toolbox-demo.gif)
-- The loop diagram, dark and light: [`media/flow-dark.svg`](media/flow-dark.svg), [`media/flow-light.svg`](media/flow-light.svg).
+- The loop diagram, one dark panel in both themes: [`media/flow.svg`](media/flow.svg).
   Rendered by `python3 scripts/render_brand_art.py --fonts DIR`.
 
 ## Trust gallery: eight input conditions, eight verdicts

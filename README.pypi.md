@@ -16,7 +16,6 @@ Works with Vapi, Retell, Twilio, LiveKit and Pipecat. MCP server for Claude Code
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&color=30363d&label=python)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-[![Discussions](https://img.shields.io/github/discussions/attenlabs/hotato?style=flat-square&color=30363d)](https://github.com/attenlabs/hotato/discussions)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/attenlabs/hotato)
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif" alt="hotato check finds the moment a voice agent talks over the caller and names the Vapi setting to change; hotato pin saves it as a test; hotato prove fails CI on it, then passes once the agent yields" width="900">
@@ -31,7 +30,7 @@ uvx hotato check --demo
 
 | **In CI** | **In your coding agent** |
 |---|---|
-| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](#use-it-in-ci). | `claude mcp add hotato -- uvx hotato-mcp` gives Claude Code or Cursor one tool per job. [Set it up](#use-it-from-a-coding-agent). |
+| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](#mcp-server-and-agent-skills-for-coding-agents). |
 
 ## Quickstart
 
@@ -52,8 +51,11 @@ No account; it runs offline.
 
    ```text
    hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
+     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
      [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+         the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
          change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+     1 incident: 1 critical, 0 warning
      report: hotato-output/autopsy-apx-6b6440627a76.html
      pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
    ```
@@ -159,12 +161,9 @@ As `hotato --help` lists them:
 **Every command** takes `--format json`.
 **Exit codes:** 0 pass, 1 fail, 2 refused. All flags: [docs/CLI.md](https://github.com/attenlabs/hotato/blob/main/docs/CLI.md).
 
-## Use it in CI
+## Voice agent regression tests in CI
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/flow-dark.svg">
-  <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/flow-light.svg" alt="The loop: a call (a recording or scan --from vapi), then hotato check (the finding and the setting), then hotato pin (a contract in your repo), then hotato prove (CI red until it is fixed)" width="900">
-</picture>
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/flow.svg" alt="The loop: a call (a recording or scan --from vapi), then hotato check (the finding and the setting), then hotato pin (a contract in your repo), then hotato prove (CI red until it is fixed)" width="900">
 
 - **Pin** a bad call once. It becomes a contract file in your repo.
 - **Prove** runs on every pull request through the GitHub Action. The yaml is in [Quickstart step 5](#quickstart).
@@ -181,14 +180,20 @@ The badge URL comes from your GitHub remote. Outside a GitHub checkout, add `--u
 
 </details>
 
-## Use it from a coding agent
+## MCP server and Agent Skills for coding agents
 
 hotato is built to be run by coding agents. [AGENTS.md](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) is written for them.
 
-**MCP server** for Claude Code, Cursor or any MCP client:
+**MCP server** in Claude Code:
 
 ```bash
 claude mcp add hotato -- uvx hotato-mcp
+```
+
+**In Cursor** (`.cursor/mcp.json`) **or any MCP client:**
+
+```json
+{ "mcpServers": { "hotato": { "command": "uvx", "args": ["hotato-mcp"] } } }
 ```
 
 **Claude Code plugin** (the server plus five skills):

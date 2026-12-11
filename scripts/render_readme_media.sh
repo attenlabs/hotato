@@ -64,19 +64,19 @@ grep -q '^PASS' "$GUARD/log" || { echo "GUARD FAILED: the last prove did not pas
 # 3) Hero.
 mkdir -p build; rm -rf build/hero.gif build/toolbox.gif build/report "$HOTATO_DEMO/work"/{contracts,hotato-output,.hotato}
 env -u SHELLOPTS -u BASHOPTS vhs docs/media/src/hero.tape  # snap Chromium fails under an exported set -u
-python3 docs/media/src/frame.py --gif build/hero.gif --label terminal --out docs/media/hotato-check-demo.gif
+python3 docs/media/src/frame.py --gif build/hero.gif --label terminal --poster-last 3500 --out docs/media/hotato-check-demo.gif
 
 # 4) Red team, against the deliberately leaky stand-in.
 python3 docs/media/src/leaky_chat_agent.py 8853 & AGENT_PID=$!
 sleep 0.5
 env -u SHELLOPTS -u BASHOPTS vhs docs/media/src/toolbox.tape  # snap Chromium fails under an exported set -u
 kill "$AGENT_PID"; AGENT_PID=
-python3 docs/media/src/frame.py --gif build/toolbox.gif --label terminal --out docs/media/hotato-toolbox-demo.gif
+python3 docs/media/src/frame.py --gif build/toolbox.gif --label terminal --poster-last 3500 --out docs/media/hotato-toolbox-demo.gif
 
 # 5) The report check --demo wrote in step 3, in its dark theme.
 REPORT="$HOTATO_DEMO/work/hotato-output/autopsy-apx-6b6440627a76.html"
 [ -f "$REPORT" ] || { echo "missing report: $REPORT" >&2; exit 1; }
-node docs/media/src/capture_report.cjs "$REPORT" build/report 1152
+node docs/media/src/capture_report.cjs "$REPORT" build/report 1152 540
 python3 docs/media/src/frame.py --frames build/report \
   --label "hotato-output/autopsy-apx-6b6440627a76.html" --out docs/media/hotato-report-drawer.gif
 

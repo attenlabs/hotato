@@ -77,3 +77,34 @@ def test_readme_gifs_are_dark_on_the_first_and_last_frame():
             im.seek(frame)
             px = im.convert("RGB").getpixel((40, 60))
             assert all(abs(a - b) <= 3 for a, b in zip(px, GROUND)), (p, frame, px)
+
+
+def test_readme_panels_are_dark_in_both_themes():
+    """No light variant of a README panel: a <picture> that swaps in a light
+    image puts a white card between the dark GIFs in GitHub's light theme."""
+    text = open(README, encoding="utf-8").read()
+    assert "prefers-color-scheme: light" not in text
+    for src in re.findall(r'srcset="([^"]+)"', text):
+        assert "docs/media/" not in src or "brand/" in src, f"{src}: media panels have one dark version"
+    svgs = [p for p in _readme_images()
+            if p.lower().endswith(".svg") and p.startswith("docs/media/") and "/brand/" not in p]
+    for p in svgs:
+        body = open(os.path.join(ROOT, p), encoding="utf-8").read()
+        assert 'fill="#0d1117"' in body, f"{p} does not sit on the dark ground #0d1117"
+
+
+def test_readme_gifs_open_on_a_finished_screen():
+    """GitHub shows frame 0 before a GIF loads and to readers with reduced
+    motion, so frame 0 is a finished screen, never an empty terminal: it
+    differs from the plain ground across a good share of its rows."""
+    Image = pytest.importorskip("PIL.Image")
+    for p in _gifs():
+        im = Image.open(os.path.join(ROOT, p)).convert("RGB")
+        w, h = im.size
+        inked = 0
+        for y in range(60, h - 30, 4):
+            row = [im.getpixel((x, y)) for x in range(30, w - 30, 6)]
+            if any(sum(abs(a - b) for a, b in zip(px, GROUND)) > 120 for px in row):
+                inked += 1
+        rows = len(range(60, h - 30, 4))
+        assert inked > rows // 3, f"{p} frame 0 is mostly empty ({inked}/{rows} rows inked)"

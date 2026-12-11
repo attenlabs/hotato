@@ -7,7 +7,7 @@ graphite dots and a muted label, 24 px padding, one width (1200 px).
 Colours come from src/hotato/theme.py, the palette hotato.dev and the HTML
 report use.
 
-    frame.py --gif build/hero.gif --label terminal --out docs/media/hotato-check-demo.gif
+    frame.py --gif build/hero.gif --label terminal --poster-last 3500 --out docs/media/hotato-check-demo.gif
     frame.py --frames DIR --label report.html --out docs/media/hotato-report-drawer.gif
 
 --gif FILE   the GIF a vhs tape wrote (lossless for terminal colours)
@@ -100,6 +100,9 @@ def main() -> int:
     src.add_argument("--frames")
     ap.add_argument("--label", default="terminal")
     ap.add_argument("--hold", type=int, default=0, help="extra ms on the last frame")
+    ap.add_argument("--poster-last", type=int, default=0, metavar="MS",
+                    help="open on the finished screen, held MS: GitHub shows frame 0 "
+                         "before the GIF loads and to readers who turn motion off")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -108,6 +111,10 @@ def main() -> int:
         raise SystemExit("no frames")
     if args.hold:
         frames[-1] = (frames[-1][0], frames[-1][1] + args.hold)
+    if args.poster_last and len(frames) > 1:
+        # The finished screen moves to the front; the loop ends on the frame
+        # before it, so it plays once per loop, not twice in a row.
+        frames = [(frames[-1][0], args.poster_last)] + frames[:-1]
     cw = WIDTH - 2 * PAD
     first = frames[0][0]
     content_h = round(first.height * cw / first.width)

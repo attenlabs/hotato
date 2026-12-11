@@ -5,7 +5,8 @@
     .github/assets/hotato-banner-dark.svg   README banner, dark (GitHub dark mode)
     .github/social-preview.svg              GitHub social card source, 1280x640
     .github/social-preview.png              the card GitHub serves, 1280x640
-    docs/media/flow-dark.svg, flow-light.svg the README's loop diagram (call, check, pin, prove)
+    docs/media/flow.svg                     the README's loop diagram (call, check, pin, prove),
+                                            dark in both themes, in the GIFs' window frame
 
 Every letter is a path, outlined here from the font files with fontTools, so
 the art renders the same in a browser, on GitHub, on PyPI and in librsvg: the
@@ -182,30 +183,44 @@ FLOW = (
 )
 
 
-def flow(bold: Face, mid: Face, mono: Face, dark: bool) -> str:
-    """The loop diagram: four steps, one ember element (the Prove step)."""
-    ink = theme.INK if dark else theme.PAPER_INK
-    muted = theme.MUTED if dark else theme.PAPER_INK_2
-    line = theme.BORDER if dark else theme.PAPER_BORDER
-    fill = theme.SURFACE if dark else theme.PAPER_SURFACE
-    ember = theme.EMBER if dark else "#b73704"
-    box, gap, h = 204, 44, 128
-    W = 4 * box + 3 * gap + 2
+def flow(bold: Face, mid: Face, mono: Face) -> str:
+    """The loop diagram, in the window every README animation shares.
+
+    Same frame as docs/media/src/frame.py: 1200 px wide, the report's ground,
+    a 1 px border, 12 px corners, a 44 px title bar with three graphite dots
+    and a muted label, 24 px padding. Dark in both GitHub themes, like the
+    GIFs beside it. One ember element: the Prove card.
+    """
+    W, pad, bar, radius = 1200, 24, 44, 12
+    gap, card_h, top = 44, 150, bar + 8
+    box = (W - 2 * pad - 3 * gap) // 4
+    H = top + card_h + pad
     label = ", then ".join(f"{t}: {a} ({b})" for t, a, b in FLOW)
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h + 2}" width="{W}" '
-             f'height="{h + 2}" role="img" aria-label="{label}">']
-    for i, (title, cmd, note) in enumerate(FLOW):
-        x = 1 + i * (box + gap)
-        last = title == "Prove"
-        parts.append(f'<rect x="{x}" y="1" width="{box}" height="{h}" rx="12" fill="{fill}" '
-                     f'stroke="{ember if last else line}" stroke-width="{2 if last else 1}"/>')
-        parts.append(f'<path d="{bold.path(title, x + 20, 44, 24, -0.01)}" fill="{ink}"/>')
-        parts.append(f'<path d="{mono.path(cmd, x + 20, 80, 15)}" fill="{ink}"/>')
-        parts.append(f'<path d="{mid.path(note, x + 20, 106, 15)}" fill="{muted}"/>')
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '
+             f'height="{H}" role="img" aria-label="{label}">',
+             f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="{radius}" '
+             f'fill="{theme.GROUND}" stroke="{theme.BORDER}" stroke-width="1"/>']
+    for i in range(3):
+        parts.append(f'<circle cx="{pad + 4 + i * 20}" cy="{bar // 2}" r="6" fill="{theme.BORDER}"/>')
+    title = "the loop"
+    tw = mono.width(title, 14)
+    parts.append(f'<path d="{mono.path(title, (W - tw) / 2, bar / 2 + 5, 14)}" fill="{theme.MUTED}"/>')
+    for i, (name, cmd, note) in enumerate(FLOW):
+        x = pad + i * (box + gap)
+        last = name == "Prove"
+        parts.append(f'<rect x="{x}" y="{top}" width="{box}" height="{card_h}" rx="12" '
+                     f'fill="{theme.SURFACE}" stroke="{theme.EMBER if last else theme.BORDER}" '
+                     f'stroke-width="{2 if last else 1}"/>')
+        parts.append(f'<path d="{bold.path(name, x + 22, top + 50, 30, -0.01)}" fill="{theme.INK}"/>')
+        parts.append(f'<path d="{mono.path(cmd, x + 22, top + 92, 20)}" fill="{theme.INK}"/>')
+        size = 18.0
+        while mid.width(note, size) > box - 44:
+            size -= 0.5
+        parts.append(f'<path d="{mid.path(note, x + 22, top + 124, size)}" fill="{theme.MUTED}"/>')
         if i < 3:
-            ax, ay = x + box + 8, 1 + h // 2
+            ax, ay = x + box + 9, top + card_h // 2
             parts.append(f'<path d="M{ax} {ay}h{gap - 18}m-7 -6l7 6l-7 6" fill="none" '
-                         f'stroke="{muted}" stroke-width="1.6" stroke-linecap="round" '
+                         f'stroke="{theme.MUTED}" stroke-width="1.8" stroke-linecap="round" '
                          f'stroke-linejoin="round"/>')
     parts.append("</svg>\n")
     return "".join(parts)
@@ -234,8 +249,7 @@ def main() -> int:
         os.path.join(GITHUB, "assets", "hotato-banner.svg"): banner(bold, mid, LIGHT_INK, LIGHT_MUTED),
         os.path.join(GITHUB, "assets", "hotato-banner-dark.svg"): banner(bold, mid, theme.INK, theme.MUTED),
         os.path.join(GITHUB, "social-preview.svg"): social(bold, mid, mono),
-        os.path.join(REPO, "docs", "media", "flow-dark.svg"): flow(bold, mid, mono, True),
-        os.path.join(REPO, "docs", "media", "flow-light.svg"): flow(bold, mid, mono, False),
+        os.path.join(REPO, "docs", "media", "flow.svg"): flow(bold, mid, mono),
     }
     for path, svg in out.items():
         with open(path, "w", encoding="utf-8") as fh:

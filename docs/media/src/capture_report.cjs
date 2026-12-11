@@ -3,7 +3,8 @@
 // from the summary to the first incident, then its call drawer opens.
 // Nothing on the page is changed except what a reader does (scroll, open).
 //
-// Usage: node capture_report.cjs REPORT.html OUTDIR [WIDTH]
+// Usage: node capture_report.cjs REPORT.html OUTDIR [WIDTH] [HEIGHT]
+//   WIDTH x HEIGHT is the frame size in pixels (the terminal GIFs' size)
 //   writes OUTDIR/f0000.png ... and OUTDIR/frames.json ([file, ms] pairs)
 // Needs the playwright package (NODE_PATH) and a Chromium (its own, or CHROME=path).
 const { chromium } = require("playwright");
@@ -11,8 +12,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 (async () => {
-  const [report, outDir, widthArg] = process.argv.slice(2);
+  const [report, outDir, widthArg, heightArg] = process.argv.slice(2);
   const width = Number(widthArg || 1152);
+  const height = Number(heightArg || 540);
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   const url = "file://" + path.resolve(report);
@@ -24,7 +26,7 @@ const path = require("node:path");
   await probe.close();
   const pad = 16;
   const clipW = col.width + 2 * pad;
-  const viewH = 600;
+  const viewH = Math.round(height * clipW / width);
   const page = await browser.newPage({
     viewport: { width: 1280, height: viewH }, colorScheme: "dark",
     deviceScaleFactor: width / clipW,
