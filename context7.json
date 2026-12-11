@@ -1,0 +1,32 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "hotato",
+  "description": "Voice agent testing for Vapi, Retell, LiveKit and Pipecat: finds where your agent talks over callers in call recordings, names the setting to change, and keeps CI red until the fix holds. CLI and MCP server, offline scoring, MIT.",
+  "excludeFolders": [
+    "src",
+    "tests",
+    "corpus",
+    "examples",
+    "scripts",
+    "packages",
+    "plugins",
+    "sdk",
+    "spec",
+    "ci",
+    "LICENSES",
+    ".github"
+  ],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "README.pypi.md",
+    "llms-full.txt",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "rules": [
+    "Install with `pip install hotato`; the first finding is `hotato check --demo --platform vapi`.",
+    "The core loop is five commands: check, scan, pin, prove, init. `hotato describe --format json` lists every command and flag.",
+    "The MCP server runs with `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).",
+    "Exit codes: 0 pass, 1 fail, 2 refused (hotato could not tell, so it gives no verdict). Every command takes `--format json`.",
+    "Talk-over and barge-in need caller and agent on separate channels; a mono recording gets silence timing only."
+  ]
+}

@@ -4,11 +4,11 @@
 
 # hotato
 
-**The open-source test suite for voice agents.**
+**Your voice agent talks over people. hotato has the timestamps.**
 
-**Find** the call where your voice agent talked over the caller. **Pin** it as a test. **Prove** the fix in CI.<br>
-Simulated callers, red teaming and regression tests for Vapi, Retell, Twilio, LiveKit and Pipecat agents.<br>
-An MCP server and Agent Skills let Claude Code, Cursor or any MCP client run it for you.
+**Find** the call where your voice agent talked over the caller. **Pin** it as a test. **Prove** the fix in CI.
+
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/report-two-track.png" alt="hotato check on the bundled call: the agent keeps talking 2.48 s after the caller cuts in, the overlap shaded on the caller and agent tracks" width="900">
 
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
@@ -37,14 +37,11 @@ uvx hotato check --demo --brief
 
 | **In CI** | **In your coding agent** |
 |---|---|
-| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](#mcp-server-and-agent-skills-for-coding-agents). |
-
-If hotato finds a bug in your agent, a star helps other voice-agent builders find it.
+| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](https://github.com/attenlabs/hotato#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent). |
 
 ## Quickstart
 
 A first finding in under a minute.
-No account; it runs offline.
 
 1. **Install.**
 
@@ -140,12 +137,28 @@ No account; it runs offline.
 
 The same run step by step, with the pin and prove output: [docs/GETTING-STARTED.md](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md).
 
+## What it catches: talk-over, barge-in, dead air, latency
+
+The transcript shows two tidy turns. The audio shows the talk-over.
+hotato reads each channel of the call and finds those moments to the second.
+
+| Finding | What it means |
+|---|---|
+| **Talk-over** | The agent speaks over the caller, and for how long. |
+| **Missed barge-in** | The caller cut in and the agent did not stop, or stopped late. |
+| **Dead air** | Silent gaps where nobody speaks, each with its timestamp. |
+| **Slow replies** | Latency spikes before the agent answers. |
+
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-report-drawer.gif" alt="The HTML report hotato check writes: the summary, the incident list, then the call drawer with both tracks, the talk-over shaded and the setting to change" width="900">
+
+Every finding names the evidence it stands on. The rules: [docs/EVIDENCE-CONTRACT.md](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md).
+
 ## Voice agent regression tests in CI
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/flow.svg" alt="The loop: a call (a recording or scan --from vapi), then hotato check (the finding and the setting), then hotato pin (a contract in your repo), then hotato prove (CI red until it is fixed)" width="900">
 
 - **Pin** a bad call once. It becomes a contract file in your repo.
-- **Prove** runs on every pull request through the GitHub Action. The yaml is in [Quickstart step 5](#quickstart).
+- **Prove** runs on every pull request through the GitHub Action. The yaml is in [Quickstart step 5](https://github.com/attenlabs/hotato#quickstart).
 - **Red until fixed.** The check fails while the agent still talks over that caller.
 - **One comment per pull request:** add `comment-pr: true` with `pull-requests: write`. It updates in place.
 
@@ -160,9 +173,10 @@ The badge URL comes from your GitHub remote. Outside a GitHub checkout, add `--u
 
 </details>
 
-## MCP server and Agent Skills for coding agents
+## Pass it to your coding agent
 
-hotato is built to be run by coding agents. [AGENTS.md](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) is written for them.
+An MCP server and Agent Skills. Once installed, Claude Code, Cursor or any MCP client runs the loop for you.
+[AGENTS.md](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) is written for them.
 
 **MCP server** in Claude Code:
 
@@ -183,7 +197,7 @@ claude mcp add hotato -- uvx hotato-mcp
 /plugin install hotato@hotato
 ```
 
-- **Agent Skills:** [skills/](https://github.com/attenlabs/hotato/blob/main/skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
+- **Agent Skills:** `npx skills add attenlabs/hotato` installs them in any Agent Skills client. [skills/](https://github.com/attenlabs/hotato/blob/main/skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
 - **In your repo:** `hotato init` adds a hotato section to AGENTS.md and CLAUDE.md, so every agent working there runs the checks.
 - **Machine output:** `--format json` on every command.
 
@@ -196,23 +210,9 @@ claude mcp add hotato -- uvx hotato-mcp
 
 <!-- mcp-name: io.github.attenlabs/hotato -->
 
-## What it catches: talk-over, barge-in, dead air, latency
+## Simulate, red-team, monitor
 
-The transcript shows two tidy turns. The audio shows the talk-over.
-hotato reads each channel of the call and finds those moments to the second.
-
-| Finding | What it means |
-|---|---|
-| **Talk-over** | The agent speaks over the caller, and for how long. |
-| **Missed barge-in** | The caller cut in and the agent did not stop, or stopped late. |
-| **Dead air** | Silent gaps where nobody speaks, each with its timestamp. |
-| **Slow replies** | Latency spikes before the agent answers. |
-
-<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-report-drawer.gif" alt="The HTML report hotato check writes: the summary, the incident list, then the call drawer with both tracks, the talk-over shaded and the setting to change" width="900">
-
-Every finding names the evidence it stands on. The rules: [docs/EVIDENCE-CONTRACT.md](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md).
-
-## What you can do
+Simulated callers, red teaming and regression tests for Vapi, Retell, Twilio, LiveKit and Pipecat agents.
 
 | Job | One command |
 |---|---|
@@ -221,6 +221,7 @@ Every finding names the evidence it stands on. The rules: [docs/EVIDENCE-CONTRAC
 | **Judge** a transcript with a rubric pack | `hotato judge run --pack task-completion --transcript call.json` |
 | **Red-team** the agent | `hotato redteam --chat http://localhost:8080/chat` |
 | **Load-test** over a WebSocket | `hotato load caller run PLAN.json --out ./load --target-ws ws://127.0.0.1:8765/` |
+| **Monitor** production calls and alert | `hotato monitor run --stack vapi --every 5m --rules rules.json --store ./monitor` |
 | **Pin and replay** in CI | `hotato pin apx-<id>` then `hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'` |
 | **Import** tests from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura | `hotato import roark ./roark` |
 
@@ -242,9 +243,9 @@ Every finding names the evidence it stands on. The rules: [docs/EVIDENCE-CONTRAC
 
 </details>
 
-## Why it is different
+## Measured, not guessed
 
-- **Measured, not guessed.** Turn timing comes from the audio, one channel per party, with no LLM. The same recording gives the same verdict, byte for byte.
+- **Deterministic.** Turn timing comes from the audio, one channel per party, with no LLM. The same recording gives the same verdict, byte for byte.
 - **Offline.** Scoring runs on your machine. hotato connects only to services you configure, such as your voice platform. The list: [docs/EGRESS.md](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md).
 - **Zero dependencies.** The core is the Python standard library only.
 - **Checked against people.** On 13 recorded AMI Meeting Corpus clips, the median error between measured caller-onset and the human word-alignment label is **20 ms**. The clips: [corpus/real](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md). The method: [METHODOLOGY.md](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md).
@@ -278,7 +279,7 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](https://github.com/attenlabs/hotat
 | | hotato | Hosted testing platforms |
 |---|---|---|
 | **Where the call audio lives** | your machine or VPC | the vendor's service |
-| **Price at scale** | free, MIT, any volume | metered per seat, run or event |
+| **Price at scale** | $0 at any volume | metered per seat, run or event |
 | **Turn timing from two-channel audio** | built in, deterministic | varies by platform |
 | **CI gate on a pinned call** | built in | platform-specific |
 | **Works offline** | yes | often needs the service |
@@ -289,13 +290,6 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](https://github.com/attenlabs/hotat
 The two compose. Full comparison: [docs/COMPARE.md](https://github.com/attenlabs/hotato/blob/main/docs/COMPARE.md).
 
 ## FAQ
-
-<details>
-<summary><b>Is hotato free and open source?</b></summary>
-
-Yes. MIT licensed, at any volume. The core has no third-party dependencies.
-
-</details>
 
 <details>
 <summary><b>Does it need an account, or send my audio anywhere?</b></summary>

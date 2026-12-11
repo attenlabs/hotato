@@ -27,7 +27,20 @@ def test_pypi_readme_has_no_repo_relative_links():
     bad = []
     for target in _LINK.findall(text):
         t = target.strip()
-        if t.startswith(("http://", "https://", "mailto:", "#", "//", "data:")):
+        if t.startswith(("http://", "https://", "mailto:", "//", "data:")):
             continue
         bad.append(target)
-    assert not bad, f"README.pypi.md still has repo-relative links (404 on PyPI): {bad}"
+    assert not bad, (
+        "README.pypi.md still has repo-relative or in-page links (they go nowhere on PyPI): "
+        f"{bad}")
+
+
+def test_readme_links_are_not_wrapped_in_brackets():
+    # "(... [docs/X.md](url))." renders on PyPI with the closing bracket and the
+    # full stop right after the link, and readers copy them into the address. A
+    # link stands on its own: "Details: [docs/X.md](url)."
+    for path in (os.path.join(ROOT, "README.md"), PYPI_README):
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        hits = re.findall(r"\(\[[^\]]*\]\([^)]*\)\)", text)
+        assert not hits, f"{os.path.basename(path)}: link inside brackets: {hits}"

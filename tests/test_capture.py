@@ -117,7 +117,7 @@ def test_bare_hotato_shows_the_first_run_screen(capsys):
     assert rc == 0
     out = capsys.readouterr().out
     low = out.lower()
-    assert "your voice agent cuts callers off." in low
+    assert "your voice agent talks over people." in low
     assert "hotato check --demo" in out
     assert "hotato serve" not in out
     assert "hotato.dev" in low

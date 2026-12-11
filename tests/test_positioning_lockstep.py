@@ -4,14 +4,15 @@ The TOTAL-QA congruence audit (2026-07-13) found the canonical description split
 across surfaces. test_version_lockstep guards version NUMBERS; this guards the
 POSITIONING COPY so they can never drift apart again.
 
-The invariant (2.0.0 pitch, 7 Dec 2026): every user-facing surface carries
-the statement "Your voice agent cuts callers off." and the line "hotato finds
-where on your real calls, tells you which setting to change, and proves the fix
-in CI.", and NONE of them still leads with a retired product definition (turn-taking eval, flight recorder,
+The invariant (voice and copy deck, 11 Dec 2026): every user-facing surface
+carries the statement "Your voice agent talks over people. hotato has the
+timestamps." and the line "It finds where on your real calls, names the setting
+to change, and proves the fix in CI.", and NONE of them still leads with a retired product definition (turn-taking eval, flight recorder,
 conversation QA for voice agents, the vague "AI engineering platform", the
 2026-07-22 "local-first testing and observability" identity, the 2026-07-24
-promise, the 2026-11-30 platform-first tagline or the 2026-12-03 "Regression
-tests for voice agents" tagline). The README's front page is the Find / Pin /
+promise, the 2026-11-30 platform-first tagline, the 2026-12-03 "Regression
+tests for voice agents" tagline or the 2026-12-10 category headline). The PyPI
+summary in pyproject.toml leads with search words instead of the statement. The README's front page is the Find / Pin /
 Prove loop.
 """
 import pathlib
@@ -31,7 +32,7 @@ _SURFACES = [
 ]
 
 # The canonical statement every surface must carry.
-_POSITIONING = "your voice agent cuts callers off."
+_POSITIONING = "your voice agent talks over people. hotato has the timestamps."
 
 # Retired product DEFINITIONS that must not survive as the lead identity. These
 # are exact product-definition phrases, not the individual words -- "voice",
@@ -46,7 +47,13 @@ _RETIRED = [
     "Find what broke in your agent calls. Pin it and CI stays red until you fix it.",
     "Open-source voice agent testing and monitoring: simulate, evaluate, monitor, gate CI.",
     "Regression tests for voice agents. Find the calls where your voice agent broke. Keep them fixed.",
+    "The open-source test suite for voice agents.",
+    "Your voice agent cuts callers off.",
 ]
+
+# Surfaces that lead with search words (a package index summary), so they are
+# held to the retired list but not to the statement.
+_SEARCH_LED = {"pyproject.toml"}
 
 
 def _head(rel, n):
@@ -64,14 +71,14 @@ def _head(rel, n):
 def test_every_surface_says_the_promise():
     missing = []
     for rel, _n in _SURFACES:
-        if rel == "README.md":
-            continue  # leads with the category headline, see _README_HEADLINE
+        if rel in _SEARCH_LED:
+            continue
         full = (ROOT / rel).read_text(encoding="utf-8").lower()
         if _POSITIONING not in full:
             missing.append(rel)
     assert not missing, (
-        "these surfaces no longer carry the statement 'Your voice agent cuts "
-        "callers off.' (positioning drift): "
+        "these surfaces no longer carry the statement 'Your voice agent talks "
+        "over people. hotato has the timestamps.' (positioning drift): "
         f"{missing}")
 
 
@@ -87,16 +94,17 @@ def test_no_surface_leads_with_a_retired_product_definition():
         f"reposition it to the 2.0 pitch: {hits}")
 
 
-# The canonical pitch (2.0.0): one statement + one line (the hero rule). The
+# The canonical pitch (11 Dec 2026): one statement + one line (the hero rule). The
 # site's lockstep gate reads the statement from the README's bold line right
 # under the `# hotato` heading, and the line from the paragraph after it.
-_STATEMENT = "Your voice agent cuts callers off."
-_LINE = ("hotato finds where on your real calls, tells you which setting to "
-         "change, and proves the fix in CI.")
+_STATEMENT = "Your voice agent talks over people. hotato has the timestamps."
+_LINE = ("It finds where on your real calls, names the setting to change, "
+         "and proves the fix in CI.")
 _TAGLINE = f"{_STATEMENT} {_LINE}"
 
-# The README (and its PyPI build) lead with the category headline (10 Dec 2026).
-_README_HEADLINE = "The open-source test suite for voice agents."
+# The README (and its PyPI build) lead with the statement as the bold tagline;
+# the Find / Pin / Prove loop line is the paragraph after it.
+_README_HEADLINE = _STATEMENT
 
 _TAGLINE_SURFACES = [
     "llms.txt",
