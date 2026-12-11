@@ -60,7 +60,7 @@ def _run(args, cwd):
 def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
     blocks = _bash_blocks()
     quick = blocks[0].strip().splitlines()
-    assert quick[0].split("#")[0].split() == ["pip", "install", "hotato"], quick
+    assert quick[0].split("#")[0].split() == ["uv", "tool", "install", "hotato"], quick
     cmds = _hotato_cmds(blocks[1])
     assert cmds[0][1:] == ["check", "--demo", "--platform", "vapi"], cmds
     r = _run(cmds[0][1:], tmp_path)
