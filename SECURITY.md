@@ -23,8 +23,9 @@ whose job is to reach out, and only to a service you configured:
 - `scan --from STACK` and `monitor run --stack STACK` fetch recordings from a
   platform **you** connected.
 - `ingest` handles one call-completed webhook event per run. It treats the
-  payload as data, never as instructions, and downloads a recording only from
-  a host you allow in `HOTATO_INGEST_ALLOWED_HOSTS`.
+  payload as data, never as instructions. It downloads only http(s)
+  recording URLs, refuses private, loopback and cloud-metadata addresses, and,
+  when you set `HOTATO_INGEST_ALLOWED_HOSTS`, only hosts on that list.
 - `monitor` sends an alert only to a Slack, Teams, webhook, PagerDuty or email
   destination you set.
 - `cloud push` posts results to the team server URL you pass.
