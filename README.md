@@ -8,6 +8,8 @@
 
 **Find** the call where your voice agent talked over the caller. **Pin** it as a test. **Prove** the fix in CI.
 
+<img src="docs/media/report-two-track.png" alt="hotato check on the bundled call: the agent keeps talking 2.48 s after the caller cuts in, the overlap shaded on the caller and agent tracks" width="900">
+
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -195,7 +197,7 @@ claude mcp add hotato -- uvx hotato-mcp
 /plugin install hotato@hotato
 ```
 
-- **Agent Skills:** [skills/](skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
+- **Agent Skills:** `npx skills add attenlabs/hotato` installs them in any Agent Skills client. [skills/](skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
 - **In your repo:** `hotato init` adds a hotato section to AGENTS.md and CLAUDE.md, so every agent working there runs the checks.
 - **Machine output:** `--format json` on every command.
 

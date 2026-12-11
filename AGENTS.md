@@ -26,7 +26,7 @@ claude mcp add hotato -- uvx hotato-mcp     # add the server to Claude Code
 
 Claude Code plugin (the MCP server plus five skills):
 `/plugin marketplace add attenlabs/hotato`, then `/plugin install hotato@hotato`.
-The skills alone, for any Agent Skills client, are in `skills/`.
+The skills alone, for any Agent Skills client: `npx skills add attenlabs/hotato` (they live in `skills/`).
 
 ## The loop
 

@@ -109,8 +109,10 @@ def test_server_json_is_the_registry_entry_for_hotato_mcp():
     assert server["$schema"].startswith("https://static.modelcontextprotocol.io/")
     assert len(server["description"]) <= 100
     pkg = server["packages"][0]
-    assert (pkg["registryType"], pkg["identifier"], pkg["runtimeHint"]) == ("pypi", "hotato", "uvx")
-    assert [a["value"] for a in pkg["packageArguments"]] == ["--from", "hotato", "hotato-mcp"]
+    # the package the registry's install config runs is the server itself:
+    # `uvx hotato-mcp`, no arguments (`uvx hotato` would start the CLI)
+    assert (pkg["registryType"], pkg["identifier"], pkg["runtimeHint"]) == ("pypi", "hotato-mcp", "uvx")
+    assert "packageArguments" not in pkg
     assert pkg["transport"]["type"] == "stdio"
 
 
@@ -120,6 +122,8 @@ def test_readme_carries_the_mcp_name_ownership_marker():
     name = json.loads(_read("server.json"))["name"]
     assert f"mcp-name: {name}" in _read("README.md")
     assert f"mcp-name: {name}" in _read("README.pypi.md")
+    # server.json names hotato-mcp, so the registry reads that package's description
+    assert f"mcp-name: {name}" in _read("packages/hotato-mcp/README.md")
 
 
 # ---------------------------------------------------------------------------

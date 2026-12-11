@@ -13,29 +13,12 @@
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
-      "identifier": "hotato",
+      "identifier": "hotato-mcp",
       "version": "2.3.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
-      },
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "--from",
-          "description": "uvx flag: install the hotato package and run one of its console scripts"
-        },
-        {
-          "type": "positional",
-          "value": "hotato",
-          "description": "the package; the server needs only the Python standard library"
-        },
-        {
-          "type": "positional",
-          "value": "hotato-mcp",
-          "description": "the hotato MCP server over stdio: one tool per job (core loop, simulate, scenario, judge, redteam, load, improve, monitor, ui)"
-        }
-      ]
+      }
     }
   ]
 }

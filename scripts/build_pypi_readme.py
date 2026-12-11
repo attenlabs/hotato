@@ -27,6 +27,9 @@ SRC = os.path.join(REPO, "README.md")
 OUT = os.path.join(REPO, "README.pypi.md")
 
 RAW_BASE = "https://raw.githubusercontent.com/attenlabs/hotato/main/"
+# An in-page anchor (#quickstart) has nothing to land on in PyPI's render, so it
+# points at the same heading in the README on GitHub.
+README_URL = "https://github.com/attenlabs/hotato"
 BLOB_BASE = "https://github.com/attenlabs/hotato/blob/main/"
 # GitHub renders these inline via /blob/; raw bytes are better for these.
 RAW_EXT = (".txt", ".sh", ".png", ".jpg", ".jpeg", ".gif", ".svg")
@@ -61,6 +64,8 @@ def _absolutize(target: str) -> str:
 def rewrite(text: str) -> str:
     def repl(m):
         label, target = m.group(1), m.group(2)
+        if target.startswith("#") and not label.startswith("!"):
+            return f"{label}({README_URL}{target})"
         if not _is_repo_relative(target):
             return m.group(0)
         # images (![...]) must use raw bytes to render on PyPI

@@ -8,6 +8,8 @@
 
 **Find** the call where your voice agent talked over the caller. **Pin** it as a test. **Prove** the fix in CI.
 
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/report-two-track.png" alt="hotato check on the bundled call: the agent keeps talking 2.48 s after the caller cuts in, the overlap shaded on the caller and agent tracks" width="900">
+
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
@@ -35,7 +37,7 @@ uvx hotato check --demo --brief
 
 | **In CI** | **In your coding agent** |
 |---|---|
-| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](#pass-it-to-your-coding-agent). |
+| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](https://github.com/attenlabs/hotato#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent). |
 
 ## Quickstart
 
@@ -156,7 +158,7 @@ Every finding names the evidence it stands on. The rules: [docs/EVIDENCE-CONTRAC
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/flow.svg" alt="The loop: a call (a recording or scan --from vapi), then hotato check (the finding and the setting), then hotato pin (a contract in your repo), then hotato prove (CI red until it is fixed)" width="900">
 
 - **Pin** a bad call once. It becomes a contract file in your repo.
-- **Prove** runs on every pull request through the GitHub Action. The yaml is in [Quickstart step 5](#quickstart).
+- **Prove** runs on every pull request through the GitHub Action. The yaml is in [Quickstart step 5](https://github.com/attenlabs/hotato#quickstart).
 - **Red until fixed.** The check fails while the agent still talks over that caller.
 - **One comment per pull request:** add `comment-pr: true` with `pull-requests: write`. It updates in place.
 
@@ -195,7 +197,7 @@ claude mcp add hotato -- uvx hotato-mcp
 /plugin install hotato@hotato
 ```
 
-- **Agent Skills:** [skills/](https://github.com/attenlabs/hotato/blob/main/skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
+- **Agent Skills:** `npx skills add attenlabs/hotato` installs them in any Agent Skills client. [skills/](https://github.com/attenlabs/hotato/blob/main/skills/) covers finding interruptions, pinning and proving a fix, adding the CI check, simulating before release and watching production calls.
 - **In your repo:** `hotato init` adds a hotato section to AGENTS.md and CLAUDE.md, so every agent working there runs the checks.
 - **Machine output:** `--format json` on every command.
 
