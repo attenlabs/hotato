@@ -1,7 +1,8 @@
 # Publish server.json to the MCP registry as soon as a PyPI publish succeeds.
 #
-# The registry resolves the PyPI package named in server.json, so it can only take a version that
-# PyPI already serves. The tag run (release.yml) usually ends before the manual PyPI publish, so this
+# The registry resolves the PyPI package named in server.json (hotato-mcp, whose README carries the
+# mcp-name line the registry checks), so it can only take a version that PyPI already serves. The
+# tag run (release.yml) usually ends before the manual PyPI publish, so this
 # workflow follows publish-pypi-oidc instead and every release reaches the registry without a re-run.
 
 name: mcp-registry
@@ -35,13 +36,14 @@ jobs:
       - name: Wait for PyPI to serve this version
         run: |
           ver=$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')
+          pkg=$(python3 -c 'import json;print(json.load(open("server.json"))["packages"][0]["identifier"])')
           for i in $(seq 1 20); do
-            if curl -fsS "https://pypi.org/pypi/hotato/${ver}/json" > /dev/null; then
-              echo "hotato ${ver} is on PyPI"; exit 0
+            if curl -fsS "https://pypi.org/pypi/${pkg}/${ver}/json" > /dev/null; then
+              echo "${pkg} ${ver} is on PyPI"; exit 0
             fi
-            echo "waiting for hotato ${ver} on PyPI (${i}/20)"; sleep 30
+            echo "waiting for ${pkg} ${ver} on PyPI (${i}/20)"; sleep 30
           done
-          echo "::error::hotato ${ver} is not on PyPI 10 minutes after its publish run; not publishing to the MCP registry."
+          echo "::error::${pkg} ${ver} is not on PyPI 10 minutes after its publish run; not publishing to the MCP registry."
           exit 1
 
       - name: Install mcp-publisher (pinned release, sha256 verified)

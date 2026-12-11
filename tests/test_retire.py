@@ -131,7 +131,7 @@ def test_help_lists_the_five_public_commands_and_the_registered_ones_only():
     assert sorted(_listed(_parser())) == listed
     rc, out, _ = _run(["--help"])
     assert rc == 0
-    assert "Your voice agent cuts callers off." in out
+    assert "Your voice agent talks over people. hotato has the timestamps." in out
     assert "hotato lab" not in out
 
 

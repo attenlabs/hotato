@@ -1,5 +1,7 @@
 # hotato-mcp
 
+<!-- mcp-name: io.github.attenlabs/hotato -->
+
 The [hotato](https://hotato.dev) MCP server under its own package name, so
 `uvx hotato-mcp` works. All behaviour lives in `hotato`; this package is the
 launcher, and carries the `hotato` release number.

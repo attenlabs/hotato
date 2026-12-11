@@ -7,9 +7,10 @@
 #      through `hotato-mcp`). Runs on every version tag push and on manual
 #      dispatch. PURELY A CHECK: it does not publish anything anywhere.
 #   2. github-release ............. on a version tag push only: creates the GitHub
-#      Release for the tag, its notes taken from that version's CHANGELOG.md
-#      section (scripts/release_notes.py), and attaches the wheels, sdists and
-#      SBOMs `sanity` built. Re-running it on an existing Release only
+#      Release for the tag, its notes the release template around that version's
+#      CHANGELOG.md section (scripts/release_notes.py --release: tagline, demo
+#      line, upgrade lines, highlights, changelog), and attaches the wheels and
+#      sdists `sanity` built plus its SBOMs zipped into one file. Re-running it on an existing Release only
 #      re-uploads the files. PyPI publishing (both packages) is the dispatch of
 #      publish-pypi-oidc.yml; the MCP registry follows it (mcp-registry.yml).
 
@@ -92,8 +93,8 @@ jobs:
             dist/*.cdx.json
           if-no-files-found: error
 
-  # The GitHub Release for the tag: notes from CHANGELOG.md, the sanity job's
-  # wheel, sdist and SBOMs attached. Tag pushes only; idempotent on re-run.
+  # The GitHub Release for the tag: the release template around CHANGELOG.md,
+  # the sanity job's wheels and sdists attached, its SBOMs as one zip. Tag pushes only; idempotent on re-run.
   github-release:
     needs: sanity
     if: ${{ github.repository == 'attenlabs/hotato' && startsWith(github.ref, 'refs/tags/v') }}
@@ -109,7 +110,16 @@ jobs:
           path: dist
 
       - name: Release notes from CHANGELOG.md
-        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > release-notes.md
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" --release > release-notes.md
+
+      # One SBOM zip instead of one file per dependency profile, so the wheels
+      # are what the Release's asset list shows first.
+      - name: Zip the SBOMs
+        run: |
+          sbom_zip="hotato-${GITHUB_REF_NAME#v}-sbom.zip"
+          (cd dist && python3 -m zipfile -c "$sbom_zip" *.cdx.json)
+          python3 -m zipfile -t "dist/$sbom_zip"
+          echo "SBOM_ZIP=dist/$sbom_zip" >> "$GITHUB_ENV"
 
       - name: Create or update the GitHub Release
         env:
@@ -126,4 +136,4 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag "$latest" \
               --title "hotato ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
           fi
-          gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz dist/*.cdx.json --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz "$SBOM_ZIP" --clobber
