@@ -23,7 +23,7 @@
     "THIRD-PARTY-NOTICES.md"
   ],
   "rules": [
-    "Install with `pip install hotato`; the first finding is `hotato check --demo --platform vapi`.",
+    "Install with `uv tool install hotato` (or `pipx install hotato`; pip only inside a virtualenv); the first finding is `hotato check --demo --platform vapi`.",
     "The core loop is five commands: check, scan, pin, prove, init. `hotato describe --format json` lists every command and flag.",
     "The MCP server runs with `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).",
     "Exit codes: 0 pass, 1 fail, 2 refused (hotato could not tell, so it gives no verdict). Every command takes `--format json`.",

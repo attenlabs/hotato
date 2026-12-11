@@ -46,8 +46,12 @@ A first finding in under a minute.
 1. **Install.**
 
    ```bash
-   pip install hotato
+   uv tool install hotato
    ```
+
+   No uv: `pipx install hotato`. No install at all: put `uvx` in front, as in `uvx hotato check --demo`.
+   Use `pip install hotato` only inside a virtualenv; Ubuntu and Debian refuse it outside one (PEP 668, "externally-managed-environment").
+   `hotato --version` should print the current release. An older version means an earlier install is first on PATH: remove it (for a `pip --user` one, `pip uninstall hotato`).
 
 2. **Try the demo.** A bundled call where the caller cuts in and the agent keeps talking.
 
@@ -184,6 +188,12 @@ An MCP server and Agent Skills. Once installed, Claude Code, Cursor or any MCP c
 claude mcp add hotato -- uvx hotato-mcp
 ```
 
+If Claude Code then says `Executable not found in $PATH: uvx`, give it the full path:
+
+```bash
+claude mcp add hotato -- "$(command -v uvx)" hotato-mcp
+```
+
 **In Cursor** (`.cursor/mcp.json`) **or any MCP client:**
 
 ```json
@@ -192,8 +202,15 @@ claude mcp add hotato -- uvx hotato-mcp
 
 **Claude Code plugin** (the server plus five skills):
 
+Two steps, one command each. First add the marketplace:
+
 ```text
 /plugin marketplace add attenlabs/hotato
+```
+
+Then install the plugin:
+
+```text
 /plugin install hotato@hotato
 ```
 

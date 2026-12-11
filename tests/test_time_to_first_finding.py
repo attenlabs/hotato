@@ -26,7 +26,7 @@ def _script():
 
 def test_quickstart_commands_span_every_numbered_step():
     cmds = _script().readme_commands(README)
-    assert cmds[0] == "pip install hotato", cmds
+    assert cmds[0] == "uv tool install hotato", cmds
     # more than the install: the fences under the numbered steps are read too
     assert any(c.startswith("hotato ") for c in cmds), cmds
 
@@ -55,7 +55,7 @@ def test_readme_first_run_path_reaches_a_finding(tmp_path):
 
     def argv_of(cmd):
         argv = shlex.split(cmd)
-        if argv[:2] == ["pip", "install"]:
+        if argv[:2] in (["pip", "install"], ["pipx", "install"]) or argv[:3] == ["uv", "tool", "install"]:
             return [sys.executable, "-c", "pass"]  # hotato is on PYTHONPATH
         assert argv[0] == "hotato", cmd
         return [sys.executable, "-c", main] + argv[1:]
@@ -98,5 +98,5 @@ def test_script_end_to_end_reports_a_first_finding(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     d = json.loads(out.read_text(encoding="utf-8"))
     assert d["seconds_to_first_finding"] is not None, d
-    assert d["steps"][0]["command"] == "pip install hotato", d["steps"]
+    assert d["steps"][0]["command"] == "uv tool install hotato", d["steps"]
     assert len(d["steps"]) >= 2, d["steps"]
