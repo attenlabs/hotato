@@ -2929,7 +2929,8 @@ def build_parser(include_registered: bool = True,
             + "\n\n"
             "Reads call recordings on your machine. Scoring runs offline; hotato connects\n"
             "out only to services you configure. Caller and agent on separate channels\n"
-            "gives talk-over and barge-in; a mono file gets silence timing only. MIT."
+            "gives talk-over and barge-in; a mono file gets silence timing only.\n"
+            "Measured timings, no accuracy percentage. MIT."
         ),
         epilog=(
             "Pull from a platform: hotato scan --from STACK (vapi, retell, twilio, telnyx,\n"

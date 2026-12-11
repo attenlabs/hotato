@@ -173,12 +173,12 @@ def _scan_dashes(label: str, text: str) -> list[str]:
     return hits
 
 
-# The 2.0 pitch, held word for word on every surface. Its
+# The pitch line (voice and copy deck, 11 Dec 2026), held word for word on every surface. Its
 # "proves the fix in CI" names the `hotato prove` CI gate re-checking a pinned
 # contract (with --replay-agent, against the changed agent), so the pitch line
 # itself is exempt; the phrase anywhere else is still an unqualified overclaim.
-PITCH_LINE = ("hotato finds where on your real calls, tells you which setting "
-              "to change, and proves the fix in ci.")
+PITCH_LINE = ("it finds where on your real calls, names the setting to change, "
+              "and proves the fix in ci.")
 
 
 def _scan_text(label: str, text: str) -> list[str]:
