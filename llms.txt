@@ -8,7 +8,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.2.2
+> Version 2.2.3
 
 ## What it measures
 
