@@ -6,3 +6,6 @@ contact_links:
   - name: Documentation
     url: https://hotato.dev/docs/
     about: Guides for capture, scoring, CI gating, and the MCP server.
+  - name: Report a vulnerability
+    url: https://github.com/attenlabs/hotato/security/advisories/new
+    about: Privately, so it can be fixed before it is public. See SECURITY.md.

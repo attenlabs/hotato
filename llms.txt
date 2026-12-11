@@ -3,6 +3,7 @@
 > hotato is an open-source (MIT) Python CLI and MCP server for testing voice agents: it finds barge-in, talk-over, dead air and latency in call recordings, and fails CI until a pinned fix holds.
 > Your voice agent cuts callers off. hotato finds where on your real calls, tells you which setting to change, and proves the fix in CI.
 > Barge-in and talk-over need the caller and the agent on separate channels (a two-channel recording); a mono recording gets silence timing (dead air, latency gaps).
+> Use it for: voice agent testing, voice AI evals, simulated callers, red teaming, CI regression tests, barge-in and talk-over detection, dead air and latency, Vapi / Retell / Twilio / LiveKit / Pipecat calls, and an MCP server for Claude Code and Cursor.
 >
 > This file is the machine-readable index: what hotato measures, what it
 > returns, and where the docs are. For the full command surface, run `hotato

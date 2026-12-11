@@ -1,0 +1,44 @@
+name: Platform request
+description: Ask hotato to pull calls from a voice platform it does not support yet
+title: "[platform] "
+labels: [platform-request]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        hotato pulls recordings from Vapi, Twilio, Retell and Telnyx today, runs inside
+        LiveKit and Pipecat, and scores mono recordings from Bland, ElevenLabs, Synthflow,
+        Millis and Cartesia. The full list: docs/ADAPTER-STATUS.md.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: e.g. a voice agent platform or telephony provider
+    validations:
+      required: true
+  - type: input
+    id: api-docs
+    attributes:
+      label: Link to its call recording or call list API docs
+    validations:
+      required: true
+  - type: dropdown
+    id: channels
+    attributes:
+      label: How does it store the recording?
+      options:
+        - Two channels (caller and agent on separate tracks)
+        - One mixed channel (mono)
+        - It does not store recordings
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: can-test
+    attributes:
+      label: Can you test a pull request against a real account?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true

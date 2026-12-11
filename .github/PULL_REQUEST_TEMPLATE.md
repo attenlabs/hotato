@@ -4,9 +4,17 @@ line on the claims checklist below. A change that's technically fine but slips i
 an accuracy claim gets sent back regardless. Keep the diff small and focused.
 -->
 
-## What this changes
+## What
 
-<!-- One or two sentences: what does this PR do, and why? -->
+<!-- One sentence: what does this change? -->
+
+## Why
+
+<!-- One sentence: the problem it solves, or the issue it closes (Closes #123). -->
+
+## How tested
+
+<!-- The command you ran and what it printed. -->
 
 ## Type of change
 

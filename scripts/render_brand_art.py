@@ -5,6 +5,7 @@
     .github/assets/hotato-banner-dark.svg   README banner, dark (GitHub dark mode)
     .github/social-preview.svg              GitHub social card source, 1280x640
     .github/social-preview.png              the card GitHub serves, 1280x640
+    docs/media/flow-dark.svg, flow-light.svg the README's loop diagram (call, check, pin, prove)
 
 Every letter is a path, outlined here from the font files with fontTools, so
 the art renders the same in a browser, on GitHub, on PyPI and in librsvg: the
@@ -55,7 +56,7 @@ POTATO = "#dcac5f"
 POTATO_LINE = "#241a10"
 POTATO_DOT = "#7d531f"
 
-TAGLINE = "Simulate, monitor and gate voice agents in CI."
+TAGLINE = "The open-source test suite for voice agents."
 
 
 def _num(v: float) -> str:
@@ -142,15 +143,11 @@ def social(bold: Face, mid: Face, mono: Face) -> str:
     ink, muted = theme.INK, theme.MUTED
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">',
-        '<defs><radialGradient id="g" cx="85%" cy="0%" r="70%">'
-        f'<stop offset="0" stop-color="{theme.EMBER}" stop-opacity=".22"/>'
-        f'<stop offset="1" stop-color="{theme.EMBER}" stop-opacity="0"/></radialGradient></defs>',
         f'<rect width="{W}" height="{H}" fill="{theme.GROUND}"/>',
-        f'<rect width="{W}" height="{H}" fill="url(#g)"/>',
         potato(pad - 6, 70, 96),
         f'<path d="{bold.path("hotato", pad + 104, 146, 84, -0.035)}" fill="{ink}"/>',
-        f'<path d="{bold.path("Regression tests for", pad, 262, 60, -0.03)}" fill="{ink}"/>',
-        f'<path d="{bold.path("voice agents.", pad, 334, 60, -0.03)}" fill="{ink}"/>',
+        f'<path d="{bold.path("The open-source test suite", pad, 262, 60, -0.03)}" fill="{ink}"/>',
+        f'<path d="{bold.path("for voice agents.", pad, 334, 60, -0.03)}" fill="{ink}"/>',
     ]
     # a terminal strip: the tool's own output for its bundled demo call, after
     # `hotato pin` has saved the incident as a contract (as on hotato.dev)
@@ -173,6 +170,43 @@ def social(bold: Face, mid: Face, mono: Face) -> str:
         y += lh
     foot = "pip install hotato   ·   hotato.dev   ·   MIT"
     parts.append(f'<path d="{mid.path(foot, pad, 604, 24)}" fill="{muted}"/>')
+    parts.append("</svg>\n")
+    return "".join(parts)
+
+
+FLOW = (
+    ("Call", "call.wav", "or scan --from vapi"),
+    ("Check", "hotato check", "the finding + setting"),
+    ("Pin", "hotato pin", "a contract in your repo"),
+    ("Prove", "hotato prove", "CI red until it is fixed"),
+)
+
+
+def flow(bold: Face, mid: Face, mono: Face, dark: bool) -> str:
+    """The loop diagram: four steps, one ember element (the Prove step)."""
+    ink = theme.INK if dark else theme.PAPER_INK
+    muted = theme.MUTED if dark else theme.PAPER_INK_2
+    line = theme.BORDER if dark else theme.PAPER_BORDER
+    fill = theme.SURFACE if dark else theme.PAPER_SURFACE
+    ember = theme.EMBER if dark else "#b73704"
+    box, gap, h = 204, 44, 128
+    W = 4 * box + 3 * gap + 2
+    label = ", then ".join(f"{t}: {a} ({b})" for t, a, b in FLOW)
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h + 2}" width="{W}" '
+             f'height="{h + 2}" role="img" aria-label="{label}">']
+    for i, (title, cmd, note) in enumerate(FLOW):
+        x = 1 + i * (box + gap)
+        last = title == "Prove"
+        parts.append(f'<rect x="{x}" y="1" width="{box}" height="{h}" rx="12" fill="{fill}" '
+                     f'stroke="{ember if last else line}" stroke-width="{2 if last else 1}"/>')
+        parts.append(f'<path d="{bold.path(title, x + 20, 44, 24, -0.01)}" fill="{ink}"/>')
+        parts.append(f'<path d="{mono.path(cmd, x + 20, 80, 15)}" fill="{ink}"/>')
+        parts.append(f'<path d="{mid.path(note, x + 20, 106, 15)}" fill="{muted}"/>')
+        if i < 3:
+            ax, ay = x + box + 8, 1 + h // 2
+            parts.append(f'<path d="M{ax} {ay}h{gap - 18}m-7 -6l7 6l-7 6" fill="none" '
+                         f'stroke="{muted}" stroke-width="1.6" stroke-linecap="round" '
+                         f'stroke-linejoin="round"/>')
     parts.append("</svg>\n")
     return "".join(parts)
 
@@ -200,6 +234,8 @@ def main() -> int:
         os.path.join(GITHUB, "assets", "hotato-banner.svg"): banner(bold, mid, LIGHT_INK, LIGHT_MUTED),
         os.path.join(GITHUB, "assets", "hotato-banner-dark.svg"): banner(bold, mid, theme.INK, theme.MUTED),
         os.path.join(GITHUB, "social-preview.svg"): social(bold, mid, mono),
+        os.path.join(REPO, "docs", "media", "flow-dark.svg"): flow(bold, mid, mono, True),
+        os.path.join(REPO, "docs", "media", "flow-light.svg"): flow(bold, mid, mono, False),
     }
     for path, svg in out.items():
         with open(path, "w", encoding="utf-8") as fh:

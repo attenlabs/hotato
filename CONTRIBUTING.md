@@ -1,14 +1,22 @@
 # Contributing to hotato
 
-Thanks for being here. hotato finds what broke in your agent calls and pins
-it so it never ships again: it simulates, evaluates, reviews, and tracks
-calls across five dimensions (outcome, policy, conversation, speech,
-reliability), with the evidence behind every result. Deterministic checks
-stay separate from the model-judged rubric, and no output is ever a single
-blended score.
+Thanks for being here. hotato is the open-source test suite for voice agents:
+it finds talk-over, missed barge-in, dead air and slow replies in call audio,
+and keeps CI red until the fix holds.
 
 Every kind of contribution is welcome. This guide gets your first one merged with
 the least friction, then points you at the contribution that helps most.
+
+## Start here: a good first issue
+
+1. **Pick one** from the
+   [open `good first issue` tickets](https://github.com/attenlabs/hotato/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+   Each names the file to change and what done looks like. The same tasks are listed in
+   [`docs/good-first-issues.md`](docs/good-first-issues.md).
+2. **Claim it** with a comment, so two people do not collide.
+3. **Open a pull request.** CI runs the full suite and tells you anything left to fix.
+
+Setup takes one install: [your first contribution in five minutes](#your-first-contribution-in-five-minutes).
 
 ## The 30-second contribution
 
@@ -86,8 +94,8 @@ the new version in `pyproject.toml`, a dated `CHANGELOG.md` section, and
 `make release-sync` to carry the version to every file that names it. The maintainer
 tags its tip `vX.Y.Z` and pushes the tag before queueing it; the tag push builds and
 smoke-tests both packages and creates the GitHub Release. Publishing to PyPI is a
-manual dispatch of `publish-pypi-oidc.yml`
-([`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)).
+manual dispatch of `publish-pypi-oidc.yml`. The steps:
+[`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md).
 
 Try the tool end to end with no account, keys, or network:
 
@@ -99,15 +107,15 @@ hotato --help                     # the five public commands
 Then keep the diff small: one scenario, one fix, or one recording per PR.
 
 Not sure what to pick? [`docs/good-first-issues.md`](docs/good-first-issues.md)
-lists ten small tasks, each with the file to change and what done looks like.
+lists nine small tasks, each with the file to change and what done looks like.
 
 ## Surface stability and release cadence
 
 The public surface is the five commands `hotato --help` lists: `check`,
 `scan`, `pin`, `prove` and `init`. These commands, their flags, and their exit
 codes are durable: a script or CI job written against them keeps working
-across releases. Removed commands print one line naming what replaced them
-([`docs/RETIRED.md`](docs/RETIRED.md)).
+across releases. Removed commands print one line naming what replaced them.
+The list: [`docs/RETIRED.md`](docs/RETIRED.md).
 
 Releases follow a **monthly-stable cadence**: a versioned release ships
 about once a month, carries the full CHANGELOG entry for everything that
@@ -169,8 +177,8 @@ A change that violates one gets sent back, however good the rest is.
 - **Energy is not intent.** The timing scorer sees energy over time. No output
   claims speaker identity, emotion, or intent. Optional transcription and
   diarization extras are context layers that never feed the reference score.
-- **The open core stays MIT, forever.** Contributions are accepted under MIT (see
-  [`LICENSE`](LICENSE)). The core is not relicensed.
+- **The open core stays MIT, forever.** Contributions are accepted under MIT, as
+  in [`LICENSE`](LICENSE). The core is not relicensed.
 - **The vendored `_engine` stays byte-identical to upstream.** New behavior goes in
   the hotato layer around it; `python scripts/sync_engine.py --check` stays green.
 - **The engagement-control pointer stays vendor-neutral.** The fix map names the
