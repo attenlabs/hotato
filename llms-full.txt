@@ -752,7 +752,7 @@ The entries share one implementation and the same flags (Twilio takes
 
 ```bash
 hotato scan --from vapi                    # VAPI_API_KEY / hotato connect vapi
-hotato scan --from retell --call-id ID     # RETELL_API_KEY / hotato connect retell
+hotato scan --from retell                  # RETELL_API_KEY / hotato connect retell
 hotato scan --from twilio                  # TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN / hotato connect twilio
 hotato scan --from telnyx                  # TELNYX_API_KEY / hotato connect telnyx
 hotato scan --from bland                   # BLAND_API_KEY / hotato connect bland
@@ -773,7 +773,7 @@ is optional and narrows the list to one agent.
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
 | `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
-| `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
+| `--call-id ID` | check this call id (repeatable; skips the list step). Optional for every stack: without it, hotato lists recent calls (Retell through `POST /v3/list-calls`) |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--account-sid SID` / `--auth-token TOKEN` | Twilio's credentials, in place of `--api-key` (else the `hotato connect` store, else `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`) |
 | `--agent-id ID` | ElevenLabs and Cartesia: the agent whose calls to list (else the `hotato connect` store, else the stack's `*_AGENT_ID` env var) |
@@ -2611,10 +2611,11 @@ Per-stack credentials:
 | millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
 
-Retell has no list endpoint, so `connect retell` stores the key and
-validates it on first pull. `--no-verify` skips the live check for any
+`connect retell` checks the key by listing one call through Retell's
+`POST /v3/list-calls`. `--no-verify` skips the live check for any
 stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
-prints the recording setup for them.
+prints the recording setup for them. `hotato connect --setup telnyx` prints the
+settings that make Telnyx record dual-channel WAV.
 
 ## 2. Pull and score recent recordings
 
@@ -2629,8 +2630,10 @@ reason; the pull continues. A pull in which **every** listed recording
 failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
 CI wrapper reading only the exit code sees it red.
 
-**Retell has no verified list endpoint.** Pull it from explicit ids
-instead:
+Retell lists recent calls through `POST /v3/list-calls`
+([API reference](https://docs.retellai.com/api-references/list-calls)), so
+`hotato scan --from retell --since 7d` works like the others. `--call-id`
+is optional for every stack; it skips the list step and pulls those ids:
 
 ```
 hotato scan --from retell --call-id c1 --call-id c2
@@ -2723,6 +2726,7 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
   - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
   - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
