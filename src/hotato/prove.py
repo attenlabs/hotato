@@ -682,6 +682,30 @@ def render_text(proof: Dict[str, Any],
     return "\n".join(lines) + "\n"
 
 
+def render_brief(proof: Dict[str, Any]) -> str:
+    """``prove --brief``: one line per lane, verdict first. A contracts lane
+    says how many contracts pass and whether the agent was run; a refused
+    lane says why. The full table, the content address and the proof path
+    stay in the default output and in proof.json."""
+    overall = proof["overall"].upper()
+    lines = []
+    for entry in proof["lanes"]:
+        counts = entry.get("counts") or {}
+        if entry["lane"] == "contracts" and "contracts" in counts:
+            how = ("pinned caller replayed against the agent"
+                   if entry.get("mode") == "replay"
+                   else "frozen clip re-scored; agent not run")
+            lines.append(f"{overall}  {counts.get('passed', 0)} of "
+                         f"{counts['contracts']} contracts pass  ({how})")
+        else:
+            lines.append(f"{overall}  {entry['lane']}: {entry['verdict']}")
+        if entry.get("refusal"):
+            lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
+    if not lines:
+        lines.append(overall)
+    return "\n".join(lines) + "\n"
+
+
 def render_md(proof: Dict[str, Any]) -> str:
     """proof.md: the same per-lane table, overall verdict, and content
     address as the text rendering, in markdown."""

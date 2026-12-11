@@ -371,3 +371,15 @@ def render_text(result: dict) -> str:
         "runs it, a program speaking hotato.replay.v1 (docs/REPLAY.md).",
     ]
     return "\n".join(lines)
+
+
+def render_brief(result: dict) -> str:
+    """``pin --brief``: the contract folder, what it expects, and whether the
+    pinned call passes it now (a pinned bad call fails until the fix)."""
+    m = result["contract"]["measurement"]
+    expect = result["contract"]["label"]["expected_behavior"]
+    if not m["scorable"]:
+        state = "not scorable"
+    else:
+        state = "passes now" if m["passed"] else "fails now"
+    return f"pinned: {result['dir']}  (expect {expect}, {state})"

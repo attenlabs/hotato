@@ -48,10 +48,15 @@ put the command that runs it in place of `python -m hotato.demo_agent --fixed`.
 If `python` is not found, use `python3`, or the interpreter you installed hotato
 with.
 
+`--replay-agent demo` is the short form: it runs the same stand-in (`--fixed`)
+with the interpreter running hotato, so no `python` path is needed.
+`demo:buggy` runs the version that keeps talking.
+
 ## Agent targets
 
 | `--agent` | What it is |
 |---|---|
+| `demo`, `demo:buggy` | The bundled stand-in agent above, run with hotato's own interpreter. For trying the loop, not for testing your agent. |
 | `cmd:<command line>` | A local agent process. Hotato writes caller frames to its stdin and reads one frame of agent audio back from its stdout per caller frame. No shell: the command line is split with `shlex`. |
 | `livekit:ws://127.0.0.1:7880` | A LiveKit Agents worker. Hotato joins a room as the caller, plays the caller audio into it and records the agent's audio track. Needs `pip install 'hotato[livekit]'`. See [LiveKit Agents](#livekit-agents). |
 | `pipecat:ws://127.0.0.1:8765` | A Pipecat bot on a WebSocket transport with `ProtobufFrameSerializer`. Needs `pip install 'hotato[pipecat]'`. See [Pipecat](#pipecat). |

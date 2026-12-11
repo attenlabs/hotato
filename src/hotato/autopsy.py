@@ -886,6 +886,29 @@ def render_text(result: dict) -> str:
     return "\n".join(lines)
 
 
+def render_brief(result: dict) -> str:
+    """``check --brief``: one line per incident with the setting to change
+    under it, then the report and the pin id. The channel mapping, the plain
+    sentence and the counts stay in the default output; a mono call and a
+    suspected channel swap still say so."""
+    lines = []
+    if result["mode"] == "mono":
+        lines.append("mono call: findings are indicative only")
+    swap = (result.get("channel_mapping") or {}).get("swap_check") or {}
+    if swap.get("suspected"):
+        lines.append(f"WARNING: {swap['reason']}")
+    for inc in result["incidents"]:
+        lines.append(f"[{inc['severity']}] {inc['kind']}  "
+                     f"t={inc['t_sec']:.2f}s  {inc['detail']}")
+        for fx in inc.get("fix") or []:
+            lines.append(f"  {fx['text'].split('; ', 1)[0]}")
+    if not result["incidents"]:
+        lines.append("0 incidents")
+    lines.append(f"report: {result['report_path']}")
+    lines.append(f"pin: {result['id']}")
+    return "\n".join(lines)
+
+
 def quick_start_text() -> str:
     """``hotato check`` with no recording: the usage line and the one command
     to try, on the bundled rendered example call."""

@@ -510,6 +510,15 @@ def _add_format_arg(parser, *, choices=("json", "text"), default="text",
                         help=help)
 
 
+def _add_brief_arg(parser, what: str) -> None:
+    """Shared ``--brief`` flag for check, pin and prove: a few short lines of
+    text output (the verdict and what to do next) instead of the full
+    rendering. Text output only; ``--format json`` is unchanged."""
+    parser.add_argument("--brief", action="store_true",
+                        help=f"print {what} in a few short lines (text output "
+                             "only; --format json is unchanged)")
+
+
 def _add_cred_args(parser) -> None:
     """The shared credential flags for connect/pull/sweep. Each falls back to
     ~/.hotato/connections.json then the stack's environment variable, so after
@@ -1204,6 +1213,8 @@ def _cmd_prove(args) -> int:
         print(_errors.safe_json_dumps(proof, indent=2))
         print(f"wrote {json_path}", file=sys.stderr)
         print(f"wrote {md_path}", file=sys.stderr)
+    elif getattr(args, "brief", False):
+        print(_prove.render_brief(proof), end="")
     else:
         print(_prove.render_text(proof, proof_path=json_path), end="")
     return proof["exit_code"]
@@ -1982,8 +1993,9 @@ def _cmd_autopsy(args) -> int:
         from . import investigate as _investigate
 
         args.recording = _investigate.demo_recording_path()
-        print(f"check --demo: the call bundled in this install\n"
-              f"  {args.recording}", file=sys.stderr)
+        if not getattr(args, "brief", False):
+            print(f"check --demo: the call bundled in this install\n"
+                  f"  {args.recording}", file=sys.stderr)
     if getattr(args, "format", "text") in ("csv", "md") and not getattr(args, "out", None):
         print(f"hotato check: --format {args.format} needs --out DIR/FILE "
               "(csv writes a folder, md a file)", file=sys.stderr)
@@ -2057,6 +2069,8 @@ def _cmd_autopsy(args) -> int:
         print(f"check: report also written to {out_copy}", file=sys.stderr)
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
+    elif getattr(args, "brief", False):
+        print(_autopsy.render_brief(result))
     else:
         print(_autopsy.render_text(result))
     if otel_export:
@@ -2171,6 +2185,8 @@ def _cmd_pin(args) -> int:
     )
     if args.format == "json":
         print(_errors.safe_json_dumps({"tool": _errors.TOOL, "kind": "pin", **result}, indent=2))
+    elif getattr(args, "brief", False):
+        print(_pincmd.render_brief(result))
     else:
         print(_pincmd.render_text(result))
     return 0
@@ -4274,6 +4290,8 @@ def build_parser(include_registered: bool = True,
                          "writes the research export (CSV files) into the "
                          "--out folder and md writes a Markdown report to "
                          "the --out file.")
+    _add_brief_arg(au, "each incident, the setting to change, the report "
+                       "and the pin id")
     au.set_defaults(func=_cmd_autopsy)
 
     # --- pin: one autopsy incident -> the portable contract -----------------
@@ -4344,6 +4362,7 @@ def build_parser(include_registered: bool = True,
     pn.add_argument("--force", action="store_true",
                     help="overwrite an existing bundle with the same id")
     _add_format_arg(pn, choices=("text", "json"))
+    _add_brief_arg(pn, "the contract created and whether it passes now")
     pn.set_defaults(func=_cmd_pin)
 
     # --- scan: candidate turn-taking moments across a whole call, or the
@@ -4912,9 +4931,10 @@ def build_parser(include_registered: bool = True,
                     help="contracts lane in replay mode: replay each "
                          "contract's pinned caller audio against TARGET "
                          "(cmd:<command>, livekit:ws://host:port, "
-                         "pipecat:ws://host:port or ws://host:port/path) and score the "
-                         "new recording, exactly as hotato contract verify "
-                         "--replay --agent TARGET does (docs/REPLAY.md)")
+                         "pipecat:ws://host:port or ws://host:port/path; demo "
+                         "runs the bundled stand-in agent that yields) and "
+                         "score the new recording, exactly as hotato contract "
+                         "verify --replay --agent TARGET does (docs/REPLAY.md)")
     pv.add_argument("--replay-out", default=None, metavar="DIR",
                     help="where replayed recordings are written (default "
                          "hotato-replay/)")
@@ -4996,6 +5016,7 @@ def build_parser(include_registered: bool = True,
                     help="append the contracts lane's share-safe PR-comment "
                          "block to PATH; fail-open")
     _add_format_arg(pv)
+    _add_brief_arg(pv, "the verdict and the counts")
     pv.set_defaults(func=_cmd_prove)
 
     # --- candidate: compute + verify the candidate-config binding hash ------
