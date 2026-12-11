@@ -6105,7 +6105,7 @@ server on `127.0.0.1` and refuses any other host.
 | `mcp_tools.py` | The MCP `ui` tool, when an agent asks for the console's state | Loopback only: one connect to `127.0.0.1` on the console's own port to see whether it is up. Nothing leaves the machine. |
 | `candidate.py` | A Vapi assistant fetch when you bind a candidate with an assistant id and key | Off. One GET through `capture.py`. |
 | `importers/_common.py` | `import VENDOR --api` reads your tests from the vendor's API (Bluejay, Roark, Coval, Vapi, ElevenLabs, Cekura) with the key in its environment variable. | Off. Without `--api` the import reads a file you already hold and makes no call. GETs only, through `capture.py`; the key goes only to the vendor's API host or `--base-url` (https, or http to localhost) and is never printed. |
-| `ingest.py` | `hotato ingest --stack S --event PAYLOAD.json` | Off. It is not a server: you call it once per webhook event. It downloads the `recording_url` in an event only when the host passes `HOTATO_INGEST_ALLOWED_HOSTS` and the private-host check. A LiveKit or Pipecat event reads a local file inside `HOTATO_INGEST_DIR`. |
+| `ingest.py` | `hotato ingest --stack S --event PAYLOAD.json` | Off. It is not a server: you call it once per webhook event. It downloads the `recording_url` in an event only over http(s) and only when the host passes the private-host check (no private, loopback or metadata addresses) and, if `HOTATO_INGEST_ALLOWED_HOSTS` is set, is on that list. A LiveKit or Pipecat event reads a local file inside `HOTATO_INGEST_DIR`. |
 | `inspectcfg.py` | The hidden `plan --assistant-id` path that reads one Vapi or Retell assistant config (GET only) | Off. No public command starts it. |
 | `monitor.py` | `monitor run --stack STACK` pulls new calls through `capture.py`. An alert goes out only when a rule fires and you set that destination. | A rule that names a channel with no destination is refused (exit 2) before the first cycle. |
 | `notify.py` | One POST per fired alert to a Slack, Teams, JSON webhook or PagerDuty destination: `--slack-webhook-url`, `--teams-webhook-url`, `--webhook-url`, `--pagerduty-routing-key`, or the matching `HOTATO_*` variable | Off. What leaves is the call id, rule id, score, incident kinds with timing numbers and a report path or link. Audio, credentials and transcript text stay out. A failed delivery never changes the exit code. |
@@ -10409,7 +10409,7 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 | Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
-| Audio leaving your machine | one opt-in path: the hosted diarizer, behind `--egress-opt-in` | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
+| Audio leaving your machine | opt-in paths only: the hosted diarizer (library use, behind `egress_opt_in=True`) | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
 | Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
@@ -10452,7 +10452,7 @@ system you named, or add a flag that does:
 | `test run --state F` with an `http` or `sql` adapter | your own system of record; needs `egress_opt_in: true` in the state config | the lookup each state assertion needs |
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
 | `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
-| `--diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
+| the pyannoteai diarizer (library use) | the hosted diarization service; needs `egress_opt_in=True` | the mono recording |
 | placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
@@ -10521,7 +10521,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    default. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves from your voice platform to
    your disk only when you run `scan --from STACK`. The one exception
-   is the hosted diarizer, which needs `--egress-opt-in`.
+   is the hosted diarizer (library use), which needs `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
@@ -11522,8 +11522,8 @@ reach the network, and what holds true either way.
    clone. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves only from your stack to
    your disk, only when you run `pull`/`capture`/`sweep`. The one opt-in
-   exception: the hosted `--diarizer pyannoteai` backend, gated by
-   `--egress-opt-in`.
+   exception: the hosted pyannoteai diarizer, library use only, which
+   refuses to run unless the caller passes `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a
    completed-call notification, extracts a recording reference, and scans
    it. Payload fields are read, never executed or used to choose what
@@ -11644,7 +11644,7 @@ you configured.
 | `issue` | GitHub, via your local `gh` | file a sweep's candidates as an issue. Uses your existing `gh` auth |
 | `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
 | `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
-| `--diarizer pyannoteai` | hosted diarizer backend | the only audio path that can send audio off-box, and only with `--egress-opt-in`. The default diarizer is local |
+| the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
 | `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and [`docs/RUBRIC.md`](RUBRIC.md) |
 | `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See [`docs/STATE-ADAPTERS.md`](STATE-ADAPTERS.md) |
 | `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
@@ -11717,9 +11717,9 @@ Confirm the posture yourself, without trusting this page:
   with owner-only permissions; check with `ls -l` on your credentials path.
 - **Local-only retention.** Reports, envelopes, and exports exist exactly
   where you wrote them.
-- **Egress is opt-in.** The only off-box audio path is `--diarizer
-  pyannoteai`, gated by `--egress-opt-in` -- audio stays on the machine
-  until you set it.
+- **Egress is opt-in.** The hosted pyannoteai diarizer (library use,
+  refused without `egress_opt_in=True`) can send audio off-box; audio stays on
+  the machine until you set it.
 
 ## Drive-a-call (`run_scenario`): placing a live call
 
@@ -12849,51 +12849,17 @@ FILE: docs/good-first-issues.md
 
 # Good first issues
 
-Small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, say so in an issue or a draft pull request so two people do not collide, and send the change. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
+Small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, open an issue saying so (or a draft pull request) so two people do not collide, and send the change. A task leaves this page when its pull request merges; the tasks that merged by 11 December 2026 are gone. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
 
 Each task is worth one pull request. Run `python -m pytest -q` and `ruff check src tests` before you open it.
 
-## Docs that disagree with the code
-
-### 1. Retell list-calls: docs say there is no list endpoint, the code lists calls
-
-- **Where:** docs/CONNECT.md (lines 44 and 62), docs/AUTOPSY.md (the `--call-id` row, line 62), llms-full.txt (regenerate, do not hand-edit)
-- **What:** `src/hotato/capture.py` lists `retell` in `LIST_STACKS` and `_list_retell` calls `POST /v3/list-calls`. `docs/CONNECT.md` still says "Retell has no list endpoint" and `docs/AUTOPSY.md` says `--call-id` is required for Retell. A user who reads the docs pulls call by call when `hotato scan --from retell --since 7d` works.
-- **Done when:** Both docs say `scan --from retell` lists recent calls and `--call-id` is optional, the pull request links the Retell list-calls API reference, `python scripts/build_llms_full.py` has been run, and `python -m pytest -q tests/test_positioning_lockstep.py` passes.
-
-### 2. AUTOPSY.md quick start names five platforms; the code pulls from nine
-
-- **Where:** docs/AUTOPSY.md (the heading at line 27 and the command list under it)
-- **What:** The heading reads "Vapi, Retell, Bland, Synthflow, Millis" and the list shows five `hotato scan --from` lines. `LIST_STACKS` in `src/hotato/capture.py` also holds `twilio`, `telnyx`, `elevenlabs` and `cartesia`.
-- **Done when:** The heading and the command list cover all nine stacks in `LIST_STACKS`, each line names its credential variable from the table in `docs/CONNECT.md`, and the generated files are rebuilt with `python scripts/build_llms_full.py`.
-
-## Docs
-
-### 3. Document NO_COLOR and FORCE_COLOR
-
-- **Where:** docs/CLI.md (or the generator that writes it, `scripts/build_cli_doc.py`), `src/hotato/intro.py`
-- **What:** `_use_color` in `src/hotato/intro.py` turns colour off when `NO_COLOR` is set and on when `FORCE_COLOR` is set, otherwise it follows whether the output is a terminal. No page under `docs/` mentions either variable, so a user piping output into a log cannot learn the switch.
-- **Done when:** A short section in the CLI reference names both variables, says which one wins when both are set (read `_use_color`), and says the first-run screen is the surface they apply to; the generated CLI doc check in `make` passes.
-
 ## Code and tests
 
-### 4. Add a recording scaffold for one more stack
+### 1. Add a recording scaffold for one more stack
 
-- **Where:** src/hotato/capture.py (`STACKS` at line 95, `_SETUP` at line 1492), src/hotato/cli.py (the `--stack` choices at line 3088), `tests/test_capture.py`
-- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat` and `retell`. `hotato scan --from` also pulls from `telnyx`, `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
-- **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
-
-### 5. Test the first-run screen's colour and width handling
-
-- **Where:** `src/hotato/intro.py`, a new tests/test_intro.py
-- **What:** `_use_color` (honours `NO_COLOR`, `FORCE_COLOR` and non-terminal streams) and `render` (the full logo at or above `_LOGO_WIDTH`, a compact header below it) have no test of their own.
-- **Done when:** Tests cover `NO_COLOR` set, `FORCE_COLOR` set, a stream without `isatty`, a width of 40 and a width of 120, and that `render(color=False)` contains no escape sequence (`"\033"`); `python -m pytest -q tests/test_intro.py` passes.
-
-### 6. Pin the report palette's readable contrast
-
-- **Where:** `src/hotato/theme.py`, a new tests/test_theme_contrast.py
-- **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every report. Nothing checks that an edit to the palette keeps that text readable.
-- **Done when:** A stdlib-only test computes the WCAG contrast ratio for each text and background pair, fails below 4.5:1 for `INK` and `MUTED`, and passes on the current palette; name the four ratios in the test's failure message.
+- **Where:** src/hotato/capture.py (`SETUP_STACKS` and `_SETUP`), src/hotato/cli.py (the `--stack` choices of `connect --setup`), `tests/test_capture.py`
+- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell` and `telnyx`. `hotato scan --from` also pulls from `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
+- **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `SETUP_STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
 
 
 ================================================================================

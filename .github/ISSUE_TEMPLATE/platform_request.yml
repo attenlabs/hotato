@@ -8,7 +8,9 @@ body:
       value: >-
         hotato pulls recordings from Vapi, Twilio, Retell and Telnyx today, runs inside
         LiveKit and Pipecat, and scores mono recordings from Bland, ElevenLabs, Synthflow,
-        Millis and Cartesia. The full list: docs/ADAPTER-STATUS.md.
+        Millis and Cartesia (docs/ADAPTER-STATUS.md). `hotato monitor run` also pulls from
+        Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and
+        Kore.ai (docs/MONITOR.md).
   - type: input
     id: platform
     attributes:

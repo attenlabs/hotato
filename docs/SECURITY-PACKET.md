@@ -20,7 +20,7 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 | Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
-| Audio leaving your machine | one opt-in path: the hosted diarizer, behind `--egress-opt-in` | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
+| Audio leaving your machine | opt-in paths only: the hosted diarizer (library use, behind `egress_opt_in=True`) | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
 | Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
@@ -63,7 +63,7 @@ system you named, or add a flag that does:
 | `test run --state F` with an `http` or `sql` adapter | your own system of record; needs `egress_opt_in: true` in the state config | the lookup each state assertion needs |
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
 | `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
-| `--diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
+| the pyannoteai diarizer (library use) | the hosted diarization service; needs `egress_opt_in=True` | the mono recording |
 | placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
@@ -132,7 +132,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    default. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves from your voice platform to
    your disk only when you run `scan --from STACK`. The one exception
-   is the hosted diarizer, which needs `--egress-opt-in`.
+   is the hosted diarizer (library use), which needs `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
