@@ -16,19 +16,22 @@ checks, reports, fixtures, comparison, verification, diagnosis, plans, patches,
 and demos are **offline**: they read the local files you point them at and write
 local files, and open no sockets.
 
-Network access happens only when you explicitly run a command whose job is to
-reach out, and only against a stack, repository, or webhook you configured:
+Network access happens only when you explicitly run a command or pass a flag
+whose job is to reach out, and only to a service you configured:
 
-- `connect` stores a stack's credentials locally at `0600` (no audio moves).
-- `scan --from STACK` fetches recordings from a stack **you** connected.
-- `inspect` reads (never writes) a stack's turn-taking config.
-- `ingest` runs a webhook worker you host; it treats payloads as data, never as
-  instructions.
-- `issue` and `pr` act on GitHub through your existing local `gh` auth.
-- `cloud push` posts test runs and monitor events to the team console URL you
-  pass, with that console's project token.
-- `apply` operates on a fresh staging clone only, dry-run by default; it never
-  mutates the source or a production stack.
+- `connect` stores a platform's credentials locally at mode `0600` (no audio moves).
+- `scan --from STACK` and `monitor run --stack STACK` fetch recordings from a
+  platform **you** connected.
+- `ingest` handles one call-completed webhook event per run. It treats the
+  payload as data, never as instructions, and downloads a recording only from
+  a host you allow in `HOTATO_INGEST_ALLOWED_HOSTS`.
+- `monitor` sends an alert only to a Slack, Teams, webhook, PagerDuty or email
+  destination you set.
+- `cloud push` posts results to the team server URL you pass.
+- `simulate --chat` and `redteam --chat` refuse any host other than loopback
+  unless you pass `--egress-opt-in`.
+- `hotato ui`, `hotato cloud serve` and `mock serve` listen on `127.0.0.1`
+  unless you pass `--host`.
 
 **Hotato never mutates production by default, never uploads your recordings
 off-box by default, and never uses a webhook payload as instructions.** The single
@@ -54,9 +57,9 @@ one page.
 
 ## Audio handling
 
-Every command that touches a real recording (`run`, `capture`, `fixture
-create`, `contract create`, `report`, `doctor`, `verify`, `fix trial`) reads
-and writes the actual audio bytes, not just metadata about them. Raw call
+Every command that touches a real recording (`check`, `scan`, `pin`, `prove`
+with recordings) reads and writes the actual audio bytes, not just metadata
+about them. Raw call
 audio routinely carries:
 
 - names, account numbers, and other identifiers spoken aloud;
@@ -69,23 +72,22 @@ audio routinely carries:
   consent for before the call was captured. That obligation attaches to the
   raw audio you already have; Hotato does not add it and does not remove it.
 
-**Redaction hides metadata, not spoken content.** `contract create`'s default
-redaction (leaving off `--include-identifiers`) hides a candidate ref and a
-source recording's basename from `contract.json`, `source/call_metadata.json`,
-and `evidence/card.svg`. It never touches `audio/event.wav`. Nothing Hotato
+**Redaction hides metadata, not spoken content.** A contract written by
+`hotato pin` hides the candidate ref and the source recording's basename from
+`contract.json`, `source/call_metadata.json`, and `evidence/card.svg`. It never touches `audio/event.wav`. Nothing Hotato
 ships transcribes, redacts, or bleeps the audio itself: every word either
 party said is still audible in the bundle exactly as recorded.
 
-**Do not commit a production contract bundle, or a report built with
-`--embed-audio`, to a public repository.** A report written for a real
-recording can embed audio; see `docs/REPORTS.md` for the same
-caution scoped to reports. Use sanitized fixtures (synthetic or
+**Do not commit a production contract bundle, or an HTML report of a real
+call, to a public repository.** The report `hotato check` writes carries a
+short audio clip of each problem by default; pass `--no-audio` to leave the
+clips out. See `docs/REPORTS.md` for the same caution scoped to reports. Use sanitized fixtures (synthetic or
 consent-cleared) for anything public, and keep a real-customer bundle or
 embedded-audio report in a private repository or controlled artifact storage.
 
 **A self-contained bundle or report is technically portable, not approved
-for distribution.** `contract pack` producing one `.hotato` archive, or
-`--embed-audio` producing one `.html` file, makes something easy to attach to
+for distribution.** `hotato pin --pack` producing one `.hotato` archive, or
+`hotato check` producing one `.html` file with audio clips, makes something easy to attach to
 an email, a chat message, or a public issue, and that portability is a
 packaging property, not a review of what is inside it. Give it the same
 distribution judgment you would give the raw recording, because the raw
@@ -105,7 +107,7 @@ only once that is not enough.
 
 Report privately. Do not open a public GitHub issue, discussion or pull request for:
 
-- a vulnerability in Hotato, its packaging or its images;
+- a vulnerability in Hotato or its packaging;
 - anything involving call recordings, consent, PII, PHI or private audio.
 
 Two private routes:
@@ -115,7 +117,7 @@ Two private routes:
 - **Email**: contact@attentionlabs.ai, subject starting `SECURITY:`.
 
 Include what you found, how to reproduce it, the impact you see, and your
-version (`hotato --version`, or the image digest). Please do not send real
+version (`hotato --version`). Please do not send real
 call recordings or personal data; a synthetic reproduction is enough.
 
 ## What happens after you report
@@ -156,9 +158,9 @@ say publicly that you acted with our authorisation.
 In scope:
 
 - the `hotato` package from PyPI and this repository, at a supported version;
-- the container images `ghcr.io/attenlabs/hotato` (workspace and `-cloud`);
-- the team console, self-hosted, including its
-  `/api/v1` machine API, sign-in, SSO and tenant isolation;
+- the local console (`hotato ui`) and the self-hosted team server
+  (`hotato cloud serve`), including its `/api/v1` machine API, sign-in, SSO
+  and tenant isolation;
 - the release and build pipeline in this repository (workflows, signing,
   provenance).
 
@@ -175,8 +177,8 @@ Out of scope:
 
 | Version | Security fixes |
 |---|---|
-| 1.25.x (latest minor) | Yes |
-| older than 1.25 | No: upgrade to the latest release |
+| The latest minor release | Yes |
+| Any older release | No: upgrade to the latest release |
 
 Fixes ship as a new patch release of the latest minor version. Confirm an issue
 reproduces on the latest release before reporting. How releases are built,

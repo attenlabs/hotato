@@ -1,7 +1,4 @@
-"""docs/good-first-issues.md lists concrete tasks and CONTRIBUTING.md links it.
-
-The count is not pinned: a task leaves the list when its fix lands.
-"""
+"""docs/good-first-issues.md lists concrete tasks, each tied to its issue, and CONTRIBUTING.md links it."""
 
 import re
 from pathlib import Path
@@ -16,16 +13,20 @@ def _tasks():
     return parts
 
 
-def test_tasks_numbered_in_order_each_with_where_what_done():
-    text = DOC.read_text(encoding="utf-8")
-    numbers = [int(n) for n in re.findall(r"^### (\d+)\. ", text, flags=re.M)]
-    assert numbers == list(range(1, len(numbers) + 1)), numbers
+def test_tasks_each_with_issue_where_what_done():
     tasks = _tasks()
-    assert tasks
+    assert tasks, "the list has no tasks; add one or retire the page"
+    numbers = [int(n) for n in re.findall(r"^### (\d+)\. ", DOC.read_text(encoding="utf-8"), re.M)]
+    assert numbers == list(range(1, len(tasks) + 1)), f"tasks are not numbered 1..N: {numbers}"
+    issues = []
     for body in tasks:
+        m = re.search(r"- \*\*Issue:\*\* \[#(\d+)\]\(https://github\.com/attenlabs/hotato/issues/(\d+)\)", body)
+        assert m and m.group(1) == m.group(2), f"task without a matching issue link: {body[:60]!r}"
+        issues.append(m.group(1))
         assert "- **Where:**" in body
         assert "- **What:**" in body
         assert "- **Done when:**" in body
+    assert len(set(issues)) == len(issues), "two tasks point at the same issue"
 
 
 def test_files_named_under_where_exist():
