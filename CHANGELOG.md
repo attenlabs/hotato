@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Documentation
+- docs/AUTOPSY.md, "Quick start from your platform": the heading and the `hotato scan --from` list now cover all nine stacks it pulls from (Twilio, Telnyx, ElevenLabs and Cartesia were missing), each line naming the credential variables that stack reads.
+
 ## [2.2.2](https://github.com/attenlabs/hotato/compare/v2.2.1...v2.2.2) (2026-12-10)
 
 ### Changed

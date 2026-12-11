@@ -24,7 +24,7 @@ WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, O
 Everything runs offline; no audio leaves the machine. `hotato check`
 with no recording prints the quick start on the bundled rendered example.
 
-## Quick start from your platform (Vapi, Retell, Bland, Synthflow, Millis)
+## Quick start from your platform (Vapi, Retell, Twilio, Telnyx, Bland, Synthflow, Millis, ElevenLabs, Cartesia)
 
 You never touch a WAV: one command pulls your recent calls from the
 platform's API, checks each, and leads the health report with the Voice
@@ -43,15 +43,25 @@ hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   ...
 ```
 
-The entries share one implementation and the exact same flags:
+The entries share one implementation and the same flags (Twilio takes
+`--account-sid` and `--auth-token` in place of `--api-key`):
 
 ```bash
 hotato scan --from vapi                    # VAPI_API_KEY / hotato connect vapi
 hotato scan --from retell --call-id ID     # RETELL_API_KEY / hotato connect retell
+hotato scan --from twilio                  # TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN / hotato connect twilio
+hotato scan --from telnyx                  # TELNYX_API_KEY / hotato connect telnyx
 hotato scan --from bland                   # BLAND_API_KEY / hotato connect bland
-hotato scan --from synthflow               # SYNTHFLOW_API_KEY / hotato connect synthflow
+hotato scan --from synthflow               # SYNTHFLOW_API_KEY + SYNTHFLOW_MODEL_ID / hotato connect synthflow
 hotato scan --from millis                  # MILLIS_API_KEY / hotato connect millis
+hotato scan --from elevenlabs              # ELEVENLABS_API_KEY / hotato connect elevenlabs
+hotato scan --from cartesia                # CARTESIA_API_KEY + CARTESIA_AGENT_ID / hotato connect cartesia
 ```
+
+Synthflow lists calls per model and Cartesia per agent, so the list step
+needs the second variable (Cartesia also takes `--agent-id`; `--call-id`
+skips the list step). For ElevenLabs, `--agent-id` / `ELEVENLABS_AGENT_ID`
+is optional and narrows the list to one agent.
 
 | Flag | Meaning |
 | :-- | :-- |
@@ -61,14 +71,20 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 | `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
 | `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
+| `--account-sid SID` / `--auth-token TOKEN` | Twilio's credentials, in place of `--api-key` (else the `hotato connect` store, else `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`) |
+| `--agent-id ID` | ElevenLabs and Cartesia: the agent whose calls to list (else the `hotato connect` store, else the stack's `*_AGENT_ID` env var) |
 | `--format text\|json` | output format (default text) |
 
 Credentials resolve exactly as `hotato scan --from` does -- an explicit flag,
 then the `hotato connect` store, then the stack's env var (`VAPI_API_KEY`
-/ `RETELL_API_KEY` / `BLAND_API_KEY` / `SYNTHFLOW_API_KEY` /
-`MILLIS_API_KEY`) -- and a missing key is one actionable line. Vapi and
-Retell fetch the separated two-channel recording; Bland, Synthflow, and
-Millis export one mixed channel, so each of their calls runs the
+/ `RETELL_API_KEY` / `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` /
+`TELNYX_API_KEY` / `BLAND_API_KEY` / `SYNTHFLOW_API_KEY` /
+`MILLIS_API_KEY` / `ELEVENLABS_API_KEY` / `CARTESIA_API_KEY`) -- and a
+missing key is one actionable line. Vapi, Retell, Twilio and Telnyx fetch
+the separated two-channel recording; Bland, Synthflow, Millis and
+ElevenLabs export one mixed channel, and Cartesia (whose docs do not
+confirm a channel count) is treated the same way, so each of their calls
+runs the
 measured-confidence mono path below (silence timing measured from the
 mixed channel; talk-over attribution comes from a two-channel recording
 -- the scope line states this once per run). Mono calls report into the
