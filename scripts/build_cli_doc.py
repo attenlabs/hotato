@@ -144,7 +144,8 @@ def render(man: dict, examples: dict) -> str:
         "subcommands and flags, its exit codes and a runnable example. The same data",
         "is machine-readable with `hotato describe --format json`; `hotato <command>",
         "--help` prints the full help for any command. Versioning and deprecation",
-        "rules: [VERSIONING.md](VERSIONING.md).",
+        "rules: [VERSIONING.md](VERSIONING.md). Colour and the `NO_COLOR` and",
+        "`FORCE_COLOR` variables: [Colour output](#colour-output).",
         "",
         "Examples that read a recording use `call.wav` (a two-channel WAV, caller on",
         "one channel and agent on the other) and similar placeholder paths; examples",
@@ -185,7 +186,36 @@ def render(man: dict, examples: dict) -> str:
         lines += ["Example:", "", "```bash"]
         lines += examples.get(c["name"], [])
         lines += ["```"]
+    lines += _COLOUR_SECTION
     return "\n".join(lines) + "\n"
+
+
+# Hand-written, because colour is not a flag `hotato describe` can report.
+# Every line is read off `_use_color` and `render` in src/hotato/intro.py.
+_COLOUR_SECTION = [
+    "",
+    '<a id="colour-output"></a>',
+    "",
+    "## Colour output: NO_COLOR and FORCE_COLOR",
+    "",
+    "Running `hotato` with no command prints the first-run screen: the logo and",
+    "the one command to try. That screen is the only output the CLI colours; every",
+    "command prints plain text. Two environment variables control it:",
+    "",
+    "- `NO_COLOR`: set to any non-empty value, the screen prints without colour.",
+    "- `FORCE_COLOR`: set to any non-empty value, the screen prints in colour even",
+    "  when the output is not a terminal (piped, or written to a log file).",
+    "",
+    "When both are set, `NO_COLOR` wins. When neither is set, the screen is in",
+    "colour only when standard output is a terminal. An empty value counts as",
+    "unset. On a terminal narrower than 52 columns the screen swaps the logo for",
+    "a one-line header.",
+    "",
+    "```bash",
+    "NO_COLOR=1 hotato",
+    "FORCE_COLOR=1 hotato | less -R",
+    "```",
+]
 
 
 def main(argv=None) -> int:
