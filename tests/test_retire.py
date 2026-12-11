@@ -507,3 +507,26 @@ def test_prove_ab_and_release_fold_only_once_the_command_is_registered(monkeypat
     monkeypatch.setattr(retire, "_registered", lambda: frozenset({target[0]}))
     assert retire.fold(None, argv) == target
     assert retire.fold(None, argv + ["--help"]) is None
+
+
+@pytest.mark.parametrize("command, flags", [
+    ("check", ("--dump-frames", "--embed-audio", "--no-fail")),
+    ("prove", ("--onset", "--before-onset", "--after-onset", "--expect")),
+])
+def test_the_flags_a_folded_form_forwards_are_in_describe_and_help(command, flags):
+    # hotato.dev prints these forms (check --onset ... --dump-frames, prove --before A.wav
+    # --after B.wav --before-onset ...); the parser takes them, so describe and --help list them.
+    manifest = cli.build_capability_manifest()
+    entry = next(c for c in manifest["subcommands"] if c["name"] == command)
+    names = {a["name"] for a in entry["args"]}
+    rc, out, _ = _run([command, "--help"])
+    for flag in flags:
+        assert flag in names, (command, flag)
+        assert flag in out, (command, flag)
+
+
+def test_prove_takes_the_per_take_onsets_of_a_wav_pair():
+    assert retire.fold(None, ["prove", "--before", "a.wav", "--after", "b.wav", "--before-onset",
+                              "2.0", "--after-onset", "2.4", "--expect", "yield"]) == \
+        ["compare", "--before", "a.wav", "--after", "b.wav", "--before-onset", "2.0",
+         "--after-onset", "2.4", "--expect", "yield"]

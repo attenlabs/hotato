@@ -41,10 +41,11 @@ Per-stack credentials:
 | millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
 
-Retell has no list endpoint, so `connect retell` stores the key and
-validates it on first pull. `--no-verify` skips the live check for any
+`connect retell` checks the key by listing one call through Retell's
+`POST /v3/list-calls`. `--no-verify` skips the live check for any
 stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
-prints the recording setup for them.
+prints the recording setup for them. `hotato connect --setup telnyx` prints the
+settings that make Telnyx record dual-channel WAV.
 
 ## 2. Pull and score recent recordings
 
@@ -59,8 +60,10 @@ reason; the pull continues. A pull in which **every** listed recording
 failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
 CI wrapper reading only the exit code sees it red.
 
-**Retell has no verified list endpoint.** Pull it from explicit ids
-instead:
+Retell lists recent calls through `POST /v3/list-calls`
+([API reference](https://docs.retellai.com/api-references/list-calls)), so
+`hotato scan --from retell --since 7d` works like the others. `--call-id`
+is optional for every stack; it skips the list step and pulls those ids:
 
 ```
 hotato scan --from retell --call-id c1 --call-id c2

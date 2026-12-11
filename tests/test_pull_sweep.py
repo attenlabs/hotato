@@ -13,7 +13,7 @@ the endpoints verified verbatim in
   * Synthflow   GET /v2/calls -> response.response.calls[].call_id
   * Millis      GET /call-logs -> {"histories":[{session_id}]}
   * Cartesia    GET /agents/calls -> {"data":[{id}]}
-  * Retell      list-calls UNCONFIRMED -> no endpoint, explicit ids only
+  * Retell      POST /v3/list-calls -> {"items":[{call_id, start_timestamp}]}
 """
 
 import io
@@ -209,7 +209,8 @@ def test_list_retell_posts_v3_with_cursor_paging(monkeypatch):
                and r.get_method() == "POST" for r in seen)
     import json as _json
     b1, b2 = (_json.loads(r.data) for r in seen)
-    assert b1["filter_criteria"] == {"start_timestamp_gte": 1000000}
+    assert b1["filter_criteria"] == {"start_timestamp": {
+        "type": "number", "op": "ge", "value": 1000000}}
     assert "pagination_key" not in b1 and b2["pagination_key"] == "k1"
     assert seen[0].get_header("Authorization") == "Bearer k"
 

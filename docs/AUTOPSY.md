@@ -48,7 +48,7 @@ The entries share one implementation and the same flags (Twilio takes
 
 ```bash
 hotato scan --from vapi                    # VAPI_API_KEY / hotato connect vapi
-hotato scan --from retell --call-id ID     # RETELL_API_KEY / hotato connect retell
+hotato scan --from retell                  # RETELL_API_KEY / hotato connect retell
 hotato scan --from twilio                  # TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN / hotato connect twilio
 hotato scan --from telnyx                  # TELNYX_API_KEY / hotato connect telnyx
 hotato scan --from bland                   # BLAND_API_KEY / hotato connect bland
@@ -69,7 +69,7 @@ is optional and narrows the list to one agent.
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
 | `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
-| `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
+| `--call-id ID` | check this call id (repeatable; skips the list step). Optional for every stack: without it, hotato lists recent calls (Retell through `POST /v3/list-calls`) |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--account-sid SID` / `--auth-token TOKEN` | Twilio's credentials, in place of `--api-key` (else the `hotato connect` store, else `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`) |
 | `--agent-id ID` | ElevenLabs and Cartesia: the agent whose calls to list (else the `hotato connect` store, else the stack's `*_AGENT_ID` env var) |
@@ -437,9 +437,9 @@ Three deterministic rendered example calls live in `examples/autopsy/`
 rendered demonstrations of the failure patterns, one each:
 
 ```bash
-hotato check examples /autopsy/audio/autopsy-01-barge-in-say-do.example.wav
-hotato check examples /autopsy/audio/autopsy-02-latency-dead-air.example.wav
-hotato check examples /autopsy/audio/autopsy-03-talk-over.example.wav
+hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
+hotato check examples/autopsy/audio/autopsy-02-latency-dead-air.example.wav
+hotato check examples/autopsy/audio/autopsy-03-talk-over.example.wav
 ```
 
 ## From an incident to a regression gate

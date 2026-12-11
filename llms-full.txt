@@ -759,7 +759,7 @@ The entries share one implementation and the same flags (Twilio takes
 
 ```bash
 hotato scan --from vapi                    # VAPI_API_KEY / hotato connect vapi
-hotato scan --from retell --call-id ID     # RETELL_API_KEY / hotato connect retell
+hotato scan --from retell                  # RETELL_API_KEY / hotato connect retell
 hotato scan --from twilio                  # TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN / hotato connect twilio
 hotato scan --from telnyx                  # TELNYX_API_KEY / hotato connect telnyx
 hotato scan --from bland                   # BLAND_API_KEY / hotato connect bland
@@ -780,7 +780,7 @@ is optional and narrows the list to one agent.
 | `--limit N` | maximum calls to pull (default 100) |
 | `--dir PATH` | download directory (default `hotato-output/<stack>-calls`) |
 | `--out PATH` | also write the HTML health report to PATH (the content-addressed report under `hotato-output/` is written either way) |
-| `--call-id ID` | check this call id (repeatable; skips the list step). Required for Retell, which has no verified list-recent-calls endpoint -- hotato never guesses one |
+| `--call-id ID` | check this call id (repeatable; skips the list step). Optional for every stack: without it, hotato lists recent calls (Retell through `POST /v3/list-calls`) |
 | `--api-key KEY` | vendor API key (else the `hotato connect` store, else the stack's env var) |
 | `--account-sid SID` / `--auth-token TOKEN` | Twilio's credentials, in place of `--api-key` (else the `hotato connect` store, else `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`) |
 | `--agent-id ID` | ElevenLabs and Cartesia: the agent whose calls to list (else the `hotato connect` store, else the stack's `*_AGENT_ID` env var) |
@@ -1148,9 +1148,9 @@ Three deterministic rendered example calls live in `examples/autopsy/`
 rendered demonstrations of the failure patterns, one each:
 
 ```bash
-hotato check examples /autopsy/audio/autopsy-01-barge-in-say-do.example.wav
-hotato check examples /autopsy/audio/autopsy-02-latency-dead-air.example.wav
-hotato check examples /autopsy/audio/autopsy-03-talk-over.example.wav
+hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
+hotato check examples/autopsy/audio/autopsy-02-latency-dead-air.example.wav
+hotato check examples/autopsy/audio/autopsy-03-talk-over.example.wav
 ```
 
 ## From an incident to a regression gate
@@ -2618,10 +2618,11 @@ Per-stack credentials:
 | millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
 
-Retell has no list endpoint, so `connect retell` stores the key and
-validates it on first pull. `--no-verify` skips the live check for any
+`connect retell` checks the key by listing one call through Retell's
+`POST /v3/list-calls`. `--no-verify` skips the live check for any
 stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
-prints the recording setup for them.
+prints the recording setup for them. `hotato connect --setup telnyx` prints the
+settings that make Telnyx record dual-channel WAV.
 
 ## 2. Pull and score recent recordings
 
@@ -2636,8 +2637,10 @@ reason; the pull continues. A pull in which **every** listed recording
 failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
 CI wrapper reading only the exit code sees it red.
 
-**Retell has no verified list endpoint.** Pull it from explicit ids
-instead:
+Retell lists recent calls through `POST /v3/list-calls`
+([API reference](https://docs.retellai.com/api-references/list-calls)), so
+`hotato scan --from retell --since 7d` works like the others. `--call-id`
+is optional for every stack; it skips the list step and pulls those ids:
 
 ```
 hotato scan --from retell --call-id c1 --call-id c2
@@ -2730,6 +2733,7 @@ separated turn-taking without `--allow-mono`.
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
   - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
   - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
@@ -3345,7 +3349,7 @@ end-to-end and catches regressions (a threshold change that moves a number shows
 up immediately against the frozen golden output). It is **not** production audio
 , no real accents, codecs, packet loss, or room acoustics. For validity on your
 system, bring **10-15 of your own labelled calls** (two-channel where you can
-get it) and run them through the same `run` / `--dump-frames` path; see
+get it) and run them through the same `hotato check --onset ... --dump-frames` path; see
 `CONTRIBUTING.md` and `docs/CORPUS-GOVERNANCE.md`.
 
 ## Say-do verification methodology
@@ -3398,7 +3402,7 @@ reference-agent suite above. Reliability aggregates repeated runs as
 
 ## How to verify a score on your own recordings
 
-1. Run `--dump-frames out.json` on the recording. Read the per-channel
+1. Run `hotato check call.wav --onset SECONDS --expect yield --dump-frames out.json`. Read the per-channel
  `*_threshold_db` and `*_noise_floor_db` from the header, and confirm
  `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, or the -60 dBFS
  gate) matches your levels.
@@ -4551,7 +4555,8 @@ Every command the `hotato` CLI ships, one section each: what it does, its
 subcommands and flags, its exit codes and a runnable example. The same data
 is machine-readable with `hotato describe --format json`; `hotato <command>
 --help` prints the full help for any command. Versioning and deprecation
-rules: [VERSIONING.md](VERSIONING.md).
+rules: [VERSIONING.md](VERSIONING.md). Colour and the `NO_COLOR` and
+`FORCE_COLOR` variables: [Colour output](#colour-output).
 
 Examples that read a recording use `call.wav` (a two-channel WAV, caller on
 one channel and agent on the other) and similar placeholder paths; examples
@@ -4656,7 +4661,7 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`.
 
 Exit codes:
 
@@ -4741,7 +4746,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`, `--onset`, `--before-onset`, `--after-onset`, `--expect`.
 
 Exit codes:
 
@@ -5226,6 +5231,28 @@ Example:
 
 ```bash
 hotato ui --demo
+```
+
+<a id="colour-output"></a>
+
+## Colour output: NO_COLOR and FORCE_COLOR
+
+Running `hotato` with no command prints the first-run screen: the logo and
+the one command to try. That screen is the only output the CLI colours; every
+command prints plain text. Two environment variables control it:
+
+- `NO_COLOR`: set to any non-empty value, the screen prints without colour.
+- `FORCE_COLOR`: set to any non-empty value, the screen prints in colour even
+  when the output is not a terminal (piped, or written to a log file).
+
+When both are set, `NO_COLOR` wins. When neither is set, the screen is in
+colour only when standard output is a terminal. An empty value counts as
+unset. On a terminal narrower than 52 columns the screen swaps the logo for
+a one-line header.
+
+```bash
+NO_COLOR=1 hotato
+FORCE_COLOR=1 hotato | less -R
 ```
 
 
@@ -9443,6 +9470,9 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 - [CI.md](CI.md) - `prove` and the GitHub Action: fail the pull request on the pinned evidence, offline
 - [REPLAY.md](REPLAY.md) - replay a pinned caller against the agent under test in CI
 - [RECAPTURE.md](RECAPTURE.md) - prove the current agent, not the frozen recording
+- [AB.md](AB.md) - `hotato ab`: replay the same pinned calls against two agent versions, pass-rate difference with a confidence interval
+- [IMPROVE.md](IMPROVE.md) - `hotato improve`: tune one prompt or settings file against your pinned calls, keep only what raises the pass rate
+- [RELEASE-COMPARE.md](RELEASE-COMPARE.md) - `hotato release compare`: what moved between two releases, per dimension
 - [GETTING-STARTED.md](GETTING-STARTED.md) - one path from first touch to a CI gate
 - [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) - one bad call to a CI gate, step by step
 - [INIT.md](INIT.md) - `hotato init`: wire the checks into your agent repo
@@ -9453,13 +9483,24 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 ## Your platform
 
 - [CONNECT.md](CONNECT.md) - store a stack's credentials once
+- [MONITOR.md](MONITOR.md) - `hotato monitor`: check every new production call, alert on a rule, turn a bad call into a test
+- [INGEST.md](INGEST.md) - `hotato ingest`: a webhook-driven scan of every completed call for candidate moments
 - [IMPORT.md](IMPORT.md) - `hotato import`: bring tests from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura
 - [MIGRATE.md](MIGRATE.md) - moving from a hosted tool: import its tests, check its recordings
 - [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
+- [INTEGRATIONS-COVERAGE.md](INTEGRATIONS-COVERAGE.md) - every voice platform covered, how its calls arrive, and whether the voices come on separate channels
 - [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
 - [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
 - [livekit-reporter.md](livekit-reporter.md) - a turn-taking report for every LiveKit session
 - [pipecat-observer.md](pipecat-observer.md) - a turn-taking report for every Pipecat bot session
+
+## Test callers, judges and load
+
+- [SCENARIOS.md](SCENARIOS.md) - write test callers from a system prompt, a sentence, a table or a failed call
+- [SIMULATE.md](SIMULATE.md) - `hotato simulate`: a scenario through a scripted caller to a deterministic, labelled conversation
+- [JUDGE.md](JUDGE.md) - `hotato judge`: score what a call said, with a local model or deterministic assertions
+- [REDTEAM.md](REDTEAM.md) - `hotato redteam`: 21 adversarial caller scripts against a chat agent, a verdict per probe
+- [LOAD.md](LOAD.md) - `hotato load`: a declared workload against a voice agent, judged against declared limits
 
 ## Working with audio and traces
 
@@ -9479,6 +9520,11 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 ## Reference
 
 - [API.md](API.md) - the stdlib-only scoring core, Python API
+- [SDK.md](SDK.md) - the Python and TypeScript SDKs: the commands' JSON output from code
+- [LOCAL-MODELS.md](LOCAL-MODELS.md) - `hotato doctor` and the local models and weights some commands use; no paid API
+- [LOCAL-UI.md](LOCAL-UI.md) - `hotato ui`: the console on your own machine, on a SQLite file
+- [SELF-HOST.md](SELF-HOST.md) - `hotato cloud serve`: run the team console yourself
+- [CLOUD-API.md](CLOUD-API.md) - the team app's `/api/v1` endpoints, generated from its OpenAPI document
 - [METHODOLOGY.md](../METHODOLOGY.md) - how the timing measurement works, end to end
 - [BENCHMARK.md](BENCHMARK.md) - the measurement-error harness over labelled recordings
 - [SECURITY-PACKET.md](SECURITY-PACKET.md) - one page for a security review: licence, data flow, provenance, SBOM, reporting
@@ -9496,9 +9542,12 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 
 ## Contributing
 
+- [good-first-issues.md](good-first-issues.md) - small tasks, each with the file to change and what done looks like
+- [CONTRIBUTING-PACKAGES.md](CONTRIBUTING-PACKAGES.md) - adding a whole command package without editing `cli.py`
 - [SUBMITTING.md](SUBMITTING.md) - the full path from a call to a merged corpus entry
 - [CORPUS-GOVERNANCE.md](CORPUS-GOVERNANCE.md) - consent, PII, and publishing rules for contributed calls
 - [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) - the maintainer gates to clear before a release
+- [TRUTH-CHECK.md](TRUTH-CHECK.md) - the nightly read-only check that the live product does what hotato.dev says
 
 See also the repository [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`SECURITY.md`](../SECURITY.md), and [`CHANGELOG.md`](../CHANGELOG.md).
 
@@ -12399,7 +12448,7 @@ credentials.
 - Schedule: `.github/workflows/truth-check.yml`, daily at 05:17 UTC, and by hand
   (`workflow_dispatch`).
 - On a FAIL the run fails, and one open issue labelled `truth-check` is created or commented
-  on with the table of results.
+  on with the table of results. A run with no FAIL closes that issue with a link to the run.
 
 ## The checks
 
@@ -12450,7 +12499,7 @@ jobs**, each with its own question and its own reported output. Judge each
 on its own terms when you decide whether to trust it.
 
 Everything below runs offline against recordings you control. Every threshold
-is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --dump-frames frames.csv`).
+is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --expect yield --dump-frames frames.json`).
 
 ---
 
@@ -12806,39 +12855,19 @@ FILE: docs/good-first-issues.md
 
 # Good first issues
 
-Nine small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, say so in an issue or a draft pull request so two people do not collide, and send the change. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
+Small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, say so in an issue or a draft pull request so two people do not collide, and send the change. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
 
 Each task is worth one pull request. Run `python -m pytest -q` and `ruff check src tests` before you open it.
 
-## Docs
-
-### 1. List the 19 missing pages in the docs index
-
-- **Where:** `docs/README.md`
-- **What:** These pages exist in `docs/` and the index does not link them: `AB.md`, `CLOUD-API.md`, `CONTRIBUTING-PACKAGES.md`, `good-first-issues.md`, `IMPROVE.md`, `INGEST.md`, `INTEGRATIONS-COVERAGE.md`, `JUDGE.md`, `LOAD.md`, `LOCAL-MODELS.md`, `LOCAL-UI.md`, `MONITOR.md`, `REDTEAM.md`, `RELEASE-COMPARE.md`, `SCENARIOS.md`, `SDK.md`, `SELF-HOST.md`, `SIMULATE.md` and `TRUTH-CHECK.md`. A reader who starts at the index cannot find them.
-- **Done when:** Each page has a one-line entry, in the style of the existing entries, under the section where it fits, and this loop prints nothing: `for f in docs/*.md; do grep -q "$(basename $f)" docs/README.md || echo $f; done`.
-
-### 2. List every example folder in the examples README
-
-- **Where:** `examples/README.md`
-- **What:** The Layout block names `scenarios/`, `audio/`, `funnel-demo/`, `full-duplex/` and `speech/`. These folders are not in it: `autopsy`, `bad-call-to-ci`, `demo`, `livekit-pytest`, `otel-export`, `pipecat-eval`, `retell`, `twilio`, `vapi` and `verify-policy`. Someone browsing `examples/` has no map of what each folder is for.
-- **Done when:** Each folder has a one-line description in the Layout block, taken from that folder's own README or first docstring, and every directory under `examples/` (not `__pycache__`) appears in the block.
-
-### 3. Add a README to four example folders
-
-- **Where:** `examples/autopsy/`, `examples/funnel-demo/`, `examples/full-duplex/`, `examples/livekit-pytest/`
-- **What:** None of these folders has a `README.md`; `examples/vapi/README.md` is the model. A folder with only `audio/` and `scenarios/` does not say which command to run on it or what the expected result is.
-- **Done when:** Each folder has a README with a "Try it offline" block of `hotato` commands that run from an empty directory and print what the README says they print (paste the real output), and the README is linked from `examples/README.md`.
-
 ## Docs that disagree with the code
 
-### 4. Retell list-calls: docs say there is no list endpoint, the code lists calls
+### 1. Retell list-calls: docs say there is no list endpoint, the code lists calls
 
 - **Where:** docs/CONNECT.md (lines 44 and 62), docs/AUTOPSY.md (the `--call-id` row, line 62), llms-full.txt (regenerate, do not hand-edit)
 - **What:** `src/hotato/capture.py` lists `retell` in `LIST_STACKS` and `_list_retell` calls `POST /v3/list-calls`. `docs/CONNECT.md` still says "Retell has no list endpoint" and `docs/AUTOPSY.md` says `--call-id` is required for Retell. A user who reads the docs pulls call by call when `hotato scan --from retell --since 7d` works.
 - **Done when:** Both docs say `scan --from retell` lists recent calls and `--call-id` is optional, the pull request links the Retell list-calls API reference, `python scripts/build_llms_full.py` has been run, and `python -m pytest -q tests/test_positioning_lockstep.py` passes.
 
-### 5. AUTOPSY.md quick start names five platforms; the code pulls from nine
+### 2. AUTOPSY.md quick start names five platforms; the code pulls from nine
 
 - **Where:** docs/AUTOPSY.md (the heading at line 27 and the command list under it)
 - **What:** The heading reads "Vapi, Retell, Bland, Synthflow, Millis" and the list shows five `hotato scan --from` lines. `LIST_STACKS` in `src/hotato/capture.py` also holds `twilio`, `telnyx`, `elevenlabs` and `cartesia`.
@@ -12846,7 +12875,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 
 ## Docs
 
-### 6. Document NO_COLOR and FORCE_COLOR
+### 3. Document NO_COLOR and FORCE_COLOR
 
 - **Where:** docs/CLI.md (or the generator that writes it, `scripts/build_cli_doc.py`), `src/hotato/intro.py`
 - **What:** `_use_color` in `src/hotato/intro.py` turns colour off when `NO_COLOR` is set and on when `FORCE_COLOR` is set, otherwise it follows whether the output is a terminal. No page under `docs/` mentions either variable, so a user piping output into a log cannot learn the switch.
@@ -12854,19 +12883,19 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 
 ## Code and tests
 
-### 7. Add a recording scaffold for one more stack
+### 4. Add a recording scaffold for one more stack
 
 - **Where:** src/hotato/capture.py (`STACKS` at line 95, `_SETUP` at line 1492), src/hotato/cli.py (the `--stack` choices at line 3088), `tests/test_capture.py`
 - **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat` and `retell`. `hotato scan --from` also pulls from `telnyx`, `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
 - **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
 
-### 8. Test the first-run screen's colour and width handling
+### 5. Test the first-run screen's colour and width handling
 
 - **Where:** `src/hotato/intro.py`, a new tests/test_intro.py
 - **What:** `_use_color` (honours `NO_COLOR`, `FORCE_COLOR` and non-terminal streams) and `render` (the full logo at or above `_LOGO_WIDTH`, a compact header below it) have no test of their own.
 - **Done when:** Tests cover `NO_COLOR` set, `FORCE_COLOR` set, a stream without `isatty`, a width of 40 and a width of 120, and that `render(color=False)` contains no escape sequence (`"\033"`); `python -m pytest -q tests/test_intro.py` passes.
 
-### 9. Pin the report palette's readable contrast
+### 6. Pin the report palette's readable contrast
 
 - **Where:** `src/hotato/theme.py`, a new tests/test_theme_contrast.py
 - **What:** `INK` and `MUTED` are drawn over `GROUND` and `SURFACE` in every report. Nothing checks that an edit to the palette keeps that text readable.

@@ -7,7 +7,8 @@ Every command the `hotato` CLI ships, one section each: what it does, its
 subcommands and flags, its exit codes and a runnable example. The same data
 is machine-readable with `hotato describe --format json`; `hotato <command>
 --help` prints the full help for any command. Versioning and deprecation
-rules: [VERSIONING.md](VERSIONING.md).
+rules: [VERSIONING.md](VERSIONING.md). Colour and the `NO_COLOR` and
+`FORCE_COLOR` variables: [Colour output](#colour-output).
 
 Examples that read a recording use `call.wav` (a two-channel WAV, caller on
 one channel and agent on the other) and similar placeholder paths; examples
@@ -112,7 +113,7 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`.
 
 Exit codes:
 
@@ -197,7 +198,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`, `--onset`, `--before-onset`, `--after-onset`, `--expect`.
 
 Exit codes:
 
@@ -682,4 +683,26 @@ Example:
 
 ```bash
 hotato ui --demo
+```
+
+<a id="colour-output"></a>
+
+## Colour output: NO_COLOR and FORCE_COLOR
+
+Running `hotato` with no command prints the first-run screen: the logo and
+the one command to try. That screen is the only output the CLI colours; every
+command prints plain text. Two environment variables control it:
+
+- `NO_COLOR`: set to any non-empty value, the screen prints without colour.
+- `FORCE_COLOR`: set to any non-empty value, the screen prints in colour even
+  when the output is not a terminal (piped, or written to a log file).
+
+When both are set, `NO_COLOR` wins. When neither is set, the screen is in
+colour only when standard output is a terminal. An empty value counts as
+unset. On a terminal narrower than 52 columns the screen swaps the logo for
+a one-line header.
+
+```bash
+NO_COLOR=1 hotato
+FORCE_COLOR=1 hotato | less -R
 ```

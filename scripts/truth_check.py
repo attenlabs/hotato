@@ -152,13 +152,14 @@ AUDIO_DEVICE = {"listen", "mic", "record"}
 # Commands whose exit 1 is their documented verdict (a failure that reproduces), not an error.
 VERDICT = ("check", "prove", "run", "contract verify", "test run", "assert run",
            "conversation verify", "doctor", "trust", "scan", "simulate", "investigate", "autopsy")
-PLACEHOLDER_RE = re.compile(r"^<.*>$|^[A-Z][A-Z_]{2,}$|\.\.\.|^your[/_-]|/your[/_-]")
+# `<id>` anywhere in a token is a placeholder: `apx-<id>` stands for an id the reader has.
+PLACEHOLDER_RE = re.compile(r"<[^<>]+>|^[A-Z][A-Z_]{2,}$|\.\.\.|^your[/_-]|/your[/_-]")
 # A run that stopped on an input the reader brings (a folder, a file, a stored id from an
 # earlier step): the CLI accepted the command, the example just needs its own inputs.
 MISSING_INPUT_RE = re.compile(r"not a directory|no such file|does not exist|no stored envelope", re.I)
 # A flag's value counts as an input only when it is plainly a file (a known extension), a
 # folder (a trailing slash) or a placeholder, so `--target a/b` or `--format JSON` is still run.
-FLAG_PLACEHOLDER_RE = re.compile(r"^<.*>$|\.\.\.|^your[/_-]|/your[/_-]")
+FLAG_PLACEHOLDER_RE = re.compile(r"<[^<>]+>|\.\.\.|^your[/_-]|/your[/_-]")
 FLAG_PATHISH_RE = re.compile(r"/$|\.(wav|json|jsonl|yaml|yml|csv|sqlite3|txt)(#\d+)?$")
 PATHISH_RE = re.compile(r"/|\.(wav|json|jsonl|yaml|yml|html|md|xml|csv|sqlite3|txt)(#\d+)?$")
 
@@ -233,6 +234,9 @@ def classify(name, rest, workdir):
         return "skip", "needs an audio device"
     if set(words) & NETWORK:
         return "skip", "needs network credentials or a voice stack"
+    if words[0] == "scan" and any(t == "--from" or t.startswith("--from=") for t in rest) \
+            and "--demo" not in rest:
+        return "skip", "pulls calls from a voice stack (needs its API key)"
     if any("://" in t for t in rest):
         return "skip", "talks to a URL"
     prev = ""

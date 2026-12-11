@@ -54,6 +54,7 @@ _HTTP_ERROR_DETAIL_MAX_BYTES = 4 * 1024
 
 __all__ = [
     "STACKS",
+    "SETUP_STACKS",
     "MONO_STACKS",
     "CAPTURE_STACKS",
     "DUAL_PULL_STACKS",
@@ -105,6 +106,11 @@ STACKS = ("vapi", "twilio", "livekit", "pipecat", "retell")
 #     otherwise -- NOT because the spec verified it. capture_cartesia's own
 #     docstring says the same; do not "upgrade" this to a verified claim.
 MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
+
+# `hotato connect --setup STACK` prints a recording scaffold for these: the
+# capture stacks plus Telnyx, which records dual-channel WAV on request but
+# is pulled with `hotato scan --from telnyx`, not `hotato capture`.
+SETUP_STACKS = STACKS + ("telnyx",)
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1489,12 +1495,39 @@ indicative only) pass --allow-mono (adapter) or set HOTATO_ALLOW_MONO=1.
 API basis verified against docs.retellai.com/api-references/get-call, 2026-07-06.
 '''
 
+_TELNYX_SETUP_TEMPLATE = '''\
+Telnyx -- record DUAL-CHANNEL WAV so caller and agent land on separate channels.
+
+    1. Turn on dual-channel WAV recording (TeXML <Record> defaults to mp3):
+         POST /v2/calls/<call_control_id>/actions/record_start
+           {"format": "wav", "channels": "dual"}             (Call Control)
+         <Record channels="dual" format="wav"/>               (TeXML)
+    2. After the recording completes, it is listed by GET /v2/recordings.
+    3. Score it:
+         export TELNYX_API_KEY=YOUR_API_KEY
+         hotato scan --from telnyx
+
+Under the hood: GET https://api.telnyx.com/v2/recordings/<id> (Bearer auth)
+-> download_urls.wav -> a 2-channel WAV, validated and scored offline. A
+recording whose channels field says single, or a WAV without two channels,
+is refused unless you opt into the degraded mono path with --allow-mono /
+HOTATO_ALLOW_MONO=1. The only network egress is the direct download from
+Telnyx to your machine.
+
+Channel order: Telnyx documents the first call leg on channel A and the
+other legs on channel B. Hotato reads channel 0 as the caller. Check one call;
+if caller/agent look swapped, add --caller-channel / --agent-channel.
+API basis: developers.telnyx.com/api/call-control/start-call-record and
+developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/record.
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
     "livekit": _LIVEKIT_EGRESS_TEMPLATE,
     "pipecat": _PIPECAT_PROCESSOR_TEMPLATE,
     "retell": _RETELL_SETUP_TEMPLATE,
+    "telnyx": _TELNYX_SETUP_TEMPLATE,
 }
 
 
@@ -1502,7 +1535,8 @@ def setup_text(stack: str) -> str:
     """Return the copy-paste recording scaffold for ``stack``."""
     stack = stack.strip().lower()
     if stack not in _SETUP:
-        raise ValueError(f"unknown stack {stack!r}; choose one of {', '.join(STACKS)}")
+        raise ValueError(
+            f"unknown stack {stack!r}; choose one of {', '.join(SETUP_STACKS)}")
     return _SETUP[stack]
 
 
@@ -1759,8 +1793,8 @@ _demo = demo
 # connect -> pull -> sweep: list recent calls, bulk-fetch, then analyze.
 #
 # Every list/fetch endpoint below is used EXACTLY as verified verbatim in
-# hotato-launch/INTEGRATION-SPEC-2026-07-07.md. Where the spec marks a
-# list-calls endpoint unconfirmed/none (Retell) or a platform as
+# hotato-launch/INTEGRATION-SPEC-2026-07-07.md (Retell's list step uses its
+# later-documented POST /v3/list-calls). Where a platform is
 # capture-in-your-infra (LiveKit, Pipecat) or webhook-push-only (Regal), no
 # endpoint is fabricated -- the honest fallback + limitation is documented in
 # docs/ADAPTER-STATUS.md and surfaced as a clean error here.
@@ -1890,8 +1924,9 @@ def _list_vapi(creds, since, limit):
 
 
 def _list_retell(creds, since, limit):
-    # POST https://api.retellai.com/v3/list-calls (Bearer). Body: limit (1-1000),
-    # pagination_key, sort_order, filter_criteria.start_timestamp_gte (epoch ms).
+    # POST https://api.retellai.com/v3/list-calls (Bearer). Body: limit (max
+    # 1000), pagination_key, sort_order, and filter_criteria.start_timestamp as
+    # a number filter {"type": "number", "op": "ge", "value": <epoch ms>}.
     # Response: {"items": [{call_id, start_timestamp, ...}], has_more,
     # pagination_key}. (docs.retellai.com/api-references/list-calls)
     headers = {"Authorization": f"Bearer {creds['api_key']}",
@@ -1902,7 +1937,8 @@ def _list_retell(creds, since, limit):
         body = {"limit": max(1, min(int(limit) - len(out), 1000)),
                 "sort_order": "descending"}
         if since is not None:
-            body["filter_criteria"] = {"start_timestamp_gte": int(since * 1000)}
+            body["filter_criteria"] = {"start_timestamp": {
+                "type": "number", "op": "ge", "value": int(since * 1000)}}
         if cursor:
             body["pagination_key"] = cursor
         data = _http_post_json("https://api.retellai.com/v3/list-calls", body,

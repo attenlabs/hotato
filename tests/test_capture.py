@@ -54,7 +54,7 @@ def test_capture_unknown_stack_is_argparse_error():
 
 # --- setup scaffolds ------------------------------------------------------
 
-@pytest.mark.parametrize("stack", STACKS)
+@pytest.mark.parametrize("stack", cap.SETUP_STACKS)
 def test_cli_setup_exits_zero_and_prints(stack, capsys):
     rc = cli._dispatch(["setup", "--stack", stack])
     assert rc == 0, stack
@@ -89,6 +89,19 @@ def test_setup_retell_names_multichannel_fields():
     assert "--allow-mono" in text
 
 
+def test_setup_telnyx_names_dual_wav_and_the_pull_command(capsys):
+    """Telnyx setup names the documented dual-channel WAV options and the pull
+    that fetches them; `connect --setup telnyx` folds to the same text."""
+    text = cap.setup_text("telnyx")
+    assert '"channels": "dual"' in text and '"format": "wav"' in text
+    assert '<Record channels="dual" format="wav"/>' in text
+    assert "hotato scan --from telnyx" in text
+    assert "--allow-mono" in text
+    assert "telnyx" not in cap.STACKS  # setup only; capture stays the five
+    assert cli._dispatch(["connect", "--setup", "telnyx"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
@@ -117,7 +130,7 @@ def test_bare_hotato_shows_the_first_run_screen(capsys):
 # --- honesty: no accuracy claim anywhere on the capture surface -----------
 
 def test_no_accuracy_claim_in_setup_scaffolds():
-    for stack in STACKS:
+    for stack in cap.SETUP_STACKS:
         text = cap.setup_text(stack).lower()
         assert "accuracy" not in text or "no accuracy" in text, stack
 
