@@ -82,6 +82,14 @@ def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
     assert tc.classify("prove", ["--contracts", "contracts/"], w) == ("parse", "needs contracts/")
     assert tc.classify("check", ["--out", "/etc/x.html"], w)[0] == "skip"
     assert tc.classify("check", ["--out", "../x.html"], w)[0] == "skip"
+    # a stack pull needs the vendor's API key; the bundled demo calls need nothing
+    assert tc.classify("scan", ["--from", "vapi"], w)[0] == "skip"
+    assert tc.classify("scan", ["--from=retell"], w)[0] == "skip"
+    assert tc.classify("scan", ["--from", "vapi", "--demo"], w) == ("run", None)
+    # an id the reader brings, written inside a token
+    assert tc.classify("pin", ["apx-<id>", "--expect", "yield"], w) == ("parse", "placeholder apx-<id>")
+    assert tc.classify("check", ["--demo", "--assistant-id", "asst-<id>"], w) == \
+        ("parse", "placeholder asst-<id>")
     env = tc.clean_env("/v/bin", "/h")
     assert env["PATH"].startswith("/v/bin") and env["HOME"] == "/h"
     assert not any("TOKEN" in k for k in env)

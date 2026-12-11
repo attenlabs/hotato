@@ -5,7 +5,7 @@ jobs**, each with its own question and its own reported output. Judge each
 on its own terms when you decide whether to trust it.
 
 Everything below runs offline against recordings you control. Every threshold
-is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --dump-frames frames.csv`).
+is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --expect yield --dump-frames frames.json`).
 
 ---
 

@@ -3342,7 +3342,7 @@ end-to-end and catches regressions (a threshold change that moves a number shows
 up immediately against the frozen golden output). It is **not** production audio
 , no real accents, codecs, packet loss, or room acoustics. For validity on your
 system, bring **10-15 of your own labelled calls** (two-channel where you can
-get it) and run them through the same `run` / `--dump-frames` path; see
+get it) and run them through the same `hotato check --onset ... --dump-frames` path; see
 `CONTRIBUTING.md` and `docs/CORPUS-GOVERNANCE.md`.
 
 ## Say-do verification methodology
@@ -3395,7 +3395,7 @@ reference-agent suite above. Reliability aggregates repeated runs as
 
 ## How to verify a score on your own recordings
 
-1. Run `--dump-frames out.json` on the recording. Read the per-channel
+1. Run `hotato check call.wav --onset SECONDS --expect yield --dump-frames out.json`. Read the per-channel
  `*_threshold_db` and `*_noise_floor_db` from the header, and confirm
  `threshold = noise_floor + 15 dB` (or the dynamic-margin cap, or the -60 dBFS
  gate) matches your levels.
@@ -4654,7 +4654,7 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`.
 
 Exit codes:
 
@@ -4739,7 +4739,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`, `--onset`, `--before-onset`, `--after-onset`, `--expect`.
 
 Exit codes:
 
@@ -12441,7 +12441,7 @@ credentials.
 - Schedule: `.github/workflows/truth-check.yml`, daily at 05:17 UTC, and by hand
   (`workflow_dispatch`).
 - On a FAIL the run fails, and one open issue labelled `truth-check` is created or commented
-  on with the table of results.
+  on with the table of results. A run with no FAIL closes that issue with a link to the run.
 
 ## The checks
 
@@ -12492,7 +12492,7 @@ jobs**, each with its own question and its own reported output. Judge each
 on its own terms when you decide whether to trust it.
 
 Everything below runs offline against recordings you control. Every threshold
-is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --dump-frames frames.csv`).
+is exposed and every frame is inspectable (`hotato check call.wav --onset 3 --expect yield --dump-frames frames.json`).
 
 ---
 
