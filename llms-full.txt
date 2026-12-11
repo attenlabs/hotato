@@ -10415,7 +10415,7 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 | Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
-| Audio leaving your machine | one opt-in path: the hosted diarizer, behind `--egress-opt-in` | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
+| Audio leaving your machine | opt-in paths only: the hosted diarizer (library use, behind `egress_opt_in=True`) | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
 | Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
@@ -10458,7 +10458,7 @@ system you named, or add a flag that does:
 | `test run --state F` with an `http` or `sql` adapter | your own system of record; needs `egress_opt_in: true` in the state config | the lookup each state assertion needs |
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
 | `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
-| `--diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
+| the pyannoteai diarizer (library use) | the hosted diarization service; needs `egress_opt_in=True` | the mono recording |
 | placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
@@ -10527,7 +10527,7 @@ The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
    default. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves from your voice platform to
    your disk only when you run `scan --from STACK`. The one exception
-   is the hosted diarizer, which needs `--egress-opt-in`.
+   is the hosted diarizer (library use), which needs `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
@@ -11528,8 +11528,8 @@ reach the network, and what holds true either way.
    clone. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves only from your stack to
    your disk, only when you run `pull`/`capture`/`sweep`. The one opt-in
-   exception: the hosted `--diarizer pyannoteai` backend, gated by
-   `--egress-opt-in`.
+   exception: the hosted pyannoteai diarizer, library use only, which
+   refuses to run unless the caller passes `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a
    completed-call notification, extracts a recording reference, and scans
    it. Payload fields are read, never executed or used to choose what
@@ -11650,7 +11650,7 @@ you configured.
 | `issue` | GitHub, via your local `gh` | file a sweep's candidates as an issue. Uses your existing `gh` auth |
 | `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
 | `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
-| `--diarizer pyannoteai` | hosted diarizer backend | the only audio path that can send audio off-box, and only with `--egress-opt-in`. The default diarizer is local |
+| the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
 | `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and [`docs/RUBRIC.md`](RUBRIC.md) |
 | `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See [`docs/STATE-ADAPTERS.md`](STATE-ADAPTERS.md) |
 | `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
@@ -11723,9 +11723,9 @@ Confirm the posture yourself, without trusting this page:
   with owner-only permissions; check with `ls -l` on your credentials path.
 - **Local-only retention.** Reports, envelopes, and exports exist exactly
   where you wrote them.
-- **Egress is opt-in.** The only off-box audio path is `--diarizer
-  pyannoteai`, gated by `--egress-opt-in` -- audio stays on the machine
-  until you set it.
+- **Egress is opt-in.** The hosted pyannoteai diarizer (library use,
+  refused without `egress_opt_in=True`) can send audio off-box; audio stays on
+  the machine until you set it.
 
 ## Drive-a-call (`run_scenario`): placing a live call
 
@@ -12855,7 +12855,7 @@ FILE: docs/good-first-issues.md
 
 # Good first issues
 
-Small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like, and has an open issue labelled `good first issue`. Pick one, comment on its issue so two people do not collide, and send the change. A task leaves this page when its pull request merges; the tasks that merged by 11 December 2026 are gone. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
+Small tasks, each found by reading the code or the docs and checked against the tree on 10 December 2026. Every one names the file to change and what done looks like. Pick one, open an issue saying so (or a draft pull request) so two people do not collide, and send the change. A task leaves this page when its pull request merges; the tasks that merged by 11 December 2026 are gone. Setup and the checks to run are in [`CONTRIBUTING.md`](../CONTRIBUTING.md#your-first-contribution-in-five-minutes).
 
 Each task is worth one pull request. Run `python -m pytest -q` and `ruff check src tests` before you open it.
 
@@ -12863,7 +12863,6 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 
 ### 1. Add a recording scaffold for one more stack
 
-- **Issue:** [#237](https://github.com/attenlabs/hotato/issues/237)
 - **Where:** src/hotato/capture.py (`SETUP_STACKS` and `_SETUP`), src/hotato/cli.py (the `--stack` choices of `connect --setup`), `tests/test_capture.py`
 - **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell` and `telnyx`. `hotato scan --from` also pulls from `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
 - **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `SETUP_STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.

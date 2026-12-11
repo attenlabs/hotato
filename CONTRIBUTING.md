@@ -107,7 +107,7 @@ hotato --help                     # the five public commands
 Then keep the diff small: one scenario, one fix, or one recording per PR.
 
 Not sure what to pick? [`docs/good-first-issues.md`](docs/good-first-issues.md)
-lists small tasks, each with the file to change, what done looks like and its issue.
+lists small tasks, each with the file to change, what done looks like.
 
 ## Surface stability and release cadence
 

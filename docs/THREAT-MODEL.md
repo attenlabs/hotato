@@ -11,8 +11,8 @@ reach the network, and what holds true either way.
    clone. No command pushes to production on its own.
 2. **Recordings stay on your machine.** Audio moves only from your stack to
    your disk, only when you run `pull`/`capture`/`sweep`. The one opt-in
-   exception: the hosted `--diarizer pyannoteai` backend, gated by
-   `--egress-opt-in`.
+   exception: the hosted pyannoteai diarizer, library use only, which
+   refuses to run unless the caller passes `egress_opt_in=True`.
 3. **A webhook payload is data, never code.** `ingest` reads a
    completed-call notification, extracts a recording reference, and scans
    it. Payload fields are read, never executed or used to choose what
@@ -133,7 +133,7 @@ you configured.
 | `issue` | GitHub, via your local `gh` | file a sweep's candidates as an issue. Uses your existing `gh` auth |
 | `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
 | `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
-| `--diarizer pyannoteai` | hosted diarizer backend | the only audio path that can send audio off-box, and only with `--egress-opt-in`. The default diarizer is local |
+| the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
 | `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and [`docs/RUBRIC.md`](RUBRIC.md) |
 | `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See [`docs/STATE-ADAPTERS.md`](STATE-ADAPTERS.md) |
 | `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
@@ -206,9 +206,9 @@ Confirm the posture yourself, without trusting this page:
   with owner-only permissions; check with `ls -l` on your credentials path.
 - **Local-only retention.** Reports, envelopes, and exports exist exactly
   where you wrote them.
-- **Egress is opt-in.** The only off-box audio path is `--diarizer
-  pyannoteai`, gated by `--egress-opt-in` -- audio stays on the machine
-  until you set it.
+- **Egress is opt-in.** The hosted pyannoteai diarizer (library use,
+  refused without `egress_opt_in=True`) can send audio off-box; audio stays on
+  the machine until you set it.
 
 ## Drive-a-call (`run_scenario`): placing a live call
 

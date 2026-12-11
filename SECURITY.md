@@ -15,7 +15,8 @@ Hotato does not upload your call recordings by default. Scoring, scanning a
 folder, input-health checks, reports, fixtures, comparison, verification,
 diagnosis, plans, patches and demos are **offline**: they read the local files
 you point them at and write local files, and open no sockets. The exceptions
-are the flags below that name a service (`--otel`, `--replay-agent`, `--notify`).
+are the commands and flags below that name a service (`--otel`, `--replay-agent`,
+`--notify`, `simulate --chat`, `load caller` with `--allow-remote`).
 
 Network access happens only when you explicitly run a command or pass a flag
 whose job is to reach out, and only to a service you configured:
@@ -42,8 +43,9 @@ whose job is to reach out, and only to a service you configured:
 **Hotato never mutates production by default, never uploads your recordings
 off-box by default, and never uses a webhook payload as instructions.** Audio
 leaves the machine only on a path you switch on: the hosted
-`--diarizer pyannoteai` backend (needs `--egress-opt-in`; the default diarizer
-is local), a remote `--replay-agent` target (needs `--replay-allow-remote`), and
+hosted pyannoteai diarizer (library use only: no 2.0 command exposes it, and
+`diarize.py` refuses it unless the caller passes `egress_opt_in=True`; the
+default diarizer is local), a remote `--replay-agent` target (needs `--replay-allow-remote`), and
 the team server's Cloud Storage bucket (`HOTATO_CLOUD_ARTIFACT_BUCKET`). Model
 calls (`judge`, `generate`, `redteam --judge llm`) go to a local model unless
 you pass an explicit opt-in (`--judge-egress-opt-in`, `HOTATO_LLM_ALLOW_REMOTE=1`).
