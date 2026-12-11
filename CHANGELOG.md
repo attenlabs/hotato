@@ -8,8 +8,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.2.3](https://github.com/attenlabs/hotato/compare/v2.2.2...v2.2.3) (2026-12-11)
+
 ### Documentation
-- docs/AUTOPSY.md, "Quick start from your platform": the heading and the `hotato scan --from` list now cover all nine stacks it pulls from (Twilio, Telnyx, ElevenLabs and Cartesia were missing), each line naming the credential variables that stack reads.
+- docs/AUTOPSY.md, "Quick start from your platform": the heading and the `hotato scan --from` list now cover all nine stacks it pulls from (Twilio, Telnyx, ElevenLabs and Cartesia were missing), each line naming the credential variables that stack reads. Thanks to @pkray2012 (#240).
+
+### Fixed
+- The turn-taking CI job no longer fails on pull requests from forks: it skips posting its PR comment there, since a fork's token is read-only. The verdict is still in the job log (#241).
 
 ## [2.2.2](https://github.com/attenlabs/hotato/compare/v2.2.1...v2.2.2) (2026-12-10)
 
