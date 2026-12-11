@@ -3101,7 +3101,7 @@ def build_parser(include_registered: bool = True,
         epilog=_exit_codes_epilog("setup"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    s.add_argument("--stack", required=True, choices=list(_capture.STACKS),
+    s.add_argument("--stack", required=True, choices=list(_capture.SETUP_STACKS),
                    help="voice stack to scaffold")
     s.set_defaults(func=_cmd_setup)
 

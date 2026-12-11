@@ -37,7 +37,7 @@ read on.
 Pick whatever fits the time you have:
 
 - **Good first issues.** Small, well-scoped, reviewed quickly: the
-  [nine-task list](docs/good-first-issues.md) and the
+  [task list](docs/good-first-issues.md) and the
   [open `good first issue` tickets](https://github.com/attenlabs/hotato/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 - **Fix a bug or sharpen the docs.** Open an issue with a copy-paste repro, or send
   a doc fix straight as a PR.
@@ -107,7 +107,7 @@ hotato --help                     # the five public commands
 Then keep the diff small: one scenario, one fix, or one recording per PR.
 
 Not sure what to pick? [`docs/good-first-issues.md`](docs/good-first-issues.md)
-lists nine small tasks, each with the file to change and what done looks like.
+lists small tasks, each with the file to change and what done looks like.
 
 ## Surface stability and release cadence
 
