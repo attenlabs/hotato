@@ -116,10 +116,10 @@ No account; it runs offline.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.2.3
+         - uses: attenlabs/hotato@v2.3.0
            with:
              contracts: contracts/
-             hotato-version: 2.2.3
+             hotato-version: 2.3.0
    ```
 
    <details>
