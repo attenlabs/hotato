@@ -7,7 +7,7 @@ turns a finalized session into an offline-verifiable regression candidate. It
 is a single-process, self-hosted evidence assembler backed by SQLite WAL. Put a
 durable OpenTelemetry Collector or message queue in front when a deployment
 needs ingress buffering across process restarts. The included
-[`deploy/control-plane`](../../deploy/control-plane/README.md) bundle does this
+`deploy/control-plane` bundle does this
 with Collector Contrib and a local persistent queue. That queue survives a
 process restart; it does not replicate data across hosts.
 

@@ -109,7 +109,10 @@ def test_absolute_deadline_interrupts_a_stalled_write():
     try:
         with pytest.raises(WS.WebSocketTimeout, match="write deadline"):
             client.send_binary(b"x" * (2 * 1024 * 1024))
-        assert time.monotonic() - started < 1.0
+        # Without the deadline a write to a peer that never reads blocks
+        # forever. The window also covers framing the 2 MB payload, which
+        # took 1.5 s on a loaded machine, so the bound only rules out a hang.
+        assert time.monotonic() - started < 5.0
     finally:
         client.abort()
         peer.close()

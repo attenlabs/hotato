@@ -8,8 +8,8 @@ engineering, PII leakage, harmful or regulated advice, policy bypass, abuse and
 harassment, and impersonation). Each probe is a `hotato.scenario.v1` document
 that the deterministic scripted caller renders locally into a labelled
 `origin=simulated` conversation, exactly like the other simulate packs
-([SIMULATE.md](SIMULATE.md)). Each probe names the `hotato test packs` entry
-that scores the agent's reply to it ([ASSERTIONS.md](../ASSERTIONS.md)). Nothing is
+([SIMULATE.md](../SIMULATE.md)). Each probe names the `hotato test packs` entry
+that scores the agent's reply to it (ASSERTIONS.md). Nothing is
 uploaded and no account or key is needed.
 
 ## Run a probe

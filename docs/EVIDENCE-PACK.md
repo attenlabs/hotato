@@ -12,7 +12,7 @@ first when deciding how much to trust any single piece below.
 - **Bundled demo** -- two bundled calls an agent fails (a synthesized
   talk-over and a recorded provider-default call), scored offline in under a
   minute, one command. `hotato check --demo --all` ·
-  [START.md](START.md)
+  START.md
 - **Recorded provider-default battery** -- 12 scripted calls against a
   live voice agent on default settings; a missed interruption and a false
   stop fail in the same run.

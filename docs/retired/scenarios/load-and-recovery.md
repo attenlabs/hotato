@@ -120,4 +120,4 @@ construction. The full plan schema, the open arrival model, recovery
 measurement, and the evidence-SLO semantics are in
 [`docs/LOAD-AND-RECOVERY.md`](../LOAD-AND-RECOVERY.md); driving scripted
 caller programs under load (the `hotato load caller` family) is
-[`docs/CALLER-LOAD.md`](../../CALLER-LOAD.md).
+`docs/CALLER-LOAD.md`.

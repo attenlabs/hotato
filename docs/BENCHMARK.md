@@ -24,7 +24,7 @@ yield/hold decision. Say-do verification is scored on its own deterministic
 lane, evaluated against recorded trace spans; its methodology is the
 "Say-do verification methodology" section of
 [`METHODOLOGY.md`](../METHODOLOGY.md), with
-[`examples/reference-agent`](../examples/reference-agent) as the runnable
+`examples/reference-agent` as the runnable
 worked example.
 
 ---

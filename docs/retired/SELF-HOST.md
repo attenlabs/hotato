@@ -8,7 +8,7 @@ hotato ships two things you can run on infrastructure you control:
   runs, scored production calls with their two-channel timelines and incident
   markers, alert rules and connections. `docker compose up` starts it with
   Postgres and a seeded demo workspace. One-click configs cover Render,
-  Railway and Fly, and a Helm chart covers Kubernetes. See [`CLOUD.md`](../CLOUD.md)
+  Railway and Fly, and a Helm chart covers Kubernetes. See [`CLOUD.md`](CLOUD.md)
   for what the console does.
 - **The evidence workspace** (`hotato serve`): the read-only, token-authenticated
   view over the registry and content-addressed evidence store, offline by
@@ -106,7 +106,7 @@ docker compose up -d
 | `HOTATO_CLOUD_TRUST_PROXY`, `HOTATO_CLOUD_PUBLIC_URL` | off, unset | Behind a TLS-terminating proxy: trust its headers, and the URL alerts link to |
 | `HOTATO_CLOUD_IMAGE` | `hotato-cloud:local` | `ghcr.io/attenlabs/hotato:cloud` runs the published image instead of a local build |
 
-Every other console variable in [`CLOUD.md`](../CLOUD.md#environment-variables)
+Every other console variable in [`CLOUD.md`](CLOUD.md#environment-variables)
 (SMTP, plans, body limit) passes through from `.env` as well.
 
 Add teammates from Settings with an invite link, or create an account inside
@@ -129,7 +129,7 @@ project, each member can start 6 of them in 10 minutes, and the test set keeps
 its newest 200 runs. A webhook call whose recording is not ready is tried
 again over 30 minutes, then stored unscored. With plans on, a scheduled
 scenario run at the plan limit is skipped and listed on the Tests page. Details:
-[`CLOUD.md`](../CLOUD.md#background-jobs-and-limits).
+[`CLOUD.md`](CLOUD.md#background-jobs-and-limits).
 
 Schedule `python -m hotato.cloud monitor-tick` every 5 minutes (cron, a
 Kubernetes CronJob, a Cloud Run job) for the scheduled monitor; the same tick
@@ -344,7 +344,7 @@ The stack is small on purpose:
 - **`hotato serve`**: the token-authenticated workspace (calls, trends, the
   review queue, suite health, failure clusters, failure records, release
   readiness, plus scenario-matrix and conversation-inspector drill-ins; two
-  write routes, pinning a call to a contract and recording a review label). See [`docs/WORKSPACE.md`](../WORKSPACE.md).
+  write routes, pinning a call to a contract and recording a review label). See `docs/WORKSPACE.md`.
 - **Ollama** (optional): a local model judge scoring a transcript against
   criteria you write, opt-in behind a compose profile; the default stays local.
 
@@ -532,7 +532,7 @@ docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
 > after that, inference runs offline.
 
 Run the rubric lane in the container, pointing it at a rubrics file and
-transcript you supply (author one per [`docs/RUBRIC.md`](../RUBRIC.md), then
+transcript you supply (author one per `docs/RUBRIC.md`, then
 mount or copy both into `/data`). The judge hostname (`ollama`) isn't
 loopback, so hotato's endpoint gate asks for `--judge-egress-opt-in` --
 even though that traffic never leaves the private compose network, since
@@ -715,7 +715,7 @@ plain and consistent, whether you self-host or not.
 
 ## See also
 
-- [`docs/WORKSPACE.md`](../WORKSPACE.md): the five views, auth, and the audit log
+- `docs/WORKSPACE.md`: the five views, auth, and the audit log
 - [`docs/EGRESS.md`](../EGRESS.md): every network call site, command by command
 - [`docs/THREAT-MODEL.md`](../THREAT-MODEL.md): the offline / opt-in split and the
   workspace's threat-model row
