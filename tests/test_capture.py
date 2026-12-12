@@ -102,6 +102,21 @@ def test_setup_telnyx_names_dual_wav_and_the_pull_command(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_bland_names_record_true_mono_and_ends_with_the_pull(capsys):
+    """Bland setup names the documented ``record: true`` Send Call option,
+    says the recording is mono, and ends with the pull that fetches it;
+    `connect --setup bland` folds to the same text."""
+    text = cap.setup_text("bland")
+    assert '"record": true' in text and "/v1/calls" in text
+    assert "recording_url" in text
+    assert "MONO" in text and "--allow-mono" in text
+    assert text.strip().splitlines()[-1].strip().startswith("hotato scan --from bland")
+    assert "bland" in cap.SETUP_STACKS
+    assert "bland" not in cap.STACKS  # setup only; capture stays the five
+    assert cli._dispatch(["connect", "--setup", "bland"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")

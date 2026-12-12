@@ -108,9 +108,10 @@ STACKS = ("vapi", "twilio", "livekit", "pipecat", "retell")
 MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 
 # `hotato connect --setup STACK` prints a recording scaffold for these: the
-# capture stacks plus Telnyx, which records dual-channel WAV on request but
-# is pulled with `hotato scan --from telnyx`, not `hotato capture`.
-SETUP_STACKS = STACKS + ("telnyx",)
+# capture stacks plus Telnyx, which records dual-channel WAV on request, and
+# Bland, which records mono on request; both are pulled with
+# `hotato scan --from STACK`, not `hotato capture`.
+SETUP_STACKS = STACKS + ("telnyx", "bland")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1521,6 +1522,27 @@ API basis: developers.telnyx.com/api/call-control/start-call-record and
 developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/record.
 '''
 
+_BLAND_SETUP_TEMPLATE = '''\
+Bland -- turn recording on when you send the call. The recording is MONO: one
+mixed track with no per-party channel, so it cannot attribute talk-over to
+caller vs agent. Hotato scores it only behind --allow-mono /
+HOTATO_ALLOW_MONO=1, and the results are indicative only.
+
+Under the hood: GET https://api.bland.ai/v1/calls/<call-id> (authorization
+header) -> recording_url -> downloaded and scored offline. The only network
+egress is the direct download from Bland to your machine.
+API basis: docs.bland.ai/api-v1/post/calls (record) and
+docs.bland.ai/api-v1/get/calls-id (recording_url).
+
+    1. Ask Bland to record the call (no recording_url exists without it):
+         POST https://api.bland.ai/v1/calls
+           {"phone_number": "...", "task": "...", "record": true}   (Send Call)
+    2. After the call ENDS, its recording_url is on the call object.
+    3. Score it:
+         export BLAND_API_KEY=YOUR_API_KEY
+         hotato scan --from bland --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1528,6 +1550,7 @@ _SETUP = {
     "pipecat": _PIPECAT_PROCESSOR_TEMPLATE,
     "retell": _RETELL_SETUP_TEMPLATE,
     "telnyx": _TELNYX_SETUP_TEMPLATE,
+    "bland": _BLAND_SETUP_TEMPLATE,
 }
 
 

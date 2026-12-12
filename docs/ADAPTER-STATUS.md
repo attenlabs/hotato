@@ -63,6 +63,7 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
 - **Bland AI**
   - List recent calls: `GET https://api.bland.ai/v1/calls` → `calls[].call_id`
   - Fetch recording: `GET /v1/calls/{id}` → `recording_url`
+  - Recording setup: `hotato connect --setup bland` prints the Send Call option (`POST /v1/calls` with `record: true`) and the `--allow-mono` pull
   - Mono basis (verbatim): no stereo/channel field in the recording or call-details schema
 - **ElevenLabs Agents (Conversational AI)**
   - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `agent_id`, `page_size`, `cursor`, `call_start_after_unix`) → `conversations[].conversation_id`, paged by `next_cursor` while `has_more`

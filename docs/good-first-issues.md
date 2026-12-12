@@ -9,5 +9,5 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 ### 1. Add a recording scaffold for one more stack
 
 - **Where:** src/hotato/capture.py (`SETUP_STACKS` and `_SETUP`), src/hotato/cli.py (the `--stack` choices of `connect --setup`), `tests/test_capture.py`
-- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell` and `telnyx`. `hotato scan --from` also pulls from `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
+- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell`, `telnyx` and `bland`. `hotato scan --from` also pulls from `elevenlabs`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
 - **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `SETUP_STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
