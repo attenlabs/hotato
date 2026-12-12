@@ -77,6 +77,7 @@ and what replaced them: **[RETIRED.md](RETIRED.md)**.
 
 ## Reference
 
+- [ENVIRONMENT.md](ENVIRONMENT.md) - model authentication, judge model, reviewer display name, and retired-command notices
 - [API.md](API.md) - the stdlib-only scoring core, Python API
 - [SDK.md](SDK.md) - the Python and TypeScript SDKs: the commands' JSON output from code
 - [LOCAL-MODELS.md](LOCAL-MODELS.md) - `hotato doctor` and the local models and weights some commands use; no paid API
