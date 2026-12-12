@@ -268,7 +268,7 @@ coincides with the change, distinct from a controlled experiment. See
   [`docs/TRUST-MATRIX.md`](TRUST-MATRIX.md)
 - Diarized-mono scoring: [`docs/DIARIZE.md`](DIARIZE.md)
 - PR cards (one measured moment as an image): [`docs/CARDS.md`](retired/CARDS.md)
-- Attaching a voice trace (observability bridge): [`docs/TRACE.md`](TRACE.md) ·
-  [`docs/OTEL.md`](OTEL.md)
+- Attaching a voice trace (observability bridge): `docs/TRACE.md` ·
+  `docs/OTEL.md`
 - Audio-handling rules (what raw audio may contain, redaction limits,
   distribution): [`SECURITY.md`](../SECURITY.md#audio-handling)

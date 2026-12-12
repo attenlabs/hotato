@@ -5,8 +5,8 @@
 `hotato observe` reads the observability an LLM or voice agent already emits
 as OpenTelemetry spans, on your machine, from files you already have. One
 command group, four subcommands, all built on the same
-`hotato.voice_trace.v1` spans [`docs/TRACE.md`](../TRACE.md) /
-[`docs/OTEL.md`](../OTEL.md) describe:
+`hotato.voice_trace.v1` spans `docs/TRACE.md` /
+`docs/OTEL.md` describe:
 
 ```bash
 hotato observe capture --out voice_trace.jsonl -- python agent.py
@@ -33,7 +33,7 @@ wrote:
 
 A cooperating process writes its spans to that file: either as a standard
 OTel JSON export, or as hotato's own OTel bridge JSONL written directly to
-`$HOTATO_OTEL_FILE` (the shape in [`docs/OTEL.md`](../OTEL.md)). On the child's
+`$HOTATO_OTEL_FILE` (the shape in `docs/OTEL.md`). On the child's
 exit, hotato ingests the file through the same `trace ingest` path into
 `--out` and prints a one-screen summary: span count, per-hop latency, and
 token totals. If the child wrote no spans, capture refuses (exit 2) and

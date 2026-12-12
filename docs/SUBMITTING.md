@@ -63,7 +63,7 @@ and both `max_*` bounds to `null`.
 Recording a role-play instead of a live call? The repeatable recipe -- script
 shape, the consent/PII/attestation checklist mapped to the schema fields,
 dual-channel capture, and the defect-performed-on-purpose labeling -- is
-[`RFC-ROLEPLAY-FIXTURES.md`](RFC-ROLEPLAY-FIXTURES.md).
+the role-play fixtures RFC ([issue #16](https://github.com/attenlabs/hotato/issues/16)).
 
 Label only what you can defend by hand: `caller_onset_sec` is required,
 `reference_render` segment timings are a bonus if you have them. The

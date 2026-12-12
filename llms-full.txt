@@ -703,23 +703,23 @@ LiveKit, Pipecat or a local process (`--replay-agent`).
 The five steps are the whole loop. The pages below go deeper on it; take them
 one at a time, in whatever order the work calls for.
 
-- [`START.md`](START.md): the guided demo, both acts (timing and say-do), in detail.
+- `START.md`: the guided demo, both acts (timing and say-do), in detail.
 - [`INVESTIGATE.md`](INVESTIGATE.md): capture-origin authentication and candidate ranking.
 - [`CONTRACTS.md`](CONTRACTS.md): what a contract bundle holds and what `verify` proves.
 - [`CI.md`](CI.md): the copy-paste GitHub Action with a commit-SHA pin and a PR results comment.
 - [`RECAPTURE.md`](RECAPTURE.md): the path from a red gate to a green one.
-- [`ASSERTIONS.md`](ASSERTIONS.md) and [`TRACE.md`](TRACE.md): the say-do check from traces you already log.
-- [`MCP.md`](MCP.md): drive the loop from Claude Code, Cursor, or any MCP client.
+- `ASSERTIONS.md` and `TRACE.md`: the say-do check from traces you already log.
+- `MCP.md`: drive the loop from Claude Code, Cursor, or any MCP client.
 - [`../AGENTS.md`](../AGENTS.md): the same loop, written for a coding agent, plus the machine contract.
 
 Symptom-first walkthroughs, each opening with the direct answer and running on
 what ships in the repo:
 
-- [`scenarios/browser-vs-pstn.md`](scenarios/browser-vs-pstn.md): passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
+- `scenarios/browser-vs-pstn.md`: passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
 - [`latency-waterfall.md`](latency-waterfall.md): perceived latency worse than the dashboard; the per-hop waterfall from your traces.
-- [`scenarios/dtmf-verification.md`](scenarios/dtmf-verification.md): verifying DTMF from the evidence your pipeline logs.
-- [`scenarios/echo-self-interruption.md`](scenarios/echo-self-interruption.md): the agent interrupts itself; TTS bleed measured and gated.
-- [`scenarios/false-interruption-replay.md`](scenarios/false-interruption-replay.md): stops talking on "mhm"; pin the false yield as a CI contract.
+- `scenarios/dtmf-verification.md`: verifying DTMF from the evidence your pipeline logs.
+- `scenarios/echo-self-interruption.md`: the agent interrupts itself; TTS bleed measured and gated.
+- `scenarios/false-interruption-replay.md`: stops talking on "mhm"; pin the false yield as a CI contract.
 
 
 ================================================================================
@@ -1548,8 +1548,8 @@ coincides with the change, distinct from a controlled experiment. See
   [`docs/TRUST-MATRIX.md`](TRUST-MATRIX.md)
 - Diarized-mono scoring: [`docs/DIARIZE.md`](DIARIZE.md)
 - PR cards (one measured moment as an image): [`docs/CARDS.md`](retired/CARDS.md)
-- Attaching a voice trace (observability bridge): [`docs/TRACE.md`](TRACE.md) ·
-  [`docs/OTEL.md`](OTEL.md)
+- Attaching a voice trace (observability bridge): `docs/TRACE.md` ·
+  `docs/OTEL.md`
 - Audio-handling rules (what raw audio may contain, redaction limits,
   distribution): [`SECURITY.md`](../SECURITY.md#audio-handling)
 
@@ -3468,7 +3468,7 @@ yield/hold decision. Say-do verification is scored on its own deterministic
 lane, evaluated against recorded trace spans; its methodology is the
 "Say-do verification methodology" section of
 [`METHODOLOGY.md`](../METHODOLOGY.md), with
-[`examples/reference-agent`](../examples/reference-agent) as the runnable
+`examples/reference-agent` as the runnable
 worked example.
 
 ---
@@ -5517,7 +5517,7 @@ demonstrates the threshold funnel scoped to that one run. Any stack, tuned, can
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 
-The full loop, command by command: [`docs/LIFECYCLE.md`](LIFECYCLE.md).
+The full loop, command by command: `docs/LIFECYCLE.md`.
 
 
 ================================================================================
@@ -6214,7 +6214,7 @@ first when deciding how much to trust any single piece below.
 - **Bundled demo** -- two bundled calls an agent fails (a synthesized
   talk-over and a recorded provider-default call), scored offline in under a
   minute, one command. `hotato check --demo --all` ·
-  [START.md](START.md)
+  START.md
 - **Recorded provider-default battery** -- 12 scripted calls against a
   live voice agent on default settings; a missed interruption and a false
   stop fail in the same run.
@@ -7403,8 +7403,8 @@ scored behind `--allow-mono`.
 hotato also pulls Telnyx (dual), Ultravox, Vocode, Millis and Cartesia
 (mixed).
 
-Ingestion standards: OpenTelemetry traces ([OTEL.md](OTEL.md),
-[TRACE.md](TRACE.md)) feed the say-do assertions without audio. Any
+Ingestion standards: OpenTelemetry traces (OTEL.md,
+TRACE.md) feed the say-do assertions without audio. Any
 two-channel WAV, from SIP or any other source, scores with `hotato check`.
 
 ## Unconfirmed fields
@@ -7799,7 +7799,7 @@ machine unless you pull it from your own stack
 - [CONTRACTS.md](CONTRACTS.md) -- the failure-contract bundle.
 - [TRUST.md](TRUST.md) -- the input-health scorability gate.
 - [RECAPTURE.md](RECAPTURE.md) -- the stronger, signed fresh-recapture claim.
-- [CONVERSATION-TEST.md](CONVERSATION-TEST.md), [SUITE-RUN.md](SUITE-RUN.md) -- the conversation-QA path.
+- CONVERSATION-TEST.md, SUITE-RUN.md -- the conversation-QA path.
 
 
 ================================================================================
@@ -11438,7 +11438,7 @@ and both `max_*` bounds to `null`.
 Recording a role-play instead of a live call? The repeatable recipe -- script
 shape, the consent/PII/attestation checklist mapped to the schema fields,
 dual-channel capture, and the defect-performed-on-purpose labeling -- is
-[`RFC-ROLEPLAY-FIXTURES.md`](RFC-ROLEPLAY-FIXTURES.md).
+the role-play fixtures RFC ([issue #16](https://github.com/attenlabs/hotato/issues/16)).
 
 Label only what you can defend by hand: `caller_onset_sec` is required,
 `reference_render` segment timings are a bonus if you have them. The
@@ -11668,8 +11668,8 @@ you configured.
 | `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
 | `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
 | the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
-| `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and [`docs/RUBRIC.md`](RUBRIC.md) |
-| `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See [`docs/STATE-ADAPTERS.md`](STATE-ADAPTERS.md) |
+| `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and `docs/RUBRIC.md` |
+| `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See `docs/STATE-ADAPTERS.md` |
 | `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
 
 The state adapters read a post-call **system of record** to ground an

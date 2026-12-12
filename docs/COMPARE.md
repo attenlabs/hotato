@@ -78,4 +78,4 @@ demonstrates the threshold funnel scoped to that one run. Any stack, tuned, can
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 
-The full loop, command by command: [`docs/LIFECYCLE.md`](LIFECYCLE.md).
+The full loop, command by command: `docs/LIFECYCLE.md`.

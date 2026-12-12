@@ -127,4 +127,4 @@ machine unless you pull it from your own stack
 - [CONTRACTS.md](CONTRACTS.md) -- the failure-contract bundle.
 - [TRUST.md](TRUST.md) -- the input-health scorability gate.
 - [RECAPTURE.md](RECAPTURE.md) -- the stronger, signed fresh-recapture claim.
-- [CONVERSATION-TEST.md](CONVERSATION-TEST.md), [SUITE-RUN.md](SUITE-RUN.md) -- the conversation-QA path.
+- CONVERSATION-TEST.md, SUITE-RUN.md -- the conversation-QA path.

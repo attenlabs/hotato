@@ -68,8 +68,8 @@ scored behind `--allow-mono`.
 hotato also pulls Telnyx (dual), Ultravox, Vocode, Millis and Cartesia
 (mixed).
 
-Ingestion standards: OpenTelemetry traces ([OTEL.md](OTEL.md),
-[TRACE.md](TRACE.md)) feed the say-do assertions without audio. Any
+Ingestion standards: OpenTelemetry traces (OTEL.md,
+TRACE.md) feed the say-do assertions without audio. Any
 two-channel WAV, from SIP or any other source, scores with `hotato check`.
 
 ## Unconfirmed fields

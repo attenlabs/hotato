@@ -190,20 +190,20 @@ LiveKit, Pipecat or a local process (`--replay-agent`).
 The five steps are the whole loop. The pages below go deeper on it; take them
 one at a time, in whatever order the work calls for.
 
-- [`START.md`](START.md): the guided demo, both acts (timing and say-do), in detail.
+- `START.md`: the guided demo, both acts (timing and say-do), in detail.
 - [`INVESTIGATE.md`](INVESTIGATE.md): capture-origin authentication and candidate ranking.
 - [`CONTRACTS.md`](CONTRACTS.md): what a contract bundle holds and what `verify` proves.
 - [`CI.md`](CI.md): the copy-paste GitHub Action with a commit-SHA pin and a PR results comment.
 - [`RECAPTURE.md`](RECAPTURE.md): the path from a red gate to a green one.
-- [`ASSERTIONS.md`](ASSERTIONS.md) and [`TRACE.md`](TRACE.md): the say-do check from traces you already log.
-- [`MCP.md`](MCP.md): drive the loop from Claude Code, Cursor, or any MCP client.
+- `ASSERTIONS.md` and `TRACE.md`: the say-do check from traces you already log.
+- `MCP.md`: drive the loop from Claude Code, Cursor, or any MCP client.
 - [`../AGENTS.md`](../AGENTS.md): the same loop, written for a coding agent, plus the machine contract.
 
 Symptom-first walkthroughs, each opening with the direct answer and running on
 what ships in the repo:
 
-- [`scenarios/browser-vs-pstn.md`](scenarios/browser-vs-pstn.md): passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
+- `scenarios/browser-vs-pstn.md`: passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
 - [`latency-waterfall.md`](latency-waterfall.md): perceived latency worse than the dashboard; the per-hop waterfall from your traces.
-- [`scenarios/dtmf-verification.md`](scenarios/dtmf-verification.md): verifying DTMF from the evidence your pipeline logs.
-- [`scenarios/echo-self-interruption.md`](scenarios/echo-self-interruption.md): the agent interrupts itself; TTS bleed measured and gated.
-- [`scenarios/false-interruption-replay.md`](scenarios/false-interruption-replay.md): stops talking on "mhm"; pin the false yield as a CI contract.
+- `scenarios/dtmf-verification.md`: verifying DTMF from the evidence your pipeline logs.
+- `scenarios/echo-self-interruption.md`: the agent interrupts itself; TTS bleed measured and gated.
+- `scenarios/false-interruption-replay.md`: stops talking on "mhm"; pin the false yield as a CI contract.
