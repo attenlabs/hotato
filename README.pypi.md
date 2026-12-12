@@ -8,36 +8,35 @@
 
 **Find** the call where your voice agent talked over the caller. **Pin** it as a test. **Prove** the fix in CI.
 
-<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/report-two-track.png" alt="hotato check on the bundled call: the agent keeps talking 2.48 s after the caller cuts in, the overlap shaded on the caller and agent tracks" width="900">
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif" alt="Voice agent regression test in four commands: hotato check finds the moment the agent talks over the caller and names the Vapi setting to change, hotato pin saves it as a test, hotato prove fails on it, then passes once the agent yields" width="900">
+
+**Try it now.** No account, no API key, runs offline.
+
+```bash
+uvx hotato check --demo --brief
+```
+
+[Website](https://hotato.dev) · [Docs](https://hotato.dev/docs/) · [Try it in your browser](https://hotato.dev/try/) · [Failure Atlas](https://hotato.dev/atlas/) · [CI setup](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) · [For coding agents](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) · [Discussions](https://github.com/attenlabs/hotato/discussions)
 
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-
 [![Runs offline](https://img.shields.io/badge/runs-offline-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md)
 [![No API key](https://img.shields.io/badge/API%20key-not%20needed-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato#quickstart)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-ff5a1f?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/pyproject.toml)
 [![MCP Registry](https://img.shields.io/badge/MCP-registry-ff5a1f?style=flat-square&labelColor=0d1117&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0/servers/io.github.attenlabs%2Fhotato/versions/latest)
 [![Agent Skills](https://img.shields.io/badge/agent%20skills-5-ff5a1f?style=flat-square&labelColor=0d1117&logo=claude&logoColor=white)](https://github.com/attenlabs/hotato/tree/main/skills)
 
-[![Works with Vapi, Retell, Twilio, LiveKit, Pipecat](https://img.shields.io/badge/works%20with-Vapi%20%C2%B7%20Retell%20%C2%B7%20Twilio%20%C2%B7%20LiveKit%20%C2%B7%20Pipecat-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/docs/ADAPTER-STATUS.md)
-
-[Website](https://hotato.dev) · [Docs](https://hotato.dev/docs/) · [Try it in your browser](https://hotato.dev/try/) · [CI setup](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) · [For coding agents](https://github.com/attenlabs/hotato/blob/main/AGENTS.md) · [Discussions](https://github.com/attenlabs/hotato/discussions)
-
-<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif" alt="Voice agent regression test in four commands: hotato check finds the moment the agent talks over the caller and names the Vapi setting to change, hotato pin saves it as a test, hotato prove fails on it, then passes once the agent yields" width="900">
-
-**Try it now.** No account, no API key, runs offline. The same four lines as above:
-
-```bash
-uvx hotato check --demo --brief
-```
-
 </div>
 
-| **In CI** | **In your coding agent** |
+| At a glance | |
 |---|---|
-| A bad call becomes a test. The GitHub Action keeps the pull request red until the agent is fixed. [Set it up](https://github.com/attenlabs/hotato#voice-agent-regression-tests-in-ci). | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent). |
+| **Catches** | Talk-over, missed barge-in, dead air, slow replies. Each with a timestamp, and the setting to change. [Details](https://github.com/attenlabs/hotato#what-it-catches-talk-over-barge-in-dead-air-latency) |
+| **Platforms** | Vapi, Retell, Twilio, LiveKit, Pipecat, or any two-channel WAV. [Details](https://github.com/attenlabs/hotato#works-with-vapi-retell-twilio-livekit-pipecat-and-more) |
+| **In CI** | A bad call becomes a test. The GitHub Action stays red until the agent is fixed. Exit 0 pass, 1 fail, 2 refused. [Set it up](https://github.com/attenlabs/hotato#voice-agent-regression-tests-in-ci) |
+| **In your coding agent** | `uvx hotato-mcp` gives Claude Code, Cursor or any MCP client one tool per job. [Set it up](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent) |
+| **Measured** | Timing comes from the audio, byte for byte the same each run. Offline, MIT, zero dependencies. [How](https://github.com/attenlabs/hotato#measured-not-guessed) |
 
 ## Quickstart
 
@@ -152,6 +151,8 @@ hotato reads each channel of the call and finds those moments to the second.
 | **Missed barge-in** | The caller cut in and the agent did not stop, or stopped late. |
 | **Dead air** | Silent gaps where nobody speaks, each with its timestamp. |
 | **Slow replies** | Latency spikes before the agent answers. |
+
+<img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/report-two-track.png" alt="hotato check on the bundled call: the agent keeps talking 2.48 s after the caller cuts in, the overlap shaded on the caller and agent tracks" width="900">
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-report-drawer.gif" alt="The HTML report hotato check writes: the summary, the incident list, then the call drawer with both tracks, the talk-over shaded and the setting to change" width="900">
 
