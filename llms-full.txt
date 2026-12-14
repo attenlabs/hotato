@@ -2639,7 +2639,8 @@ Per-stack credentials:
 `POST /v3/list-calls`. `--no-verify` skips the live check for any
 stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
 prints the recording setup for them. `hotato connect --setup telnyx` prints the
-settings that make Telnyx record dual-channel WAV.
+settings that make Telnyx record dual-channel WAV, and `hotato connect --setup bland`
+prints the `record: true` option that makes Bland keep a (mono) recording.
 
 ## 2. Pull and score recent recordings
 
@@ -2770,6 +2771,7 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
 - **Bland AI**
   - List recent calls: `GET https://api.bland.ai/v1/calls` → `calls[].call_id`
   - Fetch recording: `GET /v1/calls/{id}` → `recording_url`
+  - Recording setup: `hotato connect --setup bland` prints the Send Call option (`POST /v1/calls` with `record: true`) and the `--allow-mono` pull
   - Mono basis (verbatim): no stereo/channel field in the recording or call-details schema
 - **ElevenLabs Agents (Conversational AI)**
   - List recent calls: `GET https://api.elevenlabs.io/v1/convai/conversations` (params `agent_id`, `page_size`, `cursor`, `call_start_after_unix`) → `conversations[].conversation_id`, paged by `next_cursor` while `has_more`
@@ -12881,7 +12883,7 @@ Each task is worth one pull request. Run `python -m pytest -q` and `ruff check s
 ### 1. Add a recording scaffold for one more stack
 
 - **Where:** src/hotato/capture.py (`SETUP_STACKS` and `_SETUP`), src/hotato/cli.py (the `--stack` choices of `connect --setup`), `tests/test_capture.py`
-- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell` and `telnyx`. `hotato scan --from` also pulls from `elevenlabs`, `bland`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
+- **What:** `hotato connect --setup STACK` accepts `vapi`, `twilio`, `livekit`, `pipecat`, `retell`, `telnyx` and `bland`. `hotato scan --from` also pulls from `elevenlabs`, `synthflow`, `millis` and `cartesia`, which have no copy-paste recording scaffold.
 - **Done when:** One of them has a template that names the vendor's own documented recording option (link the page in the pull request), `hotato connect --setup <name>` prints it, it is in `SETUP_STACKS`, and `tests/test_capture.py` has a case beside the existing parametrised setup test.
 
 

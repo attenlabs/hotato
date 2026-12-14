@@ -45,7 +45,8 @@ Per-stack credentials:
 `POST /v3/list-calls`. `--no-verify` skips the live check for any
 stack. LiveKit and Pipecat capture in your own infra: `hotato connect --setup livekit`
 prints the recording setup for them. `hotato connect --setup telnyx` prints the
-settings that make Telnyx record dual-channel WAV.
+settings that make Telnyx record dual-channel WAV, and `hotato connect --setup bland`
+prints the `record: true` option that makes Bland keep a (mono) recording.
 
 ## 2. Pull and score recent recordings
 
