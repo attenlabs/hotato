@@ -140,8 +140,8 @@ def _pypi_fixture(**over):
     doc = {
         "info": {
             "version": VERSION,
-            "summary": "Regression tests for voice agents. Find the calls "
-                       "where your voice agent broke. Keep them fixed.",
+            "summary": "Your voice agent talks over people. "
+                       "hotato has the timestamps.",
         },
         "urls": [{"filename": "hotato-1.15.1.tar.gz"}],
     }
@@ -170,7 +170,7 @@ def test_check_pypi_doc_flags_empty_urls():
 def test_check_pypi_doc_flags_retired_overclaim():
     doc = _pypi_fixture(info={
         "summary": "everything you use a hosted platform for, on your machine. "
-                   "find the calls where your voice agent broke",
+                   "Your voice agent talks over people",
     })
     problems = cps.check_pypi_doc(doc, VERSION)
     assert any("retired overclaim" in p for p in problems)
@@ -192,7 +192,7 @@ def test_check_release_json_and_llms_and_site_helpers():
 
 def test_check_site_html_positioning_markers():
     good = ("<title>hotato</title>"
-            "<h1>Hotato: call forensics and regression guards for AI agents</h1>"
+            "<h1>Hotato: Your voice agent talks over people.</h1>"
             "<p>changelog: 1.6.0, 1.7.0 released earlier</p>")
     assert cps.check_site_html(good, VERSION) == []
 
@@ -203,7 +203,7 @@ def test_check_site_html_positioning_markers():
     assert cps.check_site_html(missing_marker, VERSION) != []
 
     stale_title = ("<title>hotato -- regression testing for voice agents</title>"
-                   "<h1>Hotato: call forensics and regression guards for AI agents</h1>")
+                   "<h1>Hotato: Your voice agent talks over people.</h1>")
     problems = cps.check_site_html(stale_title, VERSION)
     assert any("<title>" in p for p in problems)
 
@@ -300,7 +300,7 @@ def test_group_b_reports_each_new_surface_from_fixtures(monkeypatch):
     }
     texts = {
         cps._LLMS_URL: f"> Version {VERSION}\n",
-        cps._SITE_URL: "<title>hotato</title>call forensics and regression guards for AI agents",
+        cps._SITE_URL: "<title>hotato</title>Your voice agent talks over people.",
     }
 
     def fake_fetch(url, timeout=15.0, headers=None):
