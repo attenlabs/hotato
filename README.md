@@ -299,11 +299,11 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md) and [docs/
 | **Mono or MP3 recordings** | `hotato check` reads mono and ffmpeg formats (MP3, M4A, FLAC). Mono measures silence timing and is labelled mono. Talk-over needs two channels. [Diarize](docs/DIARIZE.md) |
 | **A browser view for reviewers** | `hotato ui` is a local console with calls, recordings, transcripts, trends and a review queue. `hotato check` writes an HTML report. [UI](docs/LOCAL-UI.md), [reports](docs/REPORTS.md) |
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](docs/pipecat-observer.md), [LiveKit](docs/livekit-reporter.md) |
-| **VAD or endpointing tuning** | `hotato improve` sweeps values against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
-| **A PR comment with the timeline** | Set `comment-pr: true` on the Action. [CI](docs/CI.md) |
-| **Stress beyond one call** | Replay variants, `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
+| **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
+| **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](docs/CI.md) |
+| **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
 | **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](docs/OTEL-EXPORT.md) |
-| **Regulated call data** | Runs on your machine. No telemetry. [Security packet](docs/SECURITY-PACKET.md) |
+| **Regulated call data** | Runs on your machine by default. No telemetry. Every network path is opt-in and listed. [Security packet](docs/SECURITY-PACKET.md) |
 
 ## How hotato compares
 

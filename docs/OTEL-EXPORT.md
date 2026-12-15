@@ -65,7 +65,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.braintrust.dev/otel"   # EU: htt
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <BRAINTRUST_API_KEY>,x-bt-parent=project_id:<project id>"
 ```
 
-Braintrust shows only traces with a root span; each hotato trace has one (the call span below).
+Braintrust shows only traces with a root span; each hotato trace has one (the root call span below).
 
 `OTEL_SERVICE_NAME` sets the service name (default `hotato`).
 

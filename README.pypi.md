@@ -299,11 +299,11 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](https://github.com/attenlabs/hotat
 | **Mono or MP3 recordings** | `hotato check` reads mono and ffmpeg formats (MP3, M4A, FLAC). Mono measures silence timing and is labelled mono. Talk-over needs two channels. [Diarize](https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md) |
 | **A browser view for reviewers** | `hotato ui` is a local console with calls, recordings, transcripts, trends and a review queue. `hotato check` writes an HTML report. [UI](https://github.com/attenlabs/hotato/blob/main/docs/LOCAL-UI.md), [reports](https://github.com/attenlabs/hotato/blob/main/docs/REPORTS.md) |
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](https://github.com/attenlabs/hotato/blob/main/docs/pipecat-observer.md), [LiveKit](https://github.com/attenlabs/hotato/blob/main/docs/livekit-reporter.md) |
-| **VAD or endpointing tuning** | `hotato improve` sweeps values against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](https://github.com/attenlabs/hotato/blob/main/docs/IMPROVE.md) |
-| **A PR comment with the timeline** | Set `comment-pr: true` on the Action. [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
-| **Stress beyond one call** | Replay variants, `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md), [load](https://github.com/attenlabs/hotato/blob/main/docs/LOAD.md), [A/B](https://github.com/attenlabs/hotato/blob/main/docs/AB.md) |
+| **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](https://github.com/attenlabs/hotato/blob/main/docs/IMPROVE.md) |
+| **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
+| **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md), [load](https://github.com/attenlabs/hotato/blob/main/docs/LOAD.md), [A/B](https://github.com/attenlabs/hotato/blob/main/docs/AB.md) |
 | **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](https://github.com/attenlabs/hotato/blob/main/docs/OTEL-EXPORT.md) |
-| **Regulated call data** | Runs on your machine. No telemetry. [Security packet](https://github.com/attenlabs/hotato/blob/main/docs/SECURITY-PACKET.md) |
+| **Regulated call data** | Runs on your machine by default. No telemetry. Every network path is opt-in and listed. [Security packet](https://github.com/attenlabs/hotato/blob/main/docs/SECURITY-PACKET.md) |
 
 ## How hotato compares
 

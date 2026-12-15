@@ -104,7 +104,8 @@ jobs:
 posts a comment, uploads an artifact, or sends a notification -- retention and
 publication stay under your workflow's control. To get one pull-request
 comment per run (verdict, the contracts that did not pass with their
-evidence, and the comparison with the base branch), set `comment-pr: true`,
+evidence, an ASCII barge-in timeline of the caught moment, and the comparison
+with the base branch), set `comment-pr: true`,
 grant `pull-requests: write`, and optionally pass the base branch's result as
 `baseline`.
 

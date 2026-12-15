@@ -58,12 +58,13 @@ exactly what `hotato pin` pins and `hotato prove` re-verifies.
 
 ## Next to a platform's built-in testing
 
-Voice platforms such as Vapi, Retell and ElevenLabs Agents ship their own
+Some voice platforms (Vapi, Retell, ElevenLabs Agents) offer their own
 test or simulation features. hotato does not replace them. It adds a second,
 separate measurement.
 
 - It measures turn timing from the audio itself.
-- The same scorer runs on every platform, so numbers compare across them.
+- The same scorer runs on any two-channel recording, whichever platform made it.
+  Mono recordings get silence timing only.
 - It runs offline, on the calls that already broke.
 - It gates CI: `hotato prove` exits non-zero on a regression.
 
