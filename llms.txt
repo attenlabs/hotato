@@ -9,7 +9,7 @@
 > returns, and where the docs are. For the full command surface, run `hotato
 > describe --format json`, generated from your own install's argparse tree.
 >
-> Version 2.3.0
+> Version 2.3.1
 
 ## What it measures
 
@@ -183,8 +183,9 @@ build an outreach list.
 
 - README.md: quickstart and scope.
 - AGENTS.md: the machine contract for an agent wiring a repo.
-- skills/: three Agent Skills (find the talk-over, pin and prove a fix, add
-  the CI check); plugins/hotato/ bundles them with the MCP server.
+- skills/: five Agent Skills (find the talk-over, pin and prove a fix, add
+  the CI check, simulate before release, watch production calls);
+  plugins/hotato/ bundles them with the MCP server.
 - docs/GETTING-STARTED.md: first touch to a CI gate, five steps.
 - docs/AUTOPSY.md: `check`, `scan --from`, and `pin`.
 - docs/EVIDENCE-CONTRACT.md: the four-tier evidence policy, stated once.

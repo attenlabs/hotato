@@ -22,7 +22,7 @@ Every write is validated immediately by scoring the created fixture through
 the same suite runner. An input that cannot be scored (for example the agent
 was not talking at the onset on a should-yield label) is refused with the
 honest reason and exit code 2, never written as a fixture that would report a
-meaningless verdict. Everything runs offline; no audio leaves the machine.
+meaningless verdict. Scoring runs offline; hotato connects only to services you configure.
 """
 
 from __future__ import annotations

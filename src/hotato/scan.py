@@ -36,7 +36,7 @@ expected behavior and label the moment with:
 Long recordings are read in a windowed pass (the WAV is decoded chunk by
 chunk; only the per-frame RMS track is kept in memory), and the per-frame
 values are identical to the reference ``frame_rms`` over the whole file.
-Everything runs offline; no audio leaves the machine.
+Scoring runs offline; hotato connects only to services you configure.
 """
 
 from __future__ import annotations
