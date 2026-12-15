@@ -8,6 +8,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+## [2.4.0](https://github.com/attenlabs/hotato/compare/v2.3.1...v2.4.0) (2026-12-15)
+
 ### Changed
 - `hotato check` on a mono file prints the next step for talk-over (`--trust-only --diarize`). The `pyannote` diarizer's errors name the missing step (extra, model terms and token, one-time weights download), and the quickstart in `docs/DIARIZE.md` lists the steps in order.
 - `hotato improve` counts a trial as failed when the agent completed it on the best config so far and not on the proposed one. It used to leave such a trial out of the proposal's pass rate.
@@ -18,7 +20,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato ab` leaves out and lists a caller variant whose call to a hosted agent (`vapi:`, `elevenlabs:`) failed, instead of counting it against that agent. A local agent that dies on a variant still counts as failed.
 - A real-time replay of a hosted agent is not scored when the machine running hotato falls more than 250 ms behind real time; the receipt records `max_late_ms`.
 - `--agent elevenlabs:<agentId>` replays the pinned caller against an agent hosted on ElevenLabs Agents and scores the new conversation. Built from ElevenLabs' documentation and published client, and tested on a local stand-in, not run against a live account; each replay is billed by ElevenLabs and the pinned caller audio leaves the machine, so it needs `--replay-allow-remote`. `--replay-max-calls` now caps the calls of a whole run across `vapi:` and `elevenlabs:` agents. See `docs/REPLAY.md`.
-- `hotato connect --setup bland` prints a recording scaffold for Bland: the Send Call `record: true` option, a note that the recording is mono (scored only behind `--allow-mono`), and the `hotato scan --from bland --allow-mono` command.
+- `hotato connect --setup bland` prints a recording scaffold for Bland: the Send Call `record: true` option, a note that the recording is mono (scored only behind `--allow-mono`), and the `hotato scan --from bland --allow-mono` command (#258, thanks @pkray2012).
+
+### Documentation
+- README: opens with the demo, a try-it command and an at-a-glance table (#252). An "If you need ..." table answers common questions with a command and a page for each, from mono recordings to CI for hosted agents (#259).
+- 34 links to pages removed in 2.0 are fixed, and a test checks that every repo link resolves (#253).
+
 ## [2.3.1](https://github.com/attenlabs/hotato/compare/v2.3.0...v2.3.1) (2026-12-11)
 
 ### Documentation

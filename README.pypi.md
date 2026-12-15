@@ -123,10 +123,10 @@ A first finding in under a minute.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.3.1
+         - uses: attenlabs/hotato@v2.4.0
            with:
              contracts: contracts/
-             hotato-version: 2.3.1
+             hotato-version: 2.4.0
    ```
 
    <details>
