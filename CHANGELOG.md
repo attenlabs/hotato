@@ -10,11 +10,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Changed
 - `hotato check` on a mono file prints the next step for talk-over (`--trust-only --diarize`). The `pyannote` diarizer's errors name the missing step (extra, model terms and token, one-time weights download), and the quickstart in `docs/DIARIZE.md` lists the steps in order.
+- `hotato improve` counts a trial as failed when the agent completed it on your current config and not on the proposed one. It used to leave such a trial out of the proposal's pass rate.
 
 ### Added
 - `--agent vapi:<assistantId>` replays the pinned caller against an assistant hosted on Vapi over its WebSocket transport and scores the new call. Each replay is a paid Vapi call, so it needs `--replay-allow-remote` and a key, and `--replay-max-calls` (default 20) caps the calls of a whole run. Tested on a local stand-in, not run against a live account. See `docs/REPLAY.md`.
 - `--noise babble,tv,wind,speakerphone_echo` on `prove --variants`, `ab` and `improve` adds a named, synthesized acoustic scene to each caller variant. The echo scene feeds the agent's own output back into the caller channel during the replay, so it needs a `cmd:`, `ws://`, `vapi:` or `elevenlabs:` target and is refused for LiveKit and Pipecat. See `docs/REPLAY.md`.
-- `hotato ab` leaves out a caller variant whose replay call failed, as it already did for a pinned call, instead of counting it against that agent.
+- `hotato ab` leaves out and lists a caller variant whose call to a hosted agent (`vapi:`, `elevenlabs:`) failed, instead of counting it against that agent. A local agent that dies on a variant still counts as failed.
 - A real-time replay of a hosted agent is not scored when the machine running hotato falls more than 250 ms behind real time; the receipt records `max_late_ms`.
 - `--agent elevenlabs:<agentId>` replays the pinned caller against an agent hosted on ElevenLabs Agents and scores the new conversation. Built from ElevenLabs' documentation and published client, and tested on a local stand-in, not run against a live account; each replay is billed by ElevenLabs and the pinned caller audio leaves the machine, so it needs `--replay-allow-remote`. `--replay-max-calls` now caps the calls of a whole run across `vapi:` and `elevenlabs:` agents. See `docs/REPLAY.md`.
 - `hotato connect --setup bland` prints a recording scaffold for Bland: the Send Call `record: true` option, a note that the recording is mono (scored only behind `--allow-mono`), and the `hotato scan --from bland --allow-mono` command.

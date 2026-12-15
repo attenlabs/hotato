@@ -120,7 +120,9 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     ``replay["target"]``; return ``{trial id: held, or None if not scorable}``."""
     from . import contract as _contract
     from . import variants as _variants
+    from .replay_hosted import HOSTED_KINDS
 
+    hosted = replay["target"].get("kind") in HOSTED_KINDS
     trials: Dict[str, Optional[bool]] = {}
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
@@ -131,8 +133,9 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
-            # a call that never completed says nothing about which agent is better
-            scored = row.get("scored", True) and not row.get("replay_failed")
+            # A hosted call that never completed may be the vendor's outage, so it
+            # says nothing about the agent. A local agent that dies did fail.
+            scored = row.get("scored", True) and not (row.get("replay_failed") and hosted)
             trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
     return trials
 

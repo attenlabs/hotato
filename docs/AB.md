@@ -32,8 +32,9 @@ both and `--replay-max-calls` caps that total.
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
 
-Trials one agent could not complete (a recording that cannot be scored) are
-left out and listed. `ab.json` and `ab.md` are written to `--out`
+Trials one agent could not complete (a recording that cannot be scored, or a
+call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
+listed. A local agent that dies on a variant counts as failed there. `ab.json` and `ab.md` are written to `--out`
 (default `.hotato/ab/`).
 
 ## Exit codes
