@@ -297,8 +297,8 @@ def _evaluation_line(e: Dict[str, Any], ef: Fields,
         return None
     comp = as_text(ef.get("comparator", to="case.success_criteria"))
     val = ef.get("value", to="case.success_criteria")
-    if e.get("required") is False:
-        ef.note_unmapped("required", False, "an optional check in Vapi; hotato's criteria all "
+    if as_text(e.get("required")).lower() == "false":
+        ef.note_unmapped("required", e["required"], "an optional check in Vapi; hotato's criteria all "
                          "count, so remove the criterion if it should not")
     ef.skip("required", "path")
     leaf = as_text(e.get("path"))
@@ -322,7 +322,9 @@ def _evaluation_line(e: Dict[str, Any], ef: Fields,
                           if isinstance(schema, dict) else {})
         if stype == "regex" and regex:
             what = f"{what} (extracted by the regex /{regex}/)"
-        if isinstance(schema, dict) and set(schema) - {"type"}:
+        full = so.get("schema")
+        if (full and not isinstance(full, dict)) or (leaf and full and not schema) \
+                or (isinstance(schema, dict) and set(schema) - {"type"}):
             ef.note_unmapped("structuredOutput.schema", so["schema"],
                              "the extraction schema; the criterion keeps the name, comparator "
                              "and value")

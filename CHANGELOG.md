@@ -20,7 +20,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato import bluejay --api --id` takes `digital_human:` and `custom_metric:` as well as `digital-human:` and `custom-metric:`.
 
 ### Changed
-- `hotato suite run` exits 2 when no check was scored (unless the suite sets `inconclusive_policy`), and `hotato prove` calls that suite inconclusive. Both were a pass before. This includes a suite you wrote yourself with only model-judged criteria or no checks: give a test a check that needs no judge (such as `phrase`, `tool_result` or `state`), or judge a conversation with `hotato judge run`. A suite with at least one scored check keeps its exit code. A suite that sets `inconclusive_policy: report` still exits 0 with unanswered checks, but `prove` no longer passes it.
+- `hotato suite run` exits 2 when no check was scored, and `hotato prove` calls that suite inconclusive. Both were a pass before. This includes a suite you wrote yourself with only model-judged criteria or no checks: give a test a check that needs no judge (such as `phrase`, `tool_result` or `state`), or judge a conversation with `hotato judge run`. A suite with at least one scored check keeps its exit code. So does one whose checks all came back inconclusive under `inconclusive_policy` `fail` (1) or `report` (0), but `prove` no longer passes the second.
 - The GitHub Action's summary counts tests that were not scored, and shows a run with none scored as inconclusive.
 - After an import the next steps start with `hotato check` on a call recording, then `hotato simulate --chat` and `hotato judge run`.
 - `hotato suite run` without `--agent` says what to pass and which commands test a running agent.

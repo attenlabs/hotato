@@ -427,6 +427,20 @@ def test_vapi_names_what_it_skips(tmp_path):
     assert any("2 item(s) listed by /eval/simulation/scenario" in w for w in rep["warnings"])
 
 
+@pytest.mark.parametrize("part,expect", [
+    ({"required": "false"}, "required"),
+    ({"path": "gone", "schema": {"type": "object", "properties": {"a": {"type": "boolean"}}}},
+     "structuredOutput.schema"),
+    ({"schema": "boolean"}, "structuredOutput.schema")])
+def test_vapi_lists_odd_evaluation_parts(tmp_path, part, expect):
+    part = dict(part)
+    so = {"name": "ok", "type": "ai", "schema": part.pop("schema", {"type": "boolean"})}
+    ev = {"structuredOutput": so, "comparator": "=", "value": True, **part}
+    rep, _ = _import("vapi", _write(tmp_path / "in.json", [dict(_scenario(0), evaluations=[ev])]),
+                     tmp_path)
+    assert [u["field"].split("].", 2)[-1] for u in _unmapped(rep)] == [expect]
+
+
 def test_vapi_lists_the_evaluation_parts_it_leaves_out(tmp_path):
     ev = {"structuredOutput": {"name": "ok", "type": "ai", "schema": {
         "type": "boolean", "description": "Only if a refund id was read out"}},
