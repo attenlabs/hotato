@@ -38,8 +38,8 @@ A single call by id:
 hotato scan --from vapi --call-id CALL_ID --expect yield
 ```
 
-Scoring is offline once the recording is on disk. The only network call `scan` makes is the
-direct download of the recording from Vapi to your machine.
+Scoring is offline once the recording is on disk. `scan` uses the network only to
+look up the call and download its recording.
 
 Gate CI on what you pinned:
 
