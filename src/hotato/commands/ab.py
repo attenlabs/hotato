@@ -10,7 +10,7 @@ def configure(p):
     p.add_argument("--contracts", required=True, metavar="DIR",
                    help="the pinned contracts (the suite both agents run)")
     p.add_argument("--agent-a", required=True, metavar="TARGET",
-                   help="agent version A (baseline): cmd:<command>, ws://... as for --replay-agent")
+                   help="agent version A (baseline): cmd:<command>, ws://..., vapi:<id> or elevenlabs:<id> as for --replay-agent")
     p.add_argument("--agent-b", required=True, metavar="TARGET",
                    help="agent version B (candidate)")
     p.add_argument("--variants", type=int, default=0, metavar="N",
@@ -28,9 +28,9 @@ def configure(p):
     p.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"])
     p.add_argument("--replay-allow-remote", action="store_true")
     p.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
-                   help="a vapi: agent places one paid call per contract and "
-                        "variant; refuse a run that would place more than N, "
-                        "both agents together (default 20)")
+                   help="a vapi: or elevenlabs: agent places one billed call per "
+                        "contract and variant; refuse a run that would place "
+                        "more than N, both agents together (default 20)")
     p.add_argument("--fail-on-worse", action="store_true",
                    help="exit 1 when B is worse and the interval excludes zero")
     p.add_argument("--format", choices=("text", "json"), default="text")

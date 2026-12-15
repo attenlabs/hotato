@@ -134,7 +134,7 @@ A first finding in under a minute.
    ```
 
    <details>
-   <summary>Replay, and hosted Vapi or Retell assistants</summary>
+   <summary>Replay, and hosted Vapi, ElevenLabs or Retell agents</summary>
 
    - **Replay** streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call. Details: [docs/REPLAY.md](docs/REPLAY.md).
    - **Hosted Vapi or Retell:** `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
@@ -305,6 +305,7 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md) and [docs/
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](docs/pipecat-observer.md), [LiveKit](docs/livekit-reporter.md) |
 | **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
 | **CI for an agent hosted on Vapi** | `--agent vapi:<assistantId>` replays a pinned call against your live assistant and scores the new one. Each replay is a paid Vapi call. [Replay](docs/REPLAY.md) |
+| **CI for an agent hosted on ElevenLabs** | `--agent elevenlabs:<agentId>` does the same for an ElevenLabs agent. Built from ElevenLabs' documentation and tested on a local stand-in, not run against a live account. Each replay is billed by ElevenLabs, and the pinned caller audio leaves your machine. [Replay](docs/REPLAY.md#elevenlabs-agents-hosted) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](docs/CI.md) |
 | **Background noise and echo** | `--noise babble,tv,wind,speakerphone_echo` adds synthesized scenes to the `--variants` of your pinned calls. [Scenes](docs/REPLAY.md) |
 | **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
@@ -2116,6 +2117,7 @@ with the interpreter running hotato, so no `python` path is needed.
 | `livekit:ws://127.0.0.1:7880` | A LiveKit Agents worker. Hotato joins a room as the caller, plays the caller audio into it and records the agent's audio track. Needs `pip install 'hotato[livekit]'`. See [LiveKit Agents](#livekit-agents). |
 | `pipecat:ws://127.0.0.1:8765` | A Pipecat bot on a WebSocket transport with `ProtobufFrameSerializer`. Needs `pip install 'hotato[pipecat]'`. See [Pipecat](#pipecat). |
 | `vapi:<assistantId>` + `--replay-allow-remote` | An assistant hosted on Vapi, called over Vapi's WebSocket transport. One paid call per contract. Needs `VAPI_API_KEY`. No extra to install. See [Vapi (hosted)](#vapi-hosted). |
+| `elevenlabs:<agentId>` + `--replay-allow-remote` | An agent hosted on ElevenLabs Agents, called over its WebSocket. One billed conversation per contract. Needs `ELEVENLABS_API_KEY`. No extra to install. See [ElevenLabs Agents (hosted)](#elevenlabs-agents-hosted). |
 | `ws://127.0.0.1:PORT/PATH` | A bridge speaking `hotato.replay.v1` over WebSocket: the seam for a SIP leg, a hosted agent or any other stack. Loopback only by default. |
 | `wss://host/PATH` + `--replay-allow-remote` | A remote bridge, LiveKit server or Pipecat bot. The pinned caller audio leaves the machine, so it needs the explicit flag, and plaintext `ws://` is refused off loopback. |
 
@@ -2406,6 +2408,109 @@ Limits:
 - Retell offers no raw-audio transport (only browser WebRTC, phone or SIP),
   so a Retell agent is reached through a `ws://` bridge as before.
 
+## ElevenLabs Agents (hosted)
+
+```bash
+export ELEVENLABS_API_KEY=...   # or run `hotato connect elevenlabs` once
+hotato contract verify contracts/ --replay --agent elevenlabs:<agentId> --replay-allow-remote
+```
+
+For each contract hotato places one conversation on your ElevenLabs agent over
+the Agents WebSocket, plays the pinned caller channel into it in real time,
+records what the agent says back, and scores the new two-channel recording with
+the same onset, label and policy as every other target. The pass or fail is the
+agent's current behaviour, so a prompt or setting fix turns a red contract
+green.
+
+This target is built from ElevenLabs' published documentation and tested on a
+local stand-in server. It has not been run against a live ElevenLabs account.
+Each replay is billed by ElevenLabs to your account. The pinned caller audio
+leaves your machine.
+
+- **The key** comes from `ELEVENLABS_API_KEY`, else from the credentials stored
+  by `hotato connect elevenlabs`. It is sent only to the ElevenLabs API host in
+  an `xi-api-key` header, and is never printed or written to a result. Without
+  a key the command exits 2 with one line, before any request. So does a
+  malformed agent id.
+- **`--replay-allow-remote` is required**, because the pinned caller audio
+  leaves the machine. Without it the command exits 2 before any request.
+- **How it connects.** Hotato asks for a signed URL with the key
+  (`GET /v1/convai/conversation/get-signed-url?agent_id=...`) and dials it. A
+  signed URL works for a private agent and for a public one, so hotato always
+  uses it. The URL must be `wss://` on the same host as the API; it is never
+  printed or stored. The default host is `api.elevenlabs.io`. For a regional
+  account set `HOTATO_ELEVENLABS_REGION` to `us`, `eu`, `in` or `sg` (the hosts
+  ElevenLabs documents: `api.us.elevenlabs.io`, `api.eu.residency.elevenlabs.io`,
+  `api.in.residency.elevenlabs.io`, `api.sg.residency.elevenlabs.io`).
+  `HOTATO_ELEVENLABS_API_BASE` points the target at a local stand-in and is
+  accepted for loopback hosts only. Redirects and proxies are never followed.
+- **Cost.** Every contract, and every variant under `--variants N`, is one
+  billed conversation. The run prints how many it will place before the first
+  one: pinned calls and variants together, and for `hotato ab` both agents.
+  When `ab` compares a `vapi:` and an `elevenlabs:` agent, one total counts
+  the calls on both. `--replay-max-calls N` (default 20) refuses, with exit 2
+  and no call placed, a run that would place more.
+- **Timing.** The caller side is the pinned recording (under `--variants`, the
+  variant built from it). The agent's audio is queued when it arrives, played
+  at real-time speed, and cleared on an `interruption` message; an `audio`
+  message whose event id is at or below the interruption's id is dropped even
+  if it arrives later. The clock starts at the first caller frame, sent after
+  the agent's `conversation_initiation_metadata`. Answering the agent's `ping`
+  with a `pong` carrying the same event id is done at once.
+- **Audio formats.** The caller audio is sent in the format the agent's
+  metadata names for its input, and the agent's audio is read in the format it
+  names for its output: `pcm_8000`, `pcm_16000`, `pcm_22050`, `pcm_24000`,
+  `pcm_44100`, `pcm_48000` or `ulaw_8000`. Any other format ends the call as
+  not scorable, naming the format. A pin at another rate is resampled with the
+  repository's simple nearest-sample resampler.
+- **Echo.** With `--noise speakerphone_echo` the agent's own played audio is
+  added to each caller frame before it is sent, and the receipt's `echo` block
+  appears only for a run that did this.
+- **What the receipt records.** Each result's `replay` block names the
+  provider (`elevenlabs`), the transport (`elevenlabs.websocket`), the
+  conversation id and agent id, that the caller side is the pinned recording,
+  the agent's output format and the caller input format, how many chunks and
+  interruptions arrived, how many late audio messages were dropped, how many
+  pings were answered, and the messages ElevenLabs sent (type and time only).
+- **Failures.** A refused signed-URL request (HTTP 4xx or 5xx), no metadata
+  within `--replay-timeout`, a socket that drops before the caller audio ends,
+  a socket URL off the API host, an unknown audio format, an agent that sends
+  no sound at all, and a `client_error` message are each a not-scorable
+  contract (exit 1) with a one-line reason. So is a call in which the machine
+  running hotato falls more than 250 ms behind real time; the receipt's
+  `max_late_ms` says how far behind it got. After a failed call hotato reads
+  the conversation once (`GET /v1/convai/conversations/<id>`) and adds
+  ElevenLabs' own status and termination reason to that line. Nothing waits
+  forever. The conversation is always ended by closing the socket.
+
+In GitHub Actions, put the key in a repository secret:
+
+```yaml
+      - run: hotato contract verify contracts/ --replay --agent elevenlabs:${{ vars.ELEVENLABS_AGENT_ID }} --replay-allow-remote
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+```
+
+Limits:
+
+- A live agent is not deterministic. The same pinned call can pass on one run
+  and fail on the next; one replay is one data point.
+- The pinned recording is the caller's side of one incident, not a
+  conversation: the agent starts fresh, so its first message and the state of
+  the dialogue at the barge-in moment may differ from the incident. Audio the
+  agent sends before the first caller frame is not in the recording.
+- The documentation defines no end-of-conversation message, so hotato ends a
+  call by closing the socket. Whether ElevenLabs stops billing at that moment
+  is not confirmed by a live call.
+- The message shapes, the signed-URL request, the header name and the
+  `interruption` event-id rule are taken from the documentation and have not
+  been checked against a live account. Start with one contract and
+  `--replay-max-calls 1`.
+- The agent's own ElevenLabs recording is not fetched; what is scored is what
+  hotato heard on the socket.
+- A conversation-initiation override (a different first message, a dynamic
+  variable) is not sent. The agent runs with its dashboard configuration.
+
 ## From Python
 
 `hotato.sdk.replay` runs the same replay in-process and returns the scored
@@ -2435,7 +2540,7 @@ Its arguments are the CLI's: `agent` is `--agent`, and `out_dir`, `seed`,
 - The seed defaults to a value derived from the contract id, the same on
   every run; `--replay-seed N` overrides it. It is recorded in the result.
 - A deterministic agent produces a byte-identical recording on every run.
-- LiveKit, Pipecat and Vapi targets run in real time: the agent runs on a wall
+- LiveKit, Pipecat, Vapi and ElevenLabs targets run in real time: the agent runs on a wall
   clock, so `--replay-pace` does not apply to them. Their recordings carry
   the transport's real timing and are not byte-identical from run to run.
 
@@ -2546,9 +2651,9 @@ the sum would pass full scale, so nothing clips.
 `speakerphone_echo` is applied inside the replay, frame by frame, because it
 needs what the agent said a moment ago: each caller frame is sent with the
 agent's earlier output added, and the recorded caller channel holds that mix
-(for `vapi:`, remixed at the contract's own sample rate).
+(for `vapi:` and `elevenlabs:`, remixed at the contract's own sample rate).
 That makes it the test for false barge-in from the agent hearing itself. It
-needs a `cmd:`, `ws://` or `vapi:` target (a LiveKit or Pipecat target takes the
+needs a `cmd:`, `ws://`, `vapi:` or `elevenlabs:` target (a LiveKit or Pipecat target takes the
 whole call at once, and the run is refused with exit 2). A delay shorter than one
 replay frame is raised to one frame, and the delay used is the one recorded.
 
@@ -4341,7 +4446,9 @@ noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a
 acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair
 (under `speakerphone_echo` each agent hears its own echo on top).
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`, `vapi:`; see [REPLAY.md](REPLAY.md)).
+`pipecat:`, `vapi:`, `elevenlabs:`; see [REPLAY.md](REPLAY.md)). The two agents
+may be on different hosted vendors; the run states one total for every call on
+both and `--replay-max-calls` caps that total.
 
 ## What it reports
 
@@ -6321,7 +6428,8 @@ server on `127.0.0.1` and refuses any other host.
 | `telephony.py` | `load telephony run PLAN.json` with a Twilio, Vapi, Retell or Telnyx provider in the plan | Off. A plan with a real provider must declare its billable limits (calls, cost, allowed destinations). Credentials come from your environment. Fixed HTTPS origins, no redirects, no proxy. The `local` provider opens nothing. |
 | `call_runtime.py` | A SIPp target in a load plan | Loopback only. A remote target needs `allow_remote`, an IP allowlist and an acknowledgement in the plan. |
 | `websocket_transport.py`, `replay.py`, `replay_stacks.py` | `prove --replay-agent` or `pin --replay-agent` with a `ws://` or `wss://` target (LiveKit and Pipecat targets included) | A loopback target needs nothing. A remote target is refused unless you pass `--replay-allow-remote`. |
-| `replay_vapi.py` | `contract verify --replay --agent vapi:<assistantId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one paid Vapi call per contract and sends the pinned caller audio to `api.vapi.ai` with your `VAPI_API_KEY` or `hotato connect vapi` key. `--replay-max-calls` (default 20) caps the calls. No redirects, no proxy. `HOTATO_VAPI_API_BASE` is accepted for loopback hosts only. |
+| `replay_vapi.py`, `replay_hosted.py` | `contract verify --replay --agent vapi:<assistantId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one paid Vapi call per contract and sends the pinned caller audio to `api.vapi.ai` with your `VAPI_API_KEY` or `hotato connect vapi` key. `--replay-max-calls` (default 20) caps the calls. No redirects, no proxy. `HOTATO_VAPI_API_BASE` is accepted for loopback hosts only. |
+| `replay_elevenlabs.py`, `replay_hosted.py` | `contract verify --replay --agent elevenlabs:<agentId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one billed ElevenLabs conversation per contract and sends the pinned caller audio to `api.elevenlabs.io` (or the regional host you name in `HOTATO_ELEVENLABS_REGION`) with your `ELEVENLABS_API_KEY` or `hotato connect elevenlabs` key. Built from ElevenLabs' documentation and not run against a live account. `--replay-max-calls` (default 20) caps the calls of a whole run, `vapi:` and `elevenlabs:` together. No redirects, no proxy. `HOTATO_ELEVENLABS_API_BASE` is accepted for loopback hosts only. |
 | `livekit_session.py` | A `livekit:` replay target, or `load caller run` against a LiveKit room, with `hotato[livekit]` installed | Loopback unless `--replay-allow-remote` or `--allow-remote` is passed. |
 | `caller.py` | `load caller run --ollama-model M` | Loopback only: a non-loopback `--ollama-endpoint` is refused. |
 | `chat_sim.py` | `simulate --chat URL` | A host other than `localhost`, `127.0.0.1` or `::1` is refused (exit 2) before any request unless you pass `--egress-opt-in`. Redirects are refused. Only the caller turn text is sent. |
@@ -9775,7 +9883,10 @@ FILE: docs/RECAPTURE.md
 `hotato contract verify contracts/ --replay --agent vapi:<assistantId>
 --replay-allow-remote` places the call for you over Vapi's WebSocket
 transport, with your key in `VAPI_API_KEY`, and scores it. Each contract is
-one paid call. See [Vapi (hosted)](REPLAY.md#vapi-hosted). Retell offers no
+one paid call. For an agent hosted on ElevenLabs, use `--agent elevenlabs:<agentId>`
+with `ELEVENLABS_API_KEY`; each contract is one billed conversation. See
+[Vapi (hosted)](REPLAY.md#vapi-hosted) and
+[ElevenLabs Agents (hosted)](REPLAY.md#elevenlabs-agents-hosted). Retell offers no
 raw-audio transport (only browser WebRTC, phone or SIP), so Retell agents are
 reached through a `ws://` bridge as before; for other hosted stacks, this page
 still applies.

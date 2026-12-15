@@ -12,6 +12,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato check` on a mono file prints the next step for talk-over (`--trust-only --diarize`). The `pyannote` diarizer's errors name the missing step (extra, model terms and token, one-time weights download), and the quickstart in `docs/DIARIZE.md` lists the steps in order.
 
 ### Added
+- `--agent vapi:<assistantId>` replays the pinned caller against an assistant hosted on Vapi over its WebSocket transport and scores the new call. Each replay is a paid Vapi call, so it needs `--replay-allow-remote` and a key, and `--replay-max-calls` (default 20) caps the calls of a whole run. Tested on a local stand-in, not run against a live account. See `docs/REPLAY.md`.
+- `--noise babble,tv,wind,speakerphone_echo` on `prove --variants`, `ab` and `improve` adds a named, synthesized acoustic scene to each caller variant. The echo scene feeds the agent's own output back into the caller channel during the replay, so it needs a `cmd:`, `ws://`, `vapi:` or `elevenlabs:` target and is refused for LiveKit and Pipecat. See `docs/REPLAY.md`.
+- A real-time replay of a hosted agent is not scored when the machine running hotato falls more than 250 ms behind real time; the receipt records `max_late_ms`.
+- `--agent elevenlabs:<agentId>` replays the pinned caller against an agent hosted on ElevenLabs Agents and scores the new conversation. Built from ElevenLabs' documentation and tested on a local stand-in, not run against a live account; each replay is billed by ElevenLabs and the pinned caller audio leaves the machine, so it needs `--replay-allow-remote`. `--replay-max-calls` now caps the calls of a whole run across `vapi:` and `elevenlabs:` agents. See `docs/REPLAY.md`.
 - `hotato connect --setup bland` prints a recording scaffold for Bland: the Send Call `record: true` option, a note that the recording is mono (scored only behind `--allow-mono`), and the `hotato scan --from bland --allow-mono` command.
 
 ## [2.3.0](https://github.com/attenlabs/hotato/compare/v2.2.3...v2.3.0) (2026-12-11)

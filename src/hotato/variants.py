@@ -263,7 +263,7 @@ def check_noise_target(noise: Optional[Sequence[str]], target: Dict[str, Any]) -
             and target["kind"] in ("livekit", "pipecat"):
         raise ValueError("the speakerphone_echo scene feeds the agent's own audio "
                          "back frame by frame, which a livekit or pipecat target "
-                         "does not allow; use a cmd:, ws:// or vapi: target")
+                         "does not allow; use a cmd:, ws://, vapi: or elevenlabs: target")
 
 
 def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
@@ -286,7 +286,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     skipped: List[Dict[str, str]] = []
     # A hosted target bills per call: say how many, refuse past the cap.
     if not replay.get("calls_reserved"):
-        from .replay_vapi import check_call_budget
+        from .replay_hosted import check_call_budget
         check_call_budget(
             replay["target"],
             _contract.count_replayable(_contract.discover_bundles(contracts_path)) * n,

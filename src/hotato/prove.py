@@ -515,7 +515,7 @@ def run_prove(
         )
 
     if replay is not None and contracts is not None:
-        from .replay_vapi import reserve_calls
+        from .replay_hosted import reserve_calls
         from .variants import check_noise_target
         check_noise_target(noise, replay["target"])
         reserve_calls([replay], contracts, variants or 0)

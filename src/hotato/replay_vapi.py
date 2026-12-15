@@ -27,6 +27,9 @@ to the Vapi API host in an ``authorization`` header, and is never printed.
 Redirects and proxies are never followed. The socket URL Vapi returns must be
 ``wss://`` on the API host. ``HOTATO_VAPI_API_BASE`` points the target at a
 local fake server; it is accepted for loopback hosts only.
+
+The parts shared with the ElevenLabs target (HTTP, playout, call budget, pacing
+and lag guard) live in :mod:`hotato.replay_hosted`.
 """
 
 from __future__ import annotations
@@ -35,16 +38,18 @@ import hashlib
 import json
 import os
 import re
-import sys
-import threading
 import time
-import urllib.error
-import urllib.request
-from typing import Any, Callable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
+from . import replay_hosted as _hosted
 from .errors import sanitize_url as _sanitize_url
-from .replay import ReplayError, _is_loopback_ip
+from .replay import ReplayError
+from .replay_hosted import (  # noqa: F401  (re-exported: other modules import them from here)
+    DEFAULT_MAX_CALLS,
+    check_call_budget,
+    reserve_calls,
+)
 
 __all__ = [
     "API_BASE_ENV", "KEY_ENV", "DEFAULT_API_BASE", "DEFAULT_MAX_CALLS",
@@ -54,11 +59,10 @@ __all__ = [
 KEY_ENV = "VAPI_API_KEY"
 API_BASE_ENV = "HOTATO_VAPI_API_BASE"
 DEFAULT_API_BASE = "https://api.vapi.ai"
-DEFAULT_MAX_CALLS = 20
 SAMPLE_RATE = 16000
 _ASSISTANT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$")
-_MAX_EVENTS = 200
-_MAX_QUEUED_SEC = 120
+# How far behind real time this side may fall (tests raise it on busy machines).
+_MAX_LATE_SEC = _hosted.MAX_LATE_SEC
 
 # Seams for the tests (the clock). Hotato itself never sets them.
 _ws_connect: Optional[Callable[..., Any]] = None
@@ -66,23 +70,8 @@ _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], None] = time.sleep
 
 
-def _is_loopback_host(host: str) -> bool:
-    return host == "localhost" or _is_loopback_ip(host)
-
-
 def _api_base(environ: Mapping[str, str]) -> Tuple[str, bool]:
-    """(base URL without a trailing slash, is_loopback). The override is for
-    tests against a local fake and is refused for any non-loopback host."""
-    override = (environ.get(API_BASE_ENV) or "").strip()
-    if not override:
-        return DEFAULT_API_BASE, False
-    parts = urlsplit(override)
-    host = (parts.hostname or "").lower()
-    if parts.scheme not in ("http", "https") or not _is_loopback_host(host) \
-            or parts.username or parts.password or parts.query or parts.fragment:
-        raise ValueError(f"{API_BASE_ENV} is for local test servers only: it must be an "
-                         "http(s) URL on 127.0.0.1 or localhost")
-    return override.rstrip("/"), True
+    return _hosted.api_base(environ, API_BASE_ENV, DEFAULT_API_BASE)
 
 
 def _find_key(environ: Mapping[str, str]) -> Optional[str]:
@@ -117,87 +106,9 @@ def parse_vapi(rest: str, *, allow_remote: bool = False,
             "endpoint_sha256": hashlib.sha256((base + "|" + display).encode("utf-8")).hexdigest()}
 
 
-def check_call_budget(target: dict, n_calls: int, max_calls: Optional[int], *,
-                      echo: Callable[[str], None]) -> None:
-    """Say how many calls a run will place and refuse (``ValueError``, exit 2)
-    when that is more than ``max_calls``. Only a vapi target counts."""
-    if target.get("kind") != "vapi":
-        return
-    cap = DEFAULT_MAX_CALLS if max_calls is None else int(max_calls)
-    if n_calls > cap:
-        raise ValueError(
-            f"this run would place {n_calls} Vapi calls, more than --replay-max-calls {cap}; "
-            "raise the cap to allow it")
-    paid = "paid " if target.get("paid_calls") else ""
-    echo(f"hotato: this run places {n_calls} {paid}Vapi call{'s' if n_calls != 1 else ''} "
-         f"(cap {cap}, --replay-max-calls)")
-
-
-def reserve_calls(replays: List[dict], contracts_path: str, variants: int = 0) -> None:
-    """One budget for a whole run: every contract, its ``variants``, and every
-    agent in ``replays``. Says the total and refuses past the cap before any
-    call, then marks each replay so its parts do not count again."""
-    from . import contract as _contract
-
-    hosted = [r for r in replays if r["target"].get("kind") == "vapi"]
-    if not hosted:
-        return
-    per_agent = _contract.count_replayable(
-        _contract.discover_bundles(contracts_path)) * (1 + variants)
-    check_call_budget(hosted[0]["target"], per_agent * len(hosted),
-                      hosted[0].get("max_calls"),
-                      echo=lambda line: print(line, file=sys.stderr))
-    for r in hosted:
-        r["calls_reserved"] = True
-
-
-# --- HTTP (standard library, no redirects, no proxies) ----------------------------
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-
-
 def _http_json(method: str, url: str, key: str, body: Optional[dict], timeout: float) -> dict:
-    data = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, method=method, headers={
-        "authorization": f"Bearer {key}", "content-type": "application/json",
-        "accept": "application/json"})
-    try:
-        with _OPENER.open(req, timeout=timeout) as r:  # open-ok: a URL, never a path
-            raw = r.read(1 << 20)
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            doc = json.loads(exc.read(4096).decode("utf-8", "replace"))
-            msg = doc.get("message") if isinstance(doc, dict) else None
-            if isinstance(msg, list):
-                msg = "; ".join(str(m) for m in msg)
-            detail = f": {str(msg)[:200]}" if msg else ""
-        except Exception:
-            pass
-        if 300 <= exc.code < 400:
-            raise ReplayError(f"Vapi answered {method} {_path(url)} with a redirect (HTTP {exc.code}); "
-                              "redirects are never followed") from exc
-        raise ReplayError(f"Vapi refused {method} {_path(url)}: HTTP {exc.code}{detail}") from exc
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        reason = getattr(exc, "reason", exc)
-        raise ReplayError(f"could not reach Vapi for {method} {_path(url)} ({reason})") from exc
-    try:
-        doc = json.loads(raw.decode("utf-8"))
-    except ValueError as exc:
-        raise ReplayError(f"Vapi answered {method} {_path(url)} with something that is not JSON") from exc
-    if not isinstance(doc, dict):
-        raise ReplayError(f"Vapi answered {method} {_path(url)} with a non-object JSON body")
-    return doc
-
-
-def _path(url: str) -> str:
-    p = urlsplit(url).path
-    return re.sub(r"/[0-9a-fA-F-]{16,}", "/<id>", p)
+    return _hosted.http_json("Vapi", method, url, {"authorization": f"Bearer {key}"},
+                             body, timeout)
 
 
 def _ended_reason(base: str, key: str, call_id: str, timeout: float) -> Optional[str]:
@@ -219,59 +130,13 @@ def _check_socket_url(url: Any, base: str, loopback: bool) -> str:
     if parts.username or parts.password or parts.fragment or not host:
         raise ReplayError("Vapi returned a socket URL hotato will not dial (credentials or fragment)")
     if loopback:
-        ok = parts.scheme in ("ws", "wss") and _is_loopback_host(host)
+        ok = parts.scheme in ("ws", "wss") and _hosted.is_loopback_host(host)
     else:
         ok = parts.scheme == "wss" and host == (urlsplit(base).hostname or "") \
             and parts.port in (None, 443)
     if not ok:
         raise ReplayError(f"Vapi returned a socket URL off its API host ({_sanitize_url(url)}); refused")
     return url
-
-
-# --- the call ----------------------------------------------------------------------
-
-# How far behind real time this side may fall before the timing it would record
-# is its own delay and not the assistant's.
-_MAX_LATE_SEC = 0.25
-
-
-class _Playout:
-    """Agent audio as a client plays it: queued on arrival, drained at real
-    time, dropped on ``user-interrupted``."""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._buf = bytearray()
-        self._odd = b""
-        self.received = 0
-        self.chunks = 0
-        self.interrupts = 0
-        self.dropped = 0
-
-    def push(self, data: bytes) -> None:
-        with self._lock:
-            data = self._odd + data
-            self._odd = data[len(data) - len(data) % 2:]
-            data = data[:len(data) - len(data) % 2]
-            if data:
-                self.received += len(data)
-                self.chunks += 1
-                self._buf += data
-                limit = _MAX_QUEUED_SEC * SAMPLE_RATE * 2
-                if len(self._buf) > limit:
-                    del self._buf[:len(self._buf) - limit]
-
-    def clear(self) -> None:
-        with self._lock:
-            self.interrupts += 1
-            self.dropped += len(self._buf)
-            self._buf.clear()
-
-    def take(self, n: int) -> bytes:
-        with self._lock:
-            out = bytes(self._buf[:n])
-            del self._buf[:n]
-        return out + bytes(n - len(out))
 
 
 def _message_type(doc: Any) -> Optional[str]:
@@ -319,7 +184,7 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     transport = created.get("transport") if isinstance(created.get("transport"), dict) else {}
     where = f"Vapi call {call_id}"
 
-    def failed(msg: str, *, look_up: bool = True) -> ReplayError:
+    def failed(msg: str, look_up: bool = True) -> ReplayError:
         why = _ended_reason(base, key, call_id, timeout) if look_up else None
         return ReplayError(f"{msg} ({where}" + (f"; Vapi's endedReason: {why}" if why else "") + ")")
 
@@ -330,94 +195,44 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     except (OSError, _ws.WebSocketError, ValueError) as exc:
         raise failed(f"could not open the Vapi call socket ({exc})") from exc
 
-    play = _Playout()
-    errors: List[str] = []
-    events: List[dict] = []
-    closing = threading.Event()
-    sent_all = threading.Event()
-    t0_box: List[float] = []
+    play = _hosted.Playout(SAMPLE_RATE)
 
-    def note(kind: str) -> None:
-        if len(events) < _MAX_EVENTS:
-            t = round(clock() - t0_box[0], 3) if t0_box else None
-            events.append({"t": t, "type": kind})
+    def on_json(doc: Any) -> str:
+        kind = _message_type(doc) or "(untyped)"
+        if kind == "user-interrupted":
+            play.clear()
+        return kind
 
-    def reader() -> None:
-        try:
-            while True:
-                msg = client.receive()
-                if msg.kind == "close":
-                    if not closing.is_set() and not sent_all.is_set():
-                        errors.append("Vapi closed the call socket before the caller audio ended")
-                    return
-                if msg.kind == "binary":
-                    if t0_box:
-                        play.push(bytes(msg.data))
-                    continue
-                try:
-                    doc = json.loads(msg.data)
-                except ValueError:
-                    note("(unparseable text frame)")
-                    continue
-                kind = _message_type(doc) or "(untyped)"
-                note(kind)
-                if kind == "user-interrupted":
-                    play.clear()
-        except Exception as exc:  # a socket error once the call is under way
-            if not closing.is_set() and not sent_all.is_set():
-                errors.append(f"the Vapi call socket failed mid-call ({type(exc).__name__}: {exc})")
+    def goodbye(sess: _hosted.CallSession) -> None:
+        sess.send_text(json.dumps({"type": "end-call"}))
 
-    client.set_deadline(None)
-    if hasattr(client, "set_timeout"):
-        client.set_timeout(None)
+    session = _hosted.CallSession(client, "Vapi", clock, play.push, on_json, goodbye)
     dt = frame_ms / 1000.0
-    watchdog = threading.Timer(n_frames * dt + 2 * timeout, client.abort)
-    watchdog.daemon = True
-    thread = threading.Thread(target=reader, name="hotato-replay-vapi", daemon=True)
-    thread.start()
-    watchdog.start()
+    session.start("hotato-replay-vapi", n_frames * dt + 2 * timeout)
     t0 = clock()
-    t0_box.append(t0)
+    session.t0_box.append(t0)
     agent16 = bytearray()
+
+    def step(i: int) -> None:
+        frame = caller16[i * frame16:(i + 1) * frame16]
+        if leak:
+            frame = _leak(frame, agent16, i * frame16 // 2, leak[0], leak[1])
+        agent16.extend(play.take(frame16))
+        try:
+            session.send_binary(frame)
+        except (OSError, _ws.WebSocketError) as exc:
+            raise failed(f"the Vapi call socket failed mid-call ({exc})") from exc
+
     latest = 0.0
     try:
-        for i in range(n_frames):
-            wait = t0 + i * dt - clock()
-            if wait > 0:
-                sleep(wait)
-            latest = max(latest, clock() - (t0 + i * dt))
-            if latest > _MAX_LATE_SEC:
-                raise failed(
-                    f"this machine fell {latest * 1000:.0f} ms behind real time during the call, "
-                    "so its timing cannot be scored; run it again on a less busy machine",
-                    look_up=False)
-            if errors:
-                raise failed(errors[0])
-            frame = caller16[i * frame16:(i + 1) * frame16]
-            if leak:
-                frame = _leak(frame, agent16, i * frame16 // 2, leak[0], leak[1])
-            agent16 += play.take(frame16)
-            try:
-                client.send_binary(frame)
-            except (OSError, _ws.WebSocketError) as exc:
-                raise failed(f"the Vapi call socket failed mid-call ({exc})") from exc
-        sent_all.set()
+        latest = _hosted.pace(n_frames, dt, t0, clock=clock, sleep=sleep,
+                              max_late_sec=_MAX_LATE_SEC, step=step, session=session, fail=failed)
+        session.sent_all.set()
         sleep(max(0.1, 2 * dt))
     finally:
-        closing.set()
-        watchdog.cancel()
-        try:
-            client.set_deadline(clock() + min(timeout, 5.0))
-            client.send_text(json.dumps({"type": "end-call"}))
-            client.close()
-        except Exception:
-            try:
-                client.abort()
-            except Exception:
-                pass
-        thread.join(timeout=min(timeout, 5.0))
-    if errors:
-        raise failed(errors[0])
+        session.end(timeout)
+    if session.errors:
+        raise failed(session.errors[0])
     agent = _resample_pcm(bytes(agent16), SAMPLE_RATE, rate)
     agent = (agent + bytes(len(padded)))[:len(padded)]
     info = {
@@ -426,7 +241,7 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
         "caller_side": "pinned_recording",
         "audio_format": {"format": "pcm_s16le", "sample_rate": SAMPLE_RATE, "channels": 1},
         "agent_chunks": play.chunks, "agent_audio_bytes": play.received,
-        "interruptions": play.interrupts, "events": events,
+        "interruptions": play.interrupts, "events": session.events,
         "max_late_ms": round(latest * 1000, 1),
     }
     if agent.count(0) == len(agent):

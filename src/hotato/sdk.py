@@ -522,6 +522,10 @@ def replay(
       ``allow_remote=True`` and ``VAPI_API_KEY`` (or ``hotato connect vapi``).
       ``max_calls`` (``--replay-max-calls``, default 20) refuses a run that
       would place more calls.
+    * ``"elevenlabs:<agentId>"``: an agent hosted on ElevenLabs Agents, called
+      over its WebSocket. One billed conversation per contract, needs
+      ``allow_remote=True`` and ``ELEVENLABS_API_KEY`` (or ``hotato connect
+      elevenlabs``). ``max_calls`` caps the calls for either hosted target.
 
     The keyword arguments are the CLI's replay flags: ``out_dir``
     (``--replay-out``, where each new two-channel recording is written),

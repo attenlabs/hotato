@@ -1668,7 +1668,7 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         )
     if replay is not None and not replay.get("calls_reserved"):
         # A hosted target bills per call: say how many, refuse past the cap.
-        from .replay_vapi import check_call_budget
+        from .replay_hosted import check_call_budget
         check_call_budget(replay["target"], count_replayable(bundle_dirs),
                           replay.get("max_calls"),
                           echo=lambda line: print(line, file=sys.stderr))
@@ -1708,8 +1708,8 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         **({"lane": "replay", "replay": {
             "target": replay["target"]["display"],
             "target_kind": replay["target"]["kind"],
-            # LiveKit, Pipecat and Vapi agents run on a wall clock: always real time.
-            "pace": ("realtime" if replay["target"]["kind"] in ("livekit", "pipecat", "vapi")
+            # LiveKit, Pipecat, Vapi and ElevenLabs agents run on a wall clock: always real time.
+            "pace": ("realtime" if replay["target"]["kind"] in ("livekit", "pipecat", "vapi", "elevenlabs")
                      else replay.get("pace", "lockstep")),
             "frame_ms": replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
             "seed": replay.get("seed"),

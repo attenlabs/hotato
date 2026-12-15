@@ -270,7 +270,7 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
         raise ValueError(f"--contracts {contracts!r} is not a directory of pinned contracts")
     ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote, max_calls)
     rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote, max_calls)
-    from .replay_vapi import reserve_calls
+    from .replay_hosted import reserve_calls
     from .variants import check_noise_target
     check_noise_target(noise, ra["target"])
     check_noise_target(noise, rb["target"])

@@ -18,7 +18,9 @@ noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a
 acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair
 (under `speakerphone_echo` each agent hears its own echo on top).
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`, `vapi:`; see [REPLAY.md](REPLAY.md)).
+`pipecat:`, `vapi:`, `elevenlabs:`; see [REPLAY.md](REPLAY.md)). The two agents
+may be on different hosted vendors; the run states one total for every call on
+both and `--replay-max-calls` caps that total.
 
 ## What it reports
 

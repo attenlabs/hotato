@@ -4,7 +4,10 @@
 `hotato contract verify contracts/ --replay --agent vapi:<assistantId>
 --replay-allow-remote` places the call for you over Vapi's WebSocket
 transport, with your key in `VAPI_API_KEY`, and scores it. Each contract is
-one paid call. See [Vapi (hosted)](REPLAY.md#vapi-hosted). Retell offers no
+one paid call. For an agent hosted on ElevenLabs, use `--agent elevenlabs:<agentId>`
+with `ELEVENLABS_API_KEY`; each contract is one billed conversation. See
+[Vapi (hosted)](REPLAY.md#vapi-hosted) and
+[ElevenLabs Agents (hosted)](REPLAY.md#elevenlabs-agents-hosted). Retell offers no
 raw-audio transport (only browser WebRTC, phone or SIP), so Retell agents are
 reached through a `ws://` bridge as before; for other hosted stacks, this page
 still applies.
