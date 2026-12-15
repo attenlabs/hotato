@@ -178,12 +178,15 @@ Replay streams the contract's caller channel into the agent under test, records
 the new call and scores it with the same policy: red while the agent still fails
 the moment, green once it does not ([`REPLAY.md`](REPLAY.md)).
 
-On a hosted Vapi or Retell assistant, `prove` re-scores a recording, not your
-live assistant, so the gate stays red until a new recording is scored: make the
-change, place the call again, pull the new recording (`hotato scan --from vapi
---call-id <new id>`, or `--from retell`) and follow
-[`RECAPTURE.md`](RECAPTURE.md). Automatic replay needs an agent that CI can run:
-LiveKit, Pipecat or a local process (`--replay-agent`).
+For an agent hosted on Vapi or ElevenLabs, use `--replay-agent
+vapi:<assistantId>` or `elevenlabs:<agentId>` with `--replay-allow-remote`. Each
+replay is a call the vendor bills, and the caller audio is sent to it. Both were
+tested on local stand-ins, not live accounts ([`REPLAY.md`](REPLAY.md)).
+
+On a hosted Retell agent, `prove` re-scores the recording, so the gate stays red
+until a new one is scored: make the change, place the call again, pull it
+(`hotato scan --from retell --call-id <new id>`) and follow
+[`RECAPTURE.md`](RECAPTURE.md).
 
 ## Reference
 

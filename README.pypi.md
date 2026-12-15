@@ -133,8 +133,8 @@ A first finding in under a minute.
    <summary>Replay, and hosted Vapi, ElevenLabs or Retell agents</summary>
 
    - **Replay** streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call. Details: [docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md).
-   - **Hosted Vapi or Retell:** `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
-   - **The fix loop there:** make the change, place the call again, pull it with `hotato scan --from vapi --call-id <new id>` (or `--from retell`), and pin it as a new contract with the same limits. Details: [docs/RECAPTURE.md](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
+   - **Hosted Vapi or ElevenLabs:** `--replay-agent vapi:<assistantId>` or `elevenlabs:<agentId>` with `--replay-allow-remote` does the same against your hosted agent. Each replay is a call the vendor bills, and the caller audio is sent to it. Both were tested on local stand-ins, not live accounts.
+   - **Hosted Retell:** `prove` re-scores the recording, so CI stays red until a new one is scored. Make the change, place the call again, pull it with `hotato scan --from retell --call-id <new id>`, and pin it with the same limits. Details: [docs/RECAPTURE.md](https://github.com/attenlabs/hotato/blob/main/docs/RECAPTURE.md).
 
    </details>
 
@@ -329,7 +329,7 @@ The two compose. Full comparison: [docs/COMPARE.md](https://github.com/attenlabs
 <summary><b>Does it need an account, or send my audio anywhere?</b></summary>
 
 No account. Scoring runs on your machine.
-hotato reaches the network only for a command whose job is to, such as `scan --from vapi`. Every such path: [docs/EGRESS.md](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md).
+hotato reaches the network only for a command whose job is to, such as `scan --from vapi`, or a replay against a hosted agent, which sends it the caller audio. Every such path: [docs/EGRESS.md](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md).
 
 </details>
 

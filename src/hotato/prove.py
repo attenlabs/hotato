@@ -686,8 +686,9 @@ def render_text(proof: Dict[str, Any],
         if entry["lane"] == "contracts" and entry.get("mode") != "replay":
             lines.append(
                 "to test the agent itself: add --replay-agent "
-                "'livekit:ws://HOST:PORT', 'pipecat:ws://HOST:PORT' or "
-                "'cmd:<command that runs your agent>' (docs/REPLAY.md)")
+                "'livekit:ws://HOST:PORT', 'pipecat:ws://HOST:PORT', "
+                "'cmd:<command that runs your agent>', or for a hosted agent "
+                "'vapi:<assistantId>' or 'elevenlabs:<agentId>' (docs/REPLAY.md)")
             lines.append(
                 "to see it go green first, use the bundled stand-in agent: "
                 "--replay-agent " + shlex.quote(demo_replay_target("--fixed")))
