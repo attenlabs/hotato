@@ -12,6 +12,10 @@ caller channel and derives N caller-TIMING variants from it:
 ``mid_pause``     a 150-500 ms pause inside the caller's turn
 ``line_noise``    white or pink line noise at 10-25 dB SNR
 
+With ``noise`` scenes (:mod:`hotato.noise_scenes`) each variant also carries
+one named acoustic scene (babble, tv, wind, speakerphone_echo), chosen in
+turn from the list given. Without it nothing below changes.
+
 Each variant is replayed against the agent under test (the same
 ``hotato.replay`` call ``prove --replay-agent`` uses) and scored with the
 contract's own label and limits. The result is "held on K of N variants",
@@ -35,6 +39,7 @@ import random
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import noise_scenes as _scenes
 from . import replay as _replay
 from . import simulate_channel as _ch
 from . import simulate_voices as _voices
@@ -106,12 +111,16 @@ def _rng(seed: int, index: int) -> random.Random:
     return random.Random(int.from_bytes(h[:8], "big"))
 
 
-def plan_variants(n: int, seed: int) -> List[Dict[str, Any]]:
+def plan_variants(n: int, seed: int,
+                  noise: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
     """The first ``n`` variant specs for ``seed``: kinds cycle in the order of
     :data:`KINDS`, parameters are drawn from a per-variant seeded stream, so
-    variant ``i`` never changes when ``n`` grows. Pure; no audio involved."""
+    variant ``i`` never changes when ``n`` grows. Pure; no audio involved.
+    ``noise`` (scene names) adds ``spec["scene"]`` to variant ``i``: scene
+    ``noise[i % len(noise)]`` with its parameters, drawn from its own stream."""
     if not isinstance(n, int) or n < 1:
         raise ValueError("--variants needs a whole number of at least 1")
+    scenes = _scenes.parse(noise) if noise else None
     plan = []
     for i in range(n):
         r = _rng(seed, i)
@@ -130,8 +139,11 @@ def plan_variants(n: int, seed: int) -> List[Dict[str, Any]]:
         else:
             p["noise"] = "white" if r.random() < 0.5 else "pink"
             p["snr_db"] = r.randrange(10, 26, 1)
-        plan.append({"id": f"v{i + 1:02d}-{kind}", "kind": kind,
-                     "params": p, "noise_seed": r.randrange(1, 2 ** 31)})
+        spec = {"id": f"v{i + 1:02d}-{kind}", "kind": kind,
+                "params": p, "noise_seed": r.randrange(1, 2 ** 31)}
+        if scenes:
+            spec["scene"] = _scenes.plan_scene(scenes[i % len(scenes)], seed, i)
+        plan.append(spec)
     return plan
 
 
@@ -196,9 +208,14 @@ def build_variant(caller: Sequence[float], rate: int, onset_sec: Optional[float]
     else:
         noise = _ch.noise_bed(p["noise"], len(x), rate, spec["noise_seed"])
         x = _ch.mix_at_snr(x, noise, float(p["snr_db"]), rate)
+    scene = spec.get("scene")
+    if scene:
+        x = _scenes.apply_scene(x, rate, scene)
+        applied["noise_scene"] = {k: v for k, v in scene.items() if k != "scene_seed"}
     pcm = _ch.to_pcm16(x)
     return {"samples": _ch.from_pcm16(pcm), "pcm": pcm,
-            "onset_sec": round(onset, 3), "applied": applied}
+            "onset_sec": round(onset, 3), "applied": applied,
+            "echo": _scenes.echo_params(scene) if scene else None}
 
 
 # --------------------------------------------------------------------------
@@ -241,7 +258,8 @@ def _round(x: Any) -> Any:
 
 
 def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
-                 seed: Optional[int] = None) -> Dict[str, Any]:
+                 seed: Optional[int] = None,
+                 noise: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     """Replay ``n`` caller-timing variants of every two-channel contract under
     ``contracts_path`` against ``replay["target"]`` (the dict
     ``hotato prove --replay-agent`` builds) and score each. Returns
@@ -253,7 +271,12 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     if replay is None:
         raise ValueError("--variants needs --replay-agent TARGET: variants are "
                          "new callers, so the agent has to be run against them")
-    plan_n = plan_variants(n, 0)  # validates n early
+    plan_n = plan_variants(n, 0, noise)  # validates n and the scene names early
+    if noise and _scenes.ECHO_SCENE in _scenes.parse(noise) \
+            and replay["target"]["kind"] in ("livekit", "pipecat"):
+        raise ValueError("the speakerphone_echo scene feeds the agent's own audio "
+                         "back frame by frame, which a livekit or pipecat target "
+                         "does not allow; use a cmd: or ws:// target")
     rows: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
     # A hosted target bills per call: say how many, refuse past the cap.
@@ -276,9 +299,11 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
         vseed = _replay.default_seed(cid) if seed is None else int(seed)
         out_dir = os.path.join(replay["out_dir"], "variants", cid)
         os.makedirs(out_dir, exist_ok=True)
-        for spec in plan_variants(n, vseed):
+        for spec in plan_variants(n, vseed, noise):
             row: Dict[str, Any] = {"contract": cid, "id": spec["id"],
                                    "kind": spec["kind"]}
+            if "scene" in spec:
+                row["scene"] = spec["scene"]["scene"]
             try:
                 built = build_variant(caller, rate, onset, spec)
             except ValueError as exc:
@@ -294,7 +319,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
             _replay._write_stereo(vwav, built["pcm"], ag, rate)
             out_wav = os.path.join(out_dir, spec["id"] + ".wav")
             try:
-                _replay.replay_call(
+                receipt = _replay.replay_call(
                     vwav, replay["target"], out_wav=out_wav,
                     contract_id=f"{cid}/{spec['id']}",
                     expect=c["label"]["expected_behavior"],
@@ -302,11 +327,15 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                     frame_ms=replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
                     pace=replay.get("pace", "lockstep"),
                     timeout=replay.get("timeout", _replay.DEFAULT_TIMEOUT_SEC),
-                    ws_connector=replay.get("ws_connector"))
+                    ws_connector=replay.get("ws_connector"),
+                    echo=built["echo"])
             except _replay.ReplayError as exc:
                 row.update(held=False, why=[f"replay failed: {exc}"])
                 rows.append(row)
                 continue
+            if built["echo"] and receipt.get("echo"):
+                # the delay can be raised to one frame; say what was used
+                row["params"]["noise_scene"]["delay_ms"] = receipt["echo"]["delay_ms"]
             pol = c["policy"]["pass_conditions"]
             env = run_single(
                 stereo=out_wav, onset_sec=built["onset_sec"],
@@ -349,8 +378,11 @@ def summarize(result: Dict[str, Any]) -> Dict[str, Any]:
     rows = result["variants"]
 
     def pick(r):
-        return {"contract": r["contract"], "id": r["id"], "kind": r["kind"],
-                "why": list(r["why"])}
+        d = {"contract": r["contract"], "id": r["id"], "kind": r["kind"],
+             "why": list(r["why"])}
+        if r.get("scene"):
+            d["scene"] = r["scene"]
+        return d
     failed = [pick(r) for r in rows if _is_scored(r) and not r["held"]]
     unscored = [pick(r) for r in rows if not _is_scored(r)]
     scored = len(rows) - len(unscored)
@@ -360,11 +392,15 @@ def summarize(result: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _label(x: Dict[str, Any]) -> str:
+    return x["kind"] + (f" + {x['scene']}" if x.get("scene") else "")
+
+
 def headline(s: Dict[str, Any]) -> str:
     h = f"held on {s['held']} of {s['scored']} scored variants"
     ns = s.get("not_scorable") or []
     if ns:
-        items = "; ".join(f"{x['id'].split('-', 1)[0]} {x['kind']}, {x['why'][0]}"
+        items = "; ".join(f"{x['id'].split('-', 1)[0]} {_label(x)}, {x['why'][0]}"
                           for x in ns)
         h += f" ({len(ns)} not scorable: {items})"
     return h
@@ -375,7 +411,9 @@ def render_lines(result: Dict[str, Any]) -> List[str]:
     s = summarize(result)
     lines = [f"variants: {s['headline']}"]
     for f in s["failed"]:
-        lines.append(f"  failed {f['contract']} {f['id']}: {'; '.join(f['why'])}")
+        lines.append(f"  failed {f['contract']} {f['id']}"
+                     + (f" ({f['scene']})" if f.get("scene") else "")
+                     + f": {'; '.join(f['why'])}")
     for k in result.get("skipped", []):
         lines.append(f"  skipped {k['contract']}: {k['reason']}")
     return lines

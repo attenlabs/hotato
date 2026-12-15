@@ -28,7 +28,7 @@ import math
 import os
 import re
 from statistics import NormalDist
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 __all__ = [
     "KIND", "VERSION", "wilson", "newcombe_diff", "mcnemar_exact",
@@ -115,7 +115,7 @@ def compare_trials(a: Dict[str, Optional[bool]], b: Dict[str, Optional[bool]],
 
 
 def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
-                   seed: Optional[int] = None) -> Dict[str, Optional[bool]]:
+                   seed: Optional[int] = None, noise: Optional[Sequence[str]] = None) -> Dict[str, Optional[bool]]:
     """Replay every pinned contract (and ``variants`` variants of each) against
     ``replay["target"]``; return ``{trial id: held, or None if not scorable}``."""
     from . import contract as _contract
@@ -129,7 +129,7 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
         else:
             trials[f"{r['id']}/pinned"] = bool(r["passed"])
     if variants:
-        vres = _variants.run_variants(contracts, replay, variants, seed=seed)
+        vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
             scored = row.get("scored", True)
             trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
@@ -254,24 +254,31 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
            seed: Optional[int] = None, confidence: float = 0.95,
            out_dir: str = "hotato-ab", pace: Optional[str] = None,
            allow_remote: bool = False,
-           max_calls: Optional[int] = None) -> Dict[str, Any]:
+            max_calls: Optional[int] = None,
+            noise: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     """Run the suite against both agents and return the ``hotato.ab`` result.
     Raises ``ValueError`` (CLI exit 2) for an unusable input, before any run."""
     if variants < 0:
         raise ValueError("--variants must be 0 or more")
+    if noise:
+        from . import noise_scenes as _scenes
+        noise = _scenes.parse(noise)
+        if not variants:
+            raise ValueError("--noise needs --variants N: scenes are applied to the variants")
     _z(confidence)
     if not os.path.isdir(contracts):
         raise ValueError(f"--contracts {contracts!r} is not a directory of pinned contracts")
     ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote, max_calls)
     rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote, max_calls)
-    ta = collect_trials(contracts, ra, variants, seed)
-    tb = collect_trials(contracts, rb, variants, seed)
+    ta = collect_trials(contracts, ra, variants, seed, noise)
+    tb = collect_trials(contracts, rb, variants, seed, noise)
     res = compare_trials(ta, tb, confidence=confidence)
     label_a, label_b = agent_labels(ra["target"], rb["target"])
     res.update({
         "kind": KIND, "version": VERSION,
         "agent_a": label_a, "agent_b": label_b,
         "variants_per_contract": variants,
+        **({"noise": list(noise)} if noise else {}),
         "trial_results": [{"trial": k, "a": ta.get(k), "b": tb.get(k)}
                           for k in sorted(set(ta) | set(tb))],
         "note": ("the same pinned calls (and the same caller variants) were "

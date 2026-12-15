@@ -2493,6 +2493,45 @@ variant could be scored is inconclusive (exit 2). `--variants` needs
 (`contract`, `id`, `kind`, `params`, `onset_sec`, `caller_sha256`, `held`,
 `scored`, `why`, `measurement`).
 
+### Acoustic scenes: `--noise`
+
+`--noise babble,tv,wind,speakerphone_echo` layers one named acoustic scene on
+each variant, taking the names in turn (variant 1 gets the first, variant 2 the
+second, and so on). It needs `--variants N`, and works on `hotato prove`,
+`hotato ab` and `hotato improve` (MCP: the `noise` argument). Every scene is
+synthesized from the seed in code, with no recordings and no downloads, so
+the same contract and seed give the same audio. The caller's onset stays where
+the variant puts it.
+
+```bash
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' \
+  --variants 8 --noise babble,tv,wind,speakerphone_echo
+```
+
+| scene | what is added to the caller channel | drawn per variant |
+|---|---|---|
+| `babble` | cafe chatter: 5-8 streams of noise shaped to 300-3400 Hz, each switched on and off and modulated at 3-6 Hz | SNR 6-18 dB |
+| `tv` | a TV or radio: speech-band modulated noise plus a quiet tonal bed, 14 dB under the talk | SNR 8-20 dB |
+| `wind` | low-passed noise with slow gusts at 0.2-1 Hz | SNR 5-18 dB |
+| `speakerphone_echo` | the agent's own audio, fed back into the caller channel late and quiet | delay 40-150 ms, level -12 to -25 dB |
+
+SNR is the caller's active-speech level against the scene's level (the same
+measure `line_noise` uses). A scene is scaled down together with the caller if
+the sum would pass full scale, so nothing clips.
+
+`speakerphone_echo` is applied inside the replay, frame by frame, because it
+needs what the agent said a moment ago: each caller frame is sent with the
+agent's earlier output added, and the recorded caller channel holds that mix.
+That makes it the test for false barge-in from the agent hearing itself. It
+needs a `cmd:` or `ws://` target (a LiveKit or Pipecat target takes the whole
+call at once, and the run is refused with exit 2). A delay shorter than one
+replay frame is raised to one frame, and the delay used is the one recorded.
+
+Each row in the `variants` array then carries `scene` and, in `params`,
+`noise_scene` with the scene name and its `snr_db` (or `delay_ms` and
+`atten_db`). A name that is not a scene is a usage error (exit 2) that lists
+the valid names. Without `--noise` nothing changes.
+
 ## What replay proves, and what it does not
 
 - **It proves** that the agent you pointed `--agent` at, given this
@@ -4273,7 +4312,8 @@ hotato ab --contracts contracts \
 The suite is the pinned contracts under `--contracts` (see `hotato pin`).
 Each is replayed once as pinned and, with `--variants N`, as N caller-timing
 variants (earlier or later start, a shorter or longer turn, a pause, line
-noise). Both agents hear the same caller audio, so every trial is a pair.
+noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a named
+acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair.
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
 `pipecat:`; see [REPLAY.md](REPLAY.md)).
 
@@ -4852,7 +4892,7 @@ hotato analyze ./recordings
 
 hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: contracts alone re-score the stored clip, so the text opens with '(FROZEN CLIP): ... it did not test your agent' (add --replay-agent to test the agent; proof.json marks the lane mode frozen or replay) and proof.md reads 'Captured Evidence (FROZEN CLIP)', a suite/gauntlet run as 'Test Suite', and a before/after lane reaches 'Candidate Revision' (or 'Deployed Revision') only when you also bind the candidate identity via --candidate-config-hash and --provider (plus --deployment-id). It never claims more than the lanes support. Each flag activates one lane: --contracts re-scores a directory of hotato contracts through contract verify's own logic; --suite runs a suite.v1 of conversation-tests through the suite runner; --before/--after scores the battery rollup (with its --min-n refusal); --gauntlet runs the bundled deterministic stress suite. It adds no new scoring engine: every number here is one contract verify / suite run / verify / gauntlet already measures. The verdict is FAIL-CLOSED: overall pass only when EVERY activated lane passed; any failed or regressed lane is a fail; a refused or inconclusive lane (with none failed) is inconclusive and exits non-zero, so CI never reads 'could not tell' as green. Zero activated lanes is a usage error: a proof of nothing is refused, not an empty pass. It writes proof.json (schema hotato.proof.v1) + proof.md; the proof carries verdicts, counts, relative input names, and sha256 digests only (no transcript text, no audio bytes, no absolute paths), plus a content_id computed over the canonical JSON without the content_id field, so the same inputs under a pinned SOURCE_DATE_EPOCH regenerate the same address.
 
-Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--variants`, `--variants-seed`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`, `--onset`, `--before-onset`, `--after-onset`, `--expect`.
+Flags: `--contracts`, `--replay-agent`, `--replay-out`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--variants`, `--variants-seed`, `--noise`, `--suite`, `--agent`, `--before`, `--after`, `--min-n`, `--gauntlet`, `--candidate-config-hash`, `--provider`, `--deployment-id`, `--name`, `--out`, `--junit`, `--contracts-result`, `--contracts-junit`, `--step-summary`, `--pr-comment`, `--format`, `--brief`, `--badge`, `--url`, `--candidate`, `--tolerances`, `--onset`, `--before-onset`, `--after-onset`, `--expect`.
 
 Exit codes:
 
@@ -4929,7 +4969,7 @@ hotato pr comment result.json --out pr-report.md
 
 Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence interval. Also reachable as `hotato prove --ab ...`.
 
-Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--fail-on-worse`, `--format`.
+Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--noise`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--fail-on-worse`, `--format`.
 
 Exit codes:
 
@@ -5054,7 +5094,7 @@ hotato import vapi --api --id SUITE_ID
 
 Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is kept. Writes improve.patch and the best file; your config and your vendor are never written.
 
-Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--variants`, `--variants-seed`, `--out`, `--replay-pace`, `--format`.
+Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--variants`, `--variants-seed`, `--noise`, `--out`, `--replay-pace`, `--format`.
 
 Exit codes:
 
@@ -7041,7 +7081,8 @@ with `patch -p1 < improve.patch` or `git apply`, then re-run
 The loop stops after `--rounds` (default 5), when the proposer has nothing
 more, or when every trial holds. The report states the final A/B interval from
 [`hotato ab`](AB.md); with few trials a gain may be luck, so add
-`--variants`. The `improve` extra adds no dependency.
+`--variants` (and `--noise` to add acoustic scenes to the variants, see
+[REPLAY.md](REPLAY.md)). The `improve` extra adds no dependency.
 
 
 ================================================================================

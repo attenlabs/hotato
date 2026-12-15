@@ -1174,6 +1174,11 @@ def _cmd_explain(args) -> int:
     return 0
 
 
+def _noise_scenes_arg(text):
+    from .noise_scenes import parse_arg
+    return parse_arg(text)
+
+
 def _cmd_prove(args) -> int:
     from . import prove as _prove
 
@@ -1189,6 +1194,7 @@ def _cmd_prove(args) -> int:
         provider=args.provider, deployment_id=args.deployment_id,
         replay=_prove_replay_options(args),
         variants=args.variants, variants_seed=args.variants_seed,
+        noise=args.noise,
     )
     out_dir = args.out or os.path.join(".hotato", "proofs", proof["name"])
     os.makedirs(out_dir, exist_ok=True)
@@ -4972,6 +4978,11 @@ def build_parser(include_registered: bool = True,
     pv.add_argument("--variants-seed", type=int, default=None, metavar="SEED",
                     help="seed for --variants (default: derived from each "
                          "contract id, so reruns are byte-identical)")
+    pv.add_argument("--noise", default=None, metavar="SCENES",
+                    type=_noise_scenes_arg,
+                    help="with --variants: layer named acoustic scenes on the "
+                         "variants, comma separated, used in turn: babble, tv, "
+                         "wind, speakerphone_echo (synthesized, seeded)")
     pv.add_argument("--suite", default=None, metavar="SUITE.json",
                     help="suite lane: run a suite.v1 of conversation-tests "
                          "offline through the deterministic suite runner "
