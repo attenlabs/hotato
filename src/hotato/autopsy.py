@@ -145,7 +145,8 @@ MONO_SCOPE_NOTE = (
 MONO_DIARIZE_HINT = (
     "To score talk-over from this mono file, run: hotato check FILE --trust-only "
     "--diarize (needs pip install 'hotato[diarize]' and a free Hugging Face "
-    "token; see docs/DIARIZE.md)."
+    "token; steps: "
+    "https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md)."
 )
 
 # incident kind key (the cost-config key + JSON `kind_key`) -> display label

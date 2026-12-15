@@ -1335,16 +1335,17 @@ def build_pyannote_backend() -> BackendFn:
     except Exception as exc:
         raise BackendUnavailable(
             "the 'pyannote' diarizer needs its extra, which is not installed "
-            f"({exc}). Step 1 of 3: pip install 'hotato[diarize]' (Python 3.10 "
+            f"({exc}). Install it: pip install 'hotato[diarize]' (Python 3.10 "
             "or newer). Then accept the terms of "
             "pyannote/speaker-diarization-community-1 on Hugging Face and set "
-            "HF_TOKEN (steps 2 and 3, one time; docs/DIARIZE.md). Nothing falls "
+            "HF_TOKEN (one time; steps: "
+            "https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md). Nothing falls "
             "back to a raw-mono guess; a two-channel file needs none of this."
         ) from exc
 
     token = (
-        os.environ.get("HUGGINGFACE_TOKEN")
-        or os.environ.get("HF_TOKEN")
+        os.environ.get("HF_TOKEN")
+        or os.environ.get("HUGGINGFACE_TOKEN")
         or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     )
     model_id = os.environ.get(
