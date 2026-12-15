@@ -63,6 +63,8 @@ TITLE = "Vapi"
 BASE_URL = "https://api.vapi.ai"
 ENV_KEYS = ("VAPI_API_KEY",)
 FILE_HINT = "Vapi API JSON (scenarios, personalities, simulations, evals, test-suite tests)"
+#: Key prefix for an object with no id; a real id never holds a NUL.
+_NO_ID = "\0no-id-"
 _BOOK = ("id", "orgId", "createdAt", "updatedAt", "testSuiteId")
 #: Fields of a saved structured output that say nothing about the check.
 _SO_BOOK = ("id", "orgId", "createdAt", "updatedAt", "assistantIds", "workflowIds",
@@ -160,9 +162,11 @@ def fetch(key: str, ids: List[str], http, *, base_url: str = BASE_URL) -> List[A
                        ("simulation", "/eval/simulation"),
                        ("suite", "/eval/simulation/suite"),
                        ("eval", "/eval")):
-        for item in _get_all(http, base_url + path, key, notes):
-            if isinstance(item, dict):
-                docs.append(dict(item, _vapi_kind=kind))
+        items = _get_all(http, base_url + path, key, notes)
+        docs += [dict(i, _vapi_kind=kind) for i in items if isinstance(i, dict)]
+        odd = sum(not isinstance(i, dict) for i in items)
+        if odd:
+            notes.append(f"{odd} item(s) listed by {path} are not objects and were skipped")
     try:
         suites = _get_all(http, base_url + "/test-suite", key, notes)
     except _HTTPStatusError as exc:
@@ -228,17 +232,20 @@ def _kind(d: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _flatten(raw: Any) -> List[Dict[str, Any]]:
+def _flatten(raw: Any, odd: List[Any]) -> List[Dict[str, Any]]:
+    """Every object in the input; an item that is not one goes to ``odd``."""
     out: List[Dict[str, Any]] = []
     for doc in raw if isinstance(raw, list) else [raw]:
         if isinstance(doc, list):
-            out.extend(_flatten(doc))
+            out.extend(_flatten(doc, odd))
         elif isinstance(doc, dict):
             items = list_items(doc, ("results",))
             if items and "results" in doc:
-                out.extend(_flatten(items))
+                out.extend(_flatten(items, odd))
             else:
                 out.append(doc)
+        else:
+            odd.append(doc)
     return out
 
 
@@ -290,17 +297,19 @@ def _evaluation_line(e: Dict[str, Any], ef: Fields,
         return None
     comp = as_text(ef.get("comparator", to="case.success_criteria"))
     val = ef.get("value", to="case.success_criteria")
-    ef.get("required", to="case.success_criteria")
-    ef.skip("path")
+    if e.get("required") is False:
+        ef.note_unmapped("required", False, "an optional check in Vapi; hotato's criteria all "
+                         "count, so remove the criterion if it should not")
+    ef.skip("required", "path")
     leaf = as_text(e.get("path"))
     so = e.get("structuredOutput")
     if isinstance(so, dict):
         sf = ef.child("structuredOutput")
         name = as_text(sf.get("name", to="case.success_criteria"))
         desc = as_text(sf.get("description", to="case.success_criteria"))
-        schema = sf.get("schema", to="case.success_criteria")
-        stype = as_text(sf.get("type", to="case.success_criteria"))
-        regex = as_text(sf.get("regex", to="case.success_criteria"))
+        schema = sf.get("schema")
+        stype = as_text(sf.get("type"))
+        regex = as_text(sf.get("regex", to="case.success_criteria" if stype == "regex" else None))
         for k in ("model", "conditions"):
             if sf.has(k):
                 sf.note_unmapped(k, sf.obj[k], "Vapi's extraction model settings")
@@ -313,6 +322,10 @@ def _evaluation_line(e: Dict[str, Any], ef: Fields,
                           if isinstance(schema, dict) else {})
         if stype == "regex" and regex:
             what = f"{what} (extracted by the regex /{regex}/)"
+        if isinstance(schema, dict) and set(schema) - {"type"}:
+            ef.note_unmapped("structuredOutput.schema", so["schema"],
+                             "the extraction schema; the criterion keeps the name, comparator "
+                             "and value")
         if isinstance(schema, dict) and schema.get("type") == "boolean" and comp in ("=", "==") \
                 and isinstance(val, bool):
             return f"{what}: {'yes' if val else 'no'}"
@@ -325,7 +338,12 @@ def _scenario_case(sc: Dict[str, Any], persona: str, first: str, name: str,
                    source_id: str, definitions: Dict[str, Dict[str, Any]]) -> None:
     f = Fields(sc, f"scenario[{as_text(sc.get('name')) or as_text(sc.get('id'))}]")
     f.skip(*_BOOK, "_vapi_kind", "path")
-    f.get("name", to="case.name")
+    own = as_text(sc.get("name"))
+    if own and own not in name:
+        f.skip("name")
+        notes.append(f"the Vapi scenario is named {own!r}; the test has the simulation's name")
+    else:
+        f.get("name", to="case.name")
     goal = as_text(f.get("instructions", to="case.goal"))
     if first:
         goal = f"{goal}\nOpen the call with: \"{first}\"".strip()
@@ -371,7 +389,7 @@ def _eval_case(ev: Dict[str, Any], result: Result, taken: set) -> None:
     notes: List[str] = []
     msgs = f.get("messages") or []
     if msgs:
-        f.mapped.append({"field": f"{f.path}.messages", "to": "case.script + checks"})
+        f.skip("messages")  # each turn below reports where it landed
     base = slug(name)
     for i, m in enumerate(msgs if isinstance(msgs, list) else []):
         if not isinstance(m, dict):
@@ -471,8 +489,24 @@ def _test_case(t: Dict[str, Any], result: Result) -> None:
                     fields=f, notes=notes)
 
 
+def _by_id(items: List[Dict[str, Any]], what: str, result: Result) -> Dict[str, Dict[str, Any]]:
+    """Objects by id. One with no id keeps its own place, under a key no id can
+    equal, so it is never lost to another; two that differ under one id are named."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for i, item in enumerate(items):
+        key = as_text(item.get("id")) or f"{_NO_ID}{i}"
+        if key in out and out[key] != item:
+            result.warnings.append(f"two different {what} objects share the id {key}; "
+                                   "the last one was used")
+        out[key] = item
+    return out
+
+
 def convert(raw: Any, result: Result) -> None:
-    docs = _flatten(raw)
+    odd: List[Any] = []
+    docs = _flatten(raw, odd)
+    if odd:
+        result.warnings.append(f"{len(odd)} item(s) in the input are not objects and were skipped")
     result.warnings += [d["text"] for d in docs if d.get("_vapi_kind") == "note"]
     docs = [d for d in docs if d.get("_vapi_kind") != "note"]
     by: Dict[str, List[Dict[str, Any]]] = {}
@@ -484,9 +518,9 @@ def convert(raw: Any, result: Result) -> None:
                                                   "simulation, suite, eval or test"})
             continue
         by.setdefault(k, []).append(d)
-    scenarios = {as_text(s.get("id")): s for s in by.get("scenario", [])}
-    personalities = {as_text(p.get("id")): p for p in by.get("personality", [])}
-    definitions = {as_text(d.get("id")): d for d in by.get("structured", [])}
+    scenarios = _by_id(by.get("scenario", []), "scenario", result)
+    personalities = _by_id(by.get("personality", []), "personality", result)
+    definitions = _by_id(by.get("structured", []), "structured output", result)
     used_sc, used_p = set(), set()
     suite_of: Dict[str, str] = {}
     for s in by.get("suite", []):
@@ -523,14 +557,16 @@ def convert(raw: Any, result: Result) -> None:
         _scenario_case(sc, persona, first, f"{suite} / {name}" if suite else name, result, pf,
                        notes, as_text(sim.get("id")) or name, definitions)
     for sid, sc in scenarios.items():
-        if sid in used_sc and sid:
+        if sid in used_sc:
             continue
+        sid = "" if sid.startswith(_NO_ID) else sid
         _scenario_case(sc, "", "", as_text(sc.get("name")) or sid, result, None,
                        ["no simulation pairs this scenario with a personality; edit the persona"],
                        sid or as_text(sc.get("name")), definitions)
     for pid, p in personalities.items():
         if pid not in used_p:
-            result.unmapped_top.append({"field": f"personality[{pid}]", "value": p,
+            label = as_text(p.get("name")) if pid.startswith(_NO_ID) else pid
+            result.unmapped_top.append({"field": f"personality[{label}]", "value": p,
                                         "reason": "personality used by no simulation"})
     taken: set = set()
     for ev in by.get("eval", []):

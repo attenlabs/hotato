@@ -347,7 +347,7 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
                               "reason": f"{ntype or 'untyped'} node: hotato's chat caller "
                                         "plays text turns only"})
         if graph:
-            f.mapped.append({"field": f"{f.path}.graph", "to": "case.script + success_criteria"})
+            f.mapped.append({"field": f"{f.path}.graph", "to": "case.script + case.success_criteria"})
         for k in ("branchingMode", "adherence", "offScript"):
             if f.has(k):
                 f.note_unmapped(k, flow[k], "script-following mode has no hotato equivalent")

@@ -171,7 +171,8 @@ or API JSON (<https://docs.coval.ai/api-reference/v1/introduction>). API:
 | `script_turns` (spoken turns) | caller script (in order) |
 | `expected_behaviors` (JSON array, comma list or one string) | success criteria |
 | `expected_output_str` | success criterion ("The agent's answer matches: ...") |
-| `metadata`, `simulation_metadata_input`, extra columns | test `caller.facts` |
+| `metadata`, `simulation_metadata_input`, extra columns | test `caller.facts`; also a scenario variable when the caller says it |
+| `type`, `input_type` | `TRANSCRIPT` replays the caller's turns; `SCENARIO` and `SCRIPT` need nothing; any other value is listed as not mapped |
 | `METRIC_LLM_BINARY` and other LLM metrics | judge rubric |
 | `METRIC_TRANSCRIPT_REGEX` | `assert.v1` regex check |
 | audio and timing metrics, `metric_input`, rows with no input | not mapped, kept in the report |
@@ -196,7 +197,8 @@ folder as the export. Without it the check is listed as not mapped, with the id.
 | personality first message | the caller's opening line |
 | personality `assistant` system prompt | persona |
 | scenario `evaluations[]`, with the structured output's definition | success criteria |
-| a scenario no simulation uses | one test, generic persona |
+| a scenario no simulation uses | one test, generic persona; a scenario with no id is kept too |
+| an evaluation's `required: false`, the rest of its extraction `schema` | not mapped, kept in the report |
 | chat eval user turns | caller script (turns in order) |
 | chat eval `judgePlan` exact / regex | `assert.v1` checks |
 | chat eval `judgePlan` ai | success criteria |

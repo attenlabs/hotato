@@ -32,6 +32,8 @@ was SCORED (PASS or FAIL). Model-judged criteria are advisory and never make a
 pass. A test with nothing scored is ``not_scored``: it is left out of
 ``passed_tests`` and out of the reliability numbers. A suite in which no
 deterministic check ran at all exits 2, because there is no verdict to report.
+A suite whose checks all came back INCONCLUSIVE follows ``inconclusive_policy``
+instead: refuse 2, fail 1, report 0.
 The tool calls in an imported scenario's mock agent are copied from the same
 test's expected calls, so a match says nothing: those checks are INCONCLUSIVE.
 """

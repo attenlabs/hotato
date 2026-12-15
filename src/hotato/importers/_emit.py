@@ -356,6 +356,9 @@ def _write(path: str, doc: Any) -> None:
     os.replace(tmp, path)
 
 
+_DRAFT = "incomplete/*.json (a draft, not a test yet)"
+
+
 def _retarget(to: str) -> str:
     for prefix, new in _RETARGET:
         if to.startswith(prefix):
@@ -363,7 +366,42 @@ def _retarget(to: str) -> str:
     return to
 
 
-def _split_mapped(entry: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
+def _landed(to: str, field: str, case: Dict[str, Any], scenario: Optional[Dict[str, Any]],
+            files: Dict[str, Optional[str]]) -> str:
+    """Where one source field really landed for this case: only files that were
+    written for it, and only the parts of them that hold the field."""
+    out: List[str] = []
+    for part in to.split(" + "):
+        if scenario is None:
+            places = [_DRAFT if part.startswith("case.") else part]
+        else:
+            places = _retarget(part).split(" + ")
+        for p in places:
+            if scenario is not None:
+                if p.startswith("personas/") and not files.get("persona"):
+                    continue
+                if p.startswith("scenario variables") and not _is_said(field, case, scenario):
+                    continue
+                if p.startswith("scenario variation_matrix") and "variation_matrix" not in scenario:
+                    continue
+            if p not in out:
+                out.append(p)
+    return " + ".join(out)
+
+
+def _is_said(field: str, case: Dict[str, Any], scenario: Dict[str, Any]) -> bool:
+    """Does a value of this field reach the scenario's variables? Only the ones the
+    caller says do; a ``<name>`` placeholder is hotato's, not the source's."""
+    said = {k.lower() for k, v in (scenario.get("variables") or {}).items() if v != [f"<{k}>"]}
+    key = field.rsplit(".", 1)[-1].lower()
+    if key in {k.lower() for k in case.get("variables") or {}}:
+        return key in said
+    return bool(said)
+
+
+def _split_mapped(entry: Dict[str, Any], scenario: Optional[Dict[str, Any]],
+                  files: Dict[str, Optional[str]]
+                  ) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
     """The case's mapped rows in today's file terms; a field that only fed a
     turn cap moves to unmapped (a scenario's turns are its script)."""
     mapped, unmapped = [], list(entry["unmapped"])
@@ -373,7 +411,8 @@ def _split_mapped(entry: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Dic
                              "reason": "a scenario's turn count is its caller script; "
                                        "scenario.v1 has no turn cap"})
         else:
-            mapped.append({"field": m["field"], "to": _retarget(m["to"])})
+            mapped.append({"field": m["field"], "to": _landed(m["to"], m["field"],
+                                                              entry["case"], scenario, files)})
     return mapped, unmapped
 
 
@@ -420,9 +459,8 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
         base = slug(case["name"])
         stem = f"{idx:03d}-{unique_id(base, names_taken)}"
         notes = list(entry["notes"])
-        mapped, unmapped = _split_mapped(entry)
         row: Dict[str, Any] = {"source_id": entry["source_id"], "name": case["name"],
-                               "mapped": mapped, "unmapped": unmapped, "notes": notes}
+                               "mapped": [], "unmapped": [], "notes": notes}
         try:
             sim_test.parse_case(_copy(case), stem, default_name=base)
             scenario, test, rubrics = build_documents(case, stem, notes, entry.get("script"))
@@ -431,6 +469,7 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
             reason = str(exc).split(": ", 1)[-1]
             path = os.path.join(out_dir, "incomplete", stem + ".json")
             _write(path, {"reason": reason, "draft_case": case})
+            row["mapped"], row["unmapped"] = _split_mapped(entry, None, {})
             row.update(status="incomplete", reason=reason, files={"incomplete": path})
             n_incomplete += 1
             report_cases.append(row)
@@ -447,6 +486,7 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
         persona = _persona_file(entry, out_dir, persona_paths, persona_names, notes)
         if persona:
             files["persona"] = persona
+        row["mapped"], row["unmapped"] = _split_mapped(entry, scenario, files)
         suite_tests.append(f"tests/{stem}.test.json")
         row.update(status="written", files=files)
         described = entry.get("script") or [case["goal"]]

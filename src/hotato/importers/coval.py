@@ -148,6 +148,11 @@ def _attrs(value: Any) -> Dict[str, str]:
     return {}
 
 
+#: The input types that say what hotato does anyway: a described or scripted caller.
+_PLAIN_TYPES = ("SCENARIO", "SCRIPT")
+_TYPE_WHY = "hotato reads the input as a described caller, or as script turns when it has them"
+
+
 def _row_case(src: str, idx: int, row: Dict[str, Any], result: Result) -> None:
     lower = {k.lower(): k for k in row}
     norm = {k.lower(): v for k, v in row.items()}
@@ -165,8 +170,8 @@ def _row_case(src: str, idx: int, row: Dict[str, Any], result: Result) -> None:
     if ttype == "TRANSCRIPT":
         goal = ("Replay the caller's side of this conversation, turn by turn:\n" + goal)
         f.mapped.append({"field": f"{f.path}.type", "to": "case.goal (transcript replay)"})
-    elif ttype:
-        f.mapped.append({"field": f"{f.path}.type", "to": "case.goal"})
+    elif ttype and ttype not in _PLAIN_TYPES:
+        f.note_unmapped("type", ttype, _TYPE_WHY)
     criteria = _behaviors(f.get("expected_behaviors", to="case.success_criteria"))
     variables = _attrs(f.get("metadata", to="case.variables"))
     for col in list(norm):
@@ -200,8 +205,9 @@ def _api_case(i: int, c: Dict[str, Any], result: Result) -> None:
     itype = as_text(f.first(("input_type", "type"))).upper()
     if itype == "TRANSCRIPT":
         goal = "Replay the caller's side of this conversation, turn by turn:\n" + goal
-    if itype:
-        f.mapped.append({"field": f"{f.path}.input_type", "to": "case.goal"})
+        f.mapped.append({"field": f"{f.path}.input_type", "to": "case.goal (transcript replay)"})
+    elif itype and itype not in _PLAIN_TYPES:
+        f.note_unmapped("input_type", itype, _TYPE_WHY)
     script = _script_turns(c, f) or _labelled_turns(as_text(c.get("input_str") or c.get("input")))
     criteria = _behaviors(f.get("expected_behaviors", to="case.success_criteria"))
     exp_out = as_text(f.get("expected_output_str", to="case.success_criteria"))

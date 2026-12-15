@@ -66,4 +66,5 @@ the deterministic simulator and writes `suite-report.md`, `suite-report.html` an
 each scenario file and never contacts your agent: `--agent` is a label, and every
 report says the agent was not tested. The report counts the checks that were scored;
 a test with nothing scored is `not scored`, never a pass. It exits 0 when no check
-fails, 1 when one fails, and 2 for unusable input or when no check was scored at all. `--no-registry` skips recording into the fleet registry.
+fails, 1 when one fails, and 2 for unusable input or when no check was scored at all
+(a suite with `inconclusive_policy` set to `fail` or `report` then exits 1 or 0). `--no-registry` skips recording into the fleet registry.

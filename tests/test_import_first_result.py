@@ -368,6 +368,76 @@ def test_a_field_that_lands_in_two_places_names_both(tmp_path):
     assert len(set(to.split(" + "))) == len(to.split(" + "))
 
 
+_VENDOR_INPUTS = {"bluejay": "bluejay", "cekura": "cekura", "coval": "coval/test-set.csv",
+                  "coval-api": "coval/api.json", "elevenlabs": "elevenlabs", "roark": "roark",
+                  "vapi": "vapi"}
+
+
+@pytest.mark.parametrize("name", sorted(_VENDOR_INPUTS))
+def test_every_mapped_place_was_written(tmp_path, name):
+    src = os.path.join(FIX, _VENDOR_INPUTS[name])
+    rep, _ = _import(name.split("-")[0], src, tmp_path)
+    assert rep["cases"]
+    for c in rep["cases"]:
+        files = {k: _read(p) for k, p in c["files"].items()}
+        places = {p for m in c["mapped"] for p in m["to"].split(" + ")}
+        assert not any(p.startswith("case.") or not p for p in places), places
+        if c["status"] == "incomplete":
+            assert not any(p.startswith(("scenario ", "test ", "personas/")) for p in places)
+            continue
+        assert any(p.startswith("personas/") for p in places) <= ("persona" in files)
+        assert any(p.startswith("scenario variables") for p in places) \
+            <= bool(files["scenario"].get("variables"))
+        assert any(p.startswith("scenario variation_matrix") for p in places) \
+            <= ("variation_matrix" in files["scenario"])
+        assert any(p.startswith("checks/") for p in places) <= ("rubrics" in files)
+
+
+def test_coval_mapped_lines_follow_the_files(tmp_path):
+    src = tmp_path / "set.csv"
+    src.write_text("input,expected_behaviors,type,city,tier\n"
+                   "User: I am in {{city}},Asks why,SCENARIO,Oslo,gold\n"
+                   "Hello there,,SCENARIO,,\n"
+                   "Call back,Says yes,AUDIO,,\n", encoding="utf-8")
+    rep, _ = _import("coval", src, tmp_path)
+    said, draft, _ = ({m["field"].split(".")[-1]: m["to"] for m in c["mapped"]}
+                      for c in rep["cases"])
+    assert said["city"] == "scenario variables + test caller.facts"
+    assert said["tier"] == "test caller.facts"
+    assert "type" not in said and set(draft.values()) == {
+        "incomplete/*.json (a draft, not a test yet)"}
+    assert [u["value"] for u in _unmapped(rep) if u["field"].endswith(".type")] == ["AUDIO"]
+
+
+@pytest.mark.parametrize("blank", [{}, {"id": ""}, {"id": None}])
+def test_vapi_keeps_every_scenario_with_no_id(tmp_path, blank):
+    items = [{k: v for k, v in _scenario(i).items() if k != "id"} | blank for i in range(5)]
+    rep, _ = _import("vapi", _write(tmp_path / "in.json", items), tmp_path)
+    assert rep["summary"]["tests_written"] == 5
+    assert len({c["name"] for c in rep["cases"]}) == 5
+    assert "\\u0000" not in json.dumps(rep)
+
+
+def test_vapi_names_what_it_skips(tmp_path):
+    items = [_scenario(0), None, 5, "x", dict(_scenario(0), instructions="Another")]
+    rep, _ = _import("vapi", _write(tmp_path / "in.json", items), tmp_path)
+    assert any("3 item(s) in the input are not objects" in w for w in rep["warnings"])
+    assert any("two different scenario objects share the id" in w for w in rep["warnings"])
+    rep = _vapi(tmp_path, [_scenario(0), None, 5])
+    assert any("2 item(s) listed by /eval/simulation/scenario" in w for w in rep["warnings"])
+
+
+def test_vapi_lists_the_evaluation_parts_it_leaves_out(tmp_path):
+    ev = {"structuredOutput": {"name": "ok", "type": "ai", "schema": {
+        "type": "boolean", "description": "Only if a refund id was read out"}},
+        "comparator": "=", "value": True, "required": False}
+    rep, _ = _import("vapi", _write(tmp_path / "in.json", [dict(_scenario(0), evaluations=[ev])]),
+                     tmp_path)
+    left = {u["field"].split("].", 2)[-1] for u in _unmapped(rep)}
+    assert {"required", "structuredOutput.schema"} <= left
+    assert not any(k.endswith((".required", ".schema", ".type")) for k in rep["mapped_fields"])
+
+
 # --------------------------------------------------------------------- 6: checks that cannot be judged
 
 _BY_ID = dict(_scenario(1), evaluations=[
