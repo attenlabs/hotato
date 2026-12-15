@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Changed
+- `hotato check` on a mono file prints the next step for talk-over (`--trust-only --diarize`). The `pyannote` diarizer's errors name the missing step (extra, model terms and token, one-time weights download), and the quickstart in `docs/DIARIZE.md` lists the steps in order.
+
 ### Added
 - `hotato connect --setup bland` prints a recording scaffold for Bland: the Send Call `record: true` option, a note that the recording is mono (scored only behind `--allow-mono`), and the `hotato scan --from bland --allow-mono` command.
 
