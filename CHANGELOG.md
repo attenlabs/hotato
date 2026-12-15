@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [Unreleased]
+## [2.5.0](https://github.com/attenlabs/hotato/compare/v2.4.0...v2.5.0) (2026-12-15)
 
 ### Fixed
 - `hotato suite run` no longer reads as "my agent passed". Every report (text, Markdown, HTML, `suite-run.json` as `agent_tested: false`, the pull request comment) says the suite ran offline against mock agents and did not test the agent, and how many checks were scored. A test with nothing scored is `not_scored`: it is left out of `passed_tests` and of the reliability numbers.

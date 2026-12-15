@@ -61,11 +61,11 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.4.0), pinned
+Composite Action since v1.4.0. Adopt the current release (v2.5.0), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.4.0
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.5.0
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.4.0
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.5.0
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -133,7 +133,7 @@ selects what runs. Everything else is optional:
 | Value | Effect |
 |---|---|
 | `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.4.0` | `pip install --no-deps hotato==2.4.0` |
+| an exact version, e.g. `2.5.0` | `pip install --no-deps hotato==2.5.0` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -222,7 +222,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.4.0
+      - uses: attenlabs/hotato@v2.5.0
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -246,7 +246,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.4.0
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.5.0
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -302,7 +302,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.4.0"
+        run: python -m pip install "hotato==2.5.0"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
