@@ -224,6 +224,22 @@ def test_improve_counts_a_candidate_that_dies_as_failed(contracts, tmp_path, mon
     assert res["history"][1]["rate"] == 0.5
 
 
+def test_improve_compares_each_round_with_the_best_config_so_far(contracts, tmp_path, monkeypatch):
+    """A later candidate that dies on a trial an earlier kept one fixed is not an improvement."""
+    cfg = tmp_path / "agent.json"
+    cfg.write_text('{"a": 0}\n', encoding="utf-8")
+    runs = iter([{"p": None, "v1": True, "v2": False},    # your config: dies on p
+                 {"p": True, "v1": True, "v2": False},    # round 1: completes p, kept
+                 {"p": None, "v1": True, "v2": True}])    # round 2: dies on p again
+    texts = iter(['{"a": 1}\n', '{"a": 2}\n'])
+    monkeypatch.setattr(improve, "_run_suite", lambda *a, **k: next(runs))
+    res = improve.run_improve(contracts, str(cfg), "cmd:agent {config}",
+                              lambda ctx: {"config": next(texts), "rationale": "r"},
+                              rounds=2, out_dir=str(tmp_path / "o"))
+    assert [h["kept"] for h in res["history"]] == [True, True, False]
+    assert res["best_rate"] == 0.6667
+
+
 def test_improve_drops_a_worse_candidate(contracts, tmp_path, capsys):
     cfg = tmp_path / "agent.json"
     cfg.write_text(json.dumps({"mode": "fixed"}) + "\n")

@@ -10,7 +10,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Changed
 - `hotato check` on a mono file prints the next step for talk-over (`--trust-only --diarize`). The `pyannote` diarizer's errors name the missing step (extra, model terms and token, one-time weights download), and the quickstart in `docs/DIARIZE.md` lists the steps in order.
-- `hotato improve` counts a trial as failed when the agent completed it on your current config and not on the proposed one. It used to leave such a trial out of the proposal's pass rate.
+- `hotato improve` counts a trial as failed when the agent completed it on the best config so far and not on the proposed one. It used to leave such a trial out of the proposal's pass rate.
 
 ### Added
 - `--agent vapi:<assistantId>` replays the pinned caller against an assistant hosted on Vapi over its WebSocket transport and scores the new call. Each replay is a paid Vapi call, so it needs `--replay-allow-remote` and a key, and `--replay-max-calls` (default 20) caps the calls of a whole run. Tested on a local stand-in, not run against a live account. See `docs/REPLAY.md`.
