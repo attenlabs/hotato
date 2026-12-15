@@ -496,7 +496,11 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
     mapped_fields: Dict[str, str] = {}
     for row in report_cases + report_rubrics:
         for m in row["mapped"]:
-            mapped_fields.setdefault(_norm_field(m["field"]), m["to"])
+            # One field can land in different places in different tests: name each.
+            key = _norm_field(m["field"])
+            places = mapped_fields[key].split(" + ") if key in mapped_fields else []
+            places += [p for p in m["to"].split(" + ") if p not in places]
+            mapped_fields[key] = " + ".join(places)
 
     report = {
         "kind": REPORT_KIND, "version": REPORT_VERSION,

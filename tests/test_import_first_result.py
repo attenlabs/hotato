@@ -357,6 +357,17 @@ def test_vapi_says_so_when_the_count_disagrees(tmp_path):
                for w in rep["warnings"])
 
 
+def test_a_field_that_lands_in_two_places_names_both(tmp_path):
+    src = tmp_path / "set.csv"
+    src.write_text("input,expected_behaviors,type\n"
+                   "Move my cleaning,Offers a slot,SCENARIO\n"
+                   "User: I want to cancel,Asks why,SCENARIO\n", encoding="utf-8")
+    rep, _ = _import("coval", src, tmp_path)
+    to = rep["mapped_fields"]["rows[].input"]
+    assert "scenario goal.target" in to and "scenario caller.script" in to
+    assert len(set(to.split(" + "))) == len(to.split(" + "))
+
+
 # --------------------------------------------------------------------- 6: checks that cannot be judged
 
 _BY_ID = dict(_scenario(1), evaluations=[

@@ -159,6 +159,8 @@ def _row_case(src: str, idx: int, row: Dict[str, Any], result: Result) -> None:
                                     "reason": "row has no input (Coval skips it too)"})
         return
     script = _labelled_turns(goal)
+    if script:
+        f.mapped.append({"field": f"{f.path}.input", "to": "case.script"})
     ttype = as_text(f.get("type")).upper()
     if ttype == "TRANSCRIPT":
         goal = ("Replay the caller's side of this conversation, turn by turn:\n" + goal)
