@@ -390,7 +390,10 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
     session.start("hotato-replay-elevenlabs", n_frames * dt + 3 * timeout)
     try:
         # what the published client sends first
-        session.send_text(json.dumps({"type": "conversation_initiation_client_data"}))
+        try:
+            session.send_text(json.dumps({"type": "conversation_initiation_client_data"}))
+        except (OSError, _ws.WebSocketError) as exc:
+            raise failed(f"the ElevenLabs call socket failed as it opened ({_scrub(exc)})") from exc
         wait_until = clock() + max(timeout, _META_WAIT_MIN_SEC)
         while not meta_seen.is_set() and not session.errors and clock() < wait_until:
             meta_seen.wait(0.02)

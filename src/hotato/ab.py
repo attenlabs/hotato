@@ -131,7 +131,8 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
-            scored = row.get("scored", True)
+            # a call that never completed says nothing about which agent is better
+            scored = row.get("scored", True) and not row.get("replay_failed")
             trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
     return trials
 

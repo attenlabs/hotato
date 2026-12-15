@@ -338,7 +338,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                     ws_connector=replay.get("ws_connector"),
                     echo=built["echo"])
             except _replay.ReplayError as exc:
-                row.update(held=False, why=[f"replay failed: {exc}"])
+                row.update(held=False, replay_failed=True, why=[f"replay failed: {exc}"])
                 rows.append(row)
                 continue
             if built["echo"] and receipt.get("echo"):

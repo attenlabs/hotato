@@ -26,6 +26,7 @@ from hotato import cli
 from hotato import replay as _replay
 from hotato import replay_elevenlabs as _el
 from hotato import replay_hosted as _hosted
+from hotato import websocket_transport as _ws
 
 from .test_replay_vapi import (
     ASSISTANT,
@@ -352,6 +353,24 @@ def test_a_reply_that_reuses_the_interruption_id_is_kept_and_recorded(
     out = _replay.read_caller_channel(str(tmp_path / "out" / "barge-el-001.wav"))
     ag = struct.unpack(f"<{len(out['agent']) // 2}h", out["agent"])
     assert max(abs(x) for x in ag[int(1.0 * SR):int(1.3 * SR)]) > 3000  # the reply is in the recording
+
+
+def test_a_socket_that_dies_as_it_opens_is_one_unscorable_contract(
+        pinned, tmp_path, el_env, capsys, monkeypatch):
+    """The first message is sent before any audio: its failure must not abort the run."""
+    el_env("mute")
+    real = _ws.WebSocketClient.send_text
+
+    def broken(self, text):
+        if "conversation_initiation_client_data" in text:
+            raise BrokenPipeError(32, "Broken pipe")
+        return real(self, text)
+
+    monkeypatch.setattr(_ws.WebSocketClient, "send_text", broken)
+    assert _verify(pinned, tmp_path) == 1
+    r = _result(capsys)["results"][0]
+    assert r["passed"] is False and r["scorable"] is False
+    assert "failed as it opened" in json.dumps(r)
 
 
 def test_a_ping_is_answered_with_its_own_event_id(pinned, tmp_path, el_env, capsys):

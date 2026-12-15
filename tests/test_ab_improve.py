@@ -84,6 +84,18 @@ def test_ab_buggy_vs_fixed(contracts, tmp_path, capsys):
     assert (tmp_path / "o" / "ab.json").exists() and (tmp_path / "o" / "ab.md").exists()
 
 
+def test_a_failed_variant_call_is_left_out_of_ab_but_never_holds(monkeypatch):
+    """An outage says nothing about which agent is better, and prove still fails on it."""
+    from hotato import contract, variants
+    failed = dict(contract="c", id="v0", kind="gain", params={}, held=False, replay_failed=True, why=["replay failed: x"])
+    rows = [failed, dict(failed, id="v1", held=True, replay_failed=False, why=[]),
+            dict(failed, id="v2", replay_failed=False, why=["too slow"])]
+    monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": []})
+    monkeypatch.setattr(variants, "run_variants", lambda *a, **k: {"variants": rows})
+    assert ab.collect_trials("x", {"target": {}}, variants=3) == {"c/v0": None, "c/v1": True, "c/v2": False}
+    assert [f["id"] for f in variants.summarize({"variants": rows})["failed"]] == ["v0", "v2"]
+
+
 def test_ab_labels_tell_two_versions_of_one_command_apart(contracts, tmp_path, capsys):
     out = tmp_path / "o"
     rc = cli.main(["ab", "--contracts", contracts,
