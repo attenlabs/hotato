@@ -50,6 +50,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -1623,6 +1624,20 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
     }
 
 
+def count_replayable(bundle_dirs: list) -> int:
+    """How many of these contracts a replay calls the agent for: a
+    diarized-mono one has no caller channel to play. One that cannot be read
+    still counts, so a call budget is never short."""
+    n = 0
+    for bdir in bundle_dirs:
+        try:
+            mono = _load_contract(bdir)["source"]["recording_type"] == "diarized-mono"
+        except (ValueError, OSError, KeyError, TypeError):
+            mono = False
+        n += not mono
+    return n
+
+
 def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
                      replay: Optional[dict] = None) -> dict:
     """Re-score every contract's bundled audio against its recorded policy
@@ -1651,6 +1666,12 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
             f"{path!r} has no hotato contracts (looked for contract.json "
             "directly, or *.hotato/contract.json inside it)"
         )
+    if replay is not None and not replay.get("calls_reserved"):
+        # A hosted target bills per call: say how many, refuse past the cap.
+        from .replay_vapi import check_call_budget
+        check_call_budget(replay["target"], count_replayable(bundle_dirs),
+                          replay.get("max_calls"),
+                          echo=lambda line: print(line, file=sys.stderr))
     results = [_verify_one(bd, transcript_path=transcript_path, replay=replay)
                for bd in bundle_dirs]
     # A regressed score OR a tampered contract (edited after creation) fails the
@@ -1687,8 +1708,8 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         **({"lane": "replay", "replay": {
             "target": replay["target"]["display"],
             "target_kind": replay["target"]["kind"],
-            # LiveKit and Pipecat agents run on a wall clock: always real time.
-            "pace": ("realtime" if replay["target"]["kind"] in ("livekit", "pipecat")
+            # LiveKit, Pipecat and Vapi agents run on a wall clock: always real time.
+            "pace": ("realtime" if replay["target"]["kind"] in ("livekit", "pipecat", "vapi")
                      else replay.get("pace", "lockstep")),
             "frame_ms": replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
             "seed": replay.get("seed"),

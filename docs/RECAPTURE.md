@@ -1,5 +1,14 @@
 # Recapture: proving the CURRENT agent, not just the frozen recording
 
+**Vapi assistants: use the replay target instead of this page.**
+`hotato contract verify contracts/ --replay --agent vapi:<assistantId>
+--replay-allow-remote` places the call for you over Vapi's WebSocket
+transport, with your key in `VAPI_API_KEY`, and scores it. Each contract is
+one paid call. See [Vapi (hosted)](REPLAY.md#vapi-hosted). Retell offers no
+raw-audio transport (only browser WebRTC, phone or SIP), so Retell agents are
+reached through a `ws://` bridge as before; for other hosted stacks, this page
+still applies.
+
 `hotato contract verify` and a promoted CI fixture both re-score the SAME
 audio they were created from. That audio never changes, so those checks
 fail only on changed evidence, policy, or scorer -- never because your

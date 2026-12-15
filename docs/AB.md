@@ -14,9 +14,11 @@ hotato ab --contracts contracts \
 The suite is the pinned contracts under `--contracts` (see `hotato pin`).
 Each is replayed once as pinned and, with `--variants N`, as N caller-timing
 variants (earlier or later start, a shorter or longer turn, a pause, line
-noise). Both agents hear the same caller audio, so every trial is a pair.
+noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a named
+acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair
+(under `speakerphone_echo` each agent hears its own echo on top).
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`; see [REPLAY.md](REPLAY.md)).
+`pipecat:`, `vapi:`; see [REPLAY.md](REPLAY.md)).
 
 ## What it reports
 

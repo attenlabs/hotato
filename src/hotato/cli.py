@@ -1174,6 +1174,11 @@ def _cmd_explain(args) -> int:
     return 0
 
 
+def _noise_scenes_arg(text):
+    from .noise_scenes import parse_arg
+    return parse_arg(text)
+
+
 def _cmd_prove(args) -> int:
     from . import prove as _prove
 
@@ -1189,6 +1194,7 @@ def _cmd_prove(args) -> int:
         provider=args.provider, deployment_id=args.deployment_id,
         replay=_prove_replay_options(args),
         variants=args.variants, variants_seed=args.variants_seed,
+        noise=args.noise,
     )
     out_dir = args.out or os.path.join(".hotato", "proofs", proof["name"])
     os.makedirs(out_dir, exist_ok=True)
@@ -1556,7 +1562,15 @@ def _prove_replay_options(args):
         "frame_ms": _replay.DEFAULT_FRAME_MS,
         "pace": getattr(args, "replay_pace", None) or "lockstep",
         "timeout": _replay.DEFAULT_TIMEOUT_SEC,
+        "max_calls": _max_calls(args),
     }
+
+
+def _max_calls(args):
+    n = getattr(args, "replay_max_calls", None)
+    if n is not None and n < 1:
+        raise ValueError("--replay-max-calls must be 1 or more")
+    return n
 
 
 def _contract_replay_options(args):
@@ -1573,6 +1587,7 @@ def _contract_replay_options(args):
             ("--replay-pace", getattr(args, "replay_pace", None)),
             ("--replay-frame-ms", getattr(args, "replay_frame_ms", None)),
             ("--replay-timeout", getattr(args, "replay_timeout", None)),
+            ("--replay-max-calls", getattr(args, "replay_max_calls", None)),
         ) if val is not None]
         if getattr(args, "replay_allow_remote", False):
             stray.append("--replay-allow-remote")
@@ -1585,8 +1600,9 @@ def _contract_replay_options(args):
         raise ValueError(
             "--replay needs --agent TARGET: cmd:<command> for a local agent "
             "process, livekit:ws://host:port for a LiveKit Agents room, "
-            "pipecat:ws://host:port for a Pipecat bot, or ws://host:port/path "
-            "for a hotato.replay.v1 bridge")
+            "pipecat:ws://host:port for a Pipecat bot, vapi:<assistantId> for an "
+            "assistant hosted on Vapi, or ws://host:port/path for a "
+            "hotato.replay.v1 bridge")
     target = _replay.parse_target(
         agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
     frame_ms = args.replay_frame_ms if args.replay_frame_ms is not None else _replay.DEFAULT_FRAME_MS
@@ -1602,6 +1618,7 @@ def _contract_replay_options(args):
         "frame_ms": frame_ms,
         "pace": args.replay_pace or "lockstep",
         "timeout": float(timeout),
+        "max_calls": _max_calls(args),
     }
 
 
@@ -3820,7 +3837,10 @@ def build_parser(include_registered: bool = True,
                          "Agents room; hotato[livekit]), pipecat:ws://host:port "
                          "(a Pipecat bot on a WebSocket transport; "
                          "hotato[pipecat]) or ws://host:port/path (a "
-                         "hotato.replay.v1 bridge). Requires --replay")
+                         "hotato.replay.v1 bridge) or vapi:<assistantId> (an "
+                         "assistant hosted on Vapi: one paid call per "
+                         "contract, needs --replay-allow-remote and "
+                         "VAPI_API_KEY). Requires --replay")
     cv.add_argument("--replay-out", default=None, metavar="DIR",
                     help="where the new recordings are written, one "
                          "<id>.wav per contract (default hotato-replay/)")
@@ -3838,8 +3858,12 @@ def build_parser(include_registered: bool = True,
                     help="seconds to wait for the agent's answer to one frame "
                          "(default 10)")
     cv.add_argument("--replay-allow-remote", action="store_true",
-                    help="allow a non-loopback wss:// replay target (sends the "
-                         "pinned caller audio off this machine)")
+                    help="allow a non-loopback wss:// replay target or a vapi: "
+                         "target (sends the pinned caller audio off this "
+                         "machine)")
+    cv.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
+                    help="a vapi: target places one paid call per contract; "
+                         "refuse a run that would place more than N (default 20)")
     cv.set_defaults(func=_cmd_contract_verify)
 
     ci_ = ctsub.add_parser(
@@ -4929,7 +4953,8 @@ def build_parser(include_registered: bool = True,
                     help="contracts lane in replay mode: replay each "
                          "contract's pinned caller audio against TARGET "
                          "(cmd:<command>, livekit:ws://host:port, "
-                         "pipecat:ws://host:port or ws://host:port/path; demo "
+                         "pipecat:ws://host:port, vapi:<assistantId> or "
+                         "ws://host:port/path; demo "
                          "runs the bundled stand-in agent that yields) and "
                          "score the new recording, exactly as hotato contract "
                          "verify --replay --agent TARGET does (docs/REPLAY.md)")
@@ -4939,7 +4964,11 @@ def build_parser(include_registered: bool = True,
     pv.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"],
                     help="replay pacing (default lockstep)")
     pv.add_argument("--replay-allow-remote", action="store_true",
-                    help="allow a non-loopback wss:// replay target")
+                    help="allow a non-loopback wss:// replay target or a vapi: target")
+    pv.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
+                    help="a vapi: target places one paid call per contract (and "
+                         "per variant); refuse a run that would place more "
+                         "than N in all (default 20)")
     pv.add_argument("--variants", type=int, default=None, metavar="N",
                     help="also replay N caller-timing variants of each pinned "
                          "call (earlier/later start, shorter/longer turn, a "
@@ -4949,6 +4978,11 @@ def build_parser(include_registered: bool = True,
     pv.add_argument("--variants-seed", type=int, default=None, metavar="SEED",
                     help="seed for --variants (default: derived from each "
                          "contract id, so reruns are byte-identical)")
+    pv.add_argument("--noise", default=None, metavar="SCENES",
+                    type=_noise_scenes_arg,
+                    help="with --variants: layer named acoustic scenes on the "
+                         "variants, comma separated, used in turn: babble, tv, "
+                         "wind, speakerphone_echo (synthesized, seeded)")
     pv.add_argument("--suite", default=None, metavar="SUITE.json",
                     help="suite lane: run a suite.v1 of conversation-tests "
                          "offline through the deterministic suite runner "

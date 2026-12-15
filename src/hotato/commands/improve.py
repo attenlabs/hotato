@@ -5,6 +5,8 @@ from hotato.commands import Command
 
 
 def configure(p):
+    from hotato.noise_scenes import parse_arg
+
     p.add_argument("--contracts", required=True, metavar="DIR",
                    help="the pinned contracts the suite replays")
     p.add_argument("--config", required=True, metavar="FILE",
@@ -19,6 +21,9 @@ def configure(p):
     p.add_argument("--variants", type=int, default=0, metavar="N",
                    help="caller-timing variants of each pinned call per run")
     p.add_argument("--variants-seed", type=int, default=None, metavar="SEED")
+    p.add_argument("--noise", default=None, metavar="SCENES", type=parse_arg,
+                   help="with --variants: layer named acoustic scenes on the variants, "
+                        "comma separated, used in turn: babble, tv, wind, speakerphone_echo")
     p.add_argument("--out", default=None, metavar="DIR",
                    help="improve.json, improve.patch, best-<config> (default .hotato/improve/)")
     p.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"])
@@ -33,7 +38,7 @@ def run(args) -> int:
 
     res = improve.run_improve(
         args.contracts, args.config, args.agent, improve.make_proposer(args.proposer),
-        rounds=args.rounds, variants=args.variants, seed=args.variants_seed,
+        rounds=args.rounds, variants=args.variants, seed=args.variants_seed, noise=args.noise,
         out_dir=args.out or os.path.join(".hotato", "improve"), pace=args.replay_pace)
     _record("improve", res, res["improved"])
     if args.format == "json":

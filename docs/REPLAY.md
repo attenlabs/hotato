@@ -60,6 +60,7 @@ with the interpreter running hotato, so no `python` path is needed.
 | `cmd:<command line>` | A local agent process. Hotato writes caller frames to its stdin and reads one frame of agent audio back from its stdout per caller frame. No shell: the command line is split with `shlex`. |
 | `livekit:ws://127.0.0.1:7880` | A LiveKit Agents worker. Hotato joins a room as the caller, plays the caller audio into it and records the agent's audio track. Needs `pip install 'hotato[livekit]'`. See [LiveKit Agents](#livekit-agents). |
 | `pipecat:ws://127.0.0.1:8765` | A Pipecat bot on a WebSocket transport with `ProtobufFrameSerializer`. Needs `pip install 'hotato[pipecat]'`. See [Pipecat](#pipecat). |
+| `vapi:<assistantId>` + `--replay-allow-remote` | An assistant hosted on Vapi, called over Vapi's WebSocket transport. One paid call per contract. Needs `VAPI_API_KEY`. No extra to install. See [Vapi (hosted)](#vapi-hosted). |
 | `ws://127.0.0.1:PORT/PATH` | A bridge speaking `hotato.replay.v1` over WebSocket: the seam for a SIP leg, a hosted agent or any other stack. Loopback only by default. |
 | `wss://host/PATH` + `--replay-allow-remote` | A remote bridge, LiveKit server or Pipecat bot. The pinned caller audio leaves the machine, so it needs the explicit flag, and plaintext `ws://` is refused off loopback. |
 
@@ -257,6 +258,99 @@ jobs:
       - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765
 ```
 
+## Vapi (hosted)
+
+```bash
+export VAPI_API_KEY=...   # or run `hotato connect vapi` once
+hotato contract verify contracts/ --replay --agent vapi:<assistantId> --replay-allow-remote
+```
+
+For each contract hotato places one call on your Vapi assistant over Vapi's
+WebSocket transport (`POST https://api.vapi.ai/call` with
+`transport.provider = "vapi.websocket"`, raw `pcm_s16le` at 16 kHz), plays
+the pinned caller channel into it in real time, records what the assistant
+says back, and scores the new two-channel recording with the same onset,
+label and policy as every other target. The pass or fail is the assistant's
+current behaviour, so a prompt or setting fix turns a red contract green.
+
+- **The key** comes from `VAPI_API_KEY`, else from the credentials stored by
+  `hotato connect vapi`. It is sent only to `api.vapi.ai` as a bearer token,
+  and is never printed or written to a result. Without a key the command
+  exits 2 with one line, before any request.
+- **`--replay-allow-remote` is required**, because the pinned caller audio
+  leaves the machine. Without it the command exits 2 before any request.
+- **Cost.** Every contract, and every variant under `--variants N`, is one
+  paid Vapi call, billed by Vapi to your account. The run prints how many
+  calls it will place before the first one: pinned calls and variants
+  together, and for `hotato ab` both agents. `--replay-max-calls N` (default
+  20) refuses, with exit 2 and no call placed, a run that would place more.
+- **Timing.** The caller side is the pinned recording, byte for byte (under
+  `--variants`, the variant built from it). Vapi's
+  audio is placed on the same clock the way a client would play it: queued
+  when it arrives, played at real-time speed, and dropped when Vapi sends a
+  `user-interrupted` message. Agent frame N is what a listener would hear
+  while caller frame N plays; the clock starts at the first caller frame.
+  Network latency is therefore in the recording, as it is on a real call.
+- **What the receipt records.** Each result's `replay` block names the
+  provider (`vapi`), the transport (`vapi.websocket`), the Vapi call id and
+  assistant id, that the caller side is the pinned recording, the audio
+  format, how many agent chunks and interruptions arrived, and the control
+  messages Vapi sent (type and time only).
+- **Failures.** A refused create (HTTP 4xx or 5xx), a socket that drops
+  before the caller audio ends, a socket URL that is not `wss://` on
+  `api.vapi.ai`, and an assistant that sends no sound at all are each a
+  not-scorable contract (exit 1) with a one-line reason. So is a call in which
+  hotato's own playback falls more than 250 ms behind real time; the reason
+  says by how much. A scored call's receipt carries `max_late_ms`, so a smaller
+  lag is on record too. A delay in receiving the assistant's audio cannot be
+  told apart from network latency and is not flagged. After a failed call
+  hotato reads the call once (`GET /call/<id>`) and adds Vapi's own
+  `endedReason` to that line. Every step has a timeout (`--replay-timeout`,
+  default 10 s); nothing waits forever. Redirects and proxies are never
+  followed.
+
+In GitHub Actions, put the key in a repository secret:
+
+```yaml
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install hotato
+      - run: hotato contract verify contracts/ --replay --agent vapi:${{ vars.VAPI_ASSISTANT_ID }} --replay-allow-remote
+        env:
+          VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
+```
+
+Limits:
+
+- This target is built from Vapi's published WebSocket documentation and tested
+  against a local stand-in server. It has not been run against a live Vapi
+  account, so start with one contract and `--replay-max-calls 1`.
+- A live assistant is not deterministic. The same pinned call can pass on one
+  run and fail on the next; one replay is one data point. Run it more than
+  once for a rate.
+- The pinned recording is the caller's side of one incident, not a
+  conversation: the assistant starts the call fresh, so its greeting and the
+  state of the dialogue at the barge-in moment may differ from the incident.
+  The recording starts with the first caller frame; audio Vapi sends before
+  that is not in it.
+- Vapi's documentation does not list the control messages it sends on the
+  socket. Hotato acts on one, `user-interrupted`, and keeps the others in the
+  event log. If your assistant does not send it, audio Vapi has queued ahead
+  of real time is not dropped on interruption.
+- If the pinned recording is not 16 kHz it is resampled to 16 kHz for Vapi
+  and the answer back to the contract's rate, with the repository's simple
+  nearest-sample resampler.
+- The assistant's own Vapi recording is not fetched; what is scored is what
+  hotato heard on the socket.
+- Retell offers no raw-audio transport (only browser WebRTC, phone or SIP),
+  so a Retell agent is reached through a `ws://` bridge as before.
+
 ## From Python
 
 `hotato.sdk.replay` runs the same replay in-process and returns the scored
@@ -272,7 +366,8 @@ for c in result.results:
 ```
 
 Its arguments are the CLI's: `agent` is `--agent`, and `out_dir`, `seed`,
-`pace`, `frame_ms`, `timeout` and `allow_remote` are the `--replay-*` flags.
+`pace`, `frame_ms`, `timeout`, `allow_remote` and `max_calls` are the
+`--replay-*` flags.
 
 ## Determinism
 
@@ -285,7 +380,7 @@ Its arguments are the CLI's: `agent` is `--agent`, and `out_dir`, `seed`,
 - The seed defaults to a value derived from the contract id, the same on
   every run; `--replay-seed N` overrides it. It is recorded in the result.
 - A deterministic agent produces a byte-identical recording on every run.
-- LiveKit and Pipecat targets run in real time: the agent runs on a wall
+- LiveKit, Pipecat and Vapi targets run in real time: the agent runs on a wall
   clock, so `--replay-pace` does not apply to them. Their recordings carry
   the transport's real timing and are not byte-identical from run to run.
 
@@ -366,6 +461,46 @@ variant could be scored is inconclusive (exit 2). `--variants` needs
 `failed`, `not_scorable`), `mode: "replay"`, and a `variants` array of rows
 (`contract`, `id`, `kind`, `params`, `onset_sec`, `caller_sha256`, `held`,
 `scored`, `why`, `measurement`).
+
+### Acoustic scenes: `--noise`
+
+`--noise babble,tv,wind,speakerphone_echo` layers one named acoustic scene on
+each variant, taking the names in turn (variant 1 gets the first, variant 2 the
+second, and so on). It needs `--variants N`, and works on `hotato prove`,
+`hotato ab` and `hotato improve` (MCP: the `noise` argument). Every scene is
+synthesized from the seed in code, with no recordings and no downloads, so
+the same contract and seed give the same audio. The caller's onset stays where
+the variant puts it.
+
+```bash
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' \
+  --variants 8 --noise babble,tv,wind,speakerphone_echo
+```
+
+| scene | what is added to the caller channel | drawn per variant |
+|---|---|---|
+| `babble` | cafe chatter: 5-8 streams of noise shaped to 300-3400 Hz, each switched on and off and modulated at 3-6 Hz | SNR 6-18 dB |
+| `tv` | a TV or radio: speech-band modulated noise plus a quiet tonal bed, 14 dB under the talk | SNR 8-20 dB |
+| `wind` | low-passed noise with slow gusts at 0.2-1 Hz | SNR 5-18 dB |
+| `speakerphone_echo` | the agent's own audio, fed back into the caller channel late and quiet | delay 40-150 ms, level -12 to -25 dB |
+
+SNR is the caller's active-speech level against the scene's level (the same
+measure `line_noise` uses). A scene is scaled down together with the caller if
+the sum would pass full scale, so nothing clips.
+
+`speakerphone_echo` is applied inside the replay, frame by frame, because it
+needs what the agent said a moment ago: each caller frame is sent with the
+agent's earlier output added, and the recorded caller channel holds that mix
+(for `vapi:`, remixed at the contract's own sample rate).
+That makes it the test for false barge-in from the agent hearing itself. It
+needs a `cmd:`, `ws://` or `vapi:` target (a LiveKit or Pipecat target takes the
+whole call at once, and the run is refused with exit 2). A delay shorter than one
+replay frame is raised to one frame, and the delay used is the one recorded.
+
+Each row in the `variants` array then carries `scene` and, in `params`,
+`noise_scene` with the scene name and its `snr_db` (or `delay_ms` and
+`atten_db`). A name that is not a scene is a usage error (exit 2) that lists
+the valid names. Without `--noise` nothing changes.
 
 ## What replay proves, and what it does not
 

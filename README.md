@@ -300,7 +300,9 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md) and [docs/
 | **A browser view for reviewers** | `hotato ui` is a local console with calls, recordings, transcripts, trends and a review queue. `hotato check` writes an HTML report. [UI](docs/LOCAL-UI.md), [reports](docs/REPORTS.md) |
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](docs/pipecat-observer.md), [LiveKit](docs/livekit-reporter.md) |
 | **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
+| **CI for an agent hosted on Vapi** | `--agent vapi:<assistantId>` replays a pinned call against your live assistant and scores the new one. Each replay is a paid Vapi call. [Replay](docs/REPLAY.md) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](docs/CI.md) |
+| **Background noise and echo** | `--noise babble,tv,wind,speakerphone_echo` adds synthesized scenes to the `--variants` of your pinned calls. [Scenes](docs/REPLAY.md) |
 | **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
 | **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](docs/OTEL-EXPORT.md) |
 | **Regulated call data** | Runs on your machine by default. No telemetry. Every network path is opt-in and listed. [Security packet](docs/SECURITY-PACKET.md) |

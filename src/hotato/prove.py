@@ -324,12 +324,12 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
 
 
 def _lane_variants(path: str, replay: Dict[str, Any], n: int,
-                   seed: Optional[int]) -> Dict[str, Any]:
+                   seed: Optional[int], noise=None) -> Dict[str, Any]:
     from . import variants as _variants
 
     evidence = [_input_evidence(path)]
     try:
-        res = _variants.run_variants(path, replay, n, seed=seed)
+        res = _variants.run_variants(path, replay, n, seed=seed, noise=noise)
     except ValueError:
         return _lane("variants", VERDICT_REFUSED, {}, evidence,
                      refusal="the variants lane refused the input: no usable "
@@ -470,6 +470,7 @@ def run_prove(
     replay: Optional[Dict[str, Any]] = None,
     variants: Optional[int] = None,
     variants_seed: Optional[int] = None,
+    noise: Optional[List[str]] = None,
     sink: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run every activated evidence lane through its existing module function
@@ -492,6 +493,11 @@ def run_prove(
         raise ValueError("--variants N needs --contracts DIR and --replay-agent "
                          "TARGET: variants are new callers built from the "
                          "pinned call, run against the agent")
+    if noise:
+        if variants is None:
+            raise ValueError("--noise needs --variants N: scenes are applied to the variants")
+        from . import noise_scenes as _scenes
+        noise = _scenes.parse(noise)
     if contracts is None and suite is None and before is None and not gauntlet:
         raise ValueError(
             "no evidence lane activated. hotato prove composes lanes you "
@@ -508,11 +514,17 @@ def run_prove(
             "and its default output directory"
         )
 
+    if replay is not None and contracts is not None:
+        from .replay_vapi import reserve_calls
+        from .variants import check_noise_target
+        check_noise_target(noise, replay["target"])
+        reserve_calls([replay], contracts, variants or 0)
+
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
         lanes.append(_lane_contracts(contracts, replay, sink))
     if variants is not None:
-        lanes.append(_lane_variants(contracts, replay, variants, variants_seed))
+        lanes.append(_lane_variants(contracts, replay, variants, variants_seed, noise))
     if suite is not None:
         lanes.append(_lane_suite(suite, agent))
     if before is not None:
