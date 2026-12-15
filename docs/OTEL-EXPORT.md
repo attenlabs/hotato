@@ -1,8 +1,8 @@
-# OTel export: hotato findings in Langfuse, Phoenix and LangSmith
+# OTel export: hotato findings in Langfuse, Phoenix, LangSmith and Braintrust
 
 This page shows how to send hotato's findings for a call to an
 OpenTelemetry endpoint, so they sit next to your agent's own traces in
-Langfuse, Arize Phoenix, LangSmith or any OTLP collector. Export is opt-in
+Langfuse, Arize Phoenix, LangSmith, Braintrust or any OTLP collector. Export is opt-in
 per run. It sends timing findings and the recording's file name. Audio and
 transcripts stay on your machine. (Reading OTel traces INTO hotato is a
 separate feature: `docs/OTEL.md`.)
@@ -57,6 +57,15 @@ LangSmith ([docs](https://docs.langchain.com/langsmith/trace-with-opentelemetry)
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.smith.langchain.com/otel"   # EU: https://eu.api.smith.langchain.com/otel
 export OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<LANGSMITH_API_KEY>,Langsmith-Project=<project>"
 ```
+
+Braintrust ([docs](https://docs.braintrust.dev/integrations/sdk-integrations/opentelemetry/send-traces-and-logs)):
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.braintrust.dev/otel"   # EU: https://api-eu.braintrust.dev/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <BRAINTRUST_API_KEY>,x-bt-parent=project_id:<project id>"
+```
+
+Braintrust shows only traces with a root span; each hotato trace has one (the call span below).
 
 `OTEL_SERVICE_NAME` sets the service name (default `hotato`).
 

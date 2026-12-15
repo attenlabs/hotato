@@ -306,7 +306,7 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md) and [docs/
 | **VAD or endpointing tuning** | `hotato improve` sweeps values against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. [CI](docs/CI.md) |
 | **Stress beyond one call** | Replay variants, `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
-| **Results in Langfuse, Phoenix or LangSmith** | OpenTelemetry export, opt-in. [OTel export](docs/OTEL-EXPORT.md) |
+| **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](docs/OTEL-EXPORT.md) |
 | **Regulated call data** | Runs on your machine. No telemetry. [Security packet](docs/SECURITY-PACKET.md) |
 
 ## How hotato compares
@@ -9066,11 +9066,11 @@ call was refused, 2 usage error.
 FILE: docs/OTEL-EXPORT.md
 ================================================================================
 
-# OTel export: hotato findings in Langfuse, Phoenix and LangSmith
+# OTel export: hotato findings in Langfuse, Phoenix, LangSmith and Braintrust
 
 This page shows how to send hotato's findings for a call to an
 OpenTelemetry endpoint, so they sit next to your agent's own traces in
-Langfuse, Arize Phoenix, LangSmith or any OTLP collector. Export is opt-in
+Langfuse, Arize Phoenix, LangSmith, Braintrust or any OTLP collector. Export is opt-in
 per run. It sends timing findings and the recording's file name. Audio and
 transcripts stay on your machine. (Reading OTel traces INTO hotato is a
 separate feature: `docs/OTEL.md`.)
@@ -9125,6 +9125,15 @@ LangSmith ([docs](https://docs.langchain.com/langsmith/trace-with-opentelemetry)
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.smith.langchain.com/otel"   # EU: https://eu.api.smith.langchain.com/otel
 export OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<LANGSMITH_API_KEY>,Langsmith-Project=<project>"
 ```
+
+Braintrust ([docs](https://docs.braintrust.dev/integrations/sdk-integrations/opentelemetry/send-traces-and-logs)):
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.braintrust.dev/otel"   # EU: https://api-eu.braintrust.dev/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <BRAINTRUST_API_KEY>,x-bt-parent=project_id:<project id>"
+```
+
+Braintrust shows only traces with a root span; each hotato trace has one (the call span below).
 
 `OTEL_SERVICE_NAME` sets the service name (default `hotato`).
 

@@ -302,7 +302,7 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](https://github.com/attenlabs/hotat
 | **VAD or endpointing tuning** | `hotato improve` sweeps values against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](https://github.com/attenlabs/hotato/blob/main/docs/IMPROVE.md) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
 | **Stress beyond one call** | Replay variants, `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md), [load](https://github.com/attenlabs/hotato/blob/main/docs/LOAD.md), [A/B](https://github.com/attenlabs/hotato/blob/main/docs/AB.md) |
-| **Results in Langfuse, Phoenix or LangSmith** | OpenTelemetry export, opt-in. [OTel export](https://github.com/attenlabs/hotato/blob/main/docs/OTEL-EXPORT.md) |
+| **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](https://github.com/attenlabs/hotato/blob/main/docs/OTEL-EXPORT.md) |
 | **Regulated call data** | Runs on your machine. No telemetry. [Security packet](https://github.com/attenlabs/hotato/blob/main/docs/SECURITY-PACKET.md) |
 
 ## How hotato compares
