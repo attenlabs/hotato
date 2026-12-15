@@ -442,12 +442,12 @@ IMPROVE = AgentTool(
     routes={
         "ab": Route(("ab",), {
             "contracts": ("--contracts", _S), "agent_a": ("--agent-a", _S), "agent_b": ("--agent-b", _S),
-            "variants": ("--variants", _I), "seed": ("--variants-seed", _I), "confidence": ("--confidence", _N),
+            "variants": ("--variants", _I), "noise": ("--noise", _S), "seed": ("--variants-seed", _I), "confidence": ("--confidence", _N),
             "fail_on_worse": ("--fail-on-worse", _B), "pace": ("--replay-pace", _S), "out": ("--out", _S)},
             required=("contracts", "agent_a", "agent_b"), long=True),
         "tune": Route(("improve",), {
             "contracts": ("--contracts", _S), "agent": ("--agent", _S), "config": ("--config", _S),
-            "proposer": ("--proposer", _S), "rounds": ("--rounds", _I), "variants": ("--variants", _I),
+            "proposer": ("--proposer", _S), "rounds": ("--rounds", _I), "variants": ("--variants", _I), "noise": ("--noise", _S),
             "seed": ("--variants-seed", _I), "pace": ("--replay-pace", _S), "out": ("--out", _S)},
             required=("contracts", "agent", "config"), long=True),
     },
@@ -461,6 +461,7 @@ IMPROVE = AgentTool(
         "proposer": "sweep:KEY=a,b,c, llm (default) or cmd:<command>",
         "rounds": "rounds, 1 to 20",
         "variants": "caller-timing variants per contract",
+        "noise": "acoustic scenes for the variants, comma separated: babble, tv, wind, speakerphone_echo",
         "seed": "seed for the variants",
         "confidence": "confidence level, 0.5 to 0.999",
         "fail_on_worse": "exit 1 when B is worse",

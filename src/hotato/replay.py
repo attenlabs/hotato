@@ -65,6 +65,7 @@ import os
 import queue
 import shlex
 import shutil
+import struct
 import subprocess
 import threading
 import time
@@ -447,10 +448,17 @@ def replay_call(
     timeout: float = DEFAULT_TIMEOUT_SEC,
     ws_connector: Optional[Callable] = None,
     sleep: Callable[[float], None] = time.sleep,
+    echo: Optional[dict] = None,
 ) -> dict:
     """Replay the caller channel of ``bundle_audio`` against ``target``, write
     the new two-channel call to ``out_wav``, and return the replay receipt.
-    Raises :class:`ReplayError` when the call cannot be completed."""
+    Raises :class:`ReplayError` when the call cannot be completed.
+
+    ``echo`` (``{"delay_ms", "atten_db"}``) leaks the agent's own output back
+    into the caller audio it is sent, delayed and attenuated, as a speakerphone
+    does. The delay is raised to one frame when shorter (the agent's audio
+    for a later instant does not exist yet); the recorded caller channel is
+    the contaminated one and the receipt carries ``echo`` with the delay used."""
     if frame_ms not in _ALLOWED_FRAME_MS:
         raise ValueError(f"--replay-frame-ms must be one of {_ALLOWED_FRAME_MS}")
     if pace not in PACES:
@@ -468,6 +476,9 @@ def replay_call(
     params = dict(sample_rate=rate, frame_ms=frame_ms, frame_bytes=frame_bytes,
                   frames=n_frames, seed=seed, onset_sec=onset_sec,
                   contract_id=contract_id, expect=expect)
+    if echo and target["kind"] in ("livekit", "pipecat"):
+        raise ReplayError("echo needs a cmd: or ws:// target: a livekit or pipecat "
+                          "target takes the whole call at once")
     if target["kind"] in ("livekit", "pipecat"):
         from . import replay_stacks as _stacks
         started = time.monotonic()
@@ -486,6 +497,14 @@ def replay_call(
                          target.get("allow_remote", False), connector=ws_connector)
     started = time.monotonic()
     agent_pcm = bytearray()
+    sent = bytearray()
+    fs = frame_bytes // 2
+    echo_used = None
+    if echo:
+        d = max(fs, int(round(echo["delay_ms"] * rate / 1000.0)))
+        gain = 10.0 ** (float(echo["atten_db"]) / 20.0)
+        echo_used = {"delay_ms": int(round(d * 1000.0 / rate)),
+                     "atten_db": int(echo["atten_db"])}
     try:
         for i in range(n_frames):
             if pace == "realtime":
@@ -493,12 +512,37 @@ def replay_call(
                 if wait > 0:
                     sleep(wait)
             frame = padded[i * frame_bytes:(i + 1) * frame_bytes]
+            if echo_used:
+                frame = _leak(frame, agent_pcm, i * fs, d, gain)
+            sent += frame
             agent_pcm += agent.exchange(frame)
     finally:
         agent.close()
+    if echo_used:
+        return _finish(out_wav, bytes(sent[:len(caller)]), bytes(agent_pcm), src,
+                       target, rate=rate, frame_ms=frame_ms, n_frames=n_frames,
+                       seed=seed, pace=pace, started=started,
+                       extra={"echo": echo_used})
     return _finish(out_wav, caller, bytes(agent_pcm), src, target, rate=rate,
                    frame_ms=frame_ms, n_frames=n_frames, seed=seed, pace=pace,
                    started=started)
+
+
+def _leak(frame: bytes, agent_pcm: bytearray, start: int, delay: int,
+          gain: float) -> bytes:
+    """``frame`` (caller samples from sample ``start``) plus the agent's output
+    ``delay`` samples earlier at ``gain``, clamped to int16. ``delay`` is at
+    least one frame, so that output already exists."""
+    n = len(frame) // 2
+    ys = list(struct.unpack("<%dh" % n, frame))
+    for j in range(n):
+        t = start + j - delay
+        if t >= 0 and 2 * t + 1 < len(agent_pcm):
+            a = agent_pcm[2 * t] | (agent_pcm[2 * t + 1] << 8)
+            if a >= 32768:
+                a -= 65536
+            ys[j] = max(-32768, min(32767, int(round(ys[j] + gain * a))))
+    return struct.pack("<%dh" % n, *ys)
 
 
 def _finish(out_wav, caller, agent_pcm, src, target, *, rate, frame_ms, n_frames,

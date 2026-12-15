@@ -367,6 +367,45 @@ variant could be scored is inconclusive (exit 2). `--variants` needs
 (`contract`, `id`, `kind`, `params`, `onset_sec`, `caller_sha256`, `held`,
 `scored`, `why`, `measurement`).
 
+### Acoustic scenes: `--noise`
+
+`--noise babble,tv,wind,speakerphone_echo` layers one named acoustic scene on
+each variant, taking the names in turn (variant 1 gets the first, variant 2 the
+second, and so on). It needs `--variants N`, and works on `hotato prove`,
+`hotato ab` and `hotato improve` (MCP: the `noise` argument). Every scene is
+synthesized from the seed in code, with no recordings and no downloads, so
+the same contract and seed give the same audio. The caller's onset stays where
+the variant puts it.
+
+```bash
+hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay' \
+  --variants 8 --noise babble,tv,wind,speakerphone_echo
+```
+
+| scene | what is added to the caller channel | drawn per variant |
+|---|---|---|
+| `babble` | cafe chatter: 5-8 streams of noise shaped to 300-3400 Hz, each switched on and off and modulated at 3-6 Hz | SNR 6-18 dB |
+| `tv` | a TV or radio: speech-band modulated noise plus a quiet tonal bed, 14 dB under the talk | SNR 8-20 dB |
+| `wind` | low-passed noise with slow gusts at 0.2-1 Hz | SNR 5-18 dB |
+| `speakerphone_echo` | the agent's own audio, fed back into the caller channel late and quiet | delay 40-150 ms, level -12 to -25 dB |
+
+SNR is the caller's active-speech level against the scene's level (the same
+measure `line_noise` uses). A scene is scaled down together with the caller if
+the sum would pass full scale, so nothing clips.
+
+`speakerphone_echo` is applied inside the replay, frame by frame, because it
+needs what the agent said a moment ago: each caller frame is sent with the
+agent's earlier output added, and the recorded caller channel holds that mix.
+That makes it the test for false barge-in from the agent hearing itself. It
+needs a `cmd:` or `ws://` target (a LiveKit or Pipecat target takes the whole
+call at once, and the run is refused with exit 2). A delay shorter than one
+replay frame is raised to one frame, and the delay used is the one recorded.
+
+Each row in the `variants` array then carries `scene` and, in `params`,
+`noise_scene` with the scene name and its `snr_db` (or `delay_ms` and
+`atten_db`). A name that is not a scene is a usage error (exit 2) that lists
+the valid names. Without `--noise` nothing changes.
+
 ## What replay proves, and what it does not
 
 - **It proves** that the agent you pointed `--agent` at, given this
