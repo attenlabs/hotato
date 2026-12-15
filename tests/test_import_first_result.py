@@ -336,6 +336,19 @@ def test_vapi_says_so_when_a_list_may_be_cut(tmp_path):
     assert "may be incomplete" in I.render_summary(rep)
 
 
+def test_vapi_does_not_repeat_items_that_have_no_id():
+    from hotato.importers import vapi
+
+    items = [{"name": f"n{i}"} for i in range(5)]
+    assert vapi._get_all(I.Http(get_json=lambda *a: items), "eval", "k", []) == items
+
+
+@pytest.mark.parametrize("odd", [123, True])
+def test_vapi_evaluations_of_an_odd_type_do_not_crash(tmp_path, odd):
+    rep = _vapi(tmp_path, [dict(_scenario(0), evaluations=odd), _scenario(1)])
+    assert rep["summary"]["tests_written"] >= 1
+
+
 def test_vapi_says_so_when_the_count_disagrees(tmp_path):
     rep = _vapi(tmp_path, [_scenario(0)], extra={
         "/eval": {"results": [], "metadata": {"itemsPerPage": 100, "totalItems": 7,

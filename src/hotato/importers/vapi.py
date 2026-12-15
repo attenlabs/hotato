@@ -39,6 +39,7 @@ test is a case (script = goal, rubric = criteria, numAttempts = repeat).
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode
@@ -92,12 +93,10 @@ def _get_all(http, url: str, key: str, notes: List[str]) -> List[Any]:
                              {"Authorization": f"Bearer {key}", "Accept": "application/json"})
         items = list_items(data)
         fresh = []
-        for item in items:
-            ident = as_text(item.get("id")) if isinstance(item, dict) else ""
-            if not ident or ident not in seen:
-                fresh.append(item)
-            if ident:
-                seen.add(ident)
+        idents = [(as_text(item.get("id")) if isinstance(item, dict) else "")
+                  or json.dumps(item, sort_keys=True) for item in items]
+        fresh.extend(item for item, ident in zip(items, idents) if ident not in seen)
+        seen.update(idents)
         out.extend(fresh)
         if items and not fresh:
             if page == 2 and len(items) < _LIMIT:
@@ -132,7 +131,8 @@ def _definitions(http, base_url: str, key: str, docs: List[Dict[str, Any]]) -> L
 
     wanted = []
     for d in docs:
-        for e in d.get("evaluations") or [] if d.get("_vapi_kind") == "scenario" else []:
+        evals = d.get("evaluations") if d.get("_vapi_kind") == "scenario" else None
+        for e in evals if isinstance(evals, list) else []:
             sid = as_text(e.get("structuredOutputId")) if isinstance(e, dict) else ""
             if sid and sid not in wanted:
                 wanted.append(sid)
@@ -538,8 +538,8 @@ def convert(raw: Any, result: Result) -> None:
     for t in by.get("test", []):
         _test_case(t, result)
     unread = sorted({as_text(e.get("structuredOutputId")) for sc in scenarios.values()
-                     for e in sc.get("evaluations") or [] if isinstance(e, dict)
-                     and e.get("structuredOutputId")
+                     for e in (sc["evaluations"] if isinstance(sc.get("evaluations"), list) else [])
+                     if isinstance(e, dict) and e.get("structuredOutputId")
                      and not isinstance(e.get("structuredOutput"), dict)} - set(definitions))
     if unread:
         result.warnings.append(

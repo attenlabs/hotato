@@ -9,7 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Fixed
-- `hotato suite run` no longer reads as "my agent passed". Every report (text, Markdown, HTML, `suite-run.json` as `agent_tested: false`, the pull request comment) says the suite ran offline against mock agents and did not test the agent, and how many checks were scored. A test with nothing scored is `not_scored`: it is left out of `passed_tests` and of the reliability numbers. A suite in which no check was scored at all exits 2 (it exited 0), and that suite is inconclusive in `hotato prove`. Suites with at least one scored check, and suites whose `inconclusive_policy` already decides, keep their exit codes.
+- `hotato suite run` no longer reads as "my agent passed". Every report (text, Markdown, HTML, `suite-run.json` as `agent_tested: false`, the pull request comment) says the suite ran offline against mock agents and did not test the agent, and how many checks were scored. A test with nothing scored is `not_scored`: it is left out of `passed_tests` and of the reliability numbers.
 - An imported test's expected tool calls were scored against a mock agent made of the same calls, which always passed. They are now inconclusive until you edit the mock agent in the scenario file.
 - `hotato import` no longer puts a description in the caller's mouth. The caller says only the source's opening line or scripted turns; where the source only describes the caller, `say` is left empty and the output and `import-report.json` (`needs_caller_lines`) name the file and field to fill. `simulate`, `scenario validate` and `suite run` name the same field.
 - `hotato import` reads more of the scripted turns that are in the source: Roark's nested `steps` and `CUSTOMER_FIRST_MESSAGE`, and Coval's `script_turns`.
@@ -18,6 +18,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato import bluejay --api --id` takes `digital_human:` and `custom_metric:` as well as `digital-human:` and `custom-metric:`.
 
 ### Changed
+- `hotato suite run` exits 2 when no check was scored, and `hotato prove` calls that suite inconclusive. Both were a pass before. This includes a suite you wrote yourself with only model-judged criteria or no checks: give a test a check that needs no judge (such as `phrase`, `tool_result` or `state`), or judge a conversation with `hotato judge run`. A suite with at least one scored check keeps its exit code. So does one whose `inconclusive_policy: report` lets unanswered checks through, but `prove` no longer passes it.
+- The GitHub Action's summary counts tests that were not scored, and shows a run with none scored as inconclusive.
 - After an import the next steps start with `hotato check` on a call recording, then `hotato simulate --chat` and `hotato judge run`.
 - `hotato suite run` without `--agent` says what to pass and which commands test a running agent.
 

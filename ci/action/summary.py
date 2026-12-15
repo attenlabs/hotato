@@ -173,7 +173,7 @@ def _suite_status(doc: Dict[str, Any], exit_code: int) -> str:
         return "inconclusive" if (inconclusive or refused) else "pass"
     if exit_code == 1:
         return "fail"
-    if exit_code == 2 and refused:
+    if exit_code == 2 and (refused or counts.get("not_scored_tests")):
         return "inconclusive"
     return "error"
 
@@ -190,7 +190,8 @@ def _suite_header(doc: Dict[str, Any]) -> List[str]:
         f"Evaluated: {counts.get('tests', 0)} tests"
         f" ({counts.get('passed_tests', 0)} passed,"
         f" {counts.get('failed_tests', 0)} failed,"
-        f" {counts.get('refused_tests', 0)} refused),"
+        f" {counts.get('refused_tests', 0)} refused,"
+        f" {counts.get('not_scored_tests', 0)} not scored),"
         f" {counts.get('runs', 0)} runs ({counts.get('valid', 0)} valid,"
         f" {counts.get('simulator_invalid', 0)} simulator invalid),"
         f" {inconclusive} inconclusive checks.",

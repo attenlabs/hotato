@@ -731,7 +731,9 @@ def render_summary_text(result: Dict[str, Any]) -> str:
         for inv in result["simulator_invalid"]:
             lines.append(f"  {inv.get('test_id')}/{inv['run_id']}: {inv['reason']}")
     if _no_verdict(result):
-        lines.append("no check was scored, so this run has no verdict (exit 2).")
+        lines.append("no check was scored, so this run has no verdict (exit 2). To score a suite "
+                     "offline, give a test a check that needs no judge, such as `phrase`, "
+                     "`tool_result` or `state`.")
     if _no_verdict(result) or c["not_scored_tests"]:
         lines.append(_TEST_IT)
     return "\n".join(lines) + "\n"
