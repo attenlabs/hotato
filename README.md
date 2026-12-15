@@ -50,7 +50,7 @@ A first finding in under a minute.
 
    No uv: `pipx install hotato`. No install at all: put `uvx` in front, as in `uvx hotato check --demo`.
    Use `pip install hotato` only inside a virtualenv; Ubuntu and Debian refuse it outside one (PEP 668, "externally-managed-environment").
-   `hotato --version` should print the current release. An older version means an earlier install is first on PATH: remove it (for a `pip --user` one, `pip uninstall hotato`).
+   `hotato --version` should print the current release. An older version means an earlier install is first on PATH: remove it (for a `pip --user` one on Ubuntu or Debian, `python3 -m pip uninstall --break-system-packages hotato`). Upgrade later with `uv tool upgrade hotato`.
 
 2. **Try the demo.** A bundled call where the caller cuts in and the agent keeps talking.
 
@@ -123,18 +123,18 @@ A first finding in under a minute.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.3.0
+         - uses: attenlabs/hotato@v2.4.0
            with:
              contracts: contracts/
-             hotato-version: 2.3.0
+             hotato-version: 2.4.0
    ```
 
    <details>
    <summary>Replay, and hosted Vapi, ElevenLabs or Retell agents</summary>
 
    - **Replay** streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call. Details: [docs/REPLAY.md](docs/REPLAY.md).
-   - **Hosted Vapi or Retell:** `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
-   - **The fix loop there:** make the change, place the call again, pull it with `hotato scan --from vapi --call-id <new id>` (or `--from retell`), and pin it as a new contract with the same limits. Details: [docs/RECAPTURE.md](docs/RECAPTURE.md).
+   - **Hosted Vapi or ElevenLabs:** `--replay-agent vapi:<assistantId>` or `elevenlabs:<agentId>` with `--replay-allow-remote` does the same against your hosted agent. Each replay is a call the vendor bills, and the caller audio is sent to it. Both were tested on local stand-ins, not live accounts.
+   - **Hosted Retell:** `prove` re-scores the recording, so CI stays red until a new one is scored. Make the change, place the call again, pull it with `hotato scan --from retell --call-id <new id>`, and pin it with the same limits. Details: [docs/RECAPTURE.md](docs/RECAPTURE.md).
 
    </details>
 
@@ -329,7 +329,7 @@ The two compose. Full comparison: [docs/COMPARE.md](docs/COMPARE.md).
 <summary><b>Does it need an account, or send my audio anywhere?</b></summary>
 
 No account. Scoring runs on your machine.
-hotato reaches the network only for a command whose job is to, such as `scan --from vapi`. Every such path: [docs/EGRESS.md](docs/EGRESS.md).
+hotato reaches the network only for a command whose job is to, such as `scan --from vapi`, or a replay against a hosted agent, which sends it the caller audio. Every such path: [docs/EGRESS.md](docs/EGRESS.md).
 
 </details>
 
