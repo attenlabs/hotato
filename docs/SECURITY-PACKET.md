@@ -75,6 +75,18 @@ Code you add runs locally too. Custom metric plugins
 are Python files that hotato imports
 only when an assertion names one, so point hotato only at plugin code you trust.
 
+### Regulated call data (PHI, PII)
+
+Recordings and transcripts often hold personal or health data. What hotato does with them:
+
+- It processes them on your machine, from the files you point it at.
+- The CLI and package send no telemetry.
+- Network access comes only from commands that reach a system you configured. The full list is [`EGRESS.md`](EGRESS.md).
+- Audio or transcripts leave only on the opt-in paths in the table above, each behind its own flag.
+- The optional console (`hotato ui`, or the self-hosted team server) is in scope in [`SECURITY.md`](../SECURITY.md#scope).
+
+Whether this fits your obligations is for your own security and legal review.
+
 ## Provenance and SBOM
 
 Releases to PyPI go through the Trusted Publishing workflow
