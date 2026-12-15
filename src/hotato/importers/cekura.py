@@ -148,7 +148,7 @@ def _scenario(s: Dict[str, Any], personalities: Dict[str, Dict[str, Any]],
         persona = extend_persona(persona, f"{sep}language: {lang}.", [("language", lang)])
     stype = as_text(f.get("scenario_type")).lower()
     goal = as_text(f.get("instructions", to="case.goal"))
-    first = as_text(f.get("first_message", to="case.goal"))
+    first = as_text(f.get("first_message", to="case.script"))
     if first:
         goal = (goal + f"\nOpen the call with: \"{first}\"").strip()
     if stype == "conditional_actions" or s.get("conditional_actions"):
@@ -159,15 +159,20 @@ def _scenario(s: Dict[str, Any], personalities: Dict[str, Dict[str, Any]],
     mids = f.get("metrics") or []
     mnames = f.get("metric_names") or []
     if mids or mnames:
-        names = as_lines(mnames) if mnames else [
-            metrics_by_id.get(as_text(m), f"metric {as_text(m)}")
-            for m in (mids if isinstance(mids, list) else as_lines(mids))]
-        if any(n in metrics_by_id.values() for n in names):
+        ids = [as_text(m) for m in mids] if isinstance(mids, list) else as_lines(mids)
+        names = as_lines(mnames)
+        known = [m for m in ids if m in metrics_by_id] if ids else [
+            n for n in names if n in metrics_by_id.values()]
+        missing = [m for m in (ids or names) if m not in known]
+        if known:
             f.mapped.append({"field": f"{f.path}.metrics", "to": "rubrics.json (by name)"})
-        else:
-            f.unmapped.append({"field": f"{f.path}.metrics", "value": names,
-                               "reason": "metric definitions were not in the input; import "
-                                         "them too (cekura metrics list --format json)"})
+        if missing:
+            f.unmapped.append({
+                "field": f"{f.path}.metrics",
+                "value": {"missing": missing, "metric_names": names} if names else missing,
+                "reason": "a metric id with no definition in the input cannot be judged: save "
+                          "`cekura metrics list --format json` next to the scenarios file, "
+                          "then import that folder"})
     variables = f.get("dynamic_variable_values", to="case.variables")
     variables = variables if isinstance(variables, dict) else {}
     tags = s.get("tags") or []
@@ -185,8 +190,8 @@ def _scenario(s: Dict[str, Any], personalities: Dict[str, Dict[str, Any]],
         if f.has(k) and s.get(k) not in (None, "", [], {}):
             f.note_unmapped(k, s[k], why)
     result.add_case(source_id=as_text(s.get("id")) or name, name=title, persona=persona,
-                    goal=goal, success_criteria=criteria, variables=variables, fields=f,
-                    notes=notes)
+                    goal=goal, success_criteria=criteria, script=[first], variables=variables,
+                    fields=f, notes=notes)
 
 
 def _metric(m: Dict[str, Any], result: Result, taken: set) -> None:
@@ -246,6 +251,13 @@ def convert(raw: Any, result: Result) -> None:
     metrics_by_id = {as_text(m.get("id")): as_text(m.get("name")) for m in by.get("metric", [])}
     for s in by.get("scenario", []):
         _scenario(s, personalities, metrics_by_id, result)
+    unread = sum(1 for c in result.cases for u in c["unmapped"]
+                 if u["field"].endswith("].metrics"))
+    if unread:
+        result.warnings.append(
+            f"{unread} scenario(s) use metrics that are not in the input, so those checks were not "
+            "written. Save `cekura metrics list --format json` next to the scenarios file and "
+            "import that folder")
     taken: set = set()
     for m in by.get("metric", []):
         _metric(m, result, taken)

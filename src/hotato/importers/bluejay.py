@@ -14,8 +14,8 @@ custom metric. There is no documented list call, so ``--api`` needs ``--id``
 
 Mapping: one hotato case per (digital human, persona) pair. Persona name,
 role description, language, accent and gender become the case persona; the
-digital human's description is the goal and its success criteria the case's
-success criteria. Custom metrics become judge rubrics (``prompt`` is the
+digital human's description is the goal (it describes the caller, so the test
+needs an opening line) and its success criteria the case's success criteria. Custom metrics become judge rubrics (``prompt`` is the
 criterion). Agents are the system under test, not tests: their prompts are
 listed as not mapped.
 """
@@ -44,6 +44,7 @@ TITLE = "Bluejay"
 BASE_URL = "https://api.getbluejay.ai"
 ENV_KEYS = ("BLUEJAY_API_KEY",)
 FILE_HINT = "a Bluejay as Code YAML file, or a directory of them"
+#: The root types as Bluejay's page spells them; an underscore is accepted too.
 _ROOT_TYPES = ("simulation", "agent", "digital-human", "custom-metric")
 _LISTS = ("agents", "simulations", "personas", "digital_humans", "custom_metrics")
 
@@ -60,6 +61,7 @@ def fetch(key: str, ids: List[str], http, *, base_url: str = BASE_URL) -> List[A
     docs = []
     for ident in ids:
         root_type, _, root_id = ident.partition(":") if ":" in ident else ("simulation", "", ident)
+        root_type = root_type.replace("_", "-")
         if root_type not in _ROOT_TYPES or not root_id:
             raise ImportInputError(f"--id {ident!r}: use <id> or <type>:<id> with type one "
                                    f"of {', '.join(_ROOT_TYPES)}")

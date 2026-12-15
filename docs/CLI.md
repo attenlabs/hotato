@@ -45,7 +45,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`release`](#hotato-release) | compare two releases from the registry per dimension (hotato release compare) |
 | [`scenario`](#hotato-scenario) | write a starter conversation-test, generate a scenario suite from a prompt or transcripts, or validate test files |
 | [`simulate`](#hotato-simulate) | Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (neve... |
-| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests and write a per-dimension report |
+| [`suite`](#hotato-suite) | run a suite.v1 of conversation-tests offline against mock agents and write a per-dimension report |
 | [`ui`](#hotato-ui) | Open the console on this machine. |
 
 <a id="hotato-connect"></a>
@@ -376,7 +376,7 @@ hotato generate --from-prompt agent-prompt.txt --out tests
 
 ## hotato import
 
-Read a vendor's exported tests (a file or directory you already hold: the default, offline) or fetch them with --api using your own key from the vendor's environment variable, and write them as the files today's commands run: one scenario per test under scenarios/ (hotato simulate), one conversation-test per test under tests/ listed in suite.json (hotato suite run), the test's success criteria as a rubrics file under checks/ (hotato judge run --rubrics), persona files under personas/ (hotato simulate --persona), vendor regex and exact-text checks in assertions.json (hotato judge assert) and model-judged metrics in rubrics.json (hotato judge run). Every source field with no hotato equivalent is listed in import-report.json with its value and the reason; nothing is dropped silently. A test with no success condition is written under incomplete/ with the reason. Field maps: docs/IMPORT.md.
+Read a vendor's exported tests (a file or directory you already hold: the default, offline) or fetch them with --api using your own key from the vendor's environment variable, and write them as the files today's commands run: one scenario per test under scenarios/ (hotato simulate), one conversation-test per test under tests/ listed in suite.json (hotato suite run), the test's success criteria as a rubrics file under checks/ (hotato judge run --rubrics), persona files under personas/ (hotato simulate --persona), vendor regex and exact-text checks in assertions.json (hotato judge assert) and model-judged metrics in rubrics.json (hotato judge run). Every source field with no hotato equivalent is listed in import-report.json with its value and the reason; nothing is dropped silently. A test with no success condition is written under incomplete/ with the reason. A source that describes the caller but gives no words for it becomes a scenario with an empty opening line, and the output names the file and field to fill. hotato suite run is offline and never contacts your agent; hotato check CALL.wav and hotato simulate --chat do test it. Field maps: docs/IMPORT.md.
 
 Arguments: `vendor`, `file`.
 
@@ -647,7 +647,7 @@ hotato simulate --example --out ./sim
 
 ## hotato suite
 
-run a suite.v1 of conversation-tests and write a per-dimension report
+run a suite.v1 of conversation-tests offline against mock agents and write a per-dimension report
 
 Subcommands: `suite run`.
 

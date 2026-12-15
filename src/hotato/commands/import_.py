@@ -60,13 +60,17 @@ COMMAND = Command(
         "(hotato judge assert) and model-judged metrics in rubrics.json (hotato judge run). "
         "Every source field with no hotato equivalent is listed in import-report.json with "
         "its value and the reason; nothing is dropped silently. A test with no success "
-        "condition is written under incomplete/ with the reason. Field maps: docs/IMPORT.md."),
+        "condition is written under incomplete/ with the reason. A source that describes the "
+        "caller but gives no words for it becomes a scenario with an empty opening line, and "
+        "the output names the file and field to fill. hotato suite run is offline and never "
+        "contacts your agent; hotato check CALL.wav and hotato simulate --chat do test it. "
+        "Field maps: docs/IMPORT.md."),
     configure=configure, run=run,
     epilog=("Examples:\n"
             "  hotato import bluejay bluejay/ --out tests/hotato\n"
             "  hotato import coval test-set.csv\n"
             "  VAPI_API_KEY=... hotato import vapi --api --id SUITE_ID\n"
-            "  hotato suite run hotato-tests/coval/suite.json --agent my-agent --no-registry"),
+            "  hotato simulate hotato-tests/vapi/scenarios/001-NAME.scenario.json --chat URL"),
     exit_codes=((0, "the tests were mapped and written, with import-report.json listing "
                     "every field that did not map"),
                 (2, "refused: an unknown vendor, neither or both of FILE and --api, an "

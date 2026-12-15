@@ -20,15 +20,23 @@ per source test, plus rubrics (model-judged checks) and a report. Every field
 with no hotato equivalent is listed in `import-report.json` with its value and
 the reason. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
 
-Each import ends with `next:` lines. They show two routes:
+The importers are built from each vendor's published formats, not run against
+live accounts.
 
-- `hotato suite run` replays the scripted caller from the files and checks the
-  files themselves. It does not contact your agent (`--agent` is only a label),
-  so a pass there says the import is well formed.
-- `hotato simulate <scenario> --chat URL --out sim` sends that scripted caller
+Each import ends with the two ways to a first result on your own agent:
+
+- `hotato check CALL.wav` on a recording of one of its calls. Fastest: no
+  endpoint and no imported file.
+- `hotato simulate <scenario> --chat URL --out sim` sends the imported caller
   to your agent's chat endpoint, then `hotato judge run --rubrics ... --transcript
-  sim/chat-transcript.json` scores the reply with the imported rubrics. This route
-  tests your agent.
+  sim/chat-transcript.json` scores the reply with the imported rubrics.
+
+A test listed under `NEEDS AN OPENING LINE` (or `NEEDS THE CALLER'S WORDS`)
+describes its caller without giving the words. Write them in the file and field
+named there.
+
+`hotato suite run` plays the files offline against a mock agent. It never
+contacts your agent, and an import run that way has no verdict (exit 2).
 
 ### Bluejay
 
@@ -46,7 +54,7 @@ imported 2 test(s) from bluejay (tests/fixtures/import/bluejay)
 mapped 12 source field(s):
   custom_metrics[].name -> rubrics[].id
   custom_metrics[].prompt -> rubrics[].criterion
-  digital_humans[].description -> scenario caller.script + test caller.goal
+  digital_humans[].description -> scenario goal.target + test caller.goal
   digital_humans[].human_name -> test and scenario name
   digital_humans[].persona_ids -> test caller.persona + personas/*.json
   digital_humans[].simulations -> test and scenario name (prefix)
@@ -61,15 +69,26 @@ NOT mapped (3 source field(s); values in import-report.json):
   digital_humans[].voicemail_behavior (1x)
   personas[] (1x)
 report: hotato-tests/bluejay/import-report.json
-next:
-  hotato suite run hotato-tests/bluejay/suite.json --agent my-agent --no-registry
+NEEDS AN OPENING LINE: 2 of 2 test(s). The source describes the caller there but not what the caller says, and no line was made up.
+  Write the caller's words in the field named under each file (add more turns after it if the call needs them):
+    hotato-tests/bluejay/scenarios/001-scheduling-coverage-maria-alvarez-careful-retiree.scenario.json
+      caller.script[0].say  (source: New patient booking her first physical with Dr. Patel.)
+    hotato-tests/bluejay/scenarios/002-scheduling-coverage-maria-alvarez-busy-parent.scenario.json
+      caller.script[0].say  (source: New patient booking her first physical with Dr. Patel.)
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
   hotato simulate hotato-tests/bluejay/scenarios/001-scheduling-coverage-maria-alvarez-careful-retiree.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine), after you write the caller's words
   hotato judge run --rubrics hotato-tests/bluejay/checks/001-scheduling-coverage-maria-alvarez-careful-retiree.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 ### Roark
 
-Input: the Roark config folder.
+Input: the Roark config folder, if you keep your tests as config files. Tests
+built in the dashboard come over with `--api`.
 
 ```sh
 hotato import roark tests/fixtures/import/roark --out hotato-tests/roark
@@ -85,15 +104,15 @@ mapped 20 source field(s):
   flow[].edgeCases[].expectations -> test rubric lane + checks/*.rubrics.json
   flow[].edgeCases[].includeFlowExpectations -> test rubric lane + checks/*.rubrics.json
   flow[].edgeCases[].name -> test and scenario name
-  flow[].edgeCases[].prompt -> scenario caller.script + test caller.goal
+  flow[].edgeCases[].prompt -> scenario goal.target + test caller.goal
   flow[].expectations -> test rubric lane + checks/*.rubrics.json
   flow[].folder -> test and scenario name (prefix)
-  flow[].graph -> scenario caller.script + test caller.goal + success_criteria
+  flow[].graph -> scenario caller.script + success_criteria
   flow[].happyPath.environment -> test caller.persona + personas/*.json
   flow[].happyPath.expectations -> test rubric lane + checks/*.rubrics.json
-  flow[].happyPath.openingLine -> scenario caller.script + test caller.goal
+  flow[].happyPath.openingLine -> scenario caller.script
   flow[].happyPath.persona -> test caller.persona + personas/*.json
-  flow[].happyPath.prompt -> scenario caller.script + test caller.goal
+  flow[].happyPath.prompt -> scenario goal.target + test caller.goal
   flow[].name -> test and scenario name
   metric[].displayName -> rubrics[].criterion
   metric[].falseLabel -> rubrics[].criterion
@@ -101,7 +120,7 @@ mapped 20 source field(s):
   metric[].prompt -> rubrics[].criterion
   metric[].trueLabel -> rubrics[].criterion
   metric[].type -> rubrics[].criterion
-NOT mapped (9 source field(s); values in import-report.json):
+NOT mapped (10 source field(s); values in import-report.json):
   flow[].adherence (1x)
   flow[].graph[] (1x)
   flow[].holdMode (1x)
@@ -110,12 +129,23 @@ NOT mapped (9 source field(s); values in import-report.json):
   simulationPlan[].agentEndpoints (1x)
   simulationPlan[].direction (1x)
   simulationPlan[].maxDurationSeconds (1x)
+  simulationPlan[].metrics (1x)
   simulationPlan[].metrics[].minPassRate (1x)
 report: hotato-tests/roark/import-report.json
-next:
-  hotato suite run hotato-tests/roark/suite.json --agent my-agent --no-registry
+NEEDS AN OPENING LINE: 2 of 3 test(s). The source describes the caller there but not what the caller says, and no line was made up.
+  Write the caller's words in the field named under each file (add more turns after it if the call needs them):
+    hotato-tests/roark/scenarios/002-scheduling-rebook-cleaning-escalates.scenario.json
+      caller.script[0].say  (source: You demand a manager and refuse the first slot offered.)
+    hotato-tests/roark/scenarios/003-hours-check.scenario.json
+      caller.script[0].say  (source: What time do you open on Saturday?)
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
   hotato simulate hotato-tests/roark/scenarios/001-scheduling-rebook-cleaning.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine)
   hotato judge run --rubrics hotato-tests/roark/checks/001-scheduling-rebook-cleaning.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 ### Coval
@@ -129,20 +159,28 @@ hotato import coval tests/fixtures/import/coval/test-set.csv --out hotato-tests/
 ```text
 imported 3 test(s) from coval (tests/fixtures/import/coval/test-set.csv)
   2 scenario(s) in hotato-tests/coval/scenarios/ and test(s) in hotato-tests/coval/tests/, listed in hotato-tests/coval/suite.json
-  1 incomplete (no success condition in the source): hotato-tests/coval/incomplete/
+  1 incomplete, not in the suite (no success criterion hotato can judge): hotato-tests/coval/incomplete/; add one in the source and import again
 mapped 5 source field(s):
   rows[].expected_behaviors -> test rubric lane + checks/*.rubrics.json
-  rows[].input -> scenario caller.script + test caller.goal
+  rows[].input -> scenario goal.target + test caller.goal
   rows[].metadata -> scenario variables + test caller.facts
   rows[].priority -> scenario variables + test caller.facts
-  rows[].type -> scenario caller.script + test caller.goal
+  rows[].type -> scenario goal.target + test caller.goal
 NOT mapped (1 source field(s); values in import-report.json):
   rows[] (1x)
 report: hotato-tests/coval/import-report.json
-next:
-  hotato suite run hotato-tests/coval/suite.json --agent my-agent --no-registry
-  hotato simulate hotato-tests/coval/scenarios/001-caller-asks-to-move-tuesday-appointment-to-thursday.scenario.json --chat http://127.0.0.1:8080/chat --out sim
-  hotato judge run --rubrics hotato-tests/coval/checks/001-caller-asks-to-move-tuesday-appointment-to-thursday.rubrics.json --transcript sim/chat-transcript.json
+NEEDS AN OPENING LINE: 1 of 2 test(s). The source describes the caller there but not what the caller says, and no line was made up.
+  Write the caller's words in the field named under each file (add more turns after it if the call needs them):
+    hotato-tests/coval/scenarios/001-caller-asks-to-move-tuesday-appointment-to-thursday.scenario.json
+      caller.script[0].say  (source: Caller asks to move Tuesday appointment to Thursday)
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
+  hotato simulate hotato-tests/coval/scenarios/002-user-i-want-to-cancel-my-plan.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine)
+  hotato judge run --rubrics hotato-tests/coval/checks/002-user-i-want-to-cancel-my-plan.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 ### Vapi
@@ -157,14 +195,14 @@ hotato import vapi tests/fixtures/import/vapi --out hotato-tests/vapi
 imported 4 test(s) from vapi (tests/fixtures/import/vapi)
   4 scenario(s) in hotato-tests/vapi/scenarios/ and test(s) in hotato-tests/vapi/tests/, listed in hotato-tests/vapi/suite.json
   2 deterministic check(s) in hotato-tests/vapi/assertions.json
-mapped 23 source field(s):
-  eval[].messages -> scenario caller.script + test caller.goal + checks
-  eval[].messages[].content -> scenario caller.script + test caller.goal
+mapped 22 source field(s):
+  eval[].messages -> scenario caller.script + checks
+  eval[].messages[].content -> scenario caller.script
   eval[].messages[].judgePlan.content -> assertions[] (phrase) + case.success_criteria
   eval[].messages[].judgePlan.model.messages -> test rubric lane + checks/*.rubrics.json
   eval[].messages[].judgePlan.toolCalls -> test tool_call checks + scenario agent_mock.tools
   eval[].name -> test and scenario name
-  personality[].assistant.firstMessage -> scenario caller.script + test caller.goal
+  personality[].assistant.firstMessage -> scenario caller.script
   personality[].assistant.model.messages -> test caller.persona + personas/*.json
   personality[].name -> test caller.persona + personas/*.json
   scenario[].evaluations[].comparator -> test rubric lane + checks/*.rubrics.json
@@ -173,26 +211,37 @@ mapped 23 source field(s):
   scenario[].evaluations[].structuredOutput.name -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.schema -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.type -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].structuredOutputId -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].value -> test rubric lane + checks/*.rubrics.json
-  scenario[].instructions -> scenario caller.script + test caller.goal
+  scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].name -> test and scenario name
   test[].name -> test and scenario name
   test[].numAttempts -> scenario variation_matrix.repetitions + test repetitions
   test[].scorers[].rubric -> test rubric lane + checks/*.rubrics.json
-  test[].script -> scenario caller.script + test caller.goal
-NOT mapped (6 source field(s); values in import-report.json):
+  test[].script -> scenario goal.target + test caller.goal
+NOT mapped (7 source field(s); values in import-report.json):
   eval[].messages[].content (1x)
   personality[].assistant.voice (1x)
   scenario[].evaluations[].metric (1x)
+  scenario[].evaluations[].structuredOutputId (1x)
   scenario[].latencyExpectations (1x)
   scenario[].toolMocks (1x)
   suite[].slackWebhookUrl (1x)
+note: 1 check(s) are only an id of a structured output kept in Vapi, so they were not written as criteria. Save GET https://api.vapi.ai/structured-output/{id} as a .json file next to the export and import that folder, or use --api. Ids: so_99
 report: hotato-tests/vapi/import-report.json
-next:
-  hotato suite run hotato-tests/vapi/suite.json --agent my-agent --no-registry
+NEEDS AN OPENING LINE: 2 of 4 test(s). The source describes the caller there but not what the caller says, and no line was made up.
+  Write the caller's words in the field named under each file (add more turns after it if the call needs them):
+    hotato-tests/vapi/scenarios/002-ask-opening-hours.scenario.json
+      caller.script[0].say  (source: Ask when the clinic opens on Saturday.)
+    hotato-tests/vapi/scenarios/004-legacy-refund-test.scenario.json
+      caller.script[0].say  (source: You want a refund for a double charge.)
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
   hotato simulate hotato-tests/vapi/scenarios/001-scheduling-maria-reschedules.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine)
   hotato judge run --rubrics hotato-tests/vapi/checks/001-scheduling-maria-reschedules.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 ### ElevenLabs
@@ -208,11 +257,11 @@ imported 4 test(s) from elevenlabs (tests/fixtures/import/elevenlabs)
   4 scenario(s) in hotato-tests/elevenlabs/scenarios/ and test(s) in hotato-tests/elevenlabs/tests/, listed in hotato-tests/elevenlabs/suite.json
   1 judge rubric(s) in hotato-tests/elevenlabs/rubrics.json
 mapped 11 source field(s):
-  test[].chat_history -> scenario caller.script + test caller.goal (user turns)
+  test[].chat_history -> scenario caller.script (user turns)
   test[].dynamic_variables -> scenario variables + test caller.facts
   test[].failure_examples -> rubrics[].examples.fail
   test[].name -> test and scenario name
-  test[].simulation_scenario -> scenario caller.script + test caller.goal
+  test[].simulation_scenario -> scenario goal.target + test caller.goal
   test[].success_condition -> test rubric lane + checks/*.rubrics.json
   test[].success_conditions -> test rubric lane + checks/*.rubrics.json
   test[].success_examples -> rubrics[].examples.pass
@@ -226,10 +275,18 @@ NOT mapped (5 source field(s); values in import-report.json):
   test[].success_examples[] (1x)
   test[].tool_mock_config (1x)
 report: hotato-tests/elevenlabs/import-report.json
-next:
-  hotato suite run hotato-tests/elevenlabs/suite.json --agent my-agent --no-registry
+NEEDS AN OPENING LINE: 1 of 4 test(s). The source describes the caller there but not what the caller says, and no line was made up.
+  Write the caller's words in the field named under each file (add more turns after it if the call needs them):
+    hotato-tests/elevenlabs/scenarios/003-refund-flow.scenario.json
+      caller.script[0].say  (source: Angry customer wants a refund for a duplicate charge.)
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
   hotato simulate hotato-tests/elevenlabs/scenarios/001-greets-politely.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine)
   hotato judge run --rubrics hotato-tests/elevenlabs/checks/001-greets-politely.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 ### Cekura
@@ -243,7 +300,7 @@ hotato import cekura tests/fixtures/import/cekura --out hotato-tests/cekura
 ```text
 imported 2 test(s) from cekura (tests/fixtures/import/cekura)
   1 scenario(s) in hotato-tests/cekura/scenarios/ and test(s) in hotato-tests/cekura/tests/, listed in hotato-tests/cekura/suite.json
-  1 incomplete (no success condition in the source): hotato-tests/cekura/incomplete/
+  1 incomplete, not in the suite (no success criterion hotato can judge): hotato-tests/cekura/incomplete/; add one in the source and import again
   2 judge rubric(s) in hotato-tests/cekura/rubrics.json
 mapped 14 source field(s):
   metric[].description -> rubrics[].criterion
@@ -252,9 +309,9 @@ mapped 14 source field(s):
   metric[].prompt -> rubrics[].criterion
   scenario[].dynamic_variable_values -> scenario variables + test caller.facts
   scenario[].expected_outcome_prompt -> test rubric lane + checks/*.rubrics.json
-  scenario[].first_message -> scenario caller.script + test caller.goal
+  scenario[].first_message -> scenario caller.script
   scenario[].folder_path -> test and scenario name (prefix)
-  scenario[].instructions -> scenario caller.script + test caller.goal
+  scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].metrics -> rubrics.json (by name)
   scenario[].name -> test and scenario name
   scenario[].personality -> test caller.persona + personas/*.json
@@ -267,10 +324,14 @@ NOT mapped (4 source field(s); values in import-report.json):
   scenario[].max_duration (1x)
 note: metric CSAT: a numeric metric was written as a pass/fail rubric; edit its criterion to state the pass bar
 report: hotato-tests/cekura/import-report.json
-next:
-  hotato suite run hotato-tests/cekura/suite.json --agent my-agent --no-registry
+next, for a first result on your own agent:
+  hotato check CALL.wav
+    fastest: a recording of one of its calls, no endpoint and no imported file needed
   hotato simulate hotato-tests/cekura/scenarios/001-scheduling-reschedule-reschedule.scenario.json --chat http://127.0.0.1:8080/chat --out sim
+    the imported caller against your agent: put your agent's chat endpoint in the URL (add --egress-opt-in when it is not on this machine)
   hotato judge run --rubrics hotato-tests/cekura/checks/001-scheduling-reschedule-reschedule.rubrics.json --transcript sim/chat-transcript.json
+    then score that conversation (needs a local model)
+hotato suite run is offline and never contacts your agent: it is not a test of your agent.
 ```
 
 With `--api`, the key comes from the tool's environment variable and goes only

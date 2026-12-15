@@ -26,6 +26,14 @@ Honesty of the exit code: the SUITE's ``inconclusive_policy`` governs the run
 INCONCLUSIVE (absent required input) FAIL the gate (invariant 3). The suite exit
 code is the WORST test outcome under that policy (refuse=2 > fail=1 > pass=0),
 raised to >=1 by any SIMULATOR_INVALID run.
+
+What a pass means: every deterministic check that ran passed, and at least one
+was SCORED (PASS or FAIL). Model-judged criteria are advisory and never make a
+pass. A test with nothing scored is ``not_scored``: it is left out of
+``passed_tests`` and out of the reliability numbers. A suite in which no
+deterministic check ran at all exits 2, because there is no verdict to report.
+The tool calls in an imported scenario's mock agent are copied from the same
+test's expected calls, so a match says nothing: those checks are INCONCLUSIVE.
 """
 
 from __future__ import annotations
@@ -124,6 +132,90 @@ def _status_from_exit(exit_code: int) -> str:
     return {0: "pass", 1: "fail", 2: "refuse"}.get(exit_code, "fail")
 
 
+NOT_SCORED = "not_scored"
+_WIRING_REASON = (
+    "the mock agent's calls were copied from this test's expected calls by `hotato import`, "
+    "so a match says nothing about an agent"
+)
+
+
+def _mock_is_the_expected_answer(scenario_doc: Dict[str, Any]) -> bool:
+    """True for a scenario ``hotato import`` wrote whose mock agent is still the
+    importer's: only tool calls, each with an empty result. Once someone edits
+    the mock it is their fixture, and its checks score as usual."""
+    if (scenario_doc.get("goal") or {}).get("type") != SCN.IMPORTED_GOAL_TYPE:
+        return False
+    mock = scenario_doc.get("agent_mock") or {}
+    return set(mock) <= {"tools"} and all(not t.get("result") and "error" not in t
+                                          for t in mock.get("tools") or [])
+
+
+def _unscore_wiring(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [dict(r, status="INCONCLUSIVE", reason=_WIRING_REASON)
+            if r.get("kind") == "tool_call" and r.get("status") == "PASS" else r
+            for r in results]
+
+
+def _check_counts(det: List[Dict[str, Any]], model_judged: int) -> Dict[str, int]:
+    by = [r.get("status") for r in det]
+    return {"defined": len(det) + model_judged, "scored": by.count("PASS") + by.count("FAIL"),
+            "pass": by.count("PASS"), "fail": by.count("FAIL"),
+            "inconclusive": by.count("INCONCLUSIVE"), "model_judged": model_judged}
+
+
+def _mark_not_scored(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A test with nothing scored is never a pass, and has no pass rate."""
+    if entry["status"] != "pass" or entry["checks"]["scored"]:
+        return entry
+    c = entry["checks"]
+    if entry.get("wiring_only") and c["inconclusive"]:
+        why = ("its tool check(s) matched calls that `hotato import` copied into the mock agent, "
+               "which says nothing about your agent")
+    elif c["inconclusive"]:
+        why = f"its {c['inconclusive']} check(s) had no evidence to score"
+    elif c["model_judged"]:
+        why = (f"its {c['model_judged']} check(s) are model-judged and need a conversation "
+               "with your agent")
+    else:
+        why = "it has no check"
+    entry["status"] = NOT_SCORED
+    entry["reason"] = why
+    entry["success"] = dict(entry["success"], passed=False)
+    entry["reliability"] = dict(SIM.reliability([]))
+    entry["variation_cells"] = [dict(v, reliability=dict(SIM.reliability([])))
+                                for v in entry["variation_cells"]]
+    return entry
+
+
+def _rel(path: str, base_dir: str) -> str:
+    """``path`` as seen from the suite file's folder: the result travels into PR
+    comments, where this machine's absolute path helps nobody."""
+    return os.path.relpath(path, base_dir or ".").replace(os.sep, "/")
+
+
+def _needs_caller_line(test_doc: Dict[str, Any], scenario_path: str, field: str, *,
+                       agent_id: str) -> Dict[str, Any]:
+    """The entry for a test whose scenario still lacks a line of the caller's:
+    refused (exit 2) with the field to fill, while the suite's other tests run."""
+    lanes = test_doc.get("assertions") or {}
+    det, rubric = lanes.get("deterministic") or [], lanes.get("rubric") or []
+    empty = {d: {"pass": 0, "fail": 0, "inconclusive": 0} for d in _DIMS}
+    return {
+        "test_id": test_doc["id"], "scenario_id": None, "agent": agent_id, "kind": "scenario",
+        "inconclusive_policy": test_doc["inconclusive_policy"],
+        "dimensions": _dim_rollup(empty), "dim_counts": empty, "ungrouped": None,
+        "success": {"required": list((test_doc.get("success") or {}).get("required") or []),
+                    "conditions": {}, "passed": False, "rubric_gated": False},
+        "rubric_summary": None, "reliability": dict(SIM.reliability([])),
+        "reliability_basis": "not_run",
+        "counts": {"runs": 0, "valid": 0, "simulator_invalid": 0, "scored": 0},
+        "checks": dict(_check_counts([], len(rubric)), defined=len(det) + len(rubric)),
+        "variation_cells": [], "simulator_invalid": [], "runs": [],
+        "exit_code": 2, "status": "refuse", "origin": "simulated",
+        "reason": f"not run: write what the caller says in {field} of {scenario_path}",
+    }
+
+
 def _dim_rollup(breakdown: Dict[str, Any]) -> Dict[str, Optional[str]]:
     """Per-dimension aggregate status (FAIL > INCONCLUSIVE > PASS) from a
     :func:`hotato.test_run.dimension_breakdown` ``dimensions`` map, or ``None``
@@ -186,6 +278,7 @@ def _run_scenario_test(
     run_matrix uses a reproducible SOURCE_DATE_EPOCH-style default (never the wall
     clock), so re-running the suite writes byte-identical artifacts."""
     scenario_doc = SCN.load_scenario_file(scenario_path)
+    wiring_only = _mock_is_the_expected_answer(scenario_doc)
     runs = SIM.expand(scenario_doc)
 
     test_out = os.path.join(out_dir, test_doc["id"]) if out_dir else None
@@ -206,14 +299,26 @@ def _run_scenario_test(
     # dim_reason. Both additive; consumers ignore unknown fields.
     dim_public_reason: Dict[str, str] = {}
     dim_failure_kind: Dict[str, str] = {}
+    lanes = test_doc.get("assertions") or {}
+    model_judged = len(lanes.get("rubric") or [])
     if first_valid is not None:
+        eval_doc = test_doc
+        if wiring_only and model_judged:
+            # An imported test's criteria are about the agent, and this transcript
+            # holds only the caller's lines: a model verdict on it means nothing.
+            eval_doc = {**test_doc, "assertions": {**lanes, "rubric": []}}
         rep = _representative_eval(
-            test_doc, scenario_doc, first_valid["seed"], agent_id=agent_id,
+            eval_doc, scenario_doc, first_valid["seed"], agent_id=agent_id,
         )
-        breakdown = rep["dimensions"]
+        results = rep["assertions"]["results"]
+        if wiring_only:
+            results = _unscore_wiring(results)
+        grouped = TR.dimension_breakdown(results)
+        breakdown = grouped["dimensions"]
         success = rep["success"]
-        rubric = rep.get("rubric")
-        ungrouped = rep.get("ungrouped")
+        rubric = rep.get("rubric") if eval_doc is test_doc else None
+        ungrouped = grouped.get("ungrouped")
+        checks = _check_counts(results, model_judged)
         # The first FAILing assertion per dimension -> a real, observable failure
         # signature for the workspace's failure-cluster view (dim_reason, PRIVATE)
         # plus its share-safe public restatement (dim_public_reason) and kind.
@@ -234,6 +339,8 @@ def _run_scenario_test(
                    "conditions": {}, "passed": False, "rubric_gated": False}
         rubric = None
         ungrouped = None
+        checks = dict(_check_counts([], model_judged),
+                      defined=len(lanes.get("deterministic") or []) + model_judged)
 
     # The suite exit for this test is run_matrix's own exit (which honors the
     # effective inconclusive_policy: 0/1/2, refuse-precedence + SIMULATOR_INVALID
@@ -242,7 +349,7 @@ def _run_scenario_test(
     if first_valid is not None and not success["passed"] and exit_code == 0:
         exit_code = 1
 
-    return {
+    return _mark_not_scored({
         "test_id": test_doc["id"],
         "scenario_id": scenario_doc["id"],
         "agent": agent_id,
@@ -254,6 +361,7 @@ def _run_scenario_test(
         "dim_public_reason": dim_public_reason,
         "dim_failure_kind": dim_failure_kind,
         "ungrouped": ungrouped,
+        "checks": checks,
         "success": success,
         "rubric_summary": (rubric or {}).get("summary") if rubric else None,
         "reliability": summary["reliability"],
@@ -261,11 +369,12 @@ def _run_scenario_test(
         "counts": summary["counts"],
         "variation_cells": summary["variation_cells"],
         "simulator_invalid": summary["simulator_invalid"],
+        "wiring_only": wiring_only,
         "runs": summary["runs"],
         "exit_code": exit_code,
         "status": _status_from_exit(exit_code),
         "origin": "simulated",
-    }
+    })
 
 
 def _run_static_test(
@@ -276,11 +385,13 @@ def _run_static_test(
     never a guess). Exit honors the effective inconclusive_policy."""
     ctx = A.build_context()
     rep = TR.evaluate_conversation_test(test_doc, ctx, agent_id=agent_id, repetitions=1)
-    return {
+    return _mark_not_scored({
         "test_id": test_doc["id"],
         "scenario_id": None,
         "agent": agent_id,
         "kind": "static",
+        "checks": _check_counts(rep["assertions"]["results"],
+                                len((test_doc.get("assertions") or {}).get("rubric") or [])),
         "inconclusive_policy": test_doc["inconclusive_policy"],
         "dimensions": _dim_rollup(rep["dimensions"]),
         "dim_counts": {d: rep["dimensions"].get(d) for d in _DIMS},
@@ -300,7 +411,7 @@ def _run_static_test(
         # FIXTURE, never "real" (invariant 5: unauthenticated is never conflated
         # with a genuine capture; mirrors hotato.test_run._origin_from_doc).
         "origin": "fixture",
-    }
+    })
 
 
 # =========================================================================
@@ -427,11 +538,15 @@ def run_suite(
         )
         scenario_path = _scenario_path_for(overridden, tp)
         if scenario_path is not None:
-            per_test.append(_run_scenario_test(
-                overridden, scenario_path, agent_id=agent_id,
-                out_dir=out_dir, max_workers=max_workers,
-                created_at=created_at,
-            ))
+            try:
+                per_test.append(_run_scenario_test(
+                    overridden, scenario_path, agent_id=agent_id,
+                    out_dir=out_dir, max_workers=max_workers,
+                    created_at=created_at,
+                ))
+            except SCN.NeedsCallerLine as exc:
+                per_test.append(_needs_caller_line(overridden, _rel(scenario_path, base_dir),
+                                                   exc.field, agent_id=agent_id))
         else:
             per_test.append(_run_static_test(overridden, agent_id=agent_id))
 
@@ -450,12 +565,13 @@ def run_suite(
 
     # Suite-level reliability: pass@1 / pass@k / pass^k over EVERY valid run in
     # the whole suite (never blended into any other number). A run passes iff its
-    # scored deterministic envelope's exit_code was 0.
+    # scored deterministic envelope's exit_code was 0. A test with nothing scored
+    # adds no run: "nothing failed" is not a pass rate.
     all_run_passes: List[bool] = []
     total_invalid: List[Dict[str, Any]] = []
     for t in per_test:
         for rec in t["runs"]:
-            if not rec.get("valid"):
+            if not rec.get("valid") or t["status"] == NOT_SCORED:
                 continue
             score = rec.get("score")
             all_run_passes.append(bool(score) and score["exit_code"] == 0)
@@ -465,7 +581,8 @@ def run_suite(
 
     total_runs = sum(t["counts"].get("runs", 0) for t in per_test)
     total_valid = sum(t["counts"].get("valid", 0) for t in per_test)
-    passed_tests = sum(1 for t in per_test if t["exit_code"] == 0)
+    passed_tests = sum(1 for t in per_test if t["status"] == "pass")
+    not_scored_tests = sum(1 for t in per_test if t["status"] == NOT_SCORED)
     failed_tests = sum(1 for t in per_test if t["exit_code"] == 1)
     refused_tests = sum(1 for t in per_test if t["exit_code"] == 2)
 
@@ -474,6 +591,16 @@ def run_suite(
     exit_code = max((t["exit_code"] for t in per_test), default=0)
     if total_invalid and exit_code == 0:
         exit_code = 1
+    checks = {k: sum(t["checks"][k] for t in per_test)
+              for k in ("defined", "scored", "pass", "fail", "inconclusive", "model_judged")}
+    # No deterministic check gave any answer of its own (an INCONCLUSIVE the
+    # suite's policy already judged is an answer; an imported test's copied tool
+    # call is not): there is no verdict, so the run refuses rather than exit 0.
+    no_verdict = not any(t["checks"]["scored"]
+                         or (t["checks"]["inconclusive"] and not t.get("wiring_only"))
+                         for t in per_test)
+    if exit_code == 0 and no_verdict:
+        exit_code = 2
 
     if registry is not None:
         _register_results(
@@ -493,6 +620,9 @@ def run_suite(
         "inconclusive_policy": policy,
         "required_for_release": bool(suite_doc.get("required_for_release", False)),
         "origin": "simulated",
+        # suite run never contacts an agent; `agent` above is a label.
+        "agent_tested": False,
+        "checks": checks,
         "counts": {
             "tests": len(per_test),
             "runs": total_runs,
@@ -501,6 +631,7 @@ def run_suite(
             "passed_tests": passed_tests,
             "failed_tests": failed_tests,
             "refused_tests": refused_tests,
+            "not_scored_tests": not_scored_tests,
         },
         "dimensions": dim_counts,
         "reliability": reliability,
@@ -526,6 +657,41 @@ def _dim_counts_line(b: Optional[Dict[str, int]]) -> str:
     return f"{b['pass']} pass / {b['fail']} fail / {b['inconclusive']} inconclusive"
 
 
+def _not_tested_line(result: Dict[str, Any]) -> str:
+    return (f"YOUR AGENT WAS NOT TESTED: suite run plays the scripted caller offline against the "
+            f"mock agent in each scenario file, and {result['agent']!r} is only a label.")
+
+
+def _checks_line(result: Dict[str, Any]) -> str:
+    c = result["checks"]
+    out = f"{c['scored']} of {c['defined']} check(s) scored"
+    if c["inconclusive"]:
+        out += f"; {c['inconclusive']} inconclusive"
+    if c["model_judged"]:
+        out += f"; {c['model_judged']} model-judged (never counted as scored here)"
+    return out
+
+
+def _tests_line(c: Dict[str, int]) -> str:
+    return (f"{c['passed_tests']} pass, {c['failed_tests']} fail, {c['refused_tests']} refuse"
+            + (f", {c['not_scored_tests']} not scored" if c["not_scored_tests"] else ""))
+
+
+def _reliability_text(rel: Dict[str, Any]) -> str:
+    if not rel.get("n"):
+        return "not measured (no check was scored)"
+    return (f"pass@1={rel.get('pass_at_1', 0.0):.3f} pass@k={rel.get('pass_at_k', 0.0):.3f} "
+            f"pass^k={rel.get('pass_caret_k', 0.0):.3f} (n={rel.get('n', 0)})")
+
+
+def _no_verdict(result: Dict[str, Any]) -> bool:
+    return result["exit_code"] == 2 and not result["checks"]["scored"]
+
+
+_TEST_IT = ("to test your agent: `hotato check CALL.wav` on a recording of one of its calls, or "
+            "`hotato simulate SCENARIO --chat URL` against its chat endpoint")
+
+
 def render_summary_text(result: Dict[str, Any]) -> str:
     """The ``hotato suite run`` per-dimension summary: the suite verdict, each
     test's status, the suite's per-dimension counts (never blended), and the
@@ -535,10 +701,11 @@ def render_summary_text(result: Dict[str, Any]) -> str:
         f"hotato suite run: {result['suite_id']} ({result.get('name') or ''}) "
         f"-- agent {result['agent']}, release {result['release_id']} "
         f"-- exit_code={result['exit_code']}",
+        _not_tested_line(result),
+        f"checks: {_checks_line(result)}",
         f"inconclusive_policy: {result['inconclusive_policy']}  "
         f"required_for_release: {result['required_for_release']}",
-        f"tests: {c['tests']}  ({c['passed_tests']} pass, {c['failed_tests']} fail, "
-        f"{c['refused_tests']} refuse)",
+        f"tests: {c['tests']}  ({_tests_line(c)})",
         f"runs: {c['runs']} ({c['valid']} valid, {c['simulator_invalid']} "
         "SIMULATOR_INVALID -- broken fixtures, never an agent PASS/FAIL), "
         "origin=simulated",
@@ -546,25 +713,27 @@ def render_summary_text(result: Dict[str, Any]) -> str:
     lines.append("per-dimension (grouped across tests; never blended):")
     for d in _DIMS:
         lines.append(f"  {d:<13} {_dim_counts_line(result['dimensions'][d])}")
-    rel = result["reliability"]
-    lines.append(
-        f"reliability [origin=simulated]: pass@1={rel.get('pass_at_1', 0.0):.3f} "
-        f"pass@k={rel.get('pass_at_k', 0.0):.3f} "
-        f"pass^k={rel.get('pass_caret_k', 0.0):.3f} (n={rel.get('n', 0)})"
-    )
+    lines.append("reliability [origin=simulated]: " + _reliability_text(result["reliability"]))
     lines.append("per-test:")
+    wide = max([7] + [len(t["status"]) for t in result["tests"]])
     for t in result["tests"]:
         dims = " ".join(
             f"{d[:4]}={(t['dimensions'][d] or '-')[:4]}" for d in _DIMS
         )
         lines.append(
-            f"  [{t['status']:<7}] {t['test_id']:<32} runs={t['counts'].get('runs', 0):<4} "
-            f"{dims}"
+            f"  [{t['status'].replace('_', ' '):<{wide}}] {t['test_id']:<32} "
+            f"runs={t['counts'].get('runs', 0):<4} {dims}"
         )
+        if t.get("reason"):
+            lines.append(f"            {t['reason']}")
     if result["simulator_invalid"]:
         lines.append("SIMULATOR_INVALID (broken fixtures, never agent PASS/FAIL):")
         for inv in result["simulator_invalid"]:
             lines.append(f"  {inv.get('test_id')}/{inv['run_id']}: {inv['reason']}")
+    if _no_verdict(result):
+        lines.append("no check was scored, so this run has no verdict (exit 2).")
+    if _no_verdict(result) or c["not_scored_tests"]:
+        lines.append(_TEST_IT)
     return "\n".join(lines) + "\n"
 
 
@@ -582,10 +751,11 @@ def render_report_md(result: Dict[str, Any]) -> str:
         f"(required_for_release: {result['required_for_release']})",
         "- Origin: **simulated** (a scripted-caller simulation; a simulator's "
         "replay reliability is never production reliability)",
+        f"- **{_not_tested_line(result)}**",
+        f"- Checks: {_checks_line(result)}",
         f"- Exit code: **{result['exit_code']}**",
         "",
-        f"Tests: {c['tests']} ({c['passed_tests']} pass, {c['failed_tests']} fail, "
-        f"{c['refused_tests']} refuse). Runs: {c['runs']} "
+        f"Tests: {c['tests']} ({_tests_line(c)}). Runs: {c['runs']} "
         f"({c['valid']} valid, {c['simulator_invalid']} SIMULATOR_INVALID).",
         "",
         "## Per-dimension (grouped across tests; never blended)",
@@ -601,9 +771,10 @@ def render_report_md(result: Dict[str, Any]) -> str:
         "",
         "## Reliability (its own dimension; never blended, no overall_score)",
         "",
-        f"pass@1 = {rel.get('pass_at_1', 0.0):.3f} &nbsp; "
-        f"pass@k = {rel.get('pass_at_k', 0.0):.3f} &nbsp; "
-        f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} &nbsp; (n = {rel.get('n', 0)})",
+        (f"pass@1 = {rel.get('pass_at_1', 0.0):.3f} &nbsp; "
+         f"pass@k = {rel.get('pass_at_k', 0.0):.3f} &nbsp; "
+         f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} &nbsp; (n = {rel.get('n', 0)})"
+         if rel.get("n") else _reliability_text(rel)),
         "",
         "## Per-test",
         "",
@@ -613,7 +784,8 @@ def render_report_md(result: Dict[str, Any]) -> str:
     for t in result["tests"]:
         dv = t["dimensions"]
         out.append(
-            f"| {t['test_id']} | {t.get('scenario_id') or '-'} | {t['status']} | "
+            f"| {t['test_id']} | {t.get('scenario_id') or '-'} | "
+            f"{t['status'].replace('_', ' ')} | "
             f"{t['counts'].get('runs', 0)} | "
             + " | ".join((dv[d] or "-") for d in _DIMS) + " |"
         )
@@ -692,8 +864,19 @@ def render_report_junit(result: Dict[str, Any]) -> str:
                 "PASS/FAIL</error>\n    </testcase>"
             )
         suites.append(("simulator-invalid", inv_cases, 0, len(inv_cases)))
+    not_run = [t for t in result["tests"] if t.get("reason")
+               and not any(t["dimensions"].values())]
+    if not_run:
+        # <skipped>, never an empty <testcase>: a dashboard reads that as green.
+        suites.append(("not-scored", [
+            f'    <testcase classname="hotato.suite.not-scored" name="{_jesc(t["test_id"])}">\n'
+            f'      <skipped message="{_jesc(t["reason"])}"/>\n    </testcase>'
+            for t in not_run], 0, 0))
     if result["exit_code"] != 0 and not any(f or e for _, _, f, e in suites):
         reason = (
+            "suite exit_code=2: no check was scored and no agent was tested, so there is "
+            "no verdict; see suite-run.json"
+            if _no_verdict(result) else
             f"suite exit_code={result['exit_code']}: a non-pass verdict "
             "none of the per-dimension entries carries (for example a "
             "gating success.required condition); see suite-run.json"
@@ -738,7 +921,7 @@ def render_report_html(result: Dict[str, Any]) -> str:
         cells = "".join(f"<td>{_esc(dv[d] or '-')}</td>" for d in _DIMS)
         test_rows.append(
             f"<tr><td>{_esc(t['test_id'])}</td><td>{_esc(t.get('scenario_id') or '-')}</td>"
-            f"<td class='st-{t['status']}'>{t['status']}</td>"
+            f"<td class='st-{t['status']}'>{t['status'].replace('_', ' ')}</td>"
             f"<td>{t['counts'].get('runs', 0)}</td>{cells}</tr>"
         )
     return (
@@ -761,8 +944,9 @@ def render_report_html(result: Dict[str, Any]) -> str:
         f"<code>{_esc(result['release_id'])}</code>. inconclusive_policy "
         f"<code>{_esc(result['inconclusive_policy'])}</code>. Origin "
         f"<strong>simulated</strong>. Exit code <strong>{result['exit_code']}</strong>.</p>"
-        f"<p>Tests: {c['tests']} ({c['passed_tests']} pass, {c['failed_tests']} fail, "
-        f"{c['refused_tests']} refuse). Runs: {c['runs']} ({c['valid']} valid, "
+        f"<p><strong>{_esc(_not_tested_line(result))}</strong></p>"
+        f"<p>Checks: {_esc(_checks_line(result))}.</p>"
+        f"<p>Tests: {c['tests']} ({_tests_line(c)}). Runs: {c['runs']} ({c['valid']} valid, "
         f"{c['simulator_invalid']} SIMULATOR_INVALID).</p>"
         "<h2>Per-dimension (grouped across tests; never blended)</h2>"
         "<table><thead><tr><th>Dimension</th><th>Pass</th><th>Fail</th>"
@@ -770,9 +954,10 @@ def render_report_html(result: Dict[str, Any]) -> str:
         + "".join(rows) +
         "</tbody></table>"
         "<h2>Reliability (its own dimension; no overall_score)</h2>"
-        f"<p>pass@1 = {rel.get('pass_at_1', 0.0):.3f}, "
-        f"pass@k = {rel.get('pass_at_k', 0.0):.3f}, "
-        f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} (n = {rel.get('n', 0)}).</p>"
+        + (f"<p>pass@1 = {rel.get('pass_at_1', 0.0):.3f}, "
+           f"pass@k = {rel.get('pass_at_k', 0.0):.3f}, "
+           f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} (n = {rel.get('n', 0)}).</p>"
+           if rel.get("n") else f"<p>{_reliability_text(rel)}.</p>") +
         "<h2>Per-test</h2>"
         "<table><thead><tr><th>Test</th><th>Scenario</th><th>Status</th><th>Runs</th>"
         + "".join(f"<th>{d}</th>" for d in _DIMS) +

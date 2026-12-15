@@ -109,7 +109,7 @@ def _history(f: Fields, notes: List[str]) -> List[str]:
                                 "reason": "a recorded agent turn: hotato's caller cannot put "
                                           "words in the agent's mouth; the agent answers live"})
     if says:
-        f.mapped.append({"field": f"{f.path}.chat_history", "to": "case.goal (user turns)"})
+        f.mapped.append({"field": f"{f.path}.chat_history", "to": "case.script (user turns)"})
     f.unmapped.extend(agent_turns)
     return says
 
@@ -242,7 +242,7 @@ def _convert_one(t: Dict[str, Any], result: Result, taken: set) -> None:
                          "expected call is among the calls made)")
     result.add_case(source_id=as_text(t.get("id")) or name, name=name, persona=persona,
                     goal=goal, success_criteria=criteria, forbidden=forbidden,
-                    expected_tool_calls=tools, max_turns=max_turns, variables=variables,
+                    expected_tool_calls=tools, script=says, max_turns=max_turns, variables=variables,
                     fields=f, notes=notes)
 
 

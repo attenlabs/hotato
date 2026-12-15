@@ -218,12 +218,16 @@ def _suite_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
             status = PASS
         elif raw == "refuse":
             status = REFUSED
+        elif raw == "not_scored":
+            status = INCONCLUSIVE
         elif raw == "fail":
             status = FAIL if failing or not inconclusive else INCONCLUSIVE
         else:
             status = ERROR
         if status == PASS:
             what = "all checks pass"
+        elif raw == "not_scored" or (t.get("reason") and not failing):
+            what = f"nothing was scored: {t.get('reason')}"
         elif failing:
             what = ", ".join(failing) + (" check failed" if len(failing) == 1
                                          else " checks failed")
@@ -553,6 +557,8 @@ def _subject(doc: Dict[str, Any]) -> str:
         s = f"Suite {_code(doc.get('suite_id'))}"
         if doc.get("agent"):
             s += f", agent {_code(doc.get('agent'))}"
+        if doc.get("agent_tested") is False:
+            s += " (a label: the suite ran offline against mock agents and did not test it)"
         return s
     if kind == "hotato.test-run":
         s = f"Conversation test {_code(doc.get('test_id'))}"

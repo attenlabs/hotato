@@ -15,8 +15,9 @@ Source formats:
   test case, a list of them or a list response is read the same way.
 
 Mapping: each test case becomes one hotato case: ``input`` / ``input_str`` is
-the caller's goal, each expected behaviour a success criterion, metadata and
-extra columns become case variables. Coval's personas live in its persona
+the caller's goal, a TRANSCRIPT case's caller turns and a SCRIPT case's
+``script_turns`` are the caller's lines, each expected behaviour a success
+criterion, metadata and extra columns become case variables. Coval's personas live in its persona
 library, not in the test set, so the persona is generic (noted per case).
 LLM-judged metrics become judge rubrics; transcript-regex metrics become
 ``assert.v1`` phrase checks.
@@ -25,6 +26,7 @@ LLM-judged metrics become judge rubrics; transcript-regex metrics become
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Tuple
 from urllib.parse import urlencode
 
@@ -104,6 +106,18 @@ def fetch(key: str, ids: List[str], http, *, base_url: str = BASE_URL) -> Dict[s
     return {"rows": [], "api": [{"test_cases": cases}, {"metrics": metrics}]}
 
 
+_SPOKEN = re.compile(r"(user|caller|customer|agent|assistant)\s*:\s*(.+)", re.IGNORECASE)
+
+
+def _labelled_turns(text: str) -> List[str]:
+    """The caller's turns when every line of an input is labelled with who says it
+    (``User: ...``): those are words, whatever the case's type says. Else empty."""
+    turns = [_SPOKEN.fullmatch(ln.strip()) for ln in text.splitlines() if ln.strip()]
+    if not all(turns):
+        return []
+    return [m.group(2) for m in turns if m and m.group(1).lower() not in ("agent", "assistant")]
+
+
 def _json_or_text(value: Any) -> Any:
     if isinstance(value, str):
         s = value.strip()
@@ -144,6 +158,7 @@ def _row_case(src: str, idx: int, row: Dict[str, Any], result: Result) -> None:
         result.unmapped_top.append({"field": f.path, "value": row,
                                     "reason": "row has no input (Coval skips it too)"})
         return
+    script = _labelled_turns(goal)
     ttype = as_text(f.get("type")).upper()
     if ttype == "TRANSCRIPT":
         goal = ("Replay the caller's side of this conversation, turn by turn:\n" + goal)
@@ -171,7 +186,8 @@ def _row_case(src: str, idx: int, row: Dict[str, Any], result: Result) -> None:
             f.get(col, to="case.variables")
     name = variables.get("name") or (goal.splitlines()[-1][:60])
     result.add_case(source_id=f"{src}:{idx + 2}", name=name, persona="", goal=goal,
-                    success_criteria=criteria, variables=variables, fields=f, notes=notes)
+                    success_criteria=criteria, script=script, variables=variables, fields=f,
+                    notes=notes)
 
 
 def _api_case(i: int, c: Dict[str, Any], result: Result) -> None:
@@ -184,27 +200,50 @@ def _api_case(i: int, c: Dict[str, Any], result: Result) -> None:
         goal = "Replay the caller's side of this conversation, turn by turn:\n" + goal
     if itype:
         f.mapped.append({"field": f"{f.path}.input_type", "to": "case.goal"})
+    script = _script_turns(c, f) or _labelled_turns(as_text(c.get("input_str") or c.get("input")))
     criteria = _behaviors(f.get("expected_behaviors", to="case.success_criteria"))
     exp_out = as_text(f.get("expected_output_str", to="case.success_criteria"))
     if exp_out:
         criteria.append(f"The agent's answer matches: {exp_out}")
     variables = _attrs(f.first(("simulation_metadata_input", "metadata"), to="case.variables"))
+    variables.pop("script_turns", None)
     name = as_text(f.get("name", to="case.name")) or as_text(c.get("description"))[:60] \
         or goal[:60]
     desc = f.get("description")
     if desc and as_text(desc) != name:
         f.note_unmapped("description", desc, "a note for people; kept in the report")
-    for k, why in (("script_turns", "scripted turns: hotato's chat caller plays the goal; "
-                    "for an exact script use a scenario.v1 file (hotato simulate)"),
-                   ("expected_output_json", "structured expected output: check it with an "
+    for k, why in (("expected_output_json", "structured expected output: check it with an "
                     "assert.v1 tool_result or state assertion"),
                    ("metric_input", "per-case metric inputs have no case field"),
                    ("user_notes", "a note for people")):
         if f.has(k) and c.get(k) not in (None, "", [], {}):
             f.note_unmapped(k, c[k], why)
     result.add_case(source_id=as_text(c.get("id")) or str(i), name=name, persona="",
-                    goal=goal, success_criteria=criteria, variables=variables, fields=f,
-                    notes=notes)
+                    goal=goal, success_criteria=criteria, script=script, variables=variables,
+                    fields=f, notes=notes)
+
+
+def _script_turns(c: Dict[str, Any], f: Fields) -> List[str]:
+    """The spoken turns of a SCRIPT case (the Test Cases API spec): top-level
+    ``script_turns``, or the older ``simulation_metadata_input.script_turns``.
+    A turn is a string or ``{"type": "text", "text": ...}``; keypad and skip
+    turns have no spoken words and are reported."""
+    turns = f.get("script_turns")
+    if not turns:
+        meta = _json_or_text(c.get("simulation_metadata_input"))
+        turns = meta.get("script_turns") if isinstance(meta, dict) else None
+    says: List[str] = []
+    for i, t in enumerate(turns if isinstance(turns, list) else []):
+        text = as_text(t.get("text")) if isinstance(t, dict) else as_text(t)
+        if text:
+            says.append(text)
+        else:
+            f.unmapped.append({"field": f"{f.path}.script_turns[{i}]", "value": t,
+                               "reason": "a turn with no spoken words (keypad or silence); "
+                                         "keypad presses go in a persona (docs/SIMULATE.md)"})
+    if says:
+        f.mapped.append({"field": f"{f.path}.script_turns", "to": "case.script"})
+    return says
 
 
 def _metric(i: int, m: Dict[str, Any], result: Result, r_taken: set, a_taken: set) -> None:
