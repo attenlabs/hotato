@@ -56,6 +56,20 @@ makes your median call good; run hotato so the failure a caller hit last week
 stays fixed on every push. The frozen moment a runtime layer got wrong is
 exactly what `hotato pin` pins and `hotato prove` re-verifies.
 
+## Next to a platform's built-in testing
+
+Voice platforms such as Vapi, Retell and ElevenLabs Agents ship their own
+test or simulation features. hotato does not replace them. It adds a second,
+separate measurement.
+
+- It measures turn timing from the audio itself.
+- The same scorer runs on every platform, so numbers compare across them.
+- It runs offline, on the calls that already broke.
+- It gates CI: `hotato prove` exits non-zero on a regression.
+
+Keep the platform's tests for the flows they cover. Run hotato on the
+recordings to pin and gate the timing failures.
+
 ## What the scoring claims, precisely
 
 - Timing and say-do, not intent: energy over time, tool spans, and post-call
