@@ -4967,8 +4967,8 @@ def build_parser(include_registered: bool = True,
                     help="allow a non-loopback wss:// replay target or a vapi: target")
     pv.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
                     help="a vapi: target places one paid call per contract (and "
-                         "per variant); refuse a lane that would place more "
-                         "than N (default 20)")
+                         "per variant); refuse a run that would place more "
+                         "than N in all (default 20)")
     pv.add_argument("--variants", type=int, default=None, metavar="N",
                     help="also replay N caller-timing variants of each pinned "
                          "call (earlier/later start, shorter/longer turn, a "

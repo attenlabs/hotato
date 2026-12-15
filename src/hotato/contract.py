@@ -1624,7 +1624,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
     }
 
 
-def count_replayable(bundle_dirs: List[str]) -> int:
+def count_replayable(bundle_dirs: list) -> int:
     """How many of these contracts a replay calls the agent for: a
     diarized-mono one has no caller channel to play. One that cannot be read
     still counts, so a call budget is never short."""

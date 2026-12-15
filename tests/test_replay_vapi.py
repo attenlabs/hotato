@@ -112,6 +112,7 @@ class FakeVapi:
         self.auth = []
         self.hangups = []
         self.received_bytes = 0
+        self.received = bytearray()
         self.status_gets = 0
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
@@ -227,6 +228,7 @@ class FakeVapi:
             if op != 0x2:
                 continue
             self.received_bytes += len(data)
+            self.received += data
             pcm = struct.unpack(f"<{len(data) // 2}h", data)
             rms = math.sqrt(sum(x * x for x in pcm) / max(1, len(pcm)))
             state["heard"] = state["heard"] + 1 if rms > 1000 else 0
@@ -335,7 +337,90 @@ def test_variants_replay_through_vapi_too(pinned, tmp_path, vapi_env, capsys):
                    "--variants", "1", "--out", str(tmp_path / "proof")])
     assert rc in (0, 1)
     assert len(fake.calls) == 2  # the pinned call and one variant
-    assert "places 1 Vapi call" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "places 2 Vapi calls" in err and err.count("this run places") == 1
+
+
+# --- one budget for the whole run -------------------------------------------------
+
+def test_prove_cap_covers_pinned_calls_and_variants_together(pinned, tmp_path, vapi_env, capsys):
+    fake = vapi_env("fixed")
+    rc = cli.main(["prove", "--contracts", str(pinned), "--replay-agent", f"vapi:{ASSISTANT}",
+                   "--replay-allow-remote", "--replay-out", str(tmp_path / "r"),
+                   "--variants", "1", "--replay-max-calls", "1", "--out", str(tmp_path / "proof")])
+    assert rc == 2 and fake.calls == []
+    assert "would place 2 Vapi calls" in capsys.readouterr().err
+
+
+def _ab(pinned, tmp_path, cap):
+    return cli.main(["ab", "--contracts", str(pinned), "--agent-a", f"vapi:{ASSISTANT}",
+                     "--agent-b", f"vapi:{ASSISTANT}", "--replay-allow-remote", "--variants", "1",
+                     "--replay-max-calls", str(cap), "--out", str(tmp_path / "ab")])
+
+
+def test_ab_cap_covers_both_agents(pinned, tmp_path, vapi_env, capsys):
+    fake = vapi_env("fixed")
+    assert _ab(pinned, tmp_path, 3) == 2
+    assert fake.calls == []
+    assert "would place 4 Vapi calls" in capsys.readouterr().err
+
+
+def test_ab_places_exactly_the_calls_it_states(pinned, tmp_path, vapi_env, capsys):
+    fake = vapi_env("fixed")
+    assert _ab(pinned, tmp_path, 4) in (0, 1)
+    err = capsys.readouterr().err
+    assert len(fake.calls) == 4
+    assert "places 4 Vapi calls" in err and err.count("this run places") == 1
+
+
+# --- speakerphone echo ------------------------------------------------------------
+
+def _rms(pcm):
+    xs = struct.unpack(f"<{len(pcm) // 2}h", bytes(pcm))
+    return math.sqrt(sum(x * x for x in xs) / max(1, len(xs)))
+
+
+def test_echo_really_reaches_the_assistant_and_the_recording(pinned, tmp_path, vapi_env):
+    """The fake talks from 0.2 s; the pinned caller is silent until later. What
+    the server receives in that gap can only be the assistant's own echo."""
+    fake = vapi_env("buggy")
+    bundle = _contract_dirs(pinned)[0]
+    doc = json.loads((bundle / "contract.json").read_text())
+    audio = str(bundle / doc["bundle"]["paths"]["audio"])
+    quiet_until = int((doc["event"]["onset_sec"] - 0.1) * SR) * 2
+    start = int(0.5 * SR) * 2
+    assert quiet_until > start
+    target = _replay.parse_target(f"vapi:{ASSISTANT}", allow_remote=True)
+
+    def call(name, echo):
+        fake.received = bytearray()
+        out = str(tmp_path / name)
+        receipt = _replay.replay_call(audio, target, out_wav=out, contract_id="c",
+                                      expect="yield", echo=echo)
+        return receipt, bytes(fake.received), _replay.read_caller_channel(out)["caller"]
+
+    plain, heard_plain, rec_plain = call("plain.wav", None)
+    receipt, heard, rec = call("echo.wav", {"delay_ms": 100, "atten_db": -12})
+    assert "echo" not in plain
+    assert receipt["echo"] == {"delay_ms": 100, "atten_db": -12}
+    assert _rms(heard_plain[start:quiet_until]) < 100 < 1000 < _rms(heard[start:quiet_until])
+    assert _rms(rec_plain[start:quiet_until]) < 100 < 1000 < _rms(rec[start:quiet_until])
+    assert heard[start:quiet_until] == rec[start:quiet_until]
+
+
+def _contract_dirs(pinned):
+    from pathlib import Path
+
+    from hotato import contract
+    return [Path(p) for p in contract.discover_bundles(str(pinned))]
+
+
+def test_echo_is_refused_before_any_run_where_it_cannot_apply(pinned, tmp_path, capsys, monkeypatch):
+    from hotato import prove
+    target = {"kind": "livekit", "display": "livekit:x"}
+    with pytest.raises(ValueError, match="speakerphone_echo"):
+        prove.run_prove(contracts=str(pinned), replay={"target": target, "out_dir": str(tmp_path)},
+                        variants=1, noise=["speakerphone_echo"])
 
 
 # --- refusals before any request ------------------------------------------------------------------

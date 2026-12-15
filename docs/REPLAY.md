@@ -281,9 +281,9 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   leaves the machine. Without it the command exits 2 before any request.
 - **Cost.** Every contract, and every variant under `--variants N`, is one
   paid Vapi call, billed by Vapi to your account. The run prints how many
-  calls it will place before the first one. `--replay-max-calls N` (default
+  calls it will place before the first one: pinned calls and variants
+  together, and for `hotato ab` both agents. `--replay-max-calls N` (default
   20) refuses, with exit 2 and no call placed, a run that would place more.
-  `hotato ab` places calls for both agents.
 - **Timing.** The caller side is the pinned recording, byte for byte. Vapi's
   audio is placed on the same clock the way a client would play it: queued
   when it arrives, played at real-time speed, and dropped when Vapi sends a
@@ -484,8 +484,8 @@ the sum would pass full scale, so nothing clips.
 needs what the agent said a moment ago: each caller frame is sent with the
 agent's earlier output added, and the recorded caller channel holds that mix.
 That makes it the test for false barge-in from the agent hearing itself. It
-needs a `cmd:` or `ws://` target (a LiveKit or Pipecat target takes the whole
-call at once, and the run is refused with exit 2). A delay shorter than one
+needs a `cmd:`, `ws://` or `vapi:` target (a LiveKit or Pipecat target takes the
+whole call at once, and the run is refused with exit 2). A delay shorter than one
 replay frame is raised to one frame, and the delay used is the one recorded.
 
 Each row in the `variants` array then carries `scene` and, in `params`,

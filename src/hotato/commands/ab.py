@@ -29,8 +29,8 @@ def configure(p):
     p.add_argument("--replay-allow-remote", action="store_true")
     p.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
                    help="a vapi: agent places one paid call per contract and "
-                        "variant; refuse a side that would place more than N "
-                        "(default 20)")
+                        "variant; refuse a run that would place more than N, "
+                        "both agents together (default 20)")
     p.add_argument("--fail-on-worse", action="store_true",
                    help="exit 1 when B is worse and the interval excludes zero")
     p.add_argument("--format", choices=("text", "json"), default="text")

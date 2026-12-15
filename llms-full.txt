@@ -304,7 +304,9 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](docs/ADAPTER-STATUS.md) and [docs/
 | **A browser view for reviewers** | `hotato ui` is a local console with calls, recordings, transcripts, trends and a review queue. `hotato check` writes an HTML report. [UI](docs/LOCAL-UI.md), [reports](docs/REPORTS.md) |
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](docs/pipecat-observer.md), [LiveKit](docs/livekit-reporter.md) |
 | **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](docs/IMPROVE.md) |
+| **CI for an agent hosted on Vapi** | `--agent vapi:<assistantId>` replays a pinned call against your live assistant and scores the new one. Each replay is a paid Vapi call. [Replay](docs/REPLAY.md) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](docs/CI.md) |
+| **Background noise and echo** | `--noise babble,tv,wind,speakerphone_echo` adds synthesized scenes to your pinned calls. [Scenes](docs/REPLAY.md) |
 | **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](docs/SIMULATE.md), [load](docs/LOAD.md), [A/B](docs/AB.md) |
 | **Results in Langfuse, Phoenix, LangSmith or Braintrust** | OpenTelemetry export, opt-in. [OTel export](docs/OTEL-EXPORT.md) |
 | **Regulated call data** | Runs on your machine by default. No telemetry. Every network path is opt-in and listed. [Security packet](docs/SECURITY-PACKET.md) |
@@ -2334,9 +2336,9 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   leaves the machine. Without it the command exits 2 before any request.
 - **Cost.** Every contract, and every variant under `--variants N`, is one
   paid Vapi call, billed by Vapi to your account. The run prints how many
-  calls it will place before the first one. `--replay-max-calls N` (default
+  calls it will place before the first one: pinned calls and variants
+  together, and for `hotato ab` both agents. `--replay-max-calls N` (default
   20) refuses, with exit 2 and no call placed, a run that would place more.
-  `hotato ab` places calls for both agents.
 - **Timing.** The caller side is the pinned recording, byte for byte. Vapi's
   audio is placed on the same clock the way a client would play it: queued
   when it arrives, played at real-time speed, and dropped when Vapi sends a
@@ -2537,8 +2539,8 @@ the sum would pass full scale, so nothing clips.
 needs what the agent said a moment ago: each caller frame is sent with the
 agent's earlier output added, and the recorded caller channel holds that mix.
 That makes it the test for false barge-in from the agent hearing itself. It
-needs a `cmd:` or `ws://` target (a LiveKit or Pipecat target takes the whole
-call at once, and the run is refused with exit 2). A delay shorter than one
+needs a `cmd:`, `ws://` or `vapi:` target (a LiveKit or Pipecat target takes the
+whole call at once, and the run is refused with exit 2). A delay shorter than one
 replay frame is raised to one frame, and the delay used is the one recorded.
 
 Each row in the `variants` array then carries `scene` and, in `params`,
@@ -4327,9 +4329,10 @@ The suite is the pinned contracts under `--contracts` (see `hotato pin`).
 Each is replayed once as pinned and, with `--variants N`, as N caller-timing
 variants (earlier or later start, a shorter or longer turn, a pause, line
 noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a named
-acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair.
+acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair
+(under `speakerphone_echo` each agent hears its own echo on top).
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`; see [REPLAY.md](REPLAY.md)).
+`pipecat:`, `vapi:`; see [REPLAY.md](REPLAY.md)).
 
 ## What it reports
 
