@@ -300,8 +300,10 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   before the caller audio ends, a socket URL that is not `wss://` on
   `api.vapi.ai`, and an assistant that sends no sound at all are each a
   not-scorable contract (exit 1) with a one-line reason. So is a call in which
-  the machine running hotato falls more than 250 ms behind real time: the
-  receipt's `max_late_ms` says how far behind it got. After a failed call
+  hotato's own playback falls more than 250 ms behind real time; the reason
+  says by how much. A scored call's receipt carries `max_late_ms`, so a smaller
+  lag is on record too. A delay in receiving the assistant's audio cannot be
+  told apart from network latency and is not flagged. After a failed call
   hotato reads the call once (`GET /call/<id>`) and adds Vapi's own
   `endedReason` to that line. Every step has a timeout (`--replay-timeout`,
   default 10 s); nothing waits forever. Redirects and proxies are never
