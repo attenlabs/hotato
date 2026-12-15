@@ -230,6 +230,11 @@ def _check_socket_url(url: Any, base: str, loopback: bool) -> str:
 
 # --- the call ----------------------------------------------------------------------
 
+# How far behind real time this side may fall before the timing it would record
+# is its own delay and not the assistant's.
+_MAX_LATE_SEC = 0.25
+
+
 class _Playout:
     """Agent audio as a client plays it: queued on arrival, drained at real
     time, dropped on ``user-interrupted``."""
@@ -374,11 +379,18 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     t0 = clock()
     t0_box.append(t0)
     agent16 = bytearray()
+    latest = 0.0
     try:
         for i in range(n_frames):
             wait = t0 + i * dt - clock()
             if wait > 0:
                 sleep(wait)
+            latest = max(latest, clock() - (t0 + i * dt))
+            if latest > _MAX_LATE_SEC:
+                raise failed(
+                    f"this machine fell {latest * 1000:.0f} ms behind real time during the call, "
+                    "so its timing cannot be scored; run it again on a less busy machine",
+                    look_up=False)
             if errors:
                 raise failed(errors[0])
             frame = caller16[i * frame16:(i + 1) * frame16]
@@ -415,6 +427,7 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
         "audio_format": {"format": "pcm_s16le", "sample_rate": SAMPLE_RATE, "channels": 1},
         "agent_chunks": play.chunks, "agent_audio_bytes": play.received,
         "interruptions": play.interrupts, "events": events,
+        "max_late_ms": round(latest * 1000, 1),
     }
     if agent.count(0) == len(agent):
         what = "no audio" if not play.chunks else "only silence"

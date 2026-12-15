@@ -299,7 +299,9 @@ current behaviour, so a prompt or setting fix turns a red contract green.
 - **Failures.** A refused create (HTTP 4xx or 5xx), a socket that drops
   before the caller audio ends, a socket URL that is not `wss://` on
   `api.vapi.ai`, and an assistant that sends no sound at all are each a
-  not-scorable contract (exit 1) with a one-line reason. After a failed call
+  not-scorable contract (exit 1) with a one-line reason. So is a call in which
+  the machine running hotato falls more than 250 ms behind real time: the
+  receipt's `max_late_ms` says how far behind it got. After a failed call
   hotato reads the call once (`GET /call/<id>`) and adds Vapi's own
   `endedReason` to that line. Every step has a timeout (`--replay-timeout`,
   default 10 s); nothing waits forever. Redirects and proxies are never

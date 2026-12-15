@@ -184,36 +184,17 @@ class FakeVapi:
     def _talk(self, conn):
         time.sleep(0.1)  # the client rejects frames pipelined with its handshake
         lock = threading.Lock()
-        state = {"heard": 0, "yielded": False, "stop": False}
-        t0 = time.monotonic()
+        state = {"heard": 0, "yielded": False, "frames": 0}
 
-        def speak():
-            """Agent speech 0.2 s..1.8 s of the call, paced in real time."""
-            if self.mode == "burst":
-                time.sleep(0.2)
-                with lock:
-                    for k in range(int(1.6 * 50)):  # the whole sentence in one go
-                        _send_frame(conn, 0x2, _tone(k * FRAME, FRAME))
-                return
-            k = 0
-            while not state["stop"] and k < int(1.6 * 50):
-                time.sleep(max(0.0, 0.2 + k * 0.02 - (time.monotonic() - t0)))
-                if state["yielded"]:
-                    return
-                with lock:
-                    try:
-                        _send_frame(conn, 0x2, _tone(k * FRAME, FRAME))
-                    except OSError:
-                        return
-                k += 1
+        def speak(k):
+            """Agent speech 0.2 s..1.8 s of the call, on the caller's own frame
+            count, so a slow machine does not move it."""
+            if self.mode == "burst" and k == 10:
+                for j in range(80):  # the whole sentence in one go
+                    _send_frame(conn, 0x2, _tone(j * FRAME, FRAME))
+            elif self.mode in ("fixed", "buggy") and 10 <= k < 90 and not state["yielded"]:
+                _send_frame(conn, 0x2, _tone((k - 10) * FRAME, FRAME))
 
-        if self.mode in ("fixed", "buggy", "burst"):
-            threading.Thread(target=speak, daemon=True).start()
-        if self.mode == "drop":
-            def cut():
-                time.sleep(0.3)
-                conn.close()
-            threading.Thread(target=cut, daemon=True).start()
         if self.mode != "drop":
             with lock:
                 _send_frame(conn, 0x1, json.dumps({"type": "call-started"}).encode())
@@ -223,12 +204,16 @@ class FakeVapi:
                 return
             if op == 0x1:
                 self.hangups.append(json.loads(data))
-                state["stop"] = True
                 continue
             if op != 0x2:
                 continue
             self.received_bytes += len(data)
             self.received += data
+            if self.mode == "drop" and state["frames"] == 15:
+                return
+            with lock:
+                speak(state["frames"])
+            state["frames"] += 1
             pcm = struct.unpack(f"<{len(data) // 2}h", data)
             rms = math.sqrt(sum(x * x for x in pcm) / max(1, len(pcm)))
             state["heard"] = state["heard"] + 1 if rms > 1000 else 0
@@ -243,6 +228,7 @@ class FakeVapi:
 def vapi_env(monkeypatch, tmp_path):
     monkeypatch.setenv("VAPI_API_KEY", "test-key-not-real")
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(_vapi, "_MAX_LATE_SEC", 30.0)  # a busy test machine is not under test
     made = []
 
     def start(mode, **kw):
@@ -508,6 +494,23 @@ def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys):
     assert "before the caller audio ended" in r["not_scorable_reason"] or "mid-call" in r["not_scorable_reason"]
     assert "pipeline-error-test" in r["not_scorable_reason"]  # Vapi's own endedReason, looked up once
     assert fake.status_gets == 1
+
+
+def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, vapi_env, capsys, monkeypatch):
+    """A timing tool must not report its own delay as the assistant's."""
+    vapi_env("fixed")
+    monkeypatch.setattr(_vapi, "_MAX_LATE_SEC", 0.25)
+    real, n = time.sleep, []
+
+    def stall_once(sec):
+        n.append(sec)
+        real(sec + (0.6 if len(n) == 20 else 0.0))
+
+    monkeypatch.setattr(_vapi, "_sleep", stall_once)
+    assert _verify(pinned, tmp_path) == 1
+    r = _result(capsys)["results"][0]
+    assert r["passed"] is False and r["scorable"] is False
+    assert "behind real time" in json.dumps(r)
 
 
 def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, vapi_env, capsys):
