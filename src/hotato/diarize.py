@@ -1334,16 +1334,18 @@ def build_pyannote_backend() -> BackendFn:
         from pyannote.audio import Pipeline
     except Exception as exc:
         raise BackendUnavailable(
-            "the 'pyannote' diarizer requires the optional extra: "
-            "pip install 'hotato[diarize]' (missing dependency: "
-            f"{exc}). It also needs a Hugging Face token with the "
-            "speaker-diarization-community-1 conditions accepted. The dual-channel "
-            "path stays the reference; nothing falls back to a raw-mono guess."
+            "the 'pyannote' diarizer needs its extra, which is not installed "
+            f"({exc}). Install it: pip install 'hotato[diarize]' (Python 3.10 "
+            "or newer). Then accept the terms of "
+            "pyannote/speaker-diarization-community-1 on Hugging Face and set "
+            "HF_TOKEN (one time; steps: "
+            "https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md). Nothing falls "
+            "back to a raw-mono guess; a two-channel file needs none of this."
         ) from exc
 
     token = (
-        os.environ.get("HUGGINGFACE_TOKEN")
-        or os.environ.get("HF_TOKEN")
+        os.environ.get("HF_TOKEN")
+        or os.environ.get("HUGGINGFACE_TOKEN")
         or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     )
     model_id = os.environ.get(
@@ -1352,7 +1354,11 @@ def build_pyannote_backend() -> BackendFn:
     from .setup_doctor import require_weights
 
     try:
-        require_weights(model_id, "download it once with huggingface_hub")
+        require_weights(
+            model_id,
+            "HOTATO_ALLOW_MODEL_DOWNLOAD=1 hotato check FILE --trust-only "
+            "--diarize once, with HF_TOKEN set",
+        )
     except ValueError as exc:
         raise BackendUnavailable(str(exc)) from exc
     try:
@@ -1368,9 +1374,11 @@ def build_pyannote_backend() -> BackendFn:
     except Exception as exc:
         raise BackendUnavailable(
             "the '[diarize]' extra is installed but the pyannote pipeline "
-            f"{model_id!r} could not be loaded. The weights are GATED on Hugging "
-            "Face: accept the model conditions and set HUGGINGFACE_TOKEN (or "
-            "HF_TOKEN). After the one-time download it runs offline. "
+            f"{model_id!r} could not be loaded. Most likely: the model terms "
+            "are not accepted on Hugging Face (open the model page while "
+            "signed in and accept them) or HF_TOKEN is missing or wrong"
+            + (" (no token is set)" if not token else "")
+            + ". After the one-time download it runs offline. "
             f"(underlying: {exc})"
         ) from exc
 

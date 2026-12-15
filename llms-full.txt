@@ -6057,23 +6057,38 @@ after scoring and never fed back into it.
 
 ## Quickstart
 
-```bash
-# Install the default (local, offline) diarizer extra, plus a Hugging Face token
-# with the gated model conditions accepted (one-time download, then offline):
-pip install 'hotato[diarize]'
-export HUGGINGFACE_TOKEN=hf_...            # accept the model card conditions first
+What you need, once: Python 3.10 or newer, a free Hugging Face account, and
+room for the `[diarize]` extra, which installs torch (hundreds of megabytes to several gigabytes, depending on the build).
+A two-channel file needs none of this.
 
-# Check first whether the mono is confidently separable (no scoring):
-hotato check call.wav --trust-only --diarize            # -> high / low / refuse tier
+1. Install the extra.
+   ```bash
+   pip install 'hotato[diarize]'
+   ```
+2. On Hugging Face, signed in, open `pyannote/speaker-diarization-community-1`
+   and accept its terms. Then create a read token in your account settings.
+3. Download the weights once, with the token set. After that the run is
+   offline.
+   ```bash
+   export HF_TOKEN=hf_...
+   export HOTATO_ALLOW_MODEL_DOWNLOAD=1
+   hotato check call.wav --trust-only --diarize
+   ```
+   `--trust-only` scores nothing: it prints the tier (`high`, `low` or
+   `refuse`) for this file and the signals behind it.
+4. Score the mono and pin it:
+   ```bash
+   hotato contract create --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts
+   ```
 
-# Score the mono and pin it:
-hotato contract create --mono call.wav --diarize --onset 3.0 --expect yield --id mono-001 --out contracts   # diarized-mono verdict
-```
+Plain `hotato check call.wav` on a mono file still runs: it reports silence
+timing only and prints the line that points here. If a step is missing,
+`--diarize` exits `2` with a one-line error that names the step (extra not
+installed, terms not accepted or no token, weights not downloaded). Nothing
+falls back to scoring the raw mono.
 
 The confidence gate below runs before scoring: a file that is not
 confidently separable is refused with exit `2` and no bundle is written.
-Without the extra (or the token/model), `--diarize` exits `2` with a clean
-error -- it always requires the diarizer to run before scoring.
 
 ## Backends and extras
 

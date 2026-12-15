@@ -760,3 +760,79 @@ def test_injection_beats_masking_on_a_sub_second_talk_over():
     assert injected.talk_over_sec == pytest.approx(true_overlap, abs=hop / sr), (
         f"injected talk_over {injected.talk_over_sec:.3f}s should equal the "
         f"timeline's own {true_overlap:.3f}s")
+
+
+# --- first-run messages ------------------------------------------------------
+
+def test_missing_extra_message_names_the_three_steps(monkeypatch):
+    """With the extra absent the one-line error says what to install, then the
+    Hugging Face terms and token, and that a two-channel file needs none of it."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "torch", None)  # import raises ImportError
+    with pytest.raises(BackendUnavailable) as ei:
+        D.build_pyannote_backend()
+    msg = str(ei.value)
+    assert "pip install 'hotato[diarize]'" in msg
+    assert "HF_TOKEN" in msg and "terms" in msg
+    assert "two-channel" in msg
+    assert "\n" not in msg
+
+
+def test_uncached_weights_message_names_the_one_time_download(monkeypatch, tmp_path):
+    """Extra installed but weights not cached: the error names the command that
+    downloads them once, and the token, instead of a bare library hint."""
+    import sys
+    import types
+
+    fake_torch = types.ModuleType("torch")
+    fake_pa = types.ModuleType("pyannote.audio")
+    fake_pa.Pipeline = object
+    fake_p = types.ModuleType("pyannote")
+    fake_p.audio = fake_pa
+    monkeypatch.setitem(sys.modules, "numpy", types.ModuleType("numpy"))
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "pyannote", fake_p)
+    monkeypatch.setitem(sys.modules, "pyannote.audio", fake_pa)
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.delenv("HOTATO_ALLOW_MODEL_DOWNLOAD", raising=False)
+    monkeypatch.delenv("HOTATO_DIARIZE_MODEL", raising=False)
+    with pytest.raises(BackendUnavailable) as ei:
+        D.build_pyannote_backend()
+    msg = str(ei.value)
+    assert "HOTATO_ALLOW_MODEL_DOWNLOAD=1" in msg and "HF_TOKEN" in msg
+
+
+def test_failed_load_message_points_at_terms_and_token(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    class _Pipe:
+        @staticmethod
+        def from_pretrained(*a, **k):
+            raise OSError("401 gated")
+
+    fake_pa = types.ModuleType("pyannote.audio")
+    fake_pa.Pipeline = _Pipe
+    fake_p = types.ModuleType("pyannote")
+    fake_p.audio = fake_pa
+    monkeypatch.setitem(sys.modules, "numpy", types.ModuleType("numpy"))
+    monkeypatch.setitem(sys.modules, "torch", types.ModuleType("torch"))
+    monkeypatch.setitem(sys.modules, "pyannote", fake_p)
+    monkeypatch.setitem(sys.modules, "pyannote.audio", fake_pa)
+    monkeypatch.setenv("HOTATO_ALLOW_MODEL_DOWNLOAD", "1")
+    for v in ("HUGGINGFACE_TOKEN", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        monkeypatch.delenv(v, raising=False)
+    with pytest.raises(BackendUnavailable) as ei:
+        D.build_pyannote_backend()
+    msg = str(ei.value)
+    assert "terms are not accepted" in msg and "no token is set" in msg
+
+
+def test_check_on_a_mono_file_prints_the_diarize_next_step(tmp_path):
+    from hotato import autopsy
+
+    c, a = _channels(caller_segments=[(3.0, 3.7)], agent_segments=[(0.2, 5.8)])
+    mp = _write_mono_sum(tmp_path / "mono.wav", c, a)
+    text = autopsy.render_text(autopsy.run_autopsy(str(mp))[0])
+    assert "--trust-only --diarize" in text and "hotato[diarize]" in text

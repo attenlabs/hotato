@@ -140,6 +140,15 @@ MONO_SCOPE_NOTE = (
     "two-channel recording (caller and agent on separate channels)."
 )
 
+# One extra line printed by `hotato check` (text output only) for a mono file: the
+# way to get talk-over from it, and what that path needs before it can run.
+MONO_DIARIZE_HINT = (
+    "To score talk-over from this mono file, run: hotato check FILE --trust-only "
+    "--diarize (needs pip install 'hotato[diarize]' and a free Hugging Face "
+    "token; steps: "
+    "https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md)."
+)
+
 # incident kind key (the cost-config key + JSON `kind_key`) -> display label
 _KIND_LABELS = {
     "barge-in": "BARGE-IN",
@@ -829,6 +838,7 @@ def render_text(result: dict) -> str:
     ]
     if result["mode"] == "mono":
         lines.append(f"  {MONO_SCOPE_NOTE}")
+        lines.append(f"  {MONO_DIARIZE_HINT}")
     mapping = result.get("channel_mapping")
     if mapping and mapping["caller_channel"] is not None:
         lines.append(_channels.mapping_line(mapping))
