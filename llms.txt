@@ -33,11 +33,13 @@ Built to be called by an AI agent mid-task, as a CLI: `--format json` on every
 scoring command, exit codes 0 pass / 1 fail / 2 refuse to guess, one error
 shape.
 
-On a hosted Vapi or Retell assistant, `hotato prove` re-scores a recording, not
-the live assistant: make the change, place the call again, pull the new
-recording and pin it as a new contract (docs/RECAPTURE.md). Automatic replay
-(`--replay-agent`) needs an agent CI can run: LiveKit, Pipecat or a local
-process.
+By itself, `hotato prove` re-scores a recording. `--replay-agent TARGET` replays
+the pinned caller against the agent: a local process, LiveKit, Pipecat, or an
+agent hosted on Vapi (`vapi:<assistantId>`) or ElevenLabs (`elevenlabs:<agentId>`).
+The two hosted targets need `--replay-allow-remote` and that vendor's key; each
+replay is billed by the vendor and sends it the caller audio, so ask the user
+before running one (docs/REPLAY.md). On Retell, place the call again, pull the
+new recording and pin it as a new contract (docs/RECAPTURE.md).
 
 Hosted dashboards and managed test runs instead of a local CLI: see
 docs/COMPARE.md.

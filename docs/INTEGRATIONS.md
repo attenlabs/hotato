@@ -29,12 +29,17 @@ The record is a plain JSON transcript file you can read next to the score.
 
 ## Hosted Vapi and Retell: proving a fix
 
-`hotato prove` re-scores the recording a contract was pinned from; it does not
-call a hosted assistant. On Vapi or Retell, make the change, place the call
-again, pull the new recording (`hotato scan --from vapi --call-id NEW_CALL_ID`,
-or `--from retell`), and pin it as a new contract with the same limits
-([RECAPTURE.md](RECAPTURE.md)). Automatic replay with `--replay-agent` needs an
-agent that CI can run: LiveKit, Pipecat or a local process ([REPLAY.md](REPLAY.md)).
+By itself, `hotato prove` re-scores the recording a contract was pinned from.
+
+On Vapi, add `--replay-agent vapi:<assistantId> --replay-allow-remote` with your
+key in `VAPI_API_KEY`: it replays the pinned caller against your assistant and
+scores the new call. Each replay is a paid Vapi call, and the caller audio is
+sent to Vapi. It was tested on a local stand-in, not a live account
+([REPLAY.md](REPLAY.md#vapi-hosted)).
+
+On Retell, make the change, place the call again, pull the new recording
+(`hotato scan --from retell --call-id NEW_CALL_ID`), and pin it as a new contract
+with the same limits ([RECAPTURE.md](RECAPTURE.md)).
 
 ## ElevenLabs Agents
 

@@ -38,7 +38,7 @@ A single call by id:
 hotato scan --from vapi --call-id CALL_ID --expect yield
 ```
 
-Scoring is offline once the recording is on disk. The only network call is the
+Scoring is offline once the recording is on disk. The only network call `scan` makes is the
 direct download of the recording from Vapi to your machine.
 
 Gate CI on what you pinned:
@@ -47,12 +47,18 @@ Gate CI on what you pinned:
 hotato prove --contracts contracts
 ```
 
-This re-scores the recording you pinned. On a hosted Vapi assistant, `prove`
-does not call your live assistant, so CI stays red until a new recording is
-scored: make the change in Vapi, place the call again, pull the new recording
-(`hotato scan --from vapi --call-id NEW_CALL_ID`), and pin it as a new contract
-with the same limits ([`docs/RECAPTURE.md`](../../docs/RECAPTURE.md)).
-Automatic replay needs an agent that CI can run: LiveKit, Pipecat or a local
-process (`--replay-agent`, [`docs/REPLAY.md`](../../docs/REPLAY.md)).
+This re-scores the recording you pinned, so it stays red after a fix. To test
+the assistant itself, replay the pinned caller against it:
+
+```bash
+export VAPI_API_KEY=...
+hotato prove --contracts contracts --replay-agent vapi:ASSISTANT_ID --replay-allow-remote
+```
+
+Each replay is a paid Vapi call, and the caller audio is sent to Vapi. It was
+tested on a local stand-in, not a live account
+([`docs/REPLAY.md`](../../docs/REPLAY.md#vapi-hosted)). To prove a fix from a call
+you place yourself instead, follow
+[`docs/RECAPTURE.md`](../../docs/RECAPTURE.md).
 
 See [`docs/CI.md`](../../docs/CI.md) for the workflow file.
