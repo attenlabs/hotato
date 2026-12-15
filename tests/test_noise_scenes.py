@@ -259,3 +259,336 @@ def test_no_flag_path_matches_explicit_none(contracts, tmp_path, monkeypatch):
 def _replay_opts(tmp_path):
     return {"target": _replay.parse_target(f"cmd:{sys.executable} {FAKE_AGENT} --fixed"),
             "out_dir": str(tmp_path / "again")}
+
+
+# --- documented ranges, drawn many times ---------------------------------------------
+# These pin the numbers the docs state (docs/REPLAY.md), not the module's own tables.
+
+_DOC_SNR = {"babble": (6, 18), "tv": (8, 20), "wind": (5, 18)}
+
+
+@pytest.mark.parametrize("scene", sorted(_DOC_SNR))
+def test_documented_snr_range_is_reached_at_both_ends_and_never_left(scene):
+    lo, hi = _DOC_SNR[scene]
+    seen = {N.plan_scene(scene, s, i)["snr_db"] for s in range(12) for i in range(40)}
+    assert min(seen) == lo and max(seen) == hi
+    assert all(isinstance(v, int) for v in seen)
+
+
+def test_documented_echo_range_is_reached_at_both_ends_and_never_left():
+    plans = [N.plan_scene("speakerphone_echo", s, i) for s in range(12) for i in range(40)]
+    delays = {p["delay_ms"] for p in plans}
+    atten = {p["atten_db"] for p in plans}
+    assert min(delays) == 40 and max(delays) == 150 and all(d % 10 == 0 for d in delays)
+    assert min(atten) == -25 and max(atten) == -12
+    assert all(isinstance(p["delay_ms"], int) and isinstance(p["atten_db"], int) for p in plans)
+    assert all(1 <= p["scene_seed"] < 2 ** 31 for p in plans)
+
+
+def test_the_four_scene_names_and_the_echo_split_are_as_documented():
+    assert N.SCENES == ("babble", "tv", "wind", "speakerphone_echo")
+    assert N.NOISE_SCENES == ("babble", "tv", "wind") and N.ECHO_SCENE == "speakerphone_echo"
+    with pytest.raises(ValueError):
+        N.synth("speakerphone_echo", 100, RATE, 1)
+
+
+def _peak_rate_per_sec(env, rate):
+    peaks = sum(1 for i in range(1, len(env) - 1) if env[i - 1] < env[i] >= env[i + 1]
+                and env[i] > env[i - 1] + 1e-9)
+    return peaks / (len(env) / rate)
+
+
+def test_babble_uses_five_to_eight_streams_each_modulated_at_three_to_six_hz(monkeypatch):
+    import copy
+    real = N._syllabic_envelope
+    calls, rates = [], []
+
+    def spy(n, rate, r, **kw):
+        probe = copy.deepcopy(r)  # same draws, but always talking: the modulation alone
+        rates.append(_peak_rate_per_sec(real(n, rate, probe, **{**kw, "always_on": True}), rate))
+        calls.append(1)
+        return real(n, rate, r, **kw)
+
+    monkeypatch.setattr(N, "_syllabic_envelope", spy)
+    counts = set()
+    for seed in range(40):
+        calls.clear()
+        N._babble(8000, 800, __import__("random").Random(seed))
+        counts.add(len(calls))
+    assert counts == {5, 6, 7, 8}
+    # a 10 s probe window per stream would be slow: 800 Hz x 10 s is enough to count peaks
+    assert rates and all(2.5 <= f <= 6.5 for f in rates), (min(rates), max(rates))
+    assert max(rates) > 5.0 and min(rates) < 3.5  # the whole 3-6 Hz span is used, not one value
+
+
+def test_wind_gusts_are_slow(monkeypatch):
+    rate = 2000
+    w = N.synth("wind", rate * 60, rate, 4)
+    win = rate // 20
+    env = [math.sqrt(sum(v * v for v in w[i:i + win]) / win) for i in range(0, len(w) - win, win)]
+    mean = sum(env) / len(env)
+    dev = [e - mean for e in env]
+    step = 20.0  # envelope samples per second
+
+    def power(f):
+        re = sum(d * math.cos(2 * math.pi * f * k / step) for k, d in enumerate(dev))
+        im = sum(d * math.sin(2 * math.pi * f * k / step) for k, d in enumerate(dev))
+        return re * re + im * im
+    slow = sum(power(f / 20.0) for f in range(1, 45))      # 0.05-2.2 Hz
+    fast = sum(power(f / 4.0) for f in range(13, 40))      # 3.25-10 Hz
+    assert slow > 20 * fast
+
+
+def test_tv_has_a_tonal_bed_under_modulated_speech_band_noise():
+    tv = N.synth("tv", RATE * 4, RATE, 3)
+    assert abs(N._rms(tv) - N._rms(N.synth("tv", RATE * 4, RATE, 3))) == 0
+    talk_only = N._speech_band(N._modulated_streams(
+        RATE * 4, RATE, __import__("random").Random(3), 2, on_range=(1.0, 3.0),
+        off_range=(0.1, 0.5), depth=0.7), RATE)
+    assert tv != talk_only and len(tv) == len(talk_only)
+
+
+# --- the scale-down that keeps a loud caller from clipping -------------------------------
+
+def test_a_loud_caller_is_scaled_down_by_exactly_what_it_takes_to_stay_at_099():
+    x = [0.98 * math.sin(2 * math.pi * 220 * i / RATE) for i in range(RATE * 2)]
+    pl = N.plan_scene("babble", 3, 0)
+    mixed = ch.mix_at_snr(x, N.synth("babble", len(x), RATE, pl["scene_seed"]),
+                          float(pl["snr_db"]), RATE)
+    peak = max(abs(v) for v in mixed)
+    assert peak > 0.99  # without the scale-down this would clip
+    y = N.apply_scene(x, RATE, pl)
+    assert max(abs(v) for v in y) == pytest.approx(0.99, abs=1e-9)
+    assert all(abs(a - b * 0.99 / peak) < 1e-9 for a, b in zip(y, mixed))
+
+
+def test_a_quiet_caller_is_not_touched_by_the_scale_down():
+    x = [0.2 * math.sin(2 * math.pi * 220 * i / RATE) for i in range(RATE * 2)]
+    pl = N.plan_scene("wind", 3, 1)
+    mixed = ch.mix_at_snr(x, N.synth("wind", len(x), RATE, pl["scene_seed"]),
+                          float(pl["snr_db"]), RATE)
+    assert max(abs(v) for v in mixed) <= 0.99
+    assert N.apply_scene(x, RATE, pl) == mixed
+
+
+# --- which scene goes to which variant ----------------------------------------------------
+
+def test_scene_i_is_the_listed_scene_i_mod_len_with_its_own_plan():
+    order = ["wind", "speakerphone_echo", "babble", "tv"]
+    plan = V.plan_variants(9, 21, order)
+    for i, spec in enumerate(plan):
+        assert spec["scene"]["scene"] == order[i % 4]
+        assert spec["scene"] == N.plan_scene(order[i % 4], 21, i)
+    other = V.plan_variants(9, 22, order)
+    assert [s["scene"]["scene_seed"] for s in plan] != [s["scene"]["scene_seed"] for s in other]
+
+
+def test_run_variants_replays_the_scene_each_variant_was_planned_with(contracts, tmp_path):
+    tgt = _replay.parse_target(f"cmd:{sys.executable} {FAKE_AGENT} --fixed")
+    res = V.run_variants(contracts, {"target": tgt, "out_dir": str(tmp_path)}, 4,
+                         noise=["tv", "wind"])
+    assert [r["scene"] for r in res["variants"]] == ["tv", "wind", "tv", "wind"]
+    assert [r["params"]["noise_scene"]["scene"] for r in res["variants"]] == ["tv", "wind", "tv", "wind"]
+
+
+# --- noise and the cap travel through ab, improve, the SDK and MCP -------------------------
+
+def _two_contracts(tmp_path, contracts, *, mono_copies=0):
+    import shutil
+    d = tmp_path / "suite"
+    d.mkdir()
+    src = next(p for p in sorted(os.listdir(contracts)) if p.endswith(".hotato"))
+    shutil.copytree(os.path.join(contracts, src), d / "a.hotato")
+    for k in range(mono_copies):
+        shutil.copytree(os.path.join(contracts, src), d / f"m{k}.hotato")
+        cj = d / f"m{k}.hotato" / "contract.json"
+        doc = json.loads(cj.read_text())
+        doc["source"]["recording_type"] = "diarized-mono"
+        cj.write_text(json.dumps(doc))
+    return str(d)
+
+
+def test_ab_hands_noise_and_the_cap_to_both_agents_and_the_trials(contracts, tmp_path, monkeypatch):
+    from hotato import ab
+    seen = []
+    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise:
+                        seen.append((replay["max_calls"], variants, list(noise or []))) or {"x/pinned": True})
+    agent = f"cmd:{sys.executable} {FAKE_AGENT} --fixed"
+    res = ab.run_ab(contracts, agent, agent, variants=2, noise=["babble", "tv"], max_calls=7,
+                    out_dir=str(tmp_path / "o"))
+    assert seen == [(7, 2, ["babble", "tv"])] * 2
+    assert res["noise"] == ["babble", "tv"]
+    assert "noise" not in ab.run_ab(contracts, agent, agent, out_dir=str(tmp_path / "p"))
+
+
+def test_ab_cli_passes_the_flags_through(contracts, tmp_path, monkeypatch, capsys):
+    from hotato import ab
+    got = {}
+
+    def fake(c, a, b, **kw):
+        got.update(kw)
+        return {"verdict": "no_difference_detected"}
+
+    monkeypatch.setattr(ab, "run_ab", fake)
+    monkeypatch.setattr(ab, "render_md", lambda r: "")
+    monkeypatch.setattr(ab, "render_text", lambda r: "")
+    assert cli.main(["ab", "--contracts", contracts, "--agent-a", "cmd:x", "--agent-b", "cmd:y",
+                     "--variants", "3", "--noise", "wind,tv", "--replay-max-calls", "9",
+                     "--replay-allow-remote", "--out", str(tmp_path / "o")]) == 0
+    assert got["noise"] == ["wind", "tv"] and got["max_calls"] == 9
+    assert got["variants"] == 3 and got["allow_remote"] is True
+
+
+def test_ab_refuses_noise_without_variants(contracts):
+    from hotato import ab
+    with pytest.raises(ValueError, match="--variants"):
+        ab.run_ab(contracts, "cmd:x", "cmd:y", noise=["tv"])
+
+
+def test_improve_runs_every_round_with_the_same_noise(contracts, tmp_path, monkeypatch):
+    from hotato import ab, improve
+    cfg = tmp_path / "cfg.txt"
+    cfg.write_text("a\n")
+    seen = []
+    results = iter([{"x/pinned": False}, {"x/pinned": True}])
+    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise:
+                        seen.append((variants, list(noise or []))) or next(results))
+    improve.run_improve(contracts, str(cfg), f"cmd:{sys.executable} {FAKE_AGENT} {{config}}",
+                        lambda ctx: {"config": "b\n", "rationale": "r"}, rounds=1, variants=2,
+                        noise=["wind"], out_dir=str(tmp_path / "o"))
+    assert seen == [(2, ["wind"]), (2, ["wind"])]  # the baseline and the candidate
+    with pytest.raises(ValueError, match="--variants"):
+        improve.run_improve(contracts, str(cfg), "cmd:x {config}", lambda c: None,
+                            noise=["wind"], out_dir=str(tmp_path / "p"))
+
+
+def test_improve_cli_passes_noise_through(contracts, tmp_path, monkeypatch):
+    from hotato import improve
+    got = {}
+
+    def fake(*a, **kw):
+        got.update(kw)
+        return {"improved": False}
+
+    monkeypatch.setattr(improve, "run_improve", fake)
+    monkeypatch.setattr(improve, "make_proposer", lambda spec: None)
+    monkeypatch.setattr(improve, "render_text", lambda r: "")
+    assert cli.main(["improve", "--contracts", contracts, "--config", "c", "--agent", "cmd:x {config}",
+                     "--variants", "2", "--noise", "tv", "--out", str(tmp_path / "o")]) == 0
+    assert got["noise"] == ["tv"] and got["variants"] == 2
+
+
+def test_prove_cli_passes_noise_and_the_cap_to_the_run(contracts, tmp_path, monkeypatch):
+    from hotato import prove
+    got = {}
+
+    def fake(**kw):
+        got.update(kw)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(prove, "run_prove", fake)
+    _prove(contracts, tmp_path / "z", ["--noise", "babble", "--replay-max-calls", "5"], n=2)
+    assert got["noise"] == ["babble"] and got["replay"]["max_calls"] == 5 and got["variants"] == 2
+
+
+def test_sdk_replay_hands_max_calls_to_the_verifier(contracts, tmp_path, monkeypatch):
+    from hotato import contract, sdk
+    got = {}
+    real = contract.verify_contracts
+    monkeypatch.setattr(contract, "verify_contracts",
+                        lambda path, **kw: got.update(kw["replay"]) or real(path, **kw))
+    sdk.replay(contracts, f"cmd:{sys.executable} {FAKE_AGENT} --fixed", max_calls=6,
+               out_dir=str(tmp_path / "o"))
+    assert got["max_calls"] == 6
+
+
+def test_sdk_replay_cap_refuses_a_hosted_run_before_any_request(contracts, tmp_path, monkeypatch):
+    from hotato import sdk
+    suite = _two_contracts(tmp_path, contracts)
+    shutil_copy = __import__("shutil").copytree
+    shutil_copy(os.path.join(suite, "a.hotato"), os.path.join(suite, "b.hotato"))
+    monkeypatch.setenv("VAPI_API_KEY", "k")
+    monkeypatch.setenv("HOTATO_VAPI_API_BASE", "http://127.0.0.1:9")  # nothing listens: any request would fail
+    with pytest.raises(ValueError, match="would place 2 Vapi calls, more than --replay-max-calls 1"):
+        sdk.replay(suite, "vapi:asst-0123456789", max_calls=1, out_dir=str(tmp_path / "o"))
+
+
+def test_mcp_ab_and_tune_carry_noise_into_the_command(monkeypatch):
+    from hotato import commands, mcp_tools
+    monkeypatch.setattr(commands, "registered_names",
+                        lambda: frozenset({"ab", "improve", "simulate", "persona"}))
+    tool = mcp_tools.get_tool("improve")
+    ab_argv = mcp_tools.build_argv(tool, {"contracts": "c", "agent_a": "cmd:a", "agent_b": "cmd:b",
+                                          "variants": 3, "noise": "babble,tv"})[0]
+    assert ab_argv[ab_argv.index("--noise") + 1] == "babble,tv"
+    assert ab_argv[ab_argv.index("--variants") + 1] == "3"
+    tune_argv = mcp_tools.build_argv(tool, {"mode": "tune", "contracts": "c", "agent": "cmd:a {config}",
+                                            "config": "p", "variants": 2, "noise": "wind"})[0]
+    assert tune_argv[tune_argv.index("--noise") + 1] == "wind"
+
+
+# --- the call budget counts only what is replayed --------------------------------------------
+
+def test_a_diarized_mono_contract_is_not_counted_in_the_call_budget(contracts, tmp_path, capsys):
+    from hotato import contract, replay_hosted
+    suite = _two_contracts(tmp_path, contracts, mono_copies=2)
+    bundles = contract.discover_bundles(suite)
+    assert len(bundles) == 3 and contract.count_replayable(bundles) == 1
+    target = {"kind": "vapi", "paid_calls": True}
+    replay = {"target": target, "max_calls": 1}
+    replay_hosted.reserve_calls([replay], suite)  # 1 replayable contract: inside a cap of 1
+    err = capsys.readouterr().err
+    assert "places 1 paid Vapi call (cap 1" in err and replay["calls_reserved"] is True
+    # and with variants: 1 contract x (1 + 2) = 3 calls, not 9
+    with pytest.raises(ValueError, match="would place 3 Vapi calls, more than --replay-max-calls 2"):
+        replay_hosted.reserve_calls([{"target": target, "max_calls": 2}], suite, variants=2)
+
+
+def test_the_variants_lane_counts_only_replayable_contracts(contracts, tmp_path, monkeypatch, capsys):
+    suite = _two_contracts(tmp_path, contracts, mono_copies=1)
+    monkeypatch.setenv("VAPI_API_KEY", "k")
+    monkeypatch.setenv("HOTATO_VAPI_API_BASE", "http://127.0.0.1:9")
+    tgt = _replay.parse_target("vapi:asst-0123456789")
+    res = V.run_variants(suite, {"target": tgt, "out_dir": str(tmp_path / "o"), "max_calls": 2}, 2)
+    assert "places 2 Vapi calls (cap 2" in capsys.readouterr().err
+    assert [s["contract"] for s in res["skipped"]] and len(res["variants"]) == 2
+
+
+# --- the echo scene is refused wherever it cannot be fed back -------------------------------------
+
+@pytest.mark.parametrize("kind", ["livekit", "pipecat"])
+def test_echo_is_refused_for_both_stack_targets_by_the_variants_lane(contracts, tmp_path, kind):
+    with pytest.raises(ValueError, match="speakerphone_echo"):
+        V.run_variants(contracts, {"target": {"kind": kind, "display": kind}, "out_dir": str(tmp_path)},
+                       2, noise=["babble", "speakerphone_echo"])
+
+
+@pytest.mark.parametrize("kind", ["livekit", "pipecat"])
+def test_echo_is_refused_for_both_stack_targets_by_prove(contracts, tmp_path, kind):
+    from hotato import prove
+    with pytest.raises(ValueError, match="speakerphone_echo"):
+        prove.run_prove(contracts=contracts, variants=2, noise=["speakerphone_echo"],
+                        replay={"target": {"kind": kind, "display": kind}, "out_dir": str(tmp_path)})
+
+
+@pytest.mark.parametrize("kind", ["livekit", "pipecat"])
+@pytest.mark.parametrize("side", ["a", "b"])
+def test_echo_is_refused_for_both_stack_targets_by_ab_on_either_side(contracts, tmp_path,
+                                                                      monkeypatch, kind, side):
+    from hotato import ab
+
+    def opts(target, out_dir, pace, allow_remote, max_calls=None):
+        picked = kind if target == side else "cmd"
+        return {"target": {"kind": picked, "display": picked}, "out_dir": out_dir, "max_calls": None}
+
+    monkeypatch.setattr(ab, "_replay_opts", opts)
+    monkeypatch.setattr(ab, "collect_trials", lambda *a, **k: pytest.fail("ran before refusing"))
+    with pytest.raises(ValueError, match="speakerphone_echo"):
+        ab.run_ab(contracts, "a", "b", variants=2, noise=["speakerphone_echo"], out_dir=str(tmp_path))
+
+
+def test_echo_is_allowed_for_a_cmd_ws_and_hosted_target():
+    for kind in ("cmd", "ws", "vapi", "elevenlabs"):
+        V.check_noise_target(["speakerphone_echo"], {"kind": kind})
+    V.check_noise_target(["babble"], {"kind": "livekit"})
+    V.check_noise_target(None, {"kind": "pipecat"})

@@ -1601,7 +1601,8 @@ def _contract_replay_options(args):
             "--replay needs --agent TARGET: cmd:<command> for a local agent "
             "process, livekit:ws://host:port for a LiveKit Agents room, "
             "pipecat:ws://host:port for a Pipecat bot, vapi:<assistantId> for an "
-            "assistant hosted on Vapi, or ws://host:port/path for a "
+            "assistant hosted on Vapi, elevenlabs:<agentId> for an agent hosted "
+            "on ElevenLabs, or ws://host:port/path for a "
             "hotato.replay.v1 bridge")
     target = _replay.parse_target(
         agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
@@ -3837,10 +3838,14 @@ def build_parser(include_registered: bool = True,
                          "Agents room; hotato[livekit]), pipecat:ws://host:port "
                          "(a Pipecat bot on a WebSocket transport; "
                          "hotato[pipecat]) or ws://host:port/path (a "
-                         "hotato.replay.v1 bridge) or vapi:<assistantId> (an "
+                         "hotato.replay.v1 bridge), vapi:<assistantId> (an "
                          "assistant hosted on Vapi: one paid call per "
                          "contract, needs --replay-allow-remote and "
-                         "VAPI_API_KEY). Requires --replay")
+                         "VAPI_API_KEY) or elevenlabs:<agentId> (an agent "
+                         "hosted on ElevenLabs Agents: one billed "
+                         "conversation per contract, needs "
+                         "--replay-allow-remote and ELEVENLABS_API_KEY). "
+                         "Requires --replay")
     cv.add_argument("--replay-out", default=None, metavar="DIR",
                     help="where the new recordings are written, one "
                          "<id>.wav per contract (default hotato-replay/)")
@@ -3858,12 +3863,13 @@ def build_parser(include_registered: bool = True,
                     help="seconds to wait for the agent's answer to one frame "
                          "(default 10)")
     cv.add_argument("--replay-allow-remote", action="store_true",
-                    help="allow a non-loopback wss:// replay target or a vapi: "
-                         "target (sends the pinned caller audio off this "
+                    help="allow a non-loopback wss:// replay target or a vapi: or "
+                         "elevenlabs: target (sends the pinned caller audio off this "
                          "machine)")
     cv.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
-                    help="a vapi: target places one paid call per contract; "
-                         "refuse a run that would place more than N (default 20)")
+                    help="a vapi: or elevenlabs: target places one billed call per "
+                         "contract; refuse a run that would place more than N "
+                         "(default 20)")
     cv.set_defaults(func=_cmd_contract_verify)
 
     ci_ = ctsub.add_parser(
@@ -4964,11 +4970,12 @@ def build_parser(include_registered: bool = True,
     pv.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"],
                     help="replay pacing (default lockstep)")
     pv.add_argument("--replay-allow-remote", action="store_true",
-                    help="allow a non-loopback wss:// replay target or a vapi: target")
+                    help="allow a non-loopback wss:// replay target or a vapi: or "
+                         "elevenlabs: target")
     pv.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
-                    help="a vapi: target places one paid call per contract (and "
-                         "per variant); refuse a run that would place more "
-                         "than N in all (default 20)")
+                    help="a vapi: or elevenlabs: target places one billed call per "
+                         "contract (and per variant); refuse a run that would "
+                         "place more than N in all (default 20)")
     pv.add_argument("--variants", type=int, default=None, metavar="N",
                     help="also replay N caller-timing variants of each pinned "
                          "call (earlier/later start, shorter/longer turn, a "

@@ -84,6 +84,19 @@ def test_ab_buggy_vs_fixed(contracts, tmp_path, capsys):
     assert (tmp_path / "o" / "ab.json").exists() and (tmp_path / "o" / "ab.md").exists()
 
 
+@pytest.mark.parametrize("kind,first", [("vapi", None), ("elevenlabs", None), ("cmd", False), ("ws", False)])
+def test_a_failed_variant_call_is_left_out_of_ab_only_for_a_hosted_agent(monkeypatch, kind, first):
+    """A vendor outage says nothing about the agent; a local agent that dies did fail. prove fails on both."""
+    from hotato import contract, variants
+    failed = dict(contract="c", id="v0", kind="gain", params={}, held=False, replay_failed=True, why=["replay failed: x"])
+    rows = [failed, dict(failed, id="v1", held=True, replay_failed=False, why=[]),
+            dict(failed, id="v2", replay_failed=False, why=["too slow"])]
+    monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": []})
+    monkeypatch.setattr(variants, "run_variants", lambda *a, **k: {"variants": rows})
+    assert ab.collect_trials("x", {"target": {"kind": kind}}, variants=3) == {"c/v0": first, "c/v1": True, "c/v2": False}
+    assert [f["id"] for f in variants.summarize({"variants": rows})["failed"]] == ["v0", "v2"]
+
+
 def test_ab_labels_tell_two_versions_of_one_command_apart(contracts, tmp_path, capsys):
     out = tmp_path / "o"
     rc = cli.main(["ab", "--contracts", contracts,
@@ -195,6 +208,36 @@ def test_improve_sweep_keeps_the_better_and_writes_a_patch(contracts, tmp_path, 
     subprocess.run(["patch", "-p1", "-i", str(tmp_path / "o" / "improve.patch")],
                    cwd=tmp_path / "w", check=True, capture_output=True)
     assert json.loads((tmp_path / "w" / "agent.json").read_text())["mode"] == "fixed"
+
+
+def test_improve_counts_a_candidate_that_dies_as_failed(contracts, tmp_path, monkeypatch):
+    """Dropping the trials a candidate crashed on would let a crashing config win."""
+    cfg = tmp_path / "agent.json"
+    cfg.write_text('{"a": 1}\n', encoding="utf-8")
+    runs = iter([{"x/pinned": True, "x/v1": False, "y/pinned": None},
+                 {"x/pinned": True, "x/v1": None, "y/pinned": None}])
+    monkeypatch.setattr(improve, "_run_suite", lambda *a, **k: next(runs))
+    res = improve.run_improve(contracts, str(cfg), "cmd:agent {config}",
+                              lambda ctx: {"config": '{"a": 2}\n', "rationale": "r"},
+                              rounds=1, out_dir=str(tmp_path / "o"))
+    assert res["improved"] is False and res["history"][1]["kept"] is False
+    assert res["history"][1]["rate"] == 0.5
+
+
+def test_improve_compares_each_round_with_the_best_config_so_far(contracts, tmp_path, monkeypatch):
+    """A later candidate that dies on a trial an earlier kept one fixed is not an improvement."""
+    cfg = tmp_path / "agent.json"
+    cfg.write_text('{"a": 0}\n', encoding="utf-8")
+    runs = iter([{"p": None, "v1": True, "v2": False},    # your config: dies on p
+                 {"p": True, "v1": True, "v2": False},    # round 1: completes p, kept
+                 {"p": None, "v1": True, "v2": True}])    # round 2: dies on p again
+    texts = iter(['{"a": 1}\n', '{"a": 2}\n'])
+    monkeypatch.setattr(improve, "_run_suite", lambda *a, **k: next(runs))
+    res = improve.run_improve(contracts, str(cfg), "cmd:agent {config}",
+                              lambda ctx: {"config": next(texts), "rationale": "r"},
+                              rounds=2, out_dir=str(tmp_path / "o"))
+    assert [h["kept"] for h in res["history"]] == [True, True, False]
+    assert res["best_rate"] == 0.6667
 
 
 def test_improve_drops_a_worse_candidate(contracts, tmp_path, capsys):

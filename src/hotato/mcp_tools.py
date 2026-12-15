@@ -660,6 +660,8 @@ def _hosts_in(kind: str, value: str) -> List[str]:
         return re.findall(r"https?://[^\s#]+", value)
     if value.startswith("vapi:"):
         return ["https://api.vapi.ai"]  # a hosted target: the audio leaves this machine
+    if value.startswith("elevenlabs:"):
+        return ["https://api.elevenlabs.io"]  # likewise
     if "://" in value and not value.startswith("cmd:"):
         return [value]
     return []

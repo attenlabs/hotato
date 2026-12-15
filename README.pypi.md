@@ -130,7 +130,7 @@ A first finding in under a minute.
    ```
 
    <details>
-   <summary>Replay, and hosted Vapi or Retell assistants</summary>
+   <summary>Replay, and hosted Vapi, ElevenLabs or Retell agents</summary>
 
    - **Replay** streams the pinned caller into an agent hotato can run (a local command, LiveKit or Pipecat) and scores the new call. Details: [docs/REPLAY.md](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md).
    - **Hosted Vapi or Retell:** `prove` re-scores a recording, not your live assistant, so CI stays red until a new recording is scored.
@@ -301,6 +301,7 @@ Per-platform detail: [docs/ADAPTER-STATUS.md](https://github.com/attenlabs/hotat
 | **A drop-in for Pipecat or LiveKit** | An observer and a reporter that write a report per session. [Pipecat](https://github.com/attenlabs/hotato/blob/main/docs/pipecat-observer.md), [LiveKit](https://github.com/attenlabs/hotato/blob/main/docs/livekit-reporter.md) |
 | **Settings tuning (VAD, endpointing)** | `hotato improve` sweeps values in one settings file against your pinned calls and writes `improve.patch`. Coding agents reach it over MCP. [Improve](https://github.com/attenlabs/hotato/blob/main/docs/IMPROVE.md) |
 | **CI for an agent hosted on Vapi** | `--agent vapi:<assistantId>` replays a pinned call against your live assistant and scores the new one. Each replay is a paid Vapi call. [Replay](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md) |
+| **CI for an agent hosted on ElevenLabs** | `--agent elevenlabs:<agentId>` does the same for an ElevenLabs agent. Built from ElevenLabs' documentation and published client, and tested on a local stand-in, not run against a live account. Each replay is billed by ElevenLabs, and the pinned caller audio leaves your machine. [Replay](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md#elevenlabs-agents-hosted) |
 | **A PR comment with the timeline** | Set `comment-pr: true` on the Action. A contracts run adds the barge-in timeline. [CI](https://github.com/attenlabs/hotato/blob/main/docs/CI.md) |
 | **Background noise and echo** | `--noise babble,tv,wind,speakerphone_echo` adds synthesized scenes to the `--variants` of your pinned calls. [Scenes](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md) |
 | **Stress beyond one call** | Caller-timing variants (`--variants`), `hotato simulate`, `hotato load`, `hotato ab`. [Simulate](https://github.com/attenlabs/hotato/blob/main/docs/SIMULATE.md), [load](https://github.com/attenlabs/hotato/blob/main/docs/LOAD.md), [A/B](https://github.com/attenlabs/hotato/blob/main/docs/AB.md) |

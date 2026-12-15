@@ -120,7 +120,9 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     ``replay["target"]``; return ``{trial id: held, or None if not scorable}``."""
     from . import contract as _contract
     from . import variants as _variants
+    from .replay_hosted import HOSTED_KINDS
 
+    hosted = replay["target"].get("kind") in HOSTED_KINDS
     trials: Dict[str, Optional[bool]] = {}
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
@@ -131,7 +133,9 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
-            scored = row.get("scored", True)
+            # A hosted call that never completed may be the vendor's outage, so it
+            # says nothing about the agent. A local agent that dies did fail.
+            scored = row.get("scored", True) and not (row.get("replay_failed") and hosted)
             trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
     return trials
 
@@ -270,7 +274,7 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
         raise ValueError(f"--contracts {contracts!r} is not a directory of pinned contracts")
     ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote, max_calls)
     rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote, max_calls)
-    from .replay_vapi import reserve_calls
+    from .replay_hosted import reserve_calls
     from .variants import check_noise_target
     check_noise_target(noise, ra["target"])
     check_noise_target(noise, rb["target"])

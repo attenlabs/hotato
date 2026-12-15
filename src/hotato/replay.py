@@ -41,6 +41,9 @@ agent:
 * ``vapi:<assistantId>`` -- an assistant hosted on Vapi, called over Vapi's
   WebSocket transport (:mod:`hotato.replay_vapi`, standard library only). One
   paid call per replayed contract; needs ``--replay-allow-remote``.
+* ``elevenlabs:<agentId>`` -- an agent hosted on ElevenLabs Agents, called over
+  its WebSocket (:mod:`hotato.replay_elevenlabs`, standard library only). One
+  billed conversation per replayed contract; needs ``--replay-allow-remote``.
 
 The stack and hosted targets run in real time (a LiveKit or Pipecat agent runs on a
 wall clock), so ``pace`` does not apply to them, and an agent that sends no
@@ -134,7 +137,8 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     optional extra is not installed, before anything is started or dialled."""
     if not isinstance(spec, str) or not spec.strip():
         raise ValueError("--agent needs a replay target: cmd:<command>, ws://host:port/path, "
-                         "livekit:ws://host:port, pipecat:ws://host:port or vapi:<assistantId>")
+                         "livekit:ws://host:port, pipecat:ws://host:port, vapi:<assistantId> or "
+                         "elevenlabs:<agentId>")
     spec = spec.strip()
     if spec in ("demo", "demo:fixed", "demo:buggy"):
         # The bundled stand-in agent (hotato.demo_agent), run with the
@@ -152,6 +156,9 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     if spec.startswith("vapi:"):
         from . import replay_vapi as _vapi
         return _vapi.parse_vapi(spec[5:], allow_remote=allow_remote)
+    if spec.startswith("elevenlabs:"):
+        from . import replay_elevenlabs as _el
+        return _el.parse_elevenlabs(spec[11:], allow_remote=allow_remote)
     if spec.startswith("cmd:"):
         try:
             argv = _split_command(spec[4:])
@@ -193,7 +200,8 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         f"--agent {spec.split(':', 1)[0]!r} is not a replay target hotato can drive. "
         "Use cmd:<command> for a local agent process, livekit:ws://host:port for a "
         "LiveKit Agents room, pipecat:ws://host:port for a Pipecat bot, "
-        "vapi:<assistantId> for an assistant hosted on Vapi, or "
+        "vapi:<assistantId> for an assistant hosted on Vapi, "
+        "elevenlabs:<agentId> for an agent hosted on ElevenLabs, or "
         f"ws://host:port/path for a bridge speaking {SCHEMA}; see docs/REPLAY.md.")
 
 
@@ -495,10 +503,13 @@ def replay_call(
         return _finish(out_wav, caller, agent_full, src, target, rate=rate,
                        frame_ms=frame_ms, n_frames=n_frames, seed=seed,
                        pace="realtime", started=started, extra=stack_info)
-    if target["kind"] == "vapi":
-        from . import replay_vapi as _vapi
+    if target["kind"] in ("vapi", "elevenlabs"):
+        if target["kind"] == "vapi":
+            from .replay_vapi import run_vapi_call as _run_hosted
+        else:
+            from .replay_elevenlabs import run_elevenlabs_call as _run_hosted
         started = time.monotonic()
-        agent_full, vapi_info = _vapi.run_vapi_call(
+        agent_full, vapi_info = _run_hosted(
             target, padded, rate=rate, frame_ms=frame_ms, timeout=timeout,
             contract_id=contract_id, echo=echo)
         if echo:

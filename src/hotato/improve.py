@@ -248,6 +248,10 @@ def run_improve(contracts: str, config_path: str, agent: str, propose, *,
         trials = _run_suite(contracts, agent, cand_path,
                             os.path.join(out_dir, f"round-{rnd:02d}", "replay"),
                             variants, seed, pace, noise)
+        # A trial the config to beat completed and this one did not (the agent
+        # died, or said nothing) is a failure, never a smaller denominator.
+        trials = {k: False if v is None and best_trials.get(k) is not None else v
+                  for k, v in trials.items()}
         rate = _rate(trials)
         kept = rate is not None and rate > best_rate
         history.append({"round": rnd, "rate": None if rate is None else round(rate, 4),

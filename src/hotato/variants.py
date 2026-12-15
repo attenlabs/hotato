@@ -263,7 +263,7 @@ def check_noise_target(noise: Optional[Sequence[str]], target: Dict[str, Any]) -
             and target["kind"] in ("livekit", "pipecat"):
         raise ValueError("the speakerphone_echo scene feeds the agent's own audio "
                          "back frame by frame, which a livekit or pipecat target "
-                         "does not allow; use a cmd:, ws:// or vapi: target")
+                         "does not allow; use a cmd:, ws://, vapi: or elevenlabs: target")
 
 
 def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
@@ -286,7 +286,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     skipped: List[Dict[str, str]] = []
     # A hosted target bills per call: say how many, refuse past the cap.
     if not replay.get("calls_reserved"):
-        from .replay_vapi import check_call_budget
+        from .replay_hosted import check_call_budget
         check_call_budget(
             replay["target"],
             _contract.count_replayable(_contract.discover_bundles(contracts_path)) * n,
@@ -338,7 +338,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                     ws_connector=replay.get("ws_connector"),
                     echo=built["echo"])
             except _replay.ReplayError as exc:
-                row.update(held=False, why=[f"replay failed: {exc}"])
+                row.update(held=False, replay_failed=True, why=[f"replay failed: {exc}"])
                 rows.append(row)
                 continue
             if built["echo"] and receipt.get("echo"):

@@ -18,7 +18,9 @@ noise). With `--noise babble,tv,wind,speakerphone_echo` each variant also gets a
 acoustic scene (see [REPLAY.md](REPLAY.md)). Both agents hear the same caller audio, so every trial is a pair
 (under `speakerphone_echo` each agent hears its own echo on top).
 Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
-`pipecat:`, `vapi:`; see [REPLAY.md](REPLAY.md)).
+`pipecat:`, `vapi:`, `elevenlabs:`; see [REPLAY.md](REPLAY.md)). The two agents
+may be on different hosted vendors; the run states one total for every call on
+both and `--replay-max-calls` caps that total.
 
 ## What it reports
 
@@ -30,8 +32,9 @@ Agent targets are the same as `--replay-agent` (`cmd:`, `ws://`, `livekit:`,
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
 
-Trials one agent could not complete (a recording that cannot be scored) are
-left out and listed. `ab.json` and `ab.md` are written to `--out`
+Trials one agent could not complete (a recording that cannot be scored, or a
+call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
+listed. A local agent that dies on a variant counts as failed there. `ab.json` and `ab.md` are written to `--out`
 (default `.hotato/ab/`).
 
 ## Exit codes
