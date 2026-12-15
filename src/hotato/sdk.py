@@ -499,6 +499,7 @@ def replay(
     frame_ms: int = 20,
     timeout: float = 10.0,
     allow_remote: bool = False,
+    max_calls: Optional[int] = None,
     transcript_path: Optional[PathArg] = None,
 ) -> ContractVerifyResult:
     """Replay each pinned contract's caller audio against the agent under test
@@ -515,7 +516,12 @@ def replay(
       ``LIVEKIT_API_SECRET``; options ``room=``, ``agent=``, ``agent_name=``);
     * ``"pipecat:ws://127.0.0.1:8765"``: a Pipecat bot on a WebSocket
       transport with ``ProtobufFrameSerializer`` (needs ``hotato[pipecat]``;
-      option ``rate=``).
+      option ``rate=``);
+    * ``"vapi:<assistantId>"``: an assistant hosted on Vapi, called over its
+      WebSocket transport. One paid call per contract, needs
+      ``allow_remote=True`` and ``VAPI_API_KEY`` (or ``hotato connect vapi``).
+      ``max_calls`` (``--replay-max-calls``, default 20) refuses a run that
+      would place more calls.
 
     The keyword arguments are the CLI's replay flags: ``out_dir``
     (``--replay-out``, where each new two-channel recording is written),
@@ -559,7 +565,8 @@ def replay(
     v = _contract.verify_contracts(
         _as_path(path), transcript_path=_opt_path(transcript_path),
         replay={"target": target, "out_dir": _as_path(out_dir), "seed": seed,
-                "frame_ms": frame_ms, "pace": pace, "timeout": float(timeout)},
+                "frame_ms": frame_ms, "pace": pace, "timeout": float(timeout),
+                "max_calls": max_calls},
     )
     return ContractVerifyResult.from_json(v)
 

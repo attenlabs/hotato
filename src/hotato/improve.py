@@ -169,13 +169,13 @@ def _rate(trials: Dict[str, Optional[bool]]) -> Optional[float]:
     return (sum(1 for v in scored if v) / len(scored)) if scored else None
 
 
-def _run_suite(contracts, agent, cfg_path, out_dir, variants, seed, pace):
+def _run_suite(contracts, agent, cfg_path, out_dir, variants, seed, pace, noise=None):
     target = agent.replace("{config}", shlex.quote(cfg_path))
     prior = os.environ.get(CONFIG_ENV)
     os.environ[CONFIG_ENV] = cfg_path
     try:
         replay = _ab._replay_opts(target, out_dir, pace, False)
-        return _ab.collect_trials(contracts, replay, variants, seed)
+        return _ab.collect_trials(contracts, replay, variants, seed, noise)
     finally:
         if prior is None:
             os.environ.pop(CONFIG_ENV, None)
@@ -186,11 +186,17 @@ def _run_suite(contracts, agent, cfg_path, out_dir, variants, seed, pace):
 def run_improve(contracts: str, config_path: str, agent: str, propose, *,
                 rounds: int = 5, variants: int = 0, seed: Optional[int] = None,
                 out_dir: str = "hotato-improve", pace: Optional[str] = None,
-                confidence: float = 0.95) -> Dict[str, Any]:
+                confidence: float = 0.95,
+                noise=None) -> Dict[str, Any]:
     """Run the loop; write ``improve.json``, ``improve.patch`` and the best
     config under ``out_dir``. Never touches ``config_path``."""
     if rounds < 1:
         raise ValueError("--rounds must be 1 or more")
+    if noise:
+        from . import noise_scenes as _scenes
+        noise = _scenes.parse(noise)
+        if not variants:
+            raise ValueError("--noise needs --variants N: scenes are applied to the variants")
     if not agent.startswith("cmd:"):
         raise ValueError("improve needs a cmd: agent target (it has to start the "
                          "agent with each candidate config); put {config} in the command")
@@ -214,7 +220,7 @@ def run_improve(contracts: str, config_path: str, agent: str, propose, *,
 
     base_path = stage(0, original)
     base_trials = _run_suite(contracts, agent, base_path,
-                             os.path.join(out_dir, "round-00", "replay"), variants, seed, pace)
+                             os.path.join(out_dir, "round-00", "replay"), variants, seed, pace, noise)
     base_rate = _rate(base_trials)
     if base_rate is None:
         raise ValueError("no trial of the suite could be scored on your current "
@@ -241,7 +247,7 @@ def run_improve(contracts: str, config_path: str, agent: str, propose, *,
         cand_path = stage(rnd, text)
         trials = _run_suite(contracts, agent, cand_path,
                             os.path.join(out_dir, f"round-{rnd:02d}", "replay"),
-                            variants, seed, pace)
+                            variants, seed, pace, noise)
         rate = _rate(trials)
         kept = rate is not None and rate > best_rate
         history.append({"round": rnd, "rate": None if rate is None else round(rate, 4),
