@@ -284,7 +284,8 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   calls it will place before the first one: pinned calls and variants
   together, and for `hotato ab` both agents. `--replay-max-calls N` (default
   20) refuses, with exit 2 and no call placed, a run that would place more.
-- **Timing.** The caller side is the pinned recording, byte for byte. Vapi's
+- **Timing.** The caller side is the pinned recording, byte for byte (under
+  `--variants`, the variant built from it). Vapi's
   audio is placed on the same clock the way a client would play it: queued
   when it arrives, played at real-time speed, and dropped when Vapi sends a
   `user-interrupted` message. Agent frame N is what a listener would hear
@@ -323,6 +324,9 @@ jobs:
 
 Limits:
 
+- This target is built from Vapi's published WebSocket documentation and tested
+  against a local stand-in server. It has not been run against a live Vapi
+  account, so start with one contract and `--replay-max-calls 1`.
 - A live assistant is not deterministic. The same pinned call can pass on one
   run and fail on the next; one replay is one data point. Run it more than
   once for a rate.
@@ -482,7 +486,8 @@ the sum would pass full scale, so nothing clips.
 
 `speakerphone_echo` is applied inside the replay, frame by frame, because it
 needs what the agent said a moment ago: each caller frame is sent with the
-agent's earlier output added, and the recorded caller channel holds that mix.
+agent's earlier output added, and the recorded caller channel holds that mix
+(for `vapi:`, remixed at the contract's own sample rate).
 That makes it the test for false barge-in from the agent hearing itself. It
 needs a `cmd:`, `ws://` or `vapi:` target (a LiveKit or Pipecat target takes the
 whole call at once, and the run is refused with exit 2). A delay shorter than one
