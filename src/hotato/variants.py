@@ -32,6 +32,7 @@ import hashlib
 import math
 import os
 import random
+import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import replay as _replay
@@ -255,6 +256,11 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     plan_n = plan_variants(n, 0)  # validates n early
     rows: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
+    # A hosted target bills per call: say how many, refuse past the cap.
+    from .replay_vapi import check_call_budget
+    check_call_budget(replay["target"], len(_contract.discover_bundles(contracts_path)) * n,
+                      replay.get("max_calls"),
+                      echo=lambda line: print(line, file=sys.stderr))
     for bdir in _contract.discover_bundles(contracts_path):
         c = _contract._load_contract(bdir)
         cid = str(c.get("id") or os.path.basename(bdir))

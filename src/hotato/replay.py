@@ -38,8 +38,11 @@ agent:
 * ``pipecat:ws://host:port[/path][?rate=HZ]`` -- a Pipecat bot on a
   WebSocket transport with ``ProtobufFrameSerializer``
   (:mod:`hotato.replay_stacks`, the ``hotato[pipecat]`` extra).
+* ``vapi:<assistantId>`` -- an assistant hosted on Vapi, called over Vapi's
+  WebSocket transport (:mod:`hotato.replay_vapi`, standard library only). One
+  paid call per replayed contract; needs ``--replay-allow-remote``.
 
-The two stack targets run in real time (a LiveKit or Pipecat agent runs on a
+The stack and hosted targets run in real time (a LiveKit or Pipecat agent runs on a
 wall clock), so ``pace`` does not apply to them, and an agent that sends no
 sound at all during the call is a :class:`ReplayError`, never a pass.
 
@@ -130,7 +133,7 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     optional extra is not installed, before anything is started or dialled."""
     if not isinstance(spec, str) or not spec.strip():
         raise ValueError("--agent needs a replay target: cmd:<command>, ws://host:port/path, "
-                         "livekit:ws://host:port or pipecat:ws://host:port")
+                         "livekit:ws://host:port, pipecat:ws://host:port or vapi:<assistantId>")
     spec = spec.strip()
     if spec in ("demo", "demo:fixed", "demo:buggy"):
         # The bundled stand-in agent (hotato.demo_agent), run with the
@@ -145,6 +148,9 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         prefix, rest = spec.split(":", 1)
         parse = _stacks.parse_livekit if prefix == "livekit" else _stacks.parse_pipecat
         return parse(rest, allow_remote=allow_remote)
+    if spec.startswith("vapi:"):
+        from . import replay_vapi as _vapi
+        return _vapi.parse_vapi(spec[5:], allow_remote=allow_remote)
     if spec.startswith("cmd:"):
         try:
             argv = _split_command(spec[4:])
@@ -185,7 +191,8 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     raise ValueError(
         f"--agent {spec.split(':', 1)[0]!r} is not a replay target hotato can drive. "
         "Use cmd:<command> for a local agent process, livekit:ws://host:port for a "
-        "LiveKit Agents room, pipecat:ws://host:port for a Pipecat bot, or "
+        "LiveKit Agents room, pipecat:ws://host:port for a Pipecat bot, "
+        "vapi:<assistantId> for an assistant hosted on Vapi, or "
         f"ws://host:port/path for a bridge speaking {SCHEMA}; see docs/REPLAY.md.")
 
 
@@ -477,6 +484,15 @@ def replay_call(
         return _finish(out_wav, caller, agent_full, src, target, rate=rate,
                        frame_ms=frame_ms, n_frames=n_frames, seed=seed,
                        pace="realtime", started=started, extra=stack_info)
+    if target["kind"] == "vapi":
+        from . import replay_vapi as _vapi
+        started = time.monotonic()
+        agent_full, vapi_info = _vapi.run_vapi_call(
+            target, padded, rate=rate, frame_ms=frame_ms, timeout=timeout,
+            contract_id=contract_id)
+        return _finish(out_wav, caller, agent_full, src, target, rate=rate,
+                       frame_ms=frame_ms, n_frames=n_frames, seed=seed,
+                       pace="realtime", started=started, extra=vapi_info)
     if target["kind"] == "cmd":
         agent = _PipeAgent(target["argv"], agent_env(**params), timeout)
     else:

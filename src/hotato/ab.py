@@ -137,7 +137,7 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
 
 
 def _replay_opts(target: str, out_dir: str, pace: Optional[str],
-                 allow_remote: bool) -> Dict[str, Any]:
+                 allow_remote: bool, max_calls: Optional[int] = None) -> Dict[str, Any]:
     from . import replay as _replay
 
     return {
@@ -145,6 +145,7 @@ def _replay_opts(target: str, out_dir: str, pace: Optional[str],
         "out_dir": out_dir, "seed": None,
         "frame_ms": _replay.DEFAULT_FRAME_MS,
         "pace": pace or "lockstep", "timeout": _replay.DEFAULT_TIMEOUT_SEC,
+        "max_calls": max_calls,
     }
 
 
@@ -252,7 +253,8 @@ def agent_labels(target_a: Dict[str, Any], target_b: Dict[str, Any]) -> Tuple[st
 def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
            seed: Optional[int] = None, confidence: float = 0.95,
            out_dir: str = "hotato-ab", pace: Optional[str] = None,
-           allow_remote: bool = False) -> Dict[str, Any]:
+           allow_remote: bool = False,
+           max_calls: Optional[int] = None) -> Dict[str, Any]:
     """Run the suite against both agents and return the ``hotato.ab`` result.
     Raises ``ValueError`` (CLI exit 2) for an unusable input, before any run."""
     if variants < 0:
@@ -260,8 +262,8 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
     _z(confidence)
     if not os.path.isdir(contracts):
         raise ValueError(f"--contracts {contracts!r} is not a directory of pinned contracts")
-    ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote)
-    rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote)
+    ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote, max_calls)
+    rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote, max_calls)
     ta = collect_trials(contracts, ra, variants, seed)
     tb = collect_trials(contracts, rb, variants, seed)
     res = compare_trials(ta, tb, confidence=confidence)

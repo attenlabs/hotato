@@ -22,6 +22,10 @@ def configure(p):
                         "(default .hotato/ab/)")
     p.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"])
     p.add_argument("--replay-allow-remote", action="store_true")
+    p.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
+                   help="a vapi: agent places one paid call per contract and "
+                        "variant; refuse a side that would place more than N "
+                        "(default 20)")
     p.add_argument("--fail-on-worse", action="store_true",
                    help="exit 1 when B is worse and the interval excludes zero")
     p.add_argument("--format", choices=("text", "json"), default="text")
@@ -37,7 +41,8 @@ def run(args) -> int:
     res = ab.run_ab(args.contracts, args.agent_a, args.agent_b,
                     variants=args.variants, seed=args.variants_seed,
                     confidence=args.confidence, out_dir=out,
-                    pace=args.replay_pace, allow_remote=args.replay_allow_remote)
+                    pace=args.replay_pace, allow_remote=args.replay_allow_remote,
+                    max_calls=args.replay_max_calls)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "ab.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=2)
