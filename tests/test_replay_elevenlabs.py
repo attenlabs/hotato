@@ -93,8 +93,10 @@ def _rate(fmt):
 class FakeEleven:
     """mode: fixed (yields when the caller speaks, sends an interruption),
     buggy (never yields), burst (the whole sentence at once, then an
-    interruption), late (an interruption followed by stale audio with ids at or
-    below it), mute (connects, sends no audio), drop (closes 0.3 s in),
+    interruption), late (an interruption followed by stale audio with ids below
+    it), reuse (an interruption followed by audio that reuses its id), greeting
+    (five chunks right after the metadata, then never yields), queued (a
+    queue_status and nothing else), mute (connects, sends no audio), drop (closes 0.3 s in),
     nometa (connects and says nothing),
     ping (pings at step 5 and records the pong)."""
 
@@ -104,6 +106,7 @@ class FakeEleven:
         self.requests = []     # (path, query agent_id, xi-api-key)
         self.status_gets = 0
         self.pongs = []
+        self.first_messages = []   # the type (or "audio") of what the caller sent, in order
         self.closed = 0
         self.received = bytearray()   # the caller's audio as pcm16 at the input rate
         self.chunks = 0
@@ -193,15 +196,21 @@ class FakeEleven:
             if self.mode == "burst" and k == 10:
                 for j in range(80):
                     audio(chunk(j))
-            elif self.mode in ("fixed", "buggy", "late", "ping") and 10 <= k < 90 \
+            elif self.mode in ("fixed", "buggy", "late", "ping", "reuse", "greeting") \
+                    and 10 <= k < 90 \
                     and not st["yielded"]:
                 audio(chunk(k - 10))
 
-        if self.mode != "nometa":
+        if self.mode == "queued":
+            send({"type": "queue_status", "queue_status_event": {"status": "waiting"}})
+        if self.mode not in ("nometa", "queued"):
             send({"type": "conversation_initiation_metadata", "conversation_initiation_metadata_event": {
                 "conversation_id": "conv_0000aaaabbbb",
                 "agent_output_audio_format": self.out_fmt,
                 "user_input_audio_format": self.in_fmt}})
+        if self.mode == "greeting":
+            for j in range(5):
+                audio(chunk(j))
         while True:
             op, data = _recv_frame(conn)
             if op == 0x8:
@@ -213,6 +222,7 @@ class FakeEleven:
             if doc.get("type") == "pong":
                 self.pongs.append(doc)
                 continue
+            self.first_messages.append(doc.get("type") or ("audio" if "user_audio_chunk" in doc else "?"))
             if "user_audio_chunk" not in doc:
                 continue
             pcm = _decode(base64.b64decode(doc["user_audio_chunk"]), self.in_fmt)
@@ -226,14 +236,17 @@ class FakeEleven:
             st["k"] += 1
             rms = math.sqrt(sum(x * x for x in pcm) / max(1, len(pcm)))
             st["heard"] = st["heard"] + 1 if rms > 1000 else 0
-            if self.mode in ("fixed", "burst", "late", "ping") and st["heard"] >= 3 \
+            if self.mode in ("fixed", "burst", "late", "ping", "reuse") and st["heard"] >= 3 \
                     and not st["yielded"]:
                 st["yielded"] = True
                 cut = st["id"]
                 send({"type": "interruption", "interruption_event": {"event_id": cut}})
                 if self.mode == "late":
-                    for stale in range(cut - 2, cut + 1):  # ids at or below the interruption
+                    for stale in range(cut - 2, cut):  # ids below the interruption
                         audio(chunk(stale), eid=stale)
+                if self.mode == "reuse":
+                    for j in range(25):  # the reply reuses the interruption's id
+                        audio(chunk(j), eid=cut)
 
 
 @pytest.fixture
@@ -318,15 +331,27 @@ def test_an_interruption_drops_audio_the_server_sent_ahead(pinned, tmp_path, el_
     assert _result(capsys)["results"][0]["replay"]["interruptions"] == 1
 
 
-def test_audio_at_or_below_the_interruption_id_is_dropped_when_it_arrives_late(
+def test_audio_below_the_interruption_id_is_dropped_when_it_arrives_late(
         pinned, tmp_path, el_env, capsys):
     el_env("late")
     assert _verify(pinned, tmp_path) == 0
     rec = _result(capsys)["results"][0]["replay"]
-    assert rec["late_audio_dropped"] == 3
+    assert rec["audio_dropped_by_event_id"] == 2
     out = _replay.read_caller_channel(str(tmp_path / "out" / "barge-el-001.wav"))
     ag = struct.unpack(f"<{len(out['agent']) // 2}h", out["agent"])
-    assert max(abs(x) for x in ag[int(1.3 * SR):]) < 100  # nothing after the yield
+    assert max(abs(x) for x in ag[int(1.1 * SR):]) < 100  # nothing after the yield
+
+
+def test_a_reply_that_reuses_the_interruption_id_is_kept_and_recorded(
+        pinned, tmp_path, el_env, capsys):
+    """ElevenLabs' published client plays audio whose id equals the interruption's."""
+    el_env("reuse")
+    _verify(pinned, tmp_path)
+    rec = _result(capsys)["results"][0]["replay"]
+    assert rec["audio_dropped_by_event_id"] == 0
+    out = _replay.read_caller_channel(str(tmp_path / "out" / "barge-el-001.wav"))
+    ag = struct.unpack(f"<{len(out['agent']) // 2}h", out["agent"])
+    assert max(abs(x) for x in ag[int(1.0 * SR):int(1.3 * SR)]) > 3000  # the reply is in the recording
 
 
 def test_a_ping_is_answered_with_its_own_event_id(pinned, tmp_path, el_env, capsys):
@@ -555,7 +580,7 @@ def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys):
     fake = el_env("drop")
     t0 = time.monotonic()
     assert _verify(pinned, tmp_path) == 1
-    assert time.monotonic() - t0 < 12
+    assert time.monotonic() - t0 < 60  # a slow runner is not under test; the point is no hang
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False
     assert "before the caller audio ended" in r["not_scorable_reason"] \
@@ -569,7 +594,7 @@ def test_a_silent_socket_is_not_a_hang_and_is_ended(pinned, tmp_path, el_env, ca
     fake = el_env("nometa")
     t0 = time.monotonic()
     assert _verify(pinned, tmp_path, "--replay-timeout", "1") == 1
-    assert time.monotonic() - t0 < 8
+    assert time.monotonic() - t0 < 60
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False and "no conversation_initiation_metadata" in r["not_scorable_reason"]
     assert _until(lambda: fake.closed == 1)

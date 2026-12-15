@@ -3,40 +3,51 @@
 ``--agent elevenlabs:<agentId>`` places one real ElevenLabs Agents conversation
 per replayed contract over the Agents WebSocket, plays the pinned caller channel
 into it in real time and records the agent. Built from ElevenLabs' public
-documentation (read 15 Dec 2026) and tested on a local stand-in server; it has
-not been run against a live account.
+documentation (read 15 Dec 2026) and its published JavaScript client, and tested
+on a local stand-in server; it has not been run against a live account.
 
 Documented shapes this module relies on:
 
 * Agents WebSocket, endpoint, client and server messages, audio formats and the
-  regional hosts: https://elevenlabs.io/docs/agents-platform/api-reference/agents-platform/websocket
+  regional hosts:
+  https://elevenlabs.io/docs/eleven-agents/api-reference/eleven-agents/websocket
   - the endpoint is ``/v1/convai/conversation`` (``agent_id`` query parameter);
   - the caller sends ``{"user_audio_chunk": "<base64>"}`` (no ``type`` key);
   - the server sends ``conversation_initiation_metadata`` (with
     ``conversation_id``, ``agent_output_audio_format`` and
     ``user_input_audio_format``), ``audio`` (``audio_event.audio_base_64`` and
     ``audio_event.event_id``), ``interruption`` (``interruption_event.event_id``)
-    and ``ping`` (``ping_event.event_id``), which must be answered with
-    ``{"type": "pong", "event_id": <the ping's id>}``;
+    ``ping`` (``ping_event.event_id``), which must be answered with
+    ``{"type": "pong", "event_id": <the ping's id>}``, and ``queue_status``
+    (``waiting``, ``admitted`` or ``timed_out``; the last comes right before the
+    socket is closed with code 4300);
   - audio formats: ``pcm_8000``, ``pcm_16000``, ``pcm_22050``, ``pcm_24000``,
     ``pcm_44100``, ``pcm_48000`` and ``ulaw_8000``;
-  - the page defines no end-of-conversation message, so hotato ends a call by
-    closing the socket.
+  - the page defines no end-of-conversation message and no rule that relates an
+    ``audio`` event id to an ``interruption`` id, so hotato ends a call by closing
+    the socket and takes the interruption rule from the published client (below).
 * Signed URL (private agents; it works for a public agent too):
   ``GET /v1/convai/conversation/get-signed-url?agent_id=`` answers
   ``{"signed_url": ...}``:
-  https://elevenlabs.io/docs/agents-platform/api-reference/conversations/get-signed-url
+  https://elevenlabs.io/docs/eleven-agents/api-reference/conversations/get-signed-url
 * The API key travels in the ``xi-api-key`` header:
   https://elevenlabs.io/docs/api-reference/authentication
 * ``GET /v1/convai/conversations/{conversation_id}`` (``status``,
   ``metadata.termination_reason``), read once after a failure:
-  https://elevenlabs.io/docs/agents-platform/api-reference/conversations/get
+  https://elevenlabs.io/docs/eleven-agents/api-reference/conversations/get
+
+From ElevenLabs' published client, not its documentation: ``@elevenlabs/client``
+1.42.1 plays an ``audio`` event whose id equals the interruption's id and drops
+those with a lower id, and sends ``{"type": "conversation_initiation_client_data"}``
+when the socket opens. Hotato does the same.
 
 Timeline. The agent's audio is queued on arrival and drained at real-time speed
 (one frame per caller frame), as a client plays it. An ``interruption`` clears the
-queue and every ``audio`` event whose id is at or below the interruption's id is
-dropped, even when it arrives later. Both channels share one clock, started when
-the first caller frame is sent (after ``conversation_initiation_metadata``).
+queue, and every ``audio`` event whose id is below the interruption's id is dropped
+even when it arrives later. Audio that arrives after the metadata and before the
+first caller frame is queued and played from t=0 (the receipt counts it). Both
+channels share one clock, started as soon as the metadata names the formats; the
+pin is resampled one frame at a time as it is sent.
 
 Formats. The caller audio is sent in the agent's ``user_input_audio_format`` and
 the agent's audio is read in its ``agent_output_audio_format``: the PCM rates
@@ -46,10 +57,11 @@ Safety. Without ``--replay-allow-remote`` the target is refused before any
 request (the pinned caller audio leaves this machine). The key comes from
 ``ELEVENLABS_API_KEY`` or the credentials ``hotato connect elevenlabs`` stored,
 goes only to the ElevenLabs API host in an ``xi-api-key`` header, and is never
-printed or written to a result. Every call is made with a signed URL fetched
-with the key; the signed URL is never printed or stored. Redirects and proxies
-are never followed. The socket URL must be ``wss://`` on the same host as the
-API. ``HOTATO_ELEVENLABS_REGION`` (``us``, ``eu``, ``in`` or ``sg``) selects one
+printed or written to a result; a key with a space, control or non-ASCII
+character is refused before any request. Every call is made with a signed URL
+fetched with the key; the signed URL is never printed or stored, and one that is
+not ``wss://`` on the API host is refused. Redirects and proxies are never
+followed. ``HOTATO_ELEVENLABS_REGION`` (``us``, ``eu``, ``in`` or ``sg``) selects one
 of the documented regional hosts; ``HOTATO_ELEVENLABS_API_BASE`` points the
 target at a local stand-in and is accepted for loopback hosts only.
 
@@ -59,12 +71,14 @@ Vapi target: :mod:`hotato.replay_hosted`.
 
 from __future__ import annotations
 
+import array
 import base64
 import binascii
 import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
@@ -105,6 +119,7 @@ _META_WAIT_MIN_SEC = 1.0
 _ws_connect: Optional[Callable[..., Any]] = None
 _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], None] = time.sleep
+_after_metadata: Optional[Callable[[], None]] = None  # a test pause between the metadata and the first frame
 # How far behind real time this side may fall (tests raise it on busy machines).
 _MAX_LATE_SEC = _hosted.MAX_LATE_SEC
 
@@ -146,9 +161,13 @@ def parse_elevenlabs(rest: str, *, allow_remote: bool = False,
         raise ValueError(
             "--agent elevenlabs: places a billed conversation on ElevenLabs and sends the "
             "pinned caller audio off this machine. Pass --replay-allow-remote to authorize it.")
-    if not _find_key(env):
+    key = _find_key(env)
+    if not key:
         raise ValueError(f"--agent elevenlabs: no ElevenLabs API key; set {KEY_ENV} "
                          "or run `hotato connect elevenlabs`")
+    problem = _hosted.key_problem(key)
+    if problem:
+        raise ValueError(f"--agent elevenlabs: the ElevenLabs API key cannot be used: {problem}")
     display = "elevenlabs:" + agent
     return {"kind": "elevenlabs", "agent_id": agent, "api_base": base,
             "display": display, "allow_remote": not loopback, "paid_calls": not loopback,
@@ -185,11 +204,12 @@ def _check_socket_url(url: Any, base: str, loopback: bool) -> str:
     if parts.username or parts.password or parts.fragment or not host:
         raise ReplayError("ElevenLabs returned a socket URL hotato will not dial "
                           "(credentials or fragment)")
+    port = _hosted.socket_port(parts)
     if loopback:
         ok = parts.scheme in ("ws", "wss") and _hosted.is_loopback_host(host)
     else:
         ok = parts.scheme == "wss" and host == (urlsplit(base).hostname or "") \
-            and parts.port in (None, 443) and parts.path.rstrip("/") == _SOCKET_PATH
+            and port in (None, 443) and parts.path.rstrip("/") == _SOCKET_PATH
     if not ok:
         raise ReplayError("ElevenLabs returned a socket URL off its API host "
                           f"({_sanitize_url(url)}); refused")
@@ -231,6 +251,24 @@ def _due(i: int, rate: int, frame_ms: int) -> int:
     return ((i + 1) * rate * frame_ms) // 1000 - (i * rate * frame_ms) // 1000
 
 
+
+
+def _nearest(pin: "array.array[int]", rate: int, dst: int, n_out: int, j0: int, j1: int) -> bytes:
+    """Output samples ``j0..j1`` of ``pin`` (at ``rate``) resampled to ``dst`` with
+    the repository's nearest-sample rule, zero past the resampled length: the same
+    samples resampling the whole pin first gives, produced one frame at a time."""
+    if rate == dst:
+        last = len(pin)
+        out = array.array("h", (pin[j] if j < last else 0 for j in range(j0, j1)))
+    else:
+        last = len(pin) - 1
+        out = array.array("h", (pin[min(last, int(j * rate / dst))] if j < n_out else 0
+                                for j in range(j0, j1)))
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out.tobytes()
+
+
 # --- the call ----------------------------------------------------------------------------
 
 def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
@@ -244,22 +282,30 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
     agent's own played audio back into what it is sent."""
     from . import websocket_transport as _ws
     from .replay import _echo_params, _leak
-    from .replay_stacks import _resample_pcm
+    from .replay_stacks import _resample_pcm, _to_mono16
 
     clock, sleep = _clock, _sleep
     key = _find_key(os.environ)
     if not key:
         raise ReplayError(f"no ElevenLabs API key; set {KEY_ENV} or run `hotato connect elevenlabs`")
+    problem = _hosted.key_problem(key)
+    if problem:
+        raise ReplayError(f"the ElevenLabs API key cannot be used: {problem}")
     base = target["api_base"]
     loopback = not target.get("allow_remote", False)
     n_frames = len(padded) // (rate * frame_ms // 1000 * 2)
-    state: Dict[str, Any] = {"conversation_id": None}
+    pin = _to_mono16(padded, 1)
+    state: Dict[str, Any] = {"conversation_id": None, "queue": None}
+
+    def queue_note() -> str:
+        return f"; ElevenLabs reported queue_status {state['queue']}" if state["queue"] else ""
 
     def failed(msg: str, look_up: bool = True) -> ReplayError:
         why = _ended_reason(base, key, state["conversation_id"], timeout) if look_up else None
         who = "ElevenLabs conversation " + str(state["conversation_id"]) \
             if state["conversation_id"] else "ElevenLabs call"
-        return ReplayError(f"{msg} ({who}" + (f"; ElevenLabs' record: {why}" if why else "") + ")")
+        return ReplayError(f"{msg} ({who}" + (f"; ElevenLabs' record: {why}" if why else "")
+                           + queue_note() + ")")
 
     signed = _http_json(
         "GET", f"{base}/v1/convai/conversation/get-signed-url?agent_id={quote(target['agent_id'], safe='')}",
@@ -271,11 +317,11 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
     except (OSError, _ws.WebSocketError, ValueError) as exc:
         raise failed(f"could not open the ElevenLabs call socket ({_scrub(exc)})", False) from exc
 
-    play_box: List[Any] = []   # filled once the agent's output format is known
-    cut: List[Optional[int]] = [None]   # audio events at or below this id were interrupted
+    play_box: List[Any] = []   # filled when the metadata names the agent's output format
+    cut: List[Optional[int]] = [None]   # the id of the last interruption
     meta_seen = threading.Event()
-    meta: Dict[str, Any] = {}
-    counts = {"late_audio_dropped": 0, "pings": 0, "pongs": 0, "bad_audio": 0}
+    counts = {"audio_dropped_by_event_id": 0, "pings": 0, "pongs": 0, "bad_audio": 0,
+              "audio_before_first_frame": 0}
     session_box: List[_hosted.CallSession] = []
 
     def on_binary(data: bytes) -> None:  # the Agents socket carries JSON text only
@@ -288,11 +334,22 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
             return kind
         if kind == "conversation_initiation_metadata":
             ev = doc.get("conversation_initiation_metadata_event")
-            if isinstance(ev, dict):
-                cid = ev.get("conversation_id")
-                state["conversation_id"] = cid[:80] if isinstance(cid, str) else None
-                meta.update(ev)
+            ev = ev if isinstance(ev, dict) else {}
+            cid = ev.get("conversation_id")
+            state["conversation_id"] = cid[:80] if isinstance(cid, str) else None
+            try:
+                state["formats"] = _formats(ev)
+            except ReplayError as exc:
+                sess.errors.append(str(exc))
+            else:
+                state["out_codec"] = state["formats"][3][0]
+                play_box.append(_hosted.Playout(state["formats"][3][1]))
             meta_seen.set()
+        elif kind == "queue_status":
+            ev = doc.get("queue_status_event")
+            status = ev.get("status") if isinstance(ev, dict) else None
+            if status in ("waiting", "admitted", "timed_out"):
+                state["queue"] = status
         elif kind == "ping":
             ev = doc.get("ping_event") if isinstance(doc.get("ping_event"), dict) else {}
             counts["pings"] += 1
@@ -306,18 +363,22 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
                 play_box[0].clear()
         elif kind == "audio":
             ev = doc.get("audio_event") if isinstance(doc.get("audio_event"), dict) else {}
-            if not sess.t0_box or not play_box:
-                return kind  # before the first caller frame: not on the call's timeline
+            if not play_box:
+                return kind  # no metadata yet: the format is unknown
             eid = ev.get("event_id")
-            if cut[0] is not None and isinstance(eid, int) and eid <= cut[0]:
-                counts["late_audio_dropped"] += 1
-                return "audio (dropped: interrupted)"
+            # ElevenLabs' published client (@elevenlabs/client 1.42.1) plays audio whose id
+            # equals the interruption's id and drops lower ones; the documentation says nothing.
+            if cut[0] is not None and isinstance(eid, int) and eid < cut[0]:
+                counts["audio_dropped_by_event_id"] += 1
+                return "audio (dropped: before the interruption)"
             try:
                 raw = base64.b64decode(ev.get("audio_base_64") or "", validate=True)
             except (binascii.Error, ValueError, TypeError):
                 counts["bad_audio"] += 1
                 sess.errors.append("ElevenLabs sent audio that is not valid base64")
                 return kind
+            if not sess.t0_box:
+                counts["audio_before_first_frame"] += 1  # played from t=0 below
             play_box[0].push(_ulaw_to_pcm(raw) if state.get("out_codec") == "ulaw" else raw)
         elif kind == "client_error":
             sess.errors.append("ElevenLabs reported a client_error on the call")
@@ -328,6 +389,8 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
     dt = frame_ms / 1000.0
     session.start("hotato-replay-elevenlabs", n_frames * dt + 3 * timeout)
     try:
+        # what the published client sends first
+        session.send_text(json.dumps({"type": "conversation_initiation_client_data"}))
         wait_until = clock() + max(timeout, _META_WAIT_MIN_SEC)
         while not meta_seen.is_set() and not session.errors and clock() < wait_until:
             meta_seen.wait(0.02)
@@ -336,14 +399,10 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
         if not meta_seen.is_set():
             raise failed("ElevenLabs sent no conversation_initiation_metadata, so the "
                          "audio formats of the call are unknown")
-        in_name, (in_codec, in_rate), out_name, (out_codec, out_rate) = _formats(meta)
-        state["out_codec"] = out_codec
+        in_name, (in_codec, in_rate), out_name, (out_codec, out_rate) = state["formats"]
         leak = _echo_params(echo, in_rate, frame_ms) if echo else None
-        caller_in = _resample_pcm(padded, rate, in_rate)
-        total_in = sum(_due(i, in_rate, frame_ms) for i in range(n_frames))
-        caller_in = (caller_in + bytes(total_in * 2))[:total_in * 2]
-        play = _hosted.Playout(out_rate)
-        play_box.append(play)
+        n_out_in = int(len(pin) * in_rate / rate)
+        play = play_box[0]
         agent_out = bytearray()   # what was played, at out_rate
         agent_in = bytearray()    # the same, at in_rate (the echo source)
         done_in = [0]
@@ -357,7 +416,8 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
                 heard = taken if out_rate == in_rate else \
                     (_resample_pcm(taken, out_rate, in_rate) + bytes(n_in * 2))[:n_in * 2]
                 agent_in.extend(heard)
-            frame = caller_in[done_in[0] * 2:(done_in[0] + n_in) * 2]
+            # this frame of the pin at the agent's input rate, made now
+            frame = _nearest(pin, rate, in_rate, n_out_in, done_in[0], done_in[0] + n_in)
             if leak:
                 frame = _leak(frame, agent_in, done_in[0], leak[0], leak[1])
             done_in[0] += n_in
@@ -368,6 +428,8 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
             except (OSError, _ws.WebSocketError) as exc:
                 raise failed(f"the ElevenLabs call socket failed mid-call ({_scrub(exc)})") from exc
 
+        if _after_metadata is not None:
+            _after_metadata()
         t0 = clock()
         session.t0_box.append(t0)
         latest = _hosted.pace(n_frames, dt, t0, clock=clock, sleep=sleep,
@@ -387,7 +449,9 @@ def run_elevenlabs_call(target: dict, padded: bytes, *, rate: int, frame_ms: int
         "audio_format": {"format": out_name, "sample_rate": out_rate, "channels": 1},
         "caller_input_format": in_name,
         "agent_chunks": play.chunks, "agent_audio_bytes": play.received,
-        "interruptions": play.interrupts, "late_audio_dropped": counts["late_audio_dropped"],
+        "interruptions": play.interrupts,
+        "audio_dropped_by_event_id": counts["audio_dropped_by_event_id"],
+        "audio_before_first_frame": counts["audio_before_first_frame"],
         "pings_answered": counts["pongs"], "events": session.events,
         "max_late_ms": round(latest * 1000, 1),
     }

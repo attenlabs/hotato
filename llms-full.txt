@@ -2333,7 +2333,8 @@ current behaviour, so a prompt or setting fix turns a red contract green.
 - **The key** comes from `VAPI_API_KEY`, else from the credentials stored by
   `hotato connect vapi`. It is sent only to `api.vapi.ai` as a bearer token,
   and is never printed or written to a result. Without a key the command
-  exits 2 with one line, before any request.
+  exits 2 with one line, before any request; so does a key containing a space,
+  a control character or a non-ASCII character.
 - **`--replay-allow-remote` is required**, because the pinned caller audio
   leaves the machine. Without it the command exits 2 before any request.
 - **Cost.** Every contract, and every variant under `--variants N`, is one
@@ -2422,7 +2423,9 @@ the same onset, label and policy as every other target. The pass or fail is the
 agent's current behaviour, so a prompt or setting fix turns a red contract
 green.
 
-This target is built from ElevenLabs' published documentation and tested on a
+This target is built from ElevenLabs' published documentation, plus two rules
+the documentation does not give that follow ElevenLabs' published JavaScript
+client (`@elevenlabs/client` 1.42.1; see Timing and Limits), and tested on a
 local stand-in server. It has not been run against a live ElevenLabs account.
 Each replay is billed by ElevenLabs to your account. The pinned caller audio
 leaves your machine.
@@ -2431,14 +2434,16 @@ leaves your machine.
   by `hotato connect elevenlabs`. It is sent only to the ElevenLabs API host in
   an `xi-api-key` header, and is never printed or written to a result. Without
   a key the command exits 2 with one line, before any request. So does a
-  malformed agent id.
+  malformed agent id, and so does a key containing a space, a control character
+  or a non-ASCII character (the message does not show the key).
 - **`--replay-allow-remote` is required**, because the pinned caller audio
   leaves the machine. Without it the command exits 2 before any request.
 - **How it connects.** Hotato asks for a signed URL with the key
   (`GET /v1/convai/conversation/get-signed-url?agent_id=...`) and dials it. A
   signed URL works for a private agent and for a public one, so hotato always
-  uses it. The URL must be `wss://` on the same host as the API; it is never
-  printed or stored. The default host is `api.elevenlabs.io`. For a regional
+  uses it. The signed URL must be `wss://` on the API host, port 443, path
+  `/v1/convai/conversation`; any other URL is refused and the contract is not
+  scorable. It is never printed or stored. The default host is `api.elevenlabs.io`. For a regional
   account set `HOTATO_ELEVENLABS_REGION` to `us`, `eu`, `in` or `sg` (the hosts
   ElevenLabs documents: `api.us.elevenlabs.io`, `api.eu.residency.elevenlabs.io`,
   `api.in.residency.elevenlabs.io`, `api.sg.residency.elevenlabs.io`).
@@ -2453,9 +2458,16 @@ leaves your machine.
 - **Timing.** The caller side is the pinned recording (under `--variants`, the
   variant built from it). The agent's audio is queued when it arrives, played
   at real-time speed, and cleared on an `interruption` message; an `audio`
-  message whose event id is at or below the interruption's id is dropped even
-  if it arrives later. The clock starts at the first caller frame, sent after
-  the agent's `conversation_initiation_metadata`. Answering the agent's `ping`
+  message whose event id is below the interruption's id is dropped even if it
+  arrives later, and one with the same id is played. ElevenLabs' documentation
+  gives no rule relating the two ids: this one follows ElevenLabs' published
+  JavaScript client, `@elevenlabs/client` 1.42.1, not the documentation. Hotato
+  sends `{"type": "conversation_initiation_client_data"}` when the socket opens,
+  as that client does. The clock starts as soon as the agent's
+  `conversation_initiation_metadata` arrives, and the pin is resampled one frame
+  at a time as it is sent. Agent audio that arrives between the metadata and the
+  first caller frame is queued and played from the start of the recording (the
+  receipt's `audio_before_first_frame` counts it). Answering the agent's `ping`
   with a `pong` carrying the same event id is done at once.
 - **Audio formats.** The caller audio is sent in the format the agent's
   metadata names for its input, and the agent's audio is read in the format it
@@ -2470,11 +2482,13 @@ leaves your machine.
   provider (`elevenlabs`), the transport (`elevenlabs.websocket`), the
   conversation id and agent id, that the caller side is the pinned recording,
   the agent's output format and the caller input format, how many chunks and
-  interruptions arrived, how many late audio messages were dropped, how many
-  pings were answered, and the messages ElevenLabs sent (type and time only).
+  interruptions arrived, how many audio messages were dropped by event id, how
+  many arrived before the first caller frame, how many pings were answered, and the messages ElevenLabs sent (type and time only).
 - **Failures.** A refused signed-URL request (HTTP 4xx or 5xx), no metadata
-  within `--replay-timeout`, a socket that drops before the caller audio ends,
-  a socket URL off the API host, an unknown audio format, an agent that sends
+  within `--replay-timeout` (the reason names a `queue_status` message if
+  ElevenLabs sent one), a socket that drops before the caller audio ends,
+  a socket URL off the API host or with a malformed port, an unknown audio
+  format, an agent that sends
   no sound at all, and a `client_error` message are each a not-scorable
   contract (exit 1) with a one-line reason. So is a call in which the machine
   running hotato falls more than 250 ms behind real time; the receipt's
@@ -2498,18 +2512,20 @@ Limits:
 - The pinned recording is the caller's side of one incident, not a
   conversation: the agent starts fresh, so its first message and the state of
   the dialogue at the barge-in moment may differ from the incident. Audio the
-  agent sends before the first caller frame is not in the recording.
+  agent sends before the metadata names its format is not in the recording.
 - The documentation defines no end-of-conversation message, so hotato ends a
   call by closing the socket. Whether ElevenLabs stops billing at that moment
   is not confirmed by a live call.
-- The message shapes, the signed-URL request, the header name and the
-  `interruption` event-id rule are taken from the documentation and have not
-  been checked against a live account. Start with one contract and
+- The message shapes, the signed-URL request and the header name are taken from
+  the documentation, and the `interruption` event-id rule and the first message
+  from ElevenLabs' published client; none has been checked against a live
+  account. Start with one contract and
   `--replay-max-calls 1`.
 - The agent's own ElevenLabs recording is not fetched; what is scored is what
   hotato heard on the socket.
-- A conversation-initiation override (a different first message, a dynamic
-  variable) is not sent. The agent runs with its dashboard configuration.
+- The conversation-initiation message is sent empty: no override (a different
+  first message, a dynamic variable) is sent. The agent runs with its dashboard
+  configuration.
 
 ## From Python
 

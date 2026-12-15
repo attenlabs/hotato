@@ -36,8 +36,8 @@ from .replay import ReplayError, _is_loopback_ip
 
 __all__ = [
     "DEFAULT_MAX_CALLS", "HOSTED_KINDS", "MAX_LATE_SEC", "CallSession", "Playout",
-    "api_base", "check_call_budget", "http_json", "is_loopback_host", "pace",
-    "reserve_calls", "url_path",
+    "api_base", "check_call_budget", "http_json", "is_loopback_host", "key_problem",
+    "pace", "reserve_calls", "socket_port", "url_path",
 ]
 
 DEFAULT_MAX_CALLS = 20
@@ -68,6 +68,24 @@ def api_base(environ: Mapping[str, str], env_name: str, default: str) -> Tuple[s
         raise ValueError(f"{env_name} is for local test servers only: it must be an "
                          "http(s) URL on 127.0.0.1 or localhost")
     return override.rstrip("/"), True
+
+
+def key_problem(key: str) -> Optional[str]:
+    """Why ``key`` cannot go in a header, or None. Only printable ASCII is sent:
+    a control or non-ASCII character is refused before any request, and the
+    message never carries the key."""
+    if any(not 32 < ord(c) < 127 for c in key):
+        return "it contains a space, a control character or a non-ASCII character"
+    return None
+
+
+def socket_port(parts: Any) -> Optional[int]:
+    """The port of a split socket URL; a malformed one is a :class:`ReplayError`
+    (one contract not scorable), never a raw ``ValueError``."""
+    try:
+        return parts.port
+    except ValueError:
+        raise ReplayError("the socket URL carries a malformed port; refused") from None
 
 
 # --- the call budget -----------------------------------------------------------------
@@ -161,6 +179,15 @@ def http_json(vendor: str, method: str, url: str, headers: Mapping[str, str],
     req = urllib.request.Request(url, data=data, method=method, headers={
         **headers, "content-type": "application/json", "accept": "application/json"})
     where = url_path(url)
+    secrets = [v for v in headers.values() if v]
+
+    def scrub(text: Any) -> str:
+        out = str(text)
+        for s in secrets:
+            out = out.replace(s, "<redacted>")
+            out = out.replace(repr(s), "<redacted>")
+        return out
+
     try:
         with _OPENER.open(req, timeout=timeout) as r:  # open-ok: a URL, never a path
             raw = r.read(1 << 20)
@@ -174,9 +201,13 @@ def http_json(vendor: str, method: str, url: str, headers: Mapping[str, str],
             raise ReplayError(f"{vendor} answered {method} {where} with a redirect (HTTP {exc.code}); "
                               "redirects are never followed") from exc
         raise ReplayError(f"{vendor} refused {method} {where}: HTTP {exc.code}{detail}") from exc
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except ValueError as exc:
+        # http.client quotes a bad header value in its message: never repeat it
+        raise ReplayError(f"could not send {method} {where}: the request could not be built "
+                          "(a header value is not valid)") from None
+    except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
-        raise ReplayError(f"could not reach {vendor} for {method} {where} ({reason})") from exc
+        raise ReplayError(f"could not reach {vendor} for {method} {where} ({scrub(reason)})") from exc
     try:
         doc = json.loads(raw.decode("utf-8"))
     except ValueError as exc:

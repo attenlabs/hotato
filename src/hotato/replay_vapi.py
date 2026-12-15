@@ -98,8 +98,12 @@ def parse_vapi(rest: str, *, allow_remote: bool = False,
         raise ValueError(
             "--agent vapi: places a paid call on Vapi and sends the pinned caller audio "
             "off this machine. Pass --replay-allow-remote to authorize it.")
-    if not _find_key(env):
+    key = _find_key(env)
+    if not key:
         raise ValueError(f"--agent vapi: no Vapi API key; set {KEY_ENV} or run `hotato connect vapi`")
+    problem = _hosted.key_problem(key)
+    if problem:
+        raise ValueError(f"--agent vapi: the Vapi API key cannot be used: {problem}")
     display = "vapi:" + assistant
     return {"kind": "vapi", "assistant_id": assistant, "api_base": base,
             "display": display, "allow_remote": not loopback, "paid_calls": not loopback,
@@ -129,11 +133,12 @@ def _check_socket_url(url: Any, base: str, loopback: bool) -> str:
     host = (parts.hostname or "").lower()
     if parts.username or parts.password or parts.fragment or not host:
         raise ReplayError("Vapi returned a socket URL hotato will not dial (credentials or fragment)")
+    port = _hosted.socket_port(parts)
     if loopback:
         ok = parts.scheme in ("ws", "wss") and _hosted.is_loopback_host(host)
     else:
         ok = parts.scheme == "wss" and host == (urlsplit(base).hostname or "") \
-            and parts.port in (None, 443)
+            and port in (None, 443)
     if not ok:
         raise ReplayError(f"Vapi returned a socket URL off its API host ({_sanitize_url(url)}); refused")
     return url
@@ -166,6 +171,9 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
     key = _find_key(os.environ)
     if not key:
         raise ReplayError(f"no Vapi API key; set {KEY_ENV} or run `hotato connect vapi`")
+    problem = _hosted.key_problem(key)
+    if problem:
+        raise ReplayError(f"the Vapi API key cannot be used: {problem}")
     base = target["api_base"]
     loopback = not target.get("allow_remote", False)
     frame16 = SAMPLE_RATE * frame_ms // 1000 * 2
