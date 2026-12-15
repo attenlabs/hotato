@@ -514,6 +514,12 @@ def run_prove(
             "and its default output directory"
         )
 
+    if replay is not None and contracts is not None:
+        from .replay_vapi import reserve_calls
+        from .variants import check_noise_target
+        check_noise_target(noise, replay["target"])
+        reserve_calls([replay], contracts, variants or 0)
+
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
         lanes.append(_lane_contracts(contracts, replay, sink))

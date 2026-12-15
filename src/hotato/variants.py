@@ -257,6 +257,15 @@ def _round(x: Any) -> Any:
     return round(x, 3) if isinstance(x, float) else x
 
 
+def check_noise_target(noise: Optional[Sequence[str]], target: Dict[str, Any]) -> None:
+    """Refuse (``ValueError``) a scene the target cannot play."""
+    if noise and _scenes.ECHO_SCENE in _scenes.parse(noise) \
+            and target["kind"] in ("livekit", "pipecat"):
+        raise ValueError("the speakerphone_echo scene feeds the agent's own audio "
+                         "back frame by frame, which a livekit or pipecat target "
+                         "does not allow; use a cmd:, ws:// or vapi: target")
+
+
 def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                  seed: Optional[int] = None,
                  noise: Optional[Sequence[str]] = None) -> Dict[str, Any]:
@@ -272,18 +281,17 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
         raise ValueError("--variants needs --replay-agent TARGET: variants are "
                          "new callers, so the agent has to be run against them")
     plan_n = plan_variants(n, 0, noise)  # validates n and the scene names early
-    if noise and _scenes.ECHO_SCENE in _scenes.parse(noise) \
-            and replay["target"]["kind"] in ("livekit", "pipecat"):
-        raise ValueError("the speakerphone_echo scene feeds the agent's own audio "
-                         "back frame by frame, which a livekit or pipecat target "
-                         "does not allow; use a cmd: or ws:// target")
+    check_noise_target(noise, replay["target"])
     rows: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
     # A hosted target bills per call: say how many, refuse past the cap.
-    from .replay_vapi import check_call_budget
-    check_call_budget(replay["target"], len(_contract.discover_bundles(contracts_path)) * n,
-                      replay.get("max_calls"),
-                      echo=lambda line: print(line, file=sys.stderr))
+    if not replay.get("calls_reserved"):
+        from .replay_vapi import check_call_budget
+        check_call_budget(
+            replay["target"],
+            _contract.count_replayable(_contract.discover_bundles(contracts_path)) * n,
+            replay.get("max_calls"),
+            echo=lambda line: print(line, file=sys.stderr))
     for bdir in _contract.discover_bundles(contracts_path):
         c = _contract._load_contract(bdir)
         cid = str(c.get("id") or os.path.basename(bdir))

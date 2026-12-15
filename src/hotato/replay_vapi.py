@@ -132,6 +132,24 @@ def check_call_budget(target: dict, n_calls: int, max_calls: Optional[int], *,
          f"(cap {cap}, --replay-max-calls)")
 
 
+def reserve_calls(replays: List[dict], contracts_path: str, variants: int = 0) -> None:
+    """One budget for a whole run: every contract, its ``variants``, and every
+    agent in ``replays``. Says the total and refuses past the cap before any
+    call, then marks each replay so its parts do not count again."""
+    from . import contract as _contract
+
+    hosted = [r for r in replays if r["target"].get("kind") == "vapi"]
+    if not hosted:
+        return
+    per_agent = _contract.count_replayable(
+        _contract.discover_bundles(contracts_path)) * (1 + variants)
+    check_call_budget(hosted[0]["target"], per_agent * len(hosted),
+                      hosted[0].get("max_calls"),
+                      echo=lambda line: print(line, file=sys.stderr))
+    for r in hosted:
+        r["calls_reserved"] = True
+
+
 # --- HTTP (standard library, no redirects, no proxies) ----------------------------
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -260,16 +278,20 @@ def _message_type(doc: Any) -> Optional[str]:
 
 
 def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
-                  timeout: float, contract_id: str) -> Tuple[bytes, dict]:
+                  timeout: float, contract_id: str,
+                  echo: Optional[dict] = None) -> Tuple[bytes, dict]:
     """Place one Vapi call, play ``padded`` (mono PCM16LE caller audio at
     ``rate``) into it in real time and return the agent's audio on the same
     timeline (same length, same rate) plus the receipt details. Raises
     :class:`hotato.replay.ReplayError` when the call cannot be completed or
-    the agent sends no sound at all."""
+    the agent sends no sound at all. ``echo`` (``{"delay_ms", "atten_db"}``)
+    leaks the assistant's own played audio back into what it is sent."""
     from . import websocket_transport as _ws
+    from .replay import _echo_params, _leak
     from .replay_stacks import _resample_pcm
 
     clock, sleep = _clock, _sleep
+    leak = _echo_params(echo, SAMPLE_RATE, frame_ms) if echo else None
     key = _find_key(os.environ)
     if not key:
         raise ReplayError(f"no Vapi API key; set {KEY_ENV} or run `hotato connect vapi`")
@@ -358,9 +380,12 @@ def run_vapi_call(target: dict, padded: bytes, *, rate: int, frame_ms: int,
                 sleep(wait)
             if errors:
                 raise failed(errors[0])
+            frame = caller16[i * frame16:(i + 1) * frame16]
+            if leak:
+                frame = _leak(frame, agent16, i * frame16 // 2, leak[0], leak[1])
             agent16 += play.take(frame16)
             try:
-                client.send_binary(caller16[i * frame16:(i + 1) * frame16])
+                client.send_binary(frame)
             except (OSError, _ws.WebSocketError) as exc:
                 raise failed(f"the Vapi call socket failed mid-call ({exc})") from exc
         sent_all.set()

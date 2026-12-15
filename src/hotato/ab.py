@@ -254,8 +254,8 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
            seed: Optional[int] = None, confidence: float = 0.95,
            out_dir: str = "hotato-ab", pace: Optional[str] = None,
            allow_remote: bool = False,
-            max_calls: Optional[int] = None,
-            noise: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+           max_calls: Optional[int] = None,
+           noise: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     """Run the suite against both agents and return the ``hotato.ab`` result.
     Raises ``ValueError`` (CLI exit 2) for an unusable input, before any run."""
     if variants < 0:
@@ -270,6 +270,11 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
         raise ValueError(f"--contracts {contracts!r} is not a directory of pinned contracts")
     ra = _replay_opts(agent_a, os.path.join(out_dir, "replay-a"), pace, allow_remote, max_calls)
     rb = _replay_opts(agent_b, os.path.join(out_dir, "replay-b"), pace, allow_remote, max_calls)
+    from .replay_vapi import reserve_calls
+    from .variants import check_noise_target
+    check_noise_target(noise, ra["target"])
+    check_noise_target(noise, rb["target"])
+    reserve_calls([ra, rb], contracts, variants)
     ta = collect_trials(contracts, ra, variants, seed, noise)
     tb = collect_trials(contracts, rb, variants, seed, noise)
     res = compare_trials(ta, tb, confidence=confidence)

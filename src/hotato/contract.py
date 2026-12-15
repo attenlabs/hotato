@@ -1624,6 +1624,20 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
     }
 
 
+def count_replayable(bundle_dirs: List[str]) -> int:
+    """How many of these contracts a replay calls the agent for: a
+    diarized-mono one has no caller channel to play. One that cannot be read
+    still counts, so a call budget is never short."""
+    n = 0
+    for bdir in bundle_dirs:
+        try:
+            mono = _load_contract(bdir)["source"]["recording_type"] == "diarized-mono"
+        except (ValueError, OSError, KeyError, TypeError):
+            mono = False
+        n += not mono
+    return n
+
+
 def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
                      replay: Optional[dict] = None) -> dict:
     """Re-score every contract's bundled audio against its recorded policy
@@ -1652,10 +1666,11 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
             f"{path!r} has no hotato contracts (looked for contract.json "
             "directly, or *.hotato/contract.json inside it)"
         )
-    if replay is not None:
+    if replay is not None and not replay.get("calls_reserved"):
         # A hosted target bills per call: say how many, refuse past the cap.
         from .replay_vapi import check_call_budget
-        check_call_budget(replay["target"], len(bundle_dirs), replay.get("max_calls"),
+        check_call_budget(replay["target"], count_replayable(bundle_dirs),
+                          replay.get("max_calls"),
                           echo=lambda line: print(line, file=sys.stderr))
     results = [_verify_one(bd, transcript_path=transcript_path, replay=replay)
                for bd in bundle_dirs]

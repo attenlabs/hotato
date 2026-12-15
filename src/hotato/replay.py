@@ -500,7 +500,11 @@ def replay_call(
         started = time.monotonic()
         agent_full, vapi_info = _vapi.run_vapi_call(
             target, padded, rate=rate, frame_ms=frame_ms, timeout=timeout,
-            contract_id=contract_id)
+            contract_id=contract_id, echo=echo)
+        if echo:
+            # the recorded caller channel is the one the assistant heard
+            d, gain, vapi_info["echo"] = _echo_params(echo, rate, frame_ms)
+            caller = _leak(padded, agent_full, 0, d, gain)[:len(caller)]
         return _finish(out_wav, caller, agent_full, src, target, rate=rate,
                        frame_ms=frame_ms, n_frames=n_frames, seed=seed,
                        pace="realtime", started=started, extra=vapi_info)
@@ -517,10 +521,7 @@ def replay_call(
     fs = frame_bytes // 2
     echo_used = None
     if echo:
-        d = max(fs, int(round(echo["delay_ms"] * rate / 1000.0)))
-        gain = 10.0 ** (float(echo["atten_db"]) / 20.0)
-        echo_used = {"delay_ms": int(round(d * 1000.0 / rate)),
-                     "atten_db": int(echo["atten_db"])}
+        d, gain, echo_used = _echo_params(echo, rate, frame_ms)
     try:
         for i in range(n_frames):
             if pace == "realtime":
@@ -544,7 +545,16 @@ def replay_call(
                    started=started)
 
 
-def _leak(frame: bytes, agent_pcm: bytearray, start: int, delay: int,
+def _echo_params(echo: dict, rate: int, frame_ms: int) -> tuple:
+    """``(delay in samples, linear gain, what the receipt says)`` for an echo at
+    ``rate``. The delay is at least one frame."""
+    d = max(rate * frame_ms // 1000, int(round(echo["delay_ms"] * rate / 1000.0)))
+    gain = 10.0 ** (float(echo["atten_db"]) / 20.0)
+    return d, gain, {"delay_ms": int(round(d * 1000.0 / rate)),
+                     "atten_db": int(echo["atten_db"])}
+
+
+def _leak(frame: bytes, agent_pcm, start: int, delay: int,
           gain: float) -> bytes:
     """``frame`` (caller samples from sample ``start``) plus the agent's output
     ``delay`` samples earlier at ``gain``, clamped to int16. ``delay`` is at
