@@ -181,3 +181,11 @@ def connection_keys(db: DbSession, vault, pid: str) -> List[Tuple[str, str]]:
         except ValueError:
             continue
     return out
+
+
+def namer(request, db, ctx):
+    """The ``agent_name(id)`` helper of the templates (web.AgentNamer: the name
+    from the platform, else the id). Imported on use: web imports the pages that
+    call this."""
+    from . import web
+    return web.AgentNamer(request, db, ctx)

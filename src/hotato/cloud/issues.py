@@ -194,9 +194,16 @@ def _find(db: DbSession, ctx: ProjectCtx, issue_id: str) -> Dict[str, Any]:
     raise HTTPException(404, "not found")
 
 
-def _base(ctx, user, db, **extra):
+def _base(request, ctx, user, db, **extra):
     return dict(user=user, ctx=ctx, project=ctx.project, org=ctx.org, section="issues",
-                projects=user_projects(db, user), **extra)
+                projects=user_projects(db, user), agent_name=agents.namer(request, db, ctx),
+                **extra)
+
+
+def _name_agents(issues_: List[Dict[str, Any]], namer) -> None:
+    """Show each issue's agent by name, falling back to the id."""
+    for i in issues_:
+        i["agent_label"] = namer(i["agent_id"]) if i["agent_id"] else "No agent id"
 
 
 @router.get("/p/{pid}/issues")
@@ -212,6 +219,7 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
         end += dt.timedelta(days=1)   # the "to" day is included
     data = compute(db, ctx.project.id, start=start, end=end)
     everything = data["issues"]
+    _name_agents(everything, agents.namer(request, db, ctx))
     shown = filter_sort(everything, state=state, agent=agent, fault=fault, sort=sort)
     seen_agents = sorted({(i["agent_ref"], i["agent_label"]) for i in everything},
                          key=lambda a: a[1].lower())
@@ -232,7 +240,7 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
     n_calls = db.scalar(select(func.count()).select_from(m.Call)
                         .where(m.Call.project_id == ctx.project.id)) or 0
     return render(request, "issues.html", **_base(
-        ctx, user, db, rows=shown, total=len(everything), counts=counts, n_calls=n_calls,
+        request, ctx, user, db, rows=shown, total=len(everything), counts=counts, n_calls=n_calls,
         truncated=data["truncated"], summary=summary, n_range=tally.calls, unreadable=tally.unreadable,
         f={"state": state, "agent": agent, "fault": fault, "since": since if start else "",
            "until": until if end else "", "sort": sort},
@@ -243,8 +251,9 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
 
 def _detail(request, ctx, user, db, it, *, status=200, error=None, saved=False, draft=None):
     calls = sorted(it["calls"], key=lambda c: c["ts"], reverse=True)
+    _name_agents([it], agents.namer(request, db, ctx))
     return render(request, "issue.html", status, **_base(
-        ctx, user, db, it=it, calls=calls[:DETAIL_CALLS], n_more=max(0, len(calls) - DETAIL_CALLS),
+        request, ctx, user, db, it=it, calls=calls[:DETAIL_CALLS], n_more=max(0, len(calls) - DETAIL_CALLS),
         states=STATES, error=error, saved=saved, draft=draft))
 
 

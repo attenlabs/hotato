@@ -64,6 +64,7 @@ from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import db as m
+from . import agents as agents_mod
 from . import counting, emailauth, monitoring, timing
 from .deps import (
     ProjectCtx,
@@ -639,7 +640,8 @@ def _page(request: Request, ctx: ProjectCtx, user, db: DbSession, *, error=None,
     agents = sorted(set(db.scalars(select(m.Call.agent_id).where(
         m.Call.project_id == ctx.project.id, m.Call.agent_id.is_not(None)).distinct().limit(500))))
     return render(
-        request, "reports.html", status, user=user, ctx=ctx, project=ctx.project, org=ctx.org,
+        request, "reports.html", status, agent_name=agents_mod.namer(request, db, ctx),
+        user=user, ctx=ctx, project=ctx.project, org=ctx.org,
         section="reports", projects=user_projects(db, user), reports=reports, sends=sends,
         info=info, team=team, agents=agents, cadences=CADENCES, weekdays=WEEKDAYS,
         zones=COMMON_ZONES, mail_ready=mail_ready(settings), mail_help=MAIL_HELP,
@@ -694,7 +696,8 @@ def report_preview(rid: str, request: Request, ctx: ProjectCtx = Depends(project
     d = build(db, rep, ctx.project, m.utcnow(), request.app.state.settings.public_url)
     recipients = recipient_emails(db, rep, ctx.project) if rep.email_on else []
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
-                  section="reports", projects=user_projects(db, user), preview=d, report=rep,
+                  agent_name=agents_mod.namer(request, db, ctx), section="reports",
+                  projects=user_projects(db, user), preview=d, report=rep,
                   text=render_text(d, links=bool(request.app.state.settings.public_url)),
                   subject=subject_of(d),
                   # the people are named to owners only; others see how many
@@ -738,7 +741,8 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
                          "unreadable": row.unreadable,
                          "faults": [timing.fault_words(f) for f in sorted(row.found)]})
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
-                  section="reports", projects=user_projects(db, user), report=rep,
+                  agent_name=agents_mod.namer(request, db, ctx), section="reports",
+                  projects=user_projects(db, user), report=rep,
                   call_list=rows, call_total=total, list_title=names[kind],
                   list_label=f"{local_label(a, rep.tz)} to {local_label(b, rep.tz)} ({rep.tz})",
                   list_max=_LIST_MAX)

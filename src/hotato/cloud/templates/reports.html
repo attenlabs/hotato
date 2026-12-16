@@ -64,7 +64,7 @@
 <div class="card tablewrap"><table class="stacked">
 <thead><tr><th>Report</th><th>When</th><th>Goes to</th><th>Status</th><th>Recent sends</th>{% if ctx.is_owner %}<th>Actions</th>{% endif %}</tr></thead><tbody>
 {% for r in reports %}
-<tr><td data-label="Report"><a href="{{ base }}/{{ r.id }}/preview">{{ r.name }}</a><br><span class="muted">{{ 'all agents' if not r.agent_ids else r.agent_ids|join(', ') }}</span></td>
+<tr><td data-label="Report"><a href="{{ base }}/{{ r.id }}/preview">{{ r.name }}</a><br><span class="muted">{% if not r.agent_ids %}all agents{% else %}{% for a in r.agent_ids %}{{ agent_name(a) }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span></td>
 <td data-label="When">{{ cadences[r.cadence] }}{% if r.cadence == 'weekly' %} on {{ weekdays[r.weekday] }}{% endif %} at {{ '%02d'|format(r.hour) }}:00<br><span class="muted">{{ r.tz }}</span>{% if not r.paused %}<br><span class="muted">next {{ info[r.id].next }}</span>{% endif %}</td>
 <td data-label="Goes to">{% if r.email_on %}Email to {{ info[r.id].people }} {{ 'person' if info[r.id].people == 1 else 'people' }}{% endif %}{% if r.email_on and info[r.id].slack_host %}<br>{% endif %}{% if info[r.id].slack_host %}Slack <span class="mono muted">{{ info[r.id].slack_host }}</span>{% endif %}</td>
 <td data-label="Status">{% if r.paused %}<span class="chip">paused</span>{% else %}<span class="chip pass">on</span>{% endif %}</td>
@@ -98,7 +98,7 @@
 <datalist id="zones">{% for z in zones %}<option value="{{ z }}">{% endfor %}</datalist>
 <p class="muted">The report goes out at that hour on the clock in this zone, and follows its summer and winter time changes.</p>
 <fieldset class="card"><legend class="muted">Agents</legend>
-<div class="checks">{% for a in agents %}<label><input type="checkbox" name="agents" value="{{ a }}" {% if a in v.agents %}checked{% endif %}><span>{{ a }}</span></label>{% else %}<span class="muted">No agent has sent calls yet, so the report covers all agents.</span>{% endfor %}</div>
+<div class="checks">{% for a in agents %}<label><input type="checkbox" name="agents" value="{{ a }}" {% if a in v.agents %}checked{% endif %}><span>{{ agent_name(a) }}</span></label>{% else %}<span class="muted">No agent has sent calls yet, so the report covers all agents.</span>{% endfor %}</div>
 {% if agents %}<p class="muted">None ticked means all agents.</p>{% endif %}</fieldset>
 <fieldset class="card"><legend class="muted">Email</legend>
 <div class="checks"><label><input type="checkbox" name="email_on" value="1" {% if v.email_on %}checked{% endif %} {% if not mail_ready %}disabled{% endif %}><span>Send by email</span></label></div>
