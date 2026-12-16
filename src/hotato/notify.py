@@ -135,6 +135,11 @@ _STD_URLOPEN = urllib.request.urlopen
 _OPENER = urllib.request.build_opener(_NoRedirect())
 
 
+# IPv6 ranges whose last 32 bits are the IPv4 address really reached: the
+# NAT64 prefix (RFC 6052) and the old IPv4-compatible form.
+_V4_IN_V6 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
+
+
 def address_is_private(host: str) -> bool:
     """True for an IP address that is not a public one (loopback, private
     network, link-local, reserved); False for a public one or a name."""
@@ -142,8 +147,11 @@ def address_is_private(host: str) -> bool:
         ip = ipaddress.ip_address(host.strip("[]").split("%", 1)[0])
     except ValueError:
         return False
-    mapped = getattr(ip, "ipv4_mapped", None)
-    return not (mapped or ip).is_global
+    if isinstance(ip, ipaddress.IPv6Address):
+        if any(ip in net for net in _V4_IN_V6):
+            return not ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF).is_global
+        return not (ip.ipv4_mapped or ip).is_global
+    return not ip.is_global
 
 
 class PrivateAddressRefused(OSError):

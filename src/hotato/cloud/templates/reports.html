@@ -85,7 +85,7 @@
 <form method="post" action="{{ base }}" class="card">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
 <h2>New report</h2>
-<p class="muted">Reports are sent by the hotato worker, not by the web server. Run <code>python -m hotato.cloud worker</code> every minute, from cron or a systemd timer, or nothing goes out.</p>
+<p class="muted">Scheduled reports are sent by the hotato worker. Run <code>python -m hotato.cloud worker</code> every minute, from cron or a systemd timer. Without it only Send now works.</p>
 <label for="name">Name</label>
 <input id="name" name="name" maxlength="120" required value="{{ v.name }}">
 <label for="cadence">How often</label>

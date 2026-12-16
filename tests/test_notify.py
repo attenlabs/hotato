@@ -586,6 +586,8 @@ def test_public_only_connects_to_the_checked_address_not_the_name(monkeypatch):
     ("127.0.0.1", True), ("10.1.2.3", True), ("169.254.169.254", True), ("[::1]", True),
     ("fe80::1%eth0", True), ("::ffff:192.168.0.1", True), ("0.0.0.0", True),
     ("8.8.8.8", False), ("::ffff:8.8.8.8", False), ("2606:4700::1111", False),
+    ("64:ff9b::7f00:1", True), ("64:ff9b::a00:1", True), ("::7f00:1", True),
+    ("64:ff9b::808:808", False), ("2002:7f00:1::", True),
     ("alerts.example", False)])
 def test_address_is_private(host, private):
     assert _notify.address_is_private(host) is private
