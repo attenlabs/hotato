@@ -1024,14 +1024,26 @@ class KeyRefused(Exception):
     """The key was not saved; ``args[0]`` is the sentence to show."""
 
 
+def _enable_monitor(db: DbSession, ctx: ProjectCtx, user, provider: str) -> None:
+    """The scheduled monitor goes ON for a newly connected platform (when nobody
+    set one)."""
+    mon = _monitor_row(db, ctx.project.id)
+    if mon.schedule == "off" and mon.provider in (None, provider):
+        mon.provider, mon.schedule, mon.next_run_at = provider, "hourly", None
+        mon.updated_at, mon.updated_by = m.utcnow(), user.id
+
+
 def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider: str,
-                api_key: str):
+                api_key: str, first: Optional[dict] = None):
     """Test ``api_key`` against the platform through the app's connection test and
     save it only when the platform accepts it (KeyRefused otherwise: nothing is
     stored, so a rejected key never shows as saved). On success, a platform the
     monitor can pull from also gets the scheduled monitor ON (when nobody set one)
     and a backfill pull of its recent calls queued at once. Returns the pull job
-    id or None."""
+    id or None. ``first`` is the first import's choice (``{"since", "agents"}``,
+    see :func:`parse_first_import`): ``since`` of ``skip`` starts no pull and
+    the monitor follows from now; ``{"hold": True}`` saves the key and starts
+    nothing, so the page can offer the agents first."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "unknown provider")
     api_key = api_key.strip()
@@ -1060,16 +1072,22 @@ def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider
     row.secret_enc, row.last_test_at, row.last_test_ok = enc, m.utcnow(), True
     row.last_test_detail = (detail or "")[:300]
     job_id = None
-    if provider in monitoring.PROVIDERS:
+    first = first or {}
+    if provider in monitoring.PROVIDERS and not first.get("hold"):
+        _enable_monitor(db, ctx, user, provider)
+    if provider in monitoring.PROVIDERS and first.get("since") == "skip":
         mon = _monitor_row(db, ctx.project.id)
-        if mon.schedule == "off" and mon.provider in (None, provider):
-            mon.provider, mon.schedule, mon.next_run_at = provider, "hourly", None
-            mon.updated_at, mon.updated_by = m.utcnow(), user.id
+        if mon.provider in (None, provider) and mon.cursor is None:
+            mon.provider, mon.cursor = provider, time.time()
     db.commit()
+    if first.get("hold") or first.get("since") == "skip":
+        return None
     if provider in monitoring.PROVIDERS and ctx.can_run:
+        payload = {"provider": provider}
+        if first.get("since"):
+            payload.update(since=first["since"], agents=first.get("agents") or [])
         try:
-            job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL,
-                                      {"provider": provider})
+            job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, payload)
             if created:
                 jobs.submit(request.app.state, job.id)
             job_id = job.id
@@ -1079,11 +1097,15 @@ def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider
 
 
 @router.post("/p/{pid}/settings/connections", dependencies=[Depends(csrf_guard)])
-def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
-                    ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
-                    db: DbSession = Depends(get_db)):
+async def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
+                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
     try:
-        job_id = connect_key(request, ctx, user, db, provider, api_key)
+        first = parse_first_import(await request.form())
+        job_id = connect_key(request, ctx, user, db, provider, api_key, first)
+    except ValueError as exc:
+        return render(request, "settings.html", 400, **_settings_ctx(
+            request, ctx, user, db, key_error=str(exc), key_error_provider=provider))
     except KeyRefused as exc:
         return render(request, "settings.html", 400, **_settings_ctx(
             request, ctx, user, db, key_error=str(exc), key_error_provider=provider))
@@ -1193,7 +1215,9 @@ def _monitor_settings(request, db, ctx) -> dict:
                mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
                monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
                pull_provider=None, pull_providers=monitoring.PROVIDERS,
-               ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+               ingest_providers=monitoring.WEBHOOK_PROVIDERS,
+               agent_providers=tuple(connections.AGENT_LISTS),
+               import_limit=monitoring.FIRST_IMPORT_LIMIT)
     out.update(_pull_view(request, db, ctx))
     return out
 
@@ -1240,8 +1264,37 @@ def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict
               key_error=None, pull_result=None, sample_error=None)
     c.update(_pull_view(request, db, ctx))
     c.update(_landing(request))
+    c.update(_import_view(request, db, ctx, provider, conns, c.get("pull_job")))
     c.update(extra)
     return c
+
+
+def _import_view(request, db, ctx, provider: str, conns: dict, pull_job) -> dict:
+    """What step 3's first-import form needs. It shows while the connection has
+    not imported yet (the monitor has no cursor for it, no pull is running) and
+    the member may run pulls; the agents come from the platform's own list. It
+    opens only when the owner asked to choose agents first (``?import_since=``)."""
+    out = dict(import_open=False, import_agents=None, import_agents_note=None,
+               import_since=request.query_params.get("import_since") or "7d",
+               import_limit=monitoring.FIRST_IMPORT_LIMIT,
+               agent_providers=tuple(connections.AGENT_LISTS),
+               skipped=request.query_params.get("skipped") == "1")
+    if provider not in conns or provider not in monitoring.PROVIDERS or not ctx.can_run \
+            or request.query_params.get("import_since") is None:
+        return out
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    done = mon is not None and mon.cursor is not None and mon.provider == provider
+    if done or pull_job is not None or out["skipped"]:
+        return out
+    out["import_open"], out["import_agents"] = True, []
+    if provider in connections.AGENT_LISTS:
+        try:
+            key = request.app.state.vault.decrypt(conns[provider].secret_enc)
+            out["import_agents"] = list(_agent_lister(request)(provider, key) or [])
+        except ValueError as exc:
+            out["import_agents_note"] = (f"The agent list could not be read ({exc}); "
+                                         "the import takes every agent.")
+    return out
 
 
 @router.get("/p/{pid}/onboarding")
@@ -1251,20 +1304,85 @@ def onboarding(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 
 
 @router.post("/p/{pid}/onboarding/connection", dependencies=[Depends(csrf_guard)])
-def onboarding_connection(request: Request, provider: str = Form(""), api_key: str = Form(""),
-                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
-                          db: DbSession = Depends(get_db)):
+async def onboarding_connection(request: Request, provider: str = Form(""),
+                                api_key: str = Form(""),
+                                ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                                db: DbSession = Depends(get_db)):
     """Step 2: test the key against the platform and save it only when accepted;
-    the backfill pull starts at once and the page follows it."""
+    the backfill pull starts at once and the page follows it. The form may also
+    say how far back that first import goes (``import_window``); nothing sent
+    keeps today's 7 days."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "pick a platform")
     try:
-        job_id = connect_key(request, ctx, user, db, provider, api_key)
+        first = parse_first_import(await request.form())
+    except ValueError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, key_error=str(exc)))
+    try:
+        job_id = connect_key(request, ctx, user, db, provider, api_key, first)
     except KeyRefused as exc:
         return render(request, "onboarding.html", 400, **_onboarding_ctx(
             request, ctx, user, db, provider, key_error=str(exc)))
     q = {"provider": provider, **({"job": job_id} if job_id else {})}
+    if first and first.get("hold"):
+        q["import_since"] = first.get("since") or ""
     return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(q)}#pull")
+
+
+def parse_first_import(form) -> Optional[dict]:
+    """The first-import choice of a connect form, or None when it sent none (the
+    default: the newest calls of the last 7 days). ``import_window`` is 7d, 30d,
+    90d, custom (with ``import_since``, YYYY-MM-DD) or skip; each ``import_agent``
+    narrows the import to that agent; ``import_pick`` saves the key and waits
+    for the agents to be chosen. Raises ValueError with the sentence to show."""
+    if "import_window" not in form:
+        return None
+    since = monitoring.import_since(form.get("import_window", ""), form.get("import_since", ""))
+    agents = []
+    for a in form.getlist("import_agent") if hasattr(form, "getlist") else []:
+        a = str(a).strip()
+        if a and len(a) <= 200 and a not in agents:
+            agents.append(a)
+    if len(agents) > 200:
+        raise ValueError("Pick up to 200 agents.")
+    return {"since": since, "agents": [] if since == "skip" else agents,
+            "hold": bool(form.get("import_pick")) and since != "skip"}
+
+
+@router.post("/p/{pid}/onboarding/import", dependencies=[Depends(csrf_guard)])
+async def onboarding_import(request: Request, provider: str = Form(""),
+                            ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                            db: DbSession = Depends(get_db)):
+    """Start the first import of a saved connection with the window and agents
+    the page chose (or skip it: the monitor then follows from now)."""
+    if provider not in monitoring.PROVIDERS or provider not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "no saved connection for that platform")
+    form = await request.form()
+    try:
+        first = parse_first_import(form) or {"since": "7d", "agents": []}
+    except ValueError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=str(exc)))
+    if first["since"] == "skip":
+        mon = _monitor_row(db, ctx.project.id)
+        if mon.provider in (None, provider) and mon.cursor is None:
+            mon.provider, mon.cursor = provider, time.time()
+        _enable_monitor(db, ctx, user, provider)
+        db.commit()
+        return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode({'provider': provider, 'skipped': '1'})}#pull")
+    _enable_monitor(db, ctx, user, provider)
+    db.commit()
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, {
+            "provider": provider, "since": first["since"], "agents": first["agents"]})
+    except jobs.RateLimited as exc:
+        return render(request, "onboarding.html", 429, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=exc.message))
+    if created:
+        jobs.submit(request.app.state, job.id)
+    params = {"provider": provider, "job": job.id, **({} if created else {"already": "1"})}
+    return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(params)}#pull")
 
 
 @router.post("/p/{pid}/onboarding/{provider}/test", dependencies=[Depends(csrf_guard)])

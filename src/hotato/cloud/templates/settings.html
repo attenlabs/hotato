@@ -53,6 +53,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ key }}">
   <div><label for="k-{{ key }}">{{ 'Replace' if c else 'Save' }} {{ label }} API key ({{ key_hints[key] }})</label>
   <input id="k-{{ key }}" name="api_key" type="password" autocomplete="off" required></div>
+  {% if key in pull_providers and not c %}{% with provider = key, import_agents = none, import_since = '7d' %}{% include "_import_choice.html" %}{% endwith %}{% endif %}
   <div class="fit"><button type="submit">Save key</button></div>
 </form>
 {% endif %}

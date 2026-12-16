@@ -447,6 +447,8 @@ APP_JS += """
       .then(function (d) {
         var p = live.querySelector('[data-job-progress]');
         if (p && d.total) p.textContent = d.done + ' of ' + d.total;
+        var c = live.querySelector('[data-job-count]');
+        if (c) c.textContent = d.done;
         var s = live.querySelector('[data-job-status]');
         if (s) s.textContent = d.status;
         if (d.status === 'queued' || d.status === 'running') setTimeout(tick, 2000);

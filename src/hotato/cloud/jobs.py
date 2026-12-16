@@ -240,11 +240,15 @@ def _beat(db: DbSession, job: m.Job, done: int, total: int) -> None:
 def _run_pull(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
     from . import monitoring
 
-    provider = str((job.payload or {}).get("provider") or "")
+    payload = job.payload or {}
+    provider = str(payload.get("provider") or "")
+    first = {"since": payload.get("since"), "agents": payload.get("agents") or []} \
+        if payload.get("since") or payload.get("agents") else None
     return monitoring.run_now(state, db, job.project_id, provider,
                               lister=getattr(state, "monitor_lister", None),
                               fetcher=getattr(state, "monitor_fetcher", None),
-                              details=getattr(state, "monitor_details", None))
+                              details=getattr(state, "monitor_details", None),
+                              first=first, progress=lambda n: _beat(db, job, n, 0))
 
 
 def _run_testset(state, db: DbSession, job: m.Job) -> Dict[str, Any]:

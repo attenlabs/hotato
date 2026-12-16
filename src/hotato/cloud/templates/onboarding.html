@@ -31,6 +31,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}">
   <div><label for="api_key">{{ 'Replace the' if conn else 'The' }} {{ key_hints[provider] }}</label>
   <input id="api_key" name="api_key" type="password" autocomplete="off" required></div>
+  {% if provider in pull_providers and not conn %}{% with import_agents = none %}{% include "_import_choice.html" %}{% endwith %}{% endif %}
   <div class="fit"><button type="submit">Save key</button></div>
 </form>
 {% if conn %}
@@ -56,7 +57,14 @@
 {% else %}<p class="err" role="alert">The pull stopped ({{ pull_result.status }}): {{ pull_result.error }}</p>{% endif %}
 {% if pull_result.notes %}<ul class="muted">{% for n in pull_result.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
-{% if provider in pull_providers and ctx.can_run %}
+{% if import_open and provider in pull_providers and ctx.can_run %}
+<form method="post" action="/p/{{ project.id }}/onboarding/import" class="nm">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}">
+  {% include "_import_choice.html" %}
+  <p><button type="submit">Start the first import</button></p>
+</form>
+{% elif skipped %}<p class="ok" role="status">The history was skipped. New calls are pulled from now on.</p>{% endif %}
+{% if not import_open and provider in pull_providers and ctx.can_run %}
 <form method="post" action="/p/{{ project.id }}/settings/connections/{{ provider }}/pull" class="nm">
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="back" value="onboarding">
   <p><button type="submit">Pull calls now</button></p>
