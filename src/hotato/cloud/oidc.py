@@ -478,6 +478,9 @@ def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
         raise SsoError("SSO is turned off for this workspace.")
     email = claimed_email(claims, conn.issuer)
     dom = email_domain(email)
+    # The address in the one spelling accounts are kept under, so another spelling
+    # of the domain finds the same account (and its SCIM state), never a second one.
+    email = f"{email.rsplit('@', 1)[0]}@{dom}"
     if dom not in verified_domains(db, conn.org_id):
         raise SsoError(f"{dom} is not a verified domain of this workspace.")
     issuer, sub = normalize_issuer(conn.issuer), str(claims["sub"])[:255]

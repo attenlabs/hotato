@@ -431,6 +431,46 @@ def test_single_sign_on_refuses_a_deactivated_person(app, alice, idp, required):
     assert r.status_code == 303 and signed_in(b)
 
 
+@pytest.mark.parametrize("spelling", ["carol@acme.test.", "carol@ACME.test",
+                                      "carol@\uff41\uff43\uff4d\uff45.test"])
+def test_a_deactivated_person_is_refused_under_another_spelling_of_the_domain(
+        app, alice, idp, spelling):  # noqa: F811
+    setup_sso(app, alice, idp)
+    h = scim(app, alice)
+    sid = alice.c.post("/scim/v2/Users", headers=h, json={
+        "userName": "carol@acme.test", "active": True}).json()["id"]
+    r = alice.c.patch(f"/scim/v2/Users/{sid}", headers=h, json={
+        "schemas": [SCIM_PATCH], "Operations": [{"op": "replace", "value": {"active": False}}]})
+    assert r.status_code == 200
+    with app.state.sessions() as db:
+        before = (db.query(m.User).count(), db.query(m.Membership).count())
+    b, r = sso_login(app, idp, "carol@acme.test", sub="a-new-subject", email=spelling)
+    assert r.status_code == 403 and "deactivated" in r.text and not signed_in(b)
+    with app.state.sessions() as db:
+        assert (db.query(m.User).count(), db.query(m.Membership).count()) == before
+
+
+def test_a_new_account_is_kept_under_the_canonical_address(app, alice, idp):  # noqa: F811
+    setup_sso(app, alice, idp)
+    b, r = sso_login(app, idp, "dave@acme.test", email="Dave@acme.test.")
+    assert r.status_code == 303 and signed_in(b)
+    assert user(app, "Dave@acme.test.") is None
+    assert user(app, "dave@acme.test") is not None
+
+
+def test_the_rule_names_an_address_on_the_domain_whatever_workspace_it_belongs_to(app, alice):
+    """By design: a verified domain is the workspace's proof that it controls those
+    addresses, so a person with another workspace's account on such an address uses
+    that workspace's single sign-on. Tying it to membership would let a sign-up
+    keep a password on the domain."""
+    other = Browser(app)
+    other.signup("guest@acme.test", "Other")
+    require_sso(app, alice.org)
+    r = Browser(app).post("/login", {"email": "guest@acme.test", "password": PW},
+                          form_page="/login")
+    assert to_sso(r, "guest@acme.test")
+
+
 # ------------------------------------------- the audit log reads what the app reads
 
 @pytest.mark.parametrize("body", ["urlencoded", "multipart", "two-fields-last", "two-parts-last",
