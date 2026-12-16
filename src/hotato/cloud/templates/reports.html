@@ -2,15 +2,25 @@
 {% block title %}Reports - {{ project.name }} - hotato{% endblock %}
 {% block body %}
 {% set base = '/p/' ~ project.id ~ '/reports' %}
-{% if preview is defined %}
+{% if call_list is defined %}
+<h1>{{ list_title }}</h1>
+<p class="sub">{{ report.name }}, {{ list_label }}. {{ call_total }} call{{ '' if call_total == 1 else 's' }}, counted the same way as the report.</p>
+{% if call_list %}
+<div class="card tablewrap"><table><thead><tr><th>Call</th><th>Time</th><th>Scored</th><th>Faults</th></tr></thead><tbody>
+{% for c in call_list %}<tr><td><a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id }}</a></td><td>{{ fmt_ts(c.ts) }}</td><td>{{ 'yes' if c.scored else 'no' }}</td><td>{{ c.faults|join('; ') or '-' }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if call_total > list_max %}<p class="muted">The first {{ list_max }} of {{ call_total }} are shown.</p>{% endif %}
+{% else %}<div class="card"><p>No calls.</p></div>{% endif %}
+<p><a href="/p/{{ project.id }}/reports/{{ report.id }}/preview">&larr; Back to the report</a></p>
+{% elif preview is defined %}
 <h1>Preview: {{ report.name }}</h1>
 <p class="sub">This is the report as it would go out now, for {{ preview.label }}. Sending it now does not use up the next scheduled report.</p>
 <section class="card" aria-labelledby="hd"><h2 id="hd">{{ subject }}</h2>
 <dl class="kv">
-  <dt>Email to</dt><dd>{% if not report.email_on %}not sent by email{% elif to %}{{ to|join(', ') }}{% else %}nobody is on the team list now{% endif %}</dd>
+  <dt>Email to</dt><dd>{% if not report.email_on %}not sent by email{% elif not to_count %}nobody is on the team list now{% elif ctx.is_owner %}{{ to|join(', ') }}{% else %}{{ to_count }} {{ 'person' if to_count == 1 else 'people' }}{% endif %}</dd>
   <dt>Slack</dt><dd>{{ 'yes' if has_slack else 'no' }}</dd>
 </dl>
-{% if not public_url %}<p class="muted">Links below are paths on this server. Set HOTATO_CLOUD_PUBLIC_URL so email and Slack links open from anywhere.</p>{% endif %}
+{% if not public_url %}<p class="muted">HOTATO_CLOUD_PUBLIC_URL is not set, so the email and the Slack message go out without links. Links on this page work. Set it to add the links to what is sent.</p>{% endif %}
 </section>
 <section class="card" aria-labelledby="sm"><h2 id="sm">Summary</h2>
 {% if not preview.total %}
@@ -18,7 +28,7 @@
 {% else %}
 <dl class="kv">
   <dt>Calls scored</dt><dd>{{ preview.scored }}</dd>
-  <dt>Calls not scored</dt><dd>{{ preview.unscored }}{% for c, u in preview.unscored_links %}{{ ' ' if loop.first else ', ' }}<a href="{{ u }}">{{ c }}</a>{% endfor %}</dd>
+  <dt>Calls not scored</dt><dd>{{ preview.unscored }}{% if preview.unscored %} <a href="{{ preview.unscored_list }}">all of them</a>{% endif %}{% for c, u in preview.unscored_links %}{{ ', ' }}<a href="{{ u }}">{{ c }}</a>{% endfor %}</dd>
 </dl>
 {% endif %}
 </section>
@@ -26,7 +36,7 @@
 <section class="card" aria-labelledby="fl"><h2 id="fl">Main faults</h2>
 {% if preview.faults %}
 <div class="tablewrap"><table><thead><tr><th>Fault</th><th class="num">Calls</th><th class="num">Share of calls scored</th><th>Against before</th><th>Calls</th></tr></thead><tbody>
-{% for r in preview.faults %}<tr><td>{{ fault_name(r.fault) }}</td><td class="num">{{ r.calls }} of {{ r.of }}</td><td class="num">{{ r.pct }}</td>
+{% for r in preview.faults %}<tr><td>{{ r.name }}</td><td class="num">{{ r.calls }} of {{ r.of }}</td><td class="num">{{ r.pct }}</td>
 <td>{% if r.change == 'up' %}<span class="chip fail">up {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'down' %}<span class="chip pass">down {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'same' %}about the same as {{ r.before_pct }}{% else %}-{% endif %}</td>
 <td><a href="{{ r.list_link }}">all of them</a>{% for c, u in r.links %}, <a href="{{ u }}">{{ c }}</a>{% endfor %}</td></tr>{% endfor %}
 </tbody></table></div>
@@ -37,13 +47,13 @@
 </section>
 {% endif %}
 <section class="card" aria-labelledby="tx"><h2 id="tx">The message as sent</h2>
-<pre class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">{{ text }}</pre></section>
+<pre class="mono">{{ text }}</pre></section>
 <p><a href="{{ base }}">&larr; Back to reports</a></p>
 
 {% else %}
 <h1>Reports</h1>
 <p class="sub">A daily or weekly summary of this project's calls, sent by email or to Slack: calls scored and not scored, the main faults, what changed since the period before, and links to the calls behind each number. It is counted from your calls; no model writes it.</p>
-{% if notice %}<p class="{{ 'err' if notice == 'failed' else 'ok' }}" role="{{ 'alert' if notice == 'failed' else 'status' }}">{{ {'created': 'Report created. The first one goes out at the next scheduled time.', 'sent': 'Sent.', 'failed': 'The send failed. The reason is in the list below.', 'paused': 'Paused.', 'resumed': 'Resumed. The next one goes out at the next scheduled time.', 'deleted': 'Deleted.'}.get(notice, '') }}</p>{% endif %}
+{% if notice %}<p class="{{ 'err' if notice == 'failed' else 'ok' }}" role="{{ 'alert' if notice == 'failed' else 'status' }}">{{ {'created': 'Report created. The first one goes out at the next scheduled time.', 'sent': 'Sent.', 'justsent': 'This report was just sent. It was not sent again; wait a minute to send it once more.', 'failed': 'The send failed. The reason is in the list below.', 'paused': 'Paused.', 'resumed': 'Resumed. The next one goes out at the next scheduled time.', 'deleted': 'Deleted.'}.get(notice, '') }}</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% if not mail_ready %}<p class="err" role="note">{{ mail_help }}</p>{% endif %}
 
@@ -84,10 +94,10 @@
 <input id="tz" name="tz" list="zones" value="{{ v.tz }}" maxlength="64">
 <datalist id="zones">{% for z in zones %}<option value="{{ z }}">{% endfor %}</datalist>
 <p class="muted">The report goes out at that hour on the clock in this zone, and follows its summer and winter time changes.</p>
-<fieldset><legend class="muted">Agents</legend>
+<fieldset class="card"><legend class="muted">Agents</legend>
 <div class="checks">{% for a in agents %}<label><input type="checkbox" name="agents" value="{{ a }}" {% if a in v.agents %}checked{% endif %}><span>{{ a }}</span></label>{% else %}<span class="muted">No agent has sent calls yet, so the report covers all agents.</span>{% endfor %}</div>
 {% if agents %}<p class="muted">None ticked means all agents.</p>{% endif %}</fieldset>
-<fieldset><legend class="muted">Email</legend>
+<fieldset class="card"><legend class="muted">Email</legend>
 <div class="checks"><label><input type="checkbox" name="email_on" value="1" {% if v.email_on %}checked{% endif %} {% if not mail_ready %}disabled{% endif %}><span>Send by email</span></label></div>
 <div class="checks">{% for u, role in team %}<label><input type="checkbox" name="recipients" value="{{ u.id }}" {% if u.id in v.recipients %}checked{% endif %}><span>{{ u.email }} <span class="muted">({{ role }})</span></span></label>{% endfor %}</div>
 <p class="muted">None ticked means the whole team. The list is checked at every send: a person who leaves the team gets nothing more.</p></fieldset>

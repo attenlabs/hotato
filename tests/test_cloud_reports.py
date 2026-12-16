@@ -236,13 +236,14 @@ def test_report_counts_faults_out_of_calls_scored_with_links(app):
     assert (d["scored"], d["unscored"], d["total"]) == (12, 1, 13)
     top = d["faults"][0]
     assert (top["fault"], top["calls"], top["of"], top["pct"]) == ("dead air", 6, 12, "50%")
+    assert top["name"] == "Long silence on the call"
     assert top["change"] == "up" and top["change_points"] == 33     # 50% against 17%
     assert ("n5", f"https://h.test/p/{a.pid}/calls/{ids['n5']}") in top["links"]
     assert len(top["links"]) == reports.LINKS_PER_FAULT
     assert d["unscored_links"] == [("u0", f"https://h.test/p/{a.pid}/calls/{ids['u0']}")]
     text_ = reports.render_text(d)
     assert "Calls scored: 12" in text_ and "Calls not scored: 1" in text_
-    assert "dead air: 6 of 12 (50%), up 33 points from 17%" in text_
+    assert "Long silence on the call: 6 of 12 (50%), up 33 points from 17%" in text_
     assert f"https://h.test/p/{a.pid}/calls/{ids['n5']}" in text_
 
 
@@ -503,14 +504,14 @@ def test_preview_shows_the_exact_text_that_is_sent(app, tmp_path, monkeypatch):
     seed_two_periods(app, a.pid)
     rid = add_report(app, a.pid)
     page = a.get(f"/p/{a.pid}/reports/{rid}/preview").text
-    assert "Calls scored" in page and "dead air" in page and "12 of 12" not in page
+    assert "Calls scored" in page and "Long silence on the call" in page and "12 of 12" not in page
     a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")
     (_to, raw), = outbox(tmp_path)
     import email
     sent_text = email.message_from_string(raw).get_payload(decode=True).decode()
     with app.state.sessions() as db:
         d = reports.build(db, db.get(reports.Report, rid), db.get(m.Project, a.pid), m.utcnow())
-    assert reports.render_text(d).strip() in sent_text.replace("\r\n", "\n")
+    assert reports.render_text(d, links=False).strip() in sent_text.replace("\r\n", "\n")
 
 
 # --------------------------------------------------------------- worker, schema
@@ -539,3 +540,152 @@ def test_new_tables_are_added_to_a_database_made_by_the_old_schema():
     assert "scheduled_reports" in names and "report_deliveries" in names
     with engine.begin() as c:
         assert c.execute(text("SELECT name FROM orgs WHERE id='o1'")).scalar() == "Old Org"
+
+
+# ------------------------------------------------------------- review fixes
+
+def test_each_address_is_written_down_right_after_its_own_send(app, tmp_path, monkeypatch):
+    a = owner(app)
+    join(app, a, "bob@acme.test")
+    rid = add_report(app, a.pid)
+    real, calls = reports.emailauth.send, []
+
+    def crashing(settings, to, subject, body):
+        calls.append(to)
+        if len(calls) == 2:
+            raise RuntimeError("worker killed")
+        return real(settings, to, subject, body)
+
+    monkeypatch.setattr(reports.emailauth, "send", crashing)
+    reports.run_due(app.state, NOW)                    # dies after the first address
+    (dv,) = deliveries(app, rid)
+    assert dv.status == "pending" and len(dv.emailed) == 1
+    monkeypatch.setattr(reports.emailauth, "send", real)
+    reports.run_due(app.state, NOW + dt.timedelta(minutes=11))
+    assert sorted(t for t, _ in outbox(tmp_path)) == ["alice@acme.test", "bob@acme.test"]
+
+
+def test_deleting_a_report_during_its_send_ends_quietly(app, tmp_path, monkeypatch, caplog):
+    a = owner(app)
+    join(app, a, "bob@acme.test")
+    rid = add_report(app, a.pid)
+    real = reports.emailauth.send
+
+    def delete_then_send(settings, to, subject, body):
+        with app.state.sessions() as db:
+            db.delete(db.get(reports.Report, rid))
+            db.commit()
+        return real(settings, to, subject, body)
+
+    monkeypatch.setattr(reports.emailauth, "send", delete_then_send)
+    with caplog.at_level("WARNING"):
+        out = reports.run_due(app.state, NOW)
+    assert out["failed"] == 0 and not [r for r in caplog.records if r.exc_info]
+    assert len(outbox(tmp_path)) == 1                  # nobody else was mailed
+    assert deliveries(app) == []
+
+
+def _path(link):
+    return re.sub(r"^https?://[^/]+", "", link)
+
+
+def test_all_of_them_opens_exactly_the_calls_the_report_counted(app):
+    a = owner(app)
+    seed_two_periods(app, a.pid)
+    rid = add_report(app, a.pid)
+    with app.state.sessions() as db:
+        d = reports.build(db, db.get(reports.Report, rid), db.get(m.Project, a.pid), NOW)
+    top = d["faults"][0]
+    link = _path(top["list_link"])
+    assert "start=2026-12-15T09:00:00" in link and "end=2026-12-16T09:00:00" in link
+    shown = set(re.findall(r">(n\d+)</a>", a.get(link).text))
+    assert len(shown) == top["calls"] == 6 and shown == {f"n{i}" for i in range(6)}
+    # later, with new calls in that period and after it, the same calls open
+    for i in range(5):
+        add_call(app, a.pid, f"late{i}", dt.datetime(2026, 12, 15, 11) + dt.timedelta(minutes=i),
+                 faults=["dead-air"])
+    add_call(app, a.pid, "after", dt.datetime(2026, 12, 20, 11), faults=["dead-air"])
+    again = set(re.findall(r">(n\d+|late\d+|after)</a>", a.get(link).text))
+    assert "after" not in again and {f"late{i}" for i in range(5)} <= again
+    assert re.findall(r">(u0)</a>", a.get(_path(d["unscored_list"])).text) == ["u0"]
+    e = Browser(app)
+    e.pid = e.signup("eve@other.test", "Other")
+    assert e.get(link).status_code == 404
+    assert a.get(link.replace("kind=dead-air", "kind=nonsense")).status_code == 404
+    assert a.get(link.replace("end=2026-12-16", "end=2027-12-16")).status_code == 404
+
+
+def test_send_now_pressed_twice_within_a_minute_sends_once(app, tmp_path, monkeypatch):
+    a = owner(app)
+    rid = add_report(app, a.pid)
+    base = f"/p/{a.pid}/reports"
+    r1 = a.post(f"{base}/{rid}/send", {}, form_page=base)
+    r2 = a.post(f"{base}/{rid}/send", {}, form_page=base)
+    assert r1.headers["location"].endswith("notice=sent")
+    assert r2.headers["location"].endswith("notice=justsent")
+    assert len(outbox(tmp_path)) == 1
+    assert "just sent" in a.get(r2.headers["location"]).text
+    real_now = m.utcnow
+    monkeypatch.setattr(reports.m, "utcnow", lambda: real_now() + dt.timedelta(seconds=61))
+    a.post(f"{base}/{rid}/send", {}, form_page=base)
+    assert len(outbox(tmp_path)) == 2
+
+
+def test_a_viewer_sees_how_many_get_the_email_not_who(app):
+    a = owner(app)
+    join(app, a, "bob@acme.test")
+    v = join(app, a, "vic@acme.test", role="viewer")
+    rid = add_report(app, a.pid)
+    mine = a.get(f"/p/{a.pid}/reports/{rid}/preview").text
+    seen = v.get(f"/p/{a.pid}/reports/{rid}/preview").text
+    assert "bob@acme.test" in mine and "vic@acme.test" in mine
+    assert "3 people" in seen and "bob@acme.test" not in seen and "alice@acme.test" not in seen
+
+
+def test_the_page_and_message_use_the_apps_plain_fault_names(app):
+    a = owner(app)
+    seed_two_periods(app, a.pid)
+    rid = add_report(app, a.pid)
+    add_call(app, a.pid, "t1", dt.datetime(2026, 12, 15, 13), faults=["barge-in", "talk-over"])
+    with app.state.sessions() as db:
+        d = reports.build(db, db.get(reports.Report, rid), db.get(m.Project, a.pid), NOW)
+    text_ = reports.render_text(d)
+    for plain in ("The agent talked over the caller",
+                  "The agent kept talking when the caller cut in", "Long silence on the call"):
+        assert plain in text_
+    for jargon in ("talk-over:", "dead air:", "missed interruption:", "slow reply:"):
+        assert jargon not in text_
+
+
+def test_without_a_public_address_the_message_has_no_links_but_the_page_keeps_the_note(
+        app, tmp_path):
+    a = owner(app)
+    seed_two_periods(app, a.pid)
+    rid = add_report(app, a.pid)
+    a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")
+    import email
+    (_to, raw), = outbox(tmp_path)
+    body = email.message_from_string(raw).get_payload(decode=True).decode()
+    assert "/p/" not in body and "http" not in body
+    page = a.get(f"/p/{a.pid}/reports/{rid}/preview").text
+    assert "HOTATO_CLOUD_PUBLIC_URL is not set" in page and f"/p/{a.pid}/reports/{rid}/calls" in page
+
+
+def test_with_a_public_address_the_message_carries_links(tmp_path):
+    app = make_app(tmp_path, public_url="https://hotato.test")
+    a = owner(app)
+    seed_two_periods(app, a.pid)
+    rid = add_report(app, a.pid)
+    a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")
+    import email
+    (_to, raw), = outbox(tmp_path)
+    body = email.message_from_string(raw).get_payload(decode=True).decode()
+    assert f"https://hotato.test/p/{a.pid}/reports/{rid}/calls?kind=" in body
+
+
+def test_boxes_use_the_app_card_border_and_no_inline_style(app):
+    a = owner(app)
+    page = a.get(f"/p/{a.pid}/reports").text
+    assert page.count('<fieldset class="card">') == 2 and "style=" not in page
+    rid = add_report(app, a.pid)
+    assert "style=" not in a.get(f"/p/{a.pid}/reports/{rid}/preview").text

@@ -40,6 +40,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -59,6 +60,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from . import db as m
 from . import emailauth, monitoring, timing
@@ -88,15 +90,18 @@ LINKS_PER_FAULT = 5
 CALL_SCAN_LIMIT = 50000
 MAX_ATTEMPTS = 4
 RETRY_MINUTES = (5, 15, 45)  # the wait after the 1st, 2nd and 3rd failed try
+SEND_NOW_GAP_S = 60         # a second "Send now" within this long is not sent
 CLAIM_MINUTES = 10          # a worker that claimed a send and died is retried after this
 COMMON_ZONES = (
     "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
     "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Africa/Johannesburg",
     "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney",
     "Pacific/Auckland")
-# the filter name the calls page uses for each of the four faults
-FAULT_TYPES = {timing.TALK_OVER: "talk-over", timing.MISSED: "barge-in",
-               timing.DEAD_AIR: "dead-air", timing.SLOW: "latency-spike"}
+# The faults in the app's plain words (the same wording as the issues page).
+FAULT_WORDS = {timing.TALK_OVER: "The agent talked over the caller",
+               timing.MISSED: "The agent kept talking when the caller cut in",
+               timing.DEAD_AIR: "Long silence on the call",
+               timing.SLOW: "The agent answered late"}
 MAIL_HELP = ("Email is not set up on this server. Set HOTATO_SMTP_HOST and HOTATO_SMTP_FROM "
              "(and HOTATO_SMTP_USER and HOTATO_SMTP_PASSWORD if the mail server asks for a "
              "login), then restart it. Until then a report can go to Slack only.")
@@ -125,6 +130,7 @@ class Report(m.Base):
     slack_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     paused: Mapped[bool] = mapped_column(Boolean, default=False)
     last_period_end: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_manual_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=m.utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=m.utcnow)
@@ -203,29 +209,51 @@ def local_label(t: dt.datetime, tz: str) -> str:
 
 # ------------------------------------------------------------------ content
 
-def _stats(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime) -> dict:
-    q = select(m.Call.id, m.Call.call_id, m.Call.score, m.Call.incidents, m.Call.agent_id,
+def period_calls(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime):
+    """(pk, call id, time, scored, set of faults) of each call of the period,
+    newest first. THE one place that decides what a call counts as: the report
+    and the list behind each of its numbers both read it."""
+    q = select(m.Call.id, m.Call.call_id, m.Call.score, m.Call.incidents,
                m.Call.ts).where(m.Call.project_id == pid, m.Call.ts >= a, m.Call.ts < b)
     if agents:
         q = q.where(m.Call.agent_id.in_(agents))
+    for pk, call_id, score, incs, ts in db.execute(
+            q.order_by(m.Call.ts.desc(), m.Call.id).limit(CALL_SCAN_LIMIT)):
+        scored = score is not None
+        seen = ({timing.fault_of(i) for i in (incs or []) if isinstance(i, dict)} - {None}
+                if scored else set())
+        yield pk, call_id, ts, scored, seen
+
+
+def _stats(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime) -> dict:
     scored = unscored = 0
     faults: Dict[str, Dict[str, Any]] = {f: {"calls": 0, "examples": []} for f in timing.FAULTS}
     unscored_examples: List[Tuple[str, str]] = []
-    for pk, call_id, score, incs, _agent, _ts in db.execute(
-            q.order_by(m.Call.ts.desc()).limit(CALL_SCAN_LIMIT)):
-        if score is None:
+    for pk, call_id, _ts, is_scored, seen in period_calls(db, pid, agents, a, b):
+        if not is_scored:
             unscored += 1
             if len(unscored_examples) < LINKS_PER_FAULT:
                 unscored_examples.append((pk, call_id))
             continue
         scored += 1
-        seen = {timing.fault_of(i) for i in (incs or []) if isinstance(i, dict)} - {None}
         for f in seen:
             faults[f]["calls"] += 1
             if len(faults[f]["examples"]) < LINKS_PER_FAULT:
                 faults[f]["examples"].append((pk, call_id))
     return {"scored": scored, "unscored": unscored, "faults": faults,
             "unscored_examples": unscored_examples}
+
+
+def list_calls(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime,
+               kind: str):
+    """The calls behind one number: kind is a fault name, ``unscored``,
+    ``scored`` or ``all``."""
+    fault = {v: k for k, v in timing.FAULT_KEYS.items()}.get(kind)
+    for row in period_calls(db, pid, agents, a, b):
+        _pk, _cid, _ts, is_scored, seen = row
+        if (kind == "all" or (kind == "scored" and is_scored)
+                or (kind == "unscored" and not is_scored) or (fault and fault in seen)):
+            yield row
 
 
 def _pct(n: int, of: int) -> str:
@@ -241,8 +269,10 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
     cur = _stats(db, project.id, agents, start, end)
     prev = _stats(db, project.id, agents, prev_start, start)
     base = f"{base_url}/p/{project.id}"
-    since = "7d" if rep.cadence == "weekly" else "24h"
-    one_agent = agents[0] if len(agents) == 1 else ""
+    span = f"start={start:%Y-%m-%dT%H:%M:%S}&end={end:%Y-%m-%dT%H:%M:%S}"
+
+    def list_link(kind: str) -> str:
+        return f"{base}/reports/{rep.id}/calls?kind={quote(kind)}&{span}"
 
     def call_link(pk: str) -> str:
         return f"{base}/calls/{pk}"
@@ -258,8 +288,7 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
                "before_calls": pn, "before_of": prev["scored"],
                "before_pct": _pct(pn, prev["scored"]),
                "links": [(call_id, call_link(pk)) for pk, call_id in cur["faults"][f]["examples"]],
-               "list_link": (f"{base}/calls?since={since}&incident_type={FAULT_TYPES[f]}"
-                             + (f"&agent={one_agent}" if one_agent else "")),
+               "name": FAULT_WORDS[f], "list_link": list_link(timing.FAULT_KEYS[f]),
                "change": None}
         if can_compare:
             d = 100 * n / cur["scored"] - 100 * pn / prev["scored"]
@@ -275,25 +304,28 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
         "agents": agents, "scored": cur["scored"], "unscored": cur["unscored"],
         "total": cur["scored"] + cur["unscored"],
         "unscored_links": [(c, call_link(pk)) for pk, c in cur["unscored_examples"]],
+        "unscored_list": list_link("unscored"),
         "faults": rows[:TOP_FAULTS], "more_faults": max(0, len(rows) - TOP_FAULTS),
-        "gone": [timing.fault_name(f) for f in gone],
+        "gone": [FAULT_WORDS[f] for f in gone],
         "before": {"scored": prev["scored"], "unscored": prev["unscored"]},
         "can_compare": can_compare, "min_compare": MIN_COMPARE,
-        "calls_link": f"{base}/calls?since={since}" + (f"&agent={one_agent}" if one_agent else ""),
+        "calls_link": list_link("all"),
     }
 
 
-def render_text(d: Dict[str, Any]) -> str:
-    """The report as plain text: the email body and the Slack message."""
+def render_text(d: Dict[str, Any], links: bool = True) -> str:
+    """The report as plain text: the email body and the Slack message. With
+    ``links`` False (the server has no public address, so a link would be a
+    path nobody can open) every link is left out."""
     out = [f"{d['name']}", d["label"],
            "Agents: " + (", ".join(d["agents"]) if d["agents"] else "all"), ""]
     if not d["total"]:
         out.append("No calls came in during this period.")
-        out.append(f"Calls: {d['calls_link']}")
         return "\n".join(out)
     out.append(f"Calls scored: {d['scored']}")
     out.append(f"Calls not scored: {d['unscored']}")
-    if d["unscored"]:
+    if d["unscored"] and links:
+        out.append(f"  all of them: {d['unscored_list']}")
         out += [f"  {c}: {u}" for c, u in d["unscored_links"]]
     out.append("")
     if not d["scored"]:
@@ -303,7 +335,7 @@ def render_text(d: Dict[str, Any]) -> str:
     else:
         out.append("Main faults (calls with the fault, out of calls scored):")
         for r in d["faults"]:
-            line = f"- {timing.fault_name(r['fault'])}: {r['calls']} of {r['of']} ({r['pct']})"
+            line = f"- {r['name']}: {r['calls']} of {r['of']} ({r['pct']})"
             if r["change"] == "up":
                 line += f", up {r['change_points']} points from {r['before_pct']}"
             elif r["change"] == "down":
@@ -311,10 +343,12 @@ def render_text(d: Dict[str, Any]) -> str:
             elif r["change"] == "same":
                 line += f", about the same as before ({r['before_pct']})"
             out.append(line)
-            out.append(f"  all of them: {r['list_link']}")
-            out += [f"  {c}: {u}" for c, u in r["links"]]
+            if links:
+                out.append(f"  all of them: {r['list_link']}")
+                out += [f"  {c}: {u}" for c, u in r["links"]]
         if d["more_faults"]:
-            out.append(f"- and {d['more_faults']} more kind(s) of fault: {d['calls_link']}")
+            out.append(f"- and {d['more_faults']} more kind(s) of fault"
+                       + (f": {d['calls_link']}" if links else ""))
     out.append("")
     if d["can_compare"]:
         out.append(f"Against the period before: {d['before']['scored']} calls scored then, "
@@ -325,7 +359,8 @@ def render_text(d: Dict[str, Any]) -> str:
         out.append(f"Too few calls to compare with the period before: {d['scored']} scored now, "
                    f"{d['before']['scored']} then. At least {d['min_compare']} scored calls "
                    "are needed in each period.")
-    out += ["", f"All calls: {d['calls_link']}"]
+    if links:
+        out += ["", f"All calls of the period: {d['calls_link']}"]
     return "\n".join(out)
 
 
@@ -378,13 +413,28 @@ def _post_slack(settings, url: str, text: str, poster: Optional[Callable] = None
         return "the Slack address is not an http or https address"
     if not settings.private_targets and not monitoring.public_url_ok(url):
         return "this server does not send to loopback or private-network hosts"
-    ok = (poster or notify.post_notification)(url, {"text": text})
-    return None if ok else "Slack did not accept the message"
+    if poster is not None:
+        return None if poster(url, {"text": text}) else "Slack did not accept the message"
+    why = notify.deliver_notification(url, {"text": text})
+    return None if why is None else f"Slack: {why}"[:300]
+
+
+def _save(db: DbSession) -> bool:
+    """Commit; False when the delivery or its report was deleted meanwhile."""
+    try:
+        db.commit()
+        return True
+    except (StaleDataError, IntegrityError):
+        db.rollback()
+        return False
 
 
 def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
             poster: Optional[Callable] = None) -> str:
-    """Send one claimed delivery and record the outcome. Returns its status."""
+    """Send one claimed delivery and record the outcome. Returns its status.
+    Each address is written down as reached right after its own send, so a
+    crash part-way never mails the same people again. A report deleted during
+    the send ends the send quietly (status ``gone``)."""
     now = now or m.utcnow()
     settings = state.settings
     with state.sessions() as db:
@@ -395,13 +445,16 @@ def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
             return "gone"
         if dv.kind == "scheduled" and rep.paused:
             dv.status, dv.last_error = "skipped", "the report was paused"
-            db.commit()
-            return dv.status
+            return dv.status if _save(db) else "gone"
         d = build(db, rep, project, dv.period_end if dv.kind == "scheduled" else now,
                   settings.public_url)
-        text, subject = render_text(d), subject_of(d)
+        text, subject = render_text(d, links=bool(settings.public_url)), subject_of(d)
         errors: List[str] = []
         done = set(dv.emailed or [])
+
+        def still_there() -> bool:
+            return db.scalar(select(Report.id).where(Report.id == rep.id)) is not None
+
         if rep.email_on:
             if not mail_ready(settings):
                 errors.append("email is not set up on this server")
@@ -409,18 +462,25 @@ def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
                 for addr in recipient_emails(db, rep, project):
                     if addr in done:
                         continue
+                    if not still_there():
+                        return "gone"
                     if emailauth.send(settings, addr, subject, text):
                         done.add(addr)
+                        dv.emailed = sorted(done)
+                        if not _save(db):
+                            return "gone"
                     else:
                         errors.append("the mail server did not take a message")
-        slack_done = dv.slack_done
-        if rep.slack_enc and not slack_done:
+        if rep.slack_enc and not dv.slack_done:
+            if not still_there():
+                return "gone"
             why = _post_slack(settings, slack_url(state.vault, rep) or "", text, poster)
             if why:
                 errors.append(why)
             else:
-                slack_done = True
-        dv.emailed, dv.slack_done = sorted(done), slack_done
+                dv.slack_done = True
+                if not _save(db):
+                    return "gone"
         if not errors:
             dv.status, dv.last_error, dv.sent_at = "sent", None, now
             dv.next_attempt_at = None
@@ -432,8 +492,7 @@ def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
                 wait = RETRY_MINUTES[min(dv.attempts, len(RETRY_MINUTES)) - 1]
                 dv.status = "pending"
                 dv.next_attempt_at = now + dt.timedelta(minutes=wait)
-        db.commit()
-        return dv.status
+        return dv.status if _save(db) else "gone"
 
 
 def _claim(db: DbSession, delivery_id: str, now: dt.datetime) -> bool:
@@ -638,12 +697,53 @@ def report_preview(rid: str, request: Request, ctx: ProjectCtx = Depends(project
                    user=Depends(require_user), db: DbSession = Depends(get_db)):
     rep = _report(db, ctx, rid)
     d = build(db, rep, ctx.project, m.utcnow(), request.app.state.settings.public_url)
+    recipients = recipient_emails(db, rep, ctx.project) if rep.email_on else []
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
                   section="reports", projects=user_projects(db, user), preview=d, report=rep,
-                  text=render_text(d), subject=subject_of(d),
-                  to=recipient_emails(db, rep, ctx.project) if rep.email_on else [],
-                  has_slack=bool(rep.slack_enc), fault_name=timing.fault_name,
+                  text=render_text(d, links=bool(request.app.state.settings.public_url)),
+                  subject=subject_of(d),
+                  # the people are named to owners only; others see how many
+                  to=recipients if ctx.is_owner else [], to_count=len(recipients),
+                  has_slack=bool(rep.slack_enc),
                   public_url=request.app.state.settings.public_url)
+
+
+_LIST_MAX = 300
+_MAX_SPAN = dt.timedelta(days=32)
+
+
+def _when(value: str) -> dt.datetime:
+    try:
+        return dt.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        raise HTTPException(404, "not found") from None
+
+
+@router.get("/p/{pid}/reports/{rid}/calls")
+def report_calls(rid: str, request: Request, kind: str = "all", start: str = "", end: str = "",
+                 ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
+                 db: DbSession = Depends(get_db)):
+    """The calls behind one number of a report, for the period in the address:
+    the same counting as the report, so it opens the same calls on any later day."""
+    rep = _report(db, ctx, rid)
+    a, b = _when(start), _when(end)
+    names = {timing.FAULT_KEYS[f]: FAULT_WORDS[f] for f in timing.FAULTS}
+    names.update({"all": "All calls", "scored": "Calls scored", "unscored": "Calls not scored"})
+    if kind not in names or not a < b <= a + _MAX_SPAN:
+        raise HTTPException(404, "not found")
+    rows = []
+    total = 0
+    for pk, call_id, ts, is_scored, seen in list_calls(
+            db, ctx.project.id, list(rep.agent_ids or []), a, b, kind):
+        total += 1
+        if len(rows) < _LIST_MAX:
+            rows.append({"pk": pk, "call_id": call_id, "ts": ts, "scored": is_scored,
+                         "faults": [FAULT_WORDS[f] for f in sorted(seen)]})
+    return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
+                  section="reports", projects=user_projects(db, user), report=rep,
+                  call_list=rows, call_total=total, list_title=names[kind],
+                  list_label=f"{local_label(a, rep.tz)} to {local_label(b, rep.tz)} ({rep.tz})",
+                  list_max=_LIST_MAX)
 
 
 @router.post("/p/{pid}/reports/{rid}/send", dependencies=[Depends(csrf_guard)])
@@ -651,7 +751,17 @@ def report_send(rid: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx)
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
     rep = _report(db, ctx, rid)
     now = m.utcnow()
-    start, end = period_of(rep, now)[1:]
+    start = period_of(rep, now)[1]
+    # one press wins: moving last_manual_at is the claim, so two presses (or two
+    # tabs) within a minute send once
+    won = db.execute(update(Report).where(
+        Report.id == rep.id,
+        (Report.last_manual_at.is_(None))
+        | (Report.last_manual_at <= now - dt.timedelta(seconds=SEND_NOW_GAP_S)))
+        .values(last_manual_at=now).execution_options(synchronize_session=False)).rowcount
+    db.commit()
+    if won != 1:
+        return redirect(f"/p/{ctx.project.id}/reports?notice=justsent")
     dv = ReportDelivery(report_id=rep.id, project_id=ctx.project.id, kind="manual",
                         period_start=start, period_end=now, status="pending", attempts=1,
                         next_attempt_at=now)
