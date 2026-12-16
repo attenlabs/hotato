@@ -714,7 +714,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
     names, choices = _agent_names(request, db, ctx)
     c.update(agent_choices=choices, rule_rows=[
         (r, rules_mod.sentence(r, metric_label, names, when_only=True),
-         ", ".join(names.get(a) or a for a in r.get("agents") or []) or "every agent")
+         ", ".join(rules_mod.agent_label(a, names) for a in r.get("agents") or []) or "every agent")
         for r in c["rules"]])
     kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
     c["rule_kind"] = kind if kind in ("metric", "incident", "trend") else "metric"
@@ -2898,9 +2898,15 @@ def _agent_names(request, db, ctx) -> tuple:
         rows = []
     names, choices = {}, []
     for r in rows:
-        if r["agent_id"] and r["agent_id"] not in names:
-            names[r["agent_id"]] = r["name"] or ""
-            choices.append({"id": r["agent_id"], "name": r["name"] or ""})
+        if not r["agent_id"]:
+            continue
+        if r["name"] and not names.get(r["agent_id"]):
+            names[r["agent_id"]] = r["name"]
+        # one choice per platform and agent: the same id on two platforms stays apart
+        if not any(c["id"] == r["agent_id"] and c["stack"] == r["stack"] for c in choices):
+            choices.append({"id": r["agent_id"], "name": r["name"] or "",
+                            "stack": r["stack"], "platform": r["platform"],
+                            "ref": f"{r['stack']}:{r['agent_id']}"})
     return {k: v for k, v in names.items() if v}, choices[:200]
 
 

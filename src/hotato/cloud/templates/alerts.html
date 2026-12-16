@@ -120,7 +120,7 @@
   <fieldset class="card"><legend class="muted">Applies to</legend>
   {% if agent_choices %}
   <p class="muted">Tick agents to limit the rule to them; none ticked means every agent.</p>
-  <div class="checks scroll">{% for a in agent_choices %}<label><input type="checkbox" name="rule_agent" value="{{ a.id }}" {% if a.id in rule_v.agents %}checked{% endif %}><span>{{ a.name or a.id }}{% if a.name %} <span class="muted">{{ a.id }}</span>{% endif %}</span></label>{% endfor %}</div>
+  <div class="checks scroll">{% for a in agent_choices %}<label><input type="checkbox" name="rule_agent" value="{{ a.ref }}" {% if a.ref in rule_v.agents %}checked{% endif %}><span>{{ a.name or a.id }} <span class="muted">{% if a.name %}{{ a.id }}, {% endif %}{{ a.platform }}</span></span></label>{% endfor %}</div>
   {% else %}<p class="muted">No agents seen yet, so the rule applies to every agent.</p>{% endif %}
   </fieldset>
   <fieldset class="card"><legend class="muted">Send to</legend>

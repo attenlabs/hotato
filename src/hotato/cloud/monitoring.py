@@ -718,6 +718,8 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
         def lister(stack, creds, since=None, limit=50):  # noqa: F811 - counts what the platform returned
             got = inner(stack, creds, since=since, limit=limit)
             raw_listed[stack] = len(got)
+            if since is not None:   # a platform that cannot filter by date still gets the window
+                got = [i for i in got if i.get("created") is None or i["created"] >= since]
             return got
     for provider, creds, _secret in plans:
         with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
@@ -942,7 +944,9 @@ def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datet
         real = db.get(m.ProjectMonitor, project_id)
     if items is None and real.provider is None:
         real.provider, real.cursor = provider, None
-    if items is None and real.provider == provider:
+    # a first-import choice on a connection that already imported runs on a scratch
+    # row (no cursor): it lists that range again and stores only calls not stored yet
+    if items is None and real.provider == provider and not (first and real.cursor is not None):
         row = real
     else:
         st = real.state if isinstance(real.state, dict) else {}
@@ -975,6 +979,21 @@ def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datet
                       limit=limit, backfill_s=backfill_s, details=details, progress=progress,
                       **extra)
     res["waiting"] = []
+    if extra and res.get("status") == "ok" and not res.get("calls"):
+        # nothing was stored: the first import is not used up, so the person can choose again
+        if row is real:
+            real.cursor = None
+            st_ = dict(real.state) if isinstance(real.state, dict) else {}
+            if isinstance(st_.get("cursors"), dict):
+                st_["cursors"] = {k: v for k, v in st_["cursors"].items() if k != provider}
+            real.state = st_
+        agents = extra.get("assistants")
+        res["first_empty"] = True
+        res["notes"] = list(res.get("notes") or []) + [
+            "No call matched those agents in that range, so nothing was imported and the "
+            "first import is still open: choose again." if agents else
+            "No call was found in that range, so nothing was imported and the first "
+            "import is still open: choose again."]
     if row is not real:
         real = db.get(m.ProjectMonitor, project_id) or real
         new = row.state if isinstance(row.state, dict) else {}

@@ -426,7 +426,7 @@ def validate_rules(body: Any) -> list:
         if r.get("agents"):
             from .. import monitor as _mon
             ags = _list(r, "agents", p, max_len=_mon.MAX_RULE_AGENTS)
-            if any(not isinstance(a, str) or not a.strip() or len(a) > 200 for a in ags):
+            if any(not isinstance(a, str) or not a.strip() or len(a) > 260 for a in ags):
                 _fail(f"{p}.agents", "must be a list of agent ids")
             rule["agents"] = list(dict.fromkeys(a.strip() for a in ags))
         if "resolve" in r:
