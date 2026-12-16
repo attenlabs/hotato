@@ -73,12 +73,12 @@ def member(app, owner, role="member", email="carol@example.com"):
 
 
 def call(pid, cid, ts, *, agent="sales", faults=(), unscored=False, stack="vapi",
-         err_schema=None):
+         err_schema=None, mono=False):
     incs = [{"type": t, "severity": "warning", "at_s": at, "detail": ""} for t, at in faults]
     tl = {"timing_error": {"schema": err_schema or timing.SCHEMA, "reason": "bad audio"}} \
         if unscored else {}
     return m.Call(project_id=pid, call_id=cid, stack=stack, agent_id=agent, ts=ts, started_at=ts,
-                  scored_at=ts, duration_s=60.0, incidents=incs, alerts_fired=[],
+                  scored_at=ts, duration_s=60.0, incidents=incs, score=None if mono else 0.9, alerts_fired=[],
                   n_incidents=len(incs), incident_types="," + ",".join(t for t, _ in faults) + ",",
                   timeline=tl)
 
@@ -114,11 +114,11 @@ def test_faults_group_by_agent_and_type_and_count_calls_once(app, alice):
     assert set(got) == {("sales", "talk-over"), ("sales", "dead-air"), ("support", "talk-over")}
     it = got[("sales", "talk-over")]
     assert it["n_calls"] == 2            # two talk-overs in c1 are one call
-    assert it["scored"] == 3 and it["unscored"] == 0   # c1, c2, c4 are sales
+    assert it["measurable"] == 3 and it["unmeasured"] == 0   # c1, c2, c4 are sales
     assert [c["at_s"] for c in sorted(it["calls"], key=lambda c: c["ts"])] == [4.2, 7.5]
     page = alice.c.get(f"/p/{alice.pid}/issues").text
-    assert "The agent talked over the caller" in page and "2 of 3 scored" in page
-    assert "Long silence on the call" in page and "1 of 1 scored" in page
+    assert "The agent talked over the caller" in page and "2 of 3 calls where this can be measured" in page
+    assert "Long silence on the call" in page and "1 of 1 call where this can be measured" in page
 
 
 def test_a_call_that_could_not_be_scored_is_not_clean_and_not_an_issue(app, alice):
@@ -129,11 +129,11 @@ def test_a_call_that_could_not_be_scored_is_not_clean_and_not_an_issue(app, alic
     with app.state.sessions() as db:
         data = issues.compute(db, alice.pid)
     (it,) = data["issues"]
-    assert (it["n_calls"], it["scored"], it["unscored"]) == (1, 1, 2)
-    assert sum(v[1] for v in data["totals"].values()) == 2
+    assert (it["n_calls"], it["measurable"], it["unmeasured"]) == (1, 1, 2)
+    assert sum(v.unreadable for v in data["totals"].values()) == 2
     page = alice.c.get(f"/p/{alice.pid}/issues").text
-    assert "1 of 1 scored" in page and "2 not scored" in page
-    assert "could not be scored" in page
+    assert "1 of 1 call where this can be measured" in page
+    assert "2 calls could not be read at all" in page
 
 
 def test_yielded_interruption_and_echo_are_not_faults(app, alice):
@@ -313,7 +313,7 @@ def test_deleting_a_call_or_project_leaves_nothing_broken(app, alice):
     with app.state.sessions() as db:
         db.delete(db.scalar(select(m.Call).where(m.Call.call_id == "c1")))
         db.commit()
-    assert "1 of 1 scored" in alice.c.get(f"/p/{alice.pid}/issues").text
+    assert "1 of 1 call where this can be measured" in alice.c.get(f"/p/{alice.pid}/issues").text
     with app.state.sessions() as db:
         db.delete(db.scalar(select(m.Call).where(m.Call.call_id == "c2")))
         db.commit()
@@ -351,8 +351,8 @@ def test_five_thousand_calls_compute_fast(app, alice):
 def test_the_not_scored_note_follows_the_agent_filter(app, alice):
     add(app, call(alice.pid, "a", ago(days=1), agent="sales", faults=[("talk-over", 1.0)]),
         call(alice.pid, "b", ago(days=1), agent="support", unscored=True))
-    assert "could not be scored" in alice.c.get(f"/p/{alice.pid}/issues").text
-    assert "could not be scored" not in alice.c.get(f"/p/{alice.pid}/issues?agent=a:sales").text
+    assert "could not be read at all" in alice.c.get(f"/p/{alice.pid}/issues").text
+    assert "could not be read at all" not in alice.c.get(f"/p/{alice.pid}/issues?agent=a:sales").text
 
 
 def test_a_refused_state_change_keeps_the_typed_note(app, alice):
@@ -368,7 +368,7 @@ def test_an_error_of_an_older_schema_is_not_unscored(app, alice):
         call(alice.pid, "new", ago(days=1), unscored=True))
     with app.state.sessions() as db:
         (it,) = issues.compute(db, alice.pid)["issues"]
-    assert (it["scored"], it["unscored"]) == (2, 1)
+    assert (it["measurable"], it["unmeasured"]) == (2, 1)
 
 
 def test_an_agent_called_dash_stays_apart_from_calls_without_an_agent(app, alice):
@@ -377,7 +377,7 @@ def test_an_agent_called_dash_stays_apart_from_calls_without_an_agent(app, alice
     with app.state.sessions() as db:
         got = issues.compute(db, alice.pid)["issues"]
     assert len(got) == 2 and sorted(i["n_calls"] for i in got) == [1, 1]
-    assert {i["scored"] for i in got} == {1}
+    assert {i["measurable"] for i in got} == {1}
 
 
 def test_reseeding_the_demo_clears_issue_states(app, alice):

@@ -6,8 +6,8 @@
 <h1>{{ list_title }}</h1>
 <p class="sub">{{ report.name }}, {{ list_label }}. {{ call_total }} call{{ '' if call_total == 1 else 's' }}, counted the same way as the report.</p>
 {% if call_list %}
-<div class="card tablewrap"><table><thead><tr><th>Call</th><th>Time</th><th>Scored</th><th>Faults</th></tr></thead><tbody>
-{% for c in call_list %}<tr><td><a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id }}</a></td><td>{{ fmt_ts(c.ts) }}</td><td>{{ 'yes' if c.scored else 'no' }}</td><td>{{ c.faults|join('; ') or '-' }}</td></tr>{% endfor %}
+<div class="card tablewrap"><table class="stacked"><thead><tr><th>Call</th><th>Time</th><th>Faults found</th><th>Could not be measured</th></tr></thead><tbody>
+{% for c in call_list %}<tr><td data-label="Call"><a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id }}</a></td><td data-label="Time">{{ fmt_ts(c.ts) }}</td><td data-label="Faults found">{{ c.faults|join('; ') or '-' }}</td><td data-label="Could not be measured">{{ 'recording could not be read' if c.unreadable else (c.unmeasured|join('; ') or '-') }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% if call_total > list_max %}<p class="muted">The first {{ list_max }} of {{ call_total }} are shown.</p>{% endif %}
 {% else %}<div class="card"><p>No calls.</p></div>{% endif %}
@@ -27,23 +27,26 @@
 <p>No calls came in during this period.</p>
 {% else %}
 <dl class="kv">
-  <dt>Calls scored</dt><dd>{{ preview.scored }}</dd>
-  <dt>Calls not scored</dt><dd>{{ preview.unscored }}{% if preview.unscored %} <a href="{{ preview.unscored_list }}">all of them</a>{% endif %}{% for c, u in preview.unscored_links %}{{ ', ' }}<a href="{{ u }}">{{ c }}</a>{% endfor %}</dd>
+  <dt>Calls</dt><dd>{{ preview.total }}</dd>
+  {% if preview.unreadable %}<dt>Recording not readable</dt><dd>{{ preview.unreadable }}</dd>{% endif %}
 </dl>
 {% endif %}
 </section>
-{% if preview.scored %}
+{% if preview.total %}
 <section class="card" aria-labelledby="fl"><h2 id="fl">Main faults</h2>
 {% if preview.faults %}
-<div class="tablewrap"><table><thead><tr><th>Fault</th><th class="num">Calls</th><th class="num">Share of calls scored</th><th>Against before</th><th>Calls</th></tr></thead><tbody>
-{% for r in preview.faults %}<tr><td>{{ r.name }}</td><td class="num">{{ r.calls }} of {{ r.of }}</td><td class="num">{{ r.pct }}</td>
-<td>{% if r.change == 'up' %}<span class="chip fail">up {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'down' %}<span class="chip pass">down {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'same' %}about the same as {{ r.before_pct }}{% else %}-{% endif %}</td>
-<td><a href="{{ r.list_link }}">all of them</a>{% for c, u in r.links %}, <a href="{{ u }}">{{ c }}</a>{% endfor %}</td></tr>{% endfor %}
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Fault</th><th class="num">Calls with it</th><th class="num">Share</th><th>Against before</th><th>Calls</th></tr></thead><tbody>
+{% for r in preview.faults %}<tr><td data-label="Fault">{{ r.name }}</td><td class="num" data-label="Calls with it">{{ r.calls }} of {{ r.of }} call{{ '' if r.of == 1 else 's' }} where this can be measured</td><td class="num" data-label="Share">{{ r.pct }}</td>
+<td data-label="Against before">{% if r.change == 'up' %}<span class="chip fail">up {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'down' %}<span class="chip pass">down {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'same' %}about the same as {{ r.before_pct }}{% else %}-{% endif %}</td>
+<td data-label="Calls"><a href="{{ r.list_link }}">all of them</a>{% for c, u in r.links %}, <a href="{{ u }}">{{ c }}</a>{% endfor %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% if preview.more_faults %}<p class="muted">{{ preview.more_faults }} more kind of fault not shown. <a href="{{ preview.calls_link }}">See all calls</a>.</p>{% endif %}
-{% else %}<p>No faults were found in the {{ preview.scored }} calls scored.</p>{% endif %}
-{% if preview.can_compare %}<p class="muted">Compared with the period before: {{ preview.before.scored }} calls scored then, {{ preview.scored }} now.{% if preview.gone %} No longer seen: {{ preview.gone|join(', ') }}.{% endif %}</p>
-{% else %}<p class="muted">Too few calls to compare with the period before: {{ preview.scored }} scored now, {{ preview.before.scored }} then. At least {{ preview.min_compare }} scored calls are needed in each period.</p>{% endif %}
+{% else %}<p>No faults were found in the {{ preview.total }} calls.</p>{% endif %}
+{% if preview.not_measured %}<p>Not measured, so not counted as clean:</p>
+<ul>{% for g in preview.not_measured %}<li>{{ g.name }}: {% if g.calls == preview.total %}not measured{% else %}could not be measured on {{ g.calls }} call{{ '' if g.calls == 1 else 's' }}{% endif %}</li>{% endfor %}</ul>
+<p class="muted"><a href="{{ preview.unmeasured_list }}">All of these calls</a>{% for c, u in preview.unmeasured_links %}{{ ', ' }}<a href="{{ u }}">{{ c }}</a>{% endfor %}</p>{% endif %}
+{% if preview.can_compare %}<p class="muted">Compared with the period before: {{ preview.before.total }} calls then, {{ preview.total }} now.{% if preview.gone %} No longer seen: {{ preview.gone|join(', ') }}.{% endif %}</p>
+{% else %}<p class="muted">Too few calls to compare with the period before: {{ preview.total }} now, {{ preview.before.total }} then. At least {{ preview.min_compare }} calls are needed in each period.</p>{% endif %}
 </section>
 {% endif %}
 <section class="card" aria-labelledby="tx"><h2 id="tx">The message as sent</h2>
@@ -52,7 +55,7 @@
 
 {% else %}
 <h1>Reports</h1>
-<p class="sub">A daily or weekly summary of this project's calls, sent by email or to Slack: calls scored and not scored, the main faults, what changed since the period before, and links to the calls behind each number. It is counted from your calls; no model writes it.</p>
+<p class="sub">A daily or weekly summary of this project's calls, sent by email or to Slack: calls counted, the main faults, what changed since the period before, and links to the calls behind each number. It is counted from your calls; no model writes it.</p>
 {% if notice %}<p class="{{ 'err' if notice == 'failed' else 'ok' }}" role="{{ 'alert' if notice == 'failed' else 'status' }}">{{ {'created': 'Report created. The first one goes out at the next scheduled time.', 'sent': 'Sent.', 'justsent': 'This report was just sent. It was not sent again; wait a minute to send it once more.', 'failed': 'The send failed. The reason is in the list below.', 'paused': 'Paused.', 'resumed': 'Resumed. The next one goes out at the next scheduled time.', 'deleted': 'Deleted.'}.get(notice, '') }}</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% if not mail_ready %}<p class="err" role="note">{{ mail_help }}</p>{% endif %}

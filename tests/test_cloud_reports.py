@@ -233,17 +233,21 @@ def test_report_counts_faults_out_of_calls_scored_with_links(app):
     with app.state.sessions() as db:
         rep, project = db.get(reports.Report, rid), db.get(m.Project, a.pid)
         d = reports.build(db, rep, project, NOW, "https://h.test")
-    assert (d["scored"], d["unscored"], d["total"]) == (12, 1, 13)
+    assert (d["unreadable"], d["total"]) == (0, 13)
     top = d["faults"][0]
-    assert (top["fault"], top["calls"], top["of"], top["pct"]) == ("dead air", 6, 12, "50%")
+    assert (top["fault"], top["calls"], top["of"], top["pct"]) == ("dead air", 6, 13, "46%")
     assert top["name"] == "Long silence on the call"
-    assert top["change"] == "up" and top["change_points"] == 33     # 50% against 17%
+    assert top["change"] == "up" and top["change_points"] == 29     # 46% against 17%
     assert ("n5", f"https://h.test/p/{a.pid}/calls/{ids['n5']}") in top["links"]
     assert len(top["links"]) == reports.LINKS_PER_FAULT
-    assert d["unscored_links"] == [("u0", f"https://h.test/p/{a.pid}/calls/{ids['u0']}")]
+    # every call lacks reply times, so all 13 could not measure a slow reply; newest first
+    assert d["unmeasured_links"][0] == ("u0", f"https://h.test/p/{a.pid}/calls/{ids['u0']}")
     text_ = reports.render_text(d)
-    assert "Calls scored: 12" in text_ and "Calls not scored: 1" in text_
-    assert "Long silence on the call: 6 of 12 (50%), up 33 points from 17%" in text_
+    assert "Calls: 13" in text_
+    assert ("Long silence on the call: 6 of 13 calls where this can be measured (46%), "
+            "up 29 points from 17%") in text_
+    assert "The agent talked over the caller: could not be measured on 1 call" in text_
+    assert "The agent answered late: not measured" in text_
     assert f"https://h.test/p/{a.pid}/calls/{ids['n5']}" in text_
 
 
@@ -255,7 +259,7 @@ def test_too_few_calls_to_compare_is_said_plainly(app):
         d = reports.build(db, db.get(reports.Report, rid), db.get(m.Project, a.pid), NOW)
     assert not d["can_compare"] and all(r["change"] is None for r in d["faults"])
     t = reports.render_text(d)
-    assert "Too few calls to compare with the period before: 12 scored now, 3 then." in t
+    assert "Too few calls to compare with the period before: 13 now, 3 then." in t
     assert "up " not in t.replace("up 0", "")      # no change claimed
 
 
@@ -281,7 +285,7 @@ def test_a_due_report_goes_out_once_even_if_run_twice_or_by_two_workers(app, tmp
     r3 = reports.run_due(app.state, NOW + dt.timedelta(minutes=30))
     assert (r1["queued"], r1["sent"]) == (1, 1) and r2["queued"] == 0 and r3["queued"] == 0
     assert len(outbox(tmp_path)) == 1 and len(recv.got) == 1
-    assert recv.got[0][0] == SLACK_PATH and "Calls scored: 12" in recv.got[0][1]["text"]
+    assert recv.got[0][0] == SLACK_PATH and "Calls: 13" in recv.got[0][1]["text"]
     # a second worker that reads the same state before the first has marked it done
     with app.state.sessions() as db:
         db.execute(text("UPDATE scheduled_reports SET last_period_end = '2026-12-15 09:00:00'"))
@@ -504,7 +508,7 @@ def test_preview_shows_the_exact_text_that_is_sent(app, tmp_path, monkeypatch):
     seed_two_periods(app, a.pid)
     rid = add_report(app, a.pid)
     page = a.get(f"/p/{a.pid}/reports/{rid}/preview").text
-    assert "Calls scored" in page and "Long silence on the call" in page and "12 of 12" not in page
+    assert "Calls" in page and "Long silence on the call" in page and "12 of 12" not in page
     a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")
     (_to, raw), = outbox(tmp_path)
     import email
@@ -607,7 +611,7 @@ def test_all_of_them_opens_exactly_the_calls_the_report_counted(app):
     add_call(app, a.pid, "after", dt.datetime(2026, 12, 20, 11), faults=["dead-air"])
     again = set(re.findall(r">(n\d+|late\d+|after)</a>", a.get(link).text))
     assert "after" not in again and {f"late{i}" for i in range(5)} <= again
-    assert re.findall(r">(u0)</a>", a.get(_path(d["unscored_list"])).text) == ["u0"]
+    assert ">u0</a>" in a.get(_path(d["unmeasured_list"])).text
     e = Browser(app)
     e.pid = e.signup("eve@other.test", "Other")
     assert e.get(link).status_code == 404

@@ -9,8 +9,8 @@ A resolved issue reopens by itself when the fault shows up in a call that
 started after it was resolved. That is also computed on read: the stored state
 stays "resolved" and the page says it was seen again.
 
-A call whose recording could not be measured is never counted as clean: it is
-left out of "scored" and shown on its own as "not scored".
+A fault is counted out of the calls where it could be measured (counting.py);
+a call that could not measure it is shown on its own, never counted as clean.
 """
 
 from __future__ import annotations
@@ -20,11 +20,11 @@ import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, case, func, or_, select
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 
-from . import agents, timing
+from . import agents, counting, timing
 from . import db as m
 from .deps import (
     ProjectCtx,
@@ -82,20 +82,6 @@ def _day(text: str) -> Optional[dt.datetime]:
         return None
 
 
-def _error_schema():
-    return m.Call.timeline[("timing_error", "schema")].as_string()
-
-
-def _unscored():
-    """SQL: the call's recording could not be measured by this layer's schema,
-    the same rule as timing.failed (an error of an older schema is ignored)."""
-    return _error_schema() == timing.SCHEMA
-
-
-def _scored():
-    return or_(_error_schema().is_(None), _error_schema() != timing.SCHEMA)
-
-
 def _ref(agent_id: Optional[str]) -> str:
     """The agent's key: "-" for a call with no agent id, "a:<id>" otherwise, so
     an agent whose id is literally "-" stays apart."""
@@ -110,20 +96,11 @@ def _at(inc: Dict[str, Any]) -> Optional[float]:
     return None
 
 
-def _scored_counts(db: DbSession, pid: str, start, end) -> Dict[Tuple[str, str], List[int]]:
-    """{(stack, agent_ref): [scored, not scored]} over calls in the range."""
-    bad = case((_unscored(), 1), else_=0)
-    q = (select(m.Call.stack, m.Call.agent_id, func.count(), func.sum(bad))
-         .where(m.Call.project_id == pid).group_by(m.Call.stack, m.Call.agent_id))
-    if start is not None:
-        q = q.where(m.Call.ts >= start)
-    if end is not None:
-        q = q.where(m.Call.ts < end)
-    out: Dict[Tuple[str, str], List[int]] = {}
-    for stack, aid, n, n_bad in db.execute(q):
-        row = out.setdefault((stack, _ref(aid)), [0, 0])
-        row[0] += n - (n_bad or 0)
-        row[1] += n_bad or 0
+def _totals(db: DbSession, pid: str, start, end) -> Dict[Tuple[str, str], counting.Tally]:
+    """{(stack, agent_ref): Tally} over the calls in the range."""
+    out: Dict[Tuple[str, str], counting.Tally] = {}
+    for row in counting.rows(db, pid, start=start, end=end):
+        out.setdefault((row.stack, _ref(row.agent_id)), counting.Tally()).add(row)
     return out
 
 
@@ -131,24 +108,22 @@ def compute(db: DbSession, pid: str, *, start: Optional[dt.datetime] = None,
             end: Optional[dt.datetime] = None, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """Every issue of the project, with its state. ``start``/``end`` limit the
     calls counted (end exclusive). Returns {"issues": [...], "truncated": bool,
-    "totals": {(stack, agent key): [scored, not scored]} over the range}."""
+    "totals": {(stack, agent key): Tally} over the range}. A fault is counted
+    out of the calls where it could be measured (counting.py)."""
     now = now or m.utcnow()
-    totals = _scored_counts(db, pid, start, end)
-    q = (select(m.Call.id, m.Call.stack, m.Call.agent_id, m.Call.ts, m.Call.call_id,
-                m.Call.incidents)
-         .where(m.Call.project_id == pid, m.Call.n_incidents > 0, _scored())
-         .order_by(m.Call.ts.desc()).limit(MAX_FAULT_ROWS + 1))
-    rows = db.execute(q).all()
+    totals = _totals(db, pid, start, end)
+    rows = list(counting.rows(db, pid, faulty_only=True, limit=MAX_FAULT_ROWS + 1))
     truncated = len(rows) > MAX_FAULT_ROWS
     by: Dict[str, Dict[str, Any]] = {}
-    for pk, stack, aid, ts, call_id, incs in rows:
+    for row in rows[:MAX_FAULT_ROWS]:
+        pk, stack, aid, ts, call_id = row.pk, row.stack, row.agent_id, row.ts, row.call_id
         ref = _ref(aid)
         seen: Dict[str, Dict[str, Any]] = {}
-        for inc in incs or []:
+        for inc in row.incidents:
             if not isinstance(inc, dict):
                 continue
             fault = timing.fault_of(inc)
-            if not fault:
+            if not fault or fault not in row.found:
                 continue
             key = timing.FAULT_KEYS[fault]
             at = _at(inc)
@@ -175,14 +150,17 @@ def compute(db: DbSession, pid: str, *, start: Optional[dt.datetime] = None,
     if uids:
         people = {uid: em for uid, em in db.execute(
             select(m.User.id, m.User.email).where(m.User.id.in_(uids)))}
+    key_fault = {v: k for k, v in timing.FAULT_KEYS.items()}
     issues = []
     for it in by.values():
         if not it["calls"]:
             continue
-        sc, un = totals.get((it["stack"], it["agent_ref"]), [0, 0])
+        tally = totals.get((it["stack"], it["agent_ref"])) or counting.Tally()
         ts_list = [c["ts"] for c in it["calls"]]
+        full = key_fault[it["fault"]]
         it.update(
-            n_calls=len(it["calls"]), scored=max(sc, len(it["calls"])), unscored=un,
+            n_calls=len(it["calls"]), measurable=max(tally.can[full], len(it["calls"])),
+            unmeasured=tally.cannot(full),
             first_seen=min(ts_list), last_seen=max(ts_list),
             title=FAULT_WORDS.get(it["fault"], it["fault"]),
             agent_label=it["agent_id"] or "No agent id")
@@ -242,14 +220,25 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
     shown = filter_sort(everything, state=state, agent=agent, fault=fault, sort=sort)
     seen_agents = sorted({(i["agent_ref"], i["agent_label"]) for i in everything},
                          key=lambda a: a[1].lower())
-    tot = [v for (_, ref), v in data["totals"].items() if not agent or ref == agent]
-    scored, unscored = sum(v[0] for v in tot), sum(v[1] for v in tot)
+    tally = counting.Tally()
+    for (_, ref), v in data["totals"].items():
+        if not agent or ref == agent:
+            tally.calls += v.calls
+            tally.unreadable += v.unreadable
+            for f in timing.FAULTS:
+                tally.can[f] += v.can[f]
+    key_fault = {v: k for k, v in timing.FAULT_KEYS.items()}
+    for i in everything:
+        if not agent or i["agent_ref"] == agent:
+            tally.found[key_fault[i["fault"]]] += i["n_calls"]
+    summary = [{"name": FAULT_WORDS[timing.FAULT_KEYS[f]], "text": counting.of_text(tally.found[f], tally.can[f]),
+                "cannot": tally.cannot(f)} for f in timing.FAULTS]
     counts = {s: sum(1 for i in everything if i["state"] == s) for s in STATES}
     n_calls = db.scalar(select(func.count()).select_from(m.Call)
                         .where(m.Call.project_id == ctx.project.id)) or 0
     return render(request, "issues.html", **_base(
         ctx, user, db, rows=shown, total=len(everything), counts=counts, n_calls=n_calls,
-        truncated=data["truncated"], scored=scored, unscored=unscored,
+        truncated=data["truncated"], summary=summary, n_range=tally.calls, unreadable=tally.unreadable,
         f={"state": state, "agent": agent, "fault": fault, "since": since if start else "",
            "until": until if end else "", "sort": sort},
         bad_dates=bool((since and not start) or (until and not _day(until))),

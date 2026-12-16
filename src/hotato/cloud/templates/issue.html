@@ -11,7 +11,7 @@
 <dl class="kv">
   <dt>State</dt><dd><span class="chip {{ {'open': 'fail', 'acknowledged': 'unknown', 'resolved': 'pass'}[it.state] }}">{{ it.state }}</span></dd>
   {% if it.reopened %}<dt>Opened again</dt><dd>It was resolved, then the fault showed up in a call from {{ fmt_ts(it.all_last) }}.</dd>{% endif %}
-  <dt>Calls affected</dt><dd>{{ it.n_calls }} of {{ it.scored }} scored{% if it.unscored %}; {{ it.unscored }} not scored, not counted as clean{% endif %}</dd>
+  <dt>Calls affected</dt><dd>{{ it.n_calls }} of {{ it.measurable }} call{{ '' if it.measurable == 1 else 's' }} where this can be measured{% if it.unmeasured %}; {{ it.unmeasured }} could not be measured, not counted as clean{% endif %}</dd>
   <dt>First seen</dt><dd>{{ fmt_ts(it.first_seen) }}</dd>
   <dt>Last seen</dt><dd>{{ fmt_ts(it.last_seen) }}</dd>
   <dt>Last 8 weeks</dt><dd>{% set bars = spark_bars(it.weekly, 160, 36, 'calls per week') %}{{ bars }} <span class="muted small">{{ it.weekly[-1] }} this week, {{ it.weekly[-2] }} last week</span></dd>

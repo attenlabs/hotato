@@ -1,8 +1,9 @@
 """Scheduled reports: a daily or weekly summary of a project's calls, sent by
 email and/or to a Slack incoming webhook.
 
-A report is computed, never written by a model: how many calls were scored and
-not scored, the main faults with counts out of the calls scored, what changed
+A report is computed, never written by a model: how many calls came in, the
+main faults with counts out of the calls where each could be measured (see
+counting.py), the faults a call could not measure, what changed
 against the period before, and a link to the calls behind every claim.
 
 Pages (project members read; owners change, as with alert destinations):
@@ -63,7 +64,7 @@ from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import db as m
-from . import emailauth, monitoring, timing
+from . import counting, emailauth, monitoring, timing
 from .deps import (
     ProjectCtx,
     csrf_guard,
@@ -210,49 +211,36 @@ def local_label(t: dt.datetime, tz: str) -> str:
 # ------------------------------------------------------------------ content
 
 def period_calls(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime):
-    """(pk, call id, time, scored, set of faults) of each call of the period,
-    newest first. THE one place that decides what a call counts as: the report
-    and the list behind each of its numbers both read it."""
-    q = select(m.Call.id, m.Call.call_id, m.Call.score, m.Call.incidents,
-               m.Call.ts).where(m.Call.project_id == pid, m.Call.ts >= a, m.Call.ts < b)
-    if agents:
-        q = q.where(m.Call.agent_id.in_(agents))
-    for pk, call_id, score, incs, ts in db.execute(
-            q.order_by(m.Call.ts.desc(), m.Call.id).limit(CALL_SCAN_LIMIT)):
-        scored = score is not None
-        seen = ({timing.fault_of(i) for i in (incs or []) if isinstance(i, dict)} - {None}
-                if scored else set())
-        yield pk, call_id, ts, scored, seen
+    """The judged calls of the period (counting.Row), newest first. THE one
+    place that decides what a call counts as: the report and the list behind
+    each of its numbers both read it, and so does the issues page."""
+    yield from counting.rows(db, pid, start=a, end=b, agents=agents, limit=CALL_SCAN_LIMIT)
 
 
 def _stats(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime) -> dict:
-    scored = unscored = 0
-    faults: Dict[str, Dict[str, Any]] = {f: {"calls": 0, "examples": []} for f in timing.FAULTS}
-    unscored_examples: List[Tuple[str, str]] = []
-    for pk, call_id, _ts, is_scored, seen in period_calls(db, pid, agents, a, b):
-        if not is_scored:
-            unscored += 1
-            if len(unscored_examples) < LINKS_PER_FAULT:
-                unscored_examples.append((pk, call_id))
-            continue
-        scored += 1
-        for f in seen:
-            faults[f]["calls"] += 1
+    tally = counting.Tally()
+    faults: Dict[str, Dict[str, Any]] = {f: {"examples": []} for f in timing.FAULTS}
+    unmeasured_examples: List[Tuple[str, str]] = []
+    for row in period_calls(db, pid, agents, a, b):
+        tally.add(row)
+        if len(row.measured) < len(timing.FAULTS) and len(unmeasured_examples) < LINKS_PER_FAULT:
+            unmeasured_examples.append((row.pk, row.call_id))
+        for f in row.found:
             if len(faults[f]["examples"]) < LINKS_PER_FAULT:
-                faults[f]["examples"].append((pk, call_id))
-    return {"scored": scored, "unscored": unscored, "faults": faults,
-            "unscored_examples": unscored_examples}
+                faults[f]["examples"].append((row.pk, row.call_id))
+    return {"tally": tally, "faults": faults, "unmeasured_examples": unmeasured_examples}
 
 
 def list_calls(db: DbSession, pid: str, agents: List[str], a: dt.datetime, b: dt.datetime,
                kind: str):
-    """The calls behind one number: kind is a fault name, ``unscored``,
-    ``scored`` or ``all``."""
+    """The calls behind one number: kind is a fault name, ``unmeasured`` (a
+    call that could not measure every fault; ``unscored`` is the old name) or
+    ``all``."""
     fault = {v: k for k, v in timing.FAULT_KEYS.items()}.get(kind)
     for row in period_calls(db, pid, agents, a, b):
-        _pk, _cid, _ts, is_scored, seen = row
-        if (kind == "all" or (kind == "scored" and is_scored)
-                or (kind == "unscored" and not is_scored) or (fault and fault in seen)):
+        if (kind == "all" or (kind in ("unmeasured", "unscored")
+                              and len(row.measured) < len(timing.FAULTS))
+                or (fault and fault in row.found)):
             yield row
 
 
@@ -268,6 +256,7 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
     agents = list(rep.agent_ids or [])
     cur = _stats(db, project.id, agents, start, end)
     prev = _stats(db, project.id, agents, prev_start, start)
+    ct, pt = cur["tally"], prev["tally"]
     base = f"{base_url}/p/{project.id}"
     span = f"start={start:%Y-%m-%dT%H:%M:%S}&end={end:%Y-%m-%dT%H:%M:%S}"
 
@@ -277,37 +266,43 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
     def call_link(pk: str) -> str:
         return f"{base}/calls/{pk}"
 
-    can_compare = cur["scored"] >= MIN_COMPARE and prev["scored"] >= MIN_COMPARE
+    def comparable(f: str) -> bool:
+        return ct.can[f] >= MIN_COMPARE and pt.can[f] >= MIN_COMPARE
+
+    can_compare = ct.calls >= MIN_COMPARE and pt.calls >= MIN_COMPARE
     rows = []
-    for f in sorted(timing.FAULTS, key=lambda k: (-cur["faults"][k]["calls"], k)):
-        n = cur["faults"][f]["calls"]
+    for f in sorted(timing.FAULTS, key=lambda k: (-ct.found[k], k)):
+        n = ct.found[f]
         if not n:
             continue
-        pn = prev["faults"][f]["calls"]
-        row = {"fault": f, "calls": n, "of": cur["scored"], "pct": _pct(n, cur["scored"]),
-               "before_calls": pn, "before_of": prev["scored"],
-               "before_pct": _pct(pn, prev["scored"]),
+        pn = pt.found[f]
+        row = {"fault": f, "calls": n, "of": ct.can[f], "pct": _pct(n, ct.can[f]),
+               "before_calls": pn, "before_of": pt.can[f],
+               "before_pct": _pct(pn, pt.can[f]),
                "links": [(call_id, call_link(pk)) for pk, call_id in cur["faults"][f]["examples"]],
                "name": FAULT_WORDS[f], "list_link": list_link(timing.FAULT_KEYS[f]),
                "change": None}
-        if can_compare:
-            d = 100 * n / cur["scored"] - 100 * pn / prev["scored"]
+        if comparable(f):
+            d = 100 * n / ct.can[f] - 100 * pn / pt.can[f]
             row["change"] = "up" if d >= 1 else "down" if d <= -1 else "same"
             row["change_points"] = round(abs(d))
         rows.append(row)
-    gone = [f for f in timing.FAULTS if can_compare and not cur["faults"][f]["calls"]
-            and prev["faults"][f]["calls"]]
+    gone = [f for f in timing.FAULTS if comparable(f) and not ct.found[f] and pt.found[f]]
     return {
         "name": rep.name, "project": project.name, "cadence": rep.cadence,
         "start": start, "end": end, "tz": rep.tz,
         "label": f"{local_label(start, rep.tz)} to {local_label(end, rep.tz)} ({rep.tz})",
-        "agents": agents, "scored": cur["scored"], "unscored": cur["unscored"],
-        "total": cur["scored"] + cur["unscored"],
-        "unscored_links": [(c, call_link(pk)) for pk, c in cur["unscored_examples"]],
-        "unscored_list": list_link("unscored"),
+        "agents": agents, "total": ct.calls, "unreadable": ct.unreadable,
+        "measured": [{"fault": f, "name": FAULT_WORDS[f], "found": ct.found[f],
+                      "can": ct.can[f], "text": counting.of_text(ct.found[f], ct.can[f])}
+                     for f in timing.FAULTS],
+        "not_measured": [{"fault": g["fault"], "name": FAULT_WORDS[g["fault"]],
+                          "calls": g["calls"]} for g in counting.gaps(ct)],
+        "unmeasured_links": [(c, call_link(pk)) for pk, c in cur["unmeasured_examples"]],
+        "unmeasured_list": list_link("unmeasured"),
         "faults": rows[:TOP_FAULTS], "more_faults": max(0, len(rows) - TOP_FAULTS),
         "gone": [FAULT_WORDS[f] for f in gone],
-        "before": {"scored": prev["scored"], "unscored": prev["unscored"]},
+        "before": {"total": pt.calls},
         "can_compare": can_compare, "min_compare": MIN_COMPARE,
         "calls_link": list_link("all"),
     }
@@ -322,20 +317,16 @@ def render_text(d: Dict[str, Any], links: bool = True) -> str:
     if not d["total"]:
         out.append("No calls came in during this period.")
         return "\n".join(out)
-    out.append(f"Calls scored: {d['scored']}")
-    out.append(f"Calls not scored: {d['unscored']}")
-    if d["unscored"] and links:
-        out.append(f"  all of them: {d['unscored_list']}")
-        out += [f"  {c}: {u}" for c, u in d["unscored_links"]]
+    out.append(f"Calls: {d['total']}")
+    if d["unreadable"]:
+        out.append(f"Calls whose recording could not be read: {d['unreadable']}")
     out.append("")
-    if not d["scored"]:
-        out.append("No call was scored, so there are no faults to count.")
-    elif not d["faults"]:
-        out.append(f"No faults were found in the {d['scored']} calls scored.")
+    if not d["faults"]:
+        out.append(f"No faults were found in the {d['total']} calls.")
     else:
-        out.append("Main faults (calls with the fault, out of calls scored):")
+        out.append("Main faults (calls with the fault, out of calls where it can be measured):")
         for r in d["faults"]:
-            line = f"- {r['name']}: {r['calls']} of {r['of']} ({r['pct']})"
+            line = f"- {r['name']}: {counting.of_text(r['calls'], r['of'])} ({r['pct']})"
             if r["change"] == "up":
                 line += f", up {r['change_points']} points from {r['before_pct']}"
             elif r["change"] == "down":
@@ -349,15 +340,24 @@ def render_text(d: Dict[str, Any], links: bool = True) -> str:
         if d["more_faults"]:
             out.append(f"- and {d['more_faults']} more kind(s) of fault"
                        + (f": {d['calls_link']}" if links else ""))
+    if d["not_measured"]:
+        out.append("")
+        out.append("Not measured, so not counted as clean:")
+        for g in d["not_measured"]:
+            out.append(f"- {g['name']}: {counting.unmeasured_text(g['calls'])}"
+                       if g["calls"] != d["total"] else f"- {g['name']}: not measured")
+        if links and d["unmeasured_links"]:
+            out.append(f"  all of them: {d['unmeasured_list']}")
+            out += [f"  {c}: {u}" for c, u in d["unmeasured_links"]]
     out.append("")
     if d["can_compare"]:
-        out.append(f"Against the period before: {d['before']['scored']} calls scored then, "
-                   f"{d['scored']} now.")
+        out.append(f"Against the period before: {d['before']['total']} calls then, "
+                   f"{d['total']} now.")
         if d["gone"]:
             out.append("No longer seen: " + ", ".join(d["gone"]) + ".")
     else:
-        out.append(f"Too few calls to compare with the period before: {d['scored']} scored now, "
-                   f"{d['before']['scored']} then. At least {d['min_compare']} scored calls "
+        out.append(f"Too few calls to compare with the period before: {d['total']} now, "
+                   f"{d['before']['total']} then. At least {d['min_compare']} calls "
                    "are needed in each period.")
     if links:
         out += ["", f"All calls of the period: {d['calls_link']}"]
@@ -728,17 +728,20 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
     rep = _report(db, ctx, rid)
     a, b = _when(start), _when(end)
     names = {timing.FAULT_KEYS[f]: FAULT_WORDS[f] for f in timing.FAULTS}
-    names.update({"all": "All calls", "scored": "Calls scored", "unscored": "Calls not scored"})
+    names.update({"all": "All calls", "unmeasured": "Calls where a fault could not be measured"})
+    kind = "unmeasured" if kind == "unscored" else kind
     if kind not in names or not a < b <= a + _MAX_SPAN:
         raise HTTPException(404, "not found")
     rows = []
     total = 0
-    for pk, call_id, ts, is_scored, seen in list_calls(
-            db, ctx.project.id, list(rep.agent_ids or []), a, b, kind):
+    for row in list_calls(db, ctx.project.id, list(rep.agent_ids or []), a, b, kind):
         total += 1
         if len(rows) < _LIST_MAX:
-            rows.append({"pk": pk, "call_id": call_id, "ts": ts, "scored": is_scored,
-                         "faults": [FAULT_WORDS[f] for f in sorted(seen)]})
+            rows.append({"pk": row.pk, "call_id": row.call_id, "ts": row.ts,
+                         "unmeasured": [FAULT_WORDS[f] for f in timing.FAULTS
+                                        if f not in row.measured],
+                         "unreadable": row.unreadable,
+                         "faults": [FAULT_WORDS[f] for f in sorted(row.found)]})
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
                   section="reports", projects=user_projects(db, user), report=rep,
                   call_list=rows, call_total=total, list_title=names[kind],

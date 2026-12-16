@@ -20,7 +20,8 @@
   </div>
   <p class="actions"><button type="submit">Apply</button> <a href="{{ base }}">Clear</a></p>
 </form>
-{% if unscored %}<p class="muted small" role="note">{{ unscored }} call{{ '' if unscored == 1 else 's' }} in this range could not be scored. They are not counted as clean and not counted in any issue.</p>{% endif %}
+{% if n_range %}<ul class="small" aria-label="What was measured">{% for r in summary %}<li>{{ r.name }}: {{ r.text }}{% if r.cannot and r.cannot != n_range %}; {{ r.cannot }} call{{ '' if r.cannot == 1 else 's' }} could not be measured{% endif %}</li>{% endfor %}</ul>
+<p class="muted small" role="note">A call that could not be measured for a fault is never counted as clean for it.{% if unreadable %} {{ unreadable }} call{{ '' if unreadable == 1 else 's' }} could not be read at all.{% endif %}</p>{% endif %}
 {% if truncated %}<p class="muted small" role="note">Only the newest calls with faults are counted here.</p>{% endif %}
 {% if rows %}
 <div class="card tablewrap">
@@ -32,7 +33,7 @@
 <tr>
 <td data-label="Issue"><a href="{{ base }}/{{ i.key }}">{{ i.title }}</a><div class="muted small">{{ i.agent_label }} <span class="muted">({{ stack_label(i.stack) }})</span></div></td>
 <td data-label="State"><span class="chip {{ {'open': 'fail', 'acknowledged': 'unknown', 'resolved': 'pass'}[i.state] }}">{{ i.state }}</span>{% if i.reopened %}<div class="small">Opened again: seen after it was resolved</div>{% endif %}</td>
-<td class="num" data-label="Calls affected">{{ i.n_calls }} of {{ i.scored }} scored{% if i.unscored %}<div class="muted small">{{ i.unscored }} not scored</div>{% endif %}</td>
+<td class="num" data-label="Calls affected">{{ i.n_calls }} of {{ i.measurable }} call{{ '' if i.measurable == 1 else 's' }} where this can be measured{% if i.unmeasured %}<div class="muted small">{{ i.unmeasured }} could not be measured</div>{% endif %}</td>
 <td data-label="First seen">{{ fmt_ts(i.first_seen) }}</td><td data-label="Last seen">{{ fmt_ts(i.last_seen) }}</td>
 <td data-label="Last 8 weeks">{% set bars = spark_bars(i.weekly, 96, 24, 'calls per week') %}{{ bars }}<div class="muted small">{{ i.weekly[-1] }} this week, {{ i.weekly[-2] }} last week</div></td>
 <td data-label="Calls">{% for c in i.calls[:list_calls] %}<a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id|truncate(18, True, '...') }}{% if c.at_s is not none %} at {{ fmt_num(c.at_s, 1) }} s{% endif %}</a><br>{% endfor %}{% if i.n_calls > list_calls %}<a class="small" href="{{ base }}/{{ i.key }}">All {{ i.n_calls }}</a>{% endif %}</td>
@@ -42,8 +43,8 @@
 {% elif total %}
 <div class="card"><h2>No issues match these filters</h2><p class="muted">{{ total }} issue{{ '' if total == 1 else 's' }} in all. <a href="{{ base }}">Clear the filters</a>.</p></div>
 {% elif n_calls %}
-<div class="card"><h2>No faults found</h2><p class="muted">{{ scored }} scored call{{ '' if scored == 1 else 's' }}{% if unscored %} and {{ unscored }} not scored{% endif %} in this range, none with a talk-over, missed interruption, dead air or slow reply. An issue appears here when a fault is found in a call.</p></div>
+<div class="card"><h2>No faults found</h2><p class="muted">{{ n_range }} call{{ '' if n_range == 1 else 's' }} in this range, none with a talk-over, missed interruption, dead air or slow reply. An issue appears here when a fault is found in a call.</p></div>
 {% else %}
-<div class="card"><h2>No calls yet</h2><p class="muted">Issues are built from scored calls. <a href="/p/{{ project.id }}/onboarding">Connect a platform</a> or <a href="/p/{{ project.id }}/calls">upload a call</a> to start.</p></div>
+<div class="card"><h2>No calls yet</h2><p class="muted">Issues are built from your calls. <a href="/p/{{ project.id }}/onboarding">Connect a platform</a> or <a href="/p/{{ project.id }}/calls">upload a call</a> to start.</p></div>
 {% endif %}
 {% endblock %}
