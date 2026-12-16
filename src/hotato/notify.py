@@ -130,6 +130,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         raise RedirectRefused(code)
 
+    def http_error_308(self, req, fp, code, msg, headers):  # noqa: ANN001
+        # Python 3.9 and 3.10 have no 308 handler; they refused it with a
+        # plain HTTP error that did not say why.
+        raise RedirectRefused(code)
+
 
 _STD_URLOPEN = urllib.request.urlopen
 _OPENER = urllib.request.build_opener(_NoRedirect())

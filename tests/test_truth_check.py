@@ -2,6 +2,8 @@
 import importlib.util
 import os
 
+import pytest
+
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPT = os.path.join(_REPO_ROOT, "scripts", "truth_check.py")
 
@@ -95,6 +97,7 @@ def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
     assert not any("TOKEN" in k for k in env)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in hotato command is a shell script")
 def test_a_missing_vendor_key_is_not_a_failure_and_everything_else_still_is(tmp_path):
     says = {"vapi": ("error: --api needs your Vapi key in $VAPI_API_KEY; or pass the exported file instead", 2),
             "coval": ("error: --api needs your Coval key in $COVAL_API_KEY; or pass the exported file instead", 1),
