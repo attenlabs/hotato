@@ -276,7 +276,8 @@ def _install_samples(root: str) -> Dict[str, str]:
 def _clear(db: DbSession, project_id: str) -> None:
     """Remove a seeded project's calls, runs, rules and monitor (children first,
     so no database-level cascade is relied on)."""
-    for model in (m.SimCase, m.SimRun, m.TestCaseRow, m.TestRun, m.Call, m.ProjectRules,
+    from .issues import IssueState
+    for model in (IssueState, m.SimCase, m.SimRun, m.TestCaseRow, m.TestRun, m.Call, m.ProjectRules,
                   m.ProjectMonitor):
         db.execute(delete(model).where(model.project_id == project_id))
     db.flush()
