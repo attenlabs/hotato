@@ -372,16 +372,44 @@ def validate_rules(body: Any) -> list:
                 _fail(f"{wp}.op", "must be one of " + ", ".join(OPS))
             rule["when"] = {"metric": _str(when, "metric", wp, max_len=100), "op": op,
                             "value": _num(when, "value", wp)}
+            if when.get("stat") is not None:
+                from .. import monitor as _mon
+                stat = _str(when, "stat", wp, max_len=10)
+                if stat not in _mon.STATS:
+                    _fail(f"{wp}.stat", "must be one of " + ", ".join(_mon.STATS))
+                rule["when"]["stat"] = stat
+        elif "drift" in when:
+            from .. import monitor as _mon
+            d = _obj(when["drift"], f"{wp}.drift")
+            try:
+                _mon._validate_drift(d, f"rule {rule['id']!r}")
+            except ValueError as exc:
+                _fail(f"{wp}.drift", str(exc))
+            rule["when"] = {"drift": {k: d[k] for k in (
+                "metric", "baseline_calls", "recent_calls", "delta", "delta_pct") if k in d}}
         elif "incident_type" in when:
             sev = _str(when, "severity_at_least", wp, max_len=50)
             kind = _str(when, "incident_type", wp, max_len=100)
             kind = RULE_INCIDENT_TYPES.get(kind.strip().lower(), kind)
             rule["when"] = {"incident_type": kind, "severity_at_least": sev}
         else:
-            _fail(wp, "needs {metric, op, value} or {incident_type, severity_at_least}")
-        win = _get(r, "window", p, nullable=True)
+            _fail(wp, "needs {metric, op, value}, {incident_type, severity_at_least} or {drift}")
+        win = _get(r, "window", p, nullable=True) if "drift" not in when else None
+        stat = rule["when"].get("stat")
         if win is None:
+            if stat:
+                _fail(f"{p}.window", f"a {stat} rule needs a window of calls")
             rule["window"] = None
+        elif stat:
+            wn = f"{p}.window"
+            win = _obj(win, wn)
+            calls = _int(win, "calls", wn, lo=1)
+            rule["window"] = {"calls": calls}
+            if "min_calls" in win:
+                mc = _int(win, "min_calls", wn, lo=1)
+                if mc > calls:
+                    _fail(f"{wn}.min_calls", "must not exceed calls")
+                rule["window"]["min_calls"] = mc
         else:
             wn = f"{p}.window"
             win = _obj(win, wn)
@@ -395,6 +423,17 @@ def validate_rules(body: Any) -> list:
                 _fail(f"{p}.channels[{j}]", "must be one of " + ", ".join(CHANNELS))
         rule["channels"] = list(chans)
         rule["cooldown_min"] = _int(r, "cooldown_min", p, lo=0)
+        if r.get("agents"):
+            from .. import monitor as _mon
+            ags = _list(r, "agents", p, max_len=_mon.MAX_RULE_AGENTS)
+            if any(not isinstance(a, str) or not a.strip() or len(a) > 200 for a in ags):
+                _fail(f"{p}.agents", "must be a list of agent ids")
+            rule["agents"] = list(dict.fromkeys(a.strip() for a in ags))
+        if "resolve" in r:
+            if not isinstance(r["resolve"], bool):
+                _fail(f"{p}.resolve", "must be true or false")
+            if not r["resolve"]:
+                rule["resolve"] = False
         out.append(rule)
     return out
 

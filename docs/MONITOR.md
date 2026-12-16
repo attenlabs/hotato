@@ -93,6 +93,17 @@ again (even after deleting `state.json`) adds no call twice, to the store or
 to the results store. `state.json` `history` records the window, the count
 listed and the assistants.
 
+In the team app the alert rule form builds every kind of rule the monitor
+accepts: a metric against a threshold on each call, a statistic of the metric
+(average, median, 90th, 95th or 99th percentile, highest) over the last N
+calls, a trend (the average of the last N calls rises or falls by an amount,
+or a percent, compared with the N calls before), or a fault. A rule can be
+limited to chosen agents (`"agents": [ids]`; none means every agent) and can be
+kept from resolving (`"resolve": false`; the default is to mark the alert
+resolved after the cooldown with no new match). The form shows the rule as one
+sentence while it is filled in. The retired stability score is not offered;
+existing rules on it keep working.
+
 In the team app, the monitor (scheduled pulls, "Pull calls now" and the
 end-of-call webhooks) also:
 

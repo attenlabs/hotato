@@ -36,6 +36,7 @@ from . import (
     upload,
 )
 from . import db as m
+from . import rules as rules_mod
 from .account import check_new_password
 from .api import _json_body
 from .deps import (
@@ -643,8 +644,13 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         webhook_signed=bool(saved.get("webhook_secret")), new_webhook_secret=None,
         channels=schemas.CHANNELS)
     c.update(rule_form_ctx())
+    names, choices = _agent_names(request, db, ctx)
+    c.update(agent_choices=choices, rule_rows=[
+        (r, rules_mod.sentence(r, metric_label, names, when_only=True),
+         ", ".join(names.get(a) or a for a in r.get("agents") or []) or "every agent")
+        for r in c["rules"]])
     kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
-    c["rule_kind"] = kind if kind in ("metric", "incident") else "metric"
+    c["rule_kind"] = kind if kind in ("metric", "incident", "trend") else "metric"
     c.update(_alert_history_ctx(db, ctx, mon), tested=request.query_params.get("tested"))
     c.update(extra)
     return c
@@ -2648,26 +2654,73 @@ RULE_INCIDENT_TYPES = ("any", "barge-in", "talk-over", "dead-air", "latency-spik
 
 def rule_form_ctx() -> dict:
     from .. import monitor as _mon
-    return {"rule_metrics": _mon.METRICS, "rule_ops": tuple(_mon.OPS),
+    return {"rule_metrics": rules_mod.form_metrics(), "rule_ops": rules_mod.form_ops(),
+            "rule_stats": tuple(rules_mod.STAT_LABELS.items()),
             "rule_incidents": RULE_INCIDENT_TYPES, "rule_severities": _mon.SEVERITIES,
             "rule_error": None, "rule_v": {"kind": "metric", "cooldown_min": "15",
-                                           "channels": []}}
+                                           "channels": [], "agents": [], "resolve": True,
+                                           "trend_dir": "falls", "trend_unit": "units",
+                                           "baseline_calls": "50", "recent_calls": "20"}}
 
 
-def parse_rule_form(form, existing: list) -> dict:
-    """One alert rule from the form fields, in the saved-rules shape."""
+def _whole(form, key: str, what: str, *, lo: int = 1) -> int:
+    text = str(form.get(key) or "").strip()
+    try:
+        n = int(text)
+    except ValueError:
+        raise schemas.SchemaError(f"{what} is a whole number.") from None
+    if n < lo:
+        raise schemas.SchemaError(f"{what} is at least {lo}.")
+    return n
+
+
+def parse_rule_form(form, existing: list, *, preview: bool = False) -> dict:
+    """One alert rule from the form fields, in the saved-rules shape. ``preview``
+    asks for the rule as far as it is filled in: no channel needed, no id clash."""
     from .. import monitor as _mon
     kind = str(form.get("kind") or "metric")
     rid = str(form.get("rule_id") or "").strip()[:100]
+    window = None
+    if kind in ("metric", "trend"):
+        metric = str(form.get("metric") or "")
+        if metric not in _mon.METRICS:
+            raise schemas.SchemaError("Pick a metric from the list.")
+        if metric in schemas.RETIRED_METRICS:
+            raise schemas.SchemaError("The stability score is retired; pick another metric.")
     if kind == "metric":
-        metric, op = str(form.get("metric") or ""), str(form.get("op") or "")
-        if metric not in _mon.METRICS or op not in _mon.OPS:
-            raise schemas.SchemaError("Pick a metric and an operator from the lists.")
+        op = str(form.get("op") or "")
+        if op not in _mon.OPS:
+            raise schemas.SchemaError("Pick an operator from the list.")
         val = _float_or_none(str(form.get("value") or ""))
         if val is None:
             raise schemas.SchemaError("The threshold is a number.")
         when = {"metric": metric, "op": op, "value": val}
-        rid = rid or metric.replace("_", "-")
+        stat = str(form.get("stat") or "")
+        if stat:
+            if stat not in _mon.STATS:
+                raise schemas.SchemaError("Pick a statistic from the list.")
+            when["stat"] = stat
+            window = {"calls": _whole(form, "window_calls",
+                                      f"The number of calls the {rules_mod.STAT_LABELS[stat]} "
+                                      "is taken over")}
+            if str(form.get("window_min_calls") or "").strip():
+                window["min_calls"] = _whole(form, "window_min_calls", "The call count to wait for")
+                if window["min_calls"] > window["calls"]:
+                    raise schemas.SchemaError("Wait for no more calls than the window holds.")
+        rid = rid or metric.replace("_", "-") + (f"-{stat}" if stat else "")
+    elif kind == "trend":
+        amount = _float_or_none(str(form.get("trend_amount") or ""))
+        if amount is None or amount <= 0:
+            raise schemas.SchemaError("The change is a number above zero.")
+        if str(form.get("trend_dir") or "") not in ("rises", "falls"):
+            raise schemas.SchemaError("Say whether the metric rises or falls.")
+        sign = 1 if form.get("trend_dir") == "rises" else -1
+        key = "delta_pct" if str(form.get("trend_unit") or "") == "percent" else "delta"
+        when = {"drift": {"metric": metric,
+                          "baseline_calls": _whole(form, "baseline_calls", "The baseline size"),
+                          "recent_calls": _whole(form, "recent_calls", "The recent window"),
+                          key: sign * amount}}
+        rid = rid or f"{metric.replace('_', '-')}-trend"
     elif kind == "incident":
         itype, sev = str(form.get("incident_type") or ""), str(form.get("severity") or "")
         if itype not in RULE_INCIDENT_TYPES or sev not in _mon.SEVERITIES:
@@ -2677,8 +2730,7 @@ def parse_rule_form(form, existing: list) -> dict:
     else:
         raise schemas.SchemaError("Pick a metric or an incident condition.")
     calls, hits = (str(form.get(k) or "").strip() for k in ("window_calls", "window_hits"))
-    window = None
-    if calls or hits:
+    if kind in ("incident", "metric") and window is None and (calls or hits):
         try:
             window = {"calls": int(calls), "min_hits": int(hits or 1)}
         except ValueError:
@@ -2688,11 +2740,49 @@ def parse_rule_form(form, existing: list) -> dict:
     except ValueError:
         raise schemas.SchemaError("The cooldown is a whole number of minutes.") from None
     chans = [c for c in form.getlist("channels") if c]
-    if not chans:
+    if not chans and not preview:
         raise schemas.SchemaError("Pick at least one channel.")
     rule = {"id": rid, "when": when, "window": window, "channels": chans,
             "cooldown_min": cooldown}
-    return schemas.validate_rules(list(existing) + [rule])[-1]
+    agents = [a.strip() for a in form.getlist("rule_agent") if a and a.strip()]
+    if agents:
+        rule["agents"] = agents
+    if form.get("resolve_sent") and not form.get("resolve"):
+        rule["resolve"] = False
+    return schemas.validate_rules(([] if preview else list(existing)) + [rule])[-1]
+
+
+@router.get("/p/{pid}/alerts/rules/preview")
+def alert_rule_preview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                       db: DbSession = Depends(get_db)):
+    """The rule the form describes so far, as one plain sentence (JSON), for the
+    form's live preview. Reads nothing but the query; any member of the project
+    may ask."""
+    try:
+        rule = parse_rule_form(request.query_params, [], preview=True)
+    except schemas.SchemaError as exc:
+        msg = str(exc).split(": ", 1)[-1]
+        return JSONResponse({"sentence": None, "error": f"{msg[:1].upper()}{msg[1:]}"})
+    names = _agent_names(request, db, ctx)[0]
+    return JSONResponse({"sentence": rules_mod.sentence(rule, metric_label, names),
+                         "error": None})
+
+
+def _agent_names(request, db, ctx) -> tuple:
+    """({agent id: name}, [{"id", "name"}]): the agents of this project's saved
+    connections and stored calls, for the rule form and the tables. A platform
+    that cannot be listed leaves its agents shown by id."""
+    try:
+        rows, _notes = agents_mod.rows(db, request.app.state.vault, ctx.project.id,
+                                       lister=_agent_lister(request))
+    except Exception:  # noqa: BLE001 - names are a nicety; the page never fails for them
+        rows = []
+    names, choices = {}, []
+    for r in rows:
+        if r["agent_id"] and r["agent_id"] not in names:
+            names[r["agent_id"]] = r["name"] or ""
+            choices.append({"id": r["agent_id"], "name": r["name"] or ""})
+    return {k: v for k, v in names.items() if v}, choices[:200]
 
 
 @router.post("/p/{pid}/alerts/rules", dependencies=[Depends(csrf_guard)])
@@ -2710,8 +2800,11 @@ async def alert_rule_add(request: Request, ctx: ProjectCtx = Depends(member_ctx)
             msg = f"Rule: {msg[:1].upper()}{msg[1:]}."
         v = {k: str(form.get(k) or "") for k in (
             "kind", "rule_id", "metric", "op", "value", "incident_type", "severity",
-            "window_calls", "window_hits", "cooldown_min")}
+            "window_calls", "window_hits", "cooldown_min", "stat", "window_min_calls",
+            "trend_dir", "trend_unit", "trend_amount", "baseline_calls", "recent_calls")}
         v["channels"] = form.getlist("channels")
+        v["agents"] = form.getlist("rule_agent")
+        v["resolve"] = bool(form.get("resolve")) or not form.get("resolve_sent")
         return render(request, "alerts.html", 400, **_alerts_ctx(
             request, ctx, user, db, rule_error=msg, rule_v=v))
     if row is None:

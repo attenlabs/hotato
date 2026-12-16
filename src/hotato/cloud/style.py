@@ -95,6 +95,7 @@ ul.plain{list-style:none;padding:0;margin:8px 0 12px}ul.plain li{padding:2px 0}
 fieldset.card{display:block;width:100%%}fieldset legend{padding:0 4px}
 .checks label{display:flex;gap:10px;align-items:flex-start;color:%(cream)s;font-size:14px;margin:8px 0}
 .checks input{width:auto;flex:none;margin-top:4px}
+.checks.scroll{max-height:180px;overflow:auto}.preview{margin:14px 0}
 .tl{overflow-x:auto}.tl svg{max-width:100%%;height:auto}.tl svg.tl-svg{width:100%%;min-width:520px}
 .why{font-size:13px;color:%(cream)s;margin-top:2px}.verdict .why{font-size:15px;font-weight:600}
 .chip.completed{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
@@ -435,6 +436,26 @@ APP_JS += """
 APP_CSS += """
 .chip.skipped{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
 """ % _C
+
+APP_JS += """
+(function () {
+  var form = document.querySelector('form[data-preview]');
+  if (!form) return;
+  var out = form.querySelector('[data-preview-text]'), timer = null;
+  function ask() {
+    var q = new URLSearchParams();
+    new FormData(form).forEach(function (v, k) { if (k !== 'csrf_token') q.append(k, v); });
+    fetch(form.getAttribute('data-preview') + '?' + q.toString(), {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) { out.textContent = d.sentence || d.error || ''; })
+      .catch(function () {});
+  }
+  function later() { clearTimeout(timer); timer = setTimeout(ask, 250); }
+  form.addEventListener('input', later);
+  form.addEventListener('change', later);
+  ask();
+})();
+"""
 
 APP_JS += """
 (function () {

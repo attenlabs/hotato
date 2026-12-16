@@ -516,7 +516,7 @@ def test_upload_fires_the_projects_alert_rules_and_history_shows_it(monkeypatch)
     b = Browser(app).signup("o@example.com")
     p = f"/p/{b.pid}"
     b.post(f"{p}/alerts/destinations", {"slack_url": SLACK}, form_page=f"{p}/alerts")
-    b.post(f"{p}/alerts/rules", {"kind": "metric", "metric": "score", "op": "<", "value": "50",
+    b.post(f"{p}/alerts/rules", {"kind": "metric", "metric": "critical_count", "op": ">=", "value": "1",
                                  "channels": "slack", "cooldown_min": "0",
                                  "rule_id": "low-score"}, form_page=f"{p}/alerts")
     page = b.c.get(f"{p}/alerts").text
@@ -591,7 +591,7 @@ def test_rule_form_uses_plain_names_and_percentile_metrics_appear_when_the_core_
     with app.state.sessions() as db:
         rules = db.get(m.ProjectRules, b.pid).rules
     assert rules[0]["when"] == {"metric": "reply_p95_s", "op": ">", "value": 2.5}
-    assert "Reply time P95 (s) &gt; 2.5" in b.c.get(f"{p}/alerts").text
+    assert "Reply time P95 is above 2.5 s on at least 10 of the last 20 calls" in b.c.get(f"{p}/alerts").text
 
 
 def test_token_creation_still_works_after_connect(tmp_path):
