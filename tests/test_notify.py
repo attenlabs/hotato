@@ -521,3 +521,71 @@ def test_a_redirect_is_refused_and_never_followed(status, capsys):
     assert "redirect" in err
     for text in (why, err):
         assert "elsewhere-only" not in text and "pathsecret" not in text
+
+
+# ------------------------------------------------------- public addresses only
+
+def _local_server():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    hits = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            hits.append(self.path)
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, hits
+
+
+def test_public_only_checks_the_address_it_connects_to(monkeypatch, capsys):
+    """A name that was public when it was checked and is private at the
+    connection reaches nothing."""
+    srv, hits = _local_server()
+    answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", srv.server_port))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: answer)
+    url = f"http://rebind.example:{srv.server_port}/in/x"
+    try:
+        why = _notify.deliver_notification(url, {"a": 1}, public_only=True)
+        assert hits == [] and "private-network" in why and "127.0.0.1" not in why
+        assert _notify.deliver_notification(url, {"a": 1}) is None      # allowed without the rule
+        assert hits == ["/in/x"]
+    finally:
+        srv.shutdown()
+
+
+def test_public_only_connects_to_the_checked_address_not_the_name(monkeypatch):
+    """The name is looked up once; the connection goes to that answer, and one
+    private answer among several refuses them all."""
+    asked, dialled = [], []
+    answers = [["93.184.216.34"], ["93.184.216.34", "10.0.0.7"], ["::ffff:10.0.0.7"]]
+
+    def lookup(host, port, *a, **k):
+        asked.append(host)
+        return [(0, 0, 0, "", (ip, port)) for ip in answers[len(asked) - 1]]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket, "create_connection",
+                        lambda addr, *a: dialled.append(addr) or "sock")
+    assert _notify._connect_public(("alerts.example", 443), 5) == "sock"
+    assert asked == ["alerts.example"] and dialled == [("93.184.216.34", 443)]
+    for _ in range(2):
+        with pytest.raises(_notify.PrivateAddressRefused):
+            _notify._connect_public(("alerts.example", 443), 5)
+    assert len(dialled) == 1
+
+
+@pytest.mark.parametrize("host, private", [
+    ("127.0.0.1", True), ("10.1.2.3", True), ("169.254.169.254", True), ("[::1]", True),
+    ("fe80::1%eth0", True), ("::ffff:192.168.0.1", True), ("0.0.0.0", True),
+    ("8.8.8.8", False), ("::ffff:8.8.8.8", False), ("2606:4700::1111", False),
+    ("alerts.example", False)])
+def test_address_is_private(host, private):
+    assert _notify.address_is_private(host) is private

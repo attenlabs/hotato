@@ -819,8 +819,7 @@ def alert_test(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
                     call_id=event["call_id"], stack=event["stack"], agent_id=event["agent_id"],
                     score=event["score"], started_at=None, incidents=event["incidents"],
                     test=True)
-                ok = _notify.post_notification(dest.webhook_url, payload,
-                                               secrets=dest.webhook_secrets)
+                ok = dest.post(dest.webhook_url, payload, secrets=dest.webhook_secrets)
             else:
                 ok = _mon._send_channel(dest, ch, rule, event, link, prefix="[TEST] ")
         except Exception:  # noqa: BLE001 - one broken channel never hides the others

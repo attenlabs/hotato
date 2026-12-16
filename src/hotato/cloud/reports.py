@@ -409,9 +409,12 @@ def _post_slack(settings, url: str, text: str, poster: Optional[Callable] = None
         return "the Slack address is not an http or https address"
     if not settings.private_targets and not monitoring.public_url_ok(url):
         return "this server does not send to loopback or private-network hosts"
+    # Slack reads <!channel>, <@user> and <link> in a message; a name is only text
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     if poster is not None:
         return None if poster(url, {"text": text}) else "Slack did not accept the message"
-    why = notify.deliver_notification(url, {"text": text})
+    why = notify.deliver_notification(url, {"text": text},
+                                      public_only=not settings.private_targets)
     return None if why is None else f"Slack: {why}"[:300]
 
 

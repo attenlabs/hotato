@@ -6,9 +6,14 @@ import datetime as dt
 import time
 from types import SimpleNamespace
 
-from hotato.cloud import issues, timing
+import pytest
 
-from .test_cloud_issues import add, ago, alice, app, call  # noqa: F401  (fixtures)
+for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx", "multipart"):
+    pytest.importorskip(_mod)
+
+from hotato.cloud import issues, timing  # noqa: E402
+
+from .test_cloud_issues import add, ago, alice, app, call  # noqa: E402, F401  (fixtures)
 
 
 def _ns(**kw):

@@ -10,9 +10,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Added
 - The self-hosted app has an issues page. A fault that keeps coming back on an agent is one issue, with its first and last time seen, a state you set (open, acknowledged or resolved) and a note. A resolved issue opens again when the fault shows up in a newer call.
-- The self-hosted app can send a scheduled report, daily or weekly, by email or to Slack: how many calls came in, the main faults, what changed since the period before, and links to the calls behind each number.
-- When you connect a platform, you choose how far back the first import goes (7, 30 or 90 days, a date, or skip it) and which agents it takes. An import that matches no calls says so and lets you choose again, and choosing an earlier range later brings in the older calls without duplicates.
-- The alert rule form covers more: a metric over a window of calls, a trend away from normal, a fault at a given severity, the agents a rule applies to and where it is sent, with a plain sentence that shows what the rule means before you save it. The sentence also says how many calls the rule waits for, and a rule limited to an agent no longer matches an agent with the same id on another platform.
+- The self-hosted app can send a scheduled report, daily or weekly, by email or to Slack: how many calls came in, the main faults, what changed since the period before, and links to the calls behind each number. The worker (`python -m hotato.cloud worker`) sends it, so the worker must be running.
+- When you connect a platform, you choose how far back the first import goes (7, 30 or 90 days, a date, or skip it) and which agents it takes. An import that matches no calls says so and lets you choose again, and choosing an earlier range later brings in the older calls without duplicates. A first import takes up to 200 calls.
+- The alert rule form covers more: a metric over a window of calls, a trend away from normal, a fault at a given severity, the agents a rule applies to and where it is sent, with a plain sentence that shows what the rule means before you save it. The sentence also says how many calls the rule waits for, and a rule can be limited to chosen agents on one platform.
 - The calls page can download the filtered calls as a CSV, tag calls, send them to review, and filter by the value of a metric.
 
 ### Changed
@@ -21,12 +21,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - A rule's sentence names the fault in plain words, for example "Alert when a missed interruption is found at critical or worse on a call."
 
 ### Fixed
-- `hotato contract create` given only `--caller` or only `--agent` says which recording is missing and exits 2. It used to stop with a Python traceback.
+- `hotato contract create` and `hotato pin` given only `--caller` or only `--agent` says which recording is missing and exits 2. It used to stop with a Python traceback.
 - The OpenTelemetry export tests no longer fail when the shell sets `OTEL_SDK_DISABLED=true`: they clear the `OTEL_*` variables first. Thanks to @PraveenReddy-06 for reporting the four failures.
 - The nightly truth check lists a site command that stops on a missing vendor key (`hotato import vapi --api`) as "needs a key" instead of failing on it. Any other failure still fails.
 
 ### Security
 - Webhook deliveries no longer follow redirects. In 2.5.0 and earlier an alert sent to a webhook address followed a redirect to wherever it pointed. A webhook that answers with a redirect now fails with a clear message, and the message is not sent on.
+- When the server is set not to reach private networks, an alert or report is sent only to the address that was checked. In 2.5.0 and earlier, a name that changed its address between the check and the sending could still reach a private machine.
 
 ### Documentation
 - `docs/ENVIRONMENT.md` covers the model key, the judge model, the reviewer name and the retired-command notice (#266, thanks @PraveenReddy-06).

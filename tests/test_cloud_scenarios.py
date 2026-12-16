@@ -610,6 +610,7 @@ def test_evaluator_partials_render():
 def test_alert_rule_routes_refuse_the_people_the_delete_button_is_hidden_from():
     """The Delete button shows only when ctx.can_run; the route's dependency is
     member_ctx, which refuses exactly the same people."""
+    pytest.importorskip("fastapi")
     from fastapi import HTTPException
 
     from hotato.cloud import deps

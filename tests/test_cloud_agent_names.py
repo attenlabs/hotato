@@ -3,10 +3,22 @@ from __future__ import annotations
 
 import datetime as dt
 
-from hotato.cloud import web
+import pytest
 
-from .test_cloud_issues import add, ago, alice, app, call, issue_id  # noqa: F401  (fixtures)
-from .test_cloud_reports import add_report
+for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx", "multipart"):
+    pytest.importorskip(_mod)
+
+from hotato.cloud import web  # noqa: E402
+
+from .test_cloud_issues import (  # noqa: E402, F401  (fixtures)
+    add,
+    ago,
+    alice,
+    app,
+    call,
+    issue_id,
+)
+from .test_cloud_reports import add_report  # noqa: E402
 
 
 def _names(monkeypatch):

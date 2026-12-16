@@ -21,6 +21,7 @@
 {% if ctx.can_run %}
 <form method="post" action="{{ base }}/{{ it.key }}">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="seen" value="{{ seen }}">
 <fieldset><legend class="muted">Set the state</legend>
 <div class="checks">{% for s in states %}<label><input type="radio" name="state" value="{{ s }}" {% if (draft.state if draft else it.stored_state) == s %}checked{% endif %}><span>{{ s|capitalize }}</span></label>{% endfor %}</div></fieldset>
 <label for="note">Note (optional)</label>

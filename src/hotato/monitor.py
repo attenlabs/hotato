@@ -717,7 +717,8 @@ class Destinations:
                  email_to: Any = None,
                  smtp: Optional[SmtpSettings] = None,
                  use_env: bool = True,
-                 webhook_secrets: Optional[List[str]] = None):
+                 webhook_secrets: Optional[List[str]] = None,
+                 public_only: bool = False):
         env = os.environ.get if use_env else (lambda _k: None)
         self.slack_url = slack_url or env(ENV_SLACK) or None
         self.pagerduty_key = pagerduty_key or env(ENV_PAGERDUTY) or None
@@ -729,11 +730,20 @@ class Destinations:
         self.pagerduty_url = (pagerduty_url or env(ENV_PAGERDUTY_URL)
                               or PAGERDUTY_EVENTS_URL)
         self.report_url_base = report_url_base
+        # a hosted server never sends to its own machine or private network
+        self.public_only = bool(public_only)
         # JSON webhook deliveries carry a Hotato-Signature header under these
         self.webhook_secrets = [s for s in (webhook_secrets or []) if s] or None
         for url in (self.slack_url, self.webhook_url, self.teams_url, self.pagerduty_url):
             if url:
                 _notify.validate_notify_url(url)
+
+    def post(self, url: str, payload: Dict[str, Any], **kw: Any) -> bool:
+        """:func:`hotato.notify.post_notification` under this server's rule on
+        private addresses. Every webhook delivery goes through here."""
+        if self.public_only:
+            kw["public_only"] = True
+        return _notify.post_notification(url, payload, **kw)
 
     def configured(self, channel: str) -> bool:
         return bool({"slack": self.slack_url, "pagerduty": self.pagerduty_key,
@@ -929,16 +939,16 @@ def dedup_key(rule_id: str, agent_id: Optional[str]) -> str:
 def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
                   ref: Optional[str], prefix: str = "") -> bool:
     if channel == "slack":
-        return _notify.post_notification(dest.slack_url,
+        return dest.post(dest.slack_url,
                                          slack_message(rule, event, ref, prefix))
     if channel == "teams":
-        return _notify.post_notification(dest.teams_url,
+        return dest.post(dest.teams_url,
                                          teams_message(rule, event, ref, prefix))
     if channel == "email":
         subject, body = email_message(rule, event, ref, prefix)
         return send_email(dest.smtp, dest.email_to, subject, body)
     if channel == "pagerduty":
-        return _notify.post_notification(
+        return dest.post(
             dest.pagerduty_url,
             pagerduty_event("trigger", rule, event.get("agent_id"),
                             dest.pagerduty_key, event, ref))
@@ -952,7 +962,7 @@ def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
         rule_id=rule["id"], call_id=event["call_id"], stack=event["stack"],
         agent_id=event.get("agent_id"), score=event["score"],
         started_at=event.get("started_at"), incidents=event["incidents"])
-    return _notify.post_notification(dest.webhook_url, payload, secrets=dest.webhook_secrets)
+    return dest.post(dest.webhook_url, payload, secrets=dest.webhook_secrets)
 
 
 NOTICE_CHANNELS = ("slack", "teams", "webhook", "email")
@@ -968,7 +978,7 @@ def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monit
         if not dest.configured(ch):
             continue
         if ch == "slack":
-            ok = _notify.post_notification(dest.slack_url, {
+            ok = dest.post(dest.slack_url, {
                 "text": f"{title}: {text}" + (f" {link}" if link else ""),
                 "blocks": [{"type": "header", "text": {"type": "plain_text",
                                                        "text": title[:150]}},
@@ -982,9 +992,9 @@ def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monit
             if _is_link(link):
                 card["potentialAction"] = [{"@type": "OpenUri", "name": "Open in hotato",
                                             "targets": [{"os": "default", "uri": link}]}]
-            ok = _notify.post_notification(dest.teams_url, card)
+            ok = dest.post(dest.teams_url, card)
         elif ch == "webhook":
-            ok = _notify.post_notification(dest.webhook_url, _notify.build_payload(
+            ok = dest.post(dest.webhook_url, _notify.build_payload(
                 kind=kind, text=f"{title}: {text}", counts={},
                 artifacts={"console": link} if link else {}), secrets=dest.webhook_secrets)
         else:
@@ -1426,7 +1436,7 @@ class Monitor:
 
     def _resolve(self, rule: dict, agent: Optional[str]) -> None:
         if "pagerduty" in rule["channels"] and self.dest.pagerduty_key:
-            _notify.post_notification(
+            self.dest.post(
                 self.dest.pagerduty_url,
                 pagerduty_event("resolve", rule, agent, self.dest.pagerduty_key))
 
@@ -1713,16 +1723,16 @@ def run_test_alert(rules_path: str, *, dest: Optional[Destinations] = None,
     for rule in rules:
         for ch in rule["channels"]:
             if ch == "slack":
-                ok = _notify.post_notification(
+                ok = dest.post(
                     dest.slack_url, slack_message(rule, event, None, "TEST: "))
             elif ch == "pagerduty":
                 trule = dict(rule, id=f"test-{rule['id']}")
-                ok = _notify.post_notification(
+                ok = dest.post(
                     dest.pagerduty_url,
                     pagerduty_event("trigger", trule, event["agent_id"],
                                     dest.pagerduty_key, event))
                 if ok:
-                    ok = _notify.post_notification(
+                    ok = dest.post(
                         dest.pagerduty_url,
                         pagerduty_event("resolve", trule, event["agent_id"],
                                         dest.pagerduty_key))

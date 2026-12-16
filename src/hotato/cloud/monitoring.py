@@ -291,7 +291,7 @@ def build_destinations(settings, saved: Dict[str, Any], *,
         slack_url=urls.get("slack_url"), teams_url=urls.get("teams_url"),
         webhook_url=urls.get("webhook_url"), pagerduty_key=saved.get("pagerduty_key"),
         email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False,
-        webhook_secrets=webhook_secrets(saved))
+        webhook_secrets=webhook_secrets(saved), public_only=not settings.private_targets)
     return dest, refused
 
 

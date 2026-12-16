@@ -409,3 +409,50 @@ def test_the_trend_reads_the_same_in_every_row(app, alice):
     assert "this period" not in page
     assert len(re.findall(r"\d+ this week, \d+ last week", page)) == 2
     assert 'class="card filters top"' in page
+
+
+def _seen(page):
+    return re.search(r'name="seen" value="([^"]+)"', page).group(1)
+
+
+def test_a_save_on_top_of_a_newer_one_is_refused_and_both_are_shown(app, alice):
+    add(app, call(alice.pid, "c1", ago(days=1), faults=[("talk-over", 1.0)]))
+    url = f"/p/{alice.pid}/issues/{issue_id(app, alice.pid, 'talk-over')}"
+    first = _seen(alice.c.get(url).text)
+    assert first == issues.NEVER_SET
+    ok = alice.post(url, dict(state="acknowledged", note="mine: raised with the vendor", seen=first))
+    assert ok.status_code == 303
+    for stale in (first, "2020-01-01T00:00:00", "nonsense"):
+        r = alice.post(url, dict(state="resolved", note="other text", seen=stale))
+        assert r.status_code == 409
+        assert "mine: raised with the vendor" in r.text and "other text" in r.text
+    with app.state.sessions() as db:
+        row = db.scalar(select(issues.IssueState))
+        assert (row.state, row.note) == ("acknowledged", "mine: raised with the vendor")
+    # the form that came back carries the newer version, so saving again replaces it
+    assert alice.post(url, dict(state="resolved", note="other text", seen=_seen(r.text))).status_code == 303
+    with app.state.sessions() as db:
+        assert db.scalar(select(issues.IssueState)).state == "resolved"
+
+
+def test_two_first_saves_at_once_never_fail_with_a_server_error(app, alice):
+    add(app, call(alice.pid, "c1", ago(days=1), faults=[("talk-over", 1.0)]))
+    key = issue_id(app, alice.pid, "talk-over")
+    vals = dict(state="resolved", note="ours", updated_by=None, updated_at=m.utcnow())
+    theirs = dict(state="open", note="theirs", updated_by=None, updated_at=m.utcnow())
+    with app.state.sessions() as db:
+        real_add, landed = db.add, []
+
+        def add_late(row):              # the other person's first save lands just before ours
+            if not landed:
+                landed.append(1)
+                db.rollback()
+                with app.state.sessions() as other:
+                    assert issues._store(other, alice.pid, key, issues.NEVER_SET, theirs)
+            real_add(row)
+
+        db.add = add_late
+        assert issues._store(db, alice.pid, key, None, vals)   # no version given: last save wins
+    with app.state.sessions() as db:
+        assert issues._store(db, alice.pid, key, issues.NEVER_SET, theirs) is False
+        assert [r.note for r in db.scalars(select(issues.IssueState))] == ["ours"]

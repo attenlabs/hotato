@@ -20,7 +20,17 @@ import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func, select
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    select,
+    update,
+)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 
@@ -45,6 +55,7 @@ SORTS = {"calls": "Calls affected", "recent": "Last seen", "first": "First seen"
 FAULT_WORDS = timing.FAULT_WORDS   # the one set of plain names (timing.py)
 WEEKS = 8
 MAX_NOTE = 1000
+NEVER_SET = "never"       # the form's version of an issue nobody has set yet
 MAX_FAULT_ROWS = 50000   # most stored calls with faults read for one page
 DETAIL_CALLS = 50
 LIST_CALLS = 3
@@ -254,7 +265,8 @@ def _detail(request, ctx, user, db, it, *, status=200, error=None, saved=False, 
     _name_agents([it], agents.namer(request, db, ctx))
     return render(request, "issue.html", status, **_base(
         request, ctx, user, db, it=it, calls=calls[:DETAIL_CALLS], n_more=max(0, len(calls) - DETAIL_CALLS),
-        states=STATES, error=error, saved=saved, draft=draft))
+        states=STATES, error=error, saved=saved, draft=draft,
+        seen=(draft or {}).get("seen") or (it["set_at"].isoformat() if it["set_at"] else NEVER_SET)))
 
 
 @router.get("/p/{pid}/issues/{issue_id}")
@@ -264,21 +276,50 @@ def issue_detail(issue_id: str, request: Request, ctx: ProjectCtx = Depends(proj
     return _detail(request, ctx, user, db, it, saved=request.query_params.get("saved") == "1")
 
 
+def _store(db: DbSession, pid: str, key: str, seen: Optional[str], values: Dict[str, Any]) -> bool:
+    """Write the state in one statement; False when ``seen`` is not the stored
+    version any more. Without ``seen`` the last save wins."""
+    where = [IssueState.project_id == pid, IssueState.issue_key == key]
+    if seen and seen != NEVER_SET:
+        try:
+            where.append(IssueState.updated_at == dt.datetime.fromisoformat(seen))
+        except ValueError:
+            return False
+    for _ in range(2):
+        if seen != NEVER_SET and db.execute(update(IssueState).where(*where).values(**values)).rowcount:
+            db.commit()
+            return True
+        if seen and seen != NEVER_SET:
+            break
+        try:
+            db.add(IssueState(project_id=pid, issue_key=key, **values))
+            db.commit()
+            return True
+        except IntegrityError:      # another person's first save landed in between
+            db.rollback()
+            if seen:
+                break
+    db.rollback()
+    return False
+
+
 @router.post("/p/{pid}/issues/{issue_id}", dependencies=[Depends(csrf_guard)])
 def issue_set_state(issue_id: str, request: Request, state: str = Form(""), note: str = Form(""),
+                    seen: Optional[str] = Form(None),
                     ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
                     db: DbSession = Depends(get_db)):
+    """Save a state and note. ``seen`` is when the version the person was
+    looking at was set ("never" when nobody had): a save on top of a newer one
+    is refused and shown beside it, never written over it."""
     it = _find(db, ctx, issue_id)
     note = note.strip()
     if state not in STATES or len(note) > MAX_NOTE:
-        return _detail(request, ctx, user, db, it, status=400, draft={"state": state, "note": note},
+        return _detail(request, ctx, user, db, it, status=400, draft={"state": state, "note": note, "seen": seen},
                        error=f"Pick open, acknowledged or resolved. A note is at most {MAX_NOTE} characters.")
-    row = db.scalar(select(IssueState).where(IssueState.project_id == ctx.project.id,
-                                             IssueState.issue_key == issue_id))
-    if row is None:
-        row = IssueState(project_id=ctx.project.id, issue_key=issue_id)
-        db.add(row)
-    row.state, row.note = state, note or None
-    row.updated_by, row.updated_at = user.id, m.utcnow()
-    db.commit()
+    if not _store(db, ctx.project.id, issue_id, seen,
+                  dict(state=state, note=note or None, updated_by=user.id, updated_at=m.utcnow())):
+        return _detail(request, ctx, user, db, _find(db, ctx, issue_id), status=409,
+                       draft={"state": state, "note": note},
+                       error="Someone else changed this issue while you had it open. Their version "
+                             "is shown here and yours is still in the form. Save again to replace theirs.")
     return redirect(f"/p/{ctx.project.id}/issues/{issue_id}?saved=1")
