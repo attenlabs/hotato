@@ -176,7 +176,7 @@ def test_the_preview_says_the_rule_in_one_sentence():
                            "resolve_sent": "1"}).json()
     assert d["error"] is None
     assert d["sentence"].startswith("Alert when the 95th percentile of Reply time P50 over the "
-                                    "last 50 calls is above 2 s.")
+                                    "last 50 calls is above 2 s (judged once 10 calls are in).")
     assert "Only for asst-1." in d["sentence"] and "Sent to Slack." in d["sentence"]
     assert "not marked resolved" in d["sentence"]
     half = b.c.get(p, params={"kind": "metric", "metric": "dead_air_s", "op": ">"}).json()
@@ -244,3 +244,60 @@ def test_the_new_routes_are_closed_to_other_projects_and_viewers():
                        form_page=f"{p}/alerts").status_code == 403
     assert viewer.c.get(f"{p}/alerts/rules/preview", params={"kind": "metric"}).status_code == 200
     assert app.state.sessions().__enter__().get(m.ProjectRules, owner.pid) is None
+
+
+def test_the_sentence_states_the_calls_the_engine_really_waits_for(monkeypatch):
+    lab = lambda k: k  # noqa: E731
+    rule = {"when": {"metric": "reply_p50_s", "stat": "p95", "op": ">", "value": 2},
+            "window": {"calls": 50}, "channels": [], "cooldown_min": 5}
+    assert "judged once 10 calls are in" in rules_mod.sentence(rule, lab)
+    monkeypatch.setattr(mon, "DEFAULT_MIN_CALLS", 7)
+    assert "judged once 7 calls are in" in rules_mod.sentence(rule, lab)
+    small = dict(rule, window={"calls": 4})
+    assert "judged once 4 calls are in" in rules_mod.sentence(small, lab)
+    own = dict(rule, window={"calls": 50, "min_calls": 12})
+    assert "judged once 12 calls are in" in rules_mod.sentence(own, lab)
+    rate = {"when": {"incident_type": "dead-air", "severity_at_least": "warning"},
+            "window": {"calls": 20, "min_rate": 0.1}, "channels": [], "cooldown_min": 5}
+    assert "judged once 7 calls are in" in rules_mod.sentence(rate, lab)
+
+
+def test_the_engine_really_waits_that_many_calls(tmp_path, rx):
+    monkeypatch_calls = mon.DEFAULT_MIN_CALLS
+    rule = mon._validate_rule({"id": "p", "when": {"metric": "dead_air_s", "stat": "max",
+                                                   "op": ">=", "value": 5},
+                               "window": {"calls": 50}, "channels": ["webhook"],
+                               "cooldown_min": 0}, 1, set())
+    v = FakeVendor(tmp_path)
+    for i in range(monkeypatch_calls - 1):
+        v.add(f"c{i}", 1_999_999_000.0 + i, "a", DEAD)
+    mm, _ = _monitor(tmp_path, v, [rule], mon.Destinations(webhook_url=rx.url))
+    assert mm.run_cycle()["alerts"] == 0               # one call short: nothing is judged
+    v.add("last", 1_999_999_500.0, "a", DEAD)
+    mm.run_cycle()
+    assert mm.store.load_state()["rules"]["p|a"]["open"] is True
+
+
+def test_a_rule_scope_keeps_one_id_on_two_platforms_apart():
+    assert mon.agent_in_scope(["vapi:a"], "vapi", "a")
+    assert not mon.agent_in_scope(["vapi:a"], "retell", "a")
+    assert mon.agent_in_scope(["a"], "retell", "a") and mon.agent_in_scope(["a"], "vapi", "a")
+    assert not mon.agent_in_scope(["a"], "vapi", None)
+    app = make()
+    app.state.agent_lister = lambda provider, key: [{"id": "same", "name": "Front"}]
+    b = Browser(app).signup("o@example.com")
+    p = f"/p/{b.pid}"
+    with app.state.sessions() as db:
+        for prov in ("vapi", "retell"):
+            db.add(m.Connection(project_id=b.pid, provider=prov,
+                                secret_enc=app.state.vault.encrypt("k")))
+        db.commit()
+    page = b.c.get(f"{p}/alerts").text
+    assert 'value="vapi:same"' in page and 'value="retell:same"' in page
+    add(b, kind="metric", metric="dead_air_s", op=">=", value="5", rule_id="r",
+        rule_agent=["retell:same"])
+    (rule,) = saved(app, b.pid)
+    assert rule["agents"] == ["retell:same"]
+    (core,), _ = monitoring.core_rules([rule])
+    assert core["agents"] == ["retell:same"]
+    assert "Front on retell" in b.c.get(f"{p}/alerts").text

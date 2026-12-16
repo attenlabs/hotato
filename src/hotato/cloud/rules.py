@@ -27,6 +27,17 @@ def form_ops() -> tuple:
     return tuple(o for o in _mon.OPS)
 
 
+def agent_label(entry: str, names: Dict[str, str]) -> str:
+    """An agent-scope entry in words: the agent's name, else its id, with the
+    platform when the entry names one (``"vapi:asst-1"``)."""
+    if entry in names:
+        return names[entry]
+    stack, _, ident = entry.partition(":")
+    if ident:
+        return (names.get(ident) or ident) + f" on {stack}"
+    return entry
+
+
 def _num(v) -> str:
     return f"{float(v):g}"
 
@@ -60,8 +71,7 @@ def sentence(rule: dict, label: Callable[[str], str], names: Optional[Dict[str, 
             main = (f"Alert when the {STAT_LABELS.get(when['stat'], when['stat'])} of "
                     f"{label(when['metric'])} over the last "
                     f"{_plural(win.get('calls', 0), 'call')} {op} {val}")
-            if win.get("min_calls"):
-                main += f" (judged once {win['min_calls']} calls are in)"
+            main += f" (judged once {wait_calls(win)} calls are in)"
         else:
             main = f"Alert when {label(when['metric'])} {op} {val}"
             main += _window_words(win, "on a call")
@@ -75,7 +85,7 @@ def sentence(rule: dict, label: Callable[[str], str], names: Optional[Dict[str, 
     if when_only:
         return parts[0]
     agents = rule.get("agents") or []
-    parts.append("Only for " + ", ".join(names.get(a) or a for a in agents) + "."
+    parts.append("Only for " + ", ".join(agent_label(a, names) for a in agents) + "."
                  if agents else "For every agent.")
     chans = rule.get("channels") or []
     if chans:
@@ -88,7 +98,18 @@ def sentence(rule: dict, label: Callable[[str], str], names: Optional[Dict[str, 
     return " ".join(parts)
 
 
+def wait_calls(win: dict) -> int:
+    """How many calls the monitor waits for before judging a statistic or rate
+    window: the rule's own ``min_calls``, else the engine's default (never more
+    than the window)."""
+    return int(win.get("min_calls") or min(win.get("calls", 0), _mon.DEFAULT_MIN_CALLS))
+
+
 def _window_words(win: dict, none: str) -> str:
+    if win.get("min_rate"):
+        return (f" on at least {_num(win['min_rate'] * 100)}% of the last "
+                f"{_plural(win.get('calls', 0), 'call')} (judged once {wait_calls(win)} "
+                "calls are in)")
     if win.get("min_hits"):
         return (f" on at least {win['min_hits']} of the last "
                 f"{_plural(win.get('calls', 0), 'call')}")

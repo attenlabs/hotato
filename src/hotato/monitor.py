@@ -287,6 +287,16 @@ def _validate_rule(raw: Any, i: int, seen: set, *, need_channels: bool = True) -
     return out
 
 
+def agent_in_scope(scope: List[str], stack: str, agent: Optional[str]) -> bool:
+    """Whether a call from ``agent`` on platform ``stack`` is in a rule's agent
+    list. An entry is ``"<platform>:<agent id>"`` (rules saved by the app's form,
+    so one id on two platforms stay apart) or a bare agent id (earlier rules,
+    which keep matching that id on any platform)."""
+    if not agent:
+        return False
+    return agent in scope or f"{stack}:{agent}" in scope
+
+
 def _is_int(v: Any) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
@@ -1305,7 +1315,7 @@ class Monitor:
         now = self.clock()
         agent = event.get("agent_id")
         for rule in self.rules:
-            if rule.get("agents") and agent not in rule["agents"]:
+            if rule.get("agents") and not agent_in_scope(rule["agents"], self.stack, agent):
                 continue  # a rule scoped to other agents never judges this call
             key = f"{rule['id']}|{agent or ''}"
             when, window = rule["when"], rule["window"]
