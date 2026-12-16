@@ -77,12 +77,12 @@
 {% if first_calls %}
 <h3 class="h3">Latest calls</h3>
 <div class="tablewrap"><table>
-<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th class="num">Stability score</th><th>Incidents</th></tr></thead>
+<thead><tr><th>Time</th><th>Agent</th><th class="num">Duration</th><th>Incidents</th></tr></thead>
 <tbody>
 {% for c in first_calls %}
 <tr><td><a href="/p/{{ project.id }}/calls/{{ c.id }}">{{ fmt_ts(c.ts) }}</a></td>
-<td>{{ c.agent_id or '-' }} <span class="muted">{{ c.stack }}</span></td>
-<td class="num">{{ fmt_dur(c.duration_s) }}</td><td class="num">{{ fmt_num(c.score) }}</td>
+<td title="{{ c.agent_id or '' }}">{{ agent_name(c.agent_id) }} <span class="muted">{{ c.stack }}</span></td>
+<td class="num">{{ fmt_dur(c.duration_s) }}</td>
 <td>{% if c.n_incidents %}{{ c.incident_types.strip(',').replace(',', ', ') }}{% else %}none{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>

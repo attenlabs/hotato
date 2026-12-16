@@ -20,7 +20,7 @@
   <div class="stat"><div class="k">Calls, last 7 days</div><div class="v">{{ ov.calls_7d }}</div>
     {{ spark_bars(ov.calls_per_day, label="Calls per day, 7 days") }}</div>
   <div class="stat"><div class="k">Calls with no critical incident, 7 days</div><div class="v">{{ fmt_pct(ov.critical_free_7d) }}</div>
-    {{ spark(ov.score_per_day, label="Stability score per day, 7 days") }}</div>
+    {{ spark(ov.critical_free_per_day, label="Calls with no critical incident per day, 7 days") }}</div>
   <div class="stat"><div class="k">Latest test run</div>
     {% if ov.latest_run %}{% set rs = ov.latest_run_summary %}
     <div class="v">{% if rs.judged %}{{ rs.passed }} of {{ rs.judged }} passed <span class="muted sm">{{ fmt_pct(ov.latest_run.pass_rate) }}</span>{% else %}-{% endif %}</div>
@@ -45,7 +45,7 @@
   <li><span class="chip sev-{{ r.incident.severity }}">{{ r.incident.type }}</span>
     <span class="d">{{ r.incident.detail }} <span class="muted">at {{ fmt_num(r.incident.at_s, 1) }} s</span></span>
     <a href="/p/{{ project.id }}/calls/{{ r.call.id }}">{{ fmt_ts(r.call.ts) }}</a>
-    <span class="muted">{{ r.call.agent_id or '-' }}</span></li>
+    <span class="muted" title="{{ r.call.agent_id or '' }}">{{ agent_name(r.call.agent_id) }}</span></li>
   {% endfor %}</ul>
   {% else %}<p class="muted">No turn-taking incidents in this project's calls.</p>{% endif %}
 </section>

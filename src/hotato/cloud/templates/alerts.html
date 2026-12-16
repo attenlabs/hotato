@@ -33,7 +33,7 @@
 {% for h in history %}
 <tr><td>{{ fmt_ts(h.at) }}</td><td class="mono">{{ h.rule }}</td>
 <td><a href="/p/{{ project.id }}/calls/{{ h.pk }}">Open the call</a></td>
-<td>{{ h.agent or '-' }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
+<td title="{{ h.agent or '' }}">{{ agent_name(h.agent) }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
 {% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No alert has fired yet. Each one lists here with the call that caused it.</p>{% endif %}

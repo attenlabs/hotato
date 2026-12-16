@@ -439,9 +439,26 @@ def create_project(org_id: str, name: str = Form(""), user=Depends(require_user)
     return redirect(f"/p/{p.id}/onboarding")
 
 
+class AgentNamer:
+    """``agent_name(id)`` for the templates: the agent's name from its platform
+    (read once, on first use, from the app's cached agent lists), else the id
+    itself, else a dash for a call with no agent id."""
+
+    def __init__(self, request, db, ctx):
+        self.request, self.db, self.ctx, self.names = request, db, ctx, None
+
+    def __call__(self, agent_id) -> str:
+        if not agent_id:
+            return "-"
+        if self.names is None:
+            self.names = _agent_names(self.request, self.db, self.ctx)[0]
+        return self.names.get(agent_id) or agent_id
+
+
 def _base(request, ctx: ProjectCtx, user, db, section, **extra):
     return dict(user=user, ctx=ctx, project=ctx.project, org=ctx.org, section=section,
-                projects=user_projects(db, user), **extra)
+                projects=user_projects(db, user), agent_name=AgentNamer(request, db, ctx),
+                **extra)
 
 
 # ------------------------------------------------------------------- overview
@@ -1723,7 +1740,7 @@ def agent_page(stack: str, agent_ref: str, request: Request,
     return render(request, "agent.html", **_base(
         request, ctx, user, db, "agents", stack=stack, agent_id=agent_id, calls=calls,
         platform=connections.stack_label(stack),
-        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0, "pass_rate": None}))
+        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0}))
 
 
 # ------------------------------------------------------------ webhook receiver
