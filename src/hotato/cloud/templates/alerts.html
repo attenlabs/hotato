@@ -117,13 +117,13 @@
   <div class="inline">
     <div><label for="r-cd">Cooldown, minutes</label><input id="r-cd" name="cooldown_min" type="number" min="0" value="{{ rule_v.cooldown_min or '15' }}"></div>
   </div>
-  <fieldset><legend class="muted">Applies to</legend>
+  <fieldset class="card"><legend class="muted">Applies to</legend>
   {% if agent_choices %}
   <p class="muted">Tick agents to limit the rule to them; none ticked means every agent.</p>
   <div class="checks scroll">{% for a in agent_choices %}<label><input type="checkbox" name="rule_agent" value="{{ a.id }}" {% if a.id in rule_v.agents %}checked{% endif %}><span>{{ a.name or a.id }}{% if a.name %} <span class="muted">{{ a.id }}</span>{% endif %}</span></label>{% endfor %}</div>
   {% else %}<p class="muted">No agents seen yet, so the rule applies to every agent.</p>{% endif %}
   </fieldset>
-  <fieldset><legend class="muted">Send to</legend>
+  <fieldset class="card"><legend class="muted">Send to</legend>
   <div class="checks">{% for ch in channels %}<label><input type="checkbox" name="channels" value="{{ ch }}" {% if ch in rule_v.channels %}checked{% endif %}><span>{{ ch|capitalize }}</span></label>{% endfor %}</div>
   </fieldset>
   <div class="checks"><input type="hidden" name="resolve_sent" value="1"><label><input type="checkbox" name="resolve" value="1" {% if rule_v.resolve %}checked{% endif %}><span>Mark the alert resolved when the problem stops (after the cooldown with no new match)</span></label></div>

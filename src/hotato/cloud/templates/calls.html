@@ -8,7 +8,7 @@
 {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
 {% if n_samples|default(0) %}{% include "_samples_note.html" %}{% endif %}
 {% if rows.project_total %}
-<form method="get" class="card filters" aria-label="Search and filter calls" data-loading-form>
+<form method="get" class="card filters top" aria-label="Search and filter calls" data-loading-form>
   <div class="search"><label for="q">Search</label>
     <input id="q" name="q" type="search" value="{{ f.q }}" placeholder="Transcript text, call id or agent"></div>
   <div class="inline">
