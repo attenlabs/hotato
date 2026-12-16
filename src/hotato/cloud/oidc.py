@@ -23,10 +23,15 @@ workspace's verified domains (the same trust as a mailbox link: the domain
 owner controls those mailboxes), the IdP must not say ``email_verified: false``,
 and for Google the hosted-domain claim ``hd`` must match. A first sign-in opens
 the account and joins the workspace as the default role (just-in-time), when
-that is on; otherwise the person needs an invite first. With "Require SSO", an
-email on a verified domain is sent to SSO from the password, email-link,
-sign-up and invite forms; the workspace's owners keep the password form as a
-break-glass.
+that is on; otherwise the person needs an invite first. A person the directory
+deactivated over SCIM is refused until it activates them again. With "Require
+SSO", an account whose email is on a verified domain gets a session from this
+workspace's SSO only (``enforced_org``, asked by ``deps.start_session`` for every
+new session and by ``deps.session_row`` for every open one); the password,
+email-link, sign-up, invite and second-factor routes ask first, so they change
+nothing before sending the person to /sso. The workspace's owners keep the
+password form as a break-glass. API tokens belong to a project, not to a
+sign-in: they work until they expire or are revoked.
 
 Needs ``pip install 'hotato[sso]'`` (joserfc and dnspython). Without it the
 Security page says what to install and the SSO routes answer 404.
@@ -44,7 +49,7 @@ import secrets
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import select
@@ -83,7 +88,6 @@ TXT_PREFIX = "_hotato-challenge."
 TXT_VALUE = "hotato-domain-verification="
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 _DOMAIN = re.compile(r"^(?=.{4,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
-ENFORCED_FORMS = re.compile(r"^/(login|login/email|signup|signup/email|invite/[^/]+)$")
 
 
 class SsoError(ValueError):
@@ -353,6 +357,16 @@ def normalize_domain(raw: str) -> str:
     return d
 
 
+def email_domain(email: str) -> str:
+    """The domain of an address in the form verified domains are kept in, so
+    another spelling of a domain (case, a final dot, Unicode) is that domain."""
+    dom = email.rsplit("@", 1)[-1].strip().lower()
+    try:
+        return normalize_domain(dom)
+    except SsoError:
+        return dom
+
+
 def dns_txt(name: str) -> List[str]:
     """The TXT strings published at ``name`` (dnspython, from the sso extra)."""
     try:
@@ -394,7 +408,7 @@ def org_for_email(db: DbSession, email: str) -> Optional[Tuple[m.SsoDomain, m.Ss
     """The workspace whose verified domain the email is on, with its connection."""
     if "@" not in (email or ""):
         return None
-    dom = email.rsplit("@", 1)[1].strip().lower()
+    dom = email_domain(email)
     row = db.scalar(select(m.SsoDomain).where(m.SsoDomain.verified_domain == dom))
     if row is None:
         return None
@@ -463,7 +477,7 @@ def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
     if not conn.enabled:
         raise SsoError("SSO is turned off for this workspace.")
     email = claimed_email(claims, conn.issuer)
-    dom = email.rsplit("@", 1)[1]
+    dom = email_domain(email)
     if dom not in verified_domains(db, conn.org_id):
         raise SsoError(f"{dom} is not a verified domain of this workspace.")
     issuer, sub = normalize_issuer(conn.issuer), str(claims["sub"])[:255]
@@ -473,6 +487,11 @@ def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
     user = db.get(m.User, ident.user_id) if ident else None
     if user is None:
         user = db.scalar(select(m.User).where(m.User.email == email))
+    if user is not None and db.scalar(select(m.ScimUser.id).where(
+            m.ScimUser.org_id == conn.org_id, m.ScimUser.user_id == user.id,
+            m.ScimUser.active.is_(False))) is not None:
+        raise SsoError("This account was deactivated by your organisation's directory. Ask "
+                       "whoever manages it to activate the account again.")
     member = user is not None and db.scalar(select(m.Membership).where(
         m.Membership.org_id == conn.org_id, m.Membership.user_id == user.id)) is not None
     if not member:
@@ -583,7 +602,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
     if row.test_by is not None:
         try:
             email = claimed_email(claims, conn.issuer)
-            dom = email.rsplit("@", 1)[1]
+            dom = email_domain(email)
             note = "" if dom in verified_domains(db, conn.org_id) else (
                 f" Note: {dom} is not a verified domain yet, so this person could not sign in.")
             return _done(request, _test_result(request, db, row, True,
@@ -702,7 +721,9 @@ def recheck_session(request: Request, db: DbSession, row: m.Session, now: dt.dat
 
 def enforced_org(db: DbSession, email: str) -> Optional[str]:
     """The workspace that requires SSO for this email, unless the email belongs
-    to one of that workspace's owners (break-glass)."""
+    to one of that workspace's owners (break-glass). The one place the rule is
+    decided: callers pass the email the app itself uses, never one read from the
+    request a second time."""
     found = org_for_email(db, email)
     if found is None:
         return None
@@ -713,40 +734,6 @@ def enforced_org(db: DbSession, email: str) -> Optional[str]:
                       .where(m.Membership.org_id == conn.org_id, m.Membership.role == "owner",
                              m.User.email == email))
     return None if owner is not None else conn.org_id
-
-
-class SsoEnforceMiddleware:
-    """Sends an email on a "Require SSO" workspace's verified domain to /sso
-    from the password, email-link, sign-up and invite forms."""
-
-    def __init__(self, app, state_getter):
-        self.app = app
-        self._state = state_getter
-
-    async def __call__(self, scope, receive, send):
-        if (scope["type"] != "http" or scope.get("method") != "POST"
-                or not ENFORCED_FORMS.match(scope.get("path", ""))):
-            return await self.app(scope, receive, send)
-        from starlette.concurrency import run_in_threadpool
-        body, receive = await audit._buffer(receive)
-        email = (parse_qs(body.decode("utf-8", "replace")).get("email") or [""])[0]
-        email = email.strip().lower()[:320]
-        if email and "@" in email:
-            state = self._state()
-
-            def look():
-                with state.sessions() as db:
-                    return enforced_org(db, email)
-
-            if await run_in_threadpool(look):
-                loc = "/sso?" + urlencode({"email": email})
-                await send({"type": "http.response.start", "status": 303,
-                            "headers": [(b"location", loc.encode()),
-                                        (b"cache-control", b"no-store"),
-                                        (b"content-length", b"0")]})
-                await send({"type": "http.response.body", "body": b""})
-                return
-        return await self.app(scope, receive, send)
 
 
 def sign_in_link(org_id: str) -> str:

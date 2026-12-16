@@ -61,6 +61,7 @@ from .deps import (
     pretty_json,
     project_ctx,
     redirect,
+    refuse_without_sso,
     render,
     require_user,
     revoke_sessions,
@@ -164,6 +165,8 @@ def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db
 def login(request: Request, email: str = Form(""), password: str = Form(""),
           next: str = Form("/"), db: DbSession = Depends(get_db)):
     email = email.strip().lower()[:320]
+    request.state.sign_in_email = email   # the audit log names a failed sign-in by it
+    refuse_without_sso(db, email, safe_next(next))   # before the password is looked at
     ip_key, em_key = f"login-ip:{client_ip(request)}", "login-em:" + sha256_hex(email)[:40]
     if throttled(db, ip_key, 20, 15) or throttled(db, em_key, 8, 15):
         return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
@@ -322,6 +325,7 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         raise HTTPException(403, "sign up with the emailed link: enter your email on /signup")
     key = f"signup:{client_ip(request)}"
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
+    refuse_without_sso(db, email)
     err = None
     if throttled(db, key, 10, 60):
         err = "Too many sign-ups from this address. Try again later."
@@ -375,6 +379,7 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
     if user is None:
         key = f"invite:{client_ip(request)}"
         email = email.strip().lower()[:320]
+        refuse_without_sso(db, email)   # before the account is made or the invite used
         err = None
         if throttled(db, key, 10, 60):
             err = "Too many attempts. Try again later."
