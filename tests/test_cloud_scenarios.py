@@ -573,9 +573,11 @@ def test_evaluators_review_and_alerts_templates_render(tmp_path):
     assert "Nothing to review" in html
     from hotato import monitor as mon
     from hotato.cloud import web
-    html = env.get_template("alerts.html").render(**_page(
-        text="[]", rules=[{"id": "r1", "when": {"metric": "score", "op": "<", "value": 0.5},
-                           "window": None, "channels": ["slack"], "cooldown_min": 5}],
+    rule = {"id": "r1", "when": {"metric": "score", "op": "<", "value": 0.5},
+            "window": None, "channels": ["slack"], "cooldown_min": 5}
+    alerts_page = dict(
+        text="[]", rules=[rule], rule_rows=[(rule, "Score is below 0.5.", "every agent")],
+        default_rules=[],
         example="[]", base_url="http://x", mon=None, mon_notes=[],
         schedules={"off": "Off"}, mon_conns=[], monitor_error=None, monitor_saved=None,
         dest_fields=[], dest_set={}, email_to="", smtp_ready=False, dest_error=None,
@@ -583,9 +585,14 @@ def test_evaluators_review_and_alerts_templates_render(tmp_path):
         rule_ops=tuple(mon.OPS), rule_incidents=("any",), rule_severities=mon.SEVERITIES,
         rule_error="Rule: bad.", rule_v={"kind": "metric", "channels": ["slack"]},
         rule_kind="metric", history=[], fired_total=0, test_alerts=[], tested=None,
-        metric_label=web.metric_label, fault_names=web.FAULT_NAMES))
+        metric_label=web.metric_label, fault_names=web.FAULT_NAMES)
+    html = env.get_template("alerts.html").render(**_page(**alerts_page))
     assert "Add rule" in html and "Advanced: edit the rules as JSON" in html
     assert "/alerts/rules/r1/delete" in html and "Rule: bad." in html
+    # a viewer (cannot run) reads the rules but is not offered the Delete button
+    viewer = env.get_template("alerts.html").render(**_page(
+        ctx=SimpleNamespace(can_run=False, is_owner=False), **alerts_page))
+    assert "Score is below 0.5." in viewer and "/alerts/rules/r1/delete" not in viewer
 
 
 def test_evaluator_partials_render():
@@ -598,3 +605,16 @@ def test_evaluator_partials_render():
     html = env.get_template("_run_evals.html").render(**_page(run_evals=[
         {"label": "Talk-over", "rule": "<= 1", "pass": 2, "fail": 1, "other": 0}]))
     assert "Evaluators across this run" in html
+
+
+def test_alert_rule_routes_refuse_the_people_the_delete_button_is_hidden_from():
+    """The Delete button shows only when ctx.can_run; the route's dependency is
+    member_ctx, which refuses exactly the same people."""
+    from fastapi import HTTPException
+
+    from hotato.cloud import deps
+    ok = SimpleNamespace(can_run=True)
+    assert deps.member_ctx(ok) is ok
+    with pytest.raises(HTTPException) as e:
+        deps.member_ctx(SimpleNamespace(can_run=False))
+    assert e.value.status_code == 403
