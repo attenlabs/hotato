@@ -11,6 +11,18 @@ from hotato.integrations import otel as hotel
 from tests._turn_audio import SR, bad_call, clean_call
 
 
+@pytest.fixture(autouse=True)
+def _clean_otel_env(monkeypatch):
+    # The SDK honours these from the caller's shell: OTEL_SDK_DISABLED=true makes every
+    # TracerProvider a no-op, so no span is recorded and the span assertions fail.
+    for name in ("OTEL_SDK_DISABLED", "OTEL_TRACES_EXPORTER", "OTEL_SERVICE_NAME",
+                 "OTEL_RESOURCE_ATTRIBUTES", "OTEL_EXPORTER_OTLP_ENDPOINT",
+                 "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
+                 "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+                 "HOTATO_OTEL_EXPORT"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def test_export_enabled_is_opt_in_and_ignores_a_bare_endpoint():
     assert hotel.export_enabled(True, env={})
     assert hotel.export_enabled(False, env={"HOTATO_OTEL_EXPORT": "1"})
