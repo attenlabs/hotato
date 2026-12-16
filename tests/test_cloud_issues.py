@@ -72,9 +72,11 @@ def member(app, owner, role="member", email="carol@example.com"):
     return b
 
 
-def call(pid, cid, ts, *, agent="sales", faults=(), unscored=False, stack="vapi"):
+def call(pid, cid, ts, *, agent="sales", faults=(), unscored=False, stack="vapi",
+         err_schema=None):
     incs = [{"type": t, "severity": "warning", "at_s": at, "detail": ""} for t, at in faults]
-    tl = {"timing_error": {"schema": timing.SCHEMA, "reason": "bad audio"}} if unscored else {}
+    tl = {"timing_error": {"schema": err_schema or timing.SCHEMA, "reason": "bad audio"}} \
+        if unscored else {}
     return m.Call(project_id=pid, call_id=cid, stack=stack, agent_id=agent, ts=ts, started_at=ts,
                   scored_at=ts, duration_s=60.0, incidents=incs, alerts_fired=[],
                   n_incidents=len(incs), incident_types="," + ",".join(t for t, _ in faults) + ",",
@@ -128,7 +130,7 @@ def test_a_call_that_could_not_be_scored_is_not_clean_and_not_an_issue(app, alic
         data = issues.compute(db, alice.pid)
     (it,) = data["issues"]
     assert (it["n_calls"], it["scored"], it["unscored"]) == (1, 1, 2)
-    assert data["unscored"] == 2
+    assert sum(v[1] for v in data["totals"].values()) == 2
     page = alice.c.get(f"/p/{alice.pid}/issues").text
     assert "1 of 1 scored" in page and "2 not scored" in page
     assert "could not be scored" in page
@@ -214,7 +216,7 @@ def test_filters_sort_and_empty_states(app, alice):
     assert body.index("talked over the caller</a>") < body.index("answered late</a>")  # more calls first
     body = alice.c.get(f"/p/{pid}/issues?sort=recent").text
     assert body.index("answered late</a>") < body.index("talked over the caller</a>")
-    only = alice.c.get(f"/p/{pid}/issues?agent=support").text
+    only = alice.c.get(f"/p/{pid}/issues?agent=a:support").text
     assert "answered late" in only and "talked over the caller</a>" not in only
     only = alice.c.get(f"/p/{pid}/issues?fault=talk-over").text
     assert "talked over the caller</a>" in only and "answered late</a>" not in only
@@ -342,3 +344,68 @@ def test_five_thousand_calls_compute_fast(app, alice):
     t = time.perf_counter()
     assert alice.c.get(f"/p/{alice.pid}/issues").status_code == 200
     print(f"issues page on 5000 calls: {(time.perf_counter() - t) * 1000:.0f} ms")
+
+
+# ------------------------------------------------------------ follow-up fixes
+
+def test_the_not_scored_note_follows_the_agent_filter(app, alice):
+    add(app, call(alice.pid, "a", ago(days=1), agent="sales", faults=[("talk-over", 1.0)]),
+        call(alice.pid, "b", ago(days=1), agent="support", unscored=True))
+    assert "could not be scored" in alice.c.get(f"/p/{alice.pid}/issues").text
+    assert "could not be scored" not in alice.c.get(f"/p/{alice.pid}/issues?agent=a:sales").text
+
+
+def test_a_refused_state_change_keeps_the_typed_note(app, alice):
+    add(app, call(alice.pid, "a", ago(days=1), faults=[("talk-over", 1.0)]))
+    iid = issue_id(app, alice.pid, "talk-over")
+    r = set_state(alice, iid, "bogus", "keep this words")
+    assert r.status_code == 400 and "keep this words" in r.text
+
+
+def test_an_error_of_an_older_schema_is_not_unscored(app, alice):
+    add(app, call(alice.pid, "a", ago(days=1), faults=[("talk-over", 1.0)]),
+        call(alice.pid, "old", ago(days=1), unscored=True, err_schema="0"),
+        call(alice.pid, "new", ago(days=1), unscored=True))
+    with app.state.sessions() as db:
+        (it,) = issues.compute(db, alice.pid)["issues"]
+    assert (it["scored"], it["unscored"]) == (2, 1)
+
+
+def test_an_agent_called_dash_stays_apart_from_calls_without_an_agent(app, alice):
+    add(app, call(alice.pid, "a", ago(days=1), agent="-", faults=[("talk-over", 1.0)]),
+        call(alice.pid, "b", ago(days=1), agent=None, faults=[("talk-over", 1.0)]))
+    with app.state.sessions() as db:
+        got = issues.compute(db, alice.pid)["issues"]
+    assert len(got) == 2 and sorted(i["n_calls"] for i in got) == [1, 1]
+    assert {i["scored"] for i in got} == {1}
+
+
+def test_reseeding_the_demo_clears_issue_states(app, alice):
+    from hotato.cloud import demoseed
+    with app.state.sessions() as db:
+        db.add(issues.IssueState(project_id=alice.pid, issue_key="k", state="resolved"))
+        db.commit()
+        demoseed._clear(db, alice.pid)
+        db.commit()
+        assert db.scalars(select(issues.IssueState)).all() == []
+
+
+def test_the_table_stacks_on_a_phone_with_labels_and_no_swipe_note(app, alice):
+    from hotato.cloud.style import APP_CSS
+    assert "table.stacked td[data-label]::before" in APP_CSS
+    add(app, call(alice.pid, "a", ago(days=1), faults=[("talk-over", 1.0)]))
+    page = alice.c.get(f"/p/{alice.pid}/issues").text
+    assert '<table class="stacked">' in page and "Swipe" not in page
+    for label in ("Issue", "State", "Calls affected", "First seen", "Last seen",
+                  "Last 8 weeks", "Calls"):
+        assert f'data-label="{label}"' in page
+
+
+def test_the_trend_reads_the_same_in_every_row(app, alice):
+    add(app, call(alice.pid, "a", ago(days=1), faults=[("talk-over", 1.0)]),
+        call(alice.pid, "b", ago(days=1), agent="x", faults=[("dead-air", 1.0)]),
+        call(alice.pid, "c", ago(days=9), agent="x", faults=[("dead-air", 1.0)]))
+    page = alice.c.get(f"/p/{alice.pid}/issues").text
+    assert "this period" not in page
+    assert len(re.findall(r"\d+ this week, \d+ last week", page)) == 2
+    assert 'class="card filters top"' in page

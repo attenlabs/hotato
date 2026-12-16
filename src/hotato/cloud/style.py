@@ -434,6 +434,14 @@ APP_JS += """
 
 APP_CSS += """
 .chip.skipped{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
+.filters.top .inline{align-items:flex-start}
+@media (max-width:700px){
+table.stacked,table.stacked tbody,table.stacked tr,table.stacked td{display:block;width:100%%}
+table.stacked thead{position:absolute;left:-9999px}
+table.stacked tr{padding:12px 0;border-bottom:1px solid %(muted)s}
+table.stacked td{border:0;padding:4px 0;text-align:left}
+table.stacked td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:%(muted)s}
+}
 """ % _C
 
 APP_JS += """

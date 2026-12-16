@@ -20,7 +20,7 @@ import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, case, func, select
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, case, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 
@@ -82,9 +82,24 @@ def _day(text: str) -> Optional[dt.datetime]:
         return None
 
 
+def _error_schema():
+    return m.Call.timeline[("timing_error", "schema")].as_string()
+
+
 def _unscored():
-    """SQL: the call's recording could not be measured (timing.mark_failed)."""
-    return m.Call.timeline["timing_error"].as_string().is_not(None)
+    """SQL: the call's recording could not be measured by this layer's schema,
+    the same rule as timing.failed (an error of an older schema is ignored)."""
+    return _error_schema() == timing.SCHEMA
+
+
+def _scored():
+    return or_(_error_schema().is_(None), _error_schema() != timing.SCHEMA)
+
+
+def _ref(agent_id: Optional[str]) -> str:
+    """The agent's key: "-" for a call with no agent id, "a:<id>" otherwise, so
+    an agent whose id is literally "-" stays apart."""
+    return "a:" + agent_id if agent_id else agents.NONE_REF
 
 
 def _at(inc: Dict[str, Any]) -> Optional[float]:
@@ -106,7 +121,7 @@ def _scored_counts(db: DbSession, pid: str, start, end) -> Dict[Tuple[str, str],
         q = q.where(m.Call.ts < end)
     out: Dict[Tuple[str, str], List[int]] = {}
     for stack, aid, n, n_bad in db.execute(q):
-        row = out.setdefault((stack, agents.ref(aid)), [0, 0])
+        row = out.setdefault((stack, _ref(aid)), [0, 0])
         row[0] += n - (n_bad or 0)
         row[1] += n_bad or 0
     return out
@@ -116,18 +131,18 @@ def compute(db: DbSession, pid: str, *, start: Optional[dt.datetime] = None,
             end: Optional[dt.datetime] = None, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """Every issue of the project, with its state. ``start``/``end`` limit the
     calls counted (end exclusive). Returns {"issues": [...], "truncated": bool,
-    "unscored": total not-scored calls in range, "scored": total scored}."""
+    "totals": {(stack, agent key): [scored, not scored]} over the range}."""
     now = now or m.utcnow()
     totals = _scored_counts(db, pid, start, end)
     q = (select(m.Call.id, m.Call.stack, m.Call.agent_id, m.Call.ts, m.Call.call_id,
                 m.Call.incidents)
-         .where(m.Call.project_id == pid, m.Call.n_incidents > 0, ~_unscored())
+         .where(m.Call.project_id == pid, m.Call.n_incidents > 0, _scored())
          .order_by(m.Call.ts.desc()).limit(MAX_FAULT_ROWS + 1))
     rows = db.execute(q).all()
     truncated = len(rows) > MAX_FAULT_ROWS
     by: Dict[str, Dict[str, Any]] = {}
     for pk, stack, aid, ts, call_id, incs in rows:
-        ref = agents.ref(aid)
+        ref = _ref(aid)
         seen: Dict[str, Dict[str, Any]] = {}
         for inc in incs or []:
             if not isinstance(inc, dict):
@@ -181,9 +196,7 @@ def compute(db: DbSession, pid: str, *, start: Optional[dt.datetime] = None,
             eff, it["reopened"] = "open", True
         it["state"] = eff
         issues.append(it)
-    bad_total = sum(v[1] for v in totals.values())
-    return {"issues": issues, "truncated": truncated, "unscored": bad_total,
-            "scored": sum(v[0] for v in totals.values())}
+    return {"issues": issues, "truncated": truncated, "totals": totals}
 
 
 def filter_sort(issues: List[Dict[str, Any]], *, state: str = "", agent: str = "",
@@ -229,12 +242,14 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
     shown = filter_sort(everything, state=state, agent=agent, fault=fault, sort=sort)
     seen_agents = sorted({(i["agent_ref"], i["agent_label"]) for i in everything},
                          key=lambda a: a[1].lower())
+    tot = [v for (_, ref), v in data["totals"].items() if not agent or ref == agent]
+    scored, unscored = sum(v[0] for v in tot), sum(v[1] for v in tot)
     counts = {s: sum(1 for i in everything if i["state"] == s) for s in STATES}
     n_calls = db.scalar(select(func.count()).select_from(m.Call)
                         .where(m.Call.project_id == ctx.project.id)) or 0
     return render(request, "issues.html", **_base(
         ctx, user, db, rows=shown, total=len(everything), counts=counts, n_calls=n_calls,
-        truncated=data["truncated"], scored=data["scored"], unscored=data["unscored"],
+        truncated=data["truncated"], scored=scored, unscored=unscored,
         f={"state": state, "agent": agent, "fault": fault, "since": since if start else "",
            "until": until if end else "", "sort": sort},
         bad_dates=bool((since and not start) or (until and not _day(until))),
@@ -242,11 +257,11 @@ def issues_page(request: Request, state: str = "", agent: str = "", fault: str =
         list_calls=LIST_CALLS))
 
 
-def _detail(request, ctx, user, db, it, *, status=200, error=None, saved=False):
+def _detail(request, ctx, user, db, it, *, status=200, error=None, saved=False, draft=None):
     calls = sorted(it["calls"], key=lambda c: c["ts"], reverse=True)
     return render(request, "issue.html", status, **_base(
         ctx, user, db, it=it, calls=calls[:DETAIL_CALLS], n_more=max(0, len(calls) - DETAIL_CALLS),
-        states=STATES, error=error, saved=saved))
+        states=STATES, error=error, saved=saved, draft=draft))
 
 
 @router.get("/p/{pid}/issues/{issue_id}")
@@ -263,7 +278,7 @@ def issue_set_state(issue_id: str, request: Request, state: str = Form(""), note
     it = _find(db, ctx, issue_id)
     note = note.strip()
     if state not in STATES or len(note) > MAX_NOTE:
-        return _detail(request, ctx, user, db, it, status=400,
+        return _detail(request, ctx, user, db, it, status=400, draft={"state": state, "note": note},
                        error=f"Pick open, acknowledged or resolved. A note is at most {MAX_NOTE} characters.")
     row = db.scalar(select(IssueState).where(IssueState.project_id == ctx.project.id,
                                              IssueState.issue_key == issue_id))
