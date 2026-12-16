@@ -718,6 +718,8 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
         def lister(stack, creds, since=None, limit=50):  # noqa: F811 - counts what the platform returned
             got = inner(stack, creds, since=since, limit=limit)
             raw_listed[stack] = len(got)
+            if since is not None:   # a platform that cannot filter by date still gets the window
+                got = [i for i in got if i.get("created") is None or i["created"] >= since]
             return got
     for provider, creds, _secret in plans:
         with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
