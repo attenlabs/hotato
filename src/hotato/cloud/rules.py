@@ -7,14 +7,11 @@ from __future__ import annotations
 from typing import Callable, Dict, Optional
 
 from .. import monitor as _mon
-from . import schemas
+from . import schemas, timing
 
 STAT_LABELS = {"mean": "average", "p50": "median", "p90": "90th percentile",
                "p95": "95th percentile", "p99": "99th percentile", "max": "highest value"}
 OP_WORDS = {">": "is above", "<": "is below", ">=": "is at least", "<=": "is at most"}
-FAULTS = {"any": "any fault", "barge-in": "missed interruption", "talk-over": "talk-over",
-          "dead-air": "dead air", "latency-spike": "slow reply",
-          "echo-suspected": "echo suspected"}
 
 
 def form_metrics() -> tuple:
@@ -66,7 +63,7 @@ def sentence(rule: dict, label: Callable[[str], str], names: Optional[Dict[str, 
             main = f"Alert when {label(when['metric'])} {op} {val}"
             main += _window_words(win, "on a call")
     elif "incident_type" in when:
-        fault = FAULTS.get(when["incident_type"], when["incident_type"])
+        fault = timing.FAULT_PHRASES.get(when["incident_type"], when["incident_type"])
         main = f"Alert when {fault} is found at {when.get('severity_at_least', 'warning')} or worse"
         main += _window_words(win, "on a call")
     else:

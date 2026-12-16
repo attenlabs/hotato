@@ -98,11 +98,6 @@ COMMON_ZONES = (
     "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Africa/Johannesburg",
     "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney",
     "Pacific/Auckland")
-# The faults in the app's plain words (the same wording as the issues page).
-FAULT_WORDS = {timing.TALK_OVER: "The agent talked over the caller",
-               timing.MISSED: "The agent kept talking when the caller cut in",
-               timing.DEAD_AIR: "Long silence on the call",
-               timing.SLOW: "The agent answered late"}
 MAIL_HELP = ("Email is not set up on this server. Set HOTATO_SMTP_HOST and HOTATO_SMTP_FROM "
              "(and HOTATO_SMTP_USER and HOTATO_SMTP_PASSWORD if the mail server asks for a "
              "login), then restart it. Until then a report can go to Slack only.")
@@ -280,7 +275,7 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
                "before_calls": pn, "before_of": pt.can[f],
                "before_pct": _pct(pn, pt.can[f]),
                "links": [(call_id, call_link(pk)) for pk, call_id in cur["faults"][f]["examples"]],
-               "name": FAULT_WORDS[f], "list_link": list_link(timing.FAULT_KEYS[f]),
+               "name": timing.fault_words(f), "list_link": list_link(timing.FAULT_KEYS[f]),
                "change": None}
         if comparable(f):
             d = 100 * n / ct.can[f] - 100 * pn / pt.can[f]
@@ -293,15 +288,15 @@ def build(db: DbSession, rep: Report, project: m.Project, now: dt.datetime,
         "start": start, "end": end, "tz": rep.tz,
         "label": f"{local_label(start, rep.tz)} to {local_label(end, rep.tz)} ({rep.tz})",
         "agents": agents, "total": ct.calls, "unreadable": ct.unreadable,
-        "measured": [{"fault": f, "name": FAULT_WORDS[f], "found": ct.found[f],
+        "measured": [{"fault": f, "name": timing.fault_words(f), "found": ct.found[f],
                       "can": ct.can[f], "text": counting.of_text(ct.found[f], ct.can[f])}
                      for f in timing.FAULTS],
-        "not_measured": [{"fault": g["fault"], "name": FAULT_WORDS[g["fault"]],
+        "not_measured": [{"fault": g["fault"], "name": timing.fault_words(g["fault"]),
                           "calls": g["calls"]} for g in counting.gaps(ct)],
         "unmeasured_links": [(c, call_link(pk)) for pk, c in cur["unmeasured_examples"]],
         "unmeasured_list": list_link("unmeasured"),
         "faults": rows[:TOP_FAULTS], "more_faults": max(0, len(rows) - TOP_FAULTS),
-        "gone": [FAULT_WORDS[f] for f in gone],
+        "gone": [timing.fault_words(f) for f in gone],
         "before": {"total": pt.calls},
         "can_compare": can_compare, "min_compare": MIN_COMPARE,
         "calls_link": list_link("all"),
@@ -727,7 +722,7 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
     the same counting as the report, so it opens the same calls on any later day."""
     rep = _report(db, ctx, rid)
     a, b = _when(start), _when(end)
-    names = {timing.FAULT_KEYS[f]: FAULT_WORDS[f] for f in timing.FAULTS}
+    names = {timing.FAULT_KEYS[f]: timing.fault_words(f) for f in timing.FAULTS}
     names.update({"all": "All calls", "unmeasured": "Calls where a fault could not be measured"})
     kind = "unmeasured" if kind == "unscored" else kind
     if kind not in names or not a < b <= a + _MAX_SPAN:
@@ -738,10 +733,10 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
         total += 1
         if len(rows) < _LIST_MAX:
             rows.append({"pk": row.pk, "call_id": row.call_id, "ts": row.ts,
-                         "unmeasured": [FAULT_WORDS[f] for f in timing.FAULTS
+                         "unmeasured": [timing.fault_words(f) for f in timing.FAULTS
                                         if f not in row.measured],
                          "unreadable": row.unreadable,
-                         "faults": [FAULT_WORDS[f] for f in sorted(row.found)]})
+                         "faults": [timing.fault_words(f) for f in sorted(row.found)]})
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
                   section="reports", projects=user_projects(db, user), report=rep,
                   call_list=rows, call_total=total, list_title=names[kind],

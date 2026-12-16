@@ -42,12 +42,7 @@ router = APIRouter()
 
 STATES = ("open", "acknowledged", "resolved")
 SORTS = {"calls": "Calls affected", "recent": "Last seen", "first": "First seen"}
-FAULT_WORDS = {
-    "talk-over": "The agent talked over the caller",
-    "missed-interruption": "The agent kept talking when the caller cut in",
-    "dead-air": "Long silence on the call",
-    "slow-reply": "The agent answered late",
-}
+FAULT_WORDS = timing.FAULT_WORDS   # the one set of plain names (timing.py)
 WEEKS = 8
 MAX_NOTE = 1000
 MAX_FAULT_ROWS = 50000   # most stored calls with faults read for one page

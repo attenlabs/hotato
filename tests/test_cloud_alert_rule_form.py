@@ -190,7 +190,7 @@ def test_the_sentence_for_each_kind_of_rule():
     s = rules_mod.sentence
     assert s({"when": {"incident_type": "dead-air", "severity_at_least": "warning"},
               "window": {"calls": 20, "min_hits": 3}, "channels": ["email"], "cooldown_min": 60},
-             lab, {}) == ("Alert when dead air is found at warning or worse on at least 3 of the "
+             lab, {}) == ("Alert when a long silence is found at warning or worse on at least 3 of the "
                           "last 20 calls. For every agent. Sent to Email. It is marked resolved "
                           "after 60 minutes without a new match.")
     assert "falls by 2 s or more" in s({"when": {"drift": {"metric": "dead_air_s",
@@ -244,3 +244,21 @@ def test_the_new_routes_are_closed_to_other_projects_and_viewers():
                        form_page=f"{p}/alerts").status_code == 403
     assert viewer.c.get(f"{p}/alerts/rules/preview", params={"kind": "metric"}).status_code == 200
     assert app.state.sessions().__enter__().get(m.ProjectRules, owner.pid) is None
+
+
+def test_every_fault_reads_as_plain_english_in_a_rule_sentence():
+    lab = lambda k: k  # noqa: E731
+    want = {"barge-in": "a missed interruption", "talk-over": "a talk-over",
+            "dead-air": "a long silence", "latency-spike": "a slow reply", "any": "any fault"}
+    for kind, phrase in want.items():
+        got = rules_mod.sentence({"when": {"incident_type": kind, "severity_at_least": "critical"},
+                                  "window": None}, lab, when_only=True)
+        assert got == f"Alert when {phrase} is found at critical or worse on a call."
+
+
+def test_issues_reports_and_rules_read_the_same_fault_words():
+    from hotato.cloud import issues, reports, timing
+    assert issues.FAULT_WORDS is timing.FAULT_WORDS
+    assert not hasattr(reports, "FAULT_WORDS") and not hasattr(rules_mod, "FAULTS")
+    for f in timing.FAULTS:
+        assert timing.fault_words(f) == timing.FAULT_WORDS[timing.FAULT_KEYS[f]]

@@ -725,9 +725,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
 
 # ---- alerts: history, fired count, test alert, metric names (field E, gap 10/17)
 
-FAULT_NAMES = {"any": "any fault", "barge-in": "missed interruption", "talk-over": "talk-over",
-               "dead-air": "dead air", "latency-spike": "slow reply",
-               "echo-suspected": "echo suspected"}
+FAULT_NAMES = timing.FAULT_NAMES
 METRIC_LABELS = {
     "score": "Call score", "incident_count": "Faults found", "critical_count": "Critical faults",
     "warning_count": "Warning faults", "duration_s": "Call length (s)",
