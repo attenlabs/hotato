@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+### Fixed
+- The OpenTelemetry export tests no longer fail when the shell sets `OTEL_SDK_DISABLED=true`: they clear the `OTEL_*` variables first. Thanks to @PraveenReddy-06 for reporting the four failures.
+- The nightly truth check lists a site command that stops on a missing vendor key (`hotato import vapi --api`) as "needs a key" instead of failing on it. Any other failure still fails.
+
+### Documentation
+- `docs/ENVIRONMENT.md` covers the model key, the judge model, the reviewer name and the retired-command notice (#266, thanks @PraveenReddy-06).
+
 ## [2.5.0](https://github.com/attenlabs/hotato/compare/v2.4.0...v2.5.0) (2026-12-15)
 
 ### Fixed

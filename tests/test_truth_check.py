@@ -95,6 +95,29 @@ def test_classify_runs_only_what_needs_nothing_but_the_package(tmp_path):
     assert not any("TOKEN" in k for k in env)
 
 
+def test_a_missing_vendor_key_is_not_a_failure_and_everything_else_still_is(tmp_path):
+    says = {"vapi": ("error: --api needs your Vapi key in $VAPI_API_KEY; or pass the exported file instead", 2),
+            "coval": ("error: --api needs your Coval key in $COVAL_API_KEY; or pass the exported file instead", 1),
+            "roark": ("error: unknown option --api", 2),
+            "cekura": ("Traceback (most recent call last)", 2)}
+    cases = "\n".join(f"  {v}) echo '{m}' >&2; exit {c};;" for v, (m, c) in says.items())
+    fake = tmp_path / "bin" / "hotato"
+    fake.parent.mkdir()
+    fake.write_text(f"#!/bin/sh\ncase $2 in\n{cases}\nesac\n")
+    fake.chmod(0o755)
+    index = tc.command_index({"subcommands": [{"name": "import", "args": [{"name": "--api"}]}]})
+    work = tmp_path / "work"
+    work.mkdir()
+    fails, lines, counts = tc.check_commands(
+        [("https://s/p", f"hotato import {v} --api") for v in says], str(fake.parent), index, str(work))
+    assert [ln for ln in lines if ln.startswith("needs a key:")] == [
+        "needs a key: /p: `hotato import vapi --api` (ran; needs VAPI_API_KEY, not set here)"]
+    assert counts == (0, 0, 0, 1)
+    assert len(fails) == 3 and all(any(f"import {v} " in f for f in fails) for v in ("coval", "roark", "cekura"))
+    # the same sentence with the key set is a real failure: the CLI did not read it
+    assert tc.needs_key(2, says["vapi"][0], {"VAPI_API_KEY": "x"}) is None
+
+
 def test_links_and_sitemaps():
     text = ('<a href="/docs/">d</a><a href="https://hotato.dev/x?y=1#z">x</a>'
             '<a href="https://github.com/a">gh</a><a href="#top">t</a>'

@@ -12976,8 +12976,9 @@ page's own flow (`hotato check --demo`, then `hotato pin <id>`, then `hotato pro
 as a reader would follow it. A command is **parsed only** (checked against the CLI, not run) when
 it needs an input the reader brings (`call.wav`, `FILE`, `<id>`, a folder an earlier step did not
 make). It is **skipped** when it needs network credentials or a voice stack (`capture`, `pull`,
-`monitor`, `serve`, `vapi health`, ...), an audio device, or is a shell pipeline. Every parsed
-and skipped command is listed in the output.
+`monitor`, `serve`, `vapi health`, ...), an audio device, or is a shell pipeline. A command that stops
+with exit 2 because a vendor key is not set (`hotato import vapi --api`) is listed as **needs a key**:
+the check sets no keys. Every parsed, skipped and needs-a-key command is listed in the output.
 
 ## Access
 
