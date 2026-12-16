@@ -532,8 +532,9 @@ def test_sso_refuses_what_it_must(app, alice, idp):
     _q, back = idp.authorize(r.headers["location"], sub="d", email="dan@acme.test")
     other = Browser(app)
     assert "another browser" in other.c.get(back).text
-    assert b.c.get(back).status_code == 303
-    b.c.cookies.set(oidc.STATE_COOKIE, parse_qs(urlsplit(back).query)["state"][0])
+    sealed = b.c.cookies.get(oidc.STATE_COOKIE)      # the server seals it, so replay the browser's own copy
+    assert sealed and b.c.get(back).status_code == 303
+    b.c.cookies.set(oidc.STATE_COOKIE, sealed)
     assert "expired or was already used" in b.c.get(back).text
     with app.state.sessions() as db:
         assert db.scalar(select(m.User).where(m.User.email == "carol@other.test")) is None
