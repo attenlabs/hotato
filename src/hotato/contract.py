@@ -763,7 +763,11 @@ def _resolve_raw_input(*, from_candidate, stereo, caller, agent, folder,
         if onset_sec is None:
             raise ValueError("--onset is required with --stereo")
         return {"stereo": stereo}, onset_sec, "stereo", None, None
-    # caller + agent (fixture.create_fixture itself refuses an incomplete pair)
+    # caller + agent: both are hashed before fixture.create_fixture can refuse an incomplete pair
+    if not caller or not agent:
+        given, missing = ("--caller", "--agent") if caller else ("--agent", "--caller")
+        raise ValueError(f"{given} needs {missing} too: pass one mono recording for each side, "
+                         "or one two-channel recording with --stereo")
     if onset_sec is None:
         raise ValueError("--onset is required with --caller/--agent")
     return {"caller": caller, "agent": agent}, onset_sec, "caller+agent", None, None

@@ -1491,3 +1491,11 @@ def test_check_csv_md_without_out_is_refused(tmp_path, capsys, fmt):
     assert "needs --out" in cap.err
     assert len(cap.err.strip().splitlines()) == 1
     assert not (tmp_path / "hotato-output").exists()
+
+
+@pytest.mark.parametrize("given, missing", [("--caller", "--agent"), ("--agent", "--caller")])
+def test_create_with_one_side_of_the_call_names_the_missing_side(tmp_path, capsys, given, missing):
+    rc = cli.main(["contract", "create", given, HARD, "--onset", "2.40", "--expect", "yield",
+                   "--id", "one-side", "--out", str(tmp_path)])
+    assert rc == 2 and not _bundle(tmp_path, "one-side").exists()
+    assert f"{given} needs {missing} too" in capsys.readouterr().err

@@ -9,6 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Fixed
+- `hotato contract create` given only `--caller` or only `--agent` says which recording is missing and exits 2. It used to stop with a Python traceback.
 - The OpenTelemetry export tests no longer fail when the shell sets `OTEL_SDK_DISABLED=true`: they clear the `OTEL_*` variables first. Thanks to @PraveenReddy-06 for reporting the four failures.
 - The nightly truth check lists a site command that stops on a missing vendor key (`hotato import vapi --api`) as "needs a key" instead of failing on it. Any other failure still fails.
 
