@@ -128,6 +128,7 @@ DEFAULT_MIN_CALLS = 10
 OPS = {"<": lambda a, b: a < b, ">": lambda a, b: a > b,
        ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
 SEVERITIES = ("warning", "critical")
+MAX_RULE_AGENTS = 100
 
 # Per-call score: the Voice Stability Score for one call. The project's score
 # is the share of dual-channel calls with zero critical incidents, times 100
@@ -265,9 +266,25 @@ def _validate_rule(raw: Any, i: int, seen: set, *, need_channels: bool = True) -
     cooldown = raw.get("cooldown_min", DEFAULT_COOLDOWN_MIN)
     if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or cooldown < 0:
         raise ValueError(f"{where}: cooldown_min must be a number >= 0")
-    return {"id": rid, "when": norm_when, "window": norm_window,
-            "channels": list(dict.fromkeys(channels)),
-            "cooldown_min": float(cooldown)}
+    out = {"id": rid, "when": norm_when, "window": norm_window,
+           "channels": list(dict.fromkeys(channels)),
+           "cooldown_min": float(cooldown)}
+    # optional: only these agents' calls are judged; resolve false = an open
+    # incident is never closed by the monitor (left out when it is the default)
+    agents = raw.get("agents")
+    if agents is not None:
+        if (not isinstance(agents, list) or len(agents) > MAX_RULE_AGENTS
+                or any(not isinstance(a, str) or not a.strip() for a in agents)):
+            raise ValueError(f"{where}: agents must be a list of agent ids "
+                             f"(at most {MAX_RULE_AGENTS})")
+        if agents:
+            out["agents"] = list(dict.fromkeys(a.strip() for a in agents))
+    resolve = raw.get("resolve", True)
+    if not isinstance(resolve, bool):
+        raise ValueError(f"{where}: resolve must be true or false")
+    if not resolve:
+        out["resolve"] = False
+    return out
 
 
 def _is_int(v: Any) -> bool:
@@ -1288,6 +1305,8 @@ class Monitor:
         now = self.clock()
         agent = event.get("agent_id")
         for rule in self.rules:
+            if rule.get("agents") and agent not in rule["agents"]:
+                continue  # a rule scoped to other agents never judges this call
             key = f"{rule['id']}|{agent or ''}"
             when, window = rule["when"], rule["window"]
             if "drift" in when:
@@ -1344,6 +1363,8 @@ class Monitor:
         """An open incident resolves once its rule has not matched for the
         cooldown: a rule that flaps (hit, clean, hit) inside it stays one open
         incident, not a resolve and a fresh page on every re-open."""
+        if rule.get("resolve") is False:
+            return False   # the rule asked to stay open until someone closes it
         last = rs.get("last_hit", rs.get("last_fired", 0.0))
         return (now - last) >= rule["cooldown_min"] * 60
 

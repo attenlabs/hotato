@@ -476,7 +476,7 @@ def test_demo_seed_has_calls_on_every_one_of_the_last_7_days(seeded):
     for name, pid in seeded.state.pids.items():
         with seeded.state.sessions() as db:
             ov = queries.overview(db, pid, seeded.state.now)
-        per_day, score = ov["calls_per_day"], ov["score_per_day"]
+        per_day, score = ov["calls_per_day"], ov["critical_free_per_day"]
         assert len(per_day) == len(score) == 7          # the tiles say 7 days
         # a run just after midnight UTC can leave today's bucket empty
         assert sum(1 for c in per_day if c >= 4) >= 6, (name, per_day)

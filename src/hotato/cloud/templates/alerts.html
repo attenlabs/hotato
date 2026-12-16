@@ -33,7 +33,7 @@
 {% for h in history %}
 <tr><td>{{ fmt_ts(h.at) }}</td><td class="mono">{{ h.rule }}</td>
 <td><a href="/p/{{ project.id }}/calls/{{ h.pk }}">Open the call</a></td>
-<td>{{ h.agent or '-' }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
+<td title="{{ h.agent or '' }}">{{ agent_name(h.agent) }} <span class="muted">{{ stack_label(h.stack) }}</span></td></tr>
 {% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted">No alert has fired yet. Each one lists here with the call that caused it.</p>{% endif %}
@@ -59,11 +59,12 @@
 {% endif %}
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
-<div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
-{% for r in rules %}
+<div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Applies to</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r, when_text, scope in rule_rows %}
 <tr><td class="mono">{{ r.id }}</td>
-<td>{% if r.when.metric is defined %}{{ metric_label(r.when.metric) }} {{ r.when.op }} {{ r.when.value }}{% elif r.when.incident_type is defined %}{{ fault_names.get(r.when.incident_type, r.when.incident_type) }} at {{ r.when.severity_at_least }} or worse{% else %}{{ r.when }}{% endif %}</td>
-<td>{% if r.window %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
+<td>{{ when_text }}{% if r.resolve is defined and not r.resolve %} <span class="muted">Not marked resolved.</span>{% endif %}</td>
+<td>{{ scope }}</td>
+<td>{% if r.when.drift is defined %}trend{% elif r.when.stat is defined %}{{ r.window.calls }} calls, one statistic{% elif r.window and r.window.min_hits %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% elif r.window and r.window.min_rate %}{{ (r.window.min_rate * 100)|round|int }}% of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
 <td>{{ r.channels|join(', ') or '-' }}</td><td class="num">{{ r.cooldown_min }} min</td>
 {% if ctx.can_run %}<td><form method="post" action="/p/{{ project.id }}/alerts/rules/{{ r.id|urlencode }}/delete" class="nm">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Delete rule {{ r.id }}">Delete</button></form></td>{% endif %}</tr>
@@ -72,11 +73,12 @@
 {% if ctx.can_run %}
 <section class="card" aria-labelledby="nr"><h2 id="nr">New rule</h2>
 {% if rule_error %}<p class="err" role="alert">{{ rule_error }}</p>{% endif %}
-<form method="post" action="/p/{{ project.id }}/alerts/rules">
+<form method="post" action="/p/{{ project.id }}/alerts/rules" data-preview="/p/{{ project.id }}/alerts/rules/preview">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <input type="hidden" name="kind" value="{{ rule_kind }}">
   <p class="actions nm">Alert when
     <a class="btn {{ '' if rule_kind == 'metric' else 'secondary' }}" href="/p/{{ project.id }}/alerts?kind=metric#nr">a call metric crosses a threshold</a>
+    <a class="btn {{ '' if rule_kind == 'trend' else 'secondary' }}" href="/p/{{ project.id }}/alerts?kind=trend#nr">a metric moves away from normal</a>
     <a class="btn {{ '' if rule_kind == 'incident' else 'secondary' }}" href="/p/{{ project.id }}/alerts?kind=incident#nr">a fault is found</a></p>
   {% if rule_kind == 'metric' %}
   <div class="inline">
@@ -84,22 +86,50 @@
     <div class="fit"><label for="r-op">Operator</label><select id="r-op" name="op">{% for x in rule_ops %}<option value="{{ x }}" {% if rule_v.op == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
     <div><label for="r-value">Threshold</label><input id="r-value" name="value" inputmode="decimal" value="{{ rule_v.value or '' }}"></div>
   </div>
+  <div class="inline">
+    <div><label for="r-stat">Statistic over the window (blank: each call on its own)</label><select id="r-stat" name="stat"><option value="">Each call on its own</option>{% for k, lab in rule_stats %}<option value="{{ k }}" {% if rule_v.stat == k %}selected{% endif %}>{{ lab|capitalize }}</option>{% endfor %}</select></div>
+    <div><label for="r-wmc">With a statistic: wait for this many calls</label><input id="r-wmc" name="window_min_calls" type="number" min="1" value="{{ rule_v.window_min_calls or '' }}"></div>
+  </div>
+  {% elif rule_kind == 'trend' %}
+  <div class="inline">
+    <div><label for="r-metric">Metric</label><select id="r-metric" name="metric">{% for x in rule_metrics %}<option value="{{ x }}" {% if rule_v.metric == x %}selected{% endif %}>{{ metric_label(x) }}</option>{% endfor %}</select></div>
+    <div class="fit"><label for="r-td">It</label><select id="r-td" name="trend_dir"><option value="falls" {% if rule_v.trend_dir == 'falls' %}selected{% endif %}>falls</option><option value="rises" {% if rule_v.trend_dir == 'rises' %}selected{% endif %}>rises</option></select></div>
+    <div><label for="r-ta">By at least</label><input id="r-ta" name="trend_amount" inputmode="decimal" value="{{ rule_v.trend_amount or '' }}"></div>
+    <div class="fit"><label for="r-tu">In</label><select id="r-tu" name="trend_unit"><option value="units" {% if rule_v.trend_unit == 'units' %}selected{% endif %}>the metric's units</option><option value="percent" {% if rule_v.trend_unit == 'percent' %}selected{% endif %}>percent</option></select></div>
+  </div>
+  <div class="inline">
+    <div><label for="r-rc">Average of the last N calls</label><input id="r-rc" name="recent_calls" type="number" min="1" value="{{ rule_v.recent_calls or '20' }}"></div>
+    <div><label for="r-bc">Compared with the N calls before them</label><input id="r-bc" name="baseline_calls" type="number" min="1" value="{{ rule_v.baseline_calls or '50' }}"></div>
+  </div>
+  <p class="muted">A trend rule says nothing until both groups of calls are full.</p>
   {% else %}
   <div class="inline">
     <div><label for="r-itype">Fault</label><select id="r-itype" name="incident_type">{% for x in rule_incidents %}<option value="{{ x }}" {% if rule_v.incident_type == x %}selected{% endif %}>{{ fault_names.get(x, x) }}</option>{% endfor %}</select></div>
     <div><label for="r-sev">At least</label><select id="r-sev" name="severity">{% for x in rule_severities %}<option value="{{ x }}" {% if rule_v.severity == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
   </div>
   {% endif %}
+  {% if rule_kind != 'trend' %}
   <div class="inline">
     <div><label for="r-wc">Window: over the last N calls (blank = every call)</label><input id="r-wc" name="window_calls" type="number" min="1" value="{{ rule_v.window_calls or '' }}"></div>
-    <div><label for="r-wh">Fire when at least this many match</label><input id="r-wh" name="window_hits" type="number" min="1" value="{{ rule_v.window_hits or '' }}"></div>
+    <div><label for="r-wh">Fire when at least this many match (not used with a statistic)</label><input id="r-wh" name="window_hits" type="number" min="1" value="{{ rule_v.window_hits or '' }}"></div>
+  </div>
+  {% endif %}
+  <div class="inline">
     <div><label for="r-cd">Cooldown, minutes</label><input id="r-cd" name="cooldown_min" type="number" min="0" value="{{ rule_v.cooldown_min or '15' }}"></div>
   </div>
+  <fieldset><legend class="muted">Applies to</legend>
+  {% if agent_choices %}
+  <p class="muted">Tick agents to limit the rule to them; none ticked means every agent.</p>
+  <div class="checks scroll">{% for a in agent_choices %}<label><input type="checkbox" name="rule_agent" value="{{ a.id }}" {% if a.id in rule_v.agents %}checked{% endif %}><span>{{ a.name or a.id }}{% if a.name %} <span class="muted">{{ a.id }}</span>{% endif %}</span></label>{% endfor %}</div>
+  {% else %}<p class="muted">No agents seen yet, so the rule applies to every agent.</p>{% endif %}
+  </fieldset>
   <fieldset><legend class="muted">Send to</legend>
   <div class="checks">{% for ch in channels %}<label><input type="checkbox" name="channels" value="{{ ch }}" {% if ch in rule_v.channels %}checked{% endif %}><span>{{ ch|capitalize }}</span></label>{% endfor %}</div>
   </fieldset>
+  <div class="checks"><input type="hidden" name="resolve_sent" value="1"><label><input type="checkbox" name="resolve" value="1" {% if rule_v.resolve %}checked{% endif %}><span>Mark the alert resolved when the problem stops (after the cooldown with no new match)</span></label></div>
   <label for="r-id">Rule id (blank = named from the condition)</label>
   <input id="r-id" name="rule_id" maxlength="100" value="{{ rule_v.rule_id or '' }}">
+  <p class="preview" id="rule-preview" role="status" aria-live="polite"><strong>In words:</strong> <span data-preview-text>Fill in the rule to see it in words.</span></p>
   <p><button type="submit">Add rule</button></p>
 </form>
 </section>

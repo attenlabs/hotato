@@ -175,18 +175,29 @@ def timing_cells(block: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdict: str = "",
-                 incident_type: str = "", tag: str = "", since: str = "7d",
-                 date_from: str = "", date_to: str = "", only_incidents: bool = False,
-                 score_below: Optional[float] = None, page: int = 1,
-                 per_page: int = queries.PAGE, sort: Optional[str] = None
-                 ) -> Tuple[CallRows, int]:
-    """The call list: free text over the call id, the agent and the transcript;
-    agent, verdict (pass = scored with no critical incident, fail = a critical
-    incident), fault (an incident of that stored type), tag and date filters.
-    A from/to date replaces the period. ``sort`` (see :func:`parse_sort`)
-    orders the whole match, newest first by default; ``None`` (the route did
-    not pass it) leaves sorting to the page script."""
+METRIC_OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
+              "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}
+CSV_LIMIT = 50000
+
+
+def metric_filter(metric: str, op: str, value: Any) -> Optional[Tuple[str, str, float]]:
+    """The calls-list metric filter ``(timing key, operator, number)``, or None
+    when none is asked for or it is not usable (an unknown column, operator or
+    a value that is not a finite number is left out, never guessed)."""
+    keys = {k for k, _l, _g in queries.TIMING_COLUMNS}
+    if metric not in keys or op not in METRIC_OPS:
+        return None
+    try:
+        v = float(str(value).strip())
+    except ValueError:
+        return None
+    return (metric, op, v) if v == v and abs(v) != float("inf") else None
+
+
+def _conditions(pid: str, *, q: str = "", agent: str = "", verdict: str = "",
+                incident_type: str = "", tag: str = "", since: str = "7d",
+                date_from: str = "", date_to: str = "", only_incidents: bool = False,
+                score_below: Optional[float] = None) -> list:
     w = [m.Call.project_id == pid]
     start, end = _day(date_from), _day(date_to)
     if start or end:
@@ -220,6 +231,54 @@ def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdi
             func.lower(func.coalesce(m.Call.agent_id, "")).contains(words, autoescape=True),
             exists().where(m.CallTranscript.call_pk == m.Call.id,
                            m.CallTranscript.search.contains(words, autoescape=True))))
+    return w
+
+
+def _by_metric(calls: list, mf: Tuple[str, str, float]) -> list:
+    """The calls whose timing figure passes the filter; a call with no figure
+    (not measured) never passes."""
+    key, op, val = mf
+    test = METRIC_OPS[op]
+    out = []
+    for c in calls:
+        v = timing.call_timing(c).get(key)
+        if v is not None and test(float(v), val):
+            out.append(c)
+    return out
+
+
+def matching_calls(db: DbSession, pid: str, *, metric_f: Optional[Tuple[str, str, float]] = None,
+                   limit: int = CSV_LIMIT, **filters) -> Tuple[list, bool]:
+    """Every call the list's filters match, newest first, up to ``limit``:
+    ``(calls, cut)`` where ``cut`` says more matched than were returned. The
+    list page, its CSV download and the bulk actions all read this."""
+    q_ = select(m.Call).where(*_conditions(pid, **filters))
+    rows = list(db.scalars(q_.order_by(m.Call.ts.desc(), m.Call.id).limit(limit + 1)))
+    cut = len(rows) > limit
+    rows = rows[:limit]
+    if metric_f:
+        rows = _by_metric(rows, metric_f)
+    return rows, cut
+
+
+def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdict: str = "",
+                 incident_type: str = "", tag: str = "", since: str = "7d",
+                 date_from: str = "", date_to: str = "", only_incidents: bool = False,
+                 score_below: Optional[float] = None, page: int = 1,
+                 per_page: int = queries.PAGE, sort: Optional[str] = None,
+                 metric_f: Optional[Tuple[str, str, float]] = None
+                 ) -> Tuple[CallRows, int]:
+    """The call list: free text over the call id, the agent and the transcript;
+    agent, verdict (pass = scored with no critical incident, fail = a critical
+    incident), fault (an incident of that stored type), tag and date filters,
+    and a timing-metric filter (``metric_f``, see :func:`metric_filter`).
+    A from/to date replaces the period. ``sort`` (see :func:`parse_sort`)
+    orders the whole match, newest first by default; ``None`` (the route did
+    not pass it) leaves sorting to the page script."""
+    filters = dict(q=q, agent=agent, verdict=verdict, incident_type=incident_type, tag=tag,
+                   since=since, date_from=date_from, date_to=date_to,
+                   only_incidents=only_incidents, score_below=score_below)
+    w = _conditions(pid, **filters)
     q_ = select(m.Call).where(*w)
     total = db.scalar(select(func.count()).select_from(q_.subquery())) or 0
     project_total = total if len(w) == 1 else (db.scalar(
@@ -227,7 +286,23 @@ def search_calls(db: DbSession, pid: str, *, q: str = "", agent: str = "", verdi
     parsed = parse_sort(sort)
     offset = (page - 1) * per_page
     truncated = False
-    if parsed and parsed[0] in _SQL_SORTS:
+    if metric_f:
+        every = list(db.scalars(q_.order_by(m.Call.ts.desc(), m.Call.id).limit(SORT_LIMIT)))
+        truncated = total > len(every)
+        every = _by_metric(every, metric_f)
+        total = len(every)
+        if parsed and parsed[0] == "verdict":
+            every.sort(key=lambda c: _VERDICT_RANK[verdict_of(c)], reverse=parsed[1])
+        elif parsed and parsed[0] in _SQL_SORTS:
+            col = {"time": "ts", "agent": "agent_id", "duration": "duration_s"}[parsed[0]]
+            every.sort(key=lambda c: (getattr(c, col) is None, getattr(c, col) or 0),
+                       reverse=False)
+            if parsed[1]:
+                every.reverse()
+        elif parsed:
+            every = queries.sort_by_timing(every, parsed[0], descending=parsed[1])
+        rows = every[offset:offset + per_page]
+    elif parsed and parsed[0] in _SQL_SORTS:
         col = _SQL_SORTS[parsed[0]]
         order = [col.is_(None), col.desc() if parsed[1] else col.asc(), m.Call.ts.desc(),
                  m.Call.id]
@@ -555,3 +630,36 @@ def timeline_geometry() -> Dict[str, Any]:
     playhead the page script adds to it."""
     return {"x0": turns._GUT, "pw": turns._PW, "vw": turns._W, "y1": turns._TOP,
             "y2": turns._BOT}
+
+
+# ------------------------------------------------------------------ CSV download
+
+CSV_FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
+def csv_text(value: Any) -> str:
+    """A text cell safe to open in a spreadsheet: a value that begins with a
+    formula character (= + - @, a tab or a line break) gets a leading quote so
+    the program reads it as text, never as a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(CSV_FORMULA_START) else text
+
+
+CSV_HEAD = ("Time (UTC)", "Call id", "Agent id", "Agent", "Platform", "Verdict") + tuple(
+    label for _k, label, _g in queries.TIMING_COLUMNS) + ("Faults", "Length (s)", "Tags")
+
+
+def csv_row(call: m.Call, tags: Sequence[str], agent_name: str, platform: str) -> List[str]:
+    """One call as a CSV row; a figure that was not measured reads "not measured"."""
+    block = timing.call_timing(call)
+    figures = []
+    for key, _label, _g in queries.TIMING_COLUMNS:
+        v = block.get(key)
+        figures.append("not measured" if v is None else _fmt_cell(key, v))
+    faults = "; ".join(f"{c['label']}" + (f" x{c['n']}" if c["n"] > 1 else "")
+                       for c in metric_chips(call))
+    dur = "not measured" if call.duration_s is None else f"{float(call.duration_s):.1f}"
+    when = call.ts.strftime("%Y-%m-%d %H:%M:%S") if call.ts else ""
+    return [csv_text(when), csv_text(call.call_id), csv_text(call.agent_id),
+            csv_text(agent_name), csv_text(platform), verdict_of(call), *figures,
+            csv_text(faults or "none"), dur, csv_text(", ".join(tags))]

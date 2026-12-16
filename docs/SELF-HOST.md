@@ -82,6 +82,21 @@ come from `HOTATO_CLOUD_URL`, `HOTATO_CLOUD_PROJECT` and `HOTATO_CLOUD_TOKEN`.
 It refuses to send the token over plain `http` to a host that is not local,
 unless `--allow-insecure` is given.
 
+## The calls list
+
+The Calls page filters by agent, verdict, fault, tag, period, text and the value
+of a timing figure (for example slow replies at least 1). A call with no figure
+for the chosen metric is left out, never counted as zero. **Download CSV** gives
+every call the filters match (up to 50,000), not only the page on screen; a cell
+that could run as a formula in a spreadsheet is saved as text. Select calls to
+add a tag, send them to review or add them to the test set; viewers can read and
+download but not change.
+
+Lists show an agent by the name its platform gives it (Vapi and Retell list their
+agents) and by its id when the platform gives none or cannot be reached. The
+old 0-100 stability score is gone from every page; the Overview counts calls with
+no critical incident instead.
+
 ## Behind a TLS reverse proxy
 
 Keep `serve` on `127.0.0.1` and let a reverse proxy (nginx, Caddy, a load

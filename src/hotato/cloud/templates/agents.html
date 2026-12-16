@@ -13,7 +13,7 @@
 {% if rows %}
 {% set tm = agent_timing(project.id) %}
 <div class="card tablewrap"><table>
-<thead><tr><th>Agent</th><th>Platform</th><th>Last call</th><th class="num">Calls, 7 days</th><th class="num">Pass rate, 7 days</th><th class="num">Reply P50, 7 days</th><th class="num">Reply P95, 7 days</th><th>Trends</th></tr></thead>
+<thead><tr><th>Agent</th><th>Platform</th><th>Last call</th><th class="num">Calls, 7 days</th><th class="num">Reply P50, 7 days</th><th class="num">Reply P95, 7 days</th><th>Trends</th></tr></thead>
 <tbody>
 {% for r in rows %}
 <tr><td><a href="/p/{{ project.id }}/agents/{{ r.stack|urlencode }}/{{ r.ref|urlencode }}">{{ r.name or r.agent_id or 'No agent id' }}</a>
@@ -21,12 +21,10 @@
 <td>{{ r.platform }}{% if r.connected %} <span class="chip">connected</span>{% endif %}</td>
 <td>{{ fmt_ts(r.last_ts) if r.last_ts else '-' }}</td>
 <td class="num">{{ r.calls_7d }}</td>
-<td class="num">{{ fmt_pct(r.pass_rate) if r.pass_rate is not none else '-' }}</td>
 {% set t = tm.get(r.agent_id) %}<td class="num">{{ t.p50 if t else '-' }}</td><td class="num">{{ t.p95 if t else '-' }}</td>
 <td>{% if r.agent_id %}<a href="/p/{{ project.id }}/trends?period=7d&amp;agent={{ r.agent_id|urlencode }}">Trends</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
-<p class="muted">Pass rate: the share of the last 7 days' scored calls with no critical incident, from each call's stability score.</p>
 {% else %}
 <div class="card"><h2>Connect your platform</h2>
 <p>Connect your voice platform and its agents are listed here with their calls.</p>
