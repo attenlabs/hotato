@@ -185,3 +185,36 @@ def test_after_a_skip_a_later_pull_takes_only_newer_calls(tmp_path):
     v.add("fresh", time.time() + 30, "asst-1", DEAD)
     b.post(f"{p}/settings/connections/vapi/pull", {"back": "settings"}, form_page=f"{p}/settings")
     assert set(stored(app, b.pid)) == {"fresh"}
+
+
+def test_a_first_import_that_matches_no_agent_is_not_used_up(tmp_path):
+    v = vendor(tmp_path)
+    app = make(vendor=v)
+    b = Browser(app).signup("o@example.com")
+    r = connect(b, {"import_window": "90d", "import_agent": "nobody"})
+    page = b.c.get(r.headers["location"]).text
+    assert "No call matched those agents" in page and "Choose the range and agents again" in page
+    assert stored(app, b.pid) == {}
+    with app.state.sessions() as db:
+        assert db.get(m.ProjectMonitor, b.pid).cursor is None
+    p = f"/p/{b.pid}"
+    r = b.post(f"{p}/onboarding/import", {"provider": "vapi", "import_window": "90d",
+                                          "import_agent": "asst-2"}, form_page=f"{p}/onboarding")
+    assert r.status_code == 303 and set(stored(app, b.pid)) == {"d20"}
+
+
+def test_a_later_range_imports_the_older_calls_without_duplicates(tmp_path):
+    v = vendor(tmp_path)
+    app = make(vendor=v)
+    b = Browser(app).signup("o@example.com")
+    connect(b)                                     # first import: 7 days
+    assert set(stored(app, b.pid)) == {"new"}
+    with app.state.sessions() as db:
+        cur = db.get(m.ProjectMonitor, b.pid).cursor
+    r = connect(b, {"import_window": "90d"})
+    assert r.status_code == 303
+    assert set(stored(app, b.pid)) == {"new", "d20", "d60"}
+    with app.state.sessions() as db:
+        assert db.get(m.ProjectMonitor, b.pid).cursor == cur       # the monitor's cursor stays
+        n = len(list(db.scalars(select(m.Call))))
+    assert n == 3
