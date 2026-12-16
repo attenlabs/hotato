@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [Unreleased]
+## [2.6.0](https://github.com/attenlabs/hotato/compare/v2.5.0...v2.6.0) (2026-12-16)
 
 ### Added
 - The self-hosted app has an issues page. A fault that keeps coming back on an agent is one issue, with its first and last time seen, a state you set (open, acknowledged or resolved) and a note. A resolved issue opens again when the fault shows up in a newer call.
