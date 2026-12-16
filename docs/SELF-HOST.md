@@ -114,6 +114,38 @@ Retention policies and the purge of deleted workspaces run once a day:
 python -m hotato.cloud.retention
 ```
 
+## Scheduled reports
+
+A project owner can set up a daily or weekly report on the project's Reports
+page: the calls scored and not scored, the main faults with counts out of the
+calls scored, what changed against the period before, and a link to the calls
+behind each number. It is counted from the stored calls; no model writes it.
+Pick the hour and time zone (a weekly one also a day), the agents (none ticked
+means all), the people on the team who get the email (none ticked means the
+whole team) and, if you like, a Slack incoming-webhook address. A report can
+be previewed, sent now, paused and deleted.
+
+- It is sent by the worker (the `reports` phase of `python -m hotato.cloud
+  worker`), so the worker must run, as under Scheduled work below.
+- Email needs the same mail settings as sign-in links and alerts:
+  `HOTATO_SMTP_HOST` and `HOTATO_SMTP_FROM` (and `HOTATO_SMTP_USER` and
+  `HOTATO_SMTP_PASSWORD` if the mail server asks for a login). Set
+  `HOTATO_CLOUD_PUBLIC_URL` so the links in the message open from anywhere.
+  Without mail settings the page says so and a report can go to Slack only.
+- The Slack address is kept encrypted and checked like an alert webhook: when
+  `HOTATO_CLOUD_PRIVATE_TARGETS` is off, a loopback or private-network host is
+  refused.
+- Each period is sent once, even with two workers or after a restart. A
+  period missed while the server was down is sent once, not once per missed
+  period. A send that fails is tried again after 5, 15 and 45 minutes, four
+  tries in all, and the reason shows on the page.
+- The hour follows the clock of the time zone, so it stays at the same local
+  hour across summer and winter time changes.
+- The email list is checked at every send: a person who has left the team, or
+  lost access to the project, gets nothing more.
+- With fewer than 10 scored calls in either period the report says there are
+  too few calls to compare and shows no change.
+
 ## The demo organisation
 
 `/demo` opens one organisation read-only, without an account. Fill it with

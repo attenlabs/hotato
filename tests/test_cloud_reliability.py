@@ -244,7 +244,7 @@ def test_worker_runs_queued_test_runs(tmp_path):
     pk = run_pk(b.run(target_kind="vapi", agent_id="asst_1", count="1"))
     assert rows(app, m.SimRun, test_run_pk=pk)[0].status == "queued"
     out = worker.run_once(app.state)
-    assert out["ok"] and [p["phase"] for p in out["phases"]] == ["monitor", "jobs", "runs"]
+    assert out["ok"] and [p["phase"] for p in out["phases"]] == ["monitor", "jobs", "runs", "reports"]
     assert out["phases"][2]["result"] == {"ran": 1}
     assert rows(app, m.SimRun, test_run_pk=pk)[0].status != "queued"
     with app.state.sessions() as db:                 # every lease released
@@ -257,7 +257,7 @@ def test_a_held_lease_skips_that_phase_only(tmp_path):
     assert worker.acquire(s, "runs", "other", 600)
     out = worker.run_once(app.state, holder="me")
     by = {p["phase"]: p["status"] for p in out["phases"]}
-    assert by == {"monitor": "ok", "jobs": "ok", "runs": "skipped"} and out["ok"]
+    assert by == {"monitor": "ok", "jobs": "ok", "runs": "skipped", "reports": "ok"} and out["ok"]
     assert worker.acquire(s, "runs", "other", 600)   # the holder renews its own lease
 
 

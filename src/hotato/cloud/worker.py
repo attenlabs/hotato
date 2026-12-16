@@ -45,8 +45,8 @@ from . import db as m
 
 log = logging.getLogger(__name__)
 
-PHASES = ("monitor", "jobs", "runs")
-LEASE_S = {"monitor": 900, "jobs": 900, "runs": 900}
+PHASES = ("monitor", "jobs", "runs", "reports")
+LEASE_S = {"monitor": 900, "jobs": 900, "runs": 900, "reports": 900}
 DEFAULT_BUDGET_S = 3000      # under the hosted job's 3600 s task timeout
 
 
@@ -107,7 +107,7 @@ def _phase(state, name: str, holder: str, body: Callable[[], Any]) -> Dict[str, 
 def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
              holder: Optional[str] = None) -> Dict[str, Any]:
     """Run each phase once (see the module text); returns a summary."""
-    from . import jobs, simrun, testset
+    from . import jobs, reports, simrun, testset
     from .monitoring import backfill_timing, run_due_monitors
 
     holder = holder or holder_id()
@@ -143,7 +143,10 @@ def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
                 break   # the lease lapsed and another worker took over
         return {"ran": n}
 
-    bodies = {"monitor": monitor, "jobs": due_jobs, "runs": runs}
+    def due_reports():
+        return reports.run_due(state)
+
+    bodies = {"monitor": monitor, "jobs": due_jobs, "runs": runs, "reports": due_reports}
     for name in phases:
         out.append(_phase(state, name, holder, bodies[name]))
     return {"worker": holder, "phases": out,
