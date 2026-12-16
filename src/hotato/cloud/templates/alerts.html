@@ -59,13 +59,13 @@
 {% endif %}
 {% if rules %}
 <section class="card" aria-labelledby="cur"><h2 id="cur">Active rules</h2>
-<div class="tablewrap"><table><thead><tr><th>Id</th><th>When</th><th>Applies to</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Id</th><th>When</th><th>Applies to</th><th>Window</th><th>Channels</th><th class="num">Cooldown</th>{% if ctx.can_run %}<th></th>{% endif %}</tr></thead><tbody>
 {% for r, when_text, scope in rule_rows %}
-<tr><td class="mono">{{ r.id }}</td>
-<td>{{ when_text }}{% if r.resolve is defined and not r.resolve %} <span class="muted">Not marked resolved.</span>{% endif %}</td>
-<td>{{ scope }}</td>
-<td>{% if r.when.drift is defined %}trend{% elif r.when.stat is defined %}{{ r.window.calls }} calls, one statistic{% elif r.window and r.window.min_hits %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% elif r.window and r.window.min_rate %}{{ (r.window.min_rate * 100)|round|int }}% of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
-<td>{{ r.channels|join(', ') or '-' }}</td><td class="num">{{ r.cooldown_min }} min</td>
+<tr><td class="mono" data-label="Id">{{ r.id }}</td>
+<td data-label="When">{{ when_text }}{% if r.resolve is defined and not r.resolve %} <span class="muted">Not marked resolved.</span>{% endif %}</td>
+<td data-label="Applies to">{{ scope }}</td>
+<td data-label="Window">{% if r.when.drift is defined %}trend{% elif r.when.stat is defined %}{{ r.window.calls }} calls, one statistic{% elif r.window and r.window.min_hits %}{{ r.window.min_hits }} of the last {{ r.window.calls }} calls{% elif r.window and r.window.min_rate %}{{ (r.window.min_rate * 100)|round|int }}% of the last {{ r.window.calls }} calls{% else %}every call{% endif %}</td>
+<td data-label="Channels">{{ r.channels|join(', ') or '-' }}</td><td class="num" data-label="Cooldown">{{ r.cooldown_min }} min</td>
 {% if ctx.can_run %}<td><form method="post" action="/p/{{ project.id }}/alerts/rules/{{ r.id|urlencode }}/delete" class="nm">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Delete rule {{ r.id }}">Delete</button></form></td>{% endif %}</tr>
 {% endfor %}</tbody></table></div></section>

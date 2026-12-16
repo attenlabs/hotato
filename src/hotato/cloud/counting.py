@@ -6,10 +6,10 @@ out of every call that merely has no error. The rule is timing.py's own
 
   talk-over, missed interruption   need a two-channel call (the block's count is
                                    None for a one-channel or unknown call)
-  slow reply                       needs measured replies (a recording was
-                                   measured), or a latency spike already found
-  long silence (dead air)          needs only the call's incidents, so every
-                                   call whose recording could be read
+  slow reply, long silence         the scanner reports both as silences, on one
+                                   channel or two, so every call whose recording
+                                   could be read (the reply-time list is a
+                                   different figure and is not needed)
 
 A call whose recording could not be read is measurable for nothing. A fault
 found in a call is always countable there. :func:`judge` is the one function
@@ -63,8 +63,6 @@ def judge(call: Any) -> Tuple[bool, FrozenSet[str], FrozenSet[str]]:
     can = set(timing.FAULTS)
     if block.get("talk_over_count") is None:
         can -= {timing.TALK_OVER, timing.MISSED}
-    if block.get("replies") is None and timing.SLOW not in found:
-        can.discard(timing.SLOW)
     return False, frozenset(can), found
 
 

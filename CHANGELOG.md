@@ -16,7 +16,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The calls page can download the filtered calls as a CSV, tag calls, send them to review, and filter by the value of a metric.
 
 ### Changed
-- A fault is counted out of the calls where it could be measured, on the issues page and in reports: talk-over and missed interruption need a two-channel call, a slow reply needs measured replies. Each count reads "N of M calls where this can be measured", and the calls that could not be measured are shown apart, never as clean or as 0.
+- A fault is counted out of the calls where it could be measured, on the issues page and in reports: talk-over and missed interruption need a two-channel call; a slow reply and a long silence need only a recording that could be read. Each count reads "N of M calls where this can be measured", and the calls that could not be measured are shown apart, never as clean or as 0.
 - Lists in the app show an agent by its name from the platform, and by its id when the name is not known. The voice stability score is no longer shown on the pages.
 - A rule's sentence names the fault in plain words, for example "Alert when a missed interruption is found at critical or worse on a call."
 

@@ -240,14 +240,14 @@ def test_report_counts_faults_out_of_calls_scored_with_links(app):
     assert top["change"] == "up" and top["change_points"] == 29     # 46% against 17%
     assert ("n5", f"https://h.test/p/{a.pid}/calls/{ids['n5']}") in top["links"]
     assert len(top["links"]) == reports.LINKS_PER_FAULT
-    # every call lacks reply times, so all 13 could not measure a slow reply; newest first
-    assert d["unmeasured_links"][0] == ("u0", f"https://h.test/p/{a.pid}/calls/{ids['u0']}")
+    # only the call with no known channel count misses anything: a slow reply needs no reply times
+    assert d["unmeasured_links"] == [("u0", f"https://h.test/p/{a.pid}/calls/{ids['u0']}")]
     text_ = reports.render_text(d)
     assert "Calls: 13" in text_
     assert ("Long silence on the call: 6 of 13 calls where this can be measured (46%), "
             "up 29 points from 17%") in text_
     assert "The agent talked over the caller: could not be measured on 1 call" in text_
-    assert "The agent answered late: not measured" in text_
+    assert "The agent answered late" not in text_          # measured on all 13, found on none
     assert f"https://h.test/p/{a.pid}/calls/{ids['n5']}" in text_
 
 

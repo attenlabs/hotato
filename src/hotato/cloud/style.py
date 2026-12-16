@@ -436,6 +436,7 @@ APP_JS += """
 APP_CSS += """
 .chip.skipped{background:%(card2)s;color:%(cream)s;border-color:%(muted)s}
 .filters.top .inline{align-items:flex-start}
+pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:700px){
 table.stacked,table.stacked tbody,table.stacked tr,table.stacked td{display:block;width:100%%}
 table.stacked thead{position:absolute;left:-9999px}
