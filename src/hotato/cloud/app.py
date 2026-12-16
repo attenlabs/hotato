@@ -22,6 +22,7 @@ from . import (
     observability,
     oidc,
     ratelimit,
+    reports,
     runs,
     simrun,
     trends,
@@ -99,6 +100,7 @@ def create_app(settings: Optional[Settings] = None, *,
     testset.install(app)
     app.include_router(trends.router)
     app.include_router(issues.router)
+    app.include_router(reports.router)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)

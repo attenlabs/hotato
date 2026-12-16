@@ -45,6 +45,7 @@
   <a href="{{ base }}/evaluators" {% if section == 'evaluators' %}aria-current="page"{% endif %}>Evaluators</a>
   <a href="{{ base }}/review" {% if section == 'review' %}aria-current="page"{% endif %}>Review</a>
   <a href="{{ base }}/alerts" {% if section == 'alerts' %}aria-current="page"{% endif %}>Alerts</a>
+  <a href="{{ base }}/reports" {% if section == 'reports' %}aria-current="page"{% endif %}>Reports</a>
   <a href="{{ base }}/settings" {% if section == 'settings' %}aria-current="page"{% endif %}>Settings</a>
   {% if ctx is defined and ctx.is_owner and not is_demo(request) %}<a href="/orgs/{{ org.id|urlencode }}/security">Security</a>{% endif %}
   {% if ctx is defined and ctx.role in ('owner', 'auditor') and not is_demo(request) %}<a href="/orgs/{{ org.id|urlencode }}/audit">Audit log</a>{% endif %}

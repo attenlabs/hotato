@@ -462,3 +462,62 @@ def test_failed_webhook_delivery_never_prints_the_webhook_path():
     assert "SECRET" not in text and "T000" not in text
     assert _errors.sanitize_destination("not a url") == "<redacted-url>"
     assert _errors.sanitize_destination("https://host.example") == "https://host.example"
+
+
+# a redirect is never followed
+# =========================================================================
+
+def _redirecting_pair(status):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    hits = {"post": 0, "other": 0}
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            hits["other"] += 1
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *a):
+            pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    target = f"http://127.0.0.1:{other.server_port}/elsewhere-only"
+
+    class First(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            hits["post"] += 1
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            self.send_response(status)
+            self.send_header("Location", target)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    first = HTTPServer(("127.0.0.1", 0), First)
+    for srv in (other, first):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return first, other, hits
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_refused_and_never_followed(status, capsys):
+    first, other, hits = _redirecting_pair(status)
+    try:
+        url = f"http://127.0.0.1:{first.server_port}/services/T0/B0/pathsecret"
+        assert _notify.post_notification(url, {"a": 1}) is False
+        assert hits["other"] == 0                    # the redirect target was never reached
+        why = _notify.deliver_notification(url, {"a": 1})
+    finally:
+        first.shutdown()
+        other.shutdown()
+    assert hits["post"] == 2
+    assert "redirect" in why and str(status) in why
+    err = capsys.readouterr().err
+    assert "redirect" in err
+    for text in (why, err):
+        assert "elsewhere-only" not in text and "pathsecret" not in text

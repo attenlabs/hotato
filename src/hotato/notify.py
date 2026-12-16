@@ -38,6 +38,7 @@ __all__ = [
     "validate_notify_url",
     "validate_notify_urls",
     "post_notification",
+    "deliver_notification",
     "notify_all",
     "build_payload",
     "sweep_payload",
@@ -111,6 +112,34 @@ def signature_header(body: bytes, secrets: Iterable[str], now: float) -> str:
     return ",".join([f"t={t}"] + [f"v1={x}" for x in sigs])
 
 
+class RedirectRefused(urllib.error.URLError):
+    """The address answered with a redirect. Never followed: a followed 301,
+    302 or 303 turns the POST into a GET and drops the message, and a redirect
+    could aim this server at another host. Where it points is not kept."""
+
+    def __init__(self, code: int):
+        super().__init__(f"the address answered with a redirect (HTTP {code}); "
+                         "redirects are not followed")
+        self.code = code
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise RedirectRefused(code)
+
+
+_STD_URLOPEN = urllib.request.urlopen
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+def _open(req, timeout):  # noqa: ANN001
+    """Open ``req`` without following redirects. A replacement
+    ``urllib.request.urlopen`` (an embedder's, or a test's) is honoured."""
+    if urllib.request.urlopen is not _STD_URLOPEN:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return _OPENER.open(req, timeout=timeout)
+
+
 def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
                       secrets: Optional[List[str]] = None) -> bool:
     """POST ``payload`` as JSON to ``url`` with the repo's ``hotato/<version>``
@@ -119,11 +148,20 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
 
     Fail-open: returns ``False`` and logs one stderr warning on ANY network or
     HTTP-level problem (DNS, connection refused, timeout, a non-2xx response,
-    a body that ``json.dumps`` cannot handle) -- never raises. Returns ``True``
+    a redirect (never followed), a body that ``json.dumps`` cannot handle) --
+    never raises. Returns ``True``
     on a successful delivery (any 2xx response). The URL's scheme is still
     checked first and DOES raise (see :func:`validate_notify_url`): that is a
     usage error, not a delivery failure.
     """
+    return deliver_notification(url, payload, timeout, secrets) is None
+
+
+def deliver_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
+                         secrets: Optional[List[str]] = None) -> Optional[str]:
+    """As :func:`post_notification`, but returns None on success and else the
+    reason it failed, in words that name neither a redirect's target nor the
+    secret part of the address."""
     validate_notify_url(url)
     try:
         body = json.dumps(payload).encode("utf-8")
@@ -134,7 +172,7 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
         if secrets:
             headers[SIGNATURE_HEADER] = signature_header(body, secrets, time.time())
         req = urllib.request.Request(url, data=body, method="POST", headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             _errors.read_bounded_http_body(
                 resp,
                 max_bytes=_HTTP_NOTIFY_RESPONSE_MAX_BYTES,
@@ -143,13 +181,14 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
                     f"{_errors.sanitize_destination(url)}"
                 ),
             )
-        return True
+        return None
     except Exception as exc:  # noqa: BLE001 - fail-open by design; see module docstring
+        reason = _errors.sanitize_destinations_in_text(exc)
         sys.stderr.write(
             f"[notify] {_errors.sanitize_destination(url)}: delivery failed, continuing "
-            f"({_errors.sanitize_destinations_in_text(exc)})\n"
+            f"({reason})\n"
         )
-        return False
+        return reason
 
 
 def notify_all(urls: Optional[Iterable[str]], payload: Dict[str, Any],
