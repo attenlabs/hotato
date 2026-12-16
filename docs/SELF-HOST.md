@@ -129,6 +129,28 @@ prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
 Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
 `/demo` answers 404.
 
+## Issues
+
+The Issues page lists faults that keep happening, one line for each agent and
+fault: the agent talked over the caller, kept talking when the caller cut in,
+went silent for a long time, or answered late. Each line shows how many calls
+had the fault out of how many were scored, when it was first and last seen, the
+last eight weeks as bars, and links to the calls with the second the fault
+happened.
+
+Nothing is copied: the list is worked out from the stored calls each time it
+opens, so a deleted call drops out of the count at once. A call whose recording
+could not be measured is not counted as clean; the page shows how many were not
+scored.
+
+An owner or member can mark an issue open, acknowledged or resolved, with an
+optional note. The page keeps who set it and when. A resolved issue opens
+again by itself when the fault appears in a call that started after it was
+resolved, and says so. A viewer can read issues but not change them. Filter by
+state, agent, fault and call dates; sort by calls affected, last seen or first
+seen. The state lives in one small table, `issue_states`, which a newer hotato
+adds to an older database on start.
+
 ## Back up and upgrade
 
 Back up the database and the artifact directory together. To upgrade, stop the

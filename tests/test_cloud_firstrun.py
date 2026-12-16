@@ -108,9 +108,10 @@ def test_nav_order_matches_the_converged_layout():
     page = b.c.get(f"{p}/calls").text
     nav = page.split('<nav class="main"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([A-Za-z ]+)</a>", nav)
-    assert labels[:10] == ["Overview", "Agents", "Calls", "Trends", "Scenarios", "Runs",
+    assert labels[:11] == ["Overview", "Agents", "Calls", "Issues", "Trends", "Scenarios", "Runs",
                            "Evaluators", "Review", "Alerts", "Settings"]
-    for path in ("/", "/agents", "/calls", "/trends", "/scenarios", "/tests", "/evaluators",
+    for path in ("/", "/agents", "/calls", "/issues", "/trends", "/scenarios", "/tests",
+                 "/evaluators",
                  "/review", "/alerts", "/settings"):
         assert f'href="{p}{path}"' in nav
     assert ">Tests<" not in nav

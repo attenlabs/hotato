@@ -17,6 +17,7 @@ from . import (
     deps,
     emailauth,
     enterprise,
+    issues,
     jobs,
     observability,
     oidc,
@@ -97,6 +98,7 @@ def create_app(settings: Optional[Settings] = None, *,
     from . import testset  # CI and schedule page, test-set API; before web
     testset.install(app)
     app.include_router(trends.router)
+    app.include_router(issues.router)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)

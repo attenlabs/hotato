@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Issues - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/issues' %}
+<h1>Issues</h1>
+<p class="sub">Faults that keep happening, one line for each agent and fault. Each is counted from the calls stored here, so the numbers are always current. Mark an issue acknowledged or resolved; a resolved issue opens again by itself when the fault shows up in a later call.</p>
+<nav class="main" aria-label="Issue state">
+  <a href="{{ base }}" {% if not f.state %}aria-current="page"{% endif %}>All ({{ total }})</a>
+  {% for s in states %}<a href="{{ base }}?state={{ s }}" {% if f.state == s %}aria-current="page"{% endif %}>{{ s|capitalize }} ({{ counts[s] }})</a>{% endfor %}
+</nav>
+{% if bad_dates %}<p class="err" role="alert">A date must look like 2026-12-01. It was ignored.</p>{% endif %}
+<form method="get" action="{{ base }}" class="card filters" aria-label="Filter issues">
+  <div class="inline">
+    <div><label for="f-state">State</label><select id="f-state" name="state"><option value="">Any</option>{% for s in states %}<option value="{{ s }}" {% if f.state == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}</select></div>
+    <div><label for="f-agent">Agent</label><select id="f-agent" name="agent"><option value="">Any</option>{% for ref, label in agent_choices %}<option value="{{ ref }}" {% if f.agent == ref %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="f-fault">Fault</label><select id="f-fault" name="fault"><option value="">Any</option>{% for k, w in fault_words.items() %}<option value="{{ k }}" {% if f.fault == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></div>
+    <div><label for="f-since">Calls from</label><input id="f-since" name="since" type="date" value="{{ f.since }}"></div>
+    <div><label for="f-until">Calls to</label><input id="f-until" name="until" type="date" value="{{ f.until }}"></div>
+    <div><label for="f-sort">Sort by</label><select id="f-sort" name="sort">{% for k, w in sorts.items() %}<option value="{{ k }}" {% if f.sort == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></div>
+  </div>
+  <p class="actions"><button type="submit">Apply</button> <a href="{{ base }}">Clear</a></p>
+</form>
+{% if unscored %}<p class="muted small" role="note">{{ unscored }} call{{ '' if unscored == 1 else 's' }} in this range could not be scored. They are not counted as clean and not counted in any issue.</p>{% endif %}
+{% if truncated %}<p class="muted small" role="note">Only the newest calls with faults are counted here.</p>{% endif %}
+{% if rows %}
+<p class="muted small swipe">Swipe the table sideways for every column.</p>
+<div class="card tablewrap">
+<table>
+<caption class="vh">Issues, most calls affected first</caption>
+<thead><tr><th>Issue</th><th>State</th><th class="num">Calls affected</th><th>First seen</th><th>Last seen</th><th>Last {{ 8 }} weeks</th><th>Calls</th></tr></thead>
+<tbody>
+{% for i in rows %}
+<tr>
+<td><a href="{{ base }}/{{ i.key }}">{{ i.title }}</a><div class="muted small">{{ i.agent_label }} <span class="muted">({{ stack_label(i.stack) }})</span></div></td>
+<td><span class="chip {{ {'open': 'fail', 'acknowledged': 'unknown', 'resolved': 'pass'}[i.state] }}">{{ i.state }}</span>{% if i.reopened %}<div class="small">Opened again: seen after it was resolved</div>{% endif %}</td>
+<td class="num">{{ i.n_calls }} of {{ i.scored }} scored{% if i.unscored %}<div class="muted small">{{ i.unscored }} not scored</div>{% endif %}</td>
+<td>{{ fmt_ts(i.first_seen) }}</td><td>{{ fmt_ts(i.last_seen) }}</td>
+<td>{% set bars = spark_bars(i.weekly, 96, 24, 'calls per week') %}{{ bars if bars else i.weekly|sum ~ ' this period' }}<div class="muted small">{{ i.weekly[-1] }} this week, {{ i.weekly[-2] }} last week</div></td>
+<td>{% for c in i.calls[:list_calls] %}<a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id|truncate(18, True, '...') }}{% if c.at_s is not none %} at {{ fmt_num(c.at_s, 1) }} s{% endif %}</a><br>{% endfor %}{% if i.n_calls > list_calls %}<a class="small" href="{{ base }}/{{ i.key }}">All {{ i.n_calls }}</a>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% elif total %}
+<div class="card"><h2>No issues match these filters</h2><p class="muted">{{ total }} issue{{ '' if total == 1 else 's' }} in all. <a href="{{ base }}">Clear the filters</a>.</p></div>
+{% elif n_calls %}
+<div class="card"><h2>No faults found</h2><p class="muted">{{ scored }} scored call{{ '' if scored == 1 else 's' }}{% if unscored %} and {{ unscored }} not scored{% endif %} in this range, none with a talk-over, missed interruption, dead air or slow reply. An issue appears here when a fault is found in a call.</p></div>
+{% else %}
+<div class="card"><h2>No calls yet</h2><p class="muted">Issues are built from scored calls. <a href="/p/{{ project.id }}/onboarding">Connect a platform</a> or <a href="/p/{{ project.id }}/calls">upload a call</a> to start.</p></div>
+{% endif %}
+{% endblock %}
