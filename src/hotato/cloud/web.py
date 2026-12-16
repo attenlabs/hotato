@@ -470,31 +470,81 @@ def _float_or_none(v: str) -> Optional[float]:
     return f if f is None or math.isfinite(f) else None
 
 
+CALL_FILTER_KEYS = ("agent", "since", "incident_type", "only_incidents", "score_below", "q",
+                    "verdict", "tag", "date_from", "date_to", "metric", "metric_op",
+                    "metric_value")
+
+
+def call_filters(agent: str = "", since: str = "7d", incident_type: str = "",
+                 only_incidents: str = "", score_below: str = "", q: str = "",
+                 verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
+                 metric: str = "", metric_op: str = ">", metric_value: str = "") -> dict:
+    """The calls list's filters, as the list page, its CSV download and the
+    bulk actions all read them: ``(search keywords, metric filter, page values)``."""
+    verdict = verdict if verdict in callview.VERDICTS else ""
+    mf = callview.metric_filter(metric, metric_op, metric_value)
+    f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
+             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
+             date_to=date_to, metric=mf[0] if mf else "", metric_op=mf[1] if mf else "",
+             metric_value=metric_value.strip()[:30] if mf else "")
+    keys = dict(q=q, agent=agent, verdict=verdict, incident_type=incident_type, tag=tag,
+                since=since, date_from=date_from, date_to=date_to,
+                only_incidents=bool(only_incidents), score_below=_float_or_none(score_below))
+    return {"f": f, "keys": keys, "metric_f": mf}
+
+
 @router.get("/p/{pid}/calls")
-def calls(request: Request, agent: str = "", since: str = "7d", incident_type: str = "",
-          only_incidents: str = "", score_below: str = "", page: int = 1, q: str = "",
-          verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
+def calls(request: Request, page: int = 1, cf: dict = Depends(call_filters),
           ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
           db: DbSession = Depends(get_db)):
     page = max(1, min(page, 10000))
-    verdict = verdict if verdict in callview.VERDICTS else ""
-    rows, total = callview.search_calls(
-        db, ctx.project.id, q=q, agent=agent, verdict=verdict, incident_type=incident_type,
-        tag=tag, since=since, date_from=date_from, date_to=date_to,
-        only_incidents=bool(only_incidents), score_below=_float_or_none(score_below), page=page)
-    f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
-             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
-             date_to=date_to)
+    f = cf["f"]
+    rows, total = callview.search_calls(db, ctx.project.id, page=page, metric_f=cf["metric_f"],
+                                        **cf["keys"])
     return render(request, "calls.html", **_base(
         request, ctx, user, db, "calls", rows=rows, total=total, page=page, f=f,
         pages=max(1, -(-total // queries.PAGE)), agents=queries.call_filters(db, ctx.project.id),
         since_options=list(queries.SINCE), qs=urlencode({k: v for k, v in f.items() if v}),
         metrics=callview.metric_options(db, ctx.project.id),
+        metric_columns=callview.list_columns(), metric_ops=tuple(callview.METRIC_OPS),
+        csv_limit=callview.CSV_LIMIT,
         tags_all=comments.project_tags(db, ctx.project.id),
         tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
         verdict_of=callview.verdict, chips_of=callview.metric_chips,
         notice=request.query_params.get("notice", "")[:300],
         n_samples=sample_calls(db, ctx)))
+
+
+@router.get("/p/{pid}/calls/export.csv")
+def calls_csv(request: Request, cf: dict = Depends(call_filters),
+              ctx: ProjectCtx = Depends(project_ctx), db: DbSession = Depends(get_db)):
+    """The calls the list's filters match, all of them (not one page), as a CSV
+    file. Cells that could run as a spreadsheet formula are quoted as text."""
+    import csv
+    import io
+
+    found, cut = callview.matching_calls(db, ctx.project.id, metric_f=cf["metric_f"],
+                                         **cf["keys"])
+    tags = comments.call_tags(db, ctx.project.id, [c.id for c in found])
+    names = _agent_names(request, db, ctx)[0]
+
+    def body():
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\r\n")
+        w.writerow(callview.CSV_HEAD)
+        yield buf.getvalue()
+        for c in found:
+            buf.seek(0)
+            buf.truncate()
+            w.writerow(callview.csv_row(c, tags.get(c.id, []), names.get(c.agent_id or "", ""),
+                                        connections.stack_label(c.stack)))
+            yield buf.getvalue()
+
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(body(), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="calls.csv"',
+        "Cache-Control": "private, no-store",
+        "X-Rows": str(len(found)), "X-Cut": "1" if cut else "0"})
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
@@ -2030,6 +2080,60 @@ async def calls_to_testset(request: Request, ctx: ProjectCtx = Depends(writer_ct
         if not created:
             notes.append(f"{c.call_id}: already in the test set.")
     return _testset_done(ctx, request, db, added, notes, user)
+
+
+def _bulk_back(ctx, form, notice: str):
+    """Back to the list with the filters the bulk form was sent from."""
+    from urllib.parse import parse_qsl
+    keep = {k: v for k, v in parse_qsl(str(form.get("back_qs") or "")[:2000])
+            if k in CALL_FILTER_KEYS}
+    return redirect(f"/p/{ctx.project.id}/calls?" + urlencode({**keep, "notice": notice}))
+
+
+def _bulk_calls(db, ctx, form) -> list:
+    pks = list(dict.fromkeys(str(v) for v in form.getlist("call")))[:100]
+    if not pks:
+        return []
+    return list(db.scalars(select(m.Call).where(m.Call.id.in_(pks),
+                                                m.Call.project_id == ctx.project.id)))
+
+
+@router.post("/p/{pid}/calls/tags", dependencies=[Depends(csrf_guard)])
+async def calls_tag(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                    db: DbSession = Depends(get_db)):
+    """Bulk: one tag on each selected call of this project."""
+    form = await request.form()
+    chosen = _bulk_calls(db, ctx, form)
+    if not chosen:
+        return _bulk_back(ctx, form, "Select one or more calls first.")
+    try:
+        tag = comments.normalise_tag(str(form.get("tag") or ""))
+        for c in chosen:
+            comments.add_tag(db, c, tag)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _bulk_back(ctx, form, str(exc))
+    db.commit()
+    return _bulk_back(ctx, form, f"Tagged {len(chosen)} call{'s' * (len(chosen) != 1)} "
+                                 f"\"{tag}\".")
+
+
+@router.post("/p/{pid}/calls/review", dependencies=[Depends(csrf_guard)])
+async def calls_to_review(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Bulk: send each selected call of this project to the review queue."""
+    form = await request.form()
+    chosen = _bulk_calls(db, ctx, form)
+    if not chosen:
+        return _bulk_back(ctx, form, "Select one or more calls first.")
+    new = 0
+    for c in chosen:
+        _item, created = review.flag(db, ctx.project.id, "call", c.id,
+                                     title=f"Call {c.call_id}", user_id=user.id)
+        new += int(created)
+    db.commit()
+    return _bulk_back(ctx, form, f"Sent {len(chosen)} call{'s' * (len(chosen) != 1)} to review"
+                                 f" ({new} new).")
 
 
 @router.post("/p/{pid}/tests/{run_pk}/cases/{case_pk}/testset",
