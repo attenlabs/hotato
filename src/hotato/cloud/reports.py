@@ -63,9 +63,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import db as m
 from . import agents as agents_mod
 from . import counting, emailauth, monitoring, timing
+from . import db as m
 from .deps import (
     ProjectCtx,
     csrf_guard,

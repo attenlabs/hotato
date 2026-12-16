@@ -6,10 +6,7 @@ import datetime as dt
 import time
 from types import SimpleNamespace
 
-import pytest
-
 from hotato.cloud import issues, timing
-from hotato.cloud import db as m
 
 from .test_cloud_issues import add, ago, alice, app, call  # noqa: F401  (fixtures)
 
