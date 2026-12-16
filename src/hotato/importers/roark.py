@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 from ._common import (
+    Described,
     Fields,
     Result,
     as_lines,
@@ -73,7 +74,10 @@ _PERSONA_UNMAPPED = {
     "idleMessageMaxSpokenCount": "idle prompts are a voice-runtime behaviour",
     "idleMessageResetCountOnUserSpeechEnabled": "idle prompts are a voice-runtime behaviour",
 }
-_CUSTOMER_NODES = ("CUSTOMER_TURN", "CUSTOMER_VERBATIM_TURN")
+#: Said word for word. A CUSTOMER_TURN only describes what the customer says
+#: (the API spec's flow-step schema), so it is never spoken as written.
+_VERBATIM_NODES = ("CUSTOMER_VERBATIM_TURN", "CUSTOMER_FIRST_MESSAGE")
+_CUSTOMER_NODES = _VERBATIM_NODES + ("CUSTOMER_TURN",)
 _AGENT_NODES = ("AGENT_TURN",)
 
 
@@ -204,6 +208,8 @@ def convert(raw: Dict[str, Any], result: Result) -> None:
         by_kind.setdefault(kind, []).append((src, doc))
     personas = {as_text(d.get("name")): d for _, d in by_kind.get("persona", [])}
     used_personas: set = set()
+    metric_names = {as_text(d.get(k)) for _, d in by_kind.get("metric", [])
+                    for k in ("name", "slug", "id")} - {""}
 
     # plans: iterations per flow
     repeat_for: Dict[str, int] = {}
@@ -220,8 +226,17 @@ def convert(raw: Dict[str, Any], result: Result) -> None:
                         "field": f"{f.path}.metrics[{as_text(m.get('metric'))}].minPassRate",
                         "value": m["minPassRate"],
                         "reason": "hotato reports pass_rate per criterion; gate on it in CI"})
-        if metrics:
+        names = [as_text(m.get("metric")) if isinstance(m, dict) else as_text(m)
+                 for m in (metrics if isinstance(metrics, list) else [])]
+        missing = [n for n in names if n not in metric_names]
+        if len(missing) < len(names):
             f.mapped.append({"field": f"{f.path}.metrics", "to": "rubrics.json (by name)"})
+        if missing:
+            result.unmapped_top.append({
+                "field": f"{f.path}.metrics", "value": missing,
+                "reason": "no definition in the input (a Roark built-in, or a file left out): add "
+                          "its `kind: metric` file, or judge the call with a hotato pack "
+                          "(`hotato judge packs`)"})
         for fl in flows if isinstance(flows, list) else []:
             fname = as_text(fl.get("flow")) if isinstance(fl, dict) else as_text(fl)
             if isinstance(iters, int) and not isinstance(iters, bool):
@@ -257,6 +272,41 @@ def convert(raw: Dict[str, Any], result: Result) -> None:
                 "reason": f"kind {kind} configures Roark itself, not a test"})
 
 
+def _first_path(graph: List[Any]) -> Tuple[List[Tuple[str, Dict[str, Any]]],
+                                           List[Tuple[str, Dict[str, Any]]]]:
+    """The script's steps in order, and the branches not taken, each with its
+    place in the graph. A step goes on into its ``steps`` (more than one is a
+    branch: the first is followed) or rejoins the step ``mergeIntoNodeIds``
+    names (the flow-step schema in the Roark API spec)."""
+    by_ref: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+
+    def index(nodes: Any, where: str) -> None:
+        for i, n in enumerate(nodes if isinstance(nodes, list) else []):
+            if isinstance(n, dict):
+                for k in ("ref", "nodeId"):
+                    if as_text(n.get(k)):
+                        by_ref.setdefault(as_text(n[k]), (f"{where}[{i}]", n))
+                index(n.get("steps"), f"{where}[{i}].steps")
+
+    index(graph, "")
+    path: List[Tuple[str, Dict[str, Any]]] = []
+    other: List[Tuple[str, Dict[str, Any]]] = []
+    seen: set = set()
+    for i, top in enumerate(graph):
+        at: Optional[Tuple[str, Dict[str, Any]]] = (f"[{i}]", top) if isinstance(top, dict) else None
+        while at is not None and at[0] not in seen:
+            where, node = at
+            seen.add(where)
+            path.append(at)
+            steps = [(f"{where}.steps[{j}]", s) for j, s in enumerate(node.get("steps") or [])
+                     if isinstance(s, dict)]
+            other.extend(steps[1:])
+            merges = node.get("mergeIntoNodeIds") or []
+            at = steps[0] if steps else by_ref.get(as_text(merges[0])) if merges else None
+    # a step the path rejoined is on the path, not a branch left out
+    return path, [(w, n) for w, n in other if w not in seen]
+
+
 def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set,
           repeat_for: Dict[str, int]) -> None:
     name = as_text(flow.get("name")) or "flow"
@@ -276,31 +326,38 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
         notes: List[str] = []
         extra: List[Dict[str, Any]] = []
         graph = f.get("graph") or []
-        says, agent_says = [], []
-        for ni, node in enumerate(graph if isinstance(graph, list) else []):
-            if not isinstance(node, dict):
-                continue
+        says: List[str] = []
+        agent_says: List[str] = []
+        path, other = _first_path(graph if isinstance(graph, list) else [])
+        for where, node in other:
+            extra.append({"field": f"{f.path}.graph{where}", "value": node,
+                          "reason": "another branch of the script: the test follows the first "
+                                    "one; add this one as `branches` in the scenario file "
+                                    "(docs/SIMULATE.md)"})
+        for where, node in path:
             ntype = as_text(node.get("type")).upper()
             content = root.text(node.get("content"), notes)
             if ntype in _CUSTOMER_NODES and content:
-                says.append(content)
+                says.append(content if ntype in _VERBATIM_NODES else Described(content))
             elif ntype in _AGENT_NODES and content:
                 agent_says.append(content)
             else:
-                extra.append({"field": f"{f.path}.graph[{ni}]", "value": node,
+                extra.append({"field": f"{f.path}.graph{where}",
+                              "value": {k: v for k, v in node.items() if k != "steps"},
                               "reason": f"{ntype or 'untyped'} node: hotato's chat caller "
                                         "plays text turns only"})
         if graph:
-            f.mapped.append({"field": f"{f.path}.graph", "to": "case.goal + success_criteria"})
+            f.mapped.append({"field": f"{f.path}.graph", "to": "case.script + case.success_criteria"})
         for k in ("branchingMode", "adherence", "offScript"):
             if f.has(k):
                 f.note_unmapped(k, flow[k], "script-following mode has no hotato equivalent")
-        goal = ("Say these lines in order, one per turn:\n"
-                + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(says))) if says else ""
+        head = ("Take these turns in order:\n" if any(isinstance(s, Described) for s in says)
+                else "Say these lines in order, one per turn:\n")
+        goal = (head + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(says))) if says else ""
         criteria = flow_exp + [f"The agent covers: {a}" for a in agent_says]
         result.add_case(source_id=as_text(flow.get("id")) or name, name=title,
                         persona="A caller following a fixed script.", goal=goal,
-                        success_criteria=criteria, repeat=repeat, fields=f,
+                        success_criteria=criteria, script=says, repeat=repeat, fields=f,
                         extra_unmapped=extra, notes=notes)
         return
 
@@ -317,7 +374,7 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
         if env:
             persona = extend_persona(persona, f" Environment: {env}.", [("environment", env)])
         prompt = root.text(happy.get("prompt", to="case.goal"), notes)
-        opening = root.text(happy.get("openingLine", to="case.goal"), notes)
+        opening = root.text(happy.get("openingLine", to="case.script"), notes)
         exp = as_lines(happy.get("expectations", to="case.success_criteria"))
         for k in ("holdMode", "holdInstructions", "holdMaxSeconds"):
             if happy.has(k):
@@ -325,7 +382,8 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
         f.absorb(happy)
         result.add_case(source_id=as_text(flow.get("id")) or name, name=title,
                         persona=persona, goal=_goal(prompt, opening),
-                        success_criteria=flow_exp + exp, repeat=repeat, fields=f,
+                        success_criteria=flow_exp + exp, script=[opening], repeat=repeat,
+                        fields=f,
                         extra_unmapped=extra, notes=notes)
     else:
         result.unmapped_top.extend(f.finish()[1])
@@ -339,7 +397,7 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
         if env:
             persona = extend_persona(persona, f" Environment: {env}.", [("environment", env)])
         prompt = root.text(ef.get("prompt", to="case.goal"), notes)
-        opening = root.text(ef.get("openingLine", to="case.goal"), notes)
+        opening = root.text(ef.get("openingLine", to="case.script"), notes)
         exp = as_lines(ef.get("expectations", to="case.success_criteria"))
         include = ef.get("includeFlowExpectations", to="case.success_criteria")
         criteria = (flow_exp if include is not False else []) + exp
@@ -349,6 +407,7 @@ def _flow(flow: Dict[str, Any], personas, root: _Root, result: Result, used: set
         result.add_case(source_id=f"{as_text(flow.get('id')) or name}#{ename}",
                         name=f"{title} / {ename}", persona=persona,
                         goal=_goal(prompt, opening), success_criteria=criteria,
+                        script=[opening],
                         repeat=repeat, fields=ef, extra_unmapped=extra, notes=notes)
 
 

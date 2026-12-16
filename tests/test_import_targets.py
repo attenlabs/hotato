@@ -1,7 +1,8 @@
 """What ``hotato import`` writes runs on today's commands, with no network.
 
-Each vendor's import is run through the CLI, then every file it wrote is fed
-to the command that reads it: ``suite run`` on suite.json, ``simulate`` on each
+Each vendor's import is run through the CLI, the caller lines it asks for are
+written into the fields it names, then every file it wrote is fed to the command
+that reads it: ``suite run`` on suite.json, ``simulate`` on each
 scenario (and ``--persona`` on each persona file), ``judge run --rubrics`` on
 rubrics.json and each test's rubrics file, ``judge assert --assertions`` on
 assertions.json, and ``simulate --chat`` against a local fake agent whose
@@ -59,6 +60,19 @@ def _run(argv, capsys):
     return rc, cap.out, cap.err
 
 
+def _write_caller_lines(rep):
+    """What the user does: write the words in each file and field the report names."""
+    for row in rep["cases"]:
+        for need in row.get("needs_caller_lines") or []:
+            path = row["files"]["scenario"]
+            doc = json.loads(open(path, encoding="utf-8").read())
+            turn = int(need["field"].split("[")[1].split("]")[0])
+            assert need["field"] == f"caller.script[{turn}].say"
+            doc["caller"]["script"][turn]["say"] = "Hi, I need some help please."
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+
+
 def _import(vendor, home, capsys):
     out = home / vendor
     rc, text, err = _run(["import", vendor, os.path.join(FIX, vendor), "--out", str(out),
@@ -73,18 +87,22 @@ def test_every_imported_file_runs_on_its_command(vendor, home, capsys):
     written = [c for c in rep["cases"] if c["status"] == "written"]
     assert written, "every fixture has at least one complete test"
 
-    # suite.json -> hotato suite run (offline: the scripted caller and the mock agent)
+    _write_caller_lines(rep)
+
+    # suite.json -> hotato suite run (offline: the scripted caller and the mock agent):
+    # every file loads and every check is counted, and none of it is a verdict
     rc, text, err = _run(["suite", "run", str(out / "suite.json"), "--agent", "my-agent",
                           "--no-registry", "--format", "json"], capsys)
-    assert rc == 0, text + err
+    assert rc == 2, text + err
     suite = json.loads(text)
     assert len(suite["tests"]) == len(written)
     for t in suite["tests"]:
-        assert t["success"]["passed"], t
-        n_rubrics = len(json.loads(open(out / "tests" / f"{t['test_id']}.test.json",
-                                        encoding="utf-8").read())["assertions"]["rubric"])
-        if n_rubrics:  # the fake local judge scored every criterion
-            assert t["rubric_summary"]["pass"] == n_rubrics, t["rubric_summary"]
+        assert t["status"] == "not_scored" and not t["success"]["passed"], t
+        lanes = json.loads(open(out / "tests" / f"{t['test_id']}.test.json",
+                                encoding="utf-8").read())["assertions"]
+        assert t["counts"]["valid"] >= 1
+        assert t["checks"]["model_judged"] == len(lanes["rubric"])
+        assert t["checks"]["inconclusive"] == len(lanes["deterministic"])
 
     # each scenario -> hotato simulate; each persona file -> simulate --persona
     for row in written:

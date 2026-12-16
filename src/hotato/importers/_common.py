@@ -22,7 +22,7 @@ import io
 import json
 import os
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..errors import open_regular as _open_regular
 from ..errors import require_regular_file as _require_regular_file
@@ -390,6 +390,11 @@ def as_lines(value: Any) -> List[str]:
     return [p for p in parts if p]
 
 
+class Described(str):
+    """A caller turn the source only describes ("Takes the first slot"): its place
+    in the script is kept, and its words are left for the user to write."""
+
+
 class PersonaText(str):
     """A persona string that keeps the name and labelled traits it was built
     from, so the writer can also emit a ``hotato persona`` file."""
@@ -431,13 +436,14 @@ def extend_persona(persona: str, suffix: str, traits: List[Tuple[str, Any]] = ()
 _VAR_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
 
 
-def close_variables(case: Dict[str, Any], notes: List[str]) -> None:
+def close_variables(case: Dict[str, Any], notes: List[str],
+                    script: Sequence[str] = ()) -> None:
     """A ``{{name}}`` with no value cannot be rendered. A vendor
     template can carry placeholders filled at run time; give each a visible
     ``<name>`` value and say so in the report."""
     variables = case.setdefault("variables", {})
-    for key in ("persona", "goal"):
-        for name in _VAR_RE.findall(case.get(key) or ""):
+    for text in (case.get("persona"), case.get("goal"), *script):
+        for name in _VAR_RE.findall(text or ""):
             if name not in variables:
                 variables[name] = f"<{name}>"
                 notes.append(f"placeholder {{{{{name}}}}} has no value in the source; "
@@ -463,12 +469,19 @@ class Result:
                  success_criteria: Optional[List[str]] = None,
                  forbidden: Optional[List[str]] = None,
                  expected_tool_calls: Optional[List[Any]] = None,
+                 script: Optional[List[str]] = None,
                  max_turns: Optional[int] = None, repeat: Optional[int] = None,
                  variables: Optional[Dict[str, Any]] = None,
                  fields: Optional[Fields] = None,
                  extra_unmapped: Optional[List[Dict[str, Any]]] = None,
                  notes: Optional[List[str]] = None) -> None:
+        """``script`` is the caller's own words from the source (an opening line or
+        scripted turns, in order), with a :class:`Described` for a turn the source
+        only describes. Leave it out when the source gives no words at all: the
+        writer then asks for an opening line instead of speaking the description."""
         notes = list(notes or [])
+        lines = [ln if isinstance(ln, Described) else ln.strip()
+                 for ln in script or [] if ln.strip()]
         source_persona = persona if isinstance(persona, PersonaText) else None
         case: Dict[str, Any] = {"name": name.strip() or source_id or "test"}
         if not persona.strip():
@@ -476,7 +489,8 @@ class Result:
             notes.append("the source has no persona; a generic caller was written")
         if not goal.strip():
             goal = "Complete the call."
-            notes.append("the source has no caller goal; a generic goal was written")
+            if not lines:
+                notes.append("the source has no caller goal; a generic goal was written")
         case["persona"] = persona.strip()
         case["goal"] = goal.strip()
         if success_criteria:
@@ -491,12 +505,12 @@ class Result:
             case["repeat"] = repeat
         if variables:
             case["variables"] = {str(k): as_text(v) for k, v in variables.items()}
-        close_variables(case, notes)
+        close_variables(case, notes, lines)
         mapped, unmapped = fields.finish() if fields is not None else ([], [])
         unmapped = unmapped + list(extra_unmapped or [])
         self.cases.append({"source_id": str(source_id), "case": case,
                            "mapped": mapped, "unmapped": unmapped, "notes": notes,
-                           "persona": source_persona})
+                           "persona": source_persona, "script": lines})
 
     def add_assertion(self, item: Dict[str, Any]) -> None:
         self.assertions.append(item)

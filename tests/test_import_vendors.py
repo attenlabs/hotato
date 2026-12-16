@@ -67,10 +67,28 @@ def _cases(out):
         if row["status"] != "written":
             continue
         test = CT.load_conversation_test_file(row["files"]["test"])
-        scn = SCN.load_scenario_file(row["files"]["scenario"])
+        scn = _load_scenario(row)
         test["_name"] = row["name"]
         cases[row["name"]] = _case(test, scn)
     return cases
+
+
+def _load_scenario(row):
+    """Hotato's own loader takes the scenario as written, or names the empty caller
+    line the report asks the user to write; with it written, the file loads."""
+    path = row["files"]["scenario"]
+    needs = row.get("needs_caller_lines")
+    if not needs:
+        return SCN.load_scenario_file(path)
+    with pytest.raises(SCN.NeedsCallerLine) as exc:
+        SCN.load_scenario_file(path)
+    assert exc.value.field == needs[0]["field"]
+    raw = json.loads(open(path, encoding="utf-8").read())
+    filled = json.loads(json.dumps(raw))
+    for turn in filled["caller"]["script"]:
+        turn["say"] = turn["say"] or "words"
+    SCN.validate_scenario_doc(filled)
+    return raw
 
 
 def _unmapped(rep):
@@ -95,8 +113,10 @@ def _check_native(out):
     if rep["summary"]["tests_written"]:
         suite, base = SR.load_suite_file(str(out / "suite.json"))
         for path in SR.resolve_test_refs(suite["tests"], base):
-            test = CT.load_conversation_test_file(path)
-            SCN.load_scenario_file(SR._scenario_path_for(test, path))
+            CT.load_conversation_test_file(path)
+        for row in rep["cases"]:
+            if row["status"] == "written":
+                _load_scenario(row)
     return rep
 
 
@@ -170,6 +190,8 @@ def test_roark_config_dir(tmp_path, yaml_mode):
     assert edge["success_criteria"] == ["Agent offers to escalate rather than arguing"]
     scripted = cases["hours-check"]
     assert "What time do you open on Saturday?" in scripted["goal"]
+    assert scripted["script"] == [""]  # a CUSTOMER_TURN describes the turn; it is not spoken
+    assert edge["script"] == [""]
     assert scripted["success_criteria"] == ["The agent covers: Saturday hours are nine to one."]
     rubrics = load_rubrics_file(str(out / "rubrics.json"))
     assert [r["id"] for r in rubrics] == ["refund-policy-accuracy"]
@@ -223,6 +245,8 @@ def test_coval_csv_and_api_json(tmp_path):
     assert csv_case["success_criteria"] == ["Confirms identity first", "Offers Thursday slots"]
     assert csv_case["variables"]["topic"] == "reschedule"
     cancel = [c for c in cases if c["goal"] == "User: I want to cancel my plan"][0]
+    assert cancel["script"] == ["I want to cancel my plan"]  # labelled as the user's words
+    assert csv_case["script"] == [""]
     assert cancel["success_criteria"] == ["Asks why", "Offers retention discount"]
     api_case = [c for c in cases if c["name"] == "reschedule"][0]
     assert "The agent's answer matches: Thursday 9am booked" in api_case["success_criteria"]
@@ -277,7 +301,8 @@ def test_vapi_simulations_evals_and_tests(tmp_path):
     assert sim["goal"].startswith("Ask to move your Tuesday booking")
     assert "Hello, is this the clinic?" in sim["goal"]  # the personality's first message
     assert "The booking was moved to Thursday: yes" in sim["success_criteria"]
-    assert any("so_99" in c for c in sim["success_criteria"])
+    assert not any("so_99" in c for c in sim["success_criteria"])  # an id cannot be judged
+    assert "scenario[].evaluations[].structuredOutputId" in _unmapped(rep)
     assert "Ask opening hours" in cases  # a scenario no simulation uses still imports
     assert sim["script"] == ["Hello, is this the clinic?"]
     ev = cases["greeting"]
@@ -313,6 +338,8 @@ def test_vapi_api_tolerates_missing_test_suite_endpoint(tmp_path):
         path = urlparse(url).path
         if path == "/test-suite":
             raise _HTTPStatusError("HTTP 404 from https://api.vapi.ai/test-suite", 404)
+        if path.startswith("/structured-output/"):
+            raise _HTTPStatusError("HTTP 404 from https://api.vapi.ai" + path, 404)
         return kinds[path]
 
     rep = I.run_import("vapi", api=True, env={"VAPI_API_KEY": "vk"}, out=str(tmp_path / "o"),
@@ -434,7 +461,7 @@ def test_cli_import_text_and_json(tmp_path, capsys):
                      "--out", str(out)]) == 0
     text = capsys.readouterr().out
     assert "NOT mapped" in text and "agents[].system_prompt" in text
-    assert "hotato suite run " in text and "hotato simulate " in text
+    assert "hotato suite run is offline" in text and "hotato simulate " in text
     assert "hotato judge run --rubrics " in text
     assert "hotato test run" not in text
     # a second run into the same directory is refused without --force

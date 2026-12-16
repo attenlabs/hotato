@@ -92,6 +92,12 @@ def test_summary_all_pass_suite():
     assert "### Failure headline" not in md
 
 
+def test_summary_of_a_suite_with_nothing_scored_is_inconclusive():
+    doc = {"counts": {"tests": 1, "not_scored_tests": 1}, "dimensions": {}}
+    assert summary._suite_status(doc, 2) == "inconclusive"
+    assert "1 not scored" in " ".join(summary._suite_header(doc))
+
+
 def test_summary_mixed_fail_suite():
     doc = _recorded("suite-run.mixed-fail.json")
     md, status = _render(doc, 1)

@@ -374,12 +374,17 @@ def _lane_suite(suite_path: str, agent: str) -> Dict[str, Any]:
         "passed_tests": res["counts"]["passed_tests"],
         "failed_tests": res["counts"]["failed_tests"],
         "refused_tests": res["counts"]["refused_tests"],
+        "not_scored_tests": res["counts"]["not_scored_tests"],
         "simulator_invalid": res["counts"]["simulator_invalid"],
     }
-    if res["exit_code"] == 0:
-        verdict = VERDICT_PASS
-    elif res["exit_code"] == 1:
+    if res["exit_code"] == 1:
         verdict = VERDICT_FAIL
+    elif not res["checks"]["scored"] and not res["counts"]["refused_tests"]:
+        # Nothing could be scored: not a pass, even under a policy that lets an
+        # INCONCLUSIVE check through (suite run exits 0 there).
+        verdict = VERDICT_INCONCLUSIVE
+    elif res["exit_code"] == 0:
+        verdict = VERDICT_PASS
     else:
         verdict = VERDICT_REFUSED
     return _lane("suite", verdict, counts, evidence)

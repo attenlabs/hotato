@@ -98,13 +98,11 @@ _SITE_URL = "https://hotato.dev/"
 
 # Positioning markers the public surfaces MUST carry (the current identity) and
 # MUST NOT carry (retired overclaim / stale product identity). Kept in lockstep
-# with the 2026-12-03 promise "Find the calls where your voice agent broke.
-# Keep them fixed." (tests/test_positioning_lockstep.py pins the same line
-# across the repo). The PyPI summary carries it from the first release after
-# that date.
+# with the headline "Your voice agent talks over people.", which opens the PyPI
+# summary (pyproject.toml) and is the site's h1.
 _RETIRED_OVERCLAIM = "everything you use a hosted platform for"
-_REQUIRED_PYPI_SUMMARY = "find the calls where your voice agent broke"
-_REQUIRED_SITE_MARKER = "call forensics and regression guards for AI agents"
+_REQUIRED_PYPI_SUMMARY = "your voice agent talks over people"
+_REQUIRED_SITE_MARKER = "Your voice agent talks over people."
 _STALE_TITLE_MARKER = "regression testing for voice agents"
 
 

@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+from hotato import prove
 from hotato import suite_run as SR
 from hotato.fleet.registry import Registry
 
@@ -216,6 +217,9 @@ def test_report_policy_does_not_gate_inconclusive(tmp_path):
     doc, base = SR.load_suite_file(p)
     res = SR.run_suite(doc, base, agent_id="agent-under-test", release_id="rc")
     assert res["exit_code"] == 0  # report policy: INCONCLUSIVE does not gate
+    # ... but nothing was scored, so it is no pass, and prove never calls it one.
+    assert res["counts"]["passed_tests"] == 0 and res["checks"]["scored"] == 0
+    assert prove._lane_suite(p, "agent-under-test")["verdict"] == prove.VERDICT_INCONCLUSIVE
 
 
 # =========================================================================

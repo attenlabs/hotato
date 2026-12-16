@@ -113,7 +113,7 @@ def test_xlsx_reader_refuses_non_zip(tmp_path):
 def test_writer_validates_and_splits_incomplete(tmp_path):
     r = C.Result("demo", "src.json")
     r.add_case(source_id="1", name="Has criterion", persona="A caller",
-               goal="Book {{slot}}", success_criteria=["books it"])
+               goal="Book a slot", script=["Book {{slot}}"], success_criteria=["books it"])
     r.add_case(source_id="2", name="No criterion", persona="A caller", goal="Chat")
     r.add_assertion(C.phrase_assertion("no-swear", regex="damn", absent=True))
     r.add_rubric(C.judge_rubric("polite", "Was the agent polite?"), "m1")

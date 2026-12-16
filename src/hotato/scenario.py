@@ -73,6 +73,23 @@ VERSION = 1
 
 DEFAULT_SPEAKING_RATE = 1.0
 
+#: The ``goal.type`` ``hotato import`` writes.
+IMPORTED_GOAL_TYPE = "imported"
+
+
+class NeedsCallerLine(ValueError):
+    """A caller turn has an empty ``say``. ``hotato import`` writes it that way
+    when the source describes the caller and gives no words; the person fills in
+    ``field``."""
+
+    def __init__(self, index: int) -> None:
+        self.field = f"caller.script[{index}].say"
+        what = ("this scenario needs the caller's opening line. Write there, in the caller's own "
+                "words, the first thing the caller says (goal.target says what the caller wants)"
+                if index == 0 else
+                "write there, in the caller's own words, what the caller says at that turn")
+        super().__init__(f"{self.field} is empty: {what}; it must be a non-empty string")
+
 # The OPTIONAL ``persona`` block's members and the closed set of interruption
 # styles it may declare (see :func:`_validate_persona`).
 PERSONA_FIELDS = ("name", "version", "accent", "speaking_rate", "interruption",
@@ -287,6 +304,8 @@ def _validate_caller(caller: Any) -> None:
     if not isinstance(script, list) or not script:
         raise ValueError("caller.script is required and must be a non-empty list of turns")
     for idx, turn in enumerate(script):
+        if isinstance(turn, dict) and turn.get("say") == "":
+            raise NeedsCallerLine(idx)
         _validate_turn(idx, turn)
     _validate_behavior(caller.get("behavior"))
 

@@ -4,8 +4,10 @@ Each imported test becomes:
 
 * ``scenarios/NNN-<name>.scenario.json``: a ``hotato.scenario.v1`` scripted
   caller (``hotato simulate``; ``--chat URL`` drives your agent with it). The
-  caller's lines come from the source's scripted turns, or its goal as the
-  opening line. ``{{name}}`` placeholders become scenario variables.
+  caller's lines are the source's opening line or scripted turns. A source that
+  only describes the caller, or one of its turns, has no words to say: that
+  turn's ``say`` is left empty and the report names the field to fill
+  (``needs_caller_lines``); the description stays in ``goal.target``. ``{{name}}`` placeholders become scenario variables.
   Expected tool calls become the scenario's ``agent_mock`` (the mock agent the
   offline ``hotato suite run`` plays).
 * ``tests/NNN-<name>.test.json``: a ``hotato.conversation-test.v1`` that
@@ -35,7 +37,16 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._common import ImportInputError, PersonaText, Result, as_text, slug, unique_id
+from ..scenario import IMPORTED_GOAL_TYPE
+from ._common import (
+    Described,
+    ImportInputError,
+    PersonaText,
+    Result,
+    as_text,
+    slug,
+    unique_id,
+)
 
 REPORT_KIND = "hotato.import-report"
 REPORT_VERSION = 1
@@ -59,7 +70,8 @@ _RETARGET = (
     ("case.variables", "scenario variables + test caller.facts"),
     ("case.persona", "test caller.persona + personas/*.json"),
     ("case.repeat", "scenario variation_matrix.repetitions + test repetitions"),
-    ("case.goal", "scenario caller.script + test caller.goal"),
+    ("case.script", "scenario caller.script"),
+    ("case.goal", "scenario goal.target + test caller.goal"),
     ("case.name", "test and scenario name"),
 )
 
@@ -70,7 +82,7 @@ _RETARGET = (
 
 def caller_lines(goal: str) -> Tuple[List[str], bool]:
     """The scripted caller's lines from a case goal, and whether the source
-    scripted them (``False``: the goal is a description, said as the opener).
+    scripted them (``False``: the goal is a description, not something to say).
     Scripted turns, a replayed transcript's caller turns, a single line to say
     and an opening line are the source's own words."""
     if goal.startswith(_SAY_MANY):
@@ -225,16 +237,23 @@ def _tool_calls(case: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def build_documents(case: Dict[str, Any], stem: str, notes: List[str]
+def build_documents(case: Dict[str, Any], stem: str, notes: List[str],
+                    script_lines: Optional[List[str]] = None
                     ) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
-    """The scenario, conversation-test and rubric objects for one case."""
+    """The scenario, conversation-test and rubric objects for one case. With no
+    caller words in the source the script is one empty line for the user to fill; a
+    turn the source only describes is an empty line too."""
     variables = {k: str(v) for k, v in (case.get("variables") or {}).items()}
-    lines, scripted = caller_lines(case["goal"])
+    lines, scripted = (script_lines, True) if script_lines else caller_lines(case["goal"])
     if not scripted:
-        notes.append("the source describes the caller's goal, not its words: the scripted "
-                     "caller says the goal as its opening line; edit caller.script")
+        lines = [Described(case["goal"])]
     used: Dict[str, str] = {}
-    script = [{"say": _template(ln, variables, used)} for ln in lines]
+    script = [{"say": "" if isinstance(ln, Described) else _template(ln, variables, used)}
+              for ln in lines]
+    empty = [f"caller.script[{i}].say" for i, t in enumerate(script) if not t["say"]]
+    if empty:
+        notes.append("the source describes the caller there and gives no words, so no line was "
+                     "written: put what the caller says in " + ", ".join(empty))
     unsaid = sorted(k for k in variables if k not in used)
     if unsaid:
         notes.append("variables the caller never says are kept as the test's caller.facts, "
@@ -245,7 +264,7 @@ def build_documents(case: Dict[str, Any], stem: str, notes: List[str]
 
     scenario: Dict[str, Any] = {
         "kind": "hotato.scenario", "version": 1, "id": stem, "seed": 0,
-        "goal": {"type": "imported", "target": case["goal"]},
+        "goal": {"type": IMPORTED_GOAL_TYPE, "target": case["goal"]},
         "facts": {},
         "caller": {"script": script, "behavior": {"backchannels": {"probability": 0.0}}},
     }
@@ -286,7 +305,10 @@ def validate_documents(scenario: Dict[str, Any], test: Dict[str, Any],
     from ..assert_ import validate_assertions_doc
     from ..rubric import validate_rubric_object
 
-    SCN.validate_scenario_doc(_copy(scenario))
+    scn = _copy(scenario)
+    for turn in scn["caller"]["script"]:
+        turn["say"] = turn["say"] or "x"  # left for the user to write
+    SCN.validate_scenario_doc(scn)
     CT.validate_conversation_test_doc(_copy(test))
     if test["assertions"]["deterministic"]:
         validate_assertions_doc(_copy({"version": 1,
@@ -334,6 +356,9 @@ def _write(path: str, doc: Any) -> None:
     os.replace(tmp, path)
 
 
+_DRAFT = "incomplete/*.json (a draft, not a test yet)"
+
+
 def _retarget(to: str) -> str:
     for prefix, new in _RETARGET:
         if to.startswith(prefix):
@@ -341,7 +366,42 @@ def _retarget(to: str) -> str:
     return to
 
 
-def _split_mapped(entry: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
+def _landed(to: str, field: str, case: Dict[str, Any], scenario: Optional[Dict[str, Any]],
+            files: Dict[str, Optional[str]]) -> str:
+    """Where one source field really landed for this case: only files that were
+    written for it, and only the parts of them that hold the field."""
+    out: List[str] = []
+    for part in to.split(" + "):
+        if scenario is None:
+            places = [_DRAFT if part.startswith("case.") else part]
+        else:
+            places = _retarget(part).split(" + ")
+        for p in places:
+            if scenario is not None:
+                if p.startswith("personas/") and not files.get("persona"):
+                    continue
+                if p.startswith("scenario variables") and not _is_said(field, case, scenario):
+                    continue
+                if p.startswith("scenario variation_matrix") and "variation_matrix" not in scenario:
+                    continue
+            if p not in out:
+                out.append(p)
+    return " + ".join(out)
+
+
+def _is_said(field: str, case: Dict[str, Any], scenario: Dict[str, Any]) -> bool:
+    """Does a value of this field reach the scenario's variables? Only the ones the
+    caller says do; a ``<name>`` placeholder is hotato's, not the source's."""
+    said = {k.lower() for k, v in (scenario.get("variables") or {}).items() if v != [f"<{k}>"]}
+    key = field.rsplit(".", 1)[-1].lower()
+    if key in {k.lower() for k in case.get("variables") or {}}:
+        return key in said
+    return bool(said)
+
+
+def _split_mapped(entry: Dict[str, Any], scenario: Optional[Dict[str, Any]],
+                  files: Dict[str, Optional[str]]
+                  ) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
     """The case's mapped rows in today's file terms; a field that only fed a
     turn cap moves to unmapped (a scenario's turns are its script)."""
     mapped, unmapped = [], list(entry["unmapped"])
@@ -351,7 +411,8 @@ def _split_mapped(entry: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Dic
                              "reason": "a scenario's turn count is its caller script; "
                                        "scenario.v1 has no turn cap"})
         else:
-            mapped.append({"field": m["field"], "to": _retarget(m["to"])})
+            mapped.append({"field": m["field"], "to": _landed(m["to"], m["field"],
+                                                              entry["case"], scenario, files)})
     return mapped, unmapped
 
 
@@ -392,23 +453,23 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
     persona_paths: Dict[str, str] = {}
     persona_names: set = set()
     suite_tests: List[str] = []
-    n_ok = n_incomplete = 0
+    n_ok = n_incomplete = n_needs_line = 0
     for idx, entry in enumerate(result.cases, start=1):
         case = entry["case"]
         base = slug(case["name"])
         stem = f"{idx:03d}-{unique_id(base, names_taken)}"
         notes = list(entry["notes"])
-        mapped, unmapped = _split_mapped(entry)
         row: Dict[str, Any] = {"source_id": entry["source_id"], "name": case["name"],
-                               "mapped": mapped, "unmapped": unmapped, "notes": notes}
+                               "mapped": [], "unmapped": [], "notes": notes}
         try:
             sim_test.parse_case(_copy(case), stem, default_name=base)
-            scenario, test, rubrics = build_documents(case, stem, notes)
+            scenario, test, rubrics = build_documents(case, stem, notes, entry.get("script"))
             validate_documents(scenario, test, rubrics)
         except ValueError as exc:
             reason = str(exc).split(": ", 1)[-1]
             path = os.path.join(out_dir, "incomplete", stem + ".json")
             _write(path, {"reason": reason, "draft_case": case})
+            row["mapped"], row["unmapped"] = _split_mapped(entry, None, {})
             row.update(status="incomplete", reason=reason, files={"incomplete": path})
             n_incomplete += 1
             report_cases.append(row)
@@ -425,8 +486,15 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
         persona = _persona_file(entry, out_dir, persona_paths, persona_names, notes)
         if persona:
             files["persona"] = persona
+        row["mapped"], row["unmapped"] = _split_mapped(entry, scenario, files)
         suite_tests.append(f"tests/{stem}.test.json")
         row.update(status="written", files=files)
+        described = entry.get("script") or [case["goal"]]
+        needs = [{"field": f"caller.script[{i}].say", "source_says": str(described[i])}
+                 for i, t in enumerate(scenario["caller"]["script"]) if not t["say"]]
+        if needs:
+            row["needs_caller_lines"] = needs
+            n_needs_line += 1
         n_ok += 1
         report_cases.append(row)
 
@@ -468,7 +536,11 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
     mapped_fields: Dict[str, str] = {}
     for row in report_cases + report_rubrics:
         for m in row["mapped"]:
-            mapped_fields.setdefault(_norm_field(m["field"]), m["to"])
+            # One field can land in different places in different tests: name each.
+            key = _norm_field(m["field"])
+            places = mapped_fields[key].split(" + ") if key in mapped_fields else []
+            places += [p for p in m["to"].split(" + ") if p not in places]
+            mapped_fields[key] = " + ".join(places)
 
     report = {
         "kind": REPORT_KIND, "version": REPORT_VERSION,
@@ -476,6 +548,7 @@ def validate_and_write(result: Result, out_dir: str, *, force: bool = False) -> 
         "summary": {
             "tests": len(result.cases), "tests_written": n_ok,
             "tests_incomplete": n_incomplete,
+            "tests_needing_caller_lines": n_needs_line,
             "personas": len(persona_paths),
             "assertions": len(result.assertions), "rubrics": len(result.rubrics),
             "fields_mapped": len(mapped_fields),
@@ -565,8 +638,9 @@ def render_summary(report: Dict[str, Any]) -> str:
         lines.append(f"  {s['tests_written']} scenario(s) in {os.path.join(out, 'scenarios')}/ "
                      f"and test(s) in {os.path.join(out, 'tests')}/, listed in {files['suite']}")
     if s["tests_incomplete"]:
-        lines.append(f"  {s['tests_incomplete']} incomplete (no success condition in the "
-                     f"source): {os.path.join(out, 'incomplete')}/")
+        lines.append(f"  {s['tests_incomplete']} incomplete, not in the suite (no success "
+                     f"criterion hotato can judge): {os.path.join(out, 'incomplete')}/; add one "
+                     "in the source and import again")
     if s["personas"]:
         lines.append(f"  {s['personas']} persona file(s) in {os.path.join(out, 'personas')}/")
     if s["assertions"]:
@@ -586,15 +660,60 @@ def render_summary(report: Dict[str, Any]) -> str:
     for w in report["warnings"]:
         lines.append(f"note: {w}")
     lines.append(f"report: {os.path.join(out, 'import-report.json')}")
-    if s["tests_written"]:
-        first = next(c for c in report["cases"] if c["status"] == "written")["files"]
-        lines.append("next:")
-        lines.append(f"  hotato suite run {files['suite']} --agent my-agent --no-registry")
-        lines.append(f"  hotato simulate {first['scenario']} --chat http://127.0.0.1:8080/chat "
-                     "--out sim")
-        if first.get("rubrics"):
-            lines.append(f"  hotato judge run --rubrics {first['rubrics']} "
-                         "--transcript sim/chat-transcript.json")
-    elif files["rubrics"]:
-        lines.append(f"next: hotato judge run --rubrics {files['rubrics']} --transcript CALL.json")
+    lines += _next_steps(report)
     return "\n".join(lines) + "\n"
+
+
+_SHOWN = 5
+
+
+def _next_steps(report: Dict[str, Any]) -> List[str]:
+    """The shortest true route to a first result on the user's own agent. Nothing
+    here runs the imported files against a mock and calls that a result."""
+    cases = [c for c in report["cases"] if c["status"] == "written"]
+    needy = [c for c in cases if c.get("needs_caller_lines")]
+    ready = [c for c in cases if not c.get("needs_caller_lines")]
+    rubrics_file = report["files"]["rubrics"]
+    lines: List[str] = []
+    if needy:
+        opening = all(c["needs_caller_lines"][0]["field"] == "caller.script[0].say"
+                      for c in needy)
+        lines.append(("NEEDS AN OPENING LINE" if opening else "NEEDS THE CALLER'S WORDS")
+                     + f": {len(needy)} of {len(cases)} test(s). The source describes the caller "
+                     "there but not what the caller says, and no line was made up.")
+        lines.append("  Write the caller's words in the field named under each file (add more "
+                     "turns after it if the call needs them):")
+        for c in needy[:_SHOWN]:
+            lines.append(f"    {c['files']['scenario']}")
+            for need in c["needs_caller_lines"][:_SHOWN]:
+                says = " ".join(need["source_says"].split())
+                lines.append(f"      {need['field']}  (source: "
+                             + (says if len(says) <= 90 else says[:90] + "...") + ")")
+            if len(c["needs_caller_lines"]) > _SHOWN:
+                lines.append(f"      and {len(c['needs_caller_lines']) - _SHOWN} more turn(s)")
+        if len(needy) > _SHOWN:
+            lines.append(f"    and {len(needy) - _SHOWN} more: needs_caller_lines in "
+                         "import-report.json")
+    lines.append("next, for a first result on your own agent:")
+    lines.append("  hotato check CALL.wav")
+    lines.append("    fastest: a recording of one of its calls, no endpoint and no imported file "
+                 "needed")
+    if not cases:
+        if rubrics_file:
+            lines.append(f"  hotato judge run --rubrics {rubrics_file} --transcript CALL.json")
+            lines.append("    scores a call's transcript with the imported metrics (needs a local "
+                         "model)")
+        return lines
+    pick = (ready or needy)[0]
+    lines.append(f"  hotato simulate {pick['files']['scenario']} "
+                 "--chat http://127.0.0.1:8080/chat --out sim")
+    lines.append("    the imported caller against your agent: put your agent's chat endpoint in "
+                 "the URL (add --egress-opt-in when it is not on this machine)"
+                 + ("" if ready else ", after you write the caller's words"))
+    judge = pick["files"].get("rubrics") or rubrics_file
+    if judge:
+        lines.append(f"  hotato judge run --rubrics {judge} --transcript sim/chat-transcript.json")
+        lines.append("    then score that conversation (needs a local model)")
+    lines.append("hotato suite run is offline and never contacts your agent: it is not a test of "
+                 "your agent.")
+    return lines
