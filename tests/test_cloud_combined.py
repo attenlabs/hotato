@@ -315,6 +315,7 @@ def test_rate_limit_keys_on_scoped_tokens(tmp_path):
 @pytest.mark.parametrize("query_tokens", [False, True])
 def test_query_token_buys_a_bucket_only_when_the_app_accepts_it(tmp_path, query_tokens):
     app = _limited_app(tmp_path, query_tokens=query_tokens)
+    _tighten(app)                   # a slow machine must not earn a refill
     c = TestClient(app)
     codes = [c.get(f"/api/v1/projects/p/calls?token=made-up-{i}").status_code
              for i in range(4)]

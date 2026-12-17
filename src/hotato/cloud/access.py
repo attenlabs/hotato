@@ -39,9 +39,11 @@ from .deps import (
     csrf_guard,
     get_db,
     owner_ctx,
+    owner_now,
     redirect,
     require_user,
     revoke_sessions,
+    revoke_tokens_of,
     session_user,
 )
 from .security import new_secret_token, sha256_hex
@@ -121,9 +123,11 @@ def signin_policy_save(org_id: str, request: Request, require_mfa: str = Form("o
 # --------------------------------------------------------------------- roles
 
 def _member(db: DbSession, org_id: str, user_id: str) -> m.Membership:
-    mem = db.scalar(select(m.Membership).where(m.Membership.org_id == org_id,
-                                               m.Membership.user_id == user_id))
+    mem = db.scalar(select(m.Membership).where(
+        m.Membership.org_id == org_id, m.Membership.user_id == user_id
+    ).execution_options(populate_existing=True))
     if mem is None:
+        db.rollback()
         raise HTTPException(404, "not found")
     return mem
 
@@ -133,28 +137,40 @@ def owners(db: DbSession, org_id: str) -> int:
         m.Membership.org_id == org_id, m.Membership.role == "owner")) or 0
 
 
-def set_role(db: DbSession, mem: m.Membership, role: str) -> bool:
+def change_role(db: DbSession, mem: m.Membership, role: str) -> bool:
     """Change a workspace role, never leaving the workspace without an owner.
-    Ends the person's sessions when the role changes. False = refused."""
+    False = refused. The caller holds the workspace (deps.hold_org) since before it
+    read ``mem``, commits, and then ends the person's sessions."""
+    if mem.role == "owner" and role != "owner":
+        if owners(db, mem.org_id) <= 1:
+            return False
+        revoke_tokens_of(db, mem.org_id, mem.user_id)   # only owners make them
+    mem.role = role
+    db.flush()
+    return True
+
+
+def set_role(db: DbSession, mem: m.Membership, role: str) -> bool:
+    """change_role for one person, with the commit and the end of their sessions."""
     if role not in ROLES:
         raise HTTPException(400, "role must be owner, member, viewer or auditor")
-    if mem.role == role:
-        return True
-    if mem.role == "owner" and owners(db, mem.org_id) <= 1:
-        return False
-    mem.role = role
+    changes, done = mem.role != role, change_role(db, mem, role)
     db.commit()
-    revoke_sessions(db, mem.user_id)
-    return True
+    if changes and done:
+        revoke_sessions(db, mem.user_id)
+    return done
 
 
 @router.post("/p/{pid}/settings/members/{member_user_id}/role",
              dependencies=[Depends(csrf_guard)])
 def member_role(member_user_id: str, request: Request, role: str = Form(""),
                 ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
+    if role not in ROLES:
+        raise HTTPException(400, "role must be owner, member, viewer or auditor")
+    me = session_user(request, db)
+    owner_now(request, db, ctx.org.id, me.id if me else "")
     mem = _member(db, ctx.org.id, member_user_id)
     old = mem.role
-    me = session_user(request, db)
     if not set_role(db, mem, role):
         raise HTTPException(409, "An organisation needs at least one owner.")
     if old != role and me is not None:
@@ -172,22 +188,25 @@ def member_project_role(member_user_id: str, request: Request, role: str = Form(
                         ctx: ProjectCtx = Depends(owner_ctx), db: DbSession = Depends(get_db)):
     """A per-project role for a non-owner; blank removes it (the workspace role
     applies again). Owners always keep owner on every project."""
+    if role not in ("",) + tuple(PROJECT_ROLES):
+        raise HTTPException(400, "role must be blank, none, viewer, member or auditor")
+    me = session_user(request, db)
+    owner_now(request, db, ctx.org.id, me.id if me else "")
     mem = _member(db, ctx.org.id, member_user_id)
     if mem.role == "owner":
+        db.rollback()
         raise HTTPException(400, "an owner has every project; change the workspace role first")
     row = db.scalar(select(m.ProjectRole).where(m.ProjectRole.project_id == ctx.project.id,
                                                 m.ProjectRole.user_id == member_user_id))
     if role == "":
         if row is not None:
             db.delete(row)
-    elif role in PROJECT_ROLES:
+    else:
         if row is None:
             row = m.ProjectRole(project_id=ctx.project.id, user_id=member_user_id, role=role)
             db.add(row)
         row.role, row.updated_at = role, m.utcnow()
-        row.updated_by = session_user(request, db).id
-    else:
-        raise HTTPException(400, "role must be blank, none, viewer, member or auditor")
+        row.updated_by = me.id
     db.commit()
     revoke_sessions(db, member_user_id)
     return redirect(f"/p/{ctx.project.id}/settings#members")
@@ -477,8 +496,8 @@ def daily(settings, sessions, now: Optional[dt.datetime] = None) -> dict:
 @router.post("/orgs/{org_id}/security/scim/token", dependencies=[Depends(csrf_guard)])
 def scim_token_create(org_id: str, request: Request, user=Depends(require_user),
                       db: DbSession = Depends(get_db)):
-    from .enterprise import _page
-    org = _owner(org_id, user, db)
+    from .enterprise import _page, owner_change
+    org = owner_change(request, db, org_id, user)
     raw = new_secret_token("scim_")
     db.add(m.ScimToken(org_id=org.id, token_hash=sha256_hex(raw), hint=raw[:9],
                        created_by=user.id))
@@ -501,17 +520,19 @@ def scim_token_revoke(org_id: str, tid: str, user=Depends(require_user),
 
 @router.post("/orgs/{org_id}/security/scim/groups/{gid}/role",
              dependencies=[Depends(csrf_guard)])
-def scim_group_role(org_id: str, gid: str, role: str = Form(""), user=Depends(require_user),
-                    db: DbSession = Depends(get_db)):
+def scim_group_role(org_id: str, gid: str, request: Request, role: str = Form(""),
+                    user=Depends(require_user), db: DbSession = Depends(get_db)):
     from . import scim
-    org = _owner(org_id, user, db)
-    g = db.get(m.ScimGroup, gid)
-    if g is None or g.org_id != org.id:
-        raise HTTPException(404, "not found")
+    from .enterprise import owner_change
     if role not in ("",) + ROLES:
         raise HTTPException(400, "role must be blank, owner, member, viewer or auditor")
+    org = owner_change(request, db, org_id, user)
+    g = db.get(m.ScimGroup, gid)
+    if g is None or g.org_id != org.id:
+        db.rollback()
+        raise HTTPException(404, "not found")
     g.role = role or None
-    db.commit()
+    db.flush()      # one commit with the roles: whoever asks is an owner until then
     scim.apply_group_roles(db, org.id, scim.group_user_ids(db, g.id))
     return _security(org, "scim", "scim-group")
 

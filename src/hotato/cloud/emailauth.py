@@ -36,11 +36,12 @@ from .deps import (
     client_ip,
     csrf_guard,
     get_db,
+    keep_only_the_mailbox,
     refuse_without_sso,
     render,
     safe_next,
 )
-from .security import new_secret_token, sha256_hex
+from .security import ODD_EMAIL, new_secret_token, odd_local_part, sha256_hex
 
 router = APIRouter()
 
@@ -227,10 +228,13 @@ def signup_email(request: Request, email: str = Form(""), org_name: str = Form("
     _need_links(request)
     if not web.link_signup_open(request, db):
         raise HTTPException(403, "signup is closed")
+    odd = odd_local_part(email)
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
     refuse_without_sso(db, email)
     if not web._email_ok(email):
         return web.signup_page(request, db, 400, error="Enter a valid email address.")
+    if odd:
+        return web.signup_page(request, db, 400, error=ODD_EMAIL)
     if not org_name:
         return web.signup_page(request, db, 400, error="Name your organisation.")
     return _request_link(request, db, email, "signup", org_name=org_name)
@@ -286,6 +290,18 @@ def link_use(request: Request, t: str = Form(""), db: DbSession = Depends(get_db
     else:
         proj = None
     from . import mfa
+    if user.mailbox_proved_at is None and mfa.enabled(db, user.id) is None:
+        # The first proof that this person owns the address. Whoever set the
+        # account's password may have been somebody else, and the server cannot tell
+        # them from a forgetful owner: the password, every other session and sign-on
+        # link, and the tokens and invitations made with the account go, as at a
+        # password reset. The person is told, and can set a new password.
+        if not user.pw_hash.startswith("!"):
+            keep_only_the_mailbox(db, user)
+            target = "/account?notice=password-removed"
+        user.mailbox_proved_at = user.mailbox_proved_at or m.utcnow()
+    # With a second factor nothing is removed, the factor is still asked for, and
+    # the mailbox counts as proved only once it passes (mfa.mfa_submit).
     db.commit()  # the account and the link's use, whatever the second factor does
     if proj is not None:  # the demo's failing calls, so the new project has one to pin
         from . import samples

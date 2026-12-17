@@ -10,8 +10,8 @@ type: software
 authors:
   - name: "Attention Labs, Inc."
 license: MIT
-version: 2.6.0
-date-released: 2026-12-15
+version: 2.6.1
+date-released: 2026-12-17
 repository-code: "https://github.com/attenlabs/hotato"
 url: "https://hotato.dev"
 keywords:

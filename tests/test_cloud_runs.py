@@ -399,11 +399,13 @@ def test_members_run_viewers_read(tmp_path):
 
 def test_owner_can_invite_a_viewer(tmp_path):
     app, b = owner(tmp_path)
-    r = b.post(f"/p/{b.pid}/settings/invites", {"role": "viewer"}, form_page=f"/p/{b.pid}/settings")
+    r = b.post(f"/p/{b.pid}/settings/invites", {"role": "viewer", "email": "v@example.com"},
+               form_page=f"/p/{b.pid}/settings")
     assert r.status_code == 200 and "/invite/" in r.text
     assert 'value="viewer"' in b.c.get(f"/p/{b.pid}/settings").text
     assert rows(app, m.Invite)[0].role == "viewer"
-    r = b.post(f"/p/{b.pid}/settings/invites", {"role": "admin"}, form_page=f"/p/{b.pid}/settings")
+    r = b.post(f"/p/{b.pid}/settings/invites", {"role": "admin", "email": "v@example.com"},
+               form_page=f"/p/{b.pid}/settings")
     assert r.status_code == 400
 
 

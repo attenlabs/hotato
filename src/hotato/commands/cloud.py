@@ -4,13 +4,16 @@
 from hotato.commands import Command
 
 _EPILOG = ("Exit codes: 0 = done, the server ran and shut down cleanly, or every artifact was "
-           "accepted; 1 = the server rejected at least one artifact; 2 = the [cloud] extra "
+           "accepted; 1 = the server rejected at least one artifact, or check-accounts listed "
+           "something; 2 = the [cloud] extra "
            "is missing, HOTATO_CLOUD_SECRET is missing or too short, nothing to push, an "
            "unreadable file, or the server was unreachable.\n\n"
            "Examples:\n"
            "  hotato cloud serve --host 0.0.0.0 --port 8080\n"
            "  hotato cloud push ./out --url https://hotato.example.com --project PROJECT_ID --token $T\n"
            "  hotato cloud admin create-user you@example.com --org 'My team'\n"
+           "  hotato cloud admin check-accounts\n"
+           "  hotato cloud admin reset-user you@example.com\n"
            "Self-hosting with Postgres: docs/SELF-HOST.md. The one-machine console is `hotato ui`.")
 
 
@@ -36,7 +39,8 @@ def configure(parser):
     ps.add_argument("--allow-insecure", action="store_true",
                     help="allow sending the token over plain http to a non-local host")
     ad = sub.add_parser("admin", help="server administration")
-    asub = ad.add_subparsers(dest="admin_command", required=True, metavar="create-user")
+    asub = ad.add_subparsers(dest="admin_command", required=True,
+                             metavar="create-user|reset-user|check-accounts")
     cu = asub.add_parser("create-user", help="create an account with its own organisation and "
                                              "first project",
                          description="Create an owner account directly in the database. The "
@@ -46,14 +50,38 @@ def configure(parser):
     cu.add_argument("--org", default="My organisation", help="organisation name")
     cu.add_argument("--format", choices=("text", "json"), default="text",
                     help="json prints one result object (default text)")
+    ru = asub.add_parser("reset-user", help="take every way in off an account",
+                         description="Remove an account's password, second factor, open sessions "
+                                     "and linked sign-ons, and the API tokens and unused "
+                                     "invitations made with it. The account stays in its "
+                                     "workspaces. The person then signs in with an emailed link or "
+                                     "single sign-on.")
+    ru.add_argument("email")
+    ru.add_argument("--set-password", action="store_true",
+                    help="also set a new password, for a server without email or single sign-on "
+                         "(prompted for, or taken from HOTATO_CLOUD_NEW_PASSWORD)")
+    ca = asub.add_parser("check-accounts", help="list accounts and tokens to look at after an "
+                                                "upgrade",
+                         description="List accounts with a password that also came in by single "
+                                     "sign-on, SCIM or an emailed link, and API and SCIM tokens "
+                                     "whose maker left or is no longer an owner. It changes none "
+                                     "of them. Exits 1 when it lists something.")
+    for q in (ru, ca):
+        q.add_argument("--format", choices=("text", "json"), default="text",
+                       help="json prints one result object (default text)")
 
 
 def run(args) -> int:
     from hotato import cloud_cli
     if args.cloud_command == "serve":
         return cloud_cli._cmd_serve(args)
-    fn, name = ((cloud_cli._cmd_push, "cloud push") if args.cloud_command == "push"
-                else (cloud_cli._cmd_create_user, "cloud admin create-user"))
+    if args.cloud_command == "push":
+        fn, name = cloud_cli._cmd_push, "cloud push"
+    else:
+        name = f"cloud admin {args.admin_command}"
+        fn = {"create-user": cloud_cli._cmd_create_user,
+              "reset-user": cloud_cli._cmd_reset_user,
+              "check-accounts": cloud_cli._cmd_check_accounts}[args.admin_command]
     if getattr(args, "format", "text") == "json":
         return cloud_cli.json_envelope(name, lambda: fn(args))
     return fn(args)

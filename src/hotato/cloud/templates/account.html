@@ -16,7 +16,13 @@
   <input id="new" name="new" type="password" autocomplete="new-password" minlength="10" required>
   <p><button type="submit">Change password</button> <span class="muted">Your other sessions are signed out.</span></p>
 </form>
-{% else %}<p class="muted">This account signs in with SSO or an emailed link; it has no password.</p>{% endif %}
+{% else %}<p class="muted">This account signs in with SSO or an emailed link; it has no password.</p>
+<form method="post" action="/account/password/set">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="set-new">New password (at least 10 characters, not a common one)</label>
+  <input id="set-new" name="new" type="password" autocomplete="new-password" minlength="10" required>
+  <p><button type="submit">Set a password</button> <span class="muted">Your other sessions are signed out.</span></p>
+</form>{% endif %}
 </section>
 
 <section class="card" aria-labelledby="tf"><h2 id="tf">Two-factor sign-in</h2>

@@ -20,6 +20,7 @@ from . import audit, mfa
 from . import db as m
 from .deps import (
     SESSION_COOKIE,
+    LoginRedirect,
     csrf_guard,
     get_cookie,
     get_db,
@@ -39,8 +40,14 @@ from .security import (
 )
 
 router = APIRouter()
-NO_PASSWORD = "!sso"
+NO_PASSWORD = "!sso"    # every hash that starts with "!" means no password (has_password)
 SESSION_REF = 16    # characters of a session's id hash shown and used to revoke it
+
+
+def has_password(user: m.User) -> bool:
+    """False for an account opened by single sign-on, the directory or a link
+    ("!sso", "!email-link"), or one whose password a reset removed."""
+    return not user.pw_hash.startswith("!")
 
 
 def _user(request: Request, user: m.User = Depends(require_user)) -> m.User:
@@ -69,7 +76,7 @@ def _page(request: Request, db: DbSession, user: m.User, status: int = 200, **ex
                mfa_on=row is not None and row.enabled_at is not None,
                mfa_codes_left=len(row.recovery or []) if row is not None else 0,
                mfa_required=policy_limits(db, user.id)[2],
-               has_password=user.pw_hash != NO_PASSWORD, setup=None, codes=None,
+               has_password=has_password(user), setup=None, codes=None,
                error=None, notice=None)
     ctx.update(extra)
     return render(request, "account.html", status, **ctx)
@@ -80,26 +87,62 @@ def account(request: Request, notice: str = "", user=Depends(_user),
             db: DbSession = Depends(get_db)):
     notes = {"password": "Password changed. Your other sessions were signed out.",
              "revoked": "Session signed out.", "others": "Every other session was signed out.",
-             "mfa-off": "Two-factor sign-in is off."}
+             "mfa-off": "Two-factor sign-in is off.",
+             "password-set": "Password set. Your other sessions were signed out.",
+             "password-removed": "You signed in with the emailed link. This account's old "
+                                 "password was removed and every other session was signed "
+                                 "out. API tokens and unused invitations made with the account "
+                                 "stopped working too. Set a new password below if you want one."}
     return _page(request, db, user, notice=notes.get(notice))
+
+
+def _write_password(request: Request, db: DbSession, user, old: str, new: str) -> None:
+    """Store a new password, unless the account was reset since the request read it
+    (deps.keep_only_the_mailbox): then the reset wins and the person signs in again.
+    The write comes first, so it waits for a reset that is under way."""
+    n = db.query(m.User).filter(m.User.id == user.id, m.User.pw_hash == old).update(
+        {"pw_hash": hash_password(new), "password_changed_at": m.utcnow(),
+         "failed_logins": 0, "locked_until": None}, synchronize_session=False)
+    if not n or db.scalar(select(m.Session.id_hash).where(
+            m.Session.id_hash == mfa.current_session_hash(request),
+            m.Session.user_id == user.id)) is None:
+        db.rollback()
+        raise LoginRedirect("/account")
+    db.commit()
 
 
 @router.post("/account/password", dependencies=[Depends(csrf_guard)])
 def change_password(request: Request, current: str = Form(""), new: str = Form(""),
                     user=Depends(_user), db: DbSession = Depends(get_db)):
-    if user.pw_hash == NO_PASSWORD:
+    if not has_password(user):
         return _page(request, db, user, 400, error="This account signs in with SSO or an "
-                     "emailed link and has no password to change.")
-    if not verify_password(user.pw_hash, current):
+                     "emailed link and has no password to change. Set one below.")
+    old = user.pw_hash
+    if not verify_password(old, current):
         return _page(request, db, user, 401, error="The current password is wrong.")
     err = check_new_password(request, new, user.email)
     if err:
         return _page(request, db, user, 400, error=err)
-    user.pw_hash, user.password_changed_at = hash_password(new), m.utcnow()
-    user.failed_logins, user.locked_until = 0, None
-    db.commit()
+    _write_password(request, db, user, old, new)
     revoke_sessions(db, user.id, keep=mfa.current_session_hash(request))
     return redirect("/account?notice=password")
+
+
+@router.post("/account/password/set", dependencies=[Depends(csrf_guard)])
+def set_password(request: Request, new: str = Form(""), user=Depends(_user),
+                 db: DbSession = Depends(get_db)):
+    """A first password for an account that has none. The signed-in session is
+    the proof: there is no current password to ask for."""
+    if has_password(user):
+        return _page(request, db, user, 400, error="This account has a password. Change it "
+                     "with the current one.")
+    old = user.pw_hash
+    err = check_new_password(request, new, user.email)
+    if err:
+        return _page(request, db, user, 400, error=err)
+    _write_password(request, db, user, old, new)
+    revoke_sessions(db, user.id, keep=mfa.current_session_hash(request))
+    return redirect("/account?notice=password-set")
 
 
 @router.post("/account/sessions/{ref}/revoke", dependencies=[Depends(csrf_guard)])
@@ -151,7 +194,7 @@ def _second_factor_ok(request: Request, db: DbSession, user: m.User, password: s
     row = mfa.enabled(db, user.id)
     if row is None or not mfa.check_code(request, db, row, code):
         return False
-    return user.pw_hash == NO_PASSWORD or verify_password(user.pw_hash, password)
+    return not has_password(user) or verify_password(user.pw_hash, password)
 
 
 @router.post("/account/mfa/disable", dependencies=[Depends(csrf_guard)])
@@ -198,7 +241,7 @@ def personal_data(db: DbSession, user: m.User, org_id: Optional[str] = None) -> 
     out = {
         "schema": "hotato.cloud.personal-data.v1", "exported_at": iso(m.utcnow()),
         "account": {"id": user.id, "email": user.email, "created_at": iso(user.created_at),
-                    "has_password": user.pw_hash != NO_PASSWORD,
+                    "has_password": has_password(user),
                     "password_changed_at": iso(user.password_changed_at),
                     "mfa_enabled": mfa.enabled(db, user.id) is not None},
         "memberships": [{"org_id": o.id, "org_name": o.name, "role": mem.role}
@@ -260,21 +303,32 @@ def sole_owner_orgs(db: DbSession, user_id: str) -> list:
     return out
 
 
-def erase_user(request: Request, db: DbSession, user: m.User, *, actor: str = "self") -> None:
-    """Delete an account: an audit entry in each of its workspaces first, its
-    audit personal fields pseudonymised, comment bylines cleared, then the row
-    (sessions, memberships, SSO links, MFA and SCIM rows go with it)."""
-    from .deps import client_ip
+def erase_user(request: Request, db: DbSession, user: m.User, *, actor: str = "self") -> bool:
+    """False, with nothing done, when the account is the only owner of a workspace.
+    Otherwise delete it in one commit: comment bylines cleared and the row removed
+    (sessions, memberships, SSO links, MFA and SCIM rows go with it). Then an audit
+    entry in each of its workspaces, and its audit personal fields pseudonymised.
+    In that order, because an audit entry commits and so would let go of the lock."""
+    from .deps import client_ip, hold_org, revoke_tokens_of
     orgs = audit.user_org_ids(db, user.id)
-    audit.record(db, orgs, "account.deleted", actor_kind="user" if actor == "self" else "system",
-                 actor_id=user.id, actor_label=user.email, target={"by": actor},
-                 ip=client_ip(request), user_agent=request.headers.get("user-agent", ""))
-    audit.pseudonymise(db, request.app.state.vault.audit_key, actor_id=user.id)
+    for org_id in sorted(orgs):     # all of them before the person's own row
+        hold_org(db, org_id)
+    if sole_owner_orgs(db, user.id):        # the other owner left a moment ago
+        db.rollback()
+        return False
+    user_id, email = user.id, user.email
+    for org_id in orgs:
+        revoke_tokens_of(db, org_id, user.id)
     for c in db.scalars(select(m.CallComment).where(m.CallComment.author_id == user.id)):
         c.author_id, c.author_email = None, "deleted account"
     db.query(m.Session).filter(m.Session.user_id == user.id).delete(synchronize_session=False)
     db.delete(user)
     db.commit()
+    audit.record(db, orgs, "account.deleted", actor_kind="user" if actor == "self" else "system",
+                 actor_id=user_id, actor_label=email, target={"by": actor},
+                 ip=client_ip(request), user_agent=request.headers.get("user-agent", ""))
+    audit.pseudonymise(db, request.app.state.vault.audit_key, actor_id=user_id)
+    return True
 
 
 @router.post("/account/delete", dependencies=[Depends(csrf_guard)])
@@ -282,17 +336,15 @@ def account_delete(request: Request, confirm: str = Form(""), password: str = Fo
                    code: str = Form(""), user=Depends(_user), db: DbSession = Depends(get_db)):
     if confirm.strip().lower() != user.email:
         return _page(request, db, user, 400, error="Type your email address to confirm.")
-    if user.pw_hash != NO_PASSWORD and not verify_password(user.pw_hash, password):
+    if has_password(user) and not verify_password(user.pw_hash, password):
         return _page(request, db, user, 401, error="The password is wrong.")
     if mfa.enabled(db, user.id) is not None and not _second_factor_ok(
             request, db, user, password, code):
         return _page(request, db, user, 401, error="The two-factor code is wrong.")
-    blocking = sole_owner_orgs(db, user.id)
-    if blocking:
-        names = ", ".join(o.name for o in blocking)
+    if not erase_user(request, db, user):
+        names = ", ".join(o.name for o in sole_owner_orgs(db, user.id)) or "a workspace"
         return _page(request, db, user, 409, error=f"You are the only owner of {names}. Make "
                      "someone else an owner, or delete the workspace, first.")
-    erase_user(request, db, user)
     resp = redirect("/login")
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp

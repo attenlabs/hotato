@@ -29,6 +29,15 @@ from tests.test_cloud_monitor import Browser, Recording, add_member  # noqa: E40
 SLACK = "https://chat.example.test/slack/T/B/x"
 
 
+@pytest.fixture(autouse=True)
+def _no_vendor_calls(monkeypatch):
+    """Saving a connection starts a first pull: without a stand-in it would ask the real
+    platform. A test that looks at the calls puts its own urlopen in place."""
+    def refuse(*_a, **_kw):
+        raise urllib.error.URLError("no network in tests")
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+
 def make(vendor=None, probe=None, registrar=None, **kw):
     kw.setdefault("allow_signup", True)
     kw.setdefault("private_targets", True)

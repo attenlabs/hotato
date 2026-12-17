@@ -43,7 +43,9 @@ def build(tmp_path, **kw):
     oidc.clear_cache()
     return create_app(Settings.from_env(
         secret=SECRET, database_url="sqlite://", allow_signup=True,
-        artifact_dir=str(tmp_path / "art"), mail_outbox=str(tmp_path / "outbox"), **kw))
+        artifact_dir=str(tmp_path / "art"), mail_outbox=str(tmp_path / "outbox"),
+        # the password form stays open, so an address nobody proved can have an account
+        **{"verify_email": False, **kw}))
 
 
 @pytest.fixture()
@@ -178,7 +180,7 @@ def test_sign_up_is_refused_and_opens_no_account(app, alice, body):
 
 @each_body
 def test_an_invitation_is_refused_and_not_used_up(app, alice, body):
-    link = invite(alice)
+    link = invite(alice, email="gail@acme.test")
     require_sso(app, alice.org)
     b = Browser(app)
     check_refused(send(b, link, body, email="gail@acme.test", password=PW), body,
@@ -187,8 +189,8 @@ def test_an_invitation_is_refused_and_not_used_up(app, alice, body):
     with app.state.sessions() as db:
         assert db.scalar(select(m.Invite)).used_at is None
         assert db.query(m.User).count() == db.query(m.Membership).count() == 1
-    # a person the rule does not name still joins with it
-    guest = Browser(app)
+    # a person the rule does not name still joins with an invitation to them
+    guest, link = Browser(app), invite(alice, email="guest@else.test")
     assert send(guest, link, "multipart", email="guest@else.test", password=PW
                 ).status_code == 303
     assert signed_in(guest)

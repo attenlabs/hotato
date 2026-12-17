@@ -109,7 +109,7 @@
 <p>Base URL: <code>{{ request.base_url }}scim/v2</code>. Your identity provider (Okta, Microsoft Entra ID and others) creates, updates and deactivates members here; a deactivated member is removed and signed out, and SSO does not let them back in until the provider activates them again. Users must be on a verified domain.</p>
 {% if new_scim_token %}<div class="ok" role="status"><strong>Copy this SCIM token now. It is shown once.</strong><p class="secret mono">{{ new_scim_token }}</p></div>{% endif %}
 {% if scim_tokens %}<div class="tablewrap"><table><thead><tr><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
-{% for t in scim_tokens %}<tr><td class="mono">{{ t.hint }}...</td><td>{{ fmt_ts(t.created_at) }}</td><td>{{ fmt_ts(t.last_used_at) if t.last_used_at else 'never' }}</td>
+{% for t in scim_tokens %}<tr><td><span class="mono">{{ t.hint }}...</span>{% if not t.revoked_at and t.created_by not in owner_ids %}<br><span class="muted">Its maker is no longer an owner. Make a new token, give it to your provider, then revoke this one.</span>{% endif %}</td><td>{{ fmt_ts(t.created_at) }}</td><td>{{ fmt_ts(t.last_used_at) if t.last_used_at else 'never' }}</td>
 <td>{% if t.revoked_at %}<span class="chip">revoked</span>{% else %}<form method="post" action="/orgs/{{ sec_org.id }}/security/scim/token/{{ t.id }}/revoke" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Revoke</button></form>{% endif %}</td></tr>
 {% endfor %}</tbody></table></div>{% endif %}
 <form method="post" action="/orgs/{{ sec_org.id }}/security/scim/token"><input type="hidden" name="csrf_token" value="{{ csrf }}"><p><button type="submit">Create SCIM token</button></p></form>

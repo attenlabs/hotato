@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [2.6.1](https://github.com/attenlabs/hotato/compare/v2.6.0...v2.6.1) (2026-12-17)
+
+This release fixes sign-in faults in the self-hosted web app (`hotato cloud serve`). The command line is not affected. If you run the web app, update, then read "After the update" below.
+
+### Security
+- **An account opened on another person's address kept its access.** In 1.25.0 to 1.27.0 and 2.1.0 to 2.6.0, signing up with a password did not prove who owns the address. With open sign-up on (it is off by default), or with any invitation link, an outsider could open an account on a colleague's address. When the colleague arrived by single sign-on, SCIM, or an emailed link and an invitation, that account joined the workspace, and the outsider's password and sessions still worked. Now, when single sign-on or SCIM first brings an account whose address was never proved into a workspace, it loses its password, second factor, sessions, linked sign-ons, API tokens and unused invitations. The first emailed link does the same for an account without a second factor; the person is told and can set a new password. An account with a second factor is still asked for it and loses nothing.
+- **API tokens outlived the person who made them.** In 1.22.0 to 1.27.0 and 2.1.0 to 2.6.0, a person's API tokens kept working after they were removed, demoted from owner, deactivated through SCIM or deleted. They are now revoked at that moment. Make a new token first for a job that still needs one. This includes the token behind a provider webhook that the person registered: register the webhook again, or its calls stop arriving. SCIM tokens are not revoked, because that would stop the directory from removing people; the Security page marks one whose maker is no longer an owner.
+- **Sessions outlived single sign-on.** In 1.25.0 to 1.27.0 and 2.1.0 to 2.6.0, when an owner turned single sign-on off without a re-check interval, removed it, or moved it to another provider, the people it had signed in stayed signed in until their session ran out. Those sessions now end at once, the owner's own included. After a move to another provider, single sign-on is off until a test sign-in passes.
+- An invitation names one email address, is accepted only with that address, and can be used once even by two requests at the same moment. Whoever holds the link can open the account, so send it only to that mailbox.
+- **A former owner could come back.** An owner who was removed, demoted, deactivated or deleted could still use an invitation they had made earlier, or a second one that another owner had sent them, and become an owner again. The unused invitations that they made or that name their address are now deleted at that moment, also when the directory changes the address. An owner who was being demoted could also undo it by asking for the owner role again and again, for themselves or for a directory group they are in; that is refused now.
+- **A person the directory had switched off could come back.** Someone who signed in through single sign-on at the same moment as SCIM switched them off could stay a member, and a second "off" from the directory did nothing. The two now happen one after the other, and a second "off" removes a member who is still there.
+- On PostgreSQL, a SCIM change that was refused while another one for the same person was waiting could stop the whole server until a restart. It no longer does.
+- Two owners who removed each other, or deleted their own accounts, at the same moment could leave a workspace without an owner. One of them now stays.
+- When the server is busy with another change to the same workspace, a request that has waited 15 seconds for it (on PostgreSQL up to about 30 when several wait) is answered with status 503 and "Try again".
+- An email address with an invisible character before the @, or one that turns into a plain letter (such as a full-width letter), is refused at single sign-on, in SCIM user names, at sign-up, on invitations and by `create-user`. Some of these were read as the plain address, which may be another person's.
+
+### Changed
+- When open sign-up is on and the server can send email, a new account proves its address with an emailed link. `HOTATO_CLOUD_VERIFY_EMAIL=false` keeps the password form. The server logs a warning when open sign-up runs without that proof.
+
+### Added
+- `hotato cloud admin check-accounts` lists accounts and tokens to look at and changes none of them. `hotato cloud admin reset-user EMAIL` takes every way in off one account.
+
+### After the update
+- Updating does not remove an outsider who is already in. Run `hotato cloud admin check-accounts` with the server's `DATABASE_URL`, and `reset-user` for an account that is not its owner's. The command cannot see who is behind an account that joined by invitation, so also read the list of members of each workspace.
+- Revoke the API tokens that `check-accounts` lists, such as those of people who left before the update.
+- The first emailed link into an account with a password and no second factor also revokes the API tokens made with that account, an honest owner's included. Make a new token for a job that stops.
+- Send open invitations again: those made before this version no longer work.
+- Replace API tokens made before 1.25.0: they have no recorded maker.
+
 ## [2.6.0](https://github.com/attenlabs/hotato/compare/v2.5.0...v2.6.0) (2026-12-16)
 
 ### Added

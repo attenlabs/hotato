@@ -26,7 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from .security import new_id
 
@@ -52,6 +52,10 @@ class User(Base):
     # Password lockout (web.login): consecutive failures and the lock they set.
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    # When the account was first entered by a link sent to its address, or named by a
+    # workspace's single sign-on or directory. Until then a password on it proves
+    # nothing about who owns the mailbox (deps.keep_only_the_mailbox).
+    mailbox_proved_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     password_changed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
 
 
@@ -85,6 +89,9 @@ class Invite(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
     used_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    # The one address that may accept it (web.invite_accept). An invitation from
+    # before this column has none and no longer works.
+    email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
 
 
 class Session(Base):
@@ -469,6 +476,9 @@ ADDED_COLUMNS = (
     ("connections", "webhook_secret_enc", "TEXT"),
     ("sso_connections", "recheck_minutes", "INTEGER"),
     ("audit_events", "pii_commit", "VARCHAR(64)"),
+    ("users", "mailbox_proved_at", "TIMESTAMP"),
+    ("invites", "email", "VARCHAR(320)"),
+    ("mfa_challenges", "checked", "VARCHAR(64)"),
 )
 
 
@@ -477,9 +487,18 @@ def _columns(engine, table: str) -> set:
 
 
 def ensure_schema(engine) -> list:
-    """create_all, then add any ADDED_COLUMNS an older database lacks. Idempotent:
-    a second run (or a second worker racing the first) changes nothing. Returns the
-    ``table.column`` names it added."""
+    """create_all, then add any ADDED_COLUMNS an older database lacks. Idempotent: a
+    second run changes nothing. On PostgreSQL servers that start together do this
+    one after the other. Returns the ``table.column`` names it added."""
+    if engine.dialect.name != "postgresql":
+        return _ensure_schema(engine)
+    lock = create_engine(engine.url, poolclass=NullPool)    # beside the pool, which may hold one
+    with lock.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(7305810262170001)"))   # hotato's own
+        return _ensure_schema(engine)
+
+
+def _ensure_schema(engine) -> list:
     Base.metadata.create_all(engine)
     added = []
     for table, column, ddl in ADDED_COLUMNS:
@@ -493,6 +512,17 @@ def ensure_schema(engine) -> list:
                 raise
             continue  # another process added it between the inspection and the ALTER
         added.append(f"{table}.{column}")
+    # An account with no password (a "!" marker: opened by single sign-on, the
+    # directory or an emailed link) was opened by the owner of its address. A password
+    # account proves nothing yet, whoever set the password. Run at every start, so an
+    # upgrade that stopped after adding the column is finished by the next one.
+    due = "WHERE mailbox_proved_at IS NULL AND pw_hash LIKE '!%'"
+    with engine.connect() as conn:      # a start that has nothing to do writes nothing
+        found = conn.execute(text(f"SELECT 1 FROM users {due} LIMIT 1")).first()
+    if found:
+        with engine.begin() as conn:
+            conn.execute(text(f"UPDATE users SET mailbox_proved_at = :now {due}"),
+                         {"now": utcnow()})
     return added
 
 
@@ -507,7 +537,7 @@ def make_engine(url: str, *, pool_size: Optional[int] = None,
     if max_overflow is not None:
         kw["max_overflow"] = max(0, max_overflow)
     if url.startswith("sqlite"):
-        kw = {"connect_args": {"check_same_thread": False}}
+        kw = {"connect_args": {"check_same_thread": False, "timeout": 15}}
         if url in ("sqlite://", "sqlite:///:memory:"):
             kw["poolclass"] = StaticPool
     engine = create_engine(url, **kw)
@@ -905,6 +935,8 @@ class MfaChallenge(Base):
     method: Mapped[str] = mapped_column(String(12), default="password")
     next_path: Mapped[str] = mapped_column(String(500), default="/")
     enrol_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # SHA-256 of the password hash the sign-in verified; a reset since then ends it.
+    checked: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
 

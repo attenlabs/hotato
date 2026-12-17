@@ -27,6 +27,7 @@ The server reads its settings from the environment.
 | `HOTATO_CLOUD_PUBLIC_URL` | no | the address people open, for example `https://hotato.example.com`; alert links point under it |
 | `HOTATO_CLOUD_ADMIN_TOKEN` | no | whoever enters it on `/signup` creates the first account (`HOTATO_CLOUD_ADMIN_TOKEN_FILE` reads it from a file) |
 | `HOTATO_CLOUD_ALLOW_SIGNUP` | no | `true` lets anyone who reaches `/signup` create an account. Default off: people join by invite. |
+| `HOTATO_CLOUD_VERIFY_EMAIL` | no | `true` makes open sign-up go through an emailed link, so a new account owns its address. Default: on when open sign-up is on and the server can send email. |
 
 Generate a secret:
 
@@ -112,6 +113,66 @@ server what the proxy sends:
 
 The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
 and the audit log record.
+
+## Accounts, single sign-on and invitations
+
+Sign-up does not prove who owns a mailbox. So when a first single sign-on or the directory (SCIM) names an address that already has an
+account here, and that account is not a member of the workspace, the account
+loses its password, second factor, linked sign-ons and open sessions. From then
+on the person signs in through the provider. A member keeps the password.
+The API tokens and unused invitations made with the account go too.
+The same happens the first time somebody signs in with an emailed link to an
+account that has a password and no second factor: the link proves they own the
+mailbox, and the account page lets them set a new password. An account with a
+second factor is still asked for it and loses nothing. An account whose owner
+has proved the address once is never reset again. A password login that was
+already under way at that moment is refused.
+
+An invitation names one email address, works once, and is accepted only with
+that address. Whoever holds the link can open the account, so send the link to
+that mailbox and nowhere else. Invitations made before this version no longer
+work: send them again.
+
+If a second factor that is not theirs locks a person out, or an account may be
+in the wrong hands, reset it on the server:
+
+```bash
+hotato cloud admin reset-user person@example.com
+```
+
+That removes the password, second factor, open sessions, linked sign-ons, API
+tokens and unused invitations of the account. It stays in its workspaces. On a
+server without email or single sign-on, add `--set-password`.
+
+After an upgrade, list what deserves a look:
+
+```bash
+hotato cloud admin check-accounts
+```
+
+It names accounts with a password that also came in by single sign-on, SCIM or
+an emailed link, and API and SCIM tokens whose maker left or is no longer an
+owner. It changes none of them. It exits 0 when it lists nothing, 1 when it
+lists something and 2 when it could not look, for example because the database
+has no accounts: set `DATABASE_URL` as the server has it. It cannot see who is
+behind an account that joined by invitation, so also read the list of members of
+each workspace. Upgrading does not remove a person who is already in.
+
+When a person is removed, deactivated, deleted or stops being an owner, the API tokens they made in
+the workspace's projects are revoked, and the unused invitations to it that they made or
+that name their address are deleted. Make a new token first for a job that still needs one. A SCIM token belongs to the workspace and stays; replace it on
+the Security page when the owner who made it leaves.
+
+An email address whose part before the @ is in an unusual form, such as with a
+full-width letter, a comma or an invisible character, is refused at sign-on, in SCIM user
+names, at sign-up and on invitations. It is not read as the plain address, which
+could be another person's. Letters of other scripts are accepted, also those that
+look like a Latin letter: such an address is a separate account.
+
+Turning single sign-on off, removing it or moving it to another provider ends
+every session it opened, the owner's own included. An owner who only signs in
+that way sets a password on the account page first; `hotato cloud admin
+reset-user EMAIL --set-password` on the server is the way back in.
 
 ## Scheduled work
 

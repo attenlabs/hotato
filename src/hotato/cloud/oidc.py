@@ -63,6 +63,8 @@ from .deps import (
     csrf_guard,
     get_cookie,
     get_db,
+    hold_org,
+    keep_only_the_mailbox,
     redirect,
     redirect_to_idp,
     render,
@@ -71,7 +73,7 @@ from .deps import (
     set_cookie,
     start_session,
 )
-from .security import sha256_hex
+from .security import ODD_EMAIL, odd_local_part, sha256_hex
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -335,6 +337,8 @@ def claimed_email(claims: Dict[str, Any], issuer: str) -> str:
     ev = claims.get("email_verified")
     if ev is False or (isinstance(ev, str) and ev.lower() == "false"):
         raise SsoError("The IdP says this email address is not verified.")
+    if odd_local_part(email):   # never a second account, never somebody else's
+        raise SsoError(ODD_EMAIL)
     email = email.strip().lower()[:320]
     if normalize_issuer(issuer) in GOOGLE_ISSUERS:
         if str(claims.get("hd", "")).lower() != email.rsplit("@", 1)[1]:
@@ -470,12 +474,28 @@ def finish(request: Request, db: DbSession, row: m.SsoLoginState, code: str
     return conn, validate_id_token(st, doc, id_token, conn.client_id, row.nonce)
 
 
+def unchanged(db: DbSession, conn: Any) -> bool:
+    """True while the workspace's sign-on is on and is as this sign-in found it."""
+    if not isinstance(conn, m.SsoConnection):
+        return conn.unchanged()         # saml.as_oidc_conn
+    c = m.SsoConnection
+    now = db.execute(select(c.issuer, c.client_id, c.jit, c.default_role, c.enabled).where(
+        c.org_id == conn.org_id)).first()
+    return now is not None and tuple(now) == (conn.issuer, conn.client_id, conn.jit,
+                                              conn.default_role, True)
+
+
 def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
             claims: Dict[str, Any]) -> m.User:
     """The account the claims name, joined to the workspace; SsoError when the
-    workspace's rules refuse it."""
+    workspace's rules refuse it. ``conn`` is the connection as it was when the
+    sign-in began. From here to the commit the workspace is held, so nobody is
+    removed, switched off by the directory or left without this sign-on meanwhile."""
     if not conn.enabled:
         raise SsoError("SSO is turned off for this workspace.")
+    hold_org(db, conn.org_id)
+    if not unchanged(db, conn):     # the provider may have taken its time
+        raise SsoError("Single sign-on was changed while you signed in. Start again.")
     email = claimed_email(claims, conn.issuer)
     dom = email_domain(email)
     # The address in the one spelling accounts are kept under, so another spelling
@@ -501,9 +521,15 @@ def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
         if not conn.jit:
             raise SsoError("You have no access to this workspace yet. Ask an owner for an invite.")
     if user is None:
-        user = m.User(email=email, pw_hash=NO_PASSWORD)
+        user = m.User(email=email, pw_hash=NO_PASSWORD, mailbox_proved_at=m.utcnow())
         db.add(user)
         db.flush()
+    elif not member and user.mailbox_proved_at is None:
+        # An account nobody in this workspace let in, and whose mailbox nobody ever
+        # proved: whoever opened it never had to own the address. The person the
+        # provider names gets it alone. A proved account keeps what its owner set.
+        keep_only_the_mailbox(db, user)
+        ident = None            # its sign-on links went too; this one is made anew
     if not member:
         role = conn.default_role if conn.default_role in ("member", "viewer") else "member"
         db.add(m.Membership(org_id=conn.org_id, user_id=user.id, role=role))
@@ -685,18 +711,27 @@ def refresh_grant(state, conn: m.SsoConnection, doc: Dict[str, Any],
     return "ok", new if isinstance(new, str) else None
 
 
+def end_sessions(db: DbSession, org_id: str) -> int:
+    """End every session this workspace's OpenID Connect opened (with the caller's
+    commit), so none is left to come back to life when a sign-on is turned on again."""
+    hold_org(db, org_id)      # a sign-in under way commits first, and goes too
+    return db.query(m.Session).filter(
+        m.Session.method == "sso", m.Session.sso_org_id == org_id).delete(
+        synchronize_session=False)
+
+
 def recheck_session(request: Request, db: DbSession, row: m.Session, now: dt.datetime) -> bool:
     """Keep an SSO session only while the IdP still accepts it. Every
     ``recheck_minutes`` (the workspace's setting; blank = never) the stored
     refresh token is traded at the IdP: a refusal ends the session; with no
     refresh token the person signs in through the IdP again (usually without a
     prompt while their IdP session lasts). An IdP that cannot be reached is
-    given until twice the interval. SSO turned off for the workspace ends it."""
+    given until twice the interval. SSO turned off or removed ends it at once."""
     conn = db.get(m.SsoConnection, row.sso_org_id)
-    if conn is None or not conn.recheck_minutes:
-        return True
-    if not conn.enabled:
+    if conn is None or not conn.enabled:    # whatever the interval is
         return False
+    if not conn.recheck_minutes:
+        return True
     last = row.sso_checked_at or row.created_at
     age = (now - last).total_seconds() / 60
     if age < conn.recheck_minutes:

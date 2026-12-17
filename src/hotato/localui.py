@@ -220,7 +220,7 @@ def create_local_app(root: Path, *, demo: bool = False, allow_any_host: bool = F
         with st.sessions() as db:
             user = db.get(m.User, owner.user_id)
             resp = deps.redirect(deps.safe_next(nxt) if nxt else owner.landing)
-            deps.start_session(request, db, user, resp)
+            deps.start_session(request, db, user, resp, method="local")   # the printed link
         return resp
 
     def login_page(request):

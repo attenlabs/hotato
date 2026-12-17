@@ -105,7 +105,8 @@ def test_signup_link_for_an_existing_account_signs_it_in_instead(outbox):
     b, tok = link_signup(app, outbox, addr="op@example.com", org="Second")
     assert "sign-in link" in mails(outbox)[-1]["Subject"]
     r = b.open_link(tok)
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    # the account's first link: its password goes, and the account page says so
+    assert r.status_code == 303 and r.headers["location"] == "/account?notice=password-removed"
     with app.state.sessions() as db:
         assert db.scalar(select(m.Org).where(m.Org.name == "Second")) is None
 
@@ -121,7 +122,11 @@ def test_login_link_and_no_enumeration(outbox):
     sent = mails(outbox)
     assert [x["To"] for x in sent] == ["op@example.com"]
     r = b.open_link(link_of(sent[0]))
-    assert r.status_code == 303 and r.headers["location"] == "/account"
+    assert r.status_code == 303 and r.headers["location"] == "/account?notice=password-removed"
+    b = Browser(app)
+    b.post("/login/email", {"email": "op@example.com", "next": "/p/x/calls"}, "/login")
+    r = b.open_link(link_of(mails(outbox)[-1]))   # the next link goes where it was asked to
+    assert r.status_code == 303 and r.headers["location"] == "/p/x/calls"
 
 
 def test_expired_link_is_refused(outbox):

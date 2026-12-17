@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from markupsafe import Markup
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
@@ -167,9 +167,9 @@ def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
                 or (hours and row.created_at + dt.timedelta(hours=hours) < now)
                 or (idle and seen + dt.timedelta(minutes=idle) < now)
                 or (mfa_req and not row.mfa and row.method != "sso"))
-        if not dead and row.method == "sso" and row.sso_org_id:
+        if not dead and row.method == "sso":
             from . import oidc
-            dead = not oidc.recheck_session(request, db, row, now)
+            dead = not row.sso_org_id or not oidc.recheck_session(request, db, row, now)
         if not dead:
             person = db.get(m.User, row.user_id)
             if person is not None and needs_sso(
@@ -198,6 +198,113 @@ def revoke_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) 
     return n
 
 
+def _bounded(db: DbSession) -> None:
+    """No wait for a row lock lasts for ever: after 15 s it is an error."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SET LOCAL lock_timeout = '15s'"))
+
+
+def hold_org(db: DbSession, org_id: str) -> None:
+    """Lock the workspace's row until the caller commits. Whatever gives or takes a
+    membership or a role, or turns the workspace's sign-on off, starts here and reads
+    the roles afterwards, so two such changes happen one after the other. Always
+    before hold_user, never after it: the other order can deadlock. A write, since
+    SQLite has no row locks; it changes nothing."""
+    _bounded(db)
+    db.query(m.Org).filter(m.Org.id == org_id).update(
+        {"name": m.Org.name}, synchronize_session=False)
+
+
+def hold_user(db: DbSession, user_id: str) -> None:
+    """Lock this person's row until the caller commits. Whatever gives somebody a way
+    in (a token, an invitation) and whatever takes it away (a reset, a removal, a
+    change of role) starts here, so one waits for the other and then sees what it
+    did. A write, like hold_org."""
+    _bounded(db)
+    db.query(m.User).filter(m.User.id == user_id).update(
+        {"email": m.User.email}, synchronize_session=False)
+
+
+def keep_only_the_mailbox(db: DbSession, user: m.User, *, proved: bool = True) -> dict:
+    """Take every earlier way in off an account (with the caller's commit), and
+    what was made with it that still lets somebody in: its API tokens and its
+    unused invitations. Memberships stay. Returns what it removed, by kind.
+
+    For an account whose mailbox was never proved when the owner of the address
+    first shows up: a workspace's directory or single sign-on names it, or a link
+    sent to it is opened. Sign-up does not prove who owns a mailbox, so whoever
+    opened the account may be somebody else. What is left is what the owner of
+    the address has: the workspace's sign-on, or a link by email. ``proved``
+    False (the operator's reset-user) leaves the account's proof as it was."""
+    now = m.utcnow()
+    # Take the row's lock, then read it again: a password written a moment ago goes too.
+    hold_user(db, user.id)
+    db.refresh(user)
+    out = {"password": not user.pw_hash.startswith("!")}
+    if out["password"]:
+        user.pw_hash = "!sso"           # oidc.NO_PASSWORD: no password matches it
+        user.password_changed_at = now
+    if proved:
+        user.mailbox_proved_at = now
+    for name, table in (("sessions", m.Session), ("challenges", m.MfaChallenge),
+                        ("second factor", m.UserMfa), ("sign-on links", m.SsoIdentity)):
+        out[name] = db.query(table).filter(table.user_id == user.id).delete()
+    out["api tokens"] = db.query(m.ApiToken).filter(
+        m.ApiToken.created_by == user.id, m.ApiToken.revoked_at.is_(None)
+    ).update({"revoked_at": now}, synchronize_session=False)
+    out["invitations"] = db.query(m.Invite).filter(
+        m.Invite.created_by == user.id, m.Invite.used_at.is_(None)
+    ).delete()
+    db.flush()
+    return out
+
+
+def revoke_tokens_of(db: DbSession, org_id: str, user_id: str) -> int:
+    """Revoke the API tokens this person made in the workspace's projects, since they
+    have seen them, and delete their unused invitations to it, since the links
+    would let them back in (with the caller's commit). Unused invitations to the
+    workspace that name their address go too, whoever sent them: an owner can send a
+    new one. Only owners make either, so this runs when somebody leaves or stops
+    being an owner."""
+    hold_user(db, user_id)
+    db.query(m.Invite).filter(
+        m.Invite.org_id == org_id, m.Invite.used_at.is_(None),
+        m.Invite.email.in_(select(m.User.email).where(m.User.id == user_id))
+    ).delete(synchronize_session=False)
+    db.query(m.Invite).filter(m.Invite.org_id == org_id, m.Invite.created_by == user_id,
+                              m.Invite.used_at.is_(None)).delete(synchronize_session=False)
+    return db.query(m.ApiToken).filter(
+        m.ApiToken.created_by == user_id, m.ApiToken.revoked_at.is_(None),
+        m.ApiToken.project_id.in_(select(m.Project.id).where(m.Project.org_id == org_id))
+    ).update({"revoked_at": m.utcnow()}, synchronize_session=False)
+
+
+def still_owner(request: Request, db: DbSession, org_id: str, user_id: str) -> None:
+    """Refuse (403) when this person stopped being an owner, or the session ended,
+    since the request began. Call it after adding a token or an invitation and
+    before the commit: a removal or reset either waits for that commit and takes the
+    new row too, or came first and is seen here."""
+    hold_user(db, user_id)
+    _owner_or_403(request, db, org_id, user_id)
+
+
+def owner_now(request: Request, db: DbSession, org_id: str, user_id: str) -> None:
+    """The same for a change to somebody's membership or role: call it first, before
+    anything about the members is read. It holds the workspace until the commit."""
+    hold_org(db, org_id)
+    _owner_or_403(request, db, org_id, user_id)
+
+
+def _owner_or_403(request: Request, db: DbSession, org_id: str, user_id: str) -> None:
+    raw = get_cookie(request, SESSION_COOKIE)
+    role = db.scalar(select(m.Membership.role).where(
+        m.Membership.org_id == org_id, m.Membership.user_id == user_id))
+    if role != "owner" or not raw or db.scalar(select(m.Session.id_hash).where(
+            m.Session.id_hash == sha256_hex(raw))) is None:
+        db.rollback()
+        raise HTTPException(403, "only an organisation owner can do this")
+
+
 def require_user(request: Request, user: Optional[m.User] = Depends(current_user)) -> m.User:
     if user is None:
         nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
@@ -224,13 +331,33 @@ def refuse_without_sso(db: DbSession, email: str, nxt: str = "/") -> None:
         raise SsoRequired(email, nxt)
 
 
+PASSWORD_METHODS = ("password", "invite")   # sign-ins that rest on the account's password
+
+
+def password_holds(db: DbSession, user: m.User, checked: str) -> bool:
+    """True while ``checked``, the hash a sign-in verified a moment ago, is still the
+    account's. Writes it back to itself on purpose: the write keeps a reset
+    (keep_only_the_mailbox) out until the caller commits, on SQLite too, which has no
+    row locks. False: the reset came first, and the caller must roll back."""
+    return not checked.startswith("!") and db.query(m.User).filter(
+        m.User.id == user.id, m.User.pw_hash == checked
+    ).update({"pw_hash": checked}, synchronize_session=False) == 1
+
+
 def start_session(request: Request, db: DbSession, user: m.User, resp, *,
-                  method: str = "password", mfa: bool = False, sso_org_id: Optional[str] = None,
+                  method: str = "password", checked: Optional[str] = None,
+                  mfa: bool = False, sso_org_id: Optional[str] = None,
                   sso_refresh_enc: Optional[str] = None) -> None:
     """Sign ``user`` in: the one place a session is made. SsoRequired, and no
-    session, when a workspace requires its own SSO and this is not it."""
+    session, when a workspace requires its own SSO and this is not it.
+    ``checked``: the password hash the sign-in verified; a password changed or
+    removed since then refuses the session."""
     if needs_sso(db, user.email, sso_org_id if method == "sso" else None):
         raise SsoRequired(user.email)
+    if method in PASSWORD_METHODS and not password_holds(db, user, checked or user.pw_hash):
+        db.rollback()
+        raise HTTPException(401, "This account's password was changed or removed a moment ago. "
+                                 "Sign in again.")
     old = get_cookie(request, SESSION_COOKIE)
     if old:
         prev = db.get(m.Session, sha256_hex(old))
