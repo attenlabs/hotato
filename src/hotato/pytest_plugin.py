@@ -17,7 +17,7 @@ Session gate, for CI:
     pytest --hotato-suite
 
 runs the bundled battery after your tests and fails the session (exit 1) on a
-regression, printing the failing events and their fix classes. Point
+regression or incomplete coverage, printing the affected events. Point
 ``--hotato-suite-scenarios`` / ``--hotato-suite-audio`` at your own labelled
 set to gate on it instead of the bundled fixtures.
 
@@ -25,6 +25,8 @@ Depends on nothing beyond pytest itself; the scoring core stays stdlib-only.
 """
 
 from __future__ import annotations
+
+import sys
 
 import pytest
 
@@ -42,7 +44,7 @@ def pytest_addoption(parser):
         dest="hotato_suite",
         metavar="SUITE",
         help="after the test session, run the hotato battery and fail the "
-             f"session (exit 1) on a regression (default suite: {_SUITE_DEFAULT!r})",
+             f"session (exit 1) on regression or incomplete coverage; default: {_SUITE_DEFAULT!r}",
     )
     group.addoption(
         "--hotato-suite-scenarios",
@@ -73,12 +75,13 @@ def hotato_score():
     ``hotato_score(suite="barge-in")``. Assert on the returned envelope; this
     helper never asserts for you, so the test states its own expectation.
     """
-    from .core import run_single, run_suite
+    from .core import _score_single, _score_suite
 
     def _score(suite=None, **kwargs):
         if suite:
-            return run_suite(suite=suite, **kwargs)
-        return run_single(**kwargs)
+            return _score_suite(suite=suite, **kwargs)
+        kwargs["gate_verdict_eligibility"] = True
+        return _score_single(**kwargs)
 
     return _score
 
@@ -104,37 +107,51 @@ def hotato_turn_taking():
     return _check
 
 
-def pytest_terminal_summary(terminalreporter, exitstatus, config):
+def pytest_sessionfinish(session, exitstatus):
+    config = session.config
+    if hasattr(config, "workerinput"):  # run once on the xdist controller
+        return
     suite = config.getoption("hotato_suite")
     if not suite:
         return
-    from .core import run_suite
+    from .core import _score_suite, process_exit_code
 
-    tr = terminalreporter
-    tr.section(f"hotato suite: {suite}")
+    tr = config.pluginmanager.getplugin("terminalreporter")
+    if tr is not None:
+        tr.section(f"hotato suite: {suite}")
+
+    def write(line):
+        if tr is not None:
+            tr.write_line(line)
+        else:
+            print(line, file=sys.stderr)
+
     try:
-        env = run_suite(
+        env = _score_suite(
             suite=suite,
             scenarios_dir=config.getoption("hotato_suite_scenarios"),
             audio_dir=config.getoption("hotato_suite_audio"),
         )
     except (ValueError, FileNotFoundError) as exc:
-        tr.write_line(f"hotato: could not run the suite: {exc}")
-        _fail_session(tr, config)
+        write(f"hotato: could not run the suite: {exc}")
+        _fail_session(session)
         return
     s = env["summary"]
-    tr.write_line(f"{s['passed']} of {s['events']} events pass "
-                  f"(failed={s['failed']})")
+    if tr is not None:
+        write(f"{s['passed']} of {s['events']} events pass (failed={s['failed']})")
     for e in env["events"]:
         v = e["verdict"]
-        if not v["passed"]:
+        if e.get("scorable") is False:
+            write(f"NOT SCORABLE {e['event_id']}: {e.get('not_scorable_reason')}")
+        elif not v["passed"]:
             fx = e.get("fix") or {}
             fc = f" fix[{fx.get('fix_class')}]" if fx else ""
-            tr.write_line(f"FAIL {e['event_id']}:{fc} "
+            write(f"FAIL {e['event_id']}:{fc} "
                           f"{'; '.join(v.get('reasons') or [])}")
-    if s["failed"]:
-        tr.write_line("hotato: regression detected; failing the session.")
-        _fail_session(tr, config)
+    code = process_exit_code(env)
+    if code == 1:
+        write("hotato: regression detected; failing the session.")
+        _fail_session(session)
         return
     # Coverage gate: a battery that scored NOTHING (every scenario not-scorable
     # -- e.g. a wrong/empty --hotato-suite-audio dir -- or no scenarios at all)
@@ -142,21 +159,21 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     # is insufficient coverage, NOT a regression (a missing audio file is an
     # input problem, never a measured miss).
     scorable = s["events"] - s.get("not_scorable", 0)
-    if scorable <= 0:
-        tr.write_line(
-            "hotato: no scorable events (check --hotato-suite-audio / "
+    if code == 2:
+        reason = "no scorable events" if scorable <= 0 else "incomplete battery"
+        write(
+            f"hotato: {reason} (check --hotato-suite-audio / "
             "--hotato-suite-scenarios); failing the session on insufficient "
             "coverage."
         )
-        _fail_session(tr, config)
+        _fail_session(session)
 
 
-def _fail_session(terminalreporter, config) -> None:
-    """Mark the session failed (exit 1). ``wrap_session`` returns
+def _fail_session(session) -> None:
+    """Mark a clean session failed. ``wrap_session`` returns
     ``session.exitstatus`` after ``pytest_sessionfinish`` (which drives this
     summary hook), so setting it here sticks."""
-    session = getattr(terminalreporter, "_session", None)
-    # Escalate a clean (or empty) session to 1; never mask a worse status
+    # Escalate a clean (or empty) session; never mask a test failure or worse status
     # (2 interrupted / 3 internal error / 4 usage error).
-    if session is not None and session.exitstatus in (0, 1, 5):
-        session.exitstatus = 1
+    if session is not None and session.exitstatus in (0, 5):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED

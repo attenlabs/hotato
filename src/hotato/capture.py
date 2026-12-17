@@ -1857,13 +1857,14 @@ def since_epoch(spec: Optional[str]) -> Optional[float]:
     ValueError on a malformed value."""
     if not spec:
         return None
-    import re
     import time
 
-    m = re.fullmatch(r"\s*(\d{1,9})\s*([smhdw])\s*", spec.lower())
-    if m:
-        mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
-        cutoff = time.time() - int(m.group(1)) * mult
+    # up to nine digits, then the unit; no pattern, so a long text costs no more than its length
+    text = spec.strip().lower()
+    digits = text[:-1].rstrip()
+    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}.get(text[-1:])
+    if mult and len(digits) <= 9 and digits.isdecimal():
+        cutoff = time.time() - int(digits) * mult
         if cutoff >= _YEAR_1:
             return cutoff
     raise ValueError(

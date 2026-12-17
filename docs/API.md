@@ -35,14 +35,13 @@ function takes keyword arguments only.
   "events": [...],               # one dict per scored event, below
   "fix_map": [...],              # one entry per failing event with a fix
   "funnel": {...} | None,        # systemic pointer, fires only when both axes fail
-  "exit_code": 0 | 1,            # 1 when any scorable event failed; the CLI
-                                 # process exits 2 for a single recording that
-                                 # is not scorable (see Exit codes below)
+  "exit_code": 0 | 1,            # 2.7 score bit, NOT the process status
+                                 # (see Exit codes and errors below)
   "suite": "barge-in",           # run_suite only
 }
 ```
 
-Each event:
+Each measured event:
 
 ```python
 {
@@ -90,6 +89,13 @@ carries `"scorable": False` and a plain `"not_scorable_reason"` instead. It
 sits outside `passed`/`failed`, the fix router, and the funnel -- an input
 problem, not a verdict -- so envelopes for valid recordings stay
 byte-identical.
+
+Check `scorable` before reading measurements. In particular, a missing
+suite WAV produces a placeholder with `verdict.did_yield` and
+`verdict.talk_over_sec` both `null`, not `false` and zero. This is a known
+mismatch with `envelope.v1.json`, which requires a boolean and a number
+there. Strict validation rejects that envelope. Do not count the
+placeholder as a pass or a measured failure.
 
 ## hotato.core
 
@@ -438,18 +444,35 @@ Each tool takes the command's main flags as JSON properties (plus
 `extra_args`, a list of further CLI words), runs the command in-process with
 `--format json`, and returns `{ok, exit_code, command, result, stderr}`.
 `result` is the command's JSON output (keys in
-`src/hotato/schema/output.v1.json`); `ok` is false, and the call an MCP
-error, only on exit 2, where `result` is the error shape
-(`src/hotato/schema/error.v1.json`) naming the next command.
+`src/hotato/schema/output.v1.json`). The outer `exit_code` is the command's
+process status. `ok` is false only on exit 2. For bad input `result` can be
+an error (`src/hotato/schema/error.v1.json`). For a completed but unjudged
+moment it can be a score with its own `result.exit_code`, described below.
 
 ## Exit codes and errors
 
-Envelopes carry `exit_code`: 0 means every scorable event passed, 1 a
-regression. `hotato.core.process_exit_code(env)` maps the envelope to the
-CLI process exit: a single-recording run whose event isn't scorable
-(silent caller with no onset label, or agent silent at onset; reason in
-`not_scorable_reason`) exits 2 -- an input problem, not a verdict. Suite
-runs count such events in `summary.not_scorable`, keeping their 0/1
-semantics. Malformed input (bad WAV, out-of-range channel, negative onset,
+The score envelope's `exit_code` (also `hotato.sdk.SuiteResult.exit_code`)
+is the **2.7 compatibility field**. It is 1 if that scoring path would have
+counted any failure under 2.7.0, otherwise 0. It is not a coverage check.
+For example, a labelled yield with a silent caller can keep a 1 even though
+it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
+The old bit depends on the scoring path **and the expectation**. For
+example, `check WAV --onset … --format json` already refused duplicate
+channels in 2.7.0, contributing 0. The SDK, reports, CSV export
+(`--format csv --out DIR`), `hotato_score` fixture and labelled sets
+previously evaluated the timing limits on those channels. They retain 1
+if that evaluation failed and 0 if it passed. All now report the refusal.
+Use `summary.failed` for measured failures and `summary.not_scorable`
+(absent when zero) for coverage. A refusal never gets a fix or a regression.
+
+For a verdict use the CLI without `--no-fail`, the SDK's `result.passed`,
+or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
+1 for a measured failure, otherwise 2 for incomplete or empty coverage,
+otherwise 0. `--no-fail` returns 0 for completed scores without changing the
+field. The package-level `hotato.run_single` and `hotato.run_suite` are raw
+measurement functions; they do not apply the SDK's additional gates by
+default. See [CI](CI.md#point-it-at-your-own-recordings) for a JSON gate.
+
+Malformed input (bad WAV, out-of-range channel, negative onset,
 unknown suite or stack) raises `ValueError`, surfaced as exit code 2: only
 a file the scorer can fully read gets scored.

@@ -160,11 +160,20 @@ class ReportDelivery(m.Base):
 
 # --------------------------------------------------------------------- time
 
-def zone(name: str) -> ZoneInfo:
+def zone(name: str) -> dt.tzinfo:
+    if name.upper() in ("UTC", "ETC/UTC", "GMT"):
+        return dt.timezone.utc
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError):
         raise ValueError(f"{name[:60]!r} is not a time zone name such as Europe/London") from None
+
+
+def _check_zone(rep: Report) -> None:
+    try:
+        zone(rep.tz)
+    except ValueError as exc:
+        raise HTTPException(400, f"Time zone unavailable: {rep.tz}") from exc
 
 
 def occurrence(rep: Report, day: dt.date) -> dt.datetime:
@@ -484,14 +493,33 @@ def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
             dv.status, dv.last_error, dv.sent_at = "sent", None, now
             dv.next_attempt_at = None
         else:
-            dv.last_error = "; ".join(dict.fromkeys(errors))[:500]
-            if dv.kind == "manual" or dv.attempts >= MAX_ATTEMPTS:
-                dv.status, dv.next_attempt_at = "failed", None
-            else:
-                wait = RETRY_MINUTES[min(dv.attempts, len(RETRY_MINUTES)) - 1]
-                dv.status = "pending"
-                dv.next_attempt_at = now + dt.timedelta(minutes=wait)
+            _record_failure(dv, now, "; ".join(dict.fromkeys(errors)))
         return dv.status if _save(db) else "gone"
+
+
+def _record_failure(dv: ReportDelivery, now: dt.datetime, reason: str) -> None:
+    dv.last_error = reason[:500]
+    if dv.kind == "manual" or dv.attempts >= MAX_ATTEMPTS:
+        dv.status, dv.next_attempt_at = "failed", None
+    else:
+        wait = RETRY_MINUTES[min(dv.attempts, len(RETRY_MINUTES)) - 1]
+        dv.status = "pending"
+        dv.next_attempt_at = now + dt.timedelta(minutes=wait)
+
+
+def _try_delivery(state, did: str, now: dt.datetime, poster=None) -> str:
+    try:
+        return deliver(state, did, now, poster=poster)
+    except Exception as exc:  # noqa: BLE001 - one report never stops the others
+        log.exception("report delivery %s failed", did)
+        # deliver's session may have rolled back. Preserve any recipients
+        # already committed and don't overwrite a newer worker's claim.
+        with state.sessions() as db:
+            dv = db.get(ReportDelivery, did, with_for_update=True)
+            if not dv or dv.status != "pending" or dv.next_attempt_at != now + dt.timedelta(minutes=CLAIM_MINUTES):
+                return "gone"
+            _record_failure(dv, now, f"Delivery failed ({type(exc).__name__}); check the worker log")
+            return dv.status if _save(db) else "gone"
 
 
 def _claim(db: DbSession, delivery_id: str, now: dt.datetime) -> bool:
@@ -516,6 +544,8 @@ def queue_due(db: DbSession, now: dt.datetime) -> int:
         try:
             _day, end = latest_end(rep, now)
         except ValueError:     # a zone this server no longer knows
+            log.error("Report %s: time zone %r unavailable; check the server time-zone database",
+                      rep.id, rep.tz)
             continue
         if rep.last_period_end is not None and end <= rep.last_period_end:
             continue
@@ -542,20 +572,30 @@ def run_due(state, now: Optional[dt.datetime] = None, *, limit: int = 50,
     now = now or m.utcnow()
     with state.sessions() as db:
         queued = queue_due(db, now)
+        # A worker can die after claiming its last attempt. Reap only expired
+        # claims, before applying the batch limit to the remaining work.
+        # Older manual sends had no lease. Give them a full claim interval too.
+        abandoned = (ReportDelivery.next_attempt_at.is_(None) &
+                     (ReportDelivery.created_at <= now - dt.timedelta(minutes=CLAIM_MINUTES)))
+        final = (ReportDelivery.attempts >= MAX_ATTEMPTS) | (ReportDelivery.kind == "manual")
+        failed = db.execute(update(ReportDelivery).where(
+            ReportDelivery.status == "pending",
+            abandoned | (final & (ReportDelivery.next_attempt_at <= now))
+        ).values(status="failed", next_attempt_at=None,
+                 last_error="Final delivery attempt interrupted; receipt unknown")).rowcount
+        db.commit()
         ids = db.scalars(select(ReportDelivery.id)
                          .where(ReportDelivery.status == "pending",
+                                ReportDelivery.kind == "scheduled",
+                                ReportDelivery.attempts < MAX_ATTEMPTS,
                                 ReportDelivery.next_attempt_at <= now)
                          .order_by(ReportDelivery.next_attempt_at).limit(limit)).all()
-    sent = failed = 0
+    sent = 0
     for did in ids:
         with state.sessions() as db:
             if not _claim(db, did, now):
                 continue
-        try:
-            status = deliver(state, did, now, poster=poster)
-        except Exception:  # noqa: BLE001 - one report never stops the others
-            log.exception("report delivery %s failed", did)
-            continue
+        status = _try_delivery(state, did, now, poster)
         sent += status == "sent"
         failed += status == "failed"
     return {"queued": queued, "sent": sent, "failed": failed}
@@ -633,7 +673,7 @@ def _page(request: Request, ctx: ProjectCtx, user, db: DbSession, *, error=None,
             nxt = occurrence(r, latest_end(r, now)[0] + dt.timedelta(days=_step(r)))
             when = local_label(nxt, r.tz)
         except ValueError:
-            when = "-"
+            when = None
         info[r.id] = {
             "slack_host": (_errors.sanitize_destination(slack_url(request.app.state.vault, r))
                            if r.slack_enc else None),
@@ -652,7 +692,7 @@ def _page(request: Request, ctx: ProjectCtx, user, db: DbSession, *, error=None,
         v=values or {"cadence": "daily", "hour": "9", "weekday": "0", "tz": "UTC",
                      "email_on": "1", "name": "", "agents": [], "recipients": []},
         at_limit=len(reports) >= MAX_REPORTS, max_reports=MAX_REPORTS,
-        local_label=local_label, fmt_local=lambda t, tz: local_label(t, tz))
+        fmt_local=local_label)
 
 
 def _report(db: DbSession, ctx: ProjectCtx, rid: str) -> Report:
@@ -696,6 +736,7 @@ async def report_create(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
 def report_preview(rid: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                    user=Depends(require_user), db: DbSession = Depends(get_db)):
     rep = _report(db, ctx, rid)
+    _check_zone(rep)
     d = build(db, rep, ctx.project, m.utcnow(), request.app.state.settings.public_url)
     recipients = recipient_emails(db, rep, ctx.project) if rep.email_on else []
     return render(request, "reports.html", user=user, ctx=ctx, project=ctx.project, org=ctx.org,
@@ -727,6 +768,7 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
     """The calls behind one number of a report, for the period in the address:
     the same counting as the report, so it opens the same calls on any later day."""
     rep = _report(db, ctx, rid)
+    _check_zone(rep)
     a, b = _when(start), _when(end)
     names = {timing.FAULT_KEYS[f]: timing.fault_words(f) for f in timing.FAULTS}
     names.update({"all": "All calls", "unmeasured": "Calls where a fault could not be measured"})
@@ -755,6 +797,7 @@ def report_calls(rid: str, request: Request, kind: str = "all", start: str = "",
 def report_send(rid: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx),
                 user=Depends(require_user), db: DbSession = Depends(get_db)):
     rep = _report(db, ctx, rid)
+    _check_zone(rep)
     now = m.utcnow()
     start = period_of(rep, now)[1]
     # one press wins: moving last_manual_at is the claim, so two presses (or two
@@ -769,10 +812,10 @@ def report_send(rid: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx)
         return redirect(f"/p/{ctx.project.id}/reports?notice=justsent")
     dv = ReportDelivery(report_id=rep.id, project_id=ctx.project.id, kind="manual",
                         period_start=start, period_end=now, status="pending", attempts=1,
-                        next_attempt_at=now)
+                        next_attempt_at=now + dt.timedelta(minutes=CLAIM_MINUTES))
     db.add(dv)
     db.commit()
-    status = deliver(request.app.state, dv.id, now)
+    status = _try_delivery(request.app.state, dv.id, now)
     return redirect(f"/p/{ctx.project.id}/reports?notice={'sent' if status == 'sent' else 'failed'}")
 
 
@@ -782,6 +825,7 @@ def report_pause(rid: str, ctx: ProjectCtx = Depends(owner_ctx), user=Depends(re
     rep = _report(db, ctx, rid)
     rep.paused = not rep.paused
     if not rep.paused:      # resuming starts at the next period; the missed ones are not sent
+        _check_zone(rep)
         rep.last_period_end = latest_end(rep, m.utcnow())[1]
     rep.updated_at = m.utcnow()
     db.commit()

@@ -74,7 +74,7 @@ def _base_index(base_env):
     index = {}
     for event in base_env.get("events", []):
         event_id = event.get("event_id")
-        if event_id is not None:
+        if event_id is not None and event.get("scorable") is not False:
             index[event_id] = event.get("verdict", {})
     return index
 
@@ -92,7 +92,12 @@ def render_markdown(env, base=None):
 
     # Strengths first: lead with what passed, then the count that failed.
     head = f"{passed} of {total} scenarios pass. {failed} fail."
-    head += " Regression detected." if regression else " No regression."
+    if summary.get("not_scorable"):
+        head += f" {summary['not_scorable']} not judged."
+    if regression:
+        head += " Regression detected."
+    elif not summary.get("not_scorable"):
+        head += " No regression."
     lines += [head, ""]
 
     # Per scenario table.
@@ -101,6 +106,10 @@ def render_markdown(env, base=None):
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for event in events:
+        if event.get("scorable") is False:
+            lines.append(f"| {event.get('event_id', '?')} | {_expect(event)} "
+                         "| - | - | - | NOT SCORABLE |")
+            continue
         verdict = event["verdict"]
         lines.append(
             f"| {event.get('event_id', '?')} "
@@ -114,11 +123,12 @@ def render_markdown(env, base=None):
 
     # Regressions: verdict failures always, plus metric slippage against a base.
     base_index = _base_index(base)
-    fails = [e for e in events if not e["verdict"].get("passed")]
+    judged = [e for e in events if e.get("scorable") is not False]
+    fails = [e for e in judged if not e["verdict"].get("passed")]
 
     slower = []
     if base_index:
-        for event in events:
+        for event in judged:
             verdict = event["verdict"]
             prior = base_index.get(event.get("event_id"))
             if not prior:

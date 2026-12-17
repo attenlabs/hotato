@@ -359,7 +359,8 @@ def test_real_silero_vadresult_contract_and_determinism(real_neural):
 
     assert type(r1) is VADResult
     fields = {f.name for f in dataclasses.fields(r1)}
-    assert fields == {"active", "hop_sec", "threshold_db", "noise_floor_db"}
+    assert fields == {"active", "active_trimmed", "hop_sec", "tail_pad_sec", "threshold_db",
+                      "noise_floor_db"}
     assert len(r1.active) == len(rms)
     assert r1.hop_sec == hop
     assert all(isinstance(a, bool) for a in r1.active)

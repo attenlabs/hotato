@@ -177,7 +177,7 @@ def _file_sha256(path: str) -> str:
 
 
 def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float,
-             caller_channel: int = 0) -> str:
+             caller_channel: int = 0, require_verdict: bool = False) -> str:
     """``scn-`` + 12 hex of the sha256 over the sorted (relpath, sha256)
     manifest plus the analysis flags: the same directory content analyzed
     with the same flags gets the same id -- and the same output paths -- on
@@ -186,11 +186,13 @@ def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float,
     lines.append(f"min_gap_sec={min_gap_sec}")
     if caller_channel != 0:
         lines.append(f"caller_channel={caller_channel}")
+    if require_verdict:
+        lines.append("require_verdict=true")
     h = hashlib.sha256("\n".join(lines).encode("utf-8"))
     return "scn-" + h.hexdigest()[:12]
 
 
-def policy_sha(min_gap_sec: float, caller_channel: int = 0) -> str:
+def policy_sha(min_gap_sec: float, caller_channel: int = 0, require_verdict: bool = False) -> str:
     """12 hex chars identifying the analysis policy behind a run: the flags
     plus the severity bars that decide what counts as critical. Printed
     beside the score, stored in the summary envelope, and required to match
@@ -202,6 +204,8 @@ def policy_sha(min_gap_sec: float, caller_channel: int = 0) -> str:
     }
     if caller_channel != 0:
         doc["caller_channel"] = caller_channel
+    if require_verdict:
+        doc["require_verdict"] = True
     return hashlib.sha256(
         json.dumps(doc, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
@@ -253,6 +257,7 @@ def run_scan_folder(
     agent_channel: Optional[int] = None,
     channel_explicit: bool = False,
     channel_note: Optional[str] = None,
+    require_verdict: bool = False,
 ) -> Tuple[dict, List[Tuple[dict, str]]]:
     """Run the autopsy engine over every recording under ``folder`` and
     aggregate the incidents into the folder health result.
@@ -305,7 +310,7 @@ def run_scan_folder(
                 ap, cost_config=cost_config, min_gap_sec=min_gap_sec,
                 embed_audio=False, caller_channel=caller_channel,
                 agent_channel=agent_channel, channel_explicit=channel_explicit,
-                channel_note=channel_note)
+                channel_note=channel_note, require_verdict=require_verdict)
         except (ValueError, OSError) as exc:
             refused.append({"file": rel, "reason": str(exc)})
             continue
@@ -457,7 +462,7 @@ def run_scan_folder(
             "source": cost_config["source"],
         }
 
-    scan_id = _scan_id(manifest, min_gap_sec, caller_channel)
+    scan_id = _scan_id(manifest, min_gap_sec, caller_channel, require_verdict)
     used_agent = (0 if caller_channel == 1 else 1) if agent_channel is None \
         else agent_channel
     swapped_files = [c["source"] for c in calls if c["channel_swap_suspected"]]
@@ -480,7 +485,7 @@ def run_scan_folder(
             "analyzed": n_analyzed,
             "refused": len(refused),
         },
-        "policy_sha": policy_sha(min_gap_sec, caller_channel),
+        "policy_sha": policy_sha(min_gap_sec, caller_channel, require_verdict),
         "channel_mapping": channel_mapping,
         "health": {
             "calls_no_critical": n_dual_clean,

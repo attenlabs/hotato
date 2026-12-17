@@ -75,7 +75,7 @@ hotato connect vapi
 
 Failure-contract tooling: create a self-contained <id>.hotato bundle from a real call moment (audio, frame evidence, an input-health report, a shareable card, and a CI policy), verify a directory of contracts for CI, inspect one, and pack/unpack the bundle as a single portable archive. See docs/CONTRACTS.md.
 
-Subcommands: `contract create`, `contract verify`, `contract inspect`, `contract pack`, `contract unpack`.
+Subcommands: `contract create`, `contract verify`.
 
 Exit codes:
 
@@ -117,9 +117,9 @@ Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--t
 
 Exit codes:
 
-- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato check --trust-only applies), or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
+- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found; plain check WAV --out also exits 1 on a failed score (default expectation: yield)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
 
 Example:
 

@@ -7,6 +7,10 @@
 #                    pip is not counted. The core is stdlib-only, so the list is empty until
 #                    a dependency is added; then it is audited. Also runs weekly, so a new
 #                    advisory on a dependency turns this red without a push.
+#   pip-audit-web-app ...... the same for the self-hosted web app, which has dependencies:
+#                    everything `hotato[cloud,sso,saml]` installs with constraints/cloud.txt.
+#                    Fails when a package installs that the file does not name, and when there
+#                    is nothing to audit.
 #
 # Read-only: nothing is pushed or published.
 name: supply-chain
@@ -42,3 +46,24 @@ jobs:
           echo "third-party packages installed: $(grep -c . "$RUNNER_TEMP/installed.txt" || true)"
           cat "$RUNNER_TEMP/installed.txt"
           pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/installed.txt"
+
+  pip-audit-web-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - name: The constraints file fits pyproject.toml
+        run: python scripts/cloud_constraints.py --check
+      - name: Install the web app as docs/SELF-HOST.md says and audit every package
+        run: |
+          python -m venv --without-pip "$RUNNER_TEMP/web-venv"
+          pip --python "$RUNNER_TEMP/web-venv/bin/python" install ".[cloud,sso,saml]" -c constraints/cloud.txt
+          pip --python "$RUNNER_TEMP/web-venv/bin/python" list --format=freeze --exclude hotato > "$RUNNER_TEMP/web.txt"
+          cat "$RUNNER_TEMP/web.txt"
+          # exit 1 on an empty list, and on a package or version the file does not name
+          python scripts/cloud_constraints.py --installed "$RUNNER_TEMP/web.txt"
+          pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/web.txt"

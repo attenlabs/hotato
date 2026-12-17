@@ -103,9 +103,9 @@ distinct from it. Full front-end: `docs/DIARIZE.md`.
 
 ## JSON for agents
 
-`--format json` emits one machine-parseable report. Branch on `scorable`; on
-a defect, read `not_scorable_reason` and `next_step`. `exit_code` mirrors
-the process exit.
+`--trust-only --format json` emits one machine-parseable report. Branch on
+`scorable`; on a defect, read `not_scorable_reason` and `next_step`.
+`exit_code` mirrors the trust-only process exit (0 or 2).
 
 ```bash
 hotato check call.wav --trust-only --format json
@@ -166,3 +166,14 @@ Everything runs offline, on your machine, reusing hotato's existing
 primitives -- the hardened WAV reader, reference framing, energy VAD, and
 cross-channel echo coherence. It reports input-health signals only, never an
 accuracy percentage.
+
+### A score is different from a trust report
+
+For `check call.wav --onset 2.4 --expect yield` or a labelled set,
+`exit_code` is the [2.7 score bit](API.md#exit-codes-and-errors), 0 or 1,
+not the current process status. A newly refused recording retains its old
+bit, even if that was 1. A recording already unjudged in 2.7 contributes
+no failure bit. Neither value proves coverage. Read `summary.failed` for
+measured failures and `summary.not_scorable` for refusals; the reason is on
+each unjudged event. Prefer the [CLI gate](CI.md#point-it-at-your-own-recordings)
+without `--no-fail`.

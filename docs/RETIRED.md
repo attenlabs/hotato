@@ -10,7 +10,7 @@ hotato run was removed in 2.0.0: use: hotato check WAV --onset SECONDS --expect 
 
 A command that came back in a later release (`simulate`, `judge`, `monitor`, `doctor` and the rest of `hotato --help`) runs as typed and is not listed here. Only the commands below are still removed.
 
-To keep a removed command, stay on 1.x: `pip install 'hotato<2'`.
+The removed commands are still in 1.x (`pip install 'hotato<2'`), but 1.x gets no fixes, security fixes included: only the latest 2.x release does.
 
 Hidden commands that still run as typed, and why:
 
@@ -73,14 +73,14 @@ Hidden commands that still run as typed, and why:
 | `hotato pr create` | nothing | The GitHub Action posts the PR comment; hotato init --ci github installs it |
 | `hotato card` | nothing | The share card is no longer in the package |
 | `hotato synth` | nothing | Synthetic clip generation is no longer in the package |
-| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
+| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai |
 
 Each line the CLI prints, word for word:
 
@@ -132,12 +132,12 @@ hotato issue was removed in 2.0.0: opening a GitHub issue is an outward write; o
 hotato pr create was removed in 2.0.0: the GitHub Action posts the PR comment; hotato init --ci github installs it
 hotato card was removed in 2.0.0: the share card is no longer in the package
 hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the package
-hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
+hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai
+hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai
+hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai
+hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai
+hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai
+hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
+hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
+hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai
 ```

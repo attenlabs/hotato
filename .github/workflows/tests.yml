@@ -2,12 +2,15 @@
 #   Fast lane (every pull request, the merge queue and every push to main): the checks a
 #   change must pass to merge. Target: under 8 minutes. The `fast-lane` job is the one
 #   required check; it fails when any fast-lane job fails or is cancelled.
-#   Full lane (nightly, every v*.*.* tag, on demand): adds Python 3.10, 3.11 and 3.13, macOS
+#   Full lane (nightly, every v*.*.* tag, on demand): adds Python 3.10, 3.11, 3.13 and 3.14, macOS
 #   and Windows, the suite run from the extracted sdist, cross-OS determinism, and refreshes
 #   the test timings the fast lane's shards are balanced on.
-# Every test runs in the fast lane at least once (3.12 with the extras the tests exercise,
-# split across three shards with pytest-split, each shard parallel with pytest-xdist; 3.9
-# with no extras; the Pipecat extra in its own job).
+# The fast lane covers 3.12 with the extras the tests exercise (split across three shards
+# with pytest-split, each shard parallel with pytest-xdist), 3.9 with no extras, and the
+# neural, Pipecat and LiveKit extras in jobs of their own.
+#   Web app (the same events as the fast lane): the self-hosted web app's tests with its
+#   extras and a PostgreSQL server. Its one result is the `web-app` job.
+# Every pytest run names the tests it skipped and why (-rs).
 # Flakes: every pytest run retries a failing test once (pytest-rerunfailures). A test that
 # passes only on its retry is a flake: it is annotated on the run, uploaded as a `flakes-*`
 # artifact, and listed in tests/QUARANTINE.md (scripts/flakes.py lists the new ones).
@@ -38,11 +41,14 @@ jobs:
   # Lint gate (RATCHET): ruff against the config in pyproject.toml, tightened by shrinking
   # `lint.ignore`, never loosened. mypy over the public API (py.typed ships in the wheel).
   # Generated files: every generator in --check mode; a stale one says "run make gen".
+  # Removals: no public command of the last release leaves without 90 days' notice.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the last release's tag, for check_removals.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -50,6 +56,7 @@ jobs:
       - run: pip install -e ".[dev]" -r ci/requirements-ci.txt
       - run: make lint PY=python
       - run: make gen-check PY=python
+      - run: python scripts/check_removals.py
 
   # The whole suite on 3.12 with the extras the tests exercise (sign, otel, and PyYAML for
   # the generated CI files), so those tests run instead of skipping: split three ways by
@@ -80,7 +87,7 @@ jobs:
           key: test-durations-${{ github.run_id }}
           restore-keys: test-durations-
       - run: >-
-          python -m pytest -q -n auto --reruns 1
+          python -m pytest -q -rs -n auto --reruns 1
           --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration
       - name: Report flakes
         if: always()
@@ -108,7 +115,7 @@ jobs:
           cache: 'pip'
       # 16.0.1 is the last pytest-rerunfailures for Python 3.9 (16.7 needs 3.10); keep it
       - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.0.1
-      - run: python -m pytest -q -n auto --reruns 1
+      - run: python -m pytest -q -rs -n auto --reruns 1
       - name: Report flakes
         if: always()
         run: python ci/report_flakes.py flakes.txt
@@ -135,7 +142,8 @@ jobs:
       - run: make smoke PY=python
 
   # The Pipecat observer runs against the real framework (the unit tests use
-  # stand-in classes and cannot see Pipecat's own shutdown). Skips elsewhere.
+  # stand-in classes and cannot see Pipecat's own shutdown), and the replay targets
+  # against the real Pipecat and LiveKit message types. Skips elsewhere.
   pipecat:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -145,9 +153,84 @@ jobs:
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,pipecat]"
-      - run: python -c "import pipecat"
-      - run: python -m pytest -q tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
+      - run: pip install -e ".[dev,pipecat]" livekit
+      - run: python -c "import pipecat, pipecat.frames.protobufs.frames_pb2, livekit.rtc"
+      - run: python -m pytest -q -rs tests/test_replay_stacks.py tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
+
+  # The tests of the optional speech detector, of the audio maths beside it and of the README
+  # pictures: they skip without onnxruntime, numpy, av and Pillow, which no other job has.
+  optional-extras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install -e ".[dev,neural]" av pillow -r ci/requirements-ci.txt
+      - run: python -c "import onnxruntime, numpy, av, PIL.Image"
+      - run: >-
+          python -m pytest -q -rs -n auto --reruns 1 tests/test_backend.py
+          tests/test_neural_onnx_equivalence.py tests/test_core.py tests/test_scan.py
+          tests/test_autopsy_view.py tests/test_simulate_audio.py tests/test_readme_media.py
+          tests/test_integrations_livekit.py
+
+  # ----------------------------------------------------------------- web app
+  # The self-hosted web app (hotato cloud serve, hotato ui) with its extras at the versions of
+  # constraints/cloud.txt, on SQLite and on a real PostgreSQL. No other job has these packages.
+  web-app-tests:
+    name: web-app (shard ${{ matrix.group }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
+    services:
+      postgres:
+        # 16-alpine, by digest. No password: it listens on this runner only and dies with it.
+        image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      HOTATO_TEST_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      HOTATO_FLAKE_LOG: ${{ github.workspace }}/flakes.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+      - run: pip install -e ".[dev,cloud,sso,saml]" -c constraints/cloud.txt pyyaml -r ci/requirements-ci.txt
+      # fail loudly if an extra or the database is missing (the tests would skip, not fail)
+      - run: >-
+          python -c "import os, fastapi, uvicorn, jinja2, sqlalchemy, argon2, cryptography,
+          multipart, httpx, joserfc, dns.resolver, onelogin.saml2.auth, xmlsec, yaml, psycopg;
+          psycopg.connect(os.environ['HOTATO_TEST_POSTGRES_URL']).close()"
+      - run: >-
+          python -m pytest -q -rs -n auto --reruns 1 --splits 3 --group ${{ matrix.group }}
+          tests/test_cloud_*.py tests/test_console_checks_web.py tests/test_hostile_cloud.py
+          tests/test_localui.py tests/test_platform_connections_cloud.py tests/test_split_view.py
+      - name: Report flakes
+        if: always()
+        run: python ci/report_flakes.py flakes.txt
+
+  # The one result of the shards above: the name to require on main.
+  web-app:
+    if: always()
+    needs: web-app-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every web app shard passed
+        env:
+          RESULT: ${{ needs.web-app-tests.result }}
+        run: test "$RESULT" = success
 
   # The root Action (action.yml) exercised on this repository itself through
   # the `uses: ./` Action-path mechanism, against the consumer conformance
@@ -230,7 +313,7 @@ jobs:
           if-no-files-found: error
   # ---------------------------------------------------------------- full lane
   # Whether a pull request touches code the full-lane jobs below exercise (src/**, tests/**,
-  # pyproject.toml). Those jobs (3.10/3.11/3.13 and Windows/macOS) then also run on such a
+  # pyproject.toml). Those jobs (3.10/3.11/3.13/3.14 and Windows/macOS) then also run on such a
   # pull request, so a failure there shows before merge instead of in the nightly run.
   changes:
     if: ${{ github.event_name == 'pull_request' }}
@@ -253,7 +336,8 @@ jobs:
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane.
+  # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane. 3.15 is
+  # new: its result shows here and does not fail the run.
   pytest-versions:
     needs: changes
     # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
@@ -261,10 +345,11 @@ jobs:
     name: pytest (${{ matrix.python-version }}, no extras)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    continue-on-error: ${{ matrix.python-version == '3.15' }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.13"]
+        python-version: ["3.10", "3.11", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -272,7 +357,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
       - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
-      - run: python -m pytest -q -n auto --reruns 1
+      - run: python -m pytest -q -rs -n auto --reruns 1
 
   # The whole 3.12 suite unsplit, recording each test's duration; the cache it saves is what
   # the fast lane's shards are balanced on (no timing file lives in the repository).
@@ -287,7 +372,7 @@ jobs:
           python-version: "3.12"
           cache: 'pip'
       - run: pip install -e ".[dev,sign,otel]" pyyaml -r ci/requirements-ci.txt
-      - run: python -m pytest -q -n auto --reruns 1 --store-durations --clean-durations
+      - run: python -m pytest -q -rs -n auto --reruns 1 --store-durations --clean-durations
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() }}
         with:
@@ -330,7 +415,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
       - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
-      - run: python -m pytest -q -n auto --reruns 1
+      - run: python -m pytest -q -rs -n auto --reruns 1
 
   # Determinism, measured per OS then compared ACROSS OS. Job 1 in
   # docs/VALIDATION.md already asserts byte-identical re-runs; this job runs
@@ -489,14 +574,14 @@ jobs:
       # audio fixtures.
       - name: Run the full suite from the extracted sdist tree
         working-directory: ${{ env.SDIST_DIR }}
-        run: $RUNNER_TEMP/sdist-venv/bin/python -m pytest -q -n auto --reruns 1
+        run: $RUNNER_TEMP/sdist-venv/bin/python -m pytest -q -rs -n auto --reruns 1
 
   # ------------------------------------------------------------ required check
   # The one check branch protection and the merge queue require. It passes when every
   # fast-lane job passed (a skipped job never counts as a pass of a needed one).
   fast-lane:
     if: always()
-    needs: [lint, pytest, floor, smoke, pipecat, action-smoke]
+    needs: [lint, pytest, floor, smoke, pipecat, optional-extras, action-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

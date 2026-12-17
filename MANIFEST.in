@@ -13,6 +13,7 @@ recursive-include spec *
 recursive-include scripts *
 recursive-include tests *
 recursive-include ci *
+recursive-include constraints *.txt
 recursive-include .github *
 # The agent layer: tests/test_agent_layer.py reads the skills, the Claude Code
 # plugin and marketplace, and the hotato-mcp launcher with its registry files.

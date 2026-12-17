@@ -32,7 +32,7 @@ from typing import Optional
 
 from ._engine.score import ScoreConfig
 from ._stats import dist_summary, latency_sla
-from .core import dump_frames_for_input, run_single, run_suite
+from .core import _score_single, _score_suite, dump_frames_for_input
 from .report import _frames_for_suite_event
 
 __all__ = ["run_export", "EVENT_COLUMNS", "FRAME_COLUMNS"]
@@ -180,7 +180,7 @@ def run_export(
     # score exactly like `hotato run`, then resolve the per-event frames
     per_event_frames = []  # [(event_id, frames)]
     if suite:
-        env = run_suite(
+        env = _score_suite(
             suite=suite, stack=stack, scenarios_dir=scenarios_dir,
             audio_dir=audio_dir, suffix=suffix,
             caller_channel=caller_channel, agent_channel=agent_channel, cfg=cfg,
@@ -191,7 +191,7 @@ def run_export(
             )
             per_event_frames.append((e["event_id"], frames))
     else:
-        env = run_single(
+        env = _score_single(
             stereo=stereo, caller=caller, agent=agent,
             caller_channel=caller_channel, agent_channel=agent_channel,
             onset_sec=onset_sec, expect=expect, stack=stack,

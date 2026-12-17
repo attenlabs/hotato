@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Typed TypeScript client for the hotato CLI JSON contract: run suites, verify failure contracts, from Node.",
   "license": "MIT",
-  "private": false,
+  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,7 +25,6 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build && node --test",
     "typecheck": "tsc --noEmit",
     "test": "tsc && node --test"
   },
@@ -50,9 +49,6 @@
   "homepage": "https://hotato.dev",
   "bugs": {
     "url": "https://github.com/attenlabs/hotato/issues"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

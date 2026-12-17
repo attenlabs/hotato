@@ -6,6 +6,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+**Read this before you update a CI job.** A recording that cannot be judged, because both channels carry the same signal, the caller is silent or nothing can be measured, could pass in some commands and was refused in others. These commands now agree. A build that was green only because of such a recording turns red, and the output names the recording.
+
+| Command | Recording | Exit code or result in 2.7.0 | Now |
+|---|---|---|---|
+| `check FILE --out report.html`, with or without `--onset` | The input check finds that one channel copies the other | 0 | 2 |
+| `check FILE --fail-on critical` | The input check finds that one channel copies the other, beyond identical channels, which were refused before | 0 | 2 |
+| `check FOLDER --fail-on critical` | One such recording among good ones | 0 | 2 |
+| `check FOLDER --fail-on critical` | One such recording beside one with a critical fault | 1 | 2 |
+| `check FILE --onset SEC --expect hold` | Caller silent | 0 | 2 |
+| `check FILE --onset SEC --expect yield` | Caller silent | 1 | 2 |
+| `sdk.run_suite` with your own audio, `.passed` | One recording missing, silent or too short in a hold scenario | `True` | `False` |
+| pytest with `--hotato-suite` | One recording missing, silent or too short in a hold scenario | 0 | 1 |
+| pytest with the `hotato_score` fixture | Channels identical | 0 | 1 |
+| `prove --contracts`, `contract verify` | An incomplete `*.hotato` folder beside good ones | 0 | 2 |
+| `check FILE --fail-on critical` together with `--out` | Any that can be judged | 2, not supported | 0 or 1 |
+
+The input check recognises identical, nearly identical and inverted channels and most quieter, delayed copies. A delayed copy at the same level can still be scored, as in 2.7.0.
+
+In a set, a measured failure still gives 1, also when another recording could not be judged. In a folder, a refused recording gives 2 whatever the others show, as in 2.7.0. `--no-fail` exits 0 wherever it did before. The functions `run_single` and `run_suite` and the JSON documents are unchanged.
+
+**If a job keeps the JSON and decides by its `exit_code` field, also look at `summary.not_scorable`.** The field says whether a check failed, not whether everything could be judged, so it can be 0 for a recording that nobody could judge. That was so in 2.7.0 too. `docs/CI.md` has the one line that checks both.
+
+### Added
+- `--fail-on` works together with `--out`, `--format csv` and `--platform`.
+- `--no-fail` names on stderr every recording that could not be judged.
+- A result of `hotato.sdk` has `process_exit_code`: 0 passed, 1 a measured failure, 2 something could not be judged.
+- `docs/SELF-HOST.md` explains how to back up the self-hosted app, restore it, test a backup and go back a version.
+- The self-hosted app's packages are pinned in `constraints/cloud.txt` and audited in CI. Its tests run on PostgreSQL in CI too, and the test suite runs on Python 3.14.
+
+### Changed
+- When `check FILE --out` exits 1 without `--onset`, `--expect` or `--fail-on`, one line on stderr says which rule failed and how to state your own.
+- A scenario that tests the agent's own echo says so with `reference_render.caller_is_echo_of_agent` and `expected.yield` set to false. Without both, such a recording is refused as a copied channel. `check` with `--fail-on critical` on the bundled `07-echo-bleed` recording now exits 2, because its channels are too alike to judge without that statement.
+- `docs/VERSIONING.md` says that the removals in 2.0.0 broke the 90 days' notice. CI now checks every removal against that rule.
+- Commands that 2.0.0 removed no longer suggest staying on 1.x, which gets no fixes.
+
+### Fixed
+- The pull request comment no longer lists a recording that could not be judged as a failure or a regression.
+- `check FILE --out report.md` writes Markdown. It wrote an HTML page under that name.
+- A `contract.json` with a field of the wrong type ends with exit code 2 and a message that names the field. Some of these files passed before, others ended in a Python traceback.
+- **Self-hosted app: a recording whose deletion failed could stay on the disk.** The app forgot such a file after the first try. It now remembers the deletion together with the change that caused it and tries again until the file is gone.
+- Self-hosted app: a missing recording can no longer become a baseline.
+- Self-hosted app: every report mail ends as sent or failed, and one that cannot be sent no longer holds up later ones. Reports in UTC work on a machine without time zone data.
+- `docs/SDK.md` installs the TypeScript client from a checkout. It is not on npm; do not install a package of that name from there.
+
 ## [2.7.0](https://github.com/attenlabs/hotato/compare/v2.6.1...v2.7.0) (2026-12-17)
 
 ### Added
@@ -288,7 +334,7 @@ The first release of this work on PyPI. The v2.1.0 tag was cut but not published
 
 ## [2.0.0](https://github.com/attenlabs/hotato/compare/v1.27.0...v2.0.0) (2026-12-08)
 
-hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `init`. Your voice agent cuts callers off; hotato finds where on your real calls, names the setting to change, and holds a pinned failure red in CI until it is fixed. To keep any removed command, stay on 1.x: `pip install 'hotato<2'`.
+hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `init`. Your voice agent cuts callers off; hotato finds where on your real calls, names the setting to change, and holds a pinned failure red in CI until it is fixed. The removed commands are still in 1.x (`pip install 'hotato<2'`), but 1.x gets no fixes, security fixes included: only the latest 2.x release does.
 
 ### Added
 - `hotato check --platform vapi|retell|livekit|pipecat`: one "change this" line per incident and platform, with the setting, the direction, a suggested value and why, tied to the incident's measured numbers. The HTML report shows it on each problem card; `--format json` carries it as a `fix` list per incident. Setting names and defaults come from each platform's public docs (read 7 Dec 2026). See `docs/FIX.md`.
@@ -316,7 +362,7 @@ hotato 2.0.0 is the core: five commands, `check`, `scan`, `pin`, `prove` and `in
 
 ### Fixed
 
-Fixes made before the cut. Those in the team app, `hotato ui` and `hotato monitor` ship only on the 1.x line.
+Fixes made before the cut. Those in the team app, `hotato ui` and `hotato monitor` shipped in 1.27.0, the last 1.x release. 1.x gets no fixes now: only the latest 2.x release does.
 
 - `hotato check`: an overlap inside a caller run the echo check flags is no longer a CRITICAL barge-in. On the bundled echo call (`07-echo-bleed`, where the agent is right to keep talking) the same output used to raise a CRITICAL BARGE-IN and say the caller audio was probably echo. That overlap is now an ECHO SUSPECTED warning at the same rank, with its measured overlap and a `downgraded_from` block; it cannot be pinned, the scorecard does not count it as an interruption, and the turn-taking checks (`check_recording`) and the team app's call moments read it the same way. On the 10 bundled calls scored against their own labels: 8 right, 2 partly right, 0 wrong (was 7, 2, 1).
 - Channel swap warning: a second rule catches swapped calls where the caller really speaks first, which the who-speaks-first rule could not see. It fires when each channel has 2 or more turns and the channel mapped as the caller talks at least 1.5 times as long overall, in a longest turn at least 1.5 times the agent's. Still warn-only. The warning now names the exact flag (for example `--caller-channel right`), and `swap_check` carries `fired`, `turns`, `longest_turn_sec` and `fix_flag`. 0 false warnings on 164 repository recordings in their correct order; see `docs/CHANNELS.md`.
@@ -1980,7 +2026,7 @@ documentation on 2026-07-28. Vapi and Pipecat needed no change.
   `--no-transcribe-cache` re-runs the model fresh and surfaces any drift as a
   diff beside the cached baseline.
 - **Silero VAD runs directly on onnxruntime.** The MIT-licensed
-  `silero_vad.onnx` weights ship inside the package and the `[neural]` extra
+  Silero model ships inside the package and the `[neural]` extra
   installs onnxruntime + numpy. Segmentation output is equivalence-tested
   against the reference implementation.
 

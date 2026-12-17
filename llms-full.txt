@@ -1606,32 +1606,41 @@ your agent" or "(FROZEN CLIP)"):
   fixed. See [Replay the pinned caller](#replay-the-pinned-caller-against-the-pr-build)
   below and [REPLAY.md](REPLAY.md).
 
-## One command writes the record CI renders
+## See a finding, then add the gate
 
-`hotato check --demo` runs the whole loop offline and writes a Failure Record
-under `hotato-failure-record/` -- `failure-record.{json,md,html,svg}`: one
-caught failure with its evidence, in four paste-safe shapes. The Action below
-renders it per non-passing unit (its `records` output). The demo prints the
-headline and the Markdown and SVG share paths:
+`hotato check --demo` checks a bundled call offline. It prints the finding and the
+setting to change, and writes the report under `hotato-output/`: one HTML page and the
+same result as JSON. It exits 0: the demo is no gate.
 
-```
-Conversation failed: Agent did not yield; measured talk-over was 2.5 s.
-
-  Share in a PR:      hotato-failure-record/failure-record.md
-  Share as an image:  hotato-failure-record/failure-record.svg
+```bash
+hotato check --demo
 ```
 
-Preview it locally, then scaffold the durable gate into your own repository
-in one command:
+```text
+hotato-output/autopsy-apx-6b6440627a76.html
+hotato-output/autopsy-apx-6b6440627a76.json
+```
+
+Then add the gate to your own repository with one command:
 
 ```bash
 hotato init starter --stack generic --out .
 # stack-tuned instead:  --stack vapi, retell, twilio, livekit, pipecat
 ```
 
-That writes a CI workflow verifying `contracts/` and re-scoring `fixtures/`
-on every push and pull request (a no-op until your first one lands), plus a
-stack-tuned `hotato.yaml`, `contracts/`, and `fixtures/`.
+It writes these files, and refuses to overwrite one that is there unless you pass `--force`:
+
+| File | What it is |
+|---|---|
+| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato contract verify contracts --junit hotato.xml`. Passes while `contracts/` is empty. |
+| `hotato.yaml` | the folders and the stack you chose |
+| `HOTATO.md` | the next steps |
+| `contracts/` | where `hotato pin` puts the moments CI checks |
+| `reports/` | where you can keep reports |
+| `.gitignore` | keeps recordings and local output out of git |
+
+For a vendor whose calls hotato can download (Vapi, Retell, Twilio) the workflow also
+has a weekly scan, switched off until you turn it on.
 
 ## The root Action: verify your pinned contracts from any repository
 
@@ -1929,12 +1938,26 @@ every run instead:
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato check your_call.wav --onset <seconds> --expect yield --format json > hotato-check.json
+hotato check your_call.wav --onset 2.4 --expect yield --format json > hotato-check.json
 ```
 
-`--onset` is the second the caller starts. Exit 0 is a pass, 1 means the
+Replace `2.4` with the second the caller starts. Exit 0 is a pass, 1 means the
 agent missed the expectation, 2 means the call was not scorable or the
-command was wrong; the JSON's `exit_code` field carries the same value.
+command was wrong. **Prefer that process status, without `--no-fail`.**
+
+If you use `--no-fail` to save a completed score first, still fail the job
+on command errors or missing/invalid output. The JSON `exit_code` is the
+frozen 2.7 bit, not the process status. It may be 0 even if nothing was
+judged, or 1 for a former failure now reported as unjudged. For a parsed
+score envelope `env`, reject either a nonzero bit or incomplete coverage
+(including an empty set):
+
+```python
+ok = env["exit_code"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
+```
+
+Fail the job if `ok` is false. For the actual number of measured faults,
+use `env["summary"]["failed"]`, not `exit_code`.
 
 ## Deltas against the base branch
 
@@ -2027,17 +2050,16 @@ hotato init ci --system azure      # azure-pipelines.yml
 hotato init ci --system circleci   # .circleci/config.yml
 ```
 
-Every generated config does the same four things: install the pinned
+Every generated config does the same three things: install the pinned
 hotato version (the one that generated the file), verify `contracts/`
-with `hotato contract verify`, re-score `fixtures/`, and
-publish the JSON reports plus the JUnit file. A regression exits non-zero
-and fails the pipeline; an empty `contracts/` or `fixtures/` directory is
-a normal starting state, and each gate is a no-op until your first one
-lands.
+with `hotato contract verify`, and publish its JSON result
+(`contracts-verify.json`) and the JUnit file (`hotato.xml`). A regression exits
+non-zero and fails the pipeline. An empty `contracts/` directory is a normal
+starting state: the gate does nothing until your first contract lands.
 
 - **GitLab CI**: one `hotato` job on `python:3.12`;
   `artifacts.reports.junit` feeds the merge request test widget, and the
-  JSON reports upload with `when: always`.
+  JSON result uploads with `when: always`.
 - **Jenkins**: a declarative pipeline on a `python:3.12` docker agent
   (swap in `agent any` on a controller with Python 3.10+); `junit` and
   `archiveArtifacts` publish in the `post { always }` block.
@@ -2731,7 +2753,7 @@ hotato run was removed in 2.0.0: use: hotato check WAV --onset SECONDS --expect 
 
 A command that came back in a later release (`simulate`, `judge`, `monitor`, `doctor` and the rest of `hotato --help`) runs as typed and is not listed here. Only the commands below are still removed.
 
-To keep a removed command, stay on 1.x: `pip install 'hotato<2'`.
+The removed commands are still in 1.x (`pip install 'hotato<2'`), but 1.x gets no fixes, security fixes included: only the latest 2.x release does.
 
 Hidden commands that still run as typed, and why:
 
@@ -2794,14 +2816,14 @@ Hidden commands that still run as typed, and why:
 | `hotato pr create` | nothing | The GitHub Action posts the PR comment; hotato init --ci github installs it |
 | `hotato card` | nothing | The share card is no longer in the package |
 | `hotato synth` | nothing | Synthetic clip generation is no longer in the package |
-| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
-| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2' |
+| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai |
 
 Each line the CLI prints, word for word:
 
@@ -2853,14 +2875,14 @@ hotato issue was removed in 2.0.0: opening a GitHub issue is an outward write; o
 hotato pr create was removed in 2.0.0: the GitHub Action posts the PR comment; hotato init --ci github installs it
 hotato card was removed in 2.0.0: the share card is no longer in the package
 hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the package
-hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
-hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai, or stay on 1.x: pip install 'hotato<2'
+hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai
+hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai
+hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai
+hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai
+hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai
+hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
+hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
+hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai
 ```
 
 
@@ -4022,14 +4044,13 @@ function takes keyword arguments only.
   "events": [...],               # one dict per scored event, below
   "fix_map": [...],              # one entry per failing event with a fix
   "funnel": {...} | None,        # systemic pointer, fires only when both axes fail
-  "exit_code": 0 | 1,            # 1 when any scorable event failed; the CLI
-                                 # process exits 2 for a single recording that
-                                 # is not scorable (see Exit codes below)
+  "exit_code": 0 | 1,            # 2.7 score bit, NOT the process status
+                                 # (see Exit codes and errors below)
   "suite": "barge-in",           # run_suite only
 }
 ```
 
-Each event:
+Each measured event:
 
 ```python
 {
@@ -4077,6 +4098,13 @@ carries `"scorable": False` and a plain `"not_scorable_reason"` instead. It
 sits outside `passed`/`failed`, the fix router, and the funnel -- an input
 problem, not a verdict -- so envelopes for valid recordings stay
 byte-identical.
+
+Check `scorable` before reading measurements. In particular, a missing
+suite WAV produces a placeholder with `verdict.did_yield` and
+`verdict.talk_over_sec` both `null`, not `false` and zero. This is a known
+mismatch with `envelope.v1.json`, which requires a boolean and a number
+there. Strict validation rejects that envelope. Do not count the
+placeholder as a pass or a measured failure.
 
 ## hotato.core
 
@@ -4425,19 +4453,36 @@ Each tool takes the command's main flags as JSON properties (plus
 `extra_args`, a list of further CLI words), runs the command in-process with
 `--format json`, and returns `{ok, exit_code, command, result, stderr}`.
 `result` is the command's JSON output (keys in
-`src/hotato/schema/output.v1.json`); `ok` is false, and the call an MCP
-error, only on exit 2, where `result` is the error shape
-(`src/hotato/schema/error.v1.json`) naming the next command.
+`src/hotato/schema/output.v1.json`). The outer `exit_code` is the command's
+process status. `ok` is false only on exit 2. For bad input `result` can be
+an error (`src/hotato/schema/error.v1.json`). For a completed but unjudged
+moment it can be a score with its own `result.exit_code`, described below.
 
 ## Exit codes and errors
 
-Envelopes carry `exit_code`: 0 means every scorable event passed, 1 a
-regression. `hotato.core.process_exit_code(env)` maps the envelope to the
-CLI process exit: a single-recording run whose event isn't scorable
-(silent caller with no onset label, or agent silent at onset; reason in
-`not_scorable_reason`) exits 2 -- an input problem, not a verdict. Suite
-runs count such events in `summary.not_scorable`, keeping their 0/1
-semantics. Malformed input (bad WAV, out-of-range channel, negative onset,
+The score envelope's `exit_code` (also `hotato.sdk.SuiteResult.exit_code`)
+is the **2.7 compatibility field**. It is 1 if that scoring path would have
+counted any failure under 2.7.0, otherwise 0. It is not a coverage check.
+For example, a labelled yield with a silent caller can keep a 1 even though
+it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
+The old bit depends on the scoring path **and the expectation**. For
+example, `check WAV --onset … --format json` already refused duplicate
+channels in 2.7.0, contributing 0. The SDK, reports, CSV export
+(`--format csv --out DIR`), `hotato_score` fixture and labelled sets
+previously evaluated the timing limits on those channels. They retain 1
+if that evaluation failed and 0 if it passed. All now report the refusal.
+Use `summary.failed` for measured failures and `summary.not_scorable`
+(absent when zero) for coverage. A refusal never gets a fix or a regression.
+
+For a verdict use the CLI without `--no-fail`, the SDK's `result.passed`,
+or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
+1 for a measured failure, otherwise 2 for incomplete or empty coverage,
+otherwise 0. `--no-fail` returns 0 for completed scores without changing the
+field. The package-level `hotato.run_single` and `hotato.run_suite` are raw
+measurement functions; they do not apply the SDK's additional gates by
+default. See [CI](CI.md#point-it-at-your-own-recordings) for a JSON gate.
+
+Malformed input (bad WAV, out-of-range channel, negative onset,
 unknown suite or stack) raises `ValueError`, surfaced as exit code 2: only
 a file the scorer can fully read gets scored.
 
@@ -4923,7 +4968,7 @@ hotato connect vapi
 
 Failure-contract tooling: create a self-contained <id>.hotato bundle from a real call moment (audio, frame evidence, an input-health report, a shareable card, and a CI policy), verify a directory of contracts for CI, inspect one, and pack/unpack the bundle as a single portable archive. See docs/CONTRACTS.md.
 
-Subcommands: `contract create`, `contract verify`, `contract inspect`, `contract pack`, `contract unpack`.
+Subcommands: `contract create`, `contract verify`.
 
 Exit codes:
 
@@ -4965,9 +5010,9 @@ Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--t
 
 Exit codes:
 
-- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), or the no-argument quick start was printed
-- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, the same gate, reason and next step hotato check --trust-only applies), or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
+- `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found; plain check WAV --out also exits 1 on a failed score (default expectation: yield)
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
 
 Example:
 
@@ -10423,19 +10468,23 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 
 1. Branch `release-X.Y.Z` from `main`. Set `version` in `pyproject.toml`, write the
    release's entries under a dated `## [X.Y.Z]` heading in `CHANGELOG.md` (with any
-   `[Unreleased]` lines), then run
+   `[Unreleased]` lines). Remake the server's version list with
+   `python3 scripts/cloud_constraints.py`. Then run
    `make release-sync`: it carries the version to every lockstep site, smoke-tests the
    built packages and rebuilds the generated files. Commit as `chore: release X.Y.Z`.
 2. `make ready`, then tag the tip and push the tag:
    `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`. The tag goes first
    because the pull request's tests check that the tag the README pins exists.
 3. The tag push runs `release.yml`: `sanity` builds, leak-scans and smoke-tests both
-   packages and their SBOMs; `github-release` creates the GitHub Release with that
-   version's `CHANGELOG.md` section and attaches the files. Nothing goes to PyPI yet.
+   packages and their SBOMs; `tests-green` waits up to 100 minutes for `tests.yml` on the
+   tagged commit and fails unless it passed; `github-release` then creates the GitHub
+   Release with that version's `CHANGELOG.md` section and attaches the files. Nothing
+   goes to PyPI yet.
 4. Queue the branch with the title `chore: release X.Y.Z`. It squash-merges with the
    same tree as the tag.
-5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below). A successful run starts
-   `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
+5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below), started from the
+   tag. It stops before the build unless `tests.yml` has passed on the tagged commit. A
+   successful run starts `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
 6. Work through the checks below; the release is done when
    `scripts/check_public_surfaces.py --online` exits 0.
 
@@ -10904,7 +10953,7 @@ FILE: docs/SDK.md
 
 # Python and TypeScript SDKs
 
-Use hotato from code instead of the command line. Both return the same data the commands print with `--format json`, under the same field names.
+Use hotato from code instead of the command line. Both return the data of one command's `--format json`, under the same field names; the table says which command.
 
 ## Python: `hotato.sdk`
 
@@ -10924,7 +10973,7 @@ report = verify_contracts("contracts/")
 | Function | Same data as |
 | --- | --- |
 | `run_suite`, `run_single` | scoring a battery or one recording |
-| `verify_contracts` | `hotato prove --contracts DIR` |
+| `verify_contracts` | `hotato contract verify DIR` (`count`, `results`, `summary`, ...). Not the proof of `hotato prove --contracts`, which has `lanes` and `overall`. |
 | `replay` | replaying contracts against a live agent (`docs/REPLAY.md`) |
 | `investigate` | the investigate report |
 | `transcribe` | cached transcription (needs the `transcribe` extra) |
@@ -10941,7 +10990,7 @@ npm ci
 HOTATO_BIN=/path/to/hotato npm test
 ```
 
-The package is built and tested in this repository. Publishing it to npm is the maintainer's step.
+It is not on npm. [`sdk/typescript/README.md`](../sdk/typescript/README.md) shows how to install it in a project from a checkout.
 
 
 ================================================================================
@@ -11126,10 +11175,18 @@ installed with pip and run as one Python process.
 ## Install
 
 ```bash
-pip install 'hotato[cloud]'
+HOTATO=X.Y.Z    # the release you install
+pip install "hotato[cloud,sso,saml]==$HOTATO" \
+  -c "https://raw.githubusercontent.com/attenlabs/hotato/v$HOTATO/constraints/cloud.txt"
 ```
 
-The `cloud` extra adds the web stack and the Postgres driver (psycopg).
+Use Python 3.11 or newer for the server. On 3.9 and 3.10, pip can install some of the
+packages only in older versions with known security holes.
+
+The `cloud` extra adds the web stack and the Postgres driver (psycopg); leave out `sso`
+(OpenID Connect) or `saml` if you do not need them. The file after `-c` names one exact
+version of every package, the one this release is tested with, so two servers get the same
+packages. Version 2.7.0 and older have no such file: leave the `-c` line out there.
 `hotato cloud push` needs no extra; a CI machine can push with a plain
 `pip install hotato`.
 
@@ -11389,9 +11446,11 @@ be previewed, sent now, paused and deleted.
 - The Slack address is kept encrypted and checked like an alert webhook: when
   `HOTATO_CLOUD_PRIVATE_TARGETS` is off, a loopback or private-network host is
   refused.
-- Each period is sent once, even with two workers or after a restart. A
-  period missed while the server was down is sent once, not once per missed
-  period. A send that fails is tried again after 5, 15 and 45 minutes, four
+- Two workers do not send the same period twice, and people who already got it do
+  not get it again after a restart. One case is left: if the worker stops after
+  the mail server or Slack took a message and before hotato noted that down,
+  the same report arrives there twice. After a long time down, only the latest
+  period is sent. A send that fails is tried again after 5, 15 and 45 minutes, four
   tries in all, and the reason shows on the page.
 - The hour follows the clock of the time zone, so it stays at the same local
   hour across summer and winter time changes.
@@ -11403,7 +11462,8 @@ be previewed, sent now, paused and deleted.
 ## The demo organisation
 
 `/demo` opens one organisation read-only, without an account. Fill it with
-example data from the recordings bundled with hotato:
+example data from the recordings bundled with hotato. Start the server once before, so
+that the database has all its tables:
 
 ```bash
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
@@ -11437,10 +11497,143 @@ state, agent, fault and call dates; sort by calls affected, last seen or first
 seen. The state lives in one small table, `issue_states`, which a newer hotato
 adds to an older database on start.
 
-## Back up and upgrade
+## Back up
 
-Back up the database and the artifact directory together. To upgrade, stop the
-server, `pip install -U 'hotato[cloud]'`, and start it again.
+A backup has four parts. Without one of them a restore is not complete.
+
+| Part | Where it is |
+|---|---|
+| The database | the file or server that `DATABASE_URL` names |
+| The recordings | `HOTATO_CLOUD_ARTIFACT_DIR`, or the bucket `HOTATO_CLOUD_ARTIFACT_BUCKET` names |
+| The server secret | `HOTATO_CLOUD_SECRET` |
+| The hotato version | `hotato --version` |
+
+**Keep the secret.** It encrypts the saved platform keys, the single sign-on
+secret, alert addresses and second factors. With another secret the server
+starts, but nobody can read those values again, and people with a second factor
+cannot sign in. Keep it in a password manager, apart from the backup: whoever
+has both can read the platform keys.
+
+Stop the server and the timers that run the worker and the retention job, so the
+database and the recordings belong together. Then, on SQLite:
+
+```bash
+B=/backup/hotato-$(date +%F)
+umask 077 && mkdir -p "$B"
+python -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).backup(sqlite3.connect(sys.argv[2]))' \
+  hotato-cloud.sqlite3 "$B/hotato-cloud.sqlite3"
+cp -a hotato-cloud-artifacts "$B/artifacts"
+hotato --version > "$B/version.txt"
+```
+
+On PostgreSQL, use this in place of the `python -c` command (`pg_dump` has to be at
+least as new as the server):
+
+```bash
+pg_dump --format=custom --file="$B/hotato.dump" "$DATABASE_URL"
+```
+
+Start the server and the timers again. The commands read the folder the server
+runs in; use your own paths if you set `HOTATO_CLOUD_ARTIFACT_DIR` or another
+database file. A backup holds call recordings. Calls that you or a retention policy
+delete later are still in it, so delete old backups too.
+
+## Restore
+
+Install the version in `version.txt`. Restore beside what is there, and delete the
+old data only when the restored server works.
+
+SQLite:
+
+```bash
+mkdir restored && cd restored
+cp "$B/hotato-cloud.sqlite3" hotato-cloud.sqlite3
+cp -a "$B/artifacts" hotato-cloud-artifacts
+export DATABASE_URL=sqlite:///hotato-cloud.sqlite3
+export HOTATO_CLOUD_ARTIFACT_DIR="$PWD/hotato-cloud-artifacts"
+```
+
+PostgreSQL, into a new empty database (`ADMIN_URL` names the same server with a
+user who may create databases):
+
+```bash
+mkdir restored && cd restored
+psql "$ADMIN_URL" -c 'CREATE DATABASE hotato_restored OWNER hotato'
+export DATABASE_URL='postgresql://hotato:...@db.internal:5432/hotato_restored'
+pg_restore --no-owner --exit-on-error --dbname="$DATABASE_URL" "$B/hotato.dump"
+cp -a "$B/artifacts" hotato-cloud-artifacts
+export HOTATO_CLOUD_ARTIFACT_DIR="$PWD/hotato-cloud-artifacts"
+```
+
+Set `HOTATO_CLOUD_SECRET` to the secret the backup was made with. Then run the check
+below before you start the server for everybody.
+
+What was stored after the backup is gone. Accounts, tokens and memberships are as they
+were then: remove again whoever you removed since. A scheduled report that went out
+after the backup can be sent again.
+
+## Test a backup
+
+Do this from time to time, on another machine or in another folder. Restore as above, do
+not start the worker, and leave the mail settings out, so that the copy sends nothing.
+Save this as `check_restore.py`:
+
+```python
+"""Can this server read its saved secrets, and is every recording there?"""
+import os
+from sqlalchemy import select
+from hotato.cloud import app, db
+from hotato.cloud.config import Settings
+from hotato.cloud.security import Vault
+
+settings = Settings.from_env()
+engine = db.engine_for(settings)
+vault = Vault(settings.secret)
+found = {"secrets": 0, "recordings": 0}
+bad = {"secrets": 0, "recordings": 0}
+with engine.connect() as conn:
+    for table in db.Base.metadata.sorted_tables:
+        for column in table.columns:
+            secret = column.name.endswith("_enc")
+            if not secret and column.name not in ("audio_path", "bundle_path"):
+                continue
+            for value in conn.scalars(select(column).where(column.is_not(None), column != "")):
+                kind = "secrets" if secret else "recordings"
+                found[kind] += 1
+                try:
+                    ok = bool(vault.decrypt(value)) if secret else os.path.exists(
+                        os.path.join(settings.artifact_dir, value))
+                except ValueError:
+                    ok = False
+                bad[kind] += not ok
+for kind in found:
+    print(f"{kind}: {found[kind]} in the database, {bad[kind]} cannot be read")
+raise SystemExit(1 if any(bad.values()) else 0)
+```
+
+```bash
+python check_restore.py
+HOTATO_CLOUD_BACKGROUND=queue hotato cloud serve --port 8099
+```
+
+The first command has to end with `0 cannot be read` on both lines. On the second, open
+`http://127.0.0.1:8099`, sign in and play one recording. With a bucket for the recordings
+the script counts them as missing, because it looks only at the folder.
+
+## Upgrade
+
+1. Read the changes in [CHANGELOG.md](../CHANGELOG.md), also "After the update" where there is one.
+2. Make a backup, as above. A newer hotato changes the database when it starts.
+3. Stop the server and the timers, install the new version as under Install, and start it again.
+4. Run `hotato cloud admin check-accounts`.
+
+## Go back to the version before
+
+Use the backup you made before the upgrade. Older versions are not tested with a
+database that a newer one has changed. Stop the server and the timers, install the older
+version (`pip install 'hotato[cloud]==X.Y.Z'` with the number in `version.txt`), restore as
+above, and start it. Only the latest version gets security fixes
+([SECURITY.md](../SECURITY.md)), so upgrade again as soon as you can.
 
 
 ================================================================================
@@ -12252,6 +12445,9 @@ and the commands to check it yourself. The security policy is in
 |---|---|
 | GitHub Actions | every third-party action pinned to a full commit SHA; Dependabot proposes updates |
 | Dependency advisories | `pip-audit` over what an install of hotato and hotato-mcp resolves, on every pull request and weekly (`.github/workflows/supply-chain.yml`); the core is standard-library only, so the list grows only when an extra adds a dependency |
+| Self-hosted server | `constraints/cloud.txt` names one exact version for every package of the server's install; a `supply-chain.yml` job checks that set with `pip-audit` on every pull request and weekly. It is for Python 3.11 and newer |
+| Release gates | `publish-pypi-oidc.yml` refuses to publish unless `tests.yml` passed on the release commit (`scripts/tag_tests_green.py`); `release.yml` creates the GitHub Release only after the same check |
+| Scheduled checks | a scheduled run that fails opens an issue (`.github/workflows/scheduled-failure.yml`) |
 | Package SBOM | CycloneDX SBOMs for the whole package and per extra (`scripts/gen_sbom.py`), attached to each GitHub Release |
 | GitHub Releases | created for every version tag by `.github/workflows/release.yml`, notes from CHANGELOG.md, with the wheel, sdist and SBOMs attached |
 | PyPI publishing | Trusted Publishing (OIDC) from `.github/workflows/publish-pypi-oidc.yml`: no long-lived PyPI token exists |
@@ -13126,9 +13322,9 @@ distinct from it. Full front-end: `docs/DIARIZE.md`.
 
 ## JSON for agents
 
-`--format json` emits one machine-parseable report. Branch on `scorable`; on
-a defect, read `not_scorable_reason` and `next_step`. `exit_code` mirrors
-the process exit.
+`--trust-only --format json` emits one machine-parseable report. Branch on
+`scorable`; on a defect, read `not_scorable_reason` and `next_step`.
+`exit_code` mirrors the trust-only process exit (0 or 2).
 
 ```bash
 hotato check call.wav --trust-only --format json
@@ -13189,6 +13385,17 @@ Everything runs offline, on your machine, reusing hotato's existing
 primitives -- the hardened WAV reader, reference framing, energy VAD, and
 cross-channel echo coherence. It reports input-health signals only, never an
 accuracy percentage.
+
+### A score is different from a trust report
+
+For `check call.wav --onset 2.4 --expect yield` or a labelled set,
+`exit_code` is the [2.7 score bit](API.md#exit-codes-and-errors), 0 or 1,
+not the current process status. A newly refused recording retains its old
+bit, even if that was 1. A recording already unjudged in 2.7 contributes
+no failure bit. Neither value proves coverage. Read `summary.failed` for
+measured failures and `summary.not_scorable` for refusals; the reason is on
+each unjudged event. Prefer the [CLI gate](CI.md#point-it-at-your-own-recordings)
+without `--no-fail`.
 
 
 ================================================================================
@@ -13483,8 +13690,11 @@ The public surface is:
 - every JSON document that carries a schema id (the run envelope, contracts,
   scan candidates): a field is never removed or retyped
   within one schema id, and new fields are additive;
-- the names exported from the top-level `hotato` package and listed in
-  [`API.md`](API.md);
+- in Python, the names the top-level `hotato` package exports (`hotato.__all__`):
+  `run_single`, `run_suite`, `LIMITS`, `SUITE_ID` and `__version__`.
+
+No other Python name is covered, `hotato.sdk` and the modules [`API.md`](API.md) describes
+included.
 
 Commands removed in 2.0.0 print one line naming what replaced them
 ([`RETIRED.md`](RETIRED.md)).
@@ -13504,6 +13714,9 @@ When something public is going away:
 
 Security fixes can shorten this when keeping the old behaviour would leave
 users exposed; the CHANGELOG says so when it happens.
+
+The removals of 2.0.0 on 8 December 2026 broke this rule: the commands had been deprecated
+in 1.26.0, one day earlier. The rule holds from now on.
 
 
 ================================================================================

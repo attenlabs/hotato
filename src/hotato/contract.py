@@ -54,6 +54,7 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Optional
 
 from . import attest as _attest
@@ -1273,20 +1274,64 @@ def create_result_json(result: dict) -> dict:
 
 # --- verify --------------------------------------------------------------
 
+class IncompleteBundle(ValueError):
+    """A named bundle was found but its manifest is missing (basename only)."""
+
+
+def _has_manifest(path: str) -> bool:
+    if os.path.isfile(os.path.join(path, "contract.json")):
+        return True
+    name = os.path.basename(os.path.normpath(path))
+    if name != BUNDLE_SUFFIX and name.endswith(BUNDLE_SUFFIX):
+        raise IncompleteBundle(f"{name!r} is missing contract.json")
+    return False
+
+
 def discover_bundles(path: str) -> list:
     """Every ``<id>.hotato`` bundle under ``path``: ``path`` itself if it IS a
     bundle (has ``contract.json``), else every immediate ``*.hotato``
     subdirectory, sorted."""
     if not os.path.isdir(path):
         raise ValueError(f"{path!r} is not a directory")
-    if os.path.isfile(os.path.join(path, "contract.json")):
+    if _has_manifest(path):
         return [path]
     out = []
     for name in sorted(os.listdir(path)):
         p = os.path.join(path, name)
-        if os.path.isdir(p) and os.path.isfile(os.path.join(p, "contract.json")):
+        if os.path.isdir(p) and _has_manifest(p):
             out.append(p)
     return out
+
+
+@lru_cache(maxsize=1)
+def _contract_types() -> dict:
+    """Check types of present fields, including nested objects and array items.
+
+    Keep presence checks with the reader (_require_shape): older contracts
+    can omit newer fields. Do not constrain extension keys or assertion kinds.
+    """
+    from importlib import resources
+
+    def types_only(node):
+        node.pop("required", None)
+        if "enum" in node:  # contract.v1 enums are strings
+            node.pop("enum")
+            node["type"] = "string"
+        if "const" in node:
+            node["type"] = "integer" if isinstance(node["const"], int) else "string"
+        return node
+
+    path = resources.files("hotato").joinpath("schema", "contract.v1.json")
+    # open-ok: the schema that ships inside the package, never a path from outside
+    schema = json.loads(path.read_text(encoding="utf-8"), object_hook=types_only)
+    fields = schema["properties"]
+    # Additive fields read by the scorer but not specified in the original v1.
+    fields["attestation"] = {"type": "object", "properties": {
+        "canonical_digest": {"type": "string"}, "signed": {"type": "boolean"}}}
+    fields["scorer"] = {"type": "object"}
+    fields["measurement"]["properties"]["diarization"]["properties"] = {
+        "backend": {"type": "string"}, "speaker_map": {"type": ["object", "null"]}}
+    return schema
 
 
 def _load_contract(bundle_dir: str) -> dict:
@@ -1296,6 +1341,10 @@ def _load_contract(bundle_dir: str) -> dict:
             contract = json.load(fh)
     except (OSError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"{cpath!r} is not a readable hotato contract: {exc}") from exc
+    from .mcp_protocol import validate
+    errors = validate(_contract_types(), contract)
+    if errors:
+        raise ValueError(f"{cpath!r}: {errors[0]}")
     if contract.get("schema") != SCHEMA:
         raise ValueError(
             f"{cpath!r} is not a {SCHEMA} contract (schema="
@@ -1500,6 +1549,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
             }
 
     if rec_type == "diarized-mono":
+        _require_shape(contract, cpath, (("measurement",), dict))
         dz = contract["measurement"].get("diarization") or {}
         speaker_map = dz.get("speaker_map") or {}
         env = run_single(

@@ -15,6 +15,7 @@ the honest limits block. It introduces no new accuracy claim.
 from __future__ import annotations
 
 import array
+import copy
 import hashlib
 import json
 import math
@@ -393,6 +394,7 @@ def _event_from_result(
     expected_yield_explicit: bool = True,
     label_record: Optional[dict] = None,
     vad_backend: Optional[dict] = None,
+    legacy_failures: Optional[list] = None,
     verdict_ineligible_reason: Optional[str] = None,
     channel_mapping_caveat: Optional[dict] = None,
 ) -> dict:
@@ -557,13 +559,18 @@ def _event_from_result(
     # refuse -- see channel_mapping_caveat below), so an eligible recording is
     # byte-identical to before this gate existed.
     if reason is None and verdict_ineligible_reason:
+        # Capture only failures displaced by a *new* refusal. Existing
+        # no-measurement and echo refusals above never set the 2.7 bit.
+        # Do not publish a second verdict or derive this from the reason text.
+        if legacy_failures is not None and not verdict.passed:
+            legacy_failures.append(event_id)
         reason = verdict_ineligible_reason
     if reason is not None:
         # The `scorable` key is emitted ONLY here, on not-scorable events, so
         # every envelope for a valid recording stays byte-identical to before.
         # The verdict is fail-closed (never a pass) but it is NOT a normal
         # fail either: _envelope excludes it from passed/failed, regression,
-        # fix routing, the funnel, and the envelope exit_code.
+        # fix routing and the funnel. Only the legacy exit bit survives.
         event["scorable"] = False
         event["not_scorable_reason"] = reason
         _verdict = cast(Dict[str, Any], event["verdict"])
@@ -597,11 +604,12 @@ def _event_from_result(
     return event
 
 
-def _envelope(*, mode: str, stack: Optional[str], events: list) -> dict:
+def _envelope(*, mode: str, stack: Optional[str], events: list,
+              legacy_failures: Optional[list] = None) -> dict:
     # Not-scorable events (malformed input, see _not_scorable_reason) are
     # listed with their reason but excluded from every judgement: they are not
     # passes, not failures, never a regression, never a fix, never a funnel
-    # signal, and never the envelope exit_code. For valid recordings the two
+    # signal. The frozen exit bit is separate. For valid recordings the two
     # lists below equal `events` and the envelope is byte-identical to before.
     not_scorable = [e for e in events if e.get("scorable") is False]
     scorable = [e for e in events if e.get("scorable") is not False]
@@ -652,36 +660,26 @@ def _envelope(*, mode: str, stack: Optional[str], events: list) -> dict:
         "stack": (stack or "generic").strip().lower(),
         "offline": True,
         "engine": _engine_meta(),
-        "limits": LIMITS,
+        "limits": copy.deepcopy(LIMITS),
         "summary": summary,
         "events": events,
         "fix_map": fix_map,
         "funnel": funnel,
-        "exit_code": 1 if failed else 0,
+        "exit_code": 1 if failed or legacy_failures else 0,
     }
 
 
 def process_exit_code(envelope: dict) -> int:
     """The process exit code a CLI should return for a finished envelope.
 
-    The envelope's own ``exit_code`` is frozen by the schema to 0 or 1
-    (1 exactly when a SCORABLE event failed). The CLI already reserves exit 2
-    for unusable input (a corrupt WAV, a bad flag), and a run whose EVERY
-    event is not scorable is precisely that: an input problem, not an agent
-    verdict. So a run -- single or suite -- with events but not one scorable
-    one maps to process exit 2, mirroring prove's inconclusive-never-green.
-    A suite envelope with zero events measured nothing and maps to 2 the same
-    way (``run_suite`` already refuses an empty user scenarios dir with a
-    clean ValueError; this is the fail-closed backstop for any envelope that
-    arrives by another path). A suite that scored at least one event keeps
-    its scored verdict: its remaining not-scorable events are listed with a
-    reason and do not fail the suite by themselves.
+    The schema-frozen 2.7 bit is not a measurement. A
+    measured failure wins over incomplete coverage, but a battery cannot
+    pass unless every recording was judged.
     """
     summary = envelope.get("summary", {})
-    n_events = summary.get("events", 0)
-    if n_events > 0 and summary.get("not_scorable", 0) == n_events:
-        return 2
-    if envelope.get("mode") == "suite" and n_events == 0:
+    if summary.get("failed"):
+        return 1
+    if summary.get("not_scorable") or (envelope.get("mode") == "suite" and not summary.get("events")):
         return 2
     return int(envelope.get("exit_code", 0))
 
@@ -1199,6 +1197,41 @@ def _attach_transcript_context(
 
 # --- single recording -----------------------------------------------------
 
+def _stereo_gate(stereo, caller_channel, agent_channel, cfg, channel_map_confirmed=False,
+                 *, intentional_echo=False):
+    """Return refusal, caveat and whether only the new caller-activity rule refused."""
+    verdict_ineligible_reason = channel_mapping_caveat = None
+    from . import trust as _trust
+    _trust_rep = _trust.trust_report(
+        stereo, caller_channel=caller_channel, agent_channel=agent_channel,
+        cfg=cfg, mode=_trust.VERDICT_MODE_SCAN,
+        channel_map_confirmed=channel_map_confirmed,
+    )
+    if _trust_rep.get("scorable"):
+        if _trust_rep.get("crosstalk_verdict_refused") and not intentional_echo:
+            verdict_ineligible_reason = _trust.CROSSTALK_VERDICT_REASON
+        else:
+            channel_mapping_caveat = _trust_rep.get("channel_mapping_caveat")
+    elif _trust_rep.get("scorability", {}).get("separated_tracks") is False:
+        # SAME-SIGNAL refusal: the two channels carry the byte-identical
+        # signal (a mono recording duplicated into two channels), so caller
+        # and agent are not separated and comparing one channel to the other
+        # would fabricate a talk-over out of a channel measured against
+        # itself. trust/investigate already refuse this exact input as
+        # not-scorable; route `run` through the SAME refusal (fail-closed,
+        # process exit 2) with trust's own reason, BEFORE any verdict or
+        # number is emitted. Narrowed to the separated_tracks gate only: an
+        # eligible recording keeps separated_tracks True (its channels are
+        # not byte-identical), so its event stays byte-identical to before.
+        verdict_ineligible_reason = _trust_rep.get("not_scorable_reason")
+    elif _trust_rep["channels"]["caller"]["active_sec"] < cfg.onset_min_run_sec:
+        # A label can't supply a missing caller. Refuse only when even all the
+        # activity together is too short for one scorer onset. The scan's longer
+        # speech and total-activity minima can exclude a real, brief "mhm".
+        return _trust_rep["not_scorable_reason"], None, True
+    return verdict_ineligible_reason, channel_mapping_caveat, False
+
+
 def run_single(
     *,
     stereo: Optional[str] = None,
@@ -1294,6 +1327,52 @@ def run_single(
     gate off (the default) the envelope is byte-identical to before this gate
     existed.
     """
+    return _score_single(
+        stereo=stereo, caller=caller, agent=agent, mono=mono,
+        caller_channel=caller_channel, agent_channel=agent_channel,
+        channel_map_confirmed=channel_map_confirmed, snr_gate_db=snr_gate_db,
+        gate_verdict_eligibility=gate_verdict_eligibility, legacy_channel_gate=True,
+        onset_sec=onset_sec, expect=expect, stack=stack, cfg=cfg,
+        max_talk_over_sec=max_talk_over_sec, max_time_to_yield_sec=max_time_to_yield_sec,
+        echo_gate=echo_gate, diarize=diarize, diarizer=diarizer,
+        caller_speaker=caller_speaker, agent_speaker=agent_speaker, egress_opt_in=egress_opt_in,
+        transcribe=transcribe, transcribe_model=transcribe_model, transcribe_device=transcribe_device,
+        transcribe_cache=transcribe_cache, transcribe_no_cache=transcribe_no_cache,
+    )
+
+
+def _score_single(
+    *,
+    stereo: Optional[str] = None,
+    caller: Optional[str] = None,
+    agent: Optional[str] = None,
+    mono: Optional[str] = None,
+    caller_channel: int = 0,
+    agent_channel: int = 1,
+    channel_map_confirmed: bool = False,
+    gate_verdict_eligibility: bool = True,
+    legacy_channel_gate: bool = False,
+    snr_gate_db: Optional[float] = None,
+    onset_sec: Optional[float] = None,
+    expect: str = "yield",
+    stack: Optional[str] = None,
+    max_talk_over_sec: Optional[float] = None,
+    max_time_to_yield_sec: Optional[float] = None,
+    cfg: Optional[ScoreConfig] = None,
+    echo_gate: bool = False,
+    diarize: bool = False,
+    diarizer: str = "pyannote",
+    caller_speaker: Optional[str] = None,
+    agent_speaker: Optional[str] = None,
+    egress_opt_in: bool = False,
+    transcribe: bool = False,
+    transcribe_model: str = "base.en",
+    transcribe_device: str = "auto",
+    transcribe_cache=None,
+    transcribe_no_cache: bool = False,
+) -> dict:
+    """The CLI already gated separation in 2.7; SDK, report, export and
+    pytest scored raw. This distinction affects only the frozen JSON bit."""
     if cfg is None:
         cfg = ScoreConfig()
     _check_onset(onset_sec)
@@ -1338,6 +1417,7 @@ def run_single(
     #  * channel_mapping_caveat -- a NON-FATAL suspected-swap caveat that rides
     #    along a still-scoring event. None unless a swap is suspected + unconfirmed.
     verdict_ineligible_reason = None
+    missing_caller = False
     channel_mapping_caveat = None
     # Low-SNR gate: per-channel estimates, computed only when the gate is
     # requested so a default run never reads a single extra frame.
@@ -1393,29 +1473,8 @@ def run_single(
         # its own reason. With the gate off (the default) run_single never even
         # reads the file for trust, so its envelope stays byte-identical to before.
         if gate_verdict_eligibility:
-            from . import trust as _trust
-            _trust_rep = _trust.trust_report(
-                stereo, caller_channel=caller_channel, agent_channel=agent_channel,
-                cfg=cfg, mode=_trust.VERDICT_MODE_SCAN,
-                channel_map_confirmed=channel_map_confirmed,
-            )
-            if _trust_rep.get("scorable"):
-                if _trust_rep.get("crosstalk_verdict_refused"):
-                    verdict_ineligible_reason = _trust.CROSSTALK_VERDICT_REASON
-                else:
-                    channel_mapping_caveat = _trust_rep.get("channel_mapping_caveat")
-            elif _trust_rep.get("scorability", {}).get("separated_tracks") is False:
-                # SAME-SIGNAL refusal: the two channels carry the byte-identical
-                # signal (a mono recording duplicated into two channels), so caller
-                # and agent are not separated and comparing one channel to the other
-                # would fabricate a talk-over out of a channel measured against
-                # itself. trust/investigate already refuse this exact input as
-                # not-scorable; route `run` through the SAME refusal (fail-closed,
-                # process exit 2) with trust's own reason, BEFORE any verdict or
-                # number is emitted. Narrowed to the separated_tracks gate only: an
-                # eligible recording keeps separated_tracks True (its channels are
-                # not byte-identical), so its event stays byte-identical to before.
-                verdict_ineligible_reason = _trust_rep.get("not_scorable_reason")
+            verdict_ineligible_reason, channel_mapping_caveat, missing_caller = _stereo_gate(
+                stereo, caller_channel, agent_channel, cfg, channel_map_confirmed)
     elif caller and agent:
         c = _read_wav(caller)
         a = _read_wav(agent)
@@ -1448,15 +1507,17 @@ def run_single(
     # SAME not-scorable machinery as the K6 leakage refusal, and existing
     # malformed-input reasons still take precedence inside _event_from_result.
     # Never reached when snr_gate_db is None (the default).
+    # Even if missing activity now takes precedence in the user-facing
+    # reason, an opted-in SNR refusal already excluded this event in 2.7.
+    legacy_refusal = verdict_ineligible_reason if legacy_channel_gate and not missing_caller else None
     if (
         snr_gate_db is not None
-        and verdict_ineligible_reason is None
+        and not legacy_refusal
         and snr_caller_est is not None
         and snr_agent_est is not None
     ):
-        verdict_ineligible_reason = _low_snr_reason(
-            snr_caller_est, snr_agent_est, snr_gate_db
-        )
+        legacy_refusal = _low_snr_reason(snr_caller_est, snr_agent_est, snr_gate_db)
+        verdict_ineligible_reason = verdict_ineligible_reason or legacy_refusal
 
     want_yield = str(expect).strip().lower() not in ("hold", "no", "false", "hold-floor")
     expected: Dict[str, Any] = {"yield": want_yield}
@@ -1465,7 +1526,9 @@ def run_single(
     if max_time_to_yield_sec is not None:
         expected["max_time_to_yield_sec"] = max_time_to_yield_sec
 
+    legacy_failures: list = []
     event = _event_from_result(
+        legacy_failures=None if legacy_refusal else legacy_failures,
         event_id=source,
         result=result,
         expected=expected,
@@ -1494,7 +1557,7 @@ def run_single(
                 "frames at least rel_db above the floor; snr = speech - floor"
             ),
         }
-    env = _envelope(mode="single", stack=stack, events=[event])
+    env = _envelope(mode="single", stack=stack, events=[event], legacy_failures=legacy_failures)
     if transcribe:
         if not stereo:
             raise ValueError(
@@ -1666,6 +1729,25 @@ def run_suite(
     inside the package (zero external files needed). Pass ``scenarios_dir`` /
     ``audio_dir`` to point at your own labelled set.
     """
+    return _score_suite(suite=suite, stack=stack, scenarios_dir=scenarios_dir,
+                        audio_dir=audio_dir, suffix=suffix, caller_channel=caller_channel,
+                        agent_channel=agent_channel, cfg=cfg, echo_gate=echo_gate,
+                        gate_verdict_eligibility=False)
+
+
+def _score_suite(
+    *,
+    gate_verdict_eligibility: bool = True,
+    suite: str = SUITE_ID,
+    stack: Optional[str] = None,
+    scenarios_dir: Optional[str] = None,
+    audio_dir: Optional[str] = None,
+    suffix: str = ".example.wav",
+    caller_channel: int = 0,
+    agent_channel: int = 1,
+    cfg: Optional[ScoreConfig] = None,
+    echo_gate: bool = False,
+) -> dict:
     if suite != SUITE_ID:
         raise ValueError(f"unknown suite '{suite}'; available: {SUITE_ID!r}")
     if cfg is None:
@@ -1698,6 +1780,7 @@ def run_suite(
         scenarios = _load_bundled_scenarios()
 
     events = []
+    legacy_failures: list = []
     audio_base_real = os.path.realpath(audio_dir) if audio_dir else None
     for sc in scenarios:
         # Shape-check BEFORE any field access: a scenarios pack is untrusted
@@ -1822,8 +1905,29 @@ def run_suite(
             signal.sample_rate, cfg,
         )
         resume = _resume_block(signal.get(agent_channel), signal.sample_rate, result, cfg)
+        # The bundled self-test deliberately measures synthetic echo. Only
+        # apply the live-recording trust gate to user-supplied recordings.
+        eligibility_reason = caveat = None
+        if gate_verdict_eligibility and audio_dir:
+            # An explicitly labelled self-echo hold tests whether the agent
+            # ignores its own audio. It still needs two distinct channels.
+            render = sc.get("reference_render")
+            intentional_echo = (isinstance(render, dict)
+                                and render.get("caller_is_echo_of_agent") is True
+                                and expected.get("yield") is False)
+            try:
+                _check_onset_within_duration(scenario_onset, signal.num_samples / signal.sample_rate)
+            except ValueError as exc:
+                # Refuse this label, not the rest of the battery.
+                eligibility_reason = str(exc)
+            else:
+                eligibility_reason, caveat, _ = _stereo_gate(
+                    wav_path, caller_channel, agent_channel, cfg, intentional_echo=intentional_echo)
         events.append(
             _event_from_result(
+                legacy_failures=legacy_failures,
+                verdict_ineligible_reason=eligibility_reason,
+                channel_mapping_caveat=caveat,
                 event_id=sid,
                 result=result,
                 expected=expected,
@@ -1843,6 +1947,6 @@ def run_suite(
             )
         )
 
-    env = _envelope(mode="suite", stack=stack, events=events)
+    env = _envelope(mode="suite", stack=stack, events=events, legacy_failures=legacy_failures)
     env["suite"] = suite
     return env

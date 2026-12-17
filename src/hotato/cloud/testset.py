@@ -124,6 +124,20 @@ def _kind(first_passed: Optional[bool]) -> Optional[str]:
     return EXPECTED_PASS if first_passed else KNOWN_FAILING
 
 
+def _first_measurement(runs) -> Optional[bool]:
+    for run in runs or []:
+        if run.get("error") or not run.get("verdicts"):
+            continue
+        v = run["verdicts"][0]
+        # Older rows encoded refusals in the explanation, not the error.
+        if str(v.get("explanation")).startswith(("not scorable:", "not judged:",
+                                                  "the bundle changed after it was pinned")):
+            continue
+        if v.get("verdict") in ("pass", "fail"):
+            return v["verdict"] == "pass"
+    return None
+
+
 def first_results(db: DbSession, project_id: str) -> Dict[str, bool]:
     """pin id (the test-set item's id) -> whether that pin's FIRST recorded result passed:
     expected-pass (True) or known-failing (False). Read from the kind stored on the pin; a pin
@@ -137,19 +151,21 @@ def first_results(db: DbSession, project_id: str) -> Dict[str, bool]:
         iid: kind == EXPECTED_PASS for iid, kind in db.execute(
             select(TestSetKind.item_id, TestSetKind.kind).where(
                 TestSetKind.project_id == project_id))}
-    missing = [p for p in pins if p[0] not in out]
+    missing = {cid: (iid, made) for iid, cid, made in pins if iid not in out}
     if missing:
-        q = (select(m.TestCaseRow.case_id, m.TestCaseRow.pass_all, m.TestRun.started_at)
+        q = (select(m.TestCaseRow.case_id, m.TestCaseRow.runs, m.TestRun.started_at)
              .join(m.TestRun, m.TestRun.id == m.TestCaseRow.test_run_pk)
              .where(m.TestCaseRow.project_id == project_id, m.TestRun.agent_stack == RUN_STACK,
+                    m.TestCaseRow.case_id.in_(list(missing)),
+                    m.TestRun.started_at >= min(made for _, made in missing.values()),
                     m.TestRun.run_id.startswith("test-set-"))
              .order_by(m.TestRun.started_at, m.TestRun.id))
-        runs = list(db.execute(q))
-        for iid, cid, made in missing:
-            for case_id, ok, started in runs:
-                if case_id == cid and started >= made:
-                    out[iid] = bool(ok)
-                    break
+        for cid, attempts, started in db.execute(q.execution_options(yield_per=100)):
+            iid, made = missing[cid]
+            if iid not in out and started >= made:
+                ok = _first_measurement(attempts)
+                if ok is not None:
+                    out[iid] = ok
     return out
 
 
@@ -189,7 +205,7 @@ def record_kinds(db: DbSession, rows: Sequence[m.TestSetItem], cases: Sequence[m
         if it.id in stored:
             continue
         c = by_cid.get(it.contract_id)
-        passed = known.get(it.id, bool(c.pass_all) if c is not None else None)
+        passed = known.get(it.id, _first_measurement(c.runs) if c is not None else None)
         if passed is not None:
             _store_kind(db, it, passed)
 
@@ -363,6 +379,11 @@ def _figures(res: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def _measured(res) -> bool:
+    return bool(res and res.get("scorable") and res.get("verdict_eligible", True)
+                and res.get("authenticity") != "tampered" and isinstance(res.get("passed"), bool))
+
+
 def _case_for(db: DbSession, settings, item: m.TestSetItem, run_pk: str,
               first: Optional[Dict[str, bool]] = None, repeats: int = 1) -> m.TestCaseRow:
     from .. import contract as _contract
@@ -372,6 +393,7 @@ def _case_for(db: DbSession, settings, item: m.TestSetItem, run_pk: str,
     who = "case" if item.source_kind == "case" else "call"
     runs: List[Dict[str, Any]] = []
     oks: List[bool] = []
+    baseline = (first or {}).get(item.id)
     for i in range(max(1, int(repeats))):
         error, res = None, None
         if path is None:
@@ -381,14 +403,18 @@ def _case_for(db: DbSession, settings, item: m.TestSetItem, run_pk: str,
                 res = _contract.verify_contracts(path)["results"][0]
             except UNREADABLE as exc:
                 error = f"the contract could not be verified: {exc}"[:500]
-        ok = bool(res and res.get("passed") and res.get("authenticity") != "tampered")
+        if res is not None and not _measured(res):
+            error, res = _explain(res, item.expect), None
+        ok = bool(res and res["passed"])
+        if baseline is None and res is not None:
+            baseline = ok
         oks.append(ok)
         verdicts = [] if res is None else [{
             "criterion": criterion, "verdict": "pass" if ok else "fail", "confidence": 1.0,
             "evidence": "", "explanation": _explain(res, item.expect)}]
-        kind = _kind((first or {}).get(item.id, oks[0]))
+        kind = _kind(baseline)
         run_i = {"run_index": i, "transcript": [], "tool_calls": [], "verdicts": verdicts,
-                 "error": error, "set": kind, "known_failure": kind == KNOWN_FAILING and not ok}
+                 "error": error, "set": kind, "known_failure": res is not None and kind == KNOWN_FAILING and not ok}
         if res is not None:
             run_i["figures"] = _figures(res)
         runs.append(run_i)
@@ -546,6 +572,16 @@ def save_config(db: DbSession, project_id: str, *, schedule: str, max_reply_p95_
     return row
 
 
+def measure_pin(settings, item: m.TestSetItem) -> Optional[bool]:
+    from .. import contract as _contract
+    path = bundle_dir(settings, item)
+    try:
+        res = _contract.verify_contracts(path)["results"][0] if path else None
+    except UNREADABLE:
+        res = None
+    return res["passed"] if _measured(res) else None
+
+
 def kind_of(db: DbSession, settings, item: m.TestSetItem,
             first: Dict[str, bool]) -> str:
     """The set a pinned moment belongs to: from its first recorded result, else measured
@@ -553,13 +589,11 @@ def kind_of(db: DbSession, settings, item: m.TestSetItem,
     k = _kind(first.get(item.id))
     if k:
         return k
-    from .. import contract as _contract
-    path = bundle_dir(settings, item)
-    try:
-        res = _contract.verify_contracts(path)["results"][0] if path else None
-    except UNREADABLE:
-        res = None
-    passed = bool(res and res.get("passed"))
+    passed = measure_pin(settings, item)
+    if passed is None:
+        # Keep the two-set CI protocol. Never excuse an unmeasured failure;
+        # require a pass for this fetch only, without committing a baseline.
+        return EXPECTED_PASS
     _store_kind(db, item, passed)    # this is the moment's first result; it stands from now on
     return EXPECTED_PASS if passed else KNOWN_FAILING
 

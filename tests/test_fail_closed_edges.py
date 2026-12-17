@@ -137,7 +137,8 @@ def test_mixed_battery_keeps_its_scored_verdict(tmp_path):
     env = run_suite(scenarios_dir=str(scen_dir), audio_dir=str(audio_dir))
     assert env["summary"]["passed"] == 1
     assert env["summary"]["not_scorable"] == 1
-    assert process_exit_code(env) == 0
+    assert env["exit_code"] == 0
+    assert process_exit_code(env) == 2  # coverage is a separate process gate
 
 
 # =========================================================================

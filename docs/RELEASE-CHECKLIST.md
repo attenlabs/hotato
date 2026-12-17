@@ -6,19 +6,23 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 
 1. Branch `release-X.Y.Z` from `main`. Set `version` in `pyproject.toml`, write the
    release's entries under a dated `## [X.Y.Z]` heading in `CHANGELOG.md` (with any
-   `[Unreleased]` lines), then run
+   `[Unreleased]` lines). Remake the server's version list with
+   `python3 scripts/cloud_constraints.py`. Then run
    `make release-sync`: it carries the version to every lockstep site, smoke-tests the
    built packages and rebuilds the generated files. Commit as `chore: release X.Y.Z`.
 2. `make ready`, then tag the tip and push the tag:
    `git tag -a vX.Y.Z -m 'hotato X.Y.Z' && git push origin vX.Y.Z`. The tag goes first
    because the pull request's tests check that the tag the README pins exists.
 3. The tag push runs `release.yml`: `sanity` builds, leak-scans and smoke-tests both
-   packages and their SBOMs; `github-release` creates the GitHub Release with that
-   version's `CHANGELOG.md` section and attaches the files. Nothing goes to PyPI yet.
+   packages and their SBOMs; `tests-green` waits up to 100 minutes for `tests.yml` on the
+   tagged commit and fails unless it passed; `github-release` then creates the GitHub
+   Release with that version's `CHANGELOG.md` section and attaches the files. Nothing
+   goes to PyPI yet.
 4. Queue the branch with the title `chore: release X.Y.Z`. It squash-merges with the
    same tree as the tag.
-5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below). A successful run starts
-   `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
+5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below), started from the
+   tag. It stops before the build unless `tests.yml` has passed on the tagged commit. A
+   successful run starts `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
 6. Work through the checks below; the release is done when
    `scripts/check_public_surfaces.py --online` exits 0.
 

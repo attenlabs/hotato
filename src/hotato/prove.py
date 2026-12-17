@@ -295,6 +295,8 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     evidence = [_input_evidence(path)]
     try:
         res = _contract.verify_contracts(path, replay=replay)
+    except _contract.IncompleteBundle as exc:
+        return _lane("contracts", VERDICT_REFUSED, {}, evidence, refusal=str(exc))
     except ValueError:
         # verify_contracts raises for a missing/corrupt contract or a
         # directory with no contracts. The message can carry the caller's

@@ -228,11 +228,12 @@ def _lib():
 
 # ------------------------------------------------------------- xml limits
 
+_XML_PIECE = 4096
+
+
 def check_xml(data: bytes, *, limit: int = MAX_XML_BYTES) -> None:
     """Refuse a document that is too big, too deep, declares a DTD or an entity,
     or is not plain UTF-8, before anything else reads it."""
-    import io
-
     from lxml import etree
     if not data or len(data) > limit:
         raise SamlError("The XML is empty or too large.")
@@ -246,24 +247,27 @@ def check_xml(data: bytes, *, limit: int = MAX_XML_BYTES) -> None:
     if "<!doctype" in low or "<!entity" in low:
         raise SamlError("The XML must not declare a DTD or an entity.")
     depth = count = 0
+    # fed in pieces, so a document over the limits is refused before the rest is parsed
+    parser = etree.XMLPullParser(events=("start", "end"), resolve_entities=False,
+                                 no_network=True, load_dtd=False, huge_tree=False)
     try:
-        reader = etree.iterparse(io.BytesIO(data), events=("start", "end"),
-                                 resolve_entities=False, no_network=True,
-                                 load_dtd=False, huge_tree=False)
-        for event, _el in reader:
-            if event == "start":
-                depth += 1
-                count += 1
-                # the parser's own view: a declared encoding such as UTF-7 can hide a DTD from the text above
-                if count == 1 and _el.getroottree().docinfo.internalDTD is not None:
-                    raise SamlError("The XML must not declare a DTD or an entity.")
-                if depth > MAX_DEPTH or count > MAX_ELEMENTS:
-                    raise SamlError("The XML is nested too deeply or has too many elements.")
-            else:
-                depth -= 1
+        for at in range(0, len(data), _XML_PIECE):
+            parser.feed(data[at:at + _XML_PIECE])
+            for event, _el in parser.read_events():
+                if event == "start":
+                    depth += 1
+                    count += 1
+                    # the parser's own view: a declared encoding such as UTF-7 can hide a DTD from the text above
+                    if count == 1 and _el.getroottree().docinfo.internalDTD is not None:
+                        raise SamlError("The XML must not declare a DTD or an entity.")
+                    if depth > MAX_DEPTH or count > MAX_ELEMENTS:
+                        raise SamlError("The XML is nested too deeply or has too many elements.")
+                else:
+                    depth -= 1
+        root = parser.close()
     except etree.XMLSyntaxError:
         raise SamlError("The XML is not well formed.") from None
-    if (reader.root.getroottree().docinfo.encoding or "utf-8").lower() not in ("utf-8", "us-ascii", "ascii"):
+    if (root.getroottree().docinfo.encoding or "utf-8").lower() not in ("utf-8", "us-ascii", "ascii"):
         raise SamlError("The XML must be UTF-8.")
 
 

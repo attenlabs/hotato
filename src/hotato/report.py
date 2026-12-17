@@ -109,9 +109,9 @@ from .attribution import footer_html as _attribution_footer
 from .core import (
     LIMITS,
     _bundled_audio_path,
+    _score_single,
+    _score_suite,
     dump_frames_for_input,
-    run_single,
-    run_suite,
 )
 from .errors import open_regular as _open_regular
 from .theme import REPORT as _PALETTE
@@ -3791,7 +3791,7 @@ def _score_and_model(
     cfg = cfg or ScoreConfig()
 
     if suite:
-        env = run_suite(
+        env = _score_suite(
             suite=suite,
             stack=stack,
             scenarios_dir=scenarios_dir,
@@ -3815,7 +3815,7 @@ def _score_and_model(
                 m["audio_sources"] = [{"label": "scenario audio", "path": wav}]
             models.append(m)
     else:
-        env = run_single(
+        env = _score_single(
             stereo=stereo,
             caller=caller,
             agent=agent,

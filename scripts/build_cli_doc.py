@@ -86,11 +86,13 @@ def parse_error(example: str):
 def live(man: dict) -> list:
     """The commands the reference teaches: retired ones are left out (they run, print
     their replacement, and are listed in docs/RETIRED.md)."""
-    return [c for c in man["subcommands"] if c.get("surface") not in ("retired", "internal")]
+    return [c for c in man["subcommands"] if c.get("surface") not in ("retired", "internal")
+            and "removed" not in c]
 
 
 def _live_subs(c: dict) -> list:
-    return [s for s in (c.get("subcommands") or []) if "retired" not in s]
+    # the manifest marks a command of an earlier release with `removed`
+    return [s for s in (c.get("subcommands") or []) if "removed" not in s]
 
 
 def problems(man: dict, examples: dict) -> list:
