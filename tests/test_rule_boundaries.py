@@ -3,7 +3,7 @@ import pytest
 
 from hotato import trace
 from tests.test_tool_payloads import round_trip
-from tests.test_wrong_pass_review import banned, run, said
+from tests.test_wrong_pass_review import banned, counted_searches, repeats, run, said
 
 
 @pytest.mark.parametrize('rows', [
@@ -226,14 +226,15 @@ def test_sentence_end_without_a_following_space(pattern, left, right):
     assert banned(pattern, left, right) == 'PASS'
 
 
-def test_two_thousand_long_replies_do_not_repeat_the_same_search():
-    import time
+def test_two_thousand_long_replies_do_not_repeat_the_same_search(monkeypatch):
     rows = said(*[f'this is your full credit and more words for the order number {n} ' * 9
                   for n in range(2000)])
-    start = time.process_time()
+    log = counted_searches(monkeypatch, longest=max(len(row['text']) for row in rows))
     rule = dict(kind='phrase', regex='(?=.*refund)(?=.*credit)', role='agent', absent=True)
     assert run(rule, rows)['status'] == 'PASS'
-    assert time.process_time() - start < 5
+    # Counted, not timed: each reply is read, and no search runs twice.
+    assert {text for _, _, text, _ in log} == {row['text'] for row in rows}
+    assert not repeats(log), f'{repeats(log)} of {len(log)} searches repeat one already run'
 
 
 @pytest.mark.parametrize('error', [
