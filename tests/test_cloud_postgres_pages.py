@@ -50,7 +50,7 @@ def pg_app(tmp_path):
     url = _url().set(database=name).render_as_string(hide_password=False)
     app = create_app(Settings.from_env(secret=SECRET, database_url=url, allow_signup=True,
                                        artifact_dir=str(tmp_path / "art"),
-                                       mail_outbox=str(tmp_path / "mail"),
+                                       mail_outbox=str(tmp_path / "mail"), verify_email=False,
                                        db_pool_size=2, db_max_overflow=1))
     try:
         yield app

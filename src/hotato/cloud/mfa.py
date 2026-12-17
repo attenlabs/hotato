@@ -22,12 +22,15 @@ from sqlalchemy.orm import Session as DbSession
 from . import audit
 from . import db as m
 from .deps import (
+    PASSWORD_METHODS,
     SESSION_COOKIE,
     client_ip,
     csrf_guard,
     get_cookie,
     get_db,
+    keep_only_the_mailbox,
     note_attempt,
+    password_holds,
     policy_limits,
     redirect,
     refuse_without_sso,
@@ -88,14 +91,23 @@ def new_recovery(row: m.UserMfa) -> list:
 
 
 def after_first_factor(request: Request, db: DbSession, user: m.User, nxt: str,
-                       method: str = "password"):
-    """Open the session, or send the browser to /login/mfa first."""
+                       method: str = "password", checked: Optional[str] = None):
+    """Open the session, or send the browser to /login/mfa first. ``checked``: the
+    password hash the sign-in verified (deps.password_holds)."""
     refuse_without_sso(db, user.email, safe_next(nxt))
     has = enabled(db, user.id)
+    if method == "email" and has is None and user.mailbox_proved_at is None:
+        # emailauth.link_use left the account as it was for its second factor, and the
+        # factor was turned off since: what it does at a first proof is due now.
+        keep_only_the_mailbox(db, user)
     if has is None and not required(db, user.id):
         resp = redirect(safe_next(nxt))
-        start_session(request, db, user, resp, method=method)
+        start_session(request, db, user, resp, method=method, checked=checked)
         return resp
+    checked = (checked or user.pw_hash) if method in PASSWORD_METHODS else None
+    if checked and not password_holds(db, user, checked):
+        db.rollback()
+        return redirect("/login")
     raw = new_secret_token()
     db.query(m.MfaChallenge).filter(m.MfaChallenge.expires_at < m.utcnow()).delete()
     enrol = None
@@ -103,6 +115,7 @@ def after_first_factor(request: Request, db: DbSession, user: m.User, nxt: str,
         enrol = request.app.state.vault.encrypt(totp_new_secret())
     db.add(m.MfaChallenge(id_hash=sha256_hex(raw), user_id=user.id, method=method[:12],
                           next_path=safe_next(nxt)[:500], enrol_secret_enc=enrol,
+                          checked=sha256_hex(checked) if checked else None,
                           expires_at=m.utcnow() + dt.timedelta(minutes=CHALLENGE_MINUTES)))
     db.commit()
     resp = redirect("/login/mfa")
@@ -149,12 +162,20 @@ def mfa_submit(request: Request, code: str = Form(""), db: DbSession = Depends(g
     key = f"mfa:{ch.user_id}"
     if user is None or throttled(db, key, 10, 15):
         return _page(request, db, ch, 429, "Too many codes tried. Wait 15 minutes and sign in again.")
+    checked = user.pw_hash if ch.method in PASSWORD_METHODS else None
+    if checked and sha256_hex(checked) != ch.checked:   # reset since the password was checked
+        db.delete(ch)
+        db.commit()
+        return redirect("/login")
     codes = None
     if ch.enrol_secret_enc:
         secret = request.app.state.vault.decrypt(ch.enrol_secret_enc)
         step = totp_match(secret, code, time.time())
         ok = step is not None
         if ok:
+            if checked and not password_holds(db, user, checked):
+                db.rollback()
+                return redirect("/login")
             row = db.get(m.UserMfa, user.id) or m.UserMfa(user_id=user.id, secret_enc="")
             row.secret_enc, row.enabled_at = ch.enrol_secret_enc, m.utcnow()
             row.last_step = step
@@ -174,13 +195,15 @@ def mfa_submit(request: Request, code: str = Form(""), db: DbSession = Depends(g
                      ip=client_ip(request), user_agent=request.headers.get("user-agent", ""))
         return _page(request, db, ch, 401, "That code is wrong or was already used.")
     nxt, method = ch.next_path, ch.method
+    if method == "email" and user.mailbox_proved_at is None:
+        user.mailbox_proved_at = m.utcnow()   # the link and the account's own second factor
     db.delete(ch)
     db.commit()
     if codes:
         resp = render(request, "mfa_codes.html", codes=codes, next=safe_next(nxt), enrolled=True)
     else:
         resp = redirect(safe_next(nxt))
-    start_session(request, db, user, resp, method=method, mfa=True)
+    start_session(request, db, user, resp, method=method, checked=checked, mfa=True)
     resp.delete_cookie(CHALLENGE_COOKIE, path="/")
     if codes:
         audit.record(db, audit.user_org_ids(db, user.id), "account.mfa_enabled",

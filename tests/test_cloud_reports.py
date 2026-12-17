@@ -34,6 +34,7 @@ SLACK_PATH = "/services/T0/B0/secretpart"
 
 def make_app(tmp_path, **kw):
     kw.setdefault("mail_outbox", str(tmp_path / "mail"))
+    kw.setdefault("verify_email", False)
     return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://",
                                         allow_signup=True, artifact_dir=str(tmp_path / "art"),
                                         **kw))
@@ -69,7 +70,7 @@ def owner(app, email="alice@acme.test"):
 
 def join(app, b, email, role="member"):
     link = re.search(r"(/invite/[A-Za-z0-9_\-]+)", b.post(
-        f"/p/{b.pid}/settings/invites", {"role": role},
+        f"/p/{b.pid}/settings/invites", {"role": role, "email": email},
         form_page=f"/p/{b.pid}/settings").text).group(1)
     other = Browser(app)
     r = other.post(link, {"email": email, "password": PW}, form_page=link)
@@ -662,8 +663,9 @@ def test_the_page_and_message_use_the_apps_plain_fault_names(app):
 
 
 def test_without_a_public_address_the_message_has_no_links_but_the_page_keeps_the_note(
-        app, tmp_path):
+        app, tmp_path, monkeypatch):
     a = owner(app)
+    monkeypatch.setattr(reports.m, "utcnow", lambda: NOW)
     seed_two_periods(app, a.pid)
     rid = add_report(app, a.pid)
     a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")
@@ -675,9 +677,10 @@ def test_without_a_public_address_the_message_has_no_links_but_the_page_keeps_th
     assert "HOTATO_CLOUD_PUBLIC_URL is not set" in page and f"/p/{a.pid}/reports/{rid}/calls" in page
 
 
-def test_with_a_public_address_the_message_carries_links(tmp_path):
+def test_with_a_public_address_the_message_carries_links(tmp_path, monkeypatch):
     app = make_app(tmp_path, public_url="https://hotato.test")
     a = owner(app)
+    monkeypatch.setattr(reports.m, "utcnow", lambda: NOW)
     seed_two_periods(app, a.pid)
     rid = add_report(app, a.pid)
     a.post(f"/p/{a.pid}/reports/{rid}/send", {}, form_page=f"/p/{a.pid}/reports")

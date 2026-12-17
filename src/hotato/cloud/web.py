@@ -15,6 +15,7 @@ from typing import Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from sqlalchemy import func, select
@@ -55,9 +56,11 @@ from .deps import (
     ensure_not_deleting,
     get_cookie,
     get_db,
+    hold_org,
     member_ctx,
     note_attempt,
     owner_ctx,
+    owner_now,
     pretty_json,
     project_ctx,
     redirect,
@@ -65,17 +68,21 @@ from .deps import (
     render,
     require_user,
     revoke_sessions,
+    revoke_tokens_of,
     safe_next,
     session_user,
     start_session,
+    still_owner,
     throttled,
     token_scopes,
     user_projects,
 )
 from .security import (
+    ODD_EMAIL,
     TOKEN_PREFIX,
     hash_password,
     new_secret_token,
+    odd_local_part,
     retell_signature_ok,
     sha256_hex,
     verify_password,
@@ -177,7 +184,8 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
         note_attempt(db, ip_key)
         return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
                       error="Too many sign-in attempts. Wait a few minutes and try again.")
-    ok = verify_password(u.pw_hash if u else None, password)
+    checked = u.pw_hash if u else None
+    ok = verify_password(checked, password)
     if not (u and ok):
         note_attempt(db, ip_key)
         note_attempt(db, em_key)
@@ -189,7 +197,7 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
     u.failed_logins, u.locked_until = 0, None
     db.commit()
     from . import mfa
-    return mfa.after_first_factor(request, db, u, next, method="password")
+    return mfa.after_first_factor(request, db, u, next, method="password", checked=checked)
 
 
 LOCK_AFTER = 5          # consecutive wrong passwords before an account lock
@@ -323,7 +331,7 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         raise HTTPException(403, "signup is closed")
     if not password_signup_open(request, db):
         raise HTTPException(403, "sign up with the emailed link: enter your email on /signup")
-    key = f"signup:{client_ip(request)}"
+    key, odd = f"signup:{client_ip(request)}", odd_local_part(email)
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
     refuse_without_sso(db, email)
     err = None
@@ -334,6 +342,8 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         return signup_page(request, db, 403, error=FIRST_TOKEN_ERROR)
     elif not _email_ok(email):
         err = "Enter a valid email address."
+    elif odd:
+        err = ODD_EMAIL
     elif (pw_err := check_new_password(request, password, email)):
         err = pw_err
     elif not org_name:
@@ -352,10 +362,26 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
 
 
 def _invite(db: DbSession, token: str) -> Optional[m.Invite]:
+    """The open invitation this token names. One made before invitations named
+    their address (no ``email``) is not valid any more: anyone holding it could
+    have opened an account on any address with it."""
     inv = db.scalar(select(m.Invite).where(m.Invite.token_hash == sha256_hex(token)))
-    if inv is None or inv.used_at is not None or inv.expires_at < m.utcnow():
+    if inv is None or inv.used_at is not None or inv.expires_at < m.utcnow() or not inv.email:
         return None
     return inv
+
+
+def _claim_invite(db: DbSession, inv: m.Invite) -> bool:
+    """Use the invitation up, in the same transaction as the membership it gives.
+    False when somebody else did so since it was read, or it has expired."""
+    now = m.utcnow()
+    return db.query(m.Invite).filter(
+        m.Invite.id == inv.id, m.Invite.used_at.is_(None), m.Invite.expires_at > now
+    ).update({m.Invite.used_at: now}, synchronize_session=False) == 1
+
+
+INVITE_OTHER = ("This invitation is for another email address. Ask the owner who sent it "
+                "for one to your own address.")
 
 
 @router.get("/invite/{token}")
@@ -376,8 +402,11 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
         raise HTTPException(404, "this invite link is invalid, used or expired")
     org = db.get(m.Org, inv.org_id)
     resp = None
+    if user is not None and user.email != inv.email:
+        return render(request, "invite.html", 403, user=user, invite=inv, org=org,
+                      error=INVITE_OTHER, token=token)
     if user is None:
-        key = f"invite:{client_ip(request)}"
+        key, odd = f"invite:{client_ip(request)}", odd_local_part(email)
         email = email.strip().lower()[:320]
         refuse_without_sso(db, email)   # before the account is made or the invite used
         err = None
@@ -385,6 +414,10 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
             err = "Too many attempts. Try again later."
         elif not _email_ok(email):
             err = "Enter a valid email address."
+        elif odd:
+            err = ODD_EMAIL
+        elif email != inv.email:
+            err = INVITE_OTHER
         elif (pw_err := check_new_password(request, password, email)):
             err = pw_err
         elif db.scalar(select(m.User).where(m.User.email == email)):
@@ -393,12 +426,16 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
             note_attempt(db, key)
             return render(request, "invite.html", 400, user=None, invite=inv, org=org,
                           error=err, token=token)
+    hold_org(db, inv.org_id)
+    if not _claim_invite(db, inv):  # first, so a second request makes no account
+        db.rollback()
+        raise HTTPException(404, "this invite link is invalid, used or expired")
+    if user is None:
         user = _create_account(db, email, password)
         resp = True
     if not db.scalar(select(m.Membership).where(m.Membership.org_id == inv.org_id,
                                                 m.Membership.user_id == user.id)):
         db.add(m.Membership(org_id=inv.org_id, user_id=user.id, role=inv.role))
-    inv.used_at = m.utcnow()
     db.commit()
     first = db.scalar(select(m.Project).where(m.Project.org_id == inv.org_id)
                       .order_by(m.Project.created_at))
@@ -1015,7 +1052,7 @@ def _settings_ctx(request, ctx, user, db, **extra):
                  query_tokens=request.app.state.settings.query_tokens,
                  delete_grace_days=request.app.state.settings.delete_grace_days,
                  providers=connections.PROVIDERS, key_hints=connections.KEY_HINTS, base_url=str(request.base_url).rstrip("/"),
-                 new_token=None, invite_link=None, error=None,
+                 new_token=None, invite_link=None, invite_email=None, error=None,
                  **{**_monitor_settings(request, db, ctx), **extra})
 
 
@@ -1050,8 +1087,14 @@ async def token_create(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
     if days and (not days.isdigit() or int(days) not in TOKEN_EXPIRY_DAYS):
         raise HTTPException(400, "expires_days: 30, 90, 365 or blank")
     exp = m.utcnow() + dt.timedelta(days=int(days)) if days else None
-    raw, _tok = _new_token(db, ctx.project.id, str(form.get("name") or ""), scopes, exp, user.id)
-    db.commit()
+
+    def make() -> str:      # in a thread, whole: the event loop must not wait for a lock
+        raw, _tok = _new_token(db, ctx.project.id, str(form.get("name") or ""), scopes, exp,
+                               user.id)
+        still_owner(request, db, ctx.org.id, user.id)
+        db.commit()
+        return raw
+    raw = await run_in_threadpool(make)
     c = _settings_ctx(request, ctx, user, db)
     c["new_token"] = raw
     return render(request, "settings.html", **c)
@@ -1076,6 +1119,8 @@ def token_rotate(tok_id: str, request: Request, ctx: ProjectCtx = Depends(owner_
     overlap = now + dt.timedelta(hours=ROTATE_OVERLAP_HOURS)
     old.expires_at = min(old.expires_at, overlap) if old.expires_at else overlap
     old.rotated_to = new.id
+    db.flush()
+    still_owner(request, db, ctx.org.id, user.id)
     db.commit()
     c = _settings_ctx(request, ctx, user, db)
     c["new_token"] = raw
@@ -1218,29 +1263,44 @@ def connection_delete(provider: str, ctx: ProjectCtx = Depends(owner_ctx),
 
 
 @router.post("/p/{pid}/settings/invites", dependencies=[Depends(csrf_guard)])
-def invite_create(request: Request, role: str = Form("member"), ctx: ProjectCtx = Depends(owner_ctx),
+def invite_create(request: Request, role: str = Form("member"), email: str = Form(""),
+                  ctx: ProjectCtx = Depends(owner_ctx),
                   user=Depends(require_user), db: DbSession = Depends(get_db)):
     if role not in ROLES:
         raise HTTPException(400, "role must be owner, member, viewer or auditor")
+    odd, email = odd_local_part(email), email.strip().lower()[:320]
+    if not _email_ok(email) or odd:
+        c = _settings_ctx(request, ctx, user, db)
+        c["error"] = ODD_EMAIL if odd else (
+            "Enter the email address of the person you invite: only that address can "
+            "accept the invitation.")
+        return render(request, "settings.html", 400, **c)
     raw = new_secret_token()
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,
-                    expires_at=m.utcnow() + dt.timedelta(days=7)))
+                    email=email, expires_at=m.utcnow() + dt.timedelta(days=7)))
+    db.flush()
+    still_owner(request, db, ctx.org.id, user.id)
     db.commit()
     c = _settings_ctx(request, ctx, user, db)
     c["invite_link"] = f"{c['base_url']}/invite/{raw}"
+    c["invite_email"] = email
     return render(request, "settings.html", **c)
 
 
 @router.post("/p/{pid}/settings/members/{member_user_id}/remove", dependencies=[Depends(csrf_guard)])
 def member_remove(member_user_id: str, request: Request, ctx: ProjectCtx = Depends(owner_ctx),
                   user=Depends(require_user), db: DbSession = Depends(get_db)):
-    mem = db.scalar(select(m.Membership).where(m.Membership.org_id == ctx.org.id,
-                                               m.Membership.user_id == member_user_id))
+    owner_now(request, db, ctx.org.id, user.id)
+    mem = db.scalar(select(m.Membership).where(
+        m.Membership.org_id == ctx.org.id, m.Membership.user_id == member_user_id
+    ).execution_options(populate_existing=True))
     if mem is None:
+        db.rollback()
         raise HTTPException(404, "not found")
     owners = db.scalar(select(func.count()).select_from(m.Membership).where(
         m.Membership.org_id == ctx.org.id, m.Membership.role == "owner")) or 0
     if mem.role == "owner" and owners <= 1:
+        db.commit()
         c = _settings_ctx(request, ctx, user, db)
         c["error"] = "An organisation needs at least one owner."
         return render(request, "settings.html", 400, **c)
@@ -1249,6 +1309,7 @@ def member_remove(member_user_id: str, request: Request, ctx: ProjectCtx = Depen
         m.ProjectRole.user_id == member_user_id,
         m.ProjectRole.project_id.in_(select(m.Project.id).where(m.Project.org_id == ctx.org.id))
     ).delete(synchronize_session=False)
+    revoke_tokens_of(db, ctx.org.id, member_user_id)
     db.commit()
     revoke_sessions(db, member_user_id)
     return redirect(f"/p/{ctx.project.id}/settings" if member_user_id != user.id else "/login")
@@ -1598,6 +1659,9 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
             if provider in WEBHOOK_TOKEN_NAMES:  # Retell signs its calls; Vapi needs a header
                 token, token_row, minted = _webhook_token(
                     db, request.app.state.vault, ctx.project.id, provider, user.id)
+                db.flush()
+                still_owner(request, db, ctx.org.id, user.id)
+            db.commit()   # nothing stays locked while the platform answers
             key = request.app.state.vault.decrypt(row.secret_enc)
             registrar = getattr(request.app.state, "webhook_registrar", None) \
                 or connections.register_webhook
@@ -1613,6 +1677,7 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
         if token_row is not None and minted and not result["updated"]:
             token_row.revoked_at = m.utcnow()   # nothing uses it: drop it and forget it
             mrow = _monitor_row(db, ctx.project.id)
+            db.refresh(mrow)                    # it may have changed during the call
             st = dict(mrow.state) if isinstance(mrow.state, dict) else {}
             st["webhook_tokens"] = {k: v for k, v in (st.get("webhook_tokens") or {}).items()
                                     if k != provider}

@@ -38,6 +38,17 @@ EXIT_CODES = {
     "cloud admin": (
         (2, "no subcommand given (see hotato cloud admin create-user --help)"),
     ),
+    "cloud admin reset-user": (
+        (0, "the account's password, second factor, sessions, linked sign-ons, API tokens and "
+            "unused invitations were removed"),
+        (2, "the [cloud] extra is missing, the secret is not set, no account has the email, or "
+            "the new password was refused"),
+    ),
+    "cloud admin check-accounts": (
+        (0, "nothing to look at"),
+        (1, "at least one account or token is listed"),
+        (2, "the [cloud] extra is missing or the secret is not set"),
+    ),
     "cloud admin create-user": (
         (0, "the account, its organisation and a first project were created"),
         (2, "the [cloud] extra is missing, the secret is not set, the email exists, or the "
@@ -77,6 +88,24 @@ def _cmd_create_user(args) -> int:
     password = os.environ.get("HOTATO_CLOUD_NEW_PASSWORD") or None
     return importlib.import_module("hotato.cloud.cli").create_user(
         args.email, args.org, password)
+
+
+def _cmd_reset_user(args) -> int:
+    rc = _need_extra()
+    if rc:
+        return rc
+    import importlib
+    password = os.environ.get("HOTATO_CLOUD_NEW_PASSWORD") or None
+    return importlib.import_module("hotato.cloud.cli").reset_user(
+        args.email, set_password=args.set_password, password=password)
+
+
+def _cmd_check_accounts(args) -> int:
+    rc = _need_extra()
+    if rc:
+        return rc
+    import importlib
+    return importlib.import_module("hotato.cloud.cli").check_accounts()
 
 
 # ----------------------------------------------------------------------- push

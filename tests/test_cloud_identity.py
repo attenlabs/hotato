@@ -59,14 +59,15 @@ def owner(app, email="alice@acme.test"):
     return b
 
 
-def invite(b, role="member"):
-    r = b.post(f"/p/{b.pid}/settings/invites", {"role": role}, form_page=f"/p/{b.pid}/settings")
+def invite(b, role="member", email="guest@example.test"):
+    r = b.post(f"/p/{b.pid}/settings/invites", {"role": role, "email": email},
+               form_page=f"/p/{b.pid}/settings")
     return re.search(r"(/invite/[A-Za-z0-9_\-]+)", r.text).group(1)
 
 
 def join(app, b, email, role="member"):
     other = Browser(app)
-    link = invite(b, role)
+    link = invite(b, role, email)
     r = other.post(link, {"email": email, "password": PW}, form_page=link)
     assert r.status_code == 303, r.text
     other.pid, other.org = b.pid, b.org

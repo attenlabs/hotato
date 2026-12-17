@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import ipaddress
 import secrets
+import unicodedata
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -108,6 +109,29 @@ q1w2e3r4t5 zaq12wsx3 zaq1zaq1zaq1 1qazxsw23edc qazwsxedc123 password01 summer202
 summer2025 summer2026 winter2024 winter2025 winter2026 spring2025 autumn2025
 hotato12345 hotatohotato correcthorse correcthorsebatterystaple
 """.split())
+
+
+ODD_EMAIL = ("The part of this email address before the @ has a character in an unusual or "
+             "invisible form, such as a full-width letter, or one that plain addresses do not "
+             "have, such as a comma. Write it in plain characters.")
+_NOT_PLAIN = frozenset('"(),:;<>[\\]@')      # only a quoted or a second address has these
+# Characters a page shows as nothing, outside the categories Cf and Cc: Unicode's
+# Default_Ignorable_Code_Point ranges, and the blank Braille pattern.
+_UNSEEN = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+           (0x2065, 0x2065), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F),
+           (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0xE0000, 0xE0FFF))
+
+
+def odd_local_part(email: str) -> bool:
+    """True when the part before the @ is another spelling of an address: it
+    changes under Unicode NFKC (a full-width letter, a Kelvin sign), or holds an
+    invisible character, a space or a character only a quoted address can have. Ask it of the address as received: lower-casing alone
+    turns some of these into a plain letter. Such an address is refused, never
+    read as the plain one, which may be another person's."""
+    local = (email or "").strip().rpartition("@")[0]
+    return (unicodedata.normalize("NFKC", local) != local
+            or any(c in _NOT_PLAIN or c.isspace() or unicodedata.category(c) in ("Cf", "Cc")
+                   or any(lo <= ord(c) <= hi for lo, hi in _UNSEEN) for c in local))
 
 
 def new_login_refusal(password: str, email: str = "") -> str | None:

@@ -2,7 +2,9 @@
 
 - ``HOTATO_CLOUD_VERIFY_EMAIL``: ``true`` makes self-serve sign-up go through an
   emailed link (emailauth.py), so every new account owns its mailbox; the
-  password form then serves only the first account and invites. Default off.
+  password form then serves only the first account and invites. Default: on when
+  open sign-up is on and the server can send links, else off. ``false`` keeps the
+  password form, where nobody proves the address they sign up with.
 - ``HOTATO_CLOUD_MAIL_OUTBOX``: a directory the sign-in emails are written to
   instead of being sent (local runs and tests). Unset = they go through the SMTP
   relay below. Never set it on a hosted install.
@@ -69,7 +71,7 @@ Operation (any install):
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 MIN_SECRET_LEN = 16
@@ -118,7 +120,7 @@ class Settings:
     # empty = no demo.
     demo_org: str = ""
     # Sign-up by email link (HOTATO_CLOUD_VERIFY_EMAIL): self-serve accounts prove
-    # their mailbox first. Default off, as before.
+    # their mailbox first. from_env turns it on when open sign-up is on and links work.
     verify_email: bool = False
     # Directory sign-in emails are written to instead of sent
     # (HOTATO_CLOUD_MAIL_OUTBOX; local runs and tests). Empty = SMTP.
@@ -169,7 +171,7 @@ class Settings:
         db = overrides.get("database_url") or os.environ.get(
             "DATABASE_URL", "sqlite:///hotato-cloud.sqlite3")
         sec = os.environ.get("HOTATO_CLOUD_SECURE_COOKIES")
-        return cls(
+        out = cls(
             secret=secret,
             database_url=normalize_database_url(db),
             secure_cookies=None if sec is None else _flag("HOTATO_CLOUD_SECURE_COOKIES", False),
@@ -207,6 +209,11 @@ class Settings:
             open_first_signup=overrides.get(
                 "open_first_signup", _flag("HOTATO_CLOUD_OPEN_FIRST_SIGNUP", False)),
         )
+        if (out.allow_signup and "verify_email" not in overrides
+                and not os.environ.get("HOTATO_CLOUD_VERIFY_EMAIL", "").strip()):
+            from .emailauth import links_ready
+            out = replace(out, verify_email=links_ready(out))
+        return out
 
 
 def _text(overrides: dict, key: str, env: str) -> str:

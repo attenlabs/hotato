@@ -127,7 +127,8 @@ def keep_recording(app, call_id):
 
 def member(app, owner, role="member", email="carol@example.com"):
     p = f"/p/{owner.pid}"
-    r = owner.post(f"{p}/settings/invites", {"role": role}, form_page=f"{p}/settings")
+    r = owner.post(f"{p}/settings/invites", {"role": role, "email": email},
+                   form_page=f"{p}/settings")
     link = re.search(r"http://testserver(/invite/[A-Za-z0-9_\-]+)", r.text).group(1)
     b = Browser(app)
     assert b.post(link, {"email": email, "password": PW}, form_page=link).status_code == 303

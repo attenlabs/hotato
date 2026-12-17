@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Callable, Optional
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException
 
 from . import (
@@ -32,6 +34,8 @@ from . import db as m
 from .config import Settings
 from .security import Vault
 from .style import APP_CSS, APP_JS
+
+log = logging.getLogger(__name__)
 
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
        "media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -76,8 +80,27 @@ def create_app(settings: Optional[Settings] = None, *,
     st.agent_cache = agents.AgentListCache()
     web.install_log_redaction()
     observability.configure_logging(settings)
+    if settings.allow_signup and not settings.verify_email:
+        log.warning("sign-up is open and nobody proves the address they sign up with: turn "
+                    "HOTATO_CLOUD_ALLOW_SIGNUP off, or set up email and HOTATO_CLOUD_VERIFY_EMAIL")
     st.css, st.js = APP_CSS, APP_JS
     trends.install(app)
+    @app.exception_handler(OperationalError)
+    async def _busy(request: Request, exc: OperationalError):
+        """A wait for a database lock that ran out (deps.hold_org): try again."""
+        if getattr(exc.orig, "sqlstate", None) != "55P03" and "is locked" not in str(exc.orig):
+            raise exc
+        msg, wait = "The server is busy with another change. Try again.", {"Retry-After": "5"}
+        if request.url.path.startswith("/scim/"):
+            resp = scim._err(scim.ScimError(503, msg))
+            resp.headers.update(wait)
+            return resp
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"ok": False, "error": msg}, status_code=503, headers=wait)
+        resp = deps.render(request, "error.html", 503, status=503, message=msg)
+        resp.headers.update(wait)
+        return resp
+
     @app.exception_handler(deps.LoginRedirect)
     async def _login(request: Request, exc: deps.LoginRedirect):
         request.state.not_signed_in = True   # nothing was done: no audit entry
