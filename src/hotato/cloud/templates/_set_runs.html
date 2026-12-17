@@ -1,0 +1,15 @@
+{% if set_runs %}
+<section class="card" aria-labelledby="runs"><h2 id="runs">Runs</h2>
+<p class="muted">The newest {{ keep_runs }} runs of the test set are kept; older runs are deleted with their results.</p>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Run</th><th>From</th><th>Started</th><th class="num">Tests</th><th class="num">Passed every time</th><th class="num">Some of the time</th><th class="num">Never</th></tr></thead><tbody>
+{% for row in set_runs %}{% set r = row.run %}{% set s = row.summary %}<tr><td data-label="Run"><a href="/p/{{ project.id }}/tests/{{ r.id }}">{{ r.run_id }}</a>{% if row.group %}<div class="muted small">Group {{ row.group }}</div>{% endif %}</td>
+<td data-label="From">{% if row.ci %}<span class="chip unknown">CI</span>{% else %}App{% endif %}</td>
+<td data-label="Started">{{ fmt_ts(r.started_at) }}</td><td class="num" data-label="Tests">{{ s.tests }}</td>
+<td class="num" data-label="Passed every time">{{ s.counts['every'] }}</td><td class="num" data-label="Some of the time">{{ s.counts['some'] }}</td><td class="num" data-label="Never">{{ s.counts['never'] }}{% if s.counts['not scored'] %}<div class="muted small">{{ s.counts['not scored'] }} not scored</div>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if set_runs|length > 1 %}<form method="get" action="/p/{{ project.id }}/compare" class="nm"><div class="inline">
+<div><label for="set-a">Compare run A</label><select id="set-a" name="a">{% for row in set_runs %}<option value="{{ row.run.id }}" {% if loop.index == 2 %}selected{% endif %}>{{ row.source }} {{ fmt_ts(row.run.started_at) }}</option>{% endfor %}</select></div>
+<div><label for="set-b">with run B</label><select id="set-b" name="b">{% for row in set_runs %}<option value="{{ row.run.id }}" {% if loop.first %}selected{% endif %}>{{ row.source }} {{ fmt_ts(row.run.started_at) }}</option>{% endfor %}</select></div>
+<div class="fit"><button type="submit" class="secondary">Compare</button></div></div></form>{% endif %}
+</section>
+{% endif %}

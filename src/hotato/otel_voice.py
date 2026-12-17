@@ -344,6 +344,17 @@ def encode_partial_success(rejected_spans: int, message: str) -> bytes:
     return _pb_key(1, 2) + _pb_varint(len(inner)) + inner
 
 
+def _trace_json(text):
+    # A last-key-wins parser can turn a failed call into a success.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise OtlpError("duplicate field in trace JSON")
+        return obj
+
+    return json.loads(text, object_pairs_hook=unique)
+
+
 def parse_request(body: bytes, content_type: str) -> dict:
     """The OTLP/JSON shape of one request body, by its content type."""
     ct = (content_type or "").split(";")[0].strip().lower()
@@ -351,7 +362,7 @@ def parse_request(body: bytes, content_type: str) -> dict:
         return decode_protobuf(body)
     if ct == "application/json" or ct.endswith("+json"):
         try:
-            doc = json.loads(body.decode("utf-8"))
+            doc = _trace_json(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise OtlpError("body is not valid JSON") from None
         if not isinstance(doc, dict) or not isinstance(doc.get("resourceSpans", []), list):
@@ -409,7 +420,10 @@ def _attrs(items: Any, depth: int = 0, budget: Optional[_Budget] = None) -> dict
         if len(out) >= MAX_ATTRS:
             break
         if isinstance(kv, dict) and isinstance(kv.get("key"), str):
-            out[_clean(kv["key"])[:200]] = _any(kv.get("value"), depth, budget)
+            key = _clean(kv["key"])[:200]
+            if key in out:
+                raise OtlpError("duplicate attribute in OTLP trace")
+            out[key] = _any(kv.get("value"), depth, budget)
     return out
 
 
@@ -497,7 +511,8 @@ def flatten(doc: dict) -> List[dict]:
                     continue
                 end = _nanos(sp.get("endTimeUnixNano"))
                 events = []
-                for ev in _items(sp.get("events"))[:MAX_EVENTS]:
+                span_events = _items(sp.get("events"))[:MAX_EVENTS]
+                for ev in span_events:
                     budget.take()
                     t = _nanos(ev.get("timeUnixNano"))
                     if t is not None:
@@ -506,6 +521,14 @@ def flatten(doc: dict) -> List[dict]:
                                        "attributes": _keep(_attrs(ev.get("attributes"), 0,
                                                                   budget))})
                 status = sp.get("status") if isinstance(sp.get("status"), dict) else {}
+                attrs = _attrs(sp.get("attributes"), 0, budget)
+                kept = _keep(attrs)
+                if otel_dialects.step_type(sp.get("name"), attrs) == "tool":
+                    # Check the payload before removing content; even an untimed
+                    # exception is evidence about its parent invocation.
+                    from .tool_evidence import export_evidence
+                    export_evidence(attrs, kept)
+                    _otel_outcome(kept, status, span_events, False)
                 out.append({
                     "trace_id": _hex_id(sp.get("traceId")),
                     "span_id": _hex_id(sp.get("spanId")),
@@ -513,7 +536,7 @@ def flatten(doc: dict) -> List[dict]:
                     "name": _clean(sp.get("name") or "span")[:200],
                     "start_ns": start,
                     "end_ns": end if end is not None and end >= start else None,
-                    "attributes": _keep(_attrs(sp.get("attributes"), 0, budget)),
+                    "attributes": kept,
                     "events": events,
                     "status": _status_code(status.get("code")),
                     "scope": scope_name[:200],
@@ -526,10 +549,63 @@ def _items(v: Any) -> List[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
+def _otel_outcome(target, status, events, include_text):
+    """Preserve the invocation outcome before separating events from their parent."""
+    status = status if isinstance(status, dict) else {}
+    code = _status_code(status.get("code"))
+    if code == "ok":
+        # A handled exception need not fail the span. Never clear other errors.
+        target.setdefault("ok", True)
+    elif code == "error" or any(ev.get("name") == "exception" for ev in events):
+        target["failed"] = True
+        if isinstance(status.get("message"), str):
+            key = "status.message" if "error_message" in target else "error_message"
+            if include_text and key not in target:
+                target[key] = status["message"]
+            else:
+                target["hotato.error.redacted"] = True
+
+
+def _bridge_outcome(span, include_text=False):
+    """Accept embedded OTLP status/events on either a bridge or native tool call."""
+    if span.get("type") != "tool_call":
+        return span
+    out = dict(span)
+    attrs = out.get("attributes")
+    if isinstance(attrs, dict):
+        out["attributes"] = attrs = dict(attrs)
+    else:
+        attrs = {}
+    events = _items(out.get("events"))
+    for source in (out, attrs):
+        otel_dialects._tool_error_text(source, source, include_text)
+        if not include_text:
+            source.pop("error_message", None)
+            source.pop("status.message", None)
+        if _status_code(source.get("otel.status_code")) == "error":
+            source["failed"] = True
+        status = source.get("status")
+        if _status_code(status) != "unset":
+            status = {"code": status}
+        if isinstance(status, dict):
+            source.pop("status")
+            _otel_outcome(source, status, [], include_text)
+            if _status_code(status.get("code")) == "ok":
+                source["status"] = "ok"
+    if events and not any(_status_code(obj.get("status")) == "ok" for obj in (out, attrs)):
+        _otel_outcome(out, {}, events, include_text)
+    if events and not include_text:
+        out["events"] = [{"name": "exception"} if ev.get("name") == "exception" else ev
+                         for ev in events]
+    return out
+
+
 def _status_code(v: Any) -> str:
-    if v in (2, "2", "STATUS_CODE_ERROR"):
+    if isinstance(v, bool):
+        return "unset"
+    if v in (2, "2", "STATUS_CODE_ERROR", "error", "ERROR"):
         return "error"
-    if v in (1, "1", "STATUS_CODE_OK"):
+    if v in (1, "1", "STATUS_CODE_OK", "ok", "OK"):
         return "ok"
     return "unset"
 
@@ -644,6 +720,16 @@ def voice_spans(records: List[dict]) -> List[dict]:
             span["end_sec"] = (r["end_ns"] - t0) / 1e9
         if r["attributes"]:
             span["attributes"] = dict(r["attributes"])
+        if otel_dialects.step_type(r["name"], r["attributes"]) == "tool" and span["type"] not in (
+                "tool_retry", "tool_timeout"):
+            attrs = span.setdefault("attributes", {})
+            fields, _ = otel_dialects.map_fields(attrs, step="tool")
+            name = fields.get("tool_name")
+            if r["name"].startswith("execute_tool "):
+                name = r["name"][len("execute_tool "):].strip() or name
+            if name:
+                span.update(type="tool_call", name=name)
+            _otel_outcome(attrs, {"code": r.get("status")}, r.get("events") or [], False)
         out.append(span)
         for ev in r.get("events") or []:
             pt: Dict[str, Any] = {"type": ev["name"], "time_sec": (ev["time_ns"] - t0) / 1e9}

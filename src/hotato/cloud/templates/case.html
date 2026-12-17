@@ -76,10 +76,16 @@
   <h2 id="rep{{ r.run_index }}">{{ 'Verdicts' if plain else 'Repeat ' ~ r.run_index }}</h2>
   {% if r.error %}<p class="err" role="alert">Error: {{ r.error }}</p>{% endif %}
   {% if r.verdicts %}
-  <div class="tablewrap"><table><thead><tr><th>Criterion</th><th>Verdict</th><th>Explanation</th>{% if not plain %}<th class="num">Confidence</th><th>Evidence</th>{% endif %}</tr></thead><tbody>
+  <div class="tablewrap"><table class="stacked case-lines"><thead><tr><th>Criterion</th><th>Verdict</th><th>Explanation</th>{% if not plain %}<th class="num">Confidence</th><th>Evidence</th>{% endif %}</tr></thead><tbody>
   {% for v in r.verdicts %}
-  <tr><td>{{ v.criterion }}</td><td><span class="chip {{ v.verdict }}">{{ v.verdict }}</span></td><td>{{ v.explanation }}</td>
-  {% if not plain %}<td class="num">{{ fmt_pct(v.confidence) }}</td><td>{% if v.evidence %}<q>{{ v.evidence }}</q>{% else %}-{% endif %}</td>{% endif %}</tr>
+  <tr><td>{{ v.criterion }}</td><td><span class="chip {{ v.verdict }}">{{ 'Not judged' if v.verdict == 'unknown' else v.verdict }}</span></td><td>{{ v.explanation }}
+  {% if v.replies %}
+  {% for part in v.replies %}<div class="proof-quote"><q>{{ part.text }}</q>
+  <div class="muted">Agent turn · transcript row {{ part.turn }}{% if part.t is defined %} · {{ fmt_num(part.t, 2) }} s on the timeline{% endif %}</div></div>{% endfor %}
+  {% elif plain and v.turn and v.evidence %}<div class="proof-quote"><q>{{ v.evidence }}</q>
+  <div class="muted">Agent turn · transcript row {{ v.turn }}{% if v.t is defined %} · {{ fmt_num(v.t, 2) }} s on the timeline{% endif %}</div></div>{% endif %}
+  {% if v.model %}<div class="muted">Local model · {{ v.model }} · {{ v.votes }} matching judgements</div>{% endif %}</td>
+  {% if not plain %}<td class="num">{{ fmt_pct(v.confidence) }}</td><td>{% if v.replies %}See the quoted replies.{% elif v.evidence %}<q>{{ v.evidence }}</q>{% else %}-{% endif %}</td>{% endif %}</tr>
   {% endfor %}</tbody></table></div>
   {% elif not plain %}<p class="muted">No verdicts were recorded for this repeat.</p>{% endif %}
   {% if r.transcript %}

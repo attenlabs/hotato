@@ -58,10 +58,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from dataclasses import field as _dc_field
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import reply_runs
 from .errors import (
     format_public_number as _fmt_public_number,
 )
@@ -288,7 +291,7 @@ class Context:
 def _norm_turn(t: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "role": t.get("role"),
-        "text": t.get("text") or "",
+        "text": t.get("text"),      # None is a missing reply, "" a silent one
         "start": t.get("start"),
         "end": t.get("end"),
     }
@@ -996,6 +999,44 @@ def _formula_truth(node: Tuple, passed: Dict[str, bool]) -> bool:
 
 _PHRASE_POSITIONS = ("first", "last", "any")
 DETECTOR_NAMES = ("ssn", "card_luhn", "email", "phone")
+# Only constrain rule syntax. Keys in application data (subsets, filters,
+# expected state, plugin params, etc.) belong to the caller.
+_RULE_FIELDS = {
+    "phrase": {"regex", "role", "position", "absent", "case_sensitive"},
+    "pii": {"detectors", "mode"},
+    "policy": {"pack", "pack_path", "rule_ids"},
+    "tool_call": {"name", "args_subset", "count", "require_order", "never_before"},
+    "outcome": {"all_of", "any_of"},
+    "tool_result": {"name", "args_subset", "result_subset"},
+    "tool_error": {"name", "absent", "error_matches"},
+    "http_result": {"method", "url_matches", "status", "response_subset"},
+    "state": {"resource", "filters", "expect"},
+    "state_change": {"resource", "filters", "field", "from", "to", "changed"},
+    "handoff": {"to", "absent"},
+    "dtmf": {"digits", "absent"},
+    "termination": {"reason", "by", "absent"},
+    "latency": {"tool", "span_type", "field", "max", "max_ms"},
+    "timing_contract": {"bundle"},
+    "entity_accuracy": {"reference", "require", "case_sensitive"},
+    "sequence": {"steps"},
+    "count": {"span_type", "tool", "phrase", "role", "count"},
+    "formula": {"expr"},
+    "order": {"before", "after", "role", "case_sensitive"},
+    CUSTOM_KIND: {"metric", "params"},
+    **dict.fromkeys(RUBRIC_KINDS, {"rubric", "criterion", "evidence", "response", "examples",
+                                  "evaluation", "review"}),
+}
+
+
+def _check_fields(aid, kind, obj, allowed):
+    for key in obj:
+        if key not in allowed:
+            from difflib import get_close_matches
+            matches = get_close_matches(key, allowed, n=1) if isinstance(key, str) else []
+            hint = f"; did you mean {matches[0]!r}?" if matches else ""
+            raise ValueError(f"assertion {aid!r} ({kind}): unknown field {key!r}{hint}")
+
+
 _OUTCOME_PRED_KEYS = ("tool_called", "phrase", "field_present")
 
 
@@ -1004,6 +1045,7 @@ def _validate_outcome_predicate(aid: str, p: Any) -> None:
         raise ValueError(
             f"assertion {aid!r} (outcome): each predicate must be a mapping"
         )
+    _check_fields(aid, "outcome", p, (*_OUTCOME_PRED_KEYS, "role"))
     present = [k for k in _OUTCOME_PRED_KEYS if k in p]
     if len(present) != 1:
         raise ValueError(
@@ -1030,6 +1072,8 @@ def _validate_outcome_predicate(aid: str, p: Any) -> None:
 
 
 def _validate_kind_fields(aid: str, kind: str, item: Dict[str, Any]) -> None:
+    _check_fields(aid, kind, item, _RULE_FIELDS[kind] | {
+        "id", "kind", "dimension", "when", "description", "note", "notes", "comment"})
     if kind == "phrase":
         regex = item.get("regex")
         if not isinstance(regex, str) or not regex:
@@ -1126,16 +1170,9 @@ def _validate_kind_fields(aid: str, kind: str, item: Dict[str, Any]) -> None:
                     f"assertion {aid!r} (tool_call): 'never_before' must be "
                     "a mapping with 'tool' and 'until'"
                 )
+            _check_fields(aid, kind, nb, {"tool", "until"})
         if "count" in item:
-            c = item["count"]
-            if isinstance(c, bool) or (
-                not isinstance(c, int)
-                and not (isinstance(c, dict) and any(k in c for k in ("min", "max")))
-            ):
-                raise ValueError(
-                    f"assertion {aid!r} (tool_call): 'count' must be an "
-                    "integer or a {min, max} mapping"
-                )
+            _validate_count_spec(aid, kind, item["count"])
 
     elif kind == "outcome":
         all_of = item.get("all_of")
@@ -1167,6 +1204,8 @@ def _is_number(x: Any) -> bool:
 
 
 def _validate_count_spec(aid: str, kind: str, c: Any) -> None:
+    if isinstance(c, dict):
+        _check_fields(aid, kind, c, {"min", "max"})
     if isinstance(c, bool) or (
         not isinstance(c, int)
         and not (isinstance(c, dict) and any(k in c for k in ("min", "max")))
@@ -1196,6 +1235,8 @@ def _validate_expanded_kind_fields(aid: str, kind: str, item: Dict[str, Any]) ->
             raise ValueError(
                 f"assertion {aid!r} (tool_result): 'result_subset' must be a mapping"
             )
+        if kind == "tool_result" and "args_subset" in item and not isinstance(item["args_subset"], dict):
+            raise ValueError(f"assertion {aid!r} (tool_result): 'args_subset' must be a mapping")
         if kind == "tool_error" and "error_matches" in item:
             em = item["error_matches"]
             if not isinstance(em, str) or not em:
@@ -1379,6 +1420,8 @@ def _validate_expanded_kind_fields(aid: str, kind: str, item: Dict[str, Any]) ->
                 "non-empty ordered list"
             )
         for i, st in enumerate(steps):
+            if isinstance(st, dict):
+                _check_fields(aid, kind, st, {"tool", "span_type"})
             if not isinstance(st, dict) or len(
                 [k for k in ("span_type", "tool") if k in st]
             ) != 1:
@@ -1820,43 +1863,197 @@ def _base_result(a: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+def _terminal_quote(text):
+    """Escape terminal controls without changing stored transcript evidence."""
+    return "".join(
+        c if c.isprintable() else ascii(c)[1:-1]
+        for c in str(text)
+    )
+
+
+# Typed and generated text uses curly quotes, special hyphens and special spaces where a
+# rule has the plain key, or the other way round. Invisible characters are dropped. Long
+# dashes and other punctuation stay as they are: they can separate two thoughts.
+_QUOTES = {ord(c): plain for plain, chars in (
+    ("'", "\u2018\u2019\u201b\u02bc\u2032\uff07\u00b4"),
+    ('"', "\u201c\u201d\u201f\u2033\uff02"),
+    ("-", "\u2010\u2011\u2212\uff0d")) for c in chars}
+
+
+class _Plain(dict):
+    """A table for str.translate, filled in as characters are met."""
+
+    def __missing__(self, k):
+        c = chr(k)
+        kind = unicodedata.category(c)
+        if (kind == "Cf" or 0xfe00 <= k <= 0xfe0f or 0xe0000 <= k <= 0xe0fff
+                or k in (0x034f, 0x115f, 0x1160, 0x3164, 0xffa0, 0x2065, 0x2800)
+                or 0x180b <= k <= 0x180f):
+            plain = None
+        elif kind == "Zs":
+            plain = " "
+        elif 0xfb00 <= k <= 0xfb06 or 0xff10 <= k <= 0xff5a and c.isalnum():
+            plain = unicodedata.normalize("NFKC", c)    # the one character for "ff", full-width letters
+        else:
+            plain = c
+        self[k] = plain
+        return plain
+
+
+_PLAIN = _Plain(_QUOTES)
+_CLASS = re.compile(r"(\[\^?\]?(?:\\.|[^\]\\])*\])")
+
+
+def _plain_text(text):
+    return unicodedata.normalize("NFC", text.translate(_PLAIN))
+
+
+def _plain_reply(text):
+    return re.sub(r"[^\S\r\n]+", " ", _plain_text(text))
+
+
+@lru_cache(maxsize=256)
+def _plain_rule(rx):
+    """The rule with the same plain characters. A [class] stays as it is: it names the
+    characters it means, and one of them can be the end of a range."""
+    parts = _CLASS.split(rx.pattern)
+    source = "".join(part if k % 2 else _plain_text(part) for k, part in enumerate(parts))
+    try:
+        return re.compile(source, rx.flags) if source and source != rx.pattern else rx
+    except (re.error, OverflowError, ValueError):
+        return rx
+
+
+def _said(rx, text) -> bool:
+    """The text as it was said decides first. Plain characters, and the lines of one
+    stored reply read as one, can only add a match."""
+    if not isinstance(text, str):
+        return False
+    if rx.search(text):
+        return True
+    plain = _plain_reply(text)
+    rule = _plain_rule(rx)
+    if (plain != text or rule != rx) and rule.search(plain):
+        return True
+    return "\n" in plain and any(_split_hits(rx, [{"role": "agent", "text": text}], "agent"))
+
+
+_TOKEN = re.compile(r"\\.|" + _CLASS.pattern + "|.", re.S)
+_NO_END = re.compile(r"[*+]|\{\d*,\}")
+_VERBOSE_NO_END = re.compile(r"(?:\s|#[^\n]*\n)*(?:" + _NO_END.pattern + ")")
+
+
+@lru_cache(maxsize=256)
+def _reaches_far(rx):
+    """Can the rule run over any number of words, as ".*" and "[^.]*" do? Over two
+    replies that would join thoughts that have nothing to do with each other."""
+    source = rx.pattern
+    verbose = rx.flags & re.VERBOSE or re.search(r"\(\?[aimsu]*x", source)
+    repeat = _VERBOSE_NO_END if verbose else _NO_END
+    return any(
+        (t[0] in (".", ")", r"\S", r"\W", r"\D")
+         or len(t[0]) > 1 and t[0][0] == "[" and not re.fullmatch(r"\[(?:\\s|\\-|[ ,-])+\]", t[0]))
+        and repeat.match(source, t.end())
+        for t in _TOKEN.finditer(source))
+
+
+def _split_hits(rx, transcript, role):
+    """Yield the one-based rows of a phrase that runs over neighbouring replies of the
+    agent, as it does when a reply is stored in pieces. The pieces are read with a space
+    between them. A sentence that ends, a missing text or another speaker ends the run."""
+    rule = _plain_rule(rx)
+    if reply_runs.role_name(role) not in (None, "agent") or _reaches_far(rule):
+        return
+    for group in reply_runs.runs(enumerate(transcript), whole=True):
+        parts = [(i + 1, 0, plain) for i, _, text in reply_runs.chunks(group)
+                 if (plain := _plain_reply(text).strip())]
+        if len(parts) < 2:
+            continue
+        text, starts = reply_runs.joined(parts, " ")
+        start = 0
+        for end in [m.end() for m in reply_runs.SENTENCE_END.finditer(text)] + [len(text)]:
+            sentence = text[start:end]
+            for hit in rule.finditer(sentence):
+                pieces = reply_runs.fragments(parts, starts, start + hit.start(), start + hit.end())
+                if len(pieces) < 2:
+                    continue
+                # An optional continuation of an existing hit is not another hit.
+                first_end = hit.start() + pieces[0][2] - pieces[0][1]
+                if not rule.match(sentence, hit.start(), first_end):
+                    yield list(dict.fromkeys(row for row, _, _ in pieces))
+            start = end + int(text.startswith(" ", end))
+
+
+def _indexed_turns(transcript, role):
+    for i, turn in enumerate(transcript):
+        if isinstance(turn, dict) and (role is None or reply_runs.role_name(turn.get("role")) == role):
+            yield i, turn
+
+
+def _role_turns(transcript, role):
+    return [turn for _, turn in _indexed_turns(transcript, role)]
+
+
+def _first_phrase_span(rx, transcript, role=None):
+    """Return the earliest matching (first row, last row), zero-based.
+
+    An order check must compare the start of a forbidden event with the
+    completion of its prerequisite. A missing match returns None.
+    """
+    first = next(((i, i) for i, turn in _indexed_turns(transcript, role)
+                  if _said(rx, turn.get("text"))), None)
+    rows = next(_split_hits(rx, transcript, role), None)
+    if rows and (first is None or rows[0] - 1 < first[0]):
+        return rows[0] - 1, rows[-1] - 1
+    return first
+
+
 def _eval_phrase(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
     if ctx.transcript is None:
-        result["status"] = "INCONCLUSIVE"
-        result["reason"] = "no transcript was provided in the context"
+        result.update(status="INCONCLUSIVE",
+                      reason="No transcript was provided.")
         return result
 
-    role = a.get("role")
+    role = reply_runs.role_name(a.get("role"))
     position = a.get("position", "any")
     absent = bool(a.get("absent", False))
-    case_sensitive = bool(a.get("case_sensitive", False))
-    flags = 0 if case_sensitive else re.IGNORECASE
+    flags = 0 if a.get("case_sensitive", False) else re.IGNORECASE
     rx = re.compile(a["regex"], flags)
-    turns = [t for t in ctx.transcript if role is None or t.get("role") == role]
 
-    if absent:
-        hit = next((t for t in turns if rx.search(t.get("text") or "")), None)
-        if hit is None:
-            result["status"] = "PASS"
-        else:
-            result["status"] = "FAIL"
-            result["reason"] = (
-                f"regex {a['regex']!r} matched but must be absent "
-                f"(role={role or 'any'})"
-            )
-        return result
-
-    if not turns:
-        result["status"] = "FAIL"
-        result["reason"] = f"no turns found for role={role or 'any'}"
-        return result
-
-    if position == "any":
-        matched = any(rx.search(t.get("text") or "") for t in turns)
-    else:
+    turns = _role_turns(ctx.transcript, role)
+    readable = reply_runs.readable(turns)
+    if absent or position == "any":
+        matched = any(_said(rx, t.get("text")) for t in turns)
+        rows = [] if matched else next(_split_hits(rx, ctx.transcript, role), [])
+        if rows:
+            matched = True
+            result["reply_rows"] = rows
+        if absent:
+            if matched:
+                location = " " + reply_runs.location(rows) if rows else ""
+                result.update(status="FAIL", reason=f"Forbidden pattern {a['regex']!r} matched"
+                              f"{location} (role={role or 'any'}).")
+            elif readable:
+                result["status"] = "PASS"
+            else:
+                result.update(status="INCONCLUSIVE", reason="Missing or unreadable transcript text.")
+            return result
+    elif turns:
         target = turns[0] if position == "first" else turns[-1]
-        matched = bool(rx.search(target.get("text") or ""))
+        matched = _said(rx, target.get("text"))
+        readable = readable or isinstance(target.get("text"), str) and reply_runs.readable(
+            t for t in turns if t.get("text") is not None)
+    else:
+        matched = False
+
+    if not matched and not readable:
+        result.update(
+            status="INCONCLUSIVE",
+            reason=f"No readable replies were found for role={role or 'any'}.",
+        )
+        return result
+
     result["status"] = "PASS" if matched else "FAIL"
     if not matched:
         result["reason"] = (
@@ -1869,40 +2066,101 @@ def _eval_phrase(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
 def _eval_pii(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
     if ctx.transcript is None:
-        result["status"] = "INCONCLUSIVE"
-        result["reason"] = "no transcript was provided in the context"
+        result.update(status="INCONCLUSIVE",
+                      reason="No transcript was provided.")
         return result
 
-    detector_names = a["detectors"]
-    hits: List[Dict[str, Any]] = []
-    redacted_turns: List[Dict[str, Any]] = []
-    for turn_idx, turn in enumerate(ctx.transcript):
-        text = turn.get("text") or ""
-        turn_spans: List[Tuple[int, int]] = []
-        for name in detector_names:
-            for s, e in DETECTORS[name](text):
-                hits.append({"detector": name, "turn": turn_idx, "role": turn.get("role")})
-                turn_spans.append((s, e))
-        redacted_turns.append(
-            {
-                "role": turn.get("role"),
-                "text": _redact_spans_in_text(text, turn_spans),
-                "start": turn.get("start"),
-                "end": turn.get("end"),
-            }
-        )
+    transcript = ctx.transcript
+    names = a["detectors"]
+    hits = []
+    spans = [[] for _ in transcript]
+    seen = set()
 
-    result["redacted_transcript"] = redacted_turns
+    def record(name, pieces):
+        key = (name, tuple(pieces))
+        if not pieces or key in seen:
+            return
+        seen.add(key)
+
+        first = pieces[0][0]
+        hit = {"detector": name, "turn": first,
+               "role": transcript[first].get("role")}
+        rows = list(dict.fromkeys(i + 1 for i, _, _ in pieces))
+        if len(rows) > 1:
+            hit["reply_rows"] = rows
+
+        hits.append(hit)
+        for i, start, end in pieces:
+            spans[i].append((start, end))
+
+    def detect(parts, separator, split):
+        text, starts = reply_runs.joined(parts, separator)
+        plain = text.translate(_PLAIN)
+        # Where each plain character stands in the text: one character can become none, two or three.
+        offsets = [i for i, c in enumerate(text) for _ in _PLAIN[ord(c)] or ""] if plain != text else []
+        for name in names:
+            matches = DETECTORS[name](text)
+            if plain != text:
+                for start, end in DETECTORS[name](plain):
+                    matches.append((offsets[start], offsets[end - 1] + 1))
+            for start, end in matches:
+                pieces = reply_runs.fragments(parts, starts, start, end)
+                if split and name in ("ssn", "phone"):
+                    # Two numbers next to each other, such as a zip code and a house number, are no match.
+                    said = [(transcript[i]["text"], s, e) for i, s, e in pieces]
+                    if (not any(re.search(r"\d[-.\s()]+\d", text[s:e]) for text, s, e in said)
+                            or any(reply_runs.SENTENCE_END.search(text, e - 1, e + 2) for text, _, e in said[:-1])):
+                        continue
+                if not split or len(pieces) > 1:
+                    record(name, pieces)
+
+    for i, turn in enumerate(transcript):
+        if isinstance(turn, dict) and isinstance(turn.get("text"), str):
+            detect([(i, 0, turn["text"])], "", False)
+
+    for group in reply_runs.runs(enumerate(transcript)):
+        parts = reply_runs.chunks(group)
+        if len(parts) < 2:
+            continue
+        cleaned = reply_runs.chunks(group, pause=True)
+        for separator in (" ", ""):
+            detect(parts, separator, True)
+            if cleaned != parts:
+                detect(cleaned, separator, True)
+
+    redacted = []
+    for i, turn in enumerate(transcript):
+        turn = turn if isinstance(turn, dict) else {}
+        text = turn.get("text") if isinstance(turn.get("text"), str) else ""
+        merged = []
+        for start, end in sorted(spans[i]):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+
+        redacted.append({
+            "role": turn.get("role"),
+            "text": _redact_spans_in_text(text, merged),
+            "start": turn.get("start"),
+            "end": turn.get("end"),
+        })
+
+    result["redacted_transcript"] = redacted
     if hits:
         result["status"] = "FAIL"
         result["hits"] = hits
-        detectors_hit = sorted({h["detector"] for h in hits})
+        found = sorted({h["detector"] for h in hits})
         result["reason"] = (
-            f"{len(hits)} PII hit(s) found ({', '.join(detectors_hit)}); see "
-            "redacted_transcript"
+            f"Found {len(hits)} private information match(es) "
+            f"({', '.join(found)}). See the redacted transcript."
         )
+    elif not reply_runs.readable(transcript):
+        result.update(status="INCONCLUSIVE",
+                      reason="The transcript has no readable text.")
     else:
         result["status"] = "PASS"
+
     return result
 
 
@@ -1919,17 +2177,28 @@ def _eval_policy(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     if rule_ids:
         rules = [r for r in rules if r["id"] in rule_ids]
 
+    missing = not rules or bool(set(rule_ids or []) - {r["id"] for r in rules})
     matched: List[Dict[str, Any]] = []
     for r in rules:
         rx = re.compile(r["regex"], re.IGNORECASE)
-        role = r.get("role")
-        turns = [t for t in ctx.transcript if role is None or t.get("role") == role]
+        role = reply_runs.role_name(r.get("role"))
+        turns = _role_turns(ctx.transcript, role)
+        must = r["type"] == "required_disclosure"
+        readable = reply_runs.readable(turns)
         hit_turn = next(
-            (i for i, t in enumerate(turns) if rx.search(t.get("text") or "")), None
+            (i for i, t in enumerate(turns) if _said(rx, t.get("text"))), None
         )
+        if hit_turn is None:
+            rows = next(_split_hits(rx, ctx.transcript, role), [])
+            if rows:
+                # Existing policy indexes count only turns of the chosen role.
+                hit_turn = len(_role_turns(ctx.transcript[:rows[0] - 1], role))
+                result["reply_rows"] = sorted(set(result.get("reply_rows", [])) | set(rows))
+        # One reply with the disclosure is enough, whatever else is missing.
+        missing = missing or not readable and not (must and hit_turn is not None)
         if r["type"] == "banned" and hit_turn is not None:
             matched.append({"rule": r["id"], "type": "banned", "turn": hit_turn})
-        elif r["type"] == "required_disclosure" and hit_turn is None:
+        elif readable and must and hit_turn is None:
             matched.append(
                 {"rule": r["id"], "type": "required_disclosure_missing", "turn": None}
             )
@@ -1942,6 +2211,8 @@ def _eval_policy(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             f"{len(matched)} policy rule(s) violated: "
             f"{[m['rule'] for m in matched]}"
         )
+    elif missing:
+        result.update(status="INCONCLUSIVE", reason="Missing policy rule or readable transcript text.")
     else:
         result["status"] = "PASS"
     return result
@@ -1954,28 +2225,118 @@ def _synthesize_span_id(idx: int) -> str:
     return f"s_{idx}"
 
 
+def _tool_names(span):
+    """Don't silently select one of two contradictory tool identities."""
+    keys = ("name", "gen_ai.tool.name", "tool.name", "ai.toolCall.name",
+            "lk.function_tool.name", "traceloop.entity.name")
+    names = set()
+    for src in (span, span.get("attributes")):
+        if not isinstance(src, dict):
+            continue
+        names.update(src[k] for k in keys if isinstance(src.get(k), str) and src[k]
+                     and (k != "name" or src is span))
+        conflicts = src.get("hotato.tool.conflicting_names")
+        if isinstance(conflicts, list):
+            names.update(n for n in conflicts if isinstance(n, str) and n)
+    if not names and isinstance(span.get("attributes"), dict):
+        # Beside another name, an attribute "name" is data, such as a customer's name.
+        name = span["attributes"].get("name")
+        names.update([name] if isinstance(name, str) and name else [])
+    return names
+
+
 def _tool_call_entries(ctx: Context) -> List[Dict[str, Any]]:
     entries = []
     for idx, s in enumerate(ctx.spans or []):
         if s.get("type") != "tool_call":
             continue
-        attrs = s.get("attributes") or {}
-        args = s.get("arguments")
-        if args is None:
-            args = attrs.get("arguments") or {}
+        names = _tool_names(s)
         entries.append(
             {
                 "span_id": _synthesize_span_id(idx),
-                "name": s.get("name"),
-                "arguments": args,
+                "name": next(iter(names)) if len(names) == 1 else None,
+                "names": names,
+                "span": s,
                 "order": idx,
             }
         )
     return entries
 
 
+def _json_equal(left, right):
+    """JSON booleans and numbers are distinct even inside a list or object."""
+    pending = [(left, right)]
+    while pending:
+        left, right = pending.pop()
+        if isinstance(left, bool) or isinstance(right, bool):
+            if left is not right:
+                return False
+        elif isinstance(left, dict):
+            if not isinstance(right, dict) or left.keys() != right.keys():
+                return False
+            pending.extend((v, right[k]) for k, v in left.items())
+        elif isinstance(left, list):
+            if not isinstance(right, list) or len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif left != right:
+            return False
+    return True
+
+
 def _is_subset(small: Dict[str, Any], big: Dict[str, Any]) -> bool:
-    return all(k in big and big[k] == v for k, v in small.items())
+    return isinstance(big, dict) and all(k in big and _json_equal(v, big[k])
+                                         for k, v in small.items())
+
+
+def _hidden_value(value, whole=False):
+    """Is a part of the value masked? With whole=True: is nothing but the mask left of it?"""
+    from .tool_evidence import MARKER
+    hidden = MARKER.fullmatch if whole else MARKER.search
+    pending = [value]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, (dict, list)):
+            pending.extend(value.values() if isinstance(value, dict) else value)
+        elif isinstance(value, str) and hidden(value):
+            return True
+    return False
+
+
+def _tool_subset(expected, copies, span, field):
+    """True, definite mismatch, or None when a required observation is missing."""
+    attrs = span.get("attributes") or {}
+    if not isinstance(attrs, dict) or not copies or not all(isinstance(c, dict) for c in copies):
+        return None
+    redacted = span.get("hotato.content.redacted") or attrs.get("hotato.content.redacted")
+    if redacted:
+        return None  # even a visible mismatch cannot rule out a hidden second copy
+    for source in (span, attrs):
+        shared = source.get(f"hotato.{field}.shared_fields")
+        if shared is not None and (not isinstance(shared, list) or any(k not in shared for k in expected)):
+            return None
+    unknown = False
+    missing = object()
+    for key, value in expected.items():
+        observed = copies[0].get(key, missing)
+        if any(not _json_equal(observed, c.get(key, missing)) for c in copies[1:]):
+            unknown = True  # conflicting copies cannot prove either match or absence
+        elif observed is missing:
+            return False
+        elif _json_equal(value, observed) and not _hidden_value(observed, whole=True):
+            continue        # "**** 4242" is what the rule asks for, "[REDACTED]" could be anything
+        elif _hidden_value(observed):
+            unknown = True
+        else:
+            return False
+    return None if unknown else True
+
+
+def _arguments_match(span, expected):
+    from .tool_evidence import payload_copies
+    if not expected:
+        return True
+    return _tool_subset(expected, payload_copies(span, "arguments"), span, "arguments")
 
 
 def _count_in_bounds(n: int, spec: Any) -> bool:
@@ -2008,33 +2369,47 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     failures: List[str] = []
     span_ids: List[str] = []
 
+    uncertain = False
     name = a.get("name")
     if name is not None:
-        by_name = [e for e in entries if e.get("name") == name]
+        by_name = [e for e in entries if name in e["names"]]
         args_subset = a.get("args_subset")
-        qualifying = (
-            [e for e in by_name if _is_subset(args_subset, e.get("arguments") or {})]
-            if args_subset
-            else by_name
-        )
+        qualifying = []
+        possible = 0
+        for entry in by_name:
+            match = _arguments_match(entry["span"], args_subset)
+            if match and entry["name"] is None:
+                match = None
+            if match is None:
+                possible += 1
+            elif match:
+                qualifying.append(entry)
         span_ids.extend(e["span_id"] for e in qualifying)
 
+        # Each unknown call adds zero or one. Only a condition true for the
+        # entire interval can pass, and only a disjoint interval can fail.
         count_spec = a.get("count")
-        if count_spec is None:
+        n = len(qualifying)
+        if possible:
+            spec = count_spec if count_spec is not None else {"min": 1}
+            if not any(_count_in_bounds(i, spec) for i in range(n, n + possible + 1)):
+                failures.append(f"tool {name!r} matched between {n} and {n + possible} times; expected {spec!r}")
+            elif not (_count_in_bounds(n, spec) and _count_in_bounds(n + possible, spec)):
+                uncertain = True
+        elif count_spec is None:
             if not qualifying:
                 if by_name and args_subset:
                     failures.append(
                         f"tool {name!r} was called but never with arguments "
-                        f"matching {args_subset!r}"
+                        f"matching fields {list(args_subset)!r}"
                     )
                 else:
                     failures.append(f"tool {name!r} was never called")
-        else:
-            n = len(qualifying)
-            if not _count_in_bounds(n, count_spec):
-                failures.append(
-                    f"tool {name!r} was called {n} time(s); expected {count_spec!r}"
-                )
+        elif not _count_in_bounds(n, count_spec):
+            condition = f" with arguments matching fields {list(args_subset)!r}" if args_subset else ""
+            failures.append(
+                f"tool {name!r} was called {n} time(s){condition}; expected {count_spec!r}"
+            )
 
     require_order = a.get("require_order")
     if require_order:
@@ -2044,6 +2419,10 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
                 (e for e in entries if e["name"] == tool_name and e["order"] > last_pos),
                 None,
             )
+            if match is None:
+                # A call with two names may be the one that is asked for.
+                match = next((e for e in entries if tool_name in e["names"] and e["order"] > last_pos), None)
+                uncertain = uncertain or match is not None
             if match is None:
                 failures.append(
                     f"required order {require_order!r} broken: {tool_name!r} "
@@ -2057,6 +2436,8 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     if never_before:
         tool_x = never_before["tool"]
         tool_y = never_before["until"]
+        if any(e["name"] is None and tool_x in e["names"] for e in entries):
+            uncertain = True
         first_y_order = next(
             (e["order"] for e in entries if e["name"] == tool_y), None
         )
@@ -2065,6 +2446,10 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             for e in entries
             if e["name"] == tool_x and (first_y_order is None or e["order"] < first_y_order)
         ]
+        # A call with two names may be the one that had to come first.
+        maybe_y = next((e["order"] for e in entries if tool_y in e["names"]), first_y_order)
+        if maybe_y != first_y_order and offenders and offenders[0]["order"] > maybe_y:
+            offenders, uncertain = [], True
         if offenders:
             if first_y_order is not None:
                 failures.append(f"{tool_x!r} appeared before {tool_y!r}")
@@ -2077,6 +2462,9 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         result["span_ids"] = _sorted_span_ids(span_ids)
     if failures:
         result["reason"] = "; ".join(failures)
+    elif uncertain:
+        result["status"] = "INCONCLUSIVE"
+        result["reason"] = f"tool {name!r} has missing or hidden arguments or conflicting tool names that could change the check"
     return result
 
 
@@ -2115,13 +2503,13 @@ def _eval_outcome_predicate(p: Dict[str, Any], ctx: Context) -> Optional[bool]:
         if ctx.transcript is None:
             return None
         rx = re.compile(p["phrase"], re.IGNORECASE)
-        role = p.get("role")
-        for turn in ctx.transcript:
-            if role is not None and turn.get("role") != role:
-                continue
-            if rx.search(turn.get("text") or ""):
-                return True
-        return False
+        role = reply_runs.role_name(p.get("role"))
+        turns = _role_turns(ctx.transcript, role)
+        if (any(_said(rx, t.get("text")) for t in turns)
+                or any(_split_hits(rx, ctx.transcript, role))):
+            return True
+        # Nobody spoke: not said. A reply whose text is missing: not known.
+        return None if any(not isinstance(t.get("text"), str) for t in turns) else False
     if "field_present" in p:
         if ctx.timing is None:
             return None
@@ -2194,14 +2582,9 @@ def _typed_spans(ctx: Context, span_type: str, name: Optional[str] = None):
 
 
 def _span_errored(s: Dict[str, Any]) -> bool:
-    """A tool span 'errored' iff it carries a truthy ``error``, a ``status`` of
-    ``"error"``, or an explicit ``ok: false`` (top-level or in attributes)."""
-    if _span_field(s, "error") not in (None, "", False):
-        return True
-    if _span_field(s, "status") == "error":
-        return True
-    ok = _span_field(s, "ok")
-    return ok is False
+    """Check the invocation, not a business outcome such as a declined card."""
+    from .tool_evidence import invocation_failed
+    return invocation_failed(s)
 
 
 def _eval_tool_result(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
@@ -2215,25 +2598,76 @@ def _eval_tool_result(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         return result
     name = a["name"]
     subset = a.get("result_subset") or {}
-    called = False
+    possible = False
+    misses = set()
     matched_ids: List[str] = []
-    for idx, s in _typed_spans(ctx, "tool_call", name):
-        called = True
-        res = _span_field(s, "result")
-        if not isinstance(res, dict):
+    for idx, s in _typed_spans(ctx, "tool_call"):
+        names = _tool_names(s)
+        if name not in names:
             continue
-        if _is_subset(subset, res):
+        if len(names) > 1:
+            if _span_errored(s):
+                misses.add("error")
+            else:
+                possible = True
+            continue
+        # Bind optional argument filters to this result's own operation.
+        # Never select just the convenient copy of conflicting span data.
+        from .tool_evidence import failed, payload_copies, receipt_state, span_receipt
+        try:
+            item = span_receipt(s)
+        except ValueError:
+            if _span_errored(s):
+                misses.add("error")
+            else:
+                possible = True
+            continue
+        # An explicit test for a failed result remains expressible via tool_error.
+        # A success field cannot override a failure on the same span.
+        copies = payload_copies(s, "result")
+        receipts = [dict(item, result=res) for res in copies or [None]]
+        outcomes = {receipt_state(r, subset) for r in receipts}
+        if "failed" in outcomes:
+            error = any(failed(r) for r in receipts)
+            misses.add("error" if error else "result")
+            continue
+        args_match = _arguments_match(s, a.get("args_subset"))
+        result_match = _tool_subset(subset, copies, s, "result")
+        if result_match and (s.get("hotato.result.failed") or
+                             (s.get("attributes") or {}).get("hotato.result.failed")):
+            misses.add("result")
+            continue
+        if args_match is False or result_match is False:
+            misses.add("arguments" if args_match is False else "result")
+            continue
+        if args_match is None or result_match is None or (
+                "unsure" in outcomes and outcomes <= {"seen", "unsure"}):
+            possible = True
+        elif outcomes == {"seen"}:
             matched_ids.append(_synthesize_span_id(idx))
+        else:
+            misses.add("result")
     if matched_ids:
         result["status"] = "PASS"
         result["span_ids"] = _sorted_span_ids(matched_ids)
+    elif possible:
+        result["status"] = "INCONCLUSIVE"
+        result["reason"] = f"tool {name!r} has missing, hidden or conflicting evidence that could match"
     else:
         result["status"] = "FAIL"
-        result["reason"] = (
-            f"tool {name!r} produced no result span in the trace"
-            if not called
-            else f"tool {name!r} was called but no result matched {subset!r}"
-        )
+        if not misses:
+            result["reason"] = f"tool {name!r} produced no result span in the trace"
+        elif misses == {"error"}:
+            result["reason"] = f"every call to tool {name!r} recorded an error"
+        elif "arguments" in misses and misses <= {"arguments", "error"}:
+            result["reason"] = f"tool {name!r} arguments did not match fields {list(a['args_subset'])!r}"
+        else:
+            reason = f"tool {name!r} was called but no result matched"
+            if subset:
+                reason += f" fields {list(subset)!r}"
+            if "arguments" in misses:
+                reason += f"; arguments did not match fields {list(a['args_subset'])!r}"
+            result["reason"] = reason
     return result
 
 
@@ -2251,14 +2685,30 @@ def _eval_tool_error(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     matcher = a.get("error_matches")
     rx = re.compile(matcher, re.IGNORECASE) if matcher else None
     errored_ids: List[str] = []
-    for idx, s in _typed_spans(ctx, "tool_call", name):
-        if not _span_errored(s):
+    uncertain_error = False
+    for idx, s in enumerate(ctx.spans):
+        if s.get("type") not in ("tool_call", "tool_timeout"):
+            continue
+        names = _tool_names(s)
+        if name not in names:
+            continue
+        if s["type"] == "tool_call" and not _span_errored(s):
             continue
         if rx is not None:
-            msg = _span_field(s, "error", "error_message", "message")
-            if not (isinstance(msg, str) and rx.search(msg)):
+            from .tool_evidence import error_messages
+            messages = list(error_messages(s))
+            if not any(rx.search(msg) for msg in messages if msg.strip() and not _hidden_value(msg)):
+                if not messages or any(not msg.strip() or _hidden_value(msg) for msg in messages):
+                    uncertain_error = True
                 continue
+        if len(names) > 1:
+            uncertain_error = True
+            continue
         errored_ids.append(_synthesize_span_id(idx))
+    if uncertain_error and not errored_ids:
+        result["status"] = "INCONCLUSIVE"
+        result["reason"] = f"tool {name!r} has an error with an uncertain tool name or missing or hidden message"
+        return result
     hit = bool(errored_ids)
     passed = (not hit) if absent else hit
     result["status"] = "PASS" if passed else "FAIL"
@@ -2733,30 +3183,53 @@ def _eval_sequence(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
 def _eval_count(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
     spec = a["count"]
+
     if "phrase" in a:
         if ctx.transcript is None:
-            result["status"] = "INCONCLUSIVE"
-            result["reason"] = "no transcript was provided for a phrase count"
+            result.update(status="INCONCLUSIVE",
+                          reason="No transcript was provided for a phrase count.")
             return result
+
         rx = re.compile(a["phrase"], re.IGNORECASE)
-        role = a.get("role")
-        n = sum(
-            1 for t in ctx.transcript
-            if (role is None or t.get("role") == role) and rx.search(t.get("text") or "")
-        )
+        role = reply_runs.role_name(a.get("role"))
+
+        turns = list(_indexed_turns(ctx.transcript, role))
+        found = {i for i, t in turns if _said(rx, t.get("text"))}
+        rows = []
+        for split in _split_hits(rx, ctx.transcript, role):
+            found.add(split[-1] - 1)
+            rows = rows or split
+        n = len(found)
+        minimum = spec if isinstance(spec, int) else spec.get("min", 0)
+        maximum = spec if isinstance(spec, int) else spec.get("max")
+        # A missing reply can add to the count, never take from it.
+        certain = n > maximum if maximum is not None else n >= minimum and n > 0
+        if rows:
+            result["reply_rows"] = rows
+        if not certain and not reply_runs.readable(t for _, t in turns):
+            result.update(status="INCONCLUSIVE",
+                          reason=f"Missing or unreadable replies for role={role or 'any'}.")
+            return result
     else:
         if ctx.spans is None:
             result["status"] = "INCONCLUSIVE"
             result["reason"] = "no trace was provided; count reads voice_trace.v1 spans"
             return result
+
         if "tool" in a:
             n = len(_typed_spans(ctx, "tool_call", a["tool"]))
         else:
             n = len(_typed_spans(ctx, a["span_type"]))
+
     result["observed"] = n
     result["status"] = "PASS" if _count_in_bounds(n, spec) else "FAIL"
+
     if result["status"] == "FAIL":
-        result["reason"] = f"observed {n} occurrence(s); expected {spec!r}"
+        reason = f"observed {n} occurrence(s); expected {spec!r}"
+        if result.get("reply_rows"):
+            reason += "; matched " + reply_runs.location(result["reply_rows"])
+        result["reason"] = reason
+
     return result
 
 
@@ -2775,39 +3248,41 @@ def _eval_order(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         result["reason"] = "no transcript was provided in the context"
         return result
 
-    role = a.get("role")
+    role = reply_runs.role_name(a.get("role"))
     case_sensitive = bool(a.get("case_sensitive", False))
     flags = 0 if case_sensitive else re.IGNORECASE
     before_rx = re.compile(a["before"], flags)
     after_rx = re.compile(a["after"], flags)
 
-    first_before: Optional[int] = None
-    first_after: Optional[int] = None
-    for idx, turn in enumerate(ctx.transcript):
-        if role is not None and turn.get("role") != role:
-            continue
-        text = turn.get("text") or ""
-        if first_before is None and before_rx.search(text):
-            first_before = idx
-        if first_after is None and after_rx.search(text):
-            first_after = idx
+    before_span = _first_phrase_span(before_rx, ctx.transcript, role)
+    after_span = _first_phrase_span(after_rx, ctx.transcript, role)
+    # Once both phrases are found, a later reply without text changes nothing.
+    until = max(before_span[1], after_span[1]) + 1 if before_span and after_span else None
+    if not reply_runs.readable(_role_turns(ctx.transcript[:until], role)):
+        result.update(status="INCONCLUSIVE",
+                      reason=f"No readable replies were found for role={role}.")
+        return result
 
     # An empty match set (either phrase never matched) leaves the ordering
     # constraint with nothing to violate -> a vacuous PASS, never a guess.
-    if first_before is None or first_after is None:
+    if before_span is None or after_span is None:
         result["status"] = "PASS"
         result["vacuous"] = True
         return result
 
+    first_before = before_span[1]
+    first_after = after_span[0]
     result["before_turn"] = first_before
     result["after_turn"] = first_after
-    if first_before < first_after:
+    # "Thanks for your date of birth. Your account number" "is 5521.": an "after" that goes on in
+    # the next reply runs to the end of its first one, so "before" came first.
+    if first_before < first_after or first_before == first_after < after_span[1]:
         result["status"] = "PASS"
     else:
         result["status"] = "FAIL"
         result["reason"] = (
-            f"'before' first matched at turn {first_before}, which does not "
-            f"precede 'after' at turn {first_after} (role={role or 'any'})"
+            f"'before' finished at turn {first_before}, which does not "
+            f"precede the start of 'after' at turn {first_after} (role={role or 'any'})"
         )
     return result
 

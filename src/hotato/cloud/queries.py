@@ -95,6 +95,10 @@ def run_summary(db: DbSession, run: m.TestRun) -> dict:
     if cfg.get("probes"):
         parts.append(f"{len(cfg['probes'])} red-team probe{'s' * (len(cfg['probes']) != 1)}")
     kind = "Red-team test" if cfg.get("probes") and not cfg.get("personas") else "Persona test"
+    if cfg.get("scenarios"):
+        n = len(cfg["scenarios"])
+        kind = "Scenario test"
+        parts.append(f"{n} scenario{'s' * (n != 1)}")
     statuses = Counter(db.scalars(select(m.SimCase.status)
                                   .where(m.SimCase.test_run_pk == run.id)).all())
     judged = statuses["passed"] + statuses["failed"] + statuses["error"]

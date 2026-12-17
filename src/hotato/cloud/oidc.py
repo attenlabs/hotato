@@ -408,16 +408,19 @@ def verified_domains(db: DbSession, org_id: str) -> List[str]:
         m.SsoDomain.org_id == org_id, m.SsoDomain.verified_domain.is_not(None))))
 
 
-def org_for_email(db: DbSession, email: str) -> Optional[Tuple[m.SsoDomain, m.SsoConnection]]:
-    """The workspace whose verified domain the email is on, with its connection."""
+def domain_org(db: DbSession, email: str) -> Optional[str]:
+    """The workspace whose verified domain the email is on, under any spelling
+    of the domain. OpenID Connect and SAML both look a workspace up here."""
     if "@" not in (email or ""):
         return None
-    dom = email_domain(email)
-    row = db.scalar(select(m.SsoDomain).where(m.SsoDomain.verified_domain == dom))
-    if row is None:
-        return None
-    conn = db.get(m.SsoConnection, row.org_id)
-    return (row, conn) if conn is not None else None
+    return db.scalar(select(m.SsoDomain.org_id).where(
+        m.SsoDomain.verified_domain == email_domain(email)))
+
+
+def conn_for_email(db: DbSession, email: str) -> Optional[m.SsoConnection]:
+    """The OpenID Connect settings of the workspace the email's domain belongs to."""
+    org_id = domain_org(db, email)
+    return db.get(m.SsoConnection, org_id) if org_id is not None else None
 
 
 # --------------------------------------------------------------- flow
@@ -501,13 +504,20 @@ def sign_in(request: Request, db: DbSession, conn: m.SsoConnection,
     # The address in the one spelling accounts are kept under, so another spelling
     # of the domain finds the same account (and its SCIM state), never a second one.
     email = f"{email.rsplit('@', 1)[0]}@{dom}"
-    if dom not in verified_domains(db, conn.org_id):
+    ours = verified_domains(db, conn.org_id)
+    if dom not in ours:
         raise SsoError(f"{dom} is not a verified domain of this workspace.")
     issuer, sub = normalize_issuer(conn.issuer), str(claims["sub"])[:255]
     ident = db.scalar(select(m.SsoIdentity).where(m.SsoIdentity.org_id == conn.org_id,
                                                   m.SsoIdentity.issuer == issuer,
                                                   m.SsoIdentity.subject == sub))
     user = db.get(m.User, ident.user_id) if ident else None
+    if user is not None and email_domain(user.email) not in ours:
+        # Linked while that account's domain was this workspace's. It is not any more, so this
+        # provider has no say over the account; the sign-on is for the address it names now.
+        db.delete(ident)
+        db.flush()
+        ident = user = None
     if user is None:
         user = db.scalar(select(m.User).where(m.User.email == email))
     if user is not None and db.scalar(select(m.ScimUser.id).where(
@@ -556,7 +566,8 @@ def _audit(request: Request, db: DbSession, org_ids, action: str, user=None, **t
 
 
 def _need(request: Request) -> None:
-    if not available():
+    from . import saml
+    if not (available() or saml.available()):
         raise HTTPException(404, missing_message())
 
 
@@ -577,14 +588,26 @@ def sso_lookup(request: Request, email: str = Form(""), next: str = Form("/"),
                db: DbSession = Depends(get_db)):
     _need(request)
     email = email.strip().lower()[:320]
-    found = org_for_email(db, email)
-    if found is None or not found[1].enabled:
+    from . import saml
+    via_saml = saml.lookup(db, email)
+    if via_saml is not None and not saml.available():
+        return render(request, "sso.html", 503, email=email, next=safe_next(next),
+                      error="Single sign-on is unavailable on this server right now. "
+                            "Ask your administrator.")
+    if via_saml is not None:
+        try:
+            return saml.begin(request, db, via_saml, next_path=next)
+        except saml.SamlError as exc:
+            return render(request, "sso.html", exc.status, email=email, next=safe_next(next),
+                          error=str(exc))
+    conn = conn_for_email(db, email)
+    if conn is None or not conn.enabled or not available():
         dom = email.rsplit("@", 1)[1] if "@" in email else email
         return render(request, "sso.html", 404, email=email, next=safe_next(next),
                       error=f"Single sign-on is not set up for {dom or 'that address'}. "
                             "Sign in with your email or password instead.")
     try:
-        return begin(request, db, found[1], next_path=next, login_hint=email)
+        return begin(request, db, conn, next_path=next, login_hint=email)
     except SsoError as exc:
         return render(request, "sso.html", 502, email=email, next=safe_next(next),
                       error=str(exc))
@@ -595,8 +618,11 @@ def sso_start(org_id: str, request: Request, next: str = "/", login_hint: str = 
               db: DbSession = Depends(get_db)):
     """A stable sign-in link per workspace (for an IdP app tile or a bookmark)."""
     _need(request)
+    from . import saml
+    if saml.active_here(db, org_id):
+        return redirect(f"/sso/saml/{quote(org_id)}/start?" + urlencode({"next": next}))
     conn = db.get(m.SsoConnection, org_id)
-    if conn is None or not conn.enabled:
+    if conn is None or not conn.enabled or not available():
         raise HTTPException(404, "single sign-on is not set up for this workspace")
     try:
         return begin(request, db, conn, next_path=next, login_hint=login_hint)
@@ -720,6 +746,18 @@ def end_sessions(db: DbSession, org_id: str) -> int:
         synchronize_session=False)
 
 
+def forget_domain(db: DbSession, org_id: str, domain: str) -> None:
+    """A domain leaves the workspace: end the sessions its sign-on opened for accounts on
+    that domain and drop their links (with the caller's commit)."""
+    hold_org(db, org_id)      # a sign-in under way commits first, and goes too
+    for model, where in ((m.Session, m.Session.sso_org_id == org_id),
+                         (m.SsoIdentity, m.SsoIdentity.org_id == org_id)):
+        for row, email in db.execute(select(model, m.User.email).join(
+                m.User, m.User.id == model.user_id).where(where)).all():
+            if email_domain(email) == domain:
+                db.delete(row)
+
+
 def recheck_session(request: Request, db: DbSession, row: m.Session, now: dt.datetime) -> bool:
     """Keep an SSO session only while the IdP still accepts it. Every
     ``recheck_minutes`` (the workspace's setting; blank = never) the stored
@@ -760,18 +798,19 @@ def recheck_session(request: Request, db: DbSession, row: m.Session, now: dt.dat
 def enforced_org(db: DbSession, email: str) -> Optional[str]:
     """The workspace that requires SSO for this email, unless the email belongs
     to one of that workspace's owners (break-glass). The one place the rule is
-    decided: callers pass the email the app itself uses, never one read from the
-    request a second time."""
-    found = org_for_email(db, email)
-    if found is None:
+    decided, for OpenID Connect and SAML alike: callers pass the email the app
+    itself uses, never one read from the request a second time."""
+    from . import saml
+    org_id = domain_org(db, email)
+    if org_id is None:
         return None
-    _dom, conn = found
-    if not (conn.enabled and conn.enforce):
+    if not any(c is not None and c.enabled and c.enforce
+               for c in (db.get(m.SsoConnection, org_id), db.get(saml.SamlConnection, org_id))):
         return None
     owner = db.scalar(select(m.Membership).join(m.User, m.User.id == m.Membership.user_id)
-                      .where(m.Membership.org_id == conn.org_id, m.Membership.role == "owner",
+                      .where(m.Membership.org_id == org_id, m.Membership.role == "owner",
                              m.User.email == email))
-    return None if owner is not None else conn.org_id
+    return None if owner is not None else org_id
 
 
 def sign_in_link(org_id: str) -> str:

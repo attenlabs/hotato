@@ -127,10 +127,10 @@ A first finding in under a minute.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.6.1
+         - uses: attenlabs/hotato@v2.7.0
            with:
              contracts: contracts/
-             hotato-version: 2.6.1
+             hotato-version: 2.7.0
    ```
 
    <details>
@@ -680,10 +680,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.6.1
+      - uses: attenlabs/hotato@v2.7.0
         with:
           contracts: contracts/
-          hotato-version: 2.6.1
+          hotato-version: 2.7.0
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
@@ -1641,11 +1641,11 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.6.1), pinned
+Composite Action since v1.4.0. Adopt the current release (v2.7.0), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.6.1
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.7.0
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -1667,7 +1667,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.6.1
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.7.0
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -1713,7 +1713,7 @@ selects what runs. Everything else is optional:
 | Value | Effect |
 |---|---|
 | `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.6.1` | `pip install --no-deps hotato==2.6.1` |
+| an exact version, e.g. `2.7.0` | `pip install --no-deps hotato==2.7.0` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -1802,7 +1802,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.6.1
+      - uses: attenlabs/hotato@v2.7.0
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -1826,7 +1826,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.6.1
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.7.0
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -1882,7 +1882,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.6.1"
+        run: python -m pip install "hotato==2.7.0"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
@@ -6525,6 +6525,8 @@ running hotato.
 | --- | --- | --- | --- |
 | `HOTATO_LLM_API_KEY` | The API key sent to the configured OpenAI-compatible model server, if that server requires authentication. Explicit `api_key` arguments take precedence; this variable takes precedence over `api_key` in `llm.json`. | The `api_key` in `$HOTATO_HOME/llm.json` (`~/.hotato/llm.json` by default), or no key if none is configured. | Commands using `hotato.llm`, including `judge` without an explicit judge specification, model-backed scenario generation, `redteam`, and `improve`. |
 | `HOTATO_JUDGE_MODEL` | The model used when the rubric evaluator constructs its default `OllamaJudge`. An explicitly supplied model, including one pinned in a rubric, takes precedence. | `qwen3:4b-instruct-2507-q4_K_M`. | Rubric evaluation using the default `OllamaJudge`. `hotato judge` normally uses `hotato.llm` instead; configure that path with `HOTATO_LLM_MODEL` or an explicit `--judge` specification. |
+| `HOTATO_CLOUD_SCENARIO_JUDGE` | A model on the same machine that judges the plain-language lines of a saved scenario in the self-hosted app, as `ollama:http://127.0.0.1:PORT#MODEL` or `openai-compat:http://127.0.0.1:PORT/v1#MODEL`. Set it for the app and the worker. Only a loopback address is accepted, and that server gets the call's transcript. Unset, those lines are shown as not judged; `says:` lines and tool checks work without it. |
+| `HOTATO_CLOUD_SCENARIO_JUDGE_KEY` | The key sent to an `openai-compat` scenario judge, if that server asks for one. |
 | `HOTATO_REVIEWER` | The reviewer display name recorded in a newly created contract when no reviewer is supplied explicitly. It supplies a display name only; it does not count as an explicit reviewer for signing or human review attestation. | `unsigned`. | Contract creation, including `hotato pin` and the compatibility command `hotato contract create`; an explicit `--reviewer` takes precedence. |
 | `HOTATO_NO_RETIRE_NOTICE` | Suppresses the one-line notice on stderr for a retired command when set to exactly `1`. Other values leave notices enabled. | Notices enabled. | Retired compatibility commands listed in [RETIRED.md](RETIRED.md). Command behavior and exit codes are unchanged. |
 
@@ -6807,6 +6809,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 | Echo on the caller channel | `backgroundSpeechDenoisingPlan.smartDenoisingPlan.enabled` | `denoising_mode` | | |
 
 - Names and defaults come from each platform's public docs, read 7 Dec 2026. The source cites each one.
+- `SpeechTimeoutUserTurnStopStrategy` is not Pipecat's default. The setting applies only to a bot that uses that strategy.
 - The step is hotato's: one bounded move per round.
 - The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
 
@@ -7077,6 +7080,29 @@ call needs them. A later turn the source only describes (a Roark
 `CUSTOMER_TURN` such as "Takes the first slot") is left empty the same way and
 named by its own field. Until then `simulate`, `scenario validate` and `suite run`
 refuse that scenario (exit 2) and name the field.
+
+### In the web app
+
+The self-hosted app takes these files on its Scenarios page, under Import and
+export. Choose `suite.json`, the files in `tests/` and the files in `scenarios/`
+together, or a single test or caller script. A test and its caller script become
+one saved scenario, with the criteria, the must-not lines and the expected tool
+calls. A line nobody wrote yet stays as a visible blank, and the scenario does
+not run until you fill it in. A file the app cannot read in full is refused, and
+nothing is saved.
+
+### Words the agent must or must not say
+
+In a saved scenario, start a line with `says:` to check the agent's words, for
+example `says: booked for Friday` under the expected outcome or `says: no refunds`
+under must not. It matches whole words. An expected line has to stand inside one
+agent reply. A must-not line is also found when the agent's words are split over
+several replies, with no caller words and no end of a sentence between them, and the result shows each of
+those replies. Capitals, spacing,
+punctuation between words and the kind of apostrophe or hyphen don't matter. It
+checks wording only: an agent that says "you're booked" has not proved that it
+booked anything. A call without agent replies, or one that was cut short, is
+shown as not judged, never as a pass.
 
 ### What `hotato suite run` says about an import
 
@@ -9811,6 +9837,19 @@ every content attribute of every dialect is removed on ingest, and the span
 gets `hotato.content.redacted` = `true`. `--include-text` keeps them. The
 console's OTLP receiver removes the same keys, always.
 
+**Tool outcomes.** An unset span status says nothing about completion. An
+`exception` event then counts against the invocation. Explicit OK means that
+an exception event alone was handled. OK does not override `error.type` or
+other independent failure evidence. ERROR always counts as a failed
+invocation. The error status message is kept only with `--include-text`.
+An expected business refusal is different from an invocation error.
+
+A missing or hidden result or required argument leaves `tool_result`
+inconclusive if the call could still match. A recorded error or a known
+mismatch rules that call out. `tool_call` counts attempts, including failed
+ones. With an argument filter, hidden arguments leave the count inconclusive
+unless the known calls and possible additional matches already decide it.
+
 **Warnings, never a crash.** A span of no known dialect, a span with no
 start time (placed at its end time), a span with no usable time (kept
 untimed), a timestamp that is not unix nanoseconds, an end before the start
@@ -11193,9 +11232,61 @@ server what the proxy sends:
 The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
 and the audit log record.
 
-## Accounts, single sign-on and invitations
+## SAML sign-on
 
-Sign-up does not prove who owns a mailbox. So when a first single sign-on or the directory (SCIM) names an address that already has an
+```bash
+pip install 'hotato[saml]'
+```
+
+The `saml` extra adds python3-saml and xmlsec (both ship wheels). Without it
+the server starts as usual and the SAML page says which extra to install.
+
+An organisation owner opens Security and data, then "Set up SAML 2.0 sign-on".
+The page shows hotato's entity id and the address to send responses to, and its
+metadata once the settings are saved. The owner enters the identity provider's entity id, sign-on address
+and certificate, or pastes or uploads its metadata XML. hotato never fetches
+metadata from an address. A test sign-on has to pass before SAML can be turned
+on or required. One sign-on method can be on at a time: OpenID Connect or SAML.
+
+Set `HOTATO_CLOUD_PUBLIC_URL` to the `https://` address people use. The
+entity id, the response address and the checks on destination and recipient
+are built from it. The provider's response is posted from the provider's
+site, so the cookie that ties it to the browser is `SameSite=None` and needs
+https.
+
+Who may join, which email domains count, required sign-on, roles, removed
+members and people deactivated through SCIM follow the OpenID Connect rules.
+Requiring SAML ends the open sessions of people on the verified domains who
+signed in another way; owners keep their password. The provider must sign the assertion;
+a signed response alone is refused. Sign-on started at the provider is off
+until the owner turns it on. Each assertion is accepted once; the record is in
+the database, so a restart or a second server does not forget it. Clock skew
+is one minute.
+
+A SAML session lasts at most 24 hours. It is shorter when the provider sends an
+earlier `SessionNotOnOrAfter` or the workspace's sign-in policy is shorter.
+hotato cannot ask a SAML provider whether a person still has access, so someone
+removed at the provider can keep an open session until then; remove or
+deactivate them in hotato, or through SCIM, to end it at once. Turning SAML off,
+removing it or moving it to another provider ends every session it opened, the
+owner's own included. The same holds for OpenID Connect. An owner who only signs
+in that way sets a password on the account page first; `hotato cloud admin
+reset-user EMAIL --set-password` on the server is the way back in.
+
+To change the provider's certificate, save the new one. The old one stops at
+once and every session SAML opened ends. For a planned change, enter the number
+of days (up to 30) to accept both; sessions then stay open. "Stop accepting it
+now" ends that time early and ends every session SAML opened.
+
+Removing an email domain from a workspace ends the sessions its sign-on opened
+for people on that domain. From then on neither its provider nor its directory
+(SCIM) can open, rename or activate an account on that domain; the directory can
+still take the person out of this workspace. The people stay members until then
+or until you remove them on the members page. To give people new addresses,
+rename them in the directory before you remove the old domain.
+
+Sign-up does not prove who owns a mailbox unless `HOTATO_CLOUD_VERIFY_EMAIL` is on. So when a first single sign-on (SAML
+or OpenID Connect) or the directory (SCIM) names an address that already has an
 account here, and that account is not a member of the workspace, the account
 loses its password, second factor, linked sign-ons and open sessions. From then
 on the person signs in through the provider. A member keeps the password.
@@ -11230,7 +11321,7 @@ hotato cloud admin check-accounts
 ```
 
 It names accounts with a password that also came in by single sign-on, SCIM or
-an emailed link, and API and SCIM tokens whose maker left or is no longer an
+an emailed link and whose owner never proved the address, and API and SCIM tokens whose maker left or is no longer an
 owner. It changes none of them. It exits 0 when it lists nothing, 1 when it
 lists something and 2 when it could not look, for example because the database
 has no accounts: set `DATABASE_URL` as the server has it. It cannot see who is
@@ -11248,10 +11339,18 @@ names, at sign-up and on invitations. It is not read as the plain address, which
 could be another person's. Letters of other scripts are accepted, also those that
 look like a Latin letter: such an address is a separate account.
 
-Turning single sign-on off, removing it or moving it to another provider ends
-every session it opened, the owner's own included. An owner who only signs in
-that way sets a password on the account page first; `hotato cloud admin
-reset-user EMAIL --set-password` on the server is the way back in.
+Starting a sign-on is never refused for being one too many, so nobody can lock out
+the others at their address; the oldest unfinished ones are dropped. Responses that nobody here asked for and that fail are written to the
+audit log up to 20 times in 15 minutes for one address; a good one always signs
+its person in. The audit log names each change: `saml.turned_on`,
+`saml.required`, `saml.made_optional`, `saml.turned_off`, `saml.deleted`,
+`saml.certificate_replaced`, `saml.certificate_added` and
+`saml.provider_changed`.
+
+SAML uses three tables (`saml_connections`, `saml_requests`,
+`saml_assertions_seen`), which a newer hotato adds to an older database on
+start. Sign-on is by the HTTP-Redirect binding to the provider and the
+HTTP-POST binding back.
 
 ## Scheduled work
 
@@ -11662,7 +11761,8 @@ response:  200          {"text": "<agent reply>"}
 ```
 
 Extra response keys are ignored; a non-200, a redirect, a non-JSON body, or
-a missing `text` is a loud exit-2 error naming the contract. Local by
+a missing `text` is a loud exit-2 error naming the contract. A response may
+leave out `turn_index`; if it has one, it must be the same integer that was sent. Local by
 default: a host off `localhost`/`127.0.0.1` is refused before any request
 unless you pass `--egress-opt-in` (the same explicit gate the hosted
 diarizer and hosted judge carry).
@@ -12596,7 +12696,7 @@ FILE: docs/TRUST-GALLERY.md
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.6.1, offline. The rows
+Every block below is verbatim CLI output from hotato 2.7.0, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples

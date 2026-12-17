@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ d.name }} - Dashboards - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/dashboards' %}
+<link rel="stylesheet" href="/static/dashboards.css">
+<p><a href="{{ base }}">&larr; All dashboards</a></p>
+<h1>{{ d.name }}{% if is_home %} <span class="chip pass">first page</span>{% endif %}</h1>
+{% if notice %}<p class="{{ 'err' if notice.startswith('name') or notice == 'changed' else 'ok' }}" role="{{ 'alert' if notice.startswith('name') or notice == 'changed' else 'status' }}">{{ {'created': 'Dashboard made.', 'saved': 'Saved.', 'removed': 'Widget removed.', 'home': 'This is now the first page of the project.', 'unhome': 'The project opens on its overview again.', 'name-used': 'A dashboard with this name exists.', 'changed': 'Someone else renamed this dashboard. Rename it again if you still want to.', 'name-bad': 'A dashboard needs a name of at most 60 characters.'}.get(notice, '') }}</p>{% endif %}
+<p class="sub">{{ scan.n_read }} call{{ '' if scan.n_read == 1 else 's' }} read for this page. Figures are over UTC days.
+<a href="{{ base }}/{{ d.id }}{{ '' if tables else '?view=tables' }}">{{ 'Show charts' if tables else 'Show tables only' }}</a></p>
+{% if scan.truncated %}<p class="err" role="note">Only the newest {{ scan.n_read }} calls were read, so older calls are not in these figures.</p>{% endif %}
+{% if widgets %}
+<div class="dgrid">
+{% for w in widgets %}{% include "_dash_widget.html" %}{% endfor %}
+</div>
+{% else %}
+<div class="card"><h2>No widgets</h2><p class="muted">{% if ctx.can_run %}Add the first one.{% else %}Someone who can change this project can add widgets.{% endif %}</p></div>
+{% endif %}
+{% if ctx.can_run %}
+<p class="actions">{% if n_widgets < max_widgets %}<a class="btn" href="{{ base }}/{{ d.id }}/widgets/new">Add a widget</a>{% else %}<span class="muted">A dashboard has at most {{ max_widgets }} widgets.</span>{% endif %}</p>
+<section class="card" aria-labelledby="dset"><h2 id="dset">This dashboard</h2>
+<form method="post" action="{{ base }}/{{ d.id }}/rename" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="base" value="{{ d.name }}">
+<div><label for="rn">Name</label><input id="rn" name="name" maxlength="60" value="{{ d.name }}" required></div>
+<div><button class="secondary" type="submit">Rename</button></div></form>
+<div class="dtools">
+{% if ctx.is_owner %}<form method="post" action="{{ base }}/{{ d.id }}/home" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if is_home else '1' }}"><button class="secondary" type="submit">{{ 'Open the overview first again' if is_home else 'Make this the first page of the project' }}</button></form>{% endif %}
+<form method="post" action="{{ base }}/{{ d.id }}/delete" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove this dashboard</button></form>
+</div></section>
+{% endif %}
+{% endblock %}

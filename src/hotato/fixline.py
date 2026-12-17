@@ -362,6 +362,9 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
     row = _pick(rows, cfg)
     if row is None:
         return None
+    if row.path.startswith("SpeechTimeoutUserTurnStopStrategy."):
+        # Pipecat's default is TurnAnalyzerUserTurnStopStrategy, which has no such wait.
+        why += "; only if the bot uses SpeechTimeoutUserTurnStopStrategy, which is not Pipecat's default"
 
     current = None
     current_source = None

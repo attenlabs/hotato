@@ -673,3 +673,34 @@ def test_no_handler_on_the_event_loop_takes_a_lock(app):
             if "run_in_threadpool(make)" in src:        # token_create: all of it in a thread
                 src = src[:src.index("    def make(")]
             assert not takes.search(src), f.__qualname__
+
+
+def test_a_deleted_accounts_address_is_nowhere_in_the_audit_log(app, alice):
+    bob = join(app, alice, BOB)
+    assert bob.post("/account/delete", {"confirm": BOB, "password": PW}, form_page="/account").status_code == 303
+    with app.state.sessions() as db:
+        assert db.scalar(select(m.User).where(m.User.email == BOB)) is None
+        events = [e.action for e in db.scalars(select(m.AuditEvent))]
+        labels = [p.actor_label for p in db.scalars(select(m.AuditPii))]
+    assert "account.deleted" in events and "account.account_delete" not in events
+    assert BOB not in labels
+
+
+def test_a_directory_delete_keeps_an_account_that_joins_elsewhere_meanwhile(app, alice, idp, monkeypatch):  # noqa: F811
+    """The person joins another workspace after their membership here is gone."""
+    from hotato.cloud import scim as mod
+    setup_sso(app, alice, idp)
+    h = scim(app, alice)
+    sid, uid = provision(alice, h, BOB).json()["id"], None
+    uid, other = _id(app, BOB), Browser(app)
+    pid, real = other.signup("carol@else.test", "Else"), mod.revoke_sessions
+
+    def join_now(db, user_id):
+        real(db, user_id)
+        with app.state.sessions() as mine:
+            mine.add(m.Membership(org_id=mine.get(m.Project, pid).org_id, user_id=uid, role="member"))
+            mine.commit()
+    monkeypatch.setattr(mod, "revoke_sessions", join_now)
+    assert alice.c.delete(f"/scim/v2/Users/{sid}", headers=h).status_code == 204
+    with app.state.sessions() as db:
+        assert db.get(m.User, uid) is not None

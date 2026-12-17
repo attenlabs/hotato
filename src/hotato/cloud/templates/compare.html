@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Compare runs - {{ project.name }} - hotato{% endblock %}
+{% macro links(row, ra, rb) %}{% set ca = row.a.case_pk() %}{% set cb = row.b.case_pk() %}{% if ca %}<a href="/p/{{ project.id }}/tests/{{ ra.id }}/cases/{{ ca }}">Call in run A</a>{% endif %}{% if ca and cb %} {% endif %}{% if cb %}<a href="/p/{{ project.id }}/tests/{{ rb.id }}/cases/{{ cb }}">Call in run B</a>{% endif %}{% endmacro %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/tests">&larr; Tests</a></p>
+<h1>Compare runs</h1>
+<p class="sub">What changed between two runs of the same tests.</p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+<form method="get" action="/p/{{ project.id }}/compare" class="card cmp">
+<div class="inline">
+<div><label for="cmp-a">Run A, the earlier one</label><select id="cmp-a" name="a" required>
+{% for r in picks %}<option value="{{ r.id }}" {% if r.id == a %}selected{% elif not a and loop.index == 2 %}selected{% endif %}>{{ run_label(r) }}</option>{% endfor %}</select></div>
+<div><label for="cmp-b">Run B, the later one</label><select id="cmp-b" name="b" required>
+{% for r in picks %}<option value="{{ r.id }}" {% if r.id == b %}selected{% elif not b and loop.first %}selected{% endif %}>{{ run_label(r) }}</option>{% endfor %}</select></div>
+<div class="fit"><button type="submit">Compare</button></div>
+</div>
+{% if picks|length < 2 %}<p class="muted nm">A comparison needs two runs.</p>{% endif %}
+</form>
+{% if result %}
+{% set ra = result.ra %}{% set rb = result.rb %}
+<section class="card" aria-labelledby="cmp-runs"><h2 id="cmp-runs">The runs</h2>
+<p><strong>A</strong> <a href="/p/{{ project.id }}/tests/{{ ra.id }}">{{ ra.run_id }}</a>, {{ fmt_ts(ra.started_at) }}: {{ result.sa.tests }} tests{% if result.sa.repeated %}, {{ result.sa.counts['every'] }} passed every time, {{ result.sa.counts['some'] }} some of the time, {{ result.sa.counts['never'] }} never{% endif %}.</p>
+<p><strong>B</strong> <a href="/p/{{ project.id }}/tests/{{ rb.id }}">{{ rb.run_id }}</a>, {{ fmt_ts(rb.started_at) }}: {{ result.sb.tests }} tests{% if result.sb.repeated %}, {{ result.sb.counts['every'] }} passed every time, {{ result.sb.counts['some'] }} some of the time, {{ result.sb.counts['never'] }} never{% endif %}.</p>
+{% for n in result.notes %}<p class="muted" role="status">{{ n }}</p>{% endfor %}
+{% if result.chance %}<p class="muted" role="status">{{ result.chance }} change{{ 's' if result.chance != 1 }} below could be chance: too few repeats to tell. {{ 'That row is' if result.chance == 1 else 'Those rows are' }} marked.</p>{% endif %}
+<p class="muted nm">Share this comparison with people in this project:</p>
+<pre id="cmp-address">{{ request.url.scheme }}://{{ request.url.netloc }}{{ result.address }}</pre>
+<p class="actions nm"><button type="button" class="secondary" data-copy="cmp-address">Copy address</button></p>
+</section>
+
+<section class="card" aria-labelledby="cmp-fail"><h2 id="cmp-fail">Got worse ({{ result.failing|length }})</h2>
+{% if result.failing %}<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Run A</th><th>Run B</th><th>Calls</th></tr></thead><tbody>
+{% for row in result.failing %}<tr><td data-label="Test">{{ row.name }}{% if row.chance %} <span class="muted">(could be chance)</span>{% endif %}</td><td data-label="Run A">{{ row.a_words }}</td><td data-label="Run B">{{ row.b_words }}</td><td data-label="Calls">{{ links(row, ra, rb) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted nm">None.</p>{% endif %}</section>
+
+<section class="card" aria-labelledby="cmp-pass"><h2 id="cmp-pass">Got better ({{ result.passing|length }})</h2>
+{% if result.passing %}<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Run A</th><th>Run B</th><th>Calls</th></tr></thead><tbody>
+{% for row in result.passing %}<tr><td data-label="Test">{{ row.name }}{% if row.chance %} <span class="muted">(could be chance)</span>{% endif %}</td><td data-label="Run A">{{ row.a_words }}</td><td data-label="Run B">{{ row.b_words }}</td><td data-label="Calls">{{ links(row, ra, rb) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted nm">None.</p>{% endif %}</section>
+
+<section class="card" aria-labelledby="cmp-fig"><h2 id="cmp-fig">Changed figures ({{ result.changed|length }})</h2>
+{% if result.changed %}<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Figure</th><th>Run A</th><th>Run B</th><th>Calls</th></tr></thead><tbody>
+{% for row in result.changed %}{% for f in row.figures %}<tr><td data-label="Test">{{ row.name }}</td><td data-label="Figure">{{ f.label }}</td><td data-label="Run A">{{ f.a }}</td><td data-label="Run B">{{ f.b }}</td><td data-label="Calls">{{ links(row, ra, rb) }}</td></tr>{% endfor %}{% endfor %}
+</tbody></table></div>{% else %}<p class="muted nm">None.</p>{% endif %}</section>
+
+<p class="card" id="cmp-same">Unchanged: {{ result.unchanged }} test{{ 's' if result.unchanged != 1 }}.</p>
+
+{% if result.unscored %}<section class="card" aria-labelledby="cmp-uns"><h2 id="cmp-uns">Not scored in one run ({{ result.unscored|length }})</h2>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Run A</th><th>Run B</th><th>Calls</th></tr></thead><tbody>
+{% for row in result.unscored %}<tr><td data-label="Test">{{ row.name }}{% if row.chance %} <span class="muted">(could be chance)</span>{% endif %}</td><td data-label="Run A">{{ row.a_words }}</td><td data-label="Run B">{{ row.b_words }}</td><td data-label="Calls">{{ links(row, ra, rb) }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+
+{% if result.only_a or result.only_b %}<section class="card" aria-labelledby="cmp-only"><h2 id="cmp-only">Only in one run</h2>
+{% if result.only_a %}<h3 class="h3">Only in run A ({{ result.only_a|length }})</h3><ul>{% for t in result.only_a %}<li>{{ t.name }}, {{ t.tally.words() }}{% if t.case_pk() %} <a href="/p/{{ project.id }}/tests/{{ ra.id }}/cases/{{ t.case_pk() }}">Call in run A</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if result.only_b %}<h3 class="h3">Only in run B ({{ result.only_b|length }})</h3><ul>{% for t in result.only_b %}<li>{{ t.name }}, {{ t.tally.words() }}{% if t.case_pk() %} <a href="/p/{{ project.id }}/tests/{{ rb.id }}/cases/{{ t.case_pk() }}">Call in run B</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+{% endif %}
+{% endblock %}

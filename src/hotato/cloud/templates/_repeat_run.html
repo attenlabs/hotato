@@ -1,0 +1,8 @@
+{% if items and can_write %}<form method="get" action="/p/{{ project.id }}/testset/repeat" class="card" aria-label="Run the test set">
+<div class="inline">
+<div><label for="rep-n">Repeats of each test (1 to {{ max_repeats }})</label><input id="rep-n" name="repeats" type="number" min="1" max="{{ max_repeats }}" value="1" required></div>
+{% if groups %}<div><label for="rep-g">Tests to run</label><select id="rep-g" name="group"><option value="">The whole set</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="fit"><button type="submit">Review and run</button></div>
+</div>
+<p class="muted nm"><a href="/p/{{ project.id }}/testset/groups">Groups</a></p>
+</form>{% endif %}

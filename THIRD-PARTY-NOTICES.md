@@ -67,7 +67,8 @@ How a component reaches you:
 | `httpx` | Extra: `ui`, `cloud`, `all` | BSD-3-Clause |
 | `psycopg` | Extra: `cloud`, `all` | LGPL-3.0, used unmodified as a separate library |
 | `joserfc` | Extra: `sso`, `all` | BSD-3-Clause |
-| `dnspython` | Extra: `sso`, `all` | ISC |
+| `dnspython` | Extra: `sso`, `saml`, `all` | ISC |
+| `python3-saml` | Extra: `saml`, `all` | MIT |
 
 ## Capture, traces and diarization
 

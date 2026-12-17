@@ -128,7 +128,7 @@
 {% elif pin_cmd %}
 <p class="nm">This call was pushed from a local monitor, which keeps the recording. Pin it there with the open-source <code>hotato</code> CLI (below).</p>
 {% else %}
-<p class="nm">A regression test replays a stored recording, and this call was stored without one.{% if facts.events %} With the recording, <code>hotato autopsy</code> then <code>hotato pin</code> make one from your own checkout.{% endif %}</p>
+<p class="nm">A regression test replays a stored recording, and this call was stored without one.{% if facts.events %} With the recording, <code>hotato check</code> then <code>hotato pin</code> make one from your own checkout.{% endif %}</p>
 {% endif %}
 </section>
 {% if trace is defined and trace %}{% include "_call_latency.html" %}{% endif %}

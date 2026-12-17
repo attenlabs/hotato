@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}SAML sign-on - {{ sec_org.name }} - hotato{% endblock %}
+{% block body %}
+<h1>SAML sign-on</h1>
+<p class="sub">{{ sec_org.name }} / <a href="/orgs/{{ sec_org.id }}/security#sso">Security and data</a></p>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+{% if not ready %}<section class="card"><p class="err">{{ missing }}</p></section>
+{% else %}
+
+<section class="card" aria-labelledby="ours"><h2 id="ours">Enter these in your identity provider</h2>
+{% if oidc_on %}<p class="err">OpenID Connect sign-on is on. A workspace has one sign-on method: turn it off before turning SAML on.</p>{% endif %}
+<dl class="kv">
+  <dt>Entity id</dt><dd class="mono">{{ sp.entity_id }}</dd>
+  <dt>Send responses to</dt><dd class="mono">{{ sp.acs_url }}</dd>
+  <dt>Response binding</dt><dd>HTTP-POST</dd>
+</dl>
+{% if conn %}
+<label for="our-meta">Metadata to copy</label>
+<textarea id="our-meta" class="mono" rows="8" readonly>{{ metadata }}</textarea>
+<p class="muted">The entity id is also the address of this metadata.</p>
+{% else %}<p class="muted">The metadata appears here once the provider's settings are saved.</p>{% endif %}
+</section>
+
+{% if conn %}
+<section class="card" aria-labelledby="state"><h2 id="state">Status</h2>
+<dl class="kv">
+  <dt>Sign-on</dt><dd>{% if conn.enabled %}<span class="chip pass">on</span>{% else %}<span class="chip">off</span>{% endif %}{% if conn.enforce %} <span class="chip pass">required</span>{% endif %}</dd>
+  <dt>Last test</dt><dd>{% if conn.last_test_at %}{{ fmt_ts(conn.last_test_at) }} <span class="chip {{ 'pass' if conn.last_test_ok else 'fail' }}">{{ 'passed' if conn.last_test_ok else 'failed' }}</span> {{ conn.last_test_detail or '' }}{% else %}not run yet{% endif %}</dd>
+  {% if conn.enabled %}<dt>Sign-in link</dt><dd class="mono">{{ sp.start_url }}</dd>{% endif %}
+  {% if old_certs %}<dt>Old certificate</dt><dd>accepted until {{ fmt_ts(conn.old_until) }}
+    <form method="post" action="/orgs/{{ sec_org.id }}/security/saml/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="end_old_certificate"><button class="secondary" type="submit">Stop accepting it now</button></form></dd>{% endif %}
+</dl>
+<div class="inline">
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/test" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Test sign-on</button></form>
+{% if conn.enabled %}
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="disable"><button class="secondary" type="submit">Turn SAML off</button></form>
+{% if conn.enforce %}
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="unenforce"><button class="secondary" type="submit">Make SAML optional</button></form>
+{% else %}
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="enforce"><button type="submit">Require SAML</button></form>
+{% endif %}
+{% else %}
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="enable"><button type="submit">Turn SAML on</button></form>
+{% endif %}
+</div>
+<p class="muted">A SAML session lasts 24 hours at most, or less if your provider or the sign-in policy says so. Turning SAML off or removing it signs out everyone who signed in with it, you included.</p>
+{% if conn.enforce %}<p class="muted">Required: people with an email on a verified domain sign in through your provider only. Owners keep their password.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="idp"><h2 id="idp">Your identity provider</h2>
+<form method="post" action="/orgs/{{ sec_org.id }}/security/saml" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="metadata">Provider metadata (XML)</label>
+  <textarea id="metadata" name="metadata" class="mono" rows="5" maxlength="200000" placeholder="Paste the metadata XML here"></textarea>
+  <label for="metadata_file">Or upload the metadata file</label>
+  <input id="metadata_file" name="metadata_file" type="file" accept=".xml,text/xml,application/xml">
+  <p class="muted">With metadata, the three fields below are filled from it.</p>
+  <label for="entity_id">Provider entity id</label>
+  <input id="entity_id" name="entity_id" maxlength="500" value="{{ conn.idp_entity_id if conn else '' }}">
+  <label for="sso_url">Provider sign-on address</label>
+  <input id="sso_url" name="sso_url" maxlength="500" value="{{ conn.idp_sso_url if conn else '' }}" placeholder="https://login.example.com/sso">
+  <label for="certificate">Provider certificate (PEM){% if conn %}; leave empty to keep the saved one{% endif %}</label>
+  <textarea id="certificate" name="certificate" class="mono" rows="5" maxlength="40000"></textarea>
+  {% if conn %}<p class="muted">A new certificate stops the old one at once and signs out everyone who signed in with SAML.</p>
+  <label for="overlap_days">For a planned change only: keep accepting the old certificate for this many days (0 to {{ max_overlap }})</label>
+  <input id="overlap_days" name="overlap_days" type="number" min="0" max="{{ max_overlap }}" value="0">{% endif %}
+  <label for="default_role">New accounts join as</label>
+  <select id="default_role" name="default_role">
+    <option value="member" {% if not conn or conn.default_role == 'member' %}selected{% endif %}>member</option>
+    <option value="viewer" {% if conn and conn.default_role == 'viewer' %}selected{% endif %}>viewer (read only)</option>
+  </select>
+  <label><input type="checkbox" class="auto" name="jit" value="1" {% if not conn or conn.jit %}checked{% endif %}> Open an account on first sign-on (otherwise invite people first)</label>
+  <label><input type="checkbox" class="auto" name="idp_initiated" value="1" {% if conn and conn.allow_idp_initiated %}checked{% endif %}> Accept sign-on started at the provider</label>
+  <p><button type="submit">Save SAML settings</button></p>
+</form>
+{% if conn %}<form method="post" action="/orgs/{{ sec_org.id }}/security/saml/delete" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove SAML settings</button></form>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="doms"><h2 id="doms">Verified domains</h2>
+{% if verified %}<ul class="plain">{% for d in verified %}<li>{{ d }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No domain is verified. Only emails on a verified domain can sign in. <a href="/orgs/{{ sec_org.id }}/security#domains">Verify a domain</a>.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

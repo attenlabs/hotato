@@ -90,7 +90,8 @@ def _parse_text(text: str, path: str) -> Any:
         yaml = None
     if yaml is not None:
         try:
-            return yaml.safe_load(text)
+            from .yaml_load import load
+            return load(yaml, text)
         except Exception as exc:  # yaml.YAMLError and friends
             raise SimError(f"{path}: not valid YAML ({exc})") from exc
     try:
@@ -476,9 +477,11 @@ def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
 # =========================================================================
 
 class AgentReply:
-    def __init__(self, text: str, tool_calls: Optional[List[Dict[str, Any]]] = None):
+    def __init__(self, text: str, tool_calls: Optional[List[Dict[str, Any]]] = None,
+                 latency_ms: Optional[int] = None):
         self.text = text
         self.tool_calls = tool_calls or []
+        self.latency_ms = latency_ms
 
 
 class AgentTarget:

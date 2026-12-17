@@ -16,6 +16,7 @@ APP_CSS = """
 body{margin:0;background:%(bg)s;color:%(cream)s;
  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
  font-size:15px;line-height:1.5}
+p code{overflow-wrap:anywhere}
 .mono,code,pre,textarea.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 a{color:%(info)s}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
@@ -58,6 +59,8 @@ textarea.code{min-height:320px;font-size:13px;line-height:1.45}
 .inline{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .inline>div{flex:1 1 150px;min-width:0}
 .inline label{margin-top:0}
+.cmp .inline>div{flex-basis:100%%}
+@media(min-width:700px){.cmp .inline>div{flex-basis:200px}.cmp .inline>div.fit{flex-basis:auto}}
 button,.btn{background:%(ember)s;color:%(on_accent)s;border:0;border-radius:9px;padding:9px 16px;
  font:inherit;font-weight:650;cursor:pointer;text-decoration:none;display:inline-block}
 button.secondary,.btn.secondary{background:%(card2)s;color:%(cream)s;border:1px solid %(line)s}
@@ -489,3 +492,19 @@ APP_JS += """
   setTimeout(tick, 1500);
 })();
 """
+
+APP_CSS += """
+.case-import input[type=file]{min-width:0;padding:8px}
+.case-import input::file-selector-button{background:%(card2)s;border:1px solid %(line)s;
+ color:%(cream)s;border-radius:6px;padding:6px 9px;margin-right:10px;cursor:pointer}
+.case-import details{margin:12px 0}.case-import summary{cursor:pointer;color:%(info)s}
+.case-id,.case-list td,.case-lines td,.case-lines .mono,.verdict .why{overflow-wrap:anywhere}
+.proof-quote{margin-top:8px;border-left:2px solid %(ember)s;padding-left:10px}
+.proof-quote q{font-weight:600}
+@media(max-width:700px){
+ nav.main.case-tabs{flex-wrap:wrap;gap:2px}
+ nav.main.case-tabs a{padding:6px 9px}
+ .case-import .grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .case-lines td .inline>div{flex-basis:110px}
+}
+""" % _C

@@ -199,12 +199,12 @@ def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
 
 def reason(verdicts: Sequence[Dict[str, Any]], limit: int = 90) -> str:
     """The one line a status chip carries: the first failed verdict's reason,
-    else the turn-taking verdict's reason (a pass, or why it was not judged)."""
-    for want in ("fail", "pass", "unknown"):
+    else the first unchecked rule, then the turn-taking result."""
+    for want in ("fail", "unknown", "pass"):
         for v in verdicts or []:
             if v.get("verdict") != want:
                 continue
-            if want != "fail" and not str(v.get("criterion", "")).startswith(CRITERION):
+            if want == "pass" and not str(v.get("criterion", "")).startswith(CRITERION):
                 continue
             text = str(v.get("explanation") or "").strip()
             return text if len(text) <= limit else text[:limit - 1] + "…"

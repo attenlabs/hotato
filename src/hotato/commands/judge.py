@@ -234,11 +234,29 @@ def _assert(args) -> int:
     else:
         env = A.run_assertions_from_file(args.assertions, ctx,
                                          inconclusive_policy=args.inconclusive_policy)
+    # Keep raw replies in this local view. Stored assertion reports and
+    # shareable reasons need only the row numbers.
+    from ..reply_runs import evidence
+    for result in env["results"]:
+        if result.get("reply_rows"):
+            result["replies"] = evidence((n - 1, ctx.transcript[n - 1])
+                                         for n in result["reply_rows"])
     if args.format == "json":
         print(_errors.safe_json_dumps(env, indent=2))
     else:
         print(A.render_run_text(env), end="")
+        _print_reply_quotes(env["results"], _errors.safe_json_dumps)
     return env["exit_code"]
+
+
+def _print_reply_quotes(results, dumps):
+    from ..assert_ import _terminal_quote
+
+    for result in results:
+        for part in result.get("replies", []):
+            quote = dumps(part["text"], ensure_ascii=False)
+            quote = _terminal_quote(quote)
+            print(f'  {result["id"]} · agent row {part["turn"]}  {quote}')
 
 
 def _assert_packs(args) -> int:

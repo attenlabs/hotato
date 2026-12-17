@@ -345,6 +345,7 @@ def account_delete(request: Request, confirm: str = Form(""), password: str = Fo
         names = ", ".join(o.name for o in sole_owner_orgs(db, user.id)) or "a workspace"
         return _page(request, db, user, 409, error=f"You are the only owner of {names}. Make "
                      "someone else an owner, or delete the workspace, first.")
-    resp = redirect("/login")
+    request.state.not_signed_in = True      # erase_user wrote the entries; another one here
+    resp = redirect("/login")               # would hold the address again
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp

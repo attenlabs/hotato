@@ -5,7 +5,8 @@
 {% set base = '/p/' ~ project.id ~ '/scenarios' %}
 <p><a href="{{ base }}{{ '?tab=redteam' if is_probe }}">&larr; {{ 'Red-team' if is_probe else 'Scenarios' }}</a></p>
 <h1>{{ scenario.name if scenario else ('New red-team probe' if is_probe else 'New scenario') }}</h1>
-<p class="sub">{{ kinds[v.kind] }}. Saved as the fields of a <code>hotato test run</code> case file, so it exports to YAML and runs from the CLI as written.</p>
+<p class="sub">Set the caller’s words, then choose what to check in the agent’s replies.</p>
+{% if draft %}<p class="err" role="status"><strong>Draft.</strong> {{ draft }}</p>{% endif %}
 {% if saved %}<p class="ok" role="status">Scenario saved.</p>{% endif %}
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
 {% set readonly = not ctx.can_run %}
@@ -25,10 +26,12 @@
 <textarea id="persona" name="persona" rows="3" {% if readonly %}readonly{% endif %}>{{ v.persona }}</textarea>
 <label for="goal">Goal or script: one caller line per row</label>
 <textarea id="goal" name="goal" rows="5" required {% if readonly %}readonly{% endif %}>{{ v.goal }}</textarea>
-<p class="muted nm">With a library {{ 'probe' if is_probe else 'persona' }}, its seeded script drives the call and this text describes the goal. With a custom one, the console's scripted caller says these lines in order (at most {{ max_lines }}); <code>hotato test run</code> reads them as the caller's goal.</p>
+<p class="muted nm">A custom caller says each line in order, up to {{ max_lines }} lines. A library caller uses its own script and treats this field as a description.</p>
 </fieldset>
 
 <fieldset class="card"><legend><h2 class="nm">Expected outcome</h2></legend>
+<p class="muted">Use <code>says: booked for Friday</code> to match words within one agent reply, ignoring case, spacing and punctuation. This checks wording only.</p>
+<p class="muted">{% if local_judge %}For instructions in plain English, the worker sends the transcript to the configured local judge. Both readings must agree and quote the agent.{% else %}No local judge is configured here. Instructions in plain English will show as “Not judged” unless the worker has one. Ask your administrator to set <code class="case-id">HOTATO_CLOUD_SCENARIO_JUDGE</code> for the app and worker.{% endif %}</p>
 <label for="success_criteria">What a good call achieves, one per row</label>
 <textarea id="success_criteria" name="success_criteria" rows="3" {% if readonly %}readonly{% endif %}>{{ v.success_criteria }}</textarea>
 </fieldset>
@@ -38,13 +41,13 @@
 <textarea id="expected_tool_calls" name="expected_tool_calls" rows="3" class="mono" {% if readonly %}readonly{% endif %}>{{ v.expected_tool_calls }}</textarea>
 <label for="forbidden">The agent must not, one per row</label>
 <textarea id="forbidden" name="forbidden" rows="3" {% if readonly %}readonly{% endif %}>{{ v.forbidden }}</textarea>
-<p class="muted nm">Expected tool calls are checked on every console run against what the target reports. Expected outcomes and must-not lines are judged by a model in <code>hotato test run</code>; console runs list them as not judged. Turn-taking verdicts and {{ "the probe's assertion pack" if is_probe else "a library persona's yield or hold expectation" }} apply as on any run.</p>
+<p class="muted nm">Use <code>says: no refunds</code> to catch those words even across consecutive agent replies. A caller turn breaks the match. Tool checks use reported actions. Missing evidence leaves the check unjudged.</p>
 </fieldset>
 
 <fieldset class="card"><legend><h2 class="nm">Options</h2></legend>
 <div class="inline">
   <div><label for="repeat">Runs per scenario (1 to {{ max_count }})</label><input id="repeat" name="repeat" type="number" min="1" max="{{ max_count }}" value="{{ v.repeat }}" {% if readonly %}readonly{% endif %}></div>
-  <div><label for="max_turns">Max turns (CLI)</label><input id="max_turns" name="max_turns" type="number" min="1" max="100" value="{{ v.max_turns }}" {% if readonly %}readonly{% endif %}></div>
+  <div><label for="max_turns">Max turns in saved file</label><input id="max_turns" name="max_turns" type="number" min="1" max="100" value="{{ v.max_turns }}" {% if readonly %}readonly{% endif %}></div>
 </div>
 <label for="variables">Variables, one <code>name=value</code> per row; write <code>{{ '{{name}}' }}</code> in the persona or goal</label>
 <textarea id="variables" name="variables" rows="2" class="mono" {% if readonly %}readonly{% endif %}>{{ v.variables }}</textarea>
@@ -56,7 +59,7 @@
 <section class="card" aria-labelledby="yaml"><h2 id="yaml">YAML</h2>
 <p class="actions"><a class="btn secondary" href="{{ base }}/{{ scenario.id }}/export.yaml">Download YAML</a>
 {% if ctx.can_run %}<a href="{{ base }}{{ '?tab=redteam' if is_probe }}">Run it from the list</a>{% endif %}</p>
-<p class="muted nm">Run the file from the CLI with <code>hotato test run FILE.yaml --agent vapi:ASSISTANT_ID</code>.</p>
+<p class="muted nm">This file saves the caller and checks. Import it in another project or run the saved scenario here.</p>
 </section>
 {% if ctx.can_run %}
 <form method="post" action="{{ base }}/{{ scenario.id }}/delete">

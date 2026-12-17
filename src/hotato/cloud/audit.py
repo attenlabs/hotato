@@ -348,7 +348,8 @@ def _unseal(state, value: str) -> str:
 
 class AuditMiddleware:
     """Pure ASGI, and it never reads the body: the sign-in route leaves the email
-    it tried in ``request.state.sign_in_email``, and cookies are read with the
+    it tried in ``request.state.sign_in_email``, a route with several actions
+    leaves (name, details) in ``request.state.audit_action``, and cookies are read with the
     app's own helpers, so an entry names who the app dealt with."""
 
     def __init__(self, app, state_getter):
@@ -435,6 +436,9 @@ class AuditMiddleware:
             ep = scope.get("endpoint")
             name = (f"{ep.__module__.rsplit('.', 1)[-1]}.{ep.__name__}" if ep is not None
                     else f"{method.lower()} {path}")[:80]
+            done = getattr(Request(scope).state, "audit_action", None)
+            if done:      # a route with several actions says which one it was
+                name, params = done[0], {**params, **done[1]}
             if method == "GET":
                 name = "download." + name.split(".", 1)[-1]
             orgs = _orgs_for(db, params, uid)

@@ -1,5 +1,5 @@
 """hotato cloud, saved scenarios, evaluators and the review queue, below the web
-layer: the scenario <-> ``hotato test run`` case round trip (with and without
+layer: the saved scenario round trip (with and without
 PyYAML), the editor's validation, scenario runs and schedules on the console
 run tables, evaluator results, review flagging, labels and fixtures, and the
 new templates rendered with Jinja. No network."""
@@ -241,7 +241,8 @@ def _scenario(db, m, project, spec, name=None):
     return row
 
 
-def test_scenario_run_executes_custom_and_library_scenarios(tmp_path):
+def test_scenario_run_executes_custom_and_library_scenarios(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTATO_CLOUD_SCENARIO_JUDGE", raising=False)
     m, evaluators, review, simrun = _db_mods()
     state = _state(tmp_path, m, simrun)
     with state.sessions() as db:
@@ -269,7 +270,9 @@ def test_scenario_run_executes_custom_and_library_scenarios(tmp_path):
         assert turns_said[0] == "Hi, order A-1001 arrived damaged."
         crit = [v["criterion"] for v in first.runs[0]["verdicts"]]
         assert "tool_call: lookup_order" in crit and sc.REPLIED in crit
-        assert cases[0].status == "passed"
+        # A tool match and a reply cannot certify the two unjudged lines.
+        assert cases[0].status == "completed"
+        assert not first.pass_all
         probe_case = rows[cases[2].test_case_pk]
         packs = [v for v in probe_case.runs[0]["verdicts"]
                  if v["criterion"].startswith(sc.probes()[0]["assert_pack"] + ":")]
@@ -552,7 +555,7 @@ def test_evaluators_review_and_alerts_templates_render(tmp_path):
     groups = [(k, label, [e for e in evals if e["group"] == k]) for k, label in evaluators.GROUPS]
     html = env.get_template("evaluators.html").render(**_page(
         groups=groups, ops=list(evaluators.OPS), applies_labels=evaluators.APPLIES_LABELS,
-        cli=["hotato rubric run --pack x --transcript call.json"]))
+        cli=["hotato judge run --pack task-completion --transcript call.json"]))
     assert "Save evaluators" in html and "Assertion kinds" in html and 'name="th:talk_over_s"' in html
     item = SimpleNamespace(id="i1", title="Call c1", source="call", reason="rule:critical_count",
                            flagged_at="now", status="done", correct=False, expected="yield",

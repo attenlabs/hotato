@@ -2,7 +2,7 @@
 {% block title %}Run {{ run.run_id }} - hotato{% endblock %}
 {% block body %}
 <p><a href="/p/{{ project.id }}/tests">&larr; Tests</a></p>
-<h1>Run <span class="mono">{{ run.run_id }}</span></h1>
+<h1>Run <span class="mono case-id">{{ run.run_id }}</span></h1>
 {% if sim %}
 {% set n_done = sim_cases.values()|selectattr('status', 'in', ['passed', 'failed', 'completed', 'error', 'blocked'])|list|length %}
 <p class="sub" {% if sim.status in ('queued', 'running') %}data-poll="/p/{{ project.id }}/tests/{{ run.id }}/status.json"{% endif %}>
@@ -18,29 +18,30 @@ Target {{ sim.target.label }} ({{ sim.target.kind }}). Started {{ fmt_ts(run.sta
   <div class="stat"><div class="k">Cases</div><div class="v">{{ run.n_cases }}</div></div>
   <div class="stat"><div class="k">Pass rate{% if sim %}, judged calls{% endif %}</div><div class="v">{% if sim and not n_judged %}-{% else %}{{ fmt_pct(run.pass_rate) }}{% endif %}</div></div>
   {% if sim %}<div class="stat"><div class="k">Calls passed</div><div class="v">{{ run.n_pass_all }} of {{ n_judged }}</div>
-    {% if n_completed %}<span class="muted">{{ n_completed }} completed with no verdict</span>{% endif %}</div>
+    {% if n_completed %}<span class="muted">{{ n_completed }} completed without a full verdict</span>{% endif %}</div>
   {% else %}<div class="stat"><div class="k">All repeats passed</div><div class="v">{{ run.n_pass_all }} of {{ run.n_cases }}</div></div>{% endif %}
   {% if sim %}<div class="stat"><div class="k">Simulated time</div><div class="v">{{ fmt_dur(sim.seconds) }}</div></div>{% endif %}
 </div>
-<div class="card tablewrap"><table>
+<div class="card tablewrap"><table class="stacked case-list">
 {% if sim %}
 <thead><tr><th>Call</th><th>Persona or probe</th><th>Verdict</th><th class="num">Length</th></tr></thead><tbody>
 {% for c in cases %}
 {% set s = sim_cases.get(c.id) %}
 <tr><td><a href="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.persona }}</td>
 <td><span class="chip {{ s.status if s else '' }}" id="st-{{ c.id }}">{{ s.status if s else '-' }}</span>{% if reasons.get(c.id) %}<div class="why">{{ reasons[c.id] }}</div>{% endif %}</td>
-<td class="num" id="len-{{ c.id }}">{{ fmt_dur(s.seconds) if s and s.status in ('passed', 'failed', 'completed', 'error') else '-' }}</td></tr>
+<td class="num" data-label="Length" id="len-{{ c.id }}">{{ fmt_dur(s.seconds) if s and s.status in ('passed', 'failed', 'completed', 'error') else '-' }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">This run contains no cases.</td></tr>
 {% endfor %}</tbody>
 {% else %}
-<thead><tr><th>Case</th><th>Persona</th><th class="num">Passed</th><th class="num">Pass rate</th><th>pass_all</th></tr></thead><tbody>
+<thead><tr><th>Case</th><th>Persona</th><th class="num">Passed</th><th class="num">Pass rate</th><th>All passed</th></tr></thead><tbody>
 {% for c in cases %}
-<tr><td><a href="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.persona }}</td>
-<td class="num">{{ c.passed }} of {{ c.repeats }}</td><td class="num">{{ fmt_pct(c.pass_rate) }}</td>
-<td><span class="chip {{ 'pass' if c.pass_all else 'fail' }}">{{ 'pass' if c.pass_all else 'fail' }}</span></td></tr>
+<tr><td data-label="Case"><a href="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ c.id }}">{{ c.name }}</a></td><td data-label="Persona">{{ c.persona }}</td>
+<td class="num" data-label="Passed">{{ c.passed }} of {{ c.repeats }}</td><td class="num" data-label="Pass rate">{{ fmt_pct(c.pass_rate) }}</td>
+<td data-label="All passed"><span class="chip {{ 'pass' if c.pass_all else 'fail' }}">{{ 'pass' if c.pass_all else 'fail' }}</span></td></tr>
 {% else %}<tr><td colspan="5" class="muted">This run contains no cases.</td></tr>
 {% endfor %}</tbody>
 {% endif %}
 </table></div>
+{% include "_repeat_summary.html" %}
 {% if run_evals %}{% include "_run_evals.html" %}{% endif %}
 {% endblock %}

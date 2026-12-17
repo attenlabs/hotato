@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Test groups - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/testset">&larr; Test set</a></p>
+<h1>Groups</h1>
+<p class="sub">Name a group of tests, then run just that group.</p>
+{% if notice %}<p class="ok" role="status">{{ {'created': 'Group created.', 'saved': 'Groups saved.', 'deleted': 'Group deleted.'}.get(notice, '') }}</p>{% endif %}
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if can_write %}
+<form method="post" action="/p/{{ project.id }}/testset/groups" class="card">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<div class="inline"><div><label for="grp-name">New group name</label><input id="grp-name" name="name" maxlength="{{ max_name }}" required></div>
+<div class="fit"><button type="submit">Add group</button></div></div>
+</form>
+{% endif %}
+{% if groups %}
+<section class="card" aria-labelledby="grp-list"><h2 id="grp-list">Your groups</h2>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Group</th><th class="num">Tests</th><th></th></tr></thead><tbody>
+{% for g in groups %}<tr><td data-label="Group">{{ g.name }}</td><td class="num" data-label="Tests">{{ sizes.get(g.id, 0) }}</td>
+<td>{% if can_write %}<form method="post" action="/p/{{ project.id }}/testset/groups/{{ g.id }}/delete" class="di"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Delete the group {{ g.name }}">Delete</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+{% if items %}
+<form method="post" action="/p/{{ project.id }}/testset/groups/assign">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<section class="card" aria-labelledby="grp-tests"><h2 id="grp-tests">Tests</h2>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Group</th></tr></thead><tbody>
+{% for it in items %}<tr><td data-label="Test">{{ it.name }}<div class="muted mono small">{{ it.contract_id }}</div></td>
+<td data-label="Group"><select id="g-{{ it.id }}" aria-label="Group of {{ it.name }}" name="group-{{ it.id }}" {% if not can_write %}disabled{% endif %}>
+<option value="">No group</option>{% for g in groups %}<option value="{{ g.id }}" {% if member.get(it.id) == g.id %}selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></td></tr>{% endfor %}
+</tbody></table></div>
+{% if can_write and groups %}<p class="actions nm"><button type="submit">Save groups</button></p>{% endif %}
+{% if can_write and not groups %}<p class="muted nm">Add a group first.</p>{% endif %}
+</section></form>
+{% else %}<p class="card">The test set has no tests yet.</p>{% endif %}
+{% endblock %}

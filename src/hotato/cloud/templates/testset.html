@@ -8,6 +8,7 @@
 {% if items and can_write %}<form method="post" action="/p/{{ project.id }}/testset/run" class="nm">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Run test set</button></form>{% endif %}
 </div>
+{% include "_repeat_run.html" %}
 {% if already %}<p class="muted" role="status">A test-set run was already in progress, so no second one was started; this is that run.</p>{% endif %}
 {% if job and job.status in ('queued', 'running') %}
 <p class="ok" role="status" data-job="/p/{{ project.id }}/jobs/{{ job.id }}">Re-measuring the test set, started {{ fmt_ts(job.created_at) }}: <span data-job-progress>{{ (job.progress or {}).get('done', 0) }} of {{ (job.progress or {}).get('total') or items|length }}</span> contracts checked. This page shows the run when it finishes.</p>
@@ -40,13 +41,6 @@
 <pre id="gate-cmd">hotato contract verify {{ repo_dir }}/</pre>
 <p class="actions nm"><button type="button" class="secondary" data-copy="gate-cmd">Copy command</button></p>
 </section>
-{% if runs %}
-<section class="card" aria-labelledby="runs"><h2 id="runs">Runs</h2>
-<p class="muted">The newest {{ keep_runs }} runs of the test set are kept; older runs are deleted with their results.</p>
-<div class="tablewrap"><table><thead><tr><th>Run</th><th>Started</th><th class="num">Contracts</th><th class="num">Passed</th></tr></thead><tbody>
-{% for r in runs %}<tr><td><a href="/p/{{ project.id }}/tests/{{ r.id }}">{{ r.run_id }}</a></td><td>{{ fmt_ts(r.started_at) }}</td><td class="num">{{ r.n_cases }}</td><td class="num">{{ r.n_pass_all }} of {{ r.n_cases }}</td></tr>{% endfor %}
-</tbody></table></div></section>
-{% endif %}
 {% else %}
 <div class="card"><h2>No contracts in the test set</h2>
 {% if can_write %}
@@ -57,4 +51,5 @@
 <p>You can read this project but not change it. An owner or member pins a contract from a call with a barge-in or talk-over; it shows here.</p>
 {% endif %}</div>
 {% endif %}
+{% include "_set_runs.html" %}
 {% endblock %}

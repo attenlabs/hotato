@@ -185,6 +185,19 @@ every content attribute of every dialect is removed on ingest, and the span
 gets `hotato.content.redacted` = `true`. `--include-text` keeps them. The
 console's OTLP receiver removes the same keys, always.
 
+**Tool outcomes.** An unset span status says nothing about completion. An
+`exception` event then counts against the invocation. Explicit OK means that
+an exception event alone was handled. OK does not override `error.type` or
+other independent failure evidence. ERROR always counts as a failed
+invocation. The error status message is kept only with `--include-text`.
+An expected business refusal is different from an invocation error.
+
+A missing or hidden result or required argument leaves `tool_result`
+inconclusive if the call could still match. A recorded error or a known
+mismatch rules that call out. `tool_call` counts attempts, including failed
+ones. With an argument filter, hidden arguments leave the count inconclusive
+unless the known calls and possible additional matches already decide it.
+
 **Warnings, never a crash.** A span of no known dialect, a span with no
 start time (placed at its end time), a span with no usable time (kept
 untimed), a timestamp that is not unix nanoseconds, an end before the start

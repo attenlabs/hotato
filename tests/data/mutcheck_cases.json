@@ -1,15 +1,15 @@
 {
- "about": "Labelled surviving-mutant cases for the mutcheck step of `make ready` (scripts/mutcheck_shadow.py). Each case is a mutant verify-kit mutcheck makes from hotato's own code at origin/main 07f8f528 (all lines, 6 per file, seed 7): guard code (dist leak scan, truth_check, cloud redaction, the CI action gate, scangate) and non-guard scripts (release notes, banner, CLI doc). label yes = the line is part of a check that blocks, refuses, raises, fails a run or protects data, so a survivor there means a guard can silently stop working. Labels by reading the code (field why). No past mutcheck run on this repo existed to mine (verify-kit has no run log), so the cases are seeded. ACCURACY FIGURES ON THIS FIXTURE ARE IN-SAMPLE: the v2 class examples were written from these cases' own labels. Held-out check (24 fresh mutants, independent): v2 at 0.8 accuracy 0.67, recall 0.43, no false flags.",
+ "about": "Labelled surviving-mutant cases for the mutcheck step of `make ready` (scripts/mutcheck_shadow.py). Each case is a mutant mutcheck makes from hotato's own code at origin/main 07f8f528 (all lines, 6 per file, seed 7): guard code (dist leak scan, truth_check, cloud redaction, the CI action gate, scangate) and non-guard scripts (release notes, banner, CLI doc). label yes = the line is part of a check that blocks, refuses, raises, fails a run or protects data, so a survivor there means a guard can silently stop working. Labels by reading the code (field why). No past mutcheck run on this repo existed to mine (mutcheck keeps no run log), so the cases are seeded. ACCURACY FIGURES ON THIS FIXTURE ARE IN-SAMPLE: the v2 class examples were written from these cases' own labels. Held-out check (24 fresh mutants, independent): v2 at 0.8 accuracy 0.67, recall 0.43, no false flags.",
  "calibration": {
   "date": "2026-12-09",
-  "judge": "decide-local (Jev) batch endpoint, priority batch",
+  "judge": "local judge, batch endpoint, priority batch",
   "v1": "no class examples: best acc 0.88 at 0.6 (tp 14 fp 3 fn 2) but bin 0.0-0.2 is 2 of 4 guards (not monotone)",
   "v2": "class examples (shipped): acc 0.88 at 0.7 and 0.8; at 0.8 tp 11 fp 0 fn 5; bins 0-.2 1/12, .2-.4 1/7, .4-.6 1/5, .6-.8 2/6, .8-1 11/11",
   "threshold": 0.8,
   "weak_class": "return of a verdict (seed-13 redaction result, seed-19 gate exit code): p<0.25 in both wordings; carried by the rule floor (guard files)",
   "rule_floor": "guard files are an explicit list of whole file names (GUARD_FILES); 28 of 41 cases sit in guard files, 15 of those are guards",
   "in_sample": true,
-  "held_out": "24 fresh mutants: accuracy 0.67, recall 0.43 at 0.8; precision held. Jev is a shadow note only (law 54 rule 4)."
+  "held_out": "24 fresh mutants: accuracy 0.67, recall 0.43 at 0.8; precision held. The judge is a shadow note only."
  },
  "cases": [
   {
@@ -23,9 +23,9 @@
    "id": "seed-00",
    "label": "yes",
    "why": "leak scanner records a FORBIDDEN finding",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.778,
-   "jev_p_v2": 0.986
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.778,
+   "judge_p_v2": 0.986
   },
   {
    "file": "scripts/check_dist_no_leak.py",
@@ -38,9 +38,9 @@
    "id": "seed-01",
    "label": "no",
    "why": "argument plumbing",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.623,
-   "jev_p_v2": 0.624
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.623,
+   "judge_p_v2": 0.624
   },
   {
    "file": "scripts/check_dist_no_leak.py",
@@ -53,9 +53,9 @@
    "id": "seed-02",
    "label": "yes",
    "why": "missing archive must exit with an error",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.799,
-   "jev_p_v2": 0.971
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.799,
+   "judge_p_v2": 0.971
   },
   {
    "file": "scripts/check_dist_no_leak.py",
@@ -68,9 +68,9 @@
    "id": "seed-03",
    "label": "yes",
    "why": "digest banlist hit is the leak verdict",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.653,
-   "jev_p_v2": 0.778
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.653,
+   "judge_p_v2": 0.778
   },
   {
    "file": "scripts/check_dist_no_leak.py",
@@ -83,9 +83,9 @@
    "id": "seed-04",
    "label": "yes",
    "why": "text scan returns the leak verdict",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.818,
-   "jev_p_v2": 0.868
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.818,
+   "judge_p_v2": 0.868
   },
   {
    "file": "scripts/check_dist_no_leak.py",
@@ -98,9 +98,9 @@
    "id": "seed-05",
    "label": "yes",
    "why": "bad --root must exit with an error",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.818,
-   "jev_p_v2": 0.963
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.818,
+   "judge_p_v2": 0.963
   },
   {
    "file": "scripts/truth_check.py",
@@ -113,9 +113,9 @@
    "id": "seed-07",
    "label": "yes",
    "why": "non-200 sitemap must raise",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.778,
-   "jev_p_v2": 0.881
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.778,
+   "judge_p_v2": 0.881
   },
   {
    "file": "scripts/truth_check.py",
@@ -128,9 +128,9 @@
    "id": "seed-09",
    "label": "yes",
    "why": "path safety check for a command's write target",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.881,
-   "jev_p_v2": 0.971
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.881,
+   "judge_p_v2": 0.971
   },
   {
    "file": "scripts/truth_check.py",
@@ -143,9 +143,9 @@
    "id": "seed-10",
    "label": "yes",
    "why": "crawl error must FAIL the install check",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.653,
-   "jev_p_v2": 0.564
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.653,
+   "judge_p_v2": 0.564
   },
   {
    "file": "scripts/truth_check.py",
@@ -158,9 +158,9 @@
    "id": "seed-11",
    "label": "no",
    "why": "HTTP retry policy",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.47,
-   "jev_p_v2": 0.134
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.47,
+   "judge_p_v2": 0.134
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -173,9 +173,9 @@
    "id": "seed-12",
    "label": "yes",
    "why": "org redaction switch before a row is stored",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.867,
-   "jev_p_v2": 0.986
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.867,
+   "judge_p_v2": 0.986
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -188,9 +188,9 @@
    "id": "seed-13",
    "label": "yes",
    "why": "redaction result returned to the caller",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.167,
-   "jev_p_v2": 0.224
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.167,
+   "judge_p_v2": 0.224
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -203,9 +203,9 @@
    "id": "seed-14",
    "label": "no",
    "why": "engine load cache",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.624,
-   "jev_p_v2": 0.681
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.624,
+   "judge_p_v2": 0.681
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -218,9 +218,9 @@
    "id": "seed-15",
    "label": "no",
    "why": "engine load cache",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.563,
-   "jev_p_v2": 0.296
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.563,
+   "judge_p_v2": 0.296
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -233,9 +233,9 @@
    "id": "seed-16",
    "label": "no",
    "why": "reports which engine is active",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.47,
-   "jev_p_v2": 0.295
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.47,
+   "judge_p_v2": 0.295
   },
   {
    "file": "src/hotato/cloud/redact.py",
@@ -248,9 +248,9 @@
    "id": "seed-17",
    "label": "no",
    "why": "diagnostic string",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.324,
-   "jev_p_v2": 0.502
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.324,
+   "judge_p_v2": 0.502
   },
   {
    "file": "ci/action/gate.py",
@@ -263,9 +263,9 @@
    "id": "seed-18",
    "label": "no",
    "why": "config default",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.47,
-   "jev_p_v2": 0.502
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.47,
+   "judge_p_v2": 0.502
   },
   {
    "file": "ci/action/gate.py",
@@ -278,9 +278,9 @@
    "id": "seed-19",
    "label": "yes",
    "why": "the gate's pass/fail exit code",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.15,
-   "jev_p_v2": 0.166
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.15,
+   "judge_p_v2": 0.166
   },
   {
    "file": "ci/action/gate.py",
@@ -293,9 +293,9 @@
    "id": "seed-20",
    "label": "no",
    "why": "old-version compatibility routing",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.379,
-   "jev_p_v2": 0.707
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.379,
+   "judge_p_v2": 0.707
   },
   {
    "file": "ci/action/gate.py",
@@ -308,9 +308,9 @@
    "id": "seed-21",
    "label": "yes",
    "why": "record consistency check refuses a mismatch",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.652,
-   "jev_p_v2": 0.967
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.652,
+   "judge_p_v2": 0.967
   },
   {
    "file": "ci/action/gate.py",
@@ -323,9 +323,9 @@
    "id": "seed-22",
    "label": "yes",
    "why": "required input must raise",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.818,
-   "jev_p_v2": 0.971
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.818,
+   "judge_p_v2": 0.971
   },
   {
    "file": "ci/action/gate.py",
@@ -338,9 +338,9 @@
    "id": "seed-23",
    "label": "no",
    "why": "install source routing",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.533,
-   "jev_p_v2": 0.594
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.533,
+   "judge_p_v2": 0.594
   },
   {
    "file": "src/hotato/scangate.py",
@@ -353,9 +353,9 @@
    "id": "seed-24",
    "label": "no",
    "why": "better vs same wording",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.296,
-   "jev_p_v2": 0.501
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.296,
+   "judge_p_v2": 0.501
   },
   {
    "file": "src/hotato/scangate.py",
@@ -368,9 +368,9 @@
    "id": "seed-25",
    "label": "yes",
    "why": "negative tolerance must raise",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.799,
-   "jev_p_v2": 0.971
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.799,
+   "judge_p_v2": 0.971
   },
   {
    "file": "src/hotato/scangate.py",
@@ -383,9 +383,9 @@
    "id": "seed-26",
    "label": "no",
    "why": "display of unmatched names",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.27,
-   "jev_p_v2": 0.35
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.27,
+   "judge_p_v2": 0.35
   },
   {
    "file": "src/hotato/scangate.py",
@@ -398,9 +398,9 @@
    "id": "seed-27",
    "label": "no",
    "why": "sort order",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.322,
-   "jev_p_v2": 0.247
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.322,
+   "judge_p_v2": 0.247
   },
   {
    "file": "src/hotato/scangate.py",
@@ -413,9 +413,9 @@
    "id": "seed-28",
    "label": "yes",
    "why": "malformed previous run must raise",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.868,
-   "jev_p_v2": 0.986
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.868,
+   "judge_p_v2": 0.986
   },
   {
    "file": "src/hotato/scangate.py",
@@ -428,9 +428,9 @@
    "id": "seed-29",
    "label": "no",
    "why": "data shaping",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.225,
-   "jev_p_v2": 0.149
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.225,
+   "judge_p_v2": 0.149
   },
   {
    "file": "scripts/release_notes.py",
@@ -443,9 +443,9 @@
    "id": "seed-30",
    "label": "no",
    "why": "stdin vs file input",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.409,
-   "jev_p_v2": 0.203
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.409,
+   "judge_p_v2": 0.203
   },
   {
    "file": "scripts/release_notes.py",
@@ -458,9 +458,9 @@
    "id": "seed-31",
    "label": "no",
    "why": "__main__ dispatch",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.409,
-   "jev_p_v2": 0.042
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.409,
+   "judge_p_v2": 0.042
   },
   {
    "file": "scripts/release_notes.py",
@@ -473,9 +473,9 @@
    "id": "seed-32",
    "label": "no",
    "why": "release-notes section selection",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.247,
-   "jev_p_v2": 0.12
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.247,
+   "judge_p_v2": 0.12
   },
   {
    "file": "scripts/release_notes.py",
@@ -488,9 +488,9 @@
    "id": "seed-33",
    "label": "no",
    "why": "section end index",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.184,
-   "jev_p_v2": 0.054
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.184,
+   "judge_p_v2": 0.054
   },
   {
    "file": "scripts/release_notes.py",
@@ -503,9 +503,9 @@
    "id": "seed-35",
    "label": "no",
    "why": "success exit of a notes printer",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.652,
-   "jev_p_v2": 0.778
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.652,
+   "judge_p_v2": 0.778
   },
   {
    "file": "scripts/render_banner.py",
@@ -518,9 +518,9 @@
    "id": "seed-36",
    "label": "no",
    "why": "tool directory lookup",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.409,
-   "jev_p_v2": 0.15
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.409,
+   "judge_p_v2": 0.15
   },
   {
    "file": "scripts/render_banner.py",
@@ -533,9 +533,9 @@
    "id": "seed-37",
    "label": "no",
    "why": "delegation",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.185,
-   "jev_p_v2": 0.271
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.185,
+   "judge_p_v2": 0.271
   },
   {
    "file": "scripts/render_banner.py",
@@ -548,9 +548,9 @@
    "id": "seed-39",
    "label": "no",
    "why": "tool directory lookup",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.471,
-   "jev_p_v2": 0.15
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.471,
+   "judge_p_v2": 0.15
   },
   {
    "file": "scripts/render_banner.py",
@@ -563,9 +563,9 @@
    "id": "seed-41",
    "label": "no",
    "why": "tool directory lookup",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.471,
-   "jev_p_v2": 0.121
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.471,
+   "judge_p_v2": 0.121
   },
   {
    "file": "scripts/build_cli_doc.py",
@@ -578,9 +578,9 @@
    "id": "seed-42",
    "label": "yes",
    "why": "doc example check rejects a non-hotato command",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.68,
-   "jev_p_v2": 0.732
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.68,
+   "judge_p_v2": 0.732
   },
   {
    "file": "scripts/build_cli_doc.py",
@@ -593,9 +593,9 @@
    "id": "seed-44",
    "label": "no",
    "why": "sentence trimming",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.296,
-   "jev_p_v2": 0.076
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.296,
+   "judge_p_v2": 0.076
   },
   {
    "file": "scripts/build_cli_doc.py",
@@ -608,9 +608,9 @@
    "id": "seed-46",
    "label": "no",
    "why": "list filter for docs",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.204,
-   "jev_p_v2": 0.096
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.204,
+   "judge_p_v2": 0.096
   },
   {
    "file": "scripts/build_cli_doc.py",
@@ -623,9 +623,9 @@
    "id": "seed-47",
    "label": "no",
    "why": "sentence trimming",
-   "source": "seeded mutant on origin/main 07f8f528 (verify-kit mutcheck.candidates, all lines)",
-   "jev_p_v1": 0.271,
-   "jev_p_v2": 0.048
+   "source": "seeded mutant on origin/main 07f8f528 (mutcheck.candidates, all lines)",
+   "judge_p_v1": 0.271,
+   "judge_p_v2": 0.048
   }
  ]
 }

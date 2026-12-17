@@ -48,6 +48,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 | Echo on the caller channel | `backgroundSpeechDenoisingPlan.smartDenoisingPlan.enabled` | `denoising_mode` | | |
 
 - Names and defaults come from each platform's public docs, read 7 Dec 2026. The source cites each one.
+- `SpeechTimeoutUserTurnStopStrategy` is not Pipecat's default. The setting applies only to a bot that uses that strategy.
 - The step is hotato's: one bounded move per round.
 - The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
 

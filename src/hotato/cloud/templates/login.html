@@ -24,7 +24,7 @@
   <p><button type="submit">Email me a sign-in link</button></p>
 </form>
 {% endif %}
-{% if sso_ready %}
+{% if sso_login %}
 <p><a href="/sso?next={{ next|urlencode }}">Sign in with SSO</a></p>
 {% endif %}
 {% if invite_only %}

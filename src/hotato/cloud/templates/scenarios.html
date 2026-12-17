@@ -3,8 +3,8 @@
 {% block title %}Scenarios - {{ project.name }} - hotato{% endblock %}
 {% block body %}
 <h1>Scenarios</h1>
-<p class="sub">A scenario is one simulated caller: a persona, a goal or script, the outcome you expect and the checks that judge it. Pick scenarios and run them against your agent now or on a schedule; each call lands on a run page with its two-channel timeline, measured timing and verdicts.</p>
-<nav class="main" aria-label="Scenarios">
+<p class="sub">Choose a caller and the checks your agent must pass. Chat runs check replies. Phone runs measure timing on the recording.</p>
+<nav class="main case-tabs" aria-label="Scenarios">
   {% set base = '/p/' ~ project.id ~ '/scenarios' %}
   <a href="{{ base }}" {% if tab == 'scenarios' %}aria-current="page"{% endif %}>Scenarios ({{ n_scenarios }})</a>
   <a href="{{ base }}?tab=redteam" {% if tab == 'redteam' %}aria-current="page"{% endif %}>Red-team ({{ n_redteam }})</a>
@@ -24,15 +24,16 @@
 <form method="post" action="{{ base }}/run">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
 <input type="hidden" name="tab" value="{{ tab }}">
-<div class="card tablewrap"><table>
+<div class="card tablewrap"><table class="stacked case-list">
 <thead><tr>{% if ctx.can_run %}<th><span class="muted">Run</span></th>{% endif %}<th>Name</th><th>Persona</th><th class="num">Expected outcomes</th><th class="num">Checks</th><th class="num">Runs each</th><th>Updated</th></tr></thead><tbody>
 {% for s in shown %}
-<tr>{% if ctx.can_run %}<td><input type="checkbox" class="auto" name="scenario" value="{{ s.id }}" aria-label="Run {{ s.name }}" {% if s.id in run_v.chosen %}checked{% endif %}></td>{% endif %}
-<td><a href="{{ base }}/{{ s.id }}">{{ s.name }}</a></td>
+<tr>{% if ctx.can_run %}<td><input type="checkbox" class="auto" name="scenario" value="{{ s.id }}" aria-label="Run {{ s.name }}" {% if drafts and drafts.get(s.id) %}disabled{% endif %} {% if s.id in run_v.chosen %}checked{% endif %}></td>{% endif %}
+<td><a href="{{ base }}/{{ s.id }}">{{ s.name }}</a>
+{% if drafts and drafts.get(s.id) %}<span class="chip unknown">Draft</span><div class="muted">{{ drafts[s.id] }}</div>{% endif %}</td>
 <td>{% if s.persona_ref %}<span class="chip">library</span> {{ s.persona.split('. ')[0] }}{% else %}<span class="chip">custom</span> {{ s.persona[:80] }}{% endif %}</td>
-<td class="num">{{ s.success_criteria|length }}</td>
-<td class="num">{{ (s.forbidden|length) + (s.expected_tool_calls|length) }}</td>
-<td class="num">{{ s.repeat }}</td><td>{{ fmt_ts(s.updated_at) }}</td></tr>
+<td class="num" data-label="Expected outcomes">{{ s.success_criteria|length }}</td>
+<td class="num" data-label="Other checks">{{ (s.forbidden|length) + (s.expected_tool_calls|length) }}</td>
+<td class="num" data-label="Runs each">{{ s.repeat }}</td><td data-label="Updated">{{ fmt_ts(s.updated_at) }}</td></tr>
 {% endfor %}</tbody></table></div>
 {% if ctx.can_run %}
 <fieldset class="card"><legend><h2 class="nm">Run the selected scenarios now</h2></legend>
@@ -40,8 +41,10 @@
 {{ target_fields('run-', run_v, kinds, needs, saved, project) }}
 <div class="inline">
   <div><label for="run-dur">Max duration per call, seconds ({{ min_dur }} to {{ max_dur }})</label><input id="run-dur" name="max_duration_s" type="number" min="{{ min_dur }}" max="{{ max_dur }}" value="{{ run_v.max_duration_s }}" required></div>
-  <div class="fit"><button type="submit">Run selected</button></div>
+  <div><label for="run-rep">Repeat each scenario (1 to {{ max_repeats }}, blank for its own)</label><input id="run-rep" name="repeat" type="number" min="1" max="{{ max_repeats }}" value="{{ run_v.repeat }}"></div>
+  <div class="fit">{% if pending %}<input type="hidden" name="confirm" value="1"><button type="submit">Start {{ pending }} call{{ 's' if pending != 1 }}</button>{% else %}<button type="submit">Run selected</button>{% endif %}</div>
 </div>
+{% if pending %}<p class="ok" role="status">This run makes {{ pending }} call{{ 's' if pending != 1 }}. Press Start to begin.</p>{% endif %}
 <p class="muted nm">A shipped persona or probe drives its own scripted caller; a custom persona says the goal's lines in order. A run holds at most {{ max_cases }} calls.</p>
 </fieldset>
 {% endif %}
@@ -51,8 +54,8 @@
 {% if kind == 'redteam' %}<h2>No red-team probes yet</h2>
 <p class="muted">Add a probe from the library below: each one tries a prompt injection, a jailbreak, a data leak or a policy bypass, and is scored by its shipped assertion pack.</p>
 {% else %}<h2>No scenarios yet</h2>
-<p class="muted">Start from a persona in the library, write a custom one, generate a set from your agent's prompt, or import <code>hotato test run</code> case files.</p>
-{% if ctx.can_run %}<p class="actions"><a class="btn" href="{{ base }}?tab=personas">Browse personas</a> <a class="btn secondary" href="{{ base }}/generate">Generate from prompt</a> <a class="btn secondary" href="{{ base }}?tab=import">Import YAML</a></p>{% endif %}{% endif %}
+<p class="muted">Start from a persona in the library, write a custom one, generate a set from your agent's prompt, or import a saved test.</p>
+{% if ctx.can_run %}<p class="actions"><a class="btn" href="{{ base }}?tab=personas">Browse personas</a> <a class="btn secondary" href="{{ base }}/generate">Generate from prompt</a> <a class="btn secondary" href="{{ base }}?tab=import">Import files</a></p>{% endif %}{% endif %}
 </div>
 {% endif %}
 {% if kind == 'redteam' %}
@@ -70,7 +73,7 @@
 {% elif tab == 'personas' %}
 <section class="card" aria-labelledby="per"><h2 id="per">Persona library</h2>
 <p class="muted">Seeded scripted callers shipped with hotato. The same persona and seed say the same words on every run, so a result is reproducible.</p>
-<div class="tablewrap"><table><thead><tr><th>Persona</th><th>Expectation</th><th>What it tests</th><th></th></tr></thead><tbody>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Persona</th><th>Expectation</th><th>What it tests</th><th></th></tr></thead><tbody>
 {% for p in personas %}<tr><td><strong>{{ p.title }}</strong></td><td><span class="chip">{{ labels.get(p.category, p.category) }}</span></td><td>{{ p.tests }}</td>
 <td>{% if ctx.can_run %}<a class="btn secondary" href="{{ base }}/new?kind=scenario&amp;source={{ p.id|urlencode }}">Create scenario</a>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
@@ -78,24 +81,32 @@
 </section>
 
 {% elif tab == 'import' %}
-<section class="card" aria-labelledby="exp"><h2 id="exp">Export</h2>
-<p>Every scenario is a <code>hotato test run</code> case file. Download them all, unzip, and run the same set from the CLI or CI:</p>
-<pre>hotato test run scenarios/ --agent vapi:ASSISTANT_ID</pre>
-<p class="actions"><a class="btn" href="{{ base }}/export.zip">Download all as YAML</a> <a class="btn secondary" href="{{ base }}/export.zip?kind=redteam">Red-team probes only</a></p>
-</section>
 {% if ctx.can_run %}
-<section class="card" aria-labelledby="imp"><h2 id="imp">Import</h2>
+<section class="card case-import" aria-labelledby="imp"><h2 id="imp">Import scenarios</h2>
+<p>Choose saved YAML or JSON cases. For a full <code>hotato import</code> suite, select its index, tests and caller scripts together.</p>
 <form method="post" action="{{ base }}/import" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <label for="cases_file">A case file (.yaml, .yml or .json)</label>
-  <input id="cases_file" name="cases_file" type="file" accept=".yaml,.yml,.json">
-  <label for="cases_text">Or paste one case, or a list of cases</label>
-  <textarea id="cases_text" name="cases_text" class="code" spellcheck="false">{{ import_text or '' }}</textarea>
-  <p><button type="submit">Import</button></p>
+  <label for="cases_file">Saved cases or suite.json</label>
+  <input id="cases_file" name="cases_file" type="file" accept=".yaml,.yml,.json" multiple>
+  <div class="grid">
+    <div><label for="suite_tests">Tests from tests/ (*.test.json)</label>
+    <input id="suite_tests" name="cases_file" type="file" accept=".json" multiple></div>
+    <div><label for="suite_scripts">Caller scripts from scenarios/ (*.scenario.json)</label>
+    <input id="suite_scripts" name="cases_file" type="file" accept=".json" multiple></div>
+  </div>
+  <details{% if import_text %} open{% endif %}><summary>Paste a case or a list instead</summary>
+  <label for="cases_text">YAML or JSON</label>
+  <textarea id="cases_text" name="cases_text" rows="5" class="mono" spellcheck="false">{{ import_text or '' }}</textarea>
+  </details>
+  <p class="actions"><button type="submit">Import</button> <span class="muted">Up to 200 cases and 500 KB in total.</span></p>
 </form>
-<p class="muted nm">Keys: name, persona, goal, success_criteria, forbidden, expected_tool_calls, max_turns, repeat, variables. A persona text equal to a library persona or probe links the scenario to it; a name already in use gets a number.</p>
+<p class="muted nm">A test supplies checks. A script supplies caller lines. Missing words or checks leave a draft for you to edit. Mock responses never count as evidence. Only the files you supply are read.</p>
 </section>
 {% endif %}
+<section class="card" aria-labelledby="exp"><h2 id="exp">Export</h2>
+<p>Unzip the download and check the file format with <code>hotato scenario validate scenarios/</code>. Run the cases here from the Scenarios list.</p>
+<p class="actions"><a class="btn secondary" href="{{ base }}/export.zip">Download all as YAML</a> <a class="btn secondary" href="{{ base }}/export.zip?kind=redteam">Red-team probes only</a></p>
+</section>
 
 {% elif tab == 'schedule' %}
 <section class="card" aria-labelledby="sch"><h2 id="sch">Scheduled runs</h2>

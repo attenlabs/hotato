@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from . import audit, export, oidc, redact, retention
+from . import audit, export, oidc, redact, retention, saml
 from . import db as m
 from .deps import AUDIT_ROLES, ROLES, csrf_guard, get_db, owner_now, redirect, render, require_user
 
@@ -31,6 +31,7 @@ def install(app) -> None:
     """Routes and the audit middleware; the one call app.py makes."""
     app.include_router(router)
     app.include_router(oidc.router)
+    app.include_router(saml.router)
     app.add_middleware(audit.AuditMiddleware, state_getter=lambda: app.state)
 
 
@@ -286,6 +287,10 @@ def sso_state(org_id: str, request: Request, action: str = Form(""),
     if action in ("enable", "enforce") and not conn.last_test_ok:
         return _page(request, db, org, user, 400,
                      error="Run Test sign-in and see it pass before turning SSO on.")
+    saml_is_on = ("SAML sign-on is on. Turn it off first: a workspace has one "
+                  "sign-on method.")
+    if action in ("enable", "enforce") and saml.active_here(db, org.id):
+        return _page(request, db, org, user, 400, error=saml_is_on)
     if action == "enforce" and not oidc.verified_domains(db, org.id):
         return _page(request, db, org, user, 400,
                      error="Verify at least one domain before requiring SSO.")
@@ -301,7 +306,11 @@ def sso_state(org_id: str, request: Request, action: str = Form(""),
     else:
         raise HTTPException(400, "unknown action")
     conn.updated_at, conn.updated_by = m.utcnow(), user.id
-    db.commit()
+    try:
+        db.commit()
+    except saml.BothMethodsOn:      # SAML was turned on since the check above
+        db.rollback()
+        return _page(request, db, org, user, 400, error=saml_is_on)
     return _back(org, "sso", notice)
 
 
@@ -356,6 +365,8 @@ def domain_delete(org_id: str, did: str, user=Depends(require_user),
                   db: DbSession = Depends(get_db)):
     org = owner_org(org_id, user, db)
     row = _domain(db, org, did)
+    if row.verified_domain:
+        oidc.forget_domain(db, org.id, row.verified_domain)
     db.delete(row)
     conn = db.get(m.SsoConnection, org.id)
     db.flush()

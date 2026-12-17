@@ -26,9 +26,11 @@ from . import (
     callview,
     comments,
     connections,
+    dashboards,
     jobs,
     monitoring,
     queries,
+    repeats,
     schemas,
     simrun,
     testset,
@@ -41,6 +43,7 @@ from . import rules as rules_mod
 from .account import check_new_password
 from .api import _json_body
 from .deps import (
+    ADDRESS_LIMIT,
     ANON_COOKIE,
     PROJECT_ROLES,
     ROLES,
@@ -175,7 +178,7 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
     request.state.sign_in_email = email   # the audit log names a failed sign-in by it
     refuse_without_sso(db, email, safe_next(next))   # before the password is looked at
     ip_key, em_key = f"login-ip:{client_ip(request)}", "login-em:" + sha256_hex(email)[:40]
-    if throttled(db, ip_key, 20, 15) or throttled(db, em_key, 8, 15):
+    if throttled(db, ip_key, *ADDRESS_LIMIT) or throttled(db, em_key, 8, 15):
         return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
     u = db.scalar(select(m.User).where(m.User.email == email))
@@ -508,6 +511,9 @@ def _base(request, ctx: ProjectCtx, user, db, section, **extra):
 @router.get("/p/{pid}/")
 def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
              user=Depends(require_user), db: DbSession = Depends(get_db)):
+    first = None if request.query_params.get("overview") else dashboards.home_path(db, ctx.project.id)
+    if first:    # an owner chose a dashboard as the project's first page
+        return redirect(first)
     ov = queries.overview(db, ctx.project.id)
     n_samples = sample_calls(db, ctx)
     # the sample calls are the demo's, not the customer's: they never stand in
@@ -639,9 +645,17 @@ def tests(request: Request, page: int = 1, ctx: ProjectCtx = Depends(project_ctx
     rows = db.scalars(q.order_by(m.TestRun.started_at.desc()).offset((page - 1) * 50).limit(50)).all()
     sims = {s.test_run_pk: s for s in db.scalars(select(m.SimRun).where(
         m.SimRun.test_run_pk.in_([r.id for r in rows])))} if rows else {}
+    # Use one snapshot for both counts, including while a run is still in progress.
+    judged = {}
+    if sims:
+        sc = m.SimCase
+        judged = {pk: (passed, total) for pk, passed, total in db.execute(
+            select(sc.test_run_pk, func.count().filter(sc.status == "passed"), func.count())
+            .where(sc.test_run_pk.in_(sims), sc.status.in_(simrun.CASE_JUDGED))
+            .group_by(sc.test_run_pk))}
     return render(request, "tests.html", **_base(
         request, ctx, user, db, "tests", rows=rows, page=page, pages=max(1, -(-total // 50)),
-        sims=sims, skipped=jobs.recent(db, ctx.project.id, jobs.SCHEDULE, "skipped")
+        sims=sims, judged=judged, skipped=jobs.recent(db, ctx.project.id, jobs.SCHEDULE, "skipped")
         if page == 1 else []))
 
 
@@ -669,8 +683,10 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
         cases = sorted(cases, key=lambda c: order.get(c.id, 0))
     reasons = {c.id: turns.reason(_verdicts(c)) for c in cases}
     statuses = [s.status for s in sim_cases.values()]
+    rep_tests = repeats.tests_of_run(db, r)
     return render(request, "testrun.html", **_base(
         request, ctx, user, db, "tests", run=r, cases=cases, sim=sim, sim_cases=sim_cases,
+        rep_tests=rep_tests, rep_summary=repeats.summary(rep_tests),
         reasons=reasons, n_judged=sum(1 for s in statuses if s in simrun.CASE_JUDGED),
         n_completed=statuses.count("completed"),
         run_evals=run_eval_summary(db, ctx, cases, sim_cases)))
@@ -2252,6 +2268,7 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     settings = request.app.state.settings
     rows = testset.items(db, ctx.project.id)
     runs = testset.latest_runs(db, ctx.project.id)
+    set_runs = repeats.set_runs(db, ctx.project.id)
     last = {}
     if runs:
         last = {c.case_id: c for c in db.scalars(select(m.TestCaseRow).where(
@@ -2271,7 +2288,8 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
         verify_cmd=testset.verify_command, repo_dir=testset.REPO_DIR,
         has_bundle={it.id: bool(testset.bundle_dir(settings, it)) for it in rows},
         expect_text=testset.EXPECT_TEXT, can_write=ctx.can_run,
-        gone=gone_sources(db, ctx, rows)))
+        set_runs=set_runs, groups=repeats.groups(db, ctx.project.id),
+        max_repeats=repeats.MAX_REPEATS, gone=gone_sources(db, ctx, rows)))
 
 
 @router.post("/p/{pid}/testset/run", dependencies=[Depends(csrf_guard)])
@@ -2349,7 +2367,7 @@ def samples_remove(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
 
 from sqlalchemy.exc import IntegrityError  # noqa: E402
 
-from . import evaluators, review, simcases  # noqa: E402
+from . import evaluators, review, scenario_files, simcases  # noqa: E402
 from .deps import is_demo, member_ctx  # noqa: E402
 
 SCENARIO_TABS = ("scenarios", "redteam", "personas", "import", "schedule")
@@ -2390,6 +2408,7 @@ def _scenarios_ctx(request, ctx, user, db, tab, **extra):
         tv["ws_url"] = sched.target.get("url", "")
     c = _base(
         request, ctx, user, db, "scenarios", tab=tab, rows=rows,
+        drafts={r.id: scenario_files.draft_reason(simcases.scenario_snapshot(r)) for r in rows},
         shown=[r for r in rows if r.kind == ("redteam" if tab == "redteam" else "scenario")],
         n_scenarios=sum(1 for r in rows if r.kind == "scenario"),
         n_redteam=sum(1 for r in rows if r.kind == "redteam"),
@@ -2400,11 +2419,11 @@ def _scenarios_ctx(request, ctx, user, db, tab, **extra):
                                       simcases.DEFAULT_DURATION_S),
                chosen=list(sched.scenario_ids or []) if sched else []),
         run_v={"target_kind": "", "max_duration_s": str(simcases.DEFAULT_DURATION_S),
-               "chosen": []},
+               "chosen": [], "repeat": ""}, max_repeats=repeats.MAX_REPEATS,
         sched=sched, cadences=simrun.SCENARIO_CADENCES, min_dur=simcases.MIN_DURATION_S,
         max_dur=simcases.MAX_DURATION_S, max_cases=simcases.MAX_CASES,
         minutes_left=None if left is None else round(left / 60.0, 1),
-        error=None, notice=request.query_params.get("notice"),
+        error=None, pending=None, notice=request.query_params.get("notice"),
         tool_lines=simcases.tool_lines)
     c.update(extra)
     return c
@@ -2418,9 +2437,12 @@ def scenarios(request: Request, tab: str = "scenarios", ctx: ProjectCtx = Depend
 
 
 def _editor(request, ctx, user, db, scenario, values, *, error=None, status=200):
+    from .scenario_checks import judge_configured
     kind = values.get("kind") or "scenario"
     return render(request, "scenario.html", status, **_base(
         request, ctx, user, db, "scenarios", scenario=scenario, v=values, error=error,
+        local_judge=judge_configured(),
+        draft=scenario_files.draft_reason(simcases.scenario_snapshot(scenario)) if scenario else "",
         library=simcases.personas() if kind == "scenario" else simcases.probes(),
         labels=simcases.CATEGORY_LABELS, kinds=simcases.SCENARIO_KINDS,
         custom=simcases.CUSTOM, max_count=simcases.MAX_COUNT,
@@ -2494,8 +2516,7 @@ def _case_file_name(name: str) -> str:
 @router.get("/p/{pid}/scenarios/export.zip")
 def scenarios_export(request: Request, kind: str = "", ctx: ProjectCtx = Depends(project_ctx),
                      db: DbSession = Depends(get_db)):
-    """Every scenario as a ``hotato test run`` case file, one per file, in a zip
-    whose folder ``hotato test run scenarios/ --agent ...`` reads."""
+    """One YAML case per scenario, under scenarios/ in the archive."""
     import io
     import zipfile
     buf, used = io.BytesIO(), set()
@@ -2516,20 +2537,26 @@ async def scenarios_import(request: Request, ctx: ProjectCtx = Depends(member_ct
                            user=Depends(require_user), db: DbSession = Depends(get_db)):
     form = await request.form()
     text = str(form.get("cases_text") or "")
-    upload = form.get("cases_file")
-    if hasattr(upload, "read") and getattr(upload, "filename", ""):
-        raw = await upload.read(simcases.MAX_IMPORT_BYTES + 1)
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            text = None
     try:
-        if text is None:
-            raise simcases.FormError("The uploaded file is not UTF-8 text.")
-        specs = simcases.parse_cases_text(text, "import")
+        texts = [text] if text.strip() else []
+        remaining = simcases.MAX_IMPORT_BYTES - len(text.encode("utf-8"))
+        for picked in form.getlist("cases_file"):
+            if not hasattr(picked, "read") or not getattr(picked, "filename", ""):
+                continue
+            if remaining < 0 or len(texts) >= 2 * simcases.MAX_IMPORT + 1:
+                raise simcases.FormError("Choose up to 200 cases and 500 KB in total.")
+            raw = await picked.read(remaining + 1)
+            remaining -= len(raw)
+            if remaining < 0:
+                raise simcases.FormError("The selected files and text exceed 500 KB.")
+            try:
+                texts.append(raw.decode("utf-8-sig"))
+            except UnicodeDecodeError:
+                raise simcases.FormError("Use UTF-8 text for every file.") from None
+        specs = simcases.parse_case_files(texts)
     except simcases.FormError as exc:
         return render(request, "scenarios.html", 400, **_scenarios_ctx(
-            request, ctx, user, db, "import", error=str(exc), import_text=text or ""))
+            request, ctx, user, db, "import", error=str(exc), import_text=text[:simcases.MAX_IMPORT_BYTES]))
     taken = set(db.scalars(select(m.Scenario.name).where(
         m.Scenario.project_id == ctx.project.id)))
     for spec in specs:
@@ -2570,19 +2597,24 @@ async def scenarios_run(request: Request, ctx: ProjectCtx = Depends(member_ctx),
     tab = str(form.get("tab") or "scenarios")
     tab = tab if tab in ("scenarios", "redteam") else "scenarios"
     run_v = dict(_target_values(form), max_duration_s=str(form.get("max_duration_s") or ""),
-                 chosen=form.getlist("scenario"))
+                 chosen=form.getlist("scenario"), repeat=str(form.get("repeat") or ""))
     try:
+        rep = repeats.parse_repeat(form.get("repeat"), blank_ok=True)
         target = _run_target(request, db, ctx, form)
-        tr = simrun.create_scenario_run(db, ctx.project, user.id, target,
-                                        _chosen(db, ctx, form.getlist("scenario")),
-                                        _duration(form))
-    except simcases.FormError as exc:
+        chosen = _chosen(db, ctx, form.getlist("scenario"))
+        tr = simrun.create_scenario_run(db, ctx.project, user.id, target, chosen,
+                                        _duration(form), rep)
+    except (simcases.FormError, repeats.RepeatError) as exc:
         db.rollback()
         return render(request, "scenarios.html", 400, **_scenarios_ctx(
             request, ctx, user, db, tab, error=str(exc), run_v=run_v))
     db.rollback()  # validated; the 402 check runs before anything is stored
-    tr = simrun.create_scenario_run(db, ctx.project, user.id, target,
-                                    _chosen(db, ctx, form.getlist("scenario")), _duration(form))
+    if rep and not form.get("confirm"):   # the total, before anything starts
+        total = sum(simrun.scenario_calls(s, rep) for s in chosen)
+        return render(request, "scenarios.html", **_scenarios_ctx(
+            request, ctx, user, db, tab, run_v=run_v, pending=total))
+    tr = simrun.create_scenario_run(db, ctx.project, user.id, target, chosen,
+                                    _duration(form), rep)
     db.commit()
     request.app.state.executor.submit(request.app.state, tr.id)
     return redirect(f"/p/{ctx.project.id}/tests/{tr.id}")

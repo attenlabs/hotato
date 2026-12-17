@@ -405,7 +405,8 @@ CONTENT_KEYS = frozenset(
         "ai.prompt.tools", "ai.prompt.toolChoice", "ai.response.reasoning",
         "ai.result.text", "ai.result.object", "ai.result.toolCalls",
         "tool.parameters", "events", "prompt", "user_prompt", "asr.transcript.partial",
-        "input", "system", "tools", "text",
+        "input", "system", "tools", "text", "exception.message", "exception.stacktrace",
+        "error_message", "status.message", "arguments", "result",
     ]
 )
 CONTENT_PREFIXES: Tuple[str, ...] = (
@@ -560,6 +561,35 @@ def map_fields(attrs: dict, *, step: Optional[str] = None,
     return values, sources
 
 
+def _tool_error_text(attrs, out, include_content):
+    """Keep evidence of a failure and of withheld text, not the text itself."""
+    from .tool_evidence import _error
+
+    if _error(attrs.get("error_message")):
+        out["failed"] = True
+    if not include_content and ("error_message" in attrs or "status.message" in attrs):
+        out["hotato.error.redacted"] = True
+
+
+def _tool_payload(attrs, out, include_content):
+    """Lift structured tool fields, not free-form text or a model's messages."""
+    from .tool_evidence import PAYLOAD_KEYS, decode_payload, failed
+
+    _tool_error_text(attrs, out, include_content)
+    for field, keys in PAYLOAD_KEYS.items():
+        for key in keys:
+            value = decode_payload(attrs.get(key))
+            if not isinstance(value, dict):
+                continue
+            # Keep just the failure signal when the receipt itself is private.
+            if field == "result" and failed({"result": value}):
+                out["failed"] = True
+                if not include_content:
+                    out["hotato.error.redacted"] = True
+            if include_content:
+                out.setdefault(field, value)
+
+
 def normalize_span(name: str, attrs: dict, *, scope: str = "",
                    include_content: bool = False) -> dict:
     """One span through the tables. Returns ``{"dialect", "step", "fields",
@@ -578,6 +608,8 @@ def normalize_span(name: str, attrs: dict, *, scope: str = "",
             redacted = True
             continue
         out[k] = v
+    if step == "tool":
+        _tool_payload(attrs, out, include_content)
     for field, key in NORMALIZED_KEYS.items():
         if field in _MODEL_CALL_FIELDS and step in _AGGREGATE_STEPS:
             continue  # a wrapper totals its model calls: never counted twice

@@ -123,7 +123,8 @@ def parse_yaml_text(text: str, path: str) -> Any:
         yaml = None
     if yaml is not None:
         try:
-            docs = [d for d in yaml.safe_load_all(text) if d is not None]
+            from ..yaml_load import load_all
+            docs = [d for d in load_all(yaml, text) if d is not None]
         except Exception as exc:  # yaml.YAMLError and friends
             raise ImportInputError(f"{path}: not valid YAML ({exc})") from exc
         return docs[0] if len(docs) == 1 else docs

@@ -323,11 +323,15 @@ def build(*, incidents: Sequence[Dict[str, Any]], duration_s: Optional[float],
     def of(fault):
         return [e for e in ev if e["fault"] == fault]
 
+    # An event whose length nobody sent leaves the seconds unmeasured (None):
+    # counting it as 0 would show a fault as no time at all.
     def total(items):
-        return round(sum((e["size_s"] or 0.0 for e in items), 0.0), 3)
+        sizes = [e["size_s"] for e in items]
+        return None if None in sizes else round(sum(sizes, 0.0), 3)
 
     def longest(items):
-        return round(max((e["size_s"] or 0.0 for e in items), default=0.0), 3)
+        sizes = [e["size_s"] for e in items]
+        return None if None in sizes else round(max(sizes, default=0.0), 3)
 
     to, mi, da, sl = of(TALK_OVER), of(MISSED), of(DEAD_AIR), of(SLOW)
     yielded = [e for e in ev if e["yielded"]]
@@ -365,12 +369,13 @@ def build(*, incidents: Sequence[Dict[str, Any]], duration_s: Optional[float],
         "talk_over_count": len(to) if stereo else None,
         "talk_over_s": total(to) if stereo else None,
         "talk_over_max_s": longest(to) if stereo else None,
-        "talk_over_rate": (round(total(to) / minutes, 3) if stereo and minutes else None),
+        "talk_over_rate": (round(total(to) / minutes, 3)
+                           if stereo and minutes and total(to) is not None else None),
         "missed_interruption_count": len(mi) if stereo else None,
         "missed_interruption_s": total(mi) if stereo else None,
         "missed_interruption_max_s": longest(mi) if stereo else None,
         "yielded_interruption_count": len(yielded) if stereo else None,
-        "overlap_s": round(total(to) + total(mi) + total(yielded), 3) if stereo else None,
+        "overlap_s": total(to + mi + yielded) if stereo else None,
         "dead_air_count": len(da),
         "dead_air_longest_s": longest(da),
         "longest_silence_s": round(max(gaps, default=0.0), 3),
@@ -613,6 +618,8 @@ def fact_rows(block: Dict[str, Any]) -> List[Dict[str, Any]]:
                 parts.append(f"{block[secs_key]:.2f} s in all")
             if max_key and block.get(max_key):
                 parts.append(f"longest {block[max_key]:.2f} s")
+            elif max_key and max_key in block and block[max_key] is None:
+                parts.append("length not measured")
             value = ", ".join(parts)
         if fault == SLOW:
             # The count is the scanner's response gaps of 2 to 5 s (the CLI's

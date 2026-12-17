@@ -1,0 +1,8 @@
+{% if rep_summary and rep_summary.repeated %}
+<section class="card" aria-labelledby="rep-sum"><h2 id="rep-sum">How often each test passed</h2>
+<p>{{ rep_summary.counts['every'] }} passed every time, {{ rep_summary.counts['some'] }} some of the time, {{ rep_summary.counts['never'] }} never{% if rep_summary.counts['not scored'] %}, {{ rep_summary.counts['not scored'] }} not scored{% endif %}.</p>
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Test</th><th>Result</th><th>Calls</th></tr></thead><tbody>
+{% for t in rep_tests %}<tr><td data-label="Test">{{ t.name }}</td><td data-label="Result">{{ t.tally.words() }}</td>
+<td data-label="Calls">{% for pk in t.case_pks|unique %}<a href="/p/{{ project.id }}/tests/{{ run.id }}/cases/{{ pk }}" aria-label="Repeat {{ loop.index }} of {{ t.name }}">{{ loop.index }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}

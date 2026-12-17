@@ -1,0 +1,50 @@
+{# One widget: its figure, the calls it rests on, the change since the period before, and a table of the same figures. #}
+{% set cfg = w.cfg %}
+{% set base = '/p/' ~ project.id ~ '/dashboards/' ~ d.id %}
+<section class="card w{{ w.width }}" id="w-{{ w.id }}" aria-labelledby="t-{{ w.id }}">
+<h2 id="t-{{ w.id }}">{{ cfg.title }}</h2>
+{% if w.kind == 'broken' %}
+<p class="err" role="note">This widget's settings can no longer be read: {{ w.broken }} Edit it to choose them again, or remove it.</p>
+{% else %}
+<p class="dwhy">{% if cfg.kind == 'fault' %}Calls with this fault{% elif cfg.stat in ('count', 'share') %}{{ figures[cfg.figure] }}: {{ 'share of calls' if cfg.stat == 'share' else 'calls' }} above {{ limit_text(limit_of(cfg)) }}{{ ' s' if cfg.figure.endswith('_s') else '' }}{% else %}{{ figures[cfg.figure] }}, {{ stats[cfg.stat]|lower }}{% endif %}.
+{{ w.period }}, {{ w.span }}{% if cfg.agent %}, agent {{ agent_name(cfg.agent) }}{% endif %}.</p>
+{% if w.kind == 'series' and not tables %}
+{{ w.svg }}
+<p class="small muted">One point per {{ w.group_word }}. A hollow point rests on fewer than {{ min_calls }} calls. A gap is a {{ w.group_word }} no call measured. Each point opens its calls.{% if w.week_note %} {{ w.week_note }}{% endif %}</p>
+{% endif %}
+{% if w.kind != 'agents' %}
+<p class="dbig">{{ w.value }}</p>
+<p class="dwhy">{{ w.rests }}{% if w.link %}. <a href="{{ w.link[0] }}">Open the {{ w.link[1] }} call{{ '' if w.link[1] == 1 else 's' }}</a>{% endif %}</p>
+{% if w.before is not none %}
+{% if not w.before.calls %}<p class="dchg muted">No calls in the period before ({{ w.span_before }}).</p>
+{% else %}<p class="dchg">Before ({{ w.span_before }}): {{ w.before_value }}, {{ w.before_rests }}.
+{% if w.change.ok %}<span class="chip {{ {'up': 'fail', 'down': 'pass', 'same': ''}[w.change.dir] }}">{{ {'up': '&#9650;', 'down': '&#9660;', 'same': '='}[w.change.dir]|safe }} {{ w.change.text }}</span>{% else %}<span class="muted">{{ w.change.text }}</span>{% endif %}</p>{% endif %}
+{% endif %}
+{% endif %}
+{% if w.kind == 'series' %}
+<details{% if tables %} open{% endif %}><summary>Table of these figures</summary>
+<div class="tablewrap"><table class="stacked"><caption class="muted">{{ cfg.title }}</caption><thead><tr><th scope="col">{{ 'Week' if cfg.group == 'week' else 'Day' }}</th><th scope="col" class="num">Figure</th><th scope="col">Rests on</th>{% if w.before is not none %}<th scope="col" class="num">Before</th><th scope="col">Rests on</th>{% endif %}<th scope="col">Calls</th>{% if w.before is not none %}<th scope="col">Calls before</th>{% endif %}</tr></thead><tbody>
+{% for r in w.rows %}<tr><td data-label="{{ 'Week' if cfg.group == 'week' else 'Day' }}">{{ r.full }}</td><td class="num" data-label="Figure">{{ r.value }}</td><td data-label="Rests on">{{ r.rests }}</td>{% if w.before is not none %}<td class="num" data-label="Before">{{ r.before_value }}</td><td data-label="Rests on">{{ r.before_rests }}</td>{% endif %}<td data-label="Calls">{% if r.links.now %}<a href="{{ r.links.now }}">{{ r.link_n.now }} call{{ '' if r.link_n.now == 1 else 's' }}</a>{% else %}-{% endif %}</td>{% if w.before is not none %}<td data-label="Calls before">{% if r.links.before %}<a href="{{ r.links.before }}">{{ r.link_n.before }} call{{ '' if r.link_n.before == 1 else 's' }}</a>{% else %}-{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div></details>
+{% elif w.kind == 'agents' %}
+{% if w.agent_rows %}
+<div class="tablewrap"><table class="stacked"><caption class="muted">{{ cfg.title }}</caption><thead><tr><th scope="col">Agent</th><th scope="col" class="num">Figure</th><th scope="col">Rests on</th>{% if w.before is not none %}<th scope="col" class="num">Before</th><th scope="col">Change</th>{% endif %}<th scope="col">Calls</th></tr></thead><tbody>
+{% for r in w.agent_rows %}<tr><td data-label="Agent">{{ r.agent }}</td><td class="num" data-label="Figure">{{ r.value }}</td><td data-label="Rests on">{{ r.rests }}</td>
+{% if w.before is not none %}<td class="num" data-label="Before">{{ r.before_value }}</td><td data-label="Change">{% if r.change.ok %}<span class="chip {{ {'up': 'fail', 'down': 'pass', 'same': ''}[r.change.dir] }}">{{ {'up': '&#9650;', 'down': '&#9660;', 'same': '='}[r.change.dir]|safe }} {{ r.change.text }}</span>{% else %}<span class="muted">{{ r.change.text }}</span>{% endif %}</td>{% endif %}
+<td data-label="Calls">{% if r.link %}<a href="{{ r.link[0] }}">{{ r.link[1] }} call{{ '' if r.link[1] == 1 else 's' }}</a>{% else %}-{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if w.agent_more %}<p class="small muted">{{ w.agent_more }} more agent{{ '' if w.agent_more == 1 else 's' }} with fewer calls not shown.</p>{% endif %}
+{% else %}<p class="muted">No calls with an agent id in this period.</p>{% endif %}
+{% if w.no_agent %}<p class="small muted">{{ w.no_agent }} call{{ '' if w.no_agent == 1 else 's' }} with no agent id not in this table.</p>{% endif %}
+{% endif %}
+{% endif %}
+{% if ctx.can_run %}
+<details><summary>Change this widget</summary>
+<div class="dtools" role="group" aria-label="Change {{ cfg.title }}">
+{% for dir, label in (('up', 'Move up'), ('down', 'Move down')) %}<form method="post" action="{{ base }}/widgets/{{ w.id }}/move" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="direction" value="{{ dir }}"><button class="secondary" type="submit" aria-label="{{ label }}: {{ cfg.title }}">{{ label }}</button></form>{% endfor %}
+{% for ch, label in (('narrower', 'Narrower'), ('wider', 'Wider')) %}<form method="post" action="{{ base }}/widgets/{{ w.id }}/width" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="change" value="{{ ch }}"><button class="secondary" type="submit" {% if (ch == 'narrower' and w.width == 1) or (ch == 'wider' and w.width == 3) %}disabled{% endif %} aria-label="Make {{ cfg.title }} {{ label|lower }}">{{ label }}</button></form>{% endfor %}
+<a class="btn secondary" href="{{ base }}/widgets/{{ w.id }}/edit" aria-label="Edit {{ cfg.title }}">Edit</a>
+<form method="post" action="{{ base }}/widgets/{{ w.id }}/delete" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit" aria-label="Remove {{ cfg.title }}">Remove</button></form>
+</div></details>
+{% endif %}
+</section>

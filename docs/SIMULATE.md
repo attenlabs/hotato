@@ -312,7 +312,8 @@ response:  200          {"text": "<agent reply>"}
 ```
 
 Extra response keys are ignored; a non-200, a redirect, a non-JSON body, or
-a missing `text` is a loud exit-2 error naming the contract. Local by
+a missing `text` is a loud exit-2 error naming the contract. A response may
+leave out `turn_index`; if it has one, it must be the same integer that was sent. Local by
 default: a host off `localhost`/`127.0.0.1` is refused before any request
 unless you pass `--egress-opt-in` (the same explicit gate the hosted
 diarizer and hosted judge carry).
