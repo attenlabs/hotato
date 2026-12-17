@@ -12,7 +12,6 @@ come from each probe's shipped assertion pack through ``assert_``.
 
 from __future__ import annotations
 
-import ipaddress
 import os
 import re
 import socket
@@ -20,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional
 from urllib.parse import urlsplit
 
+from ..notify import address_is_private as _host_is_private
 from . import turns
 
 TARGET_KINDS = {
@@ -90,14 +90,6 @@ def catalogue_entry(kind: str, ref: str) -> Optional[Dict[str, Any]]:
 
 class FormError(ValueError):
     """A run-form field is missing or invalid; the message names it for the user."""
-
-
-def _host_is_private(host: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return False
-    return not ip.is_global
 
 
 def check_ws_url(url: str, *, private_ok: bool, resolve: bool = False,

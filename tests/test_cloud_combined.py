@@ -349,7 +349,7 @@ def test_create_app_installs_both_features(tmp_path, monkeypatch):
     assert called == [app]
     names = [mw.cls.__name__ if hasattr(mw.cls, "__name__") else str(mw.cls)
              for mw in app.user_middleware]
-    assert "AuditMiddleware" in names and "SsoEnforceMiddleware" in names
+    assert "AuditMiddleware" in names
     assert app.state.rate_limit is not None
     r = TestClient(app).get("/healthz", headers={"X-Request-ID": "abc-1"})
     assert r.status_code == 200 and r.headers["X-Request-ID"] == "abc-1"

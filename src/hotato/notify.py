@@ -24,7 +24,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
+import ipaddress
 import json
+import socket
 import sys
 import time
 import urllib.error
@@ -38,6 +41,7 @@ __all__ = [
     "validate_notify_url",
     "validate_notify_urls",
     "post_notification",
+    "deliver_notification",
     "notify_all",
     "build_payload",
     "sweep_payload",
@@ -111,19 +115,142 @@ def signature_header(body: bytes, secrets: Iterable[str], now: float) -> str:
     return ",".join([f"t={t}"] + [f"v1={x}" for x in sigs])
 
 
+class RedirectRefused(urllib.error.URLError):
+    """The address answered with a redirect. Never followed: a followed 301,
+    302 or 303 turns the POST into a GET and drops the message, and a redirect
+    could aim this server at another host. Where it points is not kept."""
+
+    def __init__(self, code: int):
+        super().__init__(f"the address answered with a redirect (HTTP {code}); "
+                         "redirects are not followed")
+        self.code = code
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise RedirectRefused(code)
+
+    def http_error_308(self, req, fp, code, msg, headers):  # noqa: ANN001
+        # Python 3.9 and 3.10 have no 308 handler; they refused it with a
+        # plain HTTP error that did not say why.
+        raise RedirectRefused(code)
+
+
+_STD_URLOPEN = urllib.request.urlopen
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+# IPv6 ranges whose last 32 bits are the IPv4 address really reached: the
+# NAT64 prefix (RFC 6052) and the old IPv4-compatible form.
+_V4_IN_V6 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
+
+
+def address_is_private(host: str) -> bool:
+    """True for an IP address that is not a public one (loopback, private
+    network, link-local, reserved); False for a public one or a name."""
+    try:
+        ip = ipaddress.ip_address(host.strip("[]").split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if any(ip in net for net in _V4_IN_V6):
+            return not ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF).is_global
+        return not (ip.ipv4_mapped or ip).is_global
+    return not ip.is_global
+
+
+class PrivateAddressRefused(OSError):
+    """The host has a loopback or private-network address. The address itself
+    is not named."""
+
+    def __init__(self) -> None:
+        super().__init__("the host is a loopback or private-network address, "
+                         "which this server does not send to")
+
+
+def _connect_public(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,  # noqa: ANN001
+                    source_address=None):
+    """``socket.create_connection`` that looks the name up once, refuses when
+    any address is private, and connects to the addresses it just checked, so
+    a name that changes between a check and the connection reaches nothing."""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    if any(address_is_private(str(i[4][0])) for i in infos):
+        raise PrivateAddressRefused()
+    last: Optional[OSError] = None
+    for info in infos:
+        try:
+            return socket.create_connection((info[4][0], port), timeout, source_address)
+        except OSError as exc:
+            last = exc
+    raise last or OSError("the host has no address")
+
+
+class _PublicHTTP(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+class _PublicHTTPS(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+def _proxied(req) -> bool:  # noqa: ANN001
+    """The request goes to a proxy the server's operator set, which is the
+    side that looks the name up; the proxy's own address may be private."""
+    return bool(req.has_proxy() or getattr(req, "_tunnel_host", None))
+
+
+class _PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):  # noqa: ANN001
+        return super().http_open(req) if _proxied(req) else self.do_open(_PublicHTTP, req)
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):  # noqa: ANN001
+        return super().https_open(req) if _proxied(req) else self.do_open(_PublicHTTPS, req)
+
+
+_PUBLIC_OPENER = urllib.request.build_opener(_NoRedirect(), _PublicHTTPHandler(),
+                                             _PublicHTTPSHandler())
+
+
+def _open(req, timeout, public_only=False):  # noqa: ANN001
+    """Open ``req`` without following redirects; with ``public_only``, only to
+    a public address. A replacement ``urllib.request.urlopen`` (an embedder's,
+    or a test's) is honoured."""
+    if urllib.request.urlopen is not _STD_URLOPEN:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return (_PUBLIC_OPENER if public_only else _OPENER).open(req, timeout=timeout)
+
+
 def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
-                      secrets: Optional[List[str]] = None) -> bool:
+                      secrets: Optional[List[str]] = None, public_only: bool = False) -> bool:
     """POST ``payload`` as JSON to ``url`` with the repo's ``hotato/<version>``
     User-Agent (the same UA every other outbound request in this repo sends;
     see ``capture.py``/``apply.py``/``inspectcfg.py``).
 
     Fail-open: returns ``False`` and logs one stderr warning on ANY network or
     HTTP-level problem (DNS, connection refused, timeout, a non-2xx response,
-    a body that ``json.dumps`` cannot handle) -- never raises. Returns ``True``
+    a redirect (never followed), a body that ``json.dumps`` cannot handle) --
+    never raises. Returns ``True``
     on a successful delivery (any 2xx response). The URL's scheme is still
     checked first and DOES raise (see :func:`validate_notify_url`): that is a
     usage error, not a delivery failure.
     """
+    return deliver_notification(url, payload, timeout, secrets, public_only) is None
+
+
+def deliver_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
+                         secrets: Optional[List[str]] = None,
+                         public_only: bool = False) -> Optional[str]:
+    """As :func:`post_notification`, but returns None on success and else the
+    reason it failed, in words that name neither a redirect's target nor the
+    secret part of the address. ``public_only`` refuses a host with a loopback
+    or private-network address, checked on the connection itself."""
     validate_notify_url(url)
     try:
         body = json.dumps(payload).encode("utf-8")
@@ -134,7 +261,7 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
         if secrets:
             headers[SIGNATURE_HEADER] = signature_header(body, secrets, time.time())
         req = urllib.request.Request(url, data=body, method="POST", headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout, public_only) as resp:
             _errors.read_bounded_http_body(
                 resp,
                 max_bytes=_HTTP_NOTIFY_RESPONSE_MAX_BYTES,
@@ -143,13 +270,14 @@ def post_notification(url: str, payload: Dict[str, Any], timeout: int = 10,
                     f"{_errors.sanitize_destination(url)}"
                 ),
             )
-        return True
+        return None
     except Exception as exc:  # noqa: BLE001 - fail-open by design; see module docstring
+        reason = _errors.sanitize_destinations_in_text(exc)
         sys.stderr.write(
             f"[notify] {_errors.sanitize_destination(url)}: delivery failed, continuing "
-            f"({_errors.sanitize_destinations_in_text(exc)})\n"
+            f"({reason})\n"
         )
-        return False
+        return reason
 
 
 def notify_all(urls: Optional[Iterable[str]], payload: Dict[str, Any],

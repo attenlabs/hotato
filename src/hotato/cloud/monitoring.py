@@ -291,7 +291,7 @@ def build_destinations(settings, saved: Dict[str, Any], *,
         slack_url=urls.get("slack_url"), teams_url=urls.get("teams_url"),
         webhook_url=urls.get("webhook_url"), pagerduty_key=saved.get("pagerduty_key"),
         email_to=saved.get("email_to"), smtp=_mon.SmtpSettings.from_env(), use_env=False,
-        webhook_secrets=webhook_secrets(saved))
+        webhook_secrets=webhook_secrets(saved), public_only=not settings.private_targets)
     return dest, refused
 
 
@@ -345,8 +345,10 @@ class DbStore:
 
     def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
                  work_dir: str, default_cursor: float, now: dt.datetime, *,
-                 count_usage: bool = True, settings: Any = None, slot: Optional[str] = None):
+                 count_usage: bool = True, settings: Any = None, slot: Optional[str] = None,
+                 progress: Optional[Callable[[int], None]] = None):
         self.db, self.project, self.row, self.now = db, project, row, now
+        self.progress = progress   # told how many calls this run has stored so far
         # a monitor polling every connection keeps one cursor and retry queue per
         # connection (state "cursors" / "pending_by"); the rule state is shared
         self.slot = slot
@@ -425,6 +427,8 @@ class DbStore:
         if self.settings is not None:
             self._keep(ev["call_id"], event)
         self.written += 1
+        if self.progress is not None:
+            self.progress(self.written)
         return ev["call_id"]
 
     def _past_calls_window(self, ev: dict) -> bool:
@@ -649,7 +653,10 @@ def _details_for(fetcher: Optional[Callable], details: Optional[Callable]) -> Op
 def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *,
                 lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
                 resolver: Callable = socket.getaddrinfo, limit: int = MAX_CALLS_PER_RUN,
-                backfill_s: Optional[float] = None, details: Optional[Callable] = None) -> dict:
+                backfill_s: Optional[float] = None, details: Optional[Callable] = None,
+                assistants: Optional[List[str]] = None,
+                progress: Optional[Callable[[int], None]] = None,
+                first_import: bool = False) -> dict:
     """One monitor run of one project, recorded on ``row`` (the caller commits).
     Never raises for a vendor, key or delivery problem: that is the run's error.
     A row with no cursor yet starts ``backfill_s`` back (default one schedule
@@ -660,7 +667,11 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     A monitor on ALL connections (or on none with several saved) pulls each
     saved connection in turn, each from its own cursor, through one rule state:
     a connection whose pull fails is a note, and the run is an error only when
-    every pull failed."""
+    every pull failed.
+
+    ``assistants`` keeps only those agents' calls; ``progress`` hears the count
+    of calls stored so far; ``first_import`` adds the notes a chosen history
+    window needs (what the window cut off)."""
     project = db.get(m.Project, row.project_id)
     settings = state.settings
     base = settings.public_url
@@ -700,13 +711,24 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
     calls = alerts = retry = 0
     errors: List[str] = []
     unconfigured: set = set()
+    raw_listed: Dict[str, int] = {}
+    if first_import:
+        inner = lister or _capture.list_calls
+
+        def lister(stack, creds, since=None, limit=50):  # noqa: F811 - counts what the platform returned
+            got = inner(stack, creds, since=since, limit=limit)
+            raw_listed[stack] = len(got)
+            if since is not None:   # a platform that cannot filter by date still gets the window
+                got = [i for i in got if i.get("created") is None or i["created"] >= since]
+            return got
     for provider, creds, _secret in plans:
         with tempfile.TemporaryDirectory(prefix="hotato-monitor-") as work:
             store = DbStore(db, project, row, work, _epoch(now) - (backfill_s or interval), now,
-                            settings=settings, slot=provider if multi else None)
+                            settings=settings, slot=provider if multi else None,
+                            progress=progress)
             mon = CloudMonitor(
                 provider, store, rules, dest, creds=creds, limit=limit,
-                allow_mono=_mon._is_mono(provider),
+                allow_mono=_mon._is_mono(provider), assistants=assistants,
                 lister=lister, fetcher=fetcher, clock=lambda: _epoch(now), room=room,
                 email_room=max(0, cap - emailed), details=_details_for(fetcher, details),
                 link_for=lambda cid, store=store: f"{base}/p/{project.id}/calls/{store.pk_for(cid)}")
@@ -732,6 +754,9 @@ def run_project(state, db: DbSession, row: m.ProjectMonitor, now: dt.datetime, *
         calls += summary["scored"] + summary["unscored"]
         alerts += summary["alerts"]
         retry += summary["retry"]
+        if first_import and raw_listed.get(provider, 0) >= limit:
+            notes.append(f"the first import stopped at {limit} calls; older calls in the "
+                         "window were left out. Choose a shorter window to reach them")
     notes += [f"a rule sends to {ch} but no {ch} destination is saved"
               for ch in sorted(unconfigured)]
     if retry:
@@ -844,7 +869,8 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
             now: Optional[dt.datetime] = None, *, items: Optional[List[dict]] = None,
             lister: Optional[Callable] = None, fetcher: Optional[Callable] = None,
             resolver: Callable = socket.getaddrinfo, limit: int = PULL_NOW_LIMIT,
-            attempts: int = 0, details: Optional[Callable] = None) -> dict:
+            attempts: int = 0, details: Optional[Callable] = None,
+            first: Optional[dict] = None, progress: Optional[Callable[[int], None]] = None) -> dict:
     """The scheduled monitor's run, started now for one saved connection: the
     "Pull calls now" button (``items`` None: list the calls since the cursor, a
     first pull reaching back 7 days for the newest ``limit``), or the calls an
@@ -862,6 +888,11 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
     ``items`` already failed: the monitor stores the call unscored once its
     fetch attempts run out. Commits. Returns run_project's result.
 
+    ``first`` is the first import's choice, ``{"since": "30d" | "YYYY-MM-DD",
+    "agents": [ids]}``: it applies only while the connection has no cursor yet,
+    reaches back that far (up to :data:`FIRST_IMPORT_LIMIT` calls) and keeps only
+    those agents' calls. ``progress`` hears how many calls are stored so far.
+
     Runs of one project take turns (:func:`project_run_lock`), so each starts
     from the rule state the one before it wrote back."""
     now = _naive_utc(now) or m.utcnow()
@@ -869,11 +900,40 @@ def run_now(state, db: DbSession, project_id: str, provider: str,
     with project_run_lock(state, project_id):
         return _run_now(state, db, project_id, provider, now, items=items, lister=lister,
                         fetcher=fetcher, resolver=resolver, limit=limit, attempts=attempts,
-                        details=details)
+                        details=details, first=first, progress=progress)
+
+
+FIRST_IMPORT_LIMIT = 200
+HISTORY_CHOICES = ("7d", "30d", "90d")
+
+
+def import_since(window: str, custom: str, now: Optional[dt.datetime] = None) -> Optional[str]:
+    """The first-import window a form chose, as the monitor's ``since`` text
+    (``7d``, ``30d``, ``90d`` or ``YYYY-MM-DD``), or ``skip`` for no history.
+    Anything else, a date in the future or one older than two years is a
+    ValueError whose text is the sentence to show."""
+    window = (window or "7d").strip().lower()
+    if window == "skip":
+        return "skip"
+    if window in HISTORY_CHOICES:
+        return window
+    if window != "custom":
+        raise ValueError("Pick 7, 30 or 90 days, a start date, or skip the history.")
+    text = (custom or "").strip()
+    try:
+        epoch = _mon.history_start(text) if len(text) == 10 and text[4] == text[7] == "-" else None
+    except ValueError:
+        epoch = None
+    if epoch is None:
+        raise ValueError("Enter the start date as YYYY-MM-DD, a day that has passed.")
+    if epoch < _epoch(now or m.utcnow()) - 2 * 365 * 86400:
+        raise ValueError("The start date is more than two years back; pick a later one.")
+    return text
 
 
 def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datetime, *,
-             items, lister, fetcher, resolver, limit, attempts, details) -> dict:
+             items, lister, fetcher, resolver, limit, attempts, details,
+             first: Optional[dict] = None, progress=None) -> dict:
     real = db.get(m.ProjectMonitor, project_id, populate_existing=True)
     if real is None:
         try:
@@ -884,7 +944,9 @@ def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datet
         real = db.get(m.ProjectMonitor, project_id)
     if items is None and real.provider is None:
         real.provider, real.cursor = provider, None
-    if items is None and real.provider == provider:
+    # a first-import choice on a connection that already imported runs on a scratch
+    # row (no cursor): it lists that range again and stores only calls not stored yet
+    if items is None and real.provider == provider and not (first and real.cursor is not None):
         row = real
     else:
         st = real.state if isinstance(real.state, dict) else {}
@@ -900,9 +962,38 @@ def _run_now(state, db: DbSession, project_id: str, provider: str, now: dt.datet
                     it["id"]: {"attempts": int(attempts), "created": it.get("created"),
                                "agent_id": it.get("agent_id")} for it in fixed})
     db.commit()  # the monitor row outlives a vendor error's rollback inside the run
+    extra: Dict[str, Any] = {}
+    backfill_s = PULL_NOW_BACKFILL_S
+    if first and items is None and row.cursor is None:
+        # the first import's choice: how far back, how many calls, which agents
+        try:
+            start = _mon.history_start(first.get("since") or "7d")
+        except ValueError:
+            start = _epoch(now) - PULL_NOW_BACKFILL_S
+        if start is not None:
+            backfill_s = max(60.0, _epoch(now) - start)
+        limit = FIRST_IMPORT_LIMIT
+        extra = dict(assistants=[str(a) for a in (first.get("agents") or [])] or None,
+                     first_import=True)
     res = run_project(state, db, row, now, lister=lister, fetcher=fetcher, resolver=resolver,
-                      limit=limit, backfill_s=PULL_NOW_BACKFILL_S, details=details)
+                      limit=limit, backfill_s=backfill_s, details=details, progress=progress,
+                      **extra)
     res["waiting"] = []
+    if extra and res.get("status") == "ok" and not res.get("calls"):
+        # nothing was stored: the first import is not used up, so the person can choose again
+        if row is real:
+            real.cursor = None
+            st_ = dict(real.state) if isinstance(real.state, dict) else {}
+            if isinstance(st_.get("cursors"), dict):
+                st_["cursors"] = {k: v for k, v in st_["cursors"].items() if k != provider}
+            real.state = st_
+        agents = extra.get("assistants")
+        res["first_empty"] = True
+        res["notes"] = list(res.get("notes") or []) + [
+            "No call matched those agents in that range, so nothing was imported and the "
+            "first import is still open: choose again." if agents else
+            "No call was found in that range, so nothing was imported and the first "
+            "import is still open: choose again."]
     if row is not real:
         real = db.get(m.ProjectMonitor, project_id) or real
         new = row.state if isinstance(row.state, dict) else {}

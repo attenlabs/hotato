@@ -82,6 +82,21 @@ come from `HOTATO_CLOUD_URL`, `HOTATO_CLOUD_PROJECT` and `HOTATO_CLOUD_TOKEN`.
 It refuses to send the token over plain `http` to a host that is not local,
 unless `--allow-insecure` is given.
 
+## The calls list
+
+The Calls page filters by agent, verdict, fault, tag, period, text and the value
+of a timing figure (for example slow replies at least 1). A call with no figure
+for the chosen metric is left out, never counted as zero. **Download CSV** gives
+every call the filters match (up to 50,000), not only the page on screen; a cell
+that could run as a formula in a spreadsheet is saved as text. Select calls to
+add a tag, send them to review or add them to the test set; viewers can read and
+download but not change.
+
+Lists show an agent by the name its platform gives it (Vapi and Retell list their
+agents) and by its id when the platform gives none or cannot be reached. The
+old 0-100 stability score is gone from every page; the Overview counts calls with
+no critical incident instead.
+
 ## Behind a TLS reverse proxy
 
 Keep `serve` on `127.0.0.1` and let a reverse proxy (nginx, Caddy, a load
@@ -114,6 +129,38 @@ Retention policies and the purge of deleted workspaces run once a day:
 python -m hotato.cloud.retention
 ```
 
+## Scheduled reports
+
+A project owner can set up a daily or weekly report on the project's Reports
+page: the calls scored and not scored, the main faults with counts out of the
+calls scored, what changed against the period before, and a link to the calls
+behind each number. It is counted from the stored calls; no model writes it.
+Pick the hour and time zone (a weekly one also a day), the agents (none ticked
+means all), the people on the team who get the email (none ticked means the
+whole team) and, if you like, a Slack incoming-webhook address. A report can
+be previewed, sent now, paused and deleted.
+
+- It is sent by the worker (the `reports` phase of `python -m hotato.cloud
+  worker`), so the worker must run, as under Scheduled work below.
+- Email needs the same mail settings as sign-in links and alerts:
+  `HOTATO_SMTP_HOST` and `HOTATO_SMTP_FROM` (and `HOTATO_SMTP_USER` and
+  `HOTATO_SMTP_PASSWORD` if the mail server asks for a login). Set
+  `HOTATO_CLOUD_PUBLIC_URL` so the links in the message open from anywhere.
+  Without mail settings the page says so and a report can go to Slack only.
+- The Slack address is kept encrypted and checked like an alert webhook: when
+  `HOTATO_CLOUD_PRIVATE_TARGETS` is off, a loopback or private-network host is
+  refused.
+- Each period is sent once, even with two workers or after a restart. A
+  period missed while the server was down is sent once, not once per missed
+  period. A send that fails is tried again after 5, 15 and 45 minutes, four
+  tries in all, and the reason shows on the page.
+- The hour follows the clock of the time zone, so it stays at the same local
+  hour across summer and winter time changes.
+- The email list is checked at every send: a person who has left the team, or
+  lost access to the project, gets nothing more.
+- With fewer than 10 scored calls in either period the report says there are
+  too few calls to compare and shows no change.
+
 ## The demo organisation
 
 `/demo` opens one organisation read-only, without an account. Fill it with
@@ -128,6 +175,28 @@ organisation `demo` (or fills an existing one with that id or name) and
 prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
 Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
 `/demo` answers 404.
+
+## Issues
+
+The Issues page lists faults that keep happening, one line for each agent and
+fault: the agent talked over the caller, kept talking when the caller cut in,
+went silent for a long time, or answered late. Each line shows how many calls
+had the fault out of how many were scored, when it was first and last seen, the
+last eight weeks as bars, and links to the calls with the second the fault
+happened.
+
+Nothing is copied: the list is worked out from the stored calls each time it
+opens, so a deleted call drops out of the count at once. A call whose recording
+could not be measured is not counted as clean; the page shows how many were not
+scored.
+
+An owner or member can mark an issue open, acknowledged or resolved, with an
+optional note. The page keeps who set it and when. A resolved issue opens
+again by itself when the fault appears in a call that started after it was
+resolved, and says so. A viewer can read issues but not change them. Filter by
+state, agent, fault and call dates; sort by calls affected, last seen or first
+seen. The state lives in one small table, `issue_states`, which a newer hotato
+adds to an older database on start.
 
 ## Back up and upgrade
 

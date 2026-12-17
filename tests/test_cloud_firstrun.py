@@ -108,10 +108,10 @@ def test_nav_order_matches_the_converged_layout():
     page = b.c.get(f"{p}/calls").text
     nav = page.split('<nav class="main"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([A-Za-z ]+)</a>", nav)
-    assert labels[:10] == ["Overview", "Agents", "Calls", "Trends", "Scenarios", "Runs",
-                           "Evaluators", "Review", "Alerts", "Settings"]
-    for path in ("/", "/agents", "/calls", "/trends", "/scenarios", "/tests", "/evaluators",
-                 "/review", "/alerts", "/settings"):
+    assert labels[:12] == ["Overview", "Agents", "Calls", "Issues", "Trends", "Scenarios", "Runs",
+                           "Evaluators", "Review", "Alerts", "Reports", "Settings"]
+    for path in ("/", "/agents", "/calls", "/issues", "/trends", "/scenarios", "/tests",
+                 "/evaluators", "/review", "/alerts", "/reports", "/settings"):
         assert f'href="{p}{path}"' in nav
     assert ">Tests<" not in nav
     assert b.c.get(f"{p}/tests").status_code == 200        # the Runs URL is unchanged
@@ -347,7 +347,7 @@ def test_agents_page_merges_platform_agents_calls_and_connections(tmp_path):
     assert ("twilio", "-", "Twilio connection") in names       # one row for the connection
     assert ("retell", "-", "Retell connection") in names
     row = page.split("Front desk", 1)[1].split("</tr>", 1)[0]
-    assert '<td class="num">2</td>' in row and '<td class="num">0%</td>' in row  # both critical
+    assert '<td class="num">2</td>' in row and "%" not in row   # calls counted, no score shown
     # the agent page lists its calls
     page = b.c.get(f"{p}/agents/vapi/asst-1").text
     rows = stored(app, b.pid)
@@ -360,7 +360,7 @@ def test_agents_page_merges_platform_agents_calls_and_connections(tmp_path):
     assert b.c.get(f"{p}/agents/livekit/x").status_code == 404
 
 
-def test_agent_stats_count_seven_days_and_average_the_stability_score():
+def test_agent_stats_count_seven_days():
     app = make_app()
     b = owner(app)
     now = m.utcnow()
@@ -381,11 +381,11 @@ def test_agent_stats_count_seven_days_and_average_the_stability_score():
         s = agents.stats(db, b.pid, now)
         one = agents.stats(db, b.pid, now, stack="vapi", agent_id=None, one=True)
     assert s[("vapi", "x")]["calls_7d"] == 3
-    assert s[("vapi", "x")]["pass_rate"] == pytest.approx(2 / 3)
+    assert "pass_rate" not in s[("vapi", "x")]
     assert s[("vapi", "x")]["last_ts"] > now - dt.timedelta(days=1, minutes=1)
-    assert list(one) == [("vapi", None)] and one[("vapi", None)]["pass_rate"] is None
+    assert list(one) == [("vapi", None)] and one[("vapi", None)]["calls_7d"] == 1
     page = b.c.get(f"/p/{b.pid}/agents").text
-    assert ">67%<" in page and "Pass rate: the share" in page
+    assert "Pass rate" not in page and "tability" not in page
 
 
 def test_agent_stats_and_payload_parsing():

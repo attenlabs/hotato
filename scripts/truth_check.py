@@ -157,6 +157,10 @@ PLACEHOLDER_RE = re.compile(r"<[^<>]+>|^[A-Z][A-Z_]{2,}$|\.\.\.|^your[/_-]|/your
 # A run that stopped on an input the reader brings (a folder, a file, a stored id from an
 # earlier step): the CLI accepted the command, the example just needs its own inputs.
 MISSING_INPUT_RE = re.compile(r"not a directory|no such file|does not exist|no stored envelope", re.I)
+# A command that stopped because the vendor key it reads is not set, which the check
+# never sets: `error: --api needs your Vapi key in $VAPI_API_KEY; ...`. Only exit 2 with the
+# CLI's own sentence naming the variable counts; any other failure stays a FAIL.
+MISSING_KEY_RE = re.compile(r"\bneeds your [\w .-]{1,40}? key in \$([A-Z][A-Z0-9_]*)")
 # A flag's value counts as an input only when it is plainly a file (a known extension), a
 # folder (a trailing slash) or a placeholder, so `--target a/b` or `--format JSON` is still run.
 FLAG_PLACEHOLDER_RE = re.compile(r"<[^<>]+>|\.\.\.|^your[/_-]|/your[/_-]")
@@ -296,11 +300,21 @@ def clean_env(venv_bin=None, home=None):
     return env
 
 
+def needs_key(returncode, message, env):
+    """The variable name when a run exited 2 on a vendor key that is not set in `env`, else None."""
+    if returncode != 2:
+        return None
+    m = MISSING_KEY_RE.search(message)
+    if not m or env.get(m.group(1)):
+        return None
+    return m.group(1)
+
+
 def check_commands(commands, venv_bin, index, workroot):
     """commands: [(page, printed)] in crawl order -> (failures, lines)."""
     hotato = os.path.join(venv_bin, "hotato")
     env = clean_env(venv_bin, workroot)
-    fails, ran, parsed, skipped, seen = [], [], [], [], set()
+    fails, ran, parsed, skipped, keyed, seen = [], [], [], [], [], set()
     for page, printed in commands:
         cmd = normalize(printed)
         if cmd is None or cmd in seen:
@@ -349,6 +363,8 @@ def check_commands(commands, venv_bin, index, workroot):
         crashed = b"Traceback (most recent call last)" in cp.stderr
         if crashed:
             fails.append(f"{where}: `{cmd}`: crashed (exit {cp.returncode}): {tail[0][:200]}")
+        elif needs_key(cp.returncode, tail[0], env):
+            keyed.append(f"{where}: `{cmd}` (ran; needs {needs_key(cp.returncode, tail[0], env)}, not set here)")
         elif cp.returncode == 2 and MISSING_INPUT_RE.search(tail[0]) and \
                 any(tok.split("#")[0] in tail[0] for tok in rest if not tok.startswith("-")):
             parsed.append(f"{where}: `{cmd}` (ran; stopped on a missing input: {tail[0][:120]})")
@@ -357,9 +373,10 @@ def check_commands(commands, venv_bin, index, workroot):
                          f"{'/'.join(map(str, sorted(want)))}: {tail[0][:200]}")
         else:
             ran.append(f"{where}: `{cmd}` exit {cp.returncode} ({time.monotonic() - t0:.1f} s)")
-    lines = ([f"ran: {r}" for r in ran] + [f"parsed only: {p}" for p in parsed]
+    lines = ([f"ran: {r}" for r in ran] + [f"needs a key: {k}" for k in keyed]
+             + [f"parsed only: {p}" for p in parsed]
              + [f"skipped: {s}" for s in skipped])
-    return fails, lines, (len(ran), len(parsed), len(skipped))
+    return fails, lines, (len(ran), len(parsed), len(skipped), len(keyed))
 
 
 # ---- checks ------------------------------------------------------------------------
@@ -419,11 +436,11 @@ def check_install(crawl, latest, keep):
         return Result("install", "FAIL", f"`hotato describe --format json` exited {d.returncode} "
                       "without a manifest"), vbin
     commands = crawl.commands()
-    fails, lines, (n_run, n_parse, n_skip) = check_commands(commands, vbin, index,
-                                                            os.path.join(keep, "work"))
+    fails, lines, (n_run, n_parse, n_skip, n_key) = check_commands(
+        commands, vbin, index, os.path.join(keep, "work"))
     summary = (f"hotato {latest} installed clean; {n_run} site commands ran, {n_parse} parsed "
-               f"only (need the reader's own inputs), {n_skip} skipped (network, audio device, "
-               f"shell)")
+               f"only (need the reader's own inputs), {n_key} need a vendor key, {n_skip} skipped "
+               f"(network, audio device, shell)")
     if fails:
         return Result("install", "FAIL", f"{len(fails)} site commands fail; {summary}",
                       fails + lines), vbin

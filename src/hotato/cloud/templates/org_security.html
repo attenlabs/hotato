@@ -66,7 +66,7 @@
 <form method="post" action="/orgs/{{ sec_org.id }}/security/sso/state" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="enable"><button type="submit">Turn SSO on</button></form>
 {% endif %}
 </div>
-<p class="muted">Require SSO: people with an email on a verified domain sign in through your IdP only. Owners of this workspace keep their password as a fallback.</p>
+<p class="muted">Require SSO: people with an email on a verified domain sign in through your IdP only. Owners of this workspace keep their password as a fallback. Turning it on signs out everyone else on those domains who came in another way. API tokens keep working until they expire or you revoke them.</p>
 {% endif %}
 <form method="post" action="/orgs/{{ sec_org.id }}/security/sso">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -106,7 +106,7 @@
 </section>
 
 <section class="card" aria-labelledby="scim"><h2 id="scim">User provisioning (SCIM 2.0)</h2>
-<p>Base URL: <code>{{ request.base_url }}scim/v2</code>. Your identity provider (Okta, Microsoft Entra ID and others) creates, updates and deactivates members here; a deactivated member is removed and signed out. Users must be on a verified domain.</p>
+<p>Base URL: <code>{{ request.base_url }}scim/v2</code>. Your identity provider (Okta, Microsoft Entra ID and others) creates, updates and deactivates members here; a deactivated member is removed and signed out, and SSO does not let them back in until the provider activates them again. Users must be on a verified domain.</p>
 {% if new_scim_token %}<div class="ok" role="status"><strong>Copy this SCIM token now. It is shown once.</strong><p class="secret mono">{{ new_scim_token }}</p></div>{% endif %}
 {% if scim_tokens %}<div class="tablewrap"><table><thead><tr><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
 {% for t in scim_tokens %}<tr><td class="mono">{{ t.hint }}...</td><td>{{ fmt_ts(t.created_at) }}</td><td>{{ fmt_ts(t.last_used_at) if t.last_used_at else 'never' }}</td>

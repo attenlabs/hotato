@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ it.title }} - Issues - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/issues' %}
+<p><a href="{{ base }}">&larr; All issues</a></p>
+<h1>{{ it.title }}</h1>
+<p class="sub">Agent {{ it.agent_label }} ({{ stack_label(it.stack) }}).</p>
+{% if saved %}<p class="ok" role="status">Saved.</p>{% endif %}
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+<section class="card" aria-labelledby="st"><h2 id="st">State</h2>
+<dl class="kv">
+  <dt>State</dt><dd><span class="chip {{ {'open': 'fail', 'acknowledged': 'unknown', 'resolved': 'pass'}[it.state] }}">{{ it.state }}</span></dd>
+  {% if it.reopened %}<dt>Opened again</dt><dd>It was resolved, then the fault showed up in a call from {{ fmt_ts(it.all_last) }}.</dd>{% endif %}
+  <dt>Calls affected</dt><dd>{{ it.n_calls }} of {{ it.measurable }} call{{ '' if it.measurable == 1 else 's' }} where this can be measured{% if it.unmeasured %}; {{ it.unmeasured }} could not be measured, not counted as clean{% endif %}</dd>
+  <dt>First seen</dt><dd>{{ fmt_ts(it.first_seen) }}</dd>
+  <dt>Last seen</dt><dd>{{ fmt_ts(it.last_seen) }}</dd>
+  <dt>Last 8 weeks</dt><dd>{% set bars = spark_bars(it.weekly, 160, 36, 'calls per week') %}{{ bars }} <span class="muted small">{{ it.weekly[-1] }} this week, {{ it.weekly[-2] }} last week</span></dd>
+  {% if it.set_at %}<dt>Set</dt><dd>{{ it.stored_state }} by {{ it.set_by or 'a removed account' }}, {{ fmt_ts(it.set_at) }}</dd>{% endif %}
+  {% if it.note %}<dt>Note</dt><dd>{{ it.note }}</dd>{% endif %}
+</dl>
+{% if ctx.can_run %}
+<form method="post" action="{{ base }}/{{ it.key }}">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="seen" value="{{ seen }}">
+<fieldset><legend class="muted">Set the state</legend>
+<div class="checks">{% for s in states %}<label><input type="radio" name="state" value="{{ s }}" {% if (draft.state if draft else it.stored_state) == s %}checked{% endif %}><span>{{ s|capitalize }}</span></label>{% endfor %}</div></fieldset>
+<label for="note">Note (optional)</label>
+<textarea id="note" name="note" rows="3" maxlength="1000">{{ (draft.note if draft else it.note) or '' }}</textarea>
+<p class="actions"><button type="submit">Save</button></p>
+</form>
+{% else %}<p class="muted">A viewer can read an issue but not change it.</p>{% endif %}
+</section>
+<section class="card" aria-labelledby="cl"><h2 id="cl">Calls</h2>
+<div class="tablewrap"><table><thead><tr><th>Call</th><th>Started</th><th class="num">Fault at</th></tr></thead><tbody>
+{% for c in calls %}<tr><td><a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id }}</a></td><td>{{ fmt_ts(c.ts) }}</td><td class="num">{% if c.at_s is not none %}{{ fmt_num(c.at_s, 1) }} s{% else %}-{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if n_more %}<p class="muted small">Showing the newest {{ calls|length }}; {{ n_more }} more are in the call list.</p>{% endif %}
+</section>
+{% endblock %}

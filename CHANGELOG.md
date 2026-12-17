@@ -6,6 +6,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [2.6.0](https://github.com/attenlabs/hotato/compare/v2.5.0...v2.6.0) (2026-12-16)
+
+### Added
+- The self-hosted app has an issues page. A fault that keeps coming back on an agent is one issue, with its first and last time seen, a state you set (open, acknowledged or resolved) and a note. A resolved issue opens again when the fault shows up in a newer call.
+- The self-hosted app can send a scheduled report, daily or weekly, by email or to Slack: how many calls came in, the main faults, what changed since the period before, and links to the calls behind each number. The worker (`python -m hotato.cloud worker`) sends it on time, so the worker must be running; "Send now" works without it.
+- When you connect a platform, you choose how far back the first import goes (7, 30 or 90 days, a date, or skip it) and which agents it takes. An import that matches no calls says so and lets you choose again, and choosing an earlier range later brings in the older calls without duplicates. A first import takes up to 200 calls.
+- The alert rule form covers more: a metric over a window of calls, a trend away from normal, a fault at a given severity, the agents a rule applies to and where it is sent, with a plain sentence that shows what the rule means before you save it. The sentence also says how many calls the rule waits for, and a rule can be limited to the agents you choose.
+- The calls page can download the filtered calls as a CSV, tag calls, send them to review, and filter by the value of a metric.
+
+### Changed
+- A fault is counted out of the calls where it could be measured, on the issues page and in reports: talk-over and missed interruption need a two-channel call; a slow reply and a long silence need only a recording that could be read. Each count reads "N of M calls where this can be measured", and the calls that could not be measured are shown apart, never as clean or as 0.
+- Lists in the app show an agent by its name from the platform, and by its id when the name is not known. The voice stability score is no longer shown on the pages.
+- A rule's sentence names the fault in plain words, for example "Alert when a missed interruption is found at critical or worse on a call."
+
+### Fixed
+- `hotato contract create` and `hotato pin` given only `--caller` or only `--agent` says which recording is missing and exits 2. It used to stop with a Python traceback.
+- The OpenTelemetry export tests no longer fail when the shell sets `OTEL_SDK_DISABLED=true`: they clear the `OTEL_*` variables first. Thanks to @PraveenReddy-06 for reporting the four failures.
+- The nightly truth check lists a site command that stops on a missing vendor key (`hotato import vapi --api`) as "needs a key" instead of failing on it. Any other failure still fails.
+
+### Security
+- Webhook deliveries no longer follow redirects. In 2.5.0 and earlier an alert sent to a webhook address followed a redirect to wherever it pointed. A webhook that answers with a redirect now fails with a clear message, and the message is not sent on.
+- When the server is set not to reach private networks, an alert or report is sent only to the address that was checked. In 2.5.0 and earlier, a name that changed its address between the check and the sending could still reach a private machine.
+- "Require SSO" in the self-hosted app now holds for every way to sign in. In 1.25.0 to 1.27.0 and 2.1.0 to 2.5.0 the check read the form apart from the page that handled it and could miss the address, and it did not cover an emailed link or a second factor already under way. A person on a required domain could then sign in, sign up or accept an invitation without single sign-on. The app now decides when it opens the session, so every other way is refused and the person is sent to single sign-on. Owners keep their password, and API tokens work as before.
+- Turning on "Require SSO" now ends the open sessions of people on those domains who signed in another way. In the same versions those sessions went on until they expired.
+- What to do if your workspace requires single sign-on: update. Then look in the workspace's audit log for `auth.sign_in` entries whose method is not `sso`, from people on your domains who are not owners, dated after you turned the rule on. Check any API tokens and invitations those people made.
+- A person deactivated through SCIM is no longer let back in by single sign-on. In 1.25.0 to 1.27.0 and 2.1.0 to 2.5.0, if your identity provider still signed them in and "Open an account on first sign-in" was on, they were added to the workspace again. They are now refused until your provider activates them, whichever way your provider spells the domain of their address (a final dot, capitals or full-width letters). If you use SCIM: update, then look in the audit log for an `auth.sign_in` entry with method `sso` that comes after the `scim.user_updated` or `scim.user_replaced` entry that deactivated the same person, and remove that person in Settings.
+- The audit log now names the account a failed password sign-in was for, and the person who made a change, from the same values the app itself uses. In 1.25.0 to 1.27.0 and 2.1.0 to 2.5.0 a request made for the purpose could be logged under another name or none, and on a server with a demo workspace could be left out. A request that only led to the sign-in page is no longer logged as a change.
+
+### Documentation
+- `docs/ENVIRONMENT.md` covers the model key, the judge model, the reviewer name and the retired-command notice (#266, thanks @PraveenReddy-06).
+
 ## [2.5.0](https://github.com/attenlabs/hotato/compare/v2.4.0...v2.5.0) (2026-12-15)
 
 ### Fixed

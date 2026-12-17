@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Reports - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/reports' %}
+{% if call_list is defined %}
+<h1>{{ list_title }}</h1>
+<p class="sub">{{ report.name }}, {{ list_label }}. {{ call_total }} call{{ '' if call_total == 1 else 's' }}, counted the same way as the report.</p>
+{% if call_list %}
+<div class="card tablewrap"><table class="stacked"><thead><tr><th>Call</th><th>Time</th><th>Faults found</th><th>Could not be measured</th></tr></thead><tbody>
+{% for c in call_list %}<tr><td data-label="Call"><a href="/p/{{ project.id }}/calls/{{ c.pk }}">{{ c.call_id }}</a></td><td data-label="Time">{{ fmt_ts(c.ts) }}</td><td data-label="Faults found">{{ c.faults|join('; ') or '-' }}</td><td data-label="Could not be measured">{{ 'recording could not be read' if c.unreadable else (c.unmeasured|join('; ') or '-') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if call_total > list_max %}<p class="muted">The first {{ list_max }} of {{ call_total }} are shown.</p>{% endif %}
+{% else %}<div class="card"><p>No calls.</p></div>{% endif %}
+<p><a href="/p/{{ project.id }}/reports/{{ report.id }}/preview">&larr; Back to the report</a></p>
+{% elif preview is defined %}
+<h1>Preview: {{ report.name }}</h1>
+<p class="sub">This is the report as it would go out now, for {{ preview.label }}. Sending it now does not use up the next scheduled report.</p>
+<section class="card" aria-labelledby="hd"><h2 id="hd">{{ subject }}</h2>
+<dl class="kv">
+  <dt>Email to</dt><dd>{% if not report.email_on %}not sent by email{% elif not to_count %}nobody is on the team list now{% elif ctx.is_owner %}{{ to|join(', ') }}{% else %}{{ to_count }} {{ 'person' if to_count == 1 else 'people' }}{% endif %}</dd>
+  <dt>Slack</dt><dd>{{ 'yes' if has_slack else 'no' }}</dd>
+</dl>
+{% if not public_url %}<p class="muted">HOTATO_CLOUD_PUBLIC_URL is not set, so the email and the Slack message go out without links. Links on this page work. Set it to add the links to what is sent.</p>{% endif %}
+</section>
+<section class="card" aria-labelledby="sm"><h2 id="sm">Summary</h2>
+{% if not preview.total %}
+<p>No calls came in during this period.</p>
+{% else %}
+<dl class="kv">
+  <dt>Calls</dt><dd>{{ preview.total }}</dd>
+  {% if preview.unreadable %}<dt>Recording not readable</dt><dd>{{ preview.unreadable }}</dd>{% endif %}
+</dl>
+{% endif %}
+</section>
+{% if preview.total %}
+<section class="card" aria-labelledby="fl"><h2 id="fl">Main faults</h2>
+{% if preview.faults %}
+<div class="tablewrap"><table class="stacked"><thead><tr><th>Fault</th><th class="num">Calls with it</th><th class="num">Share</th><th>Against before</th><th>Calls</th></tr></thead><tbody>
+{% for r in preview.faults %}<tr><td data-label="Fault">{{ r.name }}</td><td class="num" data-label="Calls with it">{{ r.calls }} of {{ r.of }} call{{ '' if r.of == 1 else 's' }} where this can be measured</td><td class="num" data-label="Share">{{ r.pct }}</td>
+<td data-label="Against before">{% if r.change == 'up' %}<span class="chip fail">up {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'down' %}<span class="chip pass">down {{ r.change_points }} points</span> from {{ r.before_pct }}{% elif r.change == 'same' %}about the same as {{ r.before_pct }}{% else %}-{% endif %}</td>
+<td data-label="Calls"><a href="{{ r.list_link }}">all of them</a>{% for c, u in r.links %}, <a href="{{ u }}">{{ c }}</a>{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if preview.more_faults %}<p class="muted">{{ preview.more_faults }} more kind of fault not shown. <a href="{{ preview.calls_link }}">See all calls</a>.</p>{% endif %}
+{% else %}<p>No faults were found in the {{ preview.total }} calls.</p>{% endif %}
+{% if preview.not_measured %}<p>Not measured, so not counted as clean:</p>
+<ul>{% for g in preview.not_measured %}<li>{{ g.name }}: {% if g.calls == preview.total %}not measured{% else %}could not be measured on {{ g.calls }} call{{ '' if g.calls == 1 else 's' }}{% endif %}</li>{% endfor %}</ul>
+<p class="muted"><a href="{{ preview.unmeasured_list }}">All of these calls</a>{% for c, u in preview.unmeasured_links %}{{ ', ' }}<a href="{{ u }}">{{ c }}</a>{% endfor %}</p>{% endif %}
+{% if preview.can_compare %}<p class="muted">Compared with the period before: {{ preview.before.total }} calls then, {{ preview.total }} now.{% if preview.gone %} No longer seen: {{ preview.gone|join(', ') }}.{% endif %}</p>
+{% else %}<p class="muted">Too few calls to compare with the period before: {{ preview.total }} now, {{ preview.before.total }} then. At least {{ preview.min_compare }} calls are needed in each period.</p>{% endif %}
+</section>
+{% endif %}
+<section class="card" aria-labelledby="tx"><h2 id="tx">The message as sent</h2>
+<pre class="mono wrap">{{ text }}</pre></section>
+<p><a href="{{ base }}">&larr; Back to reports</a></p>
+
+{% else %}
+<h1>Reports</h1>
+<p class="sub">A daily or weekly summary of this project's calls, sent by email or to Slack: calls counted, the main faults, what changed since the period before, and links to the calls behind each number. It is counted from your calls; no model writes it.</p>
+{% if notice %}<p class="{{ 'err' if notice == 'failed' else 'ok' }}" role="{{ 'alert' if notice == 'failed' else 'status' }}">{{ {'created': 'Report created. The first one goes out at the next scheduled time.', 'sent': 'Sent.', 'justsent': 'This report was just sent. It was not sent again; wait a minute to send it once more.', 'failed': 'The send failed. The reason is in the list below.', 'paused': 'Paused.', 'resumed': 'Resumed. The next one goes out at the next scheduled time.', 'deleted': 'Deleted.'}.get(notice, '') }}</p>{% endif %}
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if not mail_ready %}<p class="err" role="note">{{ mail_help }}</p>{% endif %}
+
+{% if reports %}
+<div class="card tablewrap"><table class="stacked">
+<thead><tr><th>Report</th><th>When</th><th>Goes to</th><th>Status</th><th>Recent sends</th>{% if ctx.is_owner %}<th>Actions</th>{% endif %}</tr></thead><tbody>
+{% for r in reports %}
+<tr><td data-label="Report"><a href="{{ base }}/{{ r.id }}/preview">{{ r.name }}</a><br><span class="muted">{% if not r.agent_ids %}all agents{% else %}{% for a in r.agent_ids %}{{ agent_name(a) }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span></td>
+<td data-label="When">{{ cadences[r.cadence] }}{% if r.cadence == 'weekly' %} on {{ weekdays[r.weekday] }}{% endif %} at {{ '%02d'|format(r.hour) }}:00<br><span class="muted">{{ r.tz }}</span>{% if not r.paused %}<br><span class="muted">next {{ info[r.id].next }}</span>{% endif %}</td>
+<td data-label="Goes to">{% if r.email_on %}Email to {{ info[r.id].people }} {{ 'person' if info[r.id].people == 1 else 'people' }}{% endif %}{% if r.email_on and info[r.id].slack_host %}<br>{% endif %}{% if info[r.id].slack_host %}Slack <span class="mono muted">{{ info[r.id].slack_host }}</span>{% endif %}</td>
+<td data-label="Status">{% if r.paused %}<span class="chip">paused</span>{% else %}<span class="chip pass">on</span>{% endif %}</td>
+<td data-label="Recent sends">{% for d in sends[r.id] %}<div><span class="chip {{ {'sent': 'pass', 'failed': 'fail', 'pending': 'unknown'}.get(d.status, '') }}">{{ d.status }}</span> {{ fmt_local(d.period_end, r.tz) }}{% if d.kind == 'manual' %} (sent by hand){% endif %}{% if d.status == 'pending' and d.next_attempt_at %} <span class="muted">try {{ d.attempts }} of {{ max_attempts }} failed, next try {{ fmt_ts(d.next_attempt_at) }}</span>{% endif %}{% if d.last_error %}<br><span class="muted">{{ d.last_error }}</span>{% endif %}</div>{% else %}<span class="muted">nothing sent yet</span>{% endfor %}</td>
+{% if ctx.is_owner %}<td data-label="Actions"><div class="actions">
+<a class="btn secondary" href="{{ base }}/{{ r.id }}/preview">Preview</a>
+<form method="post" action="{{ base }}/{{ r.id }}/send" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Send now</button></form>
+<form method="post" action="{{ base }}/{{ r.id }}/pause" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">{{ 'Resume' if r.paused else 'Pause' }}</button></form>
+<form method="post" action="{{ base }}/{{ r.id }}/delete" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Delete</button></form>
+</div></td>{% endif %}</tr>
+{% endfor %}</tbody></table></div>
+{% else %}
+<div class="card"><h2>No reports yet</h2><p class="muted">{% if ctx.is_owner %}Make one below.{% else %}A workspace owner can make one.{% endif %}</p></div>
+{% endif %}
+
+{% if ctx.is_owner %}
+{% if at_limit %}<p class="muted">This project has {{ max_reports }} reports, the most it can have. Delete one to add another.</p>{% else %}
+<form method="post" action="{{ base }}" class="card">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<h2>New report</h2>
+<p class="muted">Scheduled reports are sent by the hotato worker. Run <code>python -m hotato.cloud worker</code> every minute, from cron or a systemd timer. Without it only Send now works.</p>
+<label for="name">Name</label>
+<input id="name" name="name" maxlength="120" required value="{{ v.name }}">
+<label for="cadence">How often</label>
+<select id="cadence" name="cadence">{% for k, label in cadences.items() %}<option value="{{ k }}" {% if v.cadence == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<label for="weekday">Day (weekly reports)</label>
+<select id="weekday" name="weekday">{% for d in weekdays %}<option value="{{ loop.index0 }}" {% if v.weekday|string == loop.index0|string %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+<label for="hour">Hour of the day</label>
+<select id="hour" name="hour">{% for h in range(24) %}<option value="{{ h }}" {% if v.hour|string == h|string %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select>
+<label for="tz">Time zone</label>
+<input id="tz" name="tz" list="zones" value="{{ v.tz }}" maxlength="64">
+<datalist id="zones">{% for z in zones %}<option value="{{ z }}">{% endfor %}</datalist>
+<p class="muted">The report goes out at that hour on the clock in this zone, and follows its summer and winter time changes.</p>
+<fieldset class="card"><legend class="muted">Agents</legend>
+<div class="checks">{% for a in agents %}<label><input type="checkbox" name="agents" value="{{ a }}" {% if a in v.agents %}checked{% endif %}><span>{{ agent_name(a) }}</span></label>{% else %}<span class="muted">No agent has sent calls yet, so the report covers all agents.</span>{% endfor %}</div>
+{% if agents %}<p class="muted">None ticked means all agents.</p>{% endif %}</fieldset>
+<fieldset class="card"><legend class="muted">Email</legend>
+<div class="checks"><label><input type="checkbox" name="email_on" value="1" {% if v.email_on %}checked{% endif %} {% if not mail_ready %}disabled{% endif %}><span>Send by email</span></label></div>
+<div class="checks">{% for u, role in team %}<label><input type="checkbox" name="recipients" value="{{ u.id }}" {% if u.id in v.recipients %}checked{% endif %}><span>{{ u.email }} <span class="muted">({{ role }})</span></span></label>{% endfor %}</div>
+<p class="muted">None ticked means the whole team. The list is checked at every send: a person who leaves the team gets nothing more.</p></fieldset>
+<label for="slack_url">Slack incoming-webhook address (optional)</label>
+<input id="slack_url" name="slack_url" type="password" autocomplete="off" maxlength="2000" placeholder="https://...">
+<p class="muted">Kept encrypted, like the alert webhooks, and shown only as its host name.</p>
+<p><button type="submit">Create report</button></p>
+</form>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

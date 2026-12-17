@@ -5,9 +5,7 @@ Rows come from three places, merged: the agents each saved connection's key
 can see on its platform (Vapi assistants, Retell agents; see
 ``connections.list_agents``), the agent ids on the project's stored calls, and,
 for a connection that yields neither, one row standing for the connection. Each
-row carries its last call time, its calls in the last 7 days and its pass rate
-over those calls: the average stability score (100 for a call with no critical
-incident, 0 with one), the same measure as the Overview."""
+row carries its last call time and its calls in the last 7 days."""
 
 from __future__ import annotations
 
@@ -31,24 +29,22 @@ def ref(agent_id: Optional[str]) -> str:
 def stats(db: DbSession, pid: str, now: Optional[dt.datetime] = None,
           *, stack: Optional[str] = None, agent_id: Optional[str] = None,
           one: bool = False) -> Dict[Tuple[str, Optional[str]], dict]:
-    """{(stack, agent_id): {"last_ts", "calls_7d", "pass_rate"}} over the
+    """{(stack, agent_id): {"last_ts", "calls_7d"}} over the
     project's calls; ``one`` narrows to the given stack and agent id (None
     meaning calls without one)."""
     now = now or m.utcnow()
     d7 = now - dt.timedelta(days=7)
     recent = m.Call.ts >= d7
     q = (select(m.Call.stack, m.Call.agent_id, func.max(m.Call.ts),
-                func.sum(case((recent, 1), else_=0)),
-                func.avg(case((recent, m.Call.score), else_=None)))
+                func.sum(case((recent, 1), else_=0)))
          .where(m.Call.project_id == pid)
          .group_by(m.Call.stack, m.Call.agent_id))
     if one:
         q = q.where(m.Call.stack == stack, m.Call.agent_id.is_(None) if agent_id is None
                     else m.Call.agent_id == agent_id)
     out = {}
-    for st, aid, last, n7, avg in db.execute(q.limit(5000)):
-        out[(st, aid)] = {"last_ts": last, "calls_7d": int(n7 or 0),
-                          "pass_rate": (float(avg) / 100.0) if avg is not None else None}
+    for st, aid, last, n7 in db.execute(q.limit(5000)):
+        out[(st, aid)] = {"last_ts": last, "calls_7d": int(n7 or 0)}
     return out
 
 
@@ -72,7 +68,7 @@ def platform_agents(db: DbSession, vault, pid: str,
 def rows(db: DbSession, vault, pid: str, *, lister: Callable = connections.list_agents,
          now: Optional[dt.datetime] = None) -> Tuple[List[dict], List[str]]:
     """(agent rows, notes). A row: {"stack", "platform", "agent_id", "name",
-    "ref", "last_ts", "calls_7d", "pass_rate", "connected"}. Newest call first,
+    "ref", "last_ts", "calls_7d", "connected"}. Newest call first,
     agents without calls after, by platform and name."""
     found, notes = platform_agents(db, vault, pid, lister)
     by: Dict[Tuple[str, Optional[str]], dict] = {}
@@ -83,7 +79,7 @@ def rows(db: DbSession, vault, pid: str, *, lister: Callable = connections.list_
             r = by[(stack, aid)] = {
                 "stack": stack, "platform": connections.stack_label(stack),
                 "agent_id": aid, "name": name, "ref": ref(aid), "last_ts": None,
-                "calls_7d": 0, "pass_rate": None, "connected": stack in found}
+                "calls_7d": 0, "connected": stack in found}
         if name and not r["name"]:
             r["name"] = name
         return r
@@ -185,3 +181,11 @@ def connection_keys(db: DbSession, vault, pid: str) -> List[Tuple[str, str]]:
         except ValueError:
             continue
     return out
+
+
+def namer(request, db, ctx):
+    """The ``agent_name(id)`` helper of the templates (web.AgentNamer: the name
+    from the platform, else the id). Imported on use: web imports the pages that
+    call this."""
+    from . import web
+    return web.AgentNamer(request, db, ctx)

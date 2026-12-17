@@ -17,10 +17,12 @@ from . import (
     deps,
     emailauth,
     enterprise,
+    issues,
     jobs,
     observability,
     oidc,
     ratelimit,
+    reports,
     runs,
     simrun,
     trends,
@@ -78,10 +80,22 @@ def create_app(settings: Optional[Settings] = None, *,
     trends.install(app)
     @app.exception_handler(deps.LoginRedirect)
     async def _login(request: Request, exc: deps.LoginRedirect):
+        request.state.not_signed_in = True   # nothing was done: no audit entry
         if request.url.path.startswith("/api/"):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         from urllib.parse import quote
         return RedirectResponse("/login?next=" + quote(exc.next, safe="/"), status_code=303)
+
+    @app.exception_handler(deps.SsoRequired)
+    async def _sso(request: Request, exc: deps.SsoRequired):
+        request.state.not_signed_in = True
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        from urllib.parse import urlencode
+        q = {"email": exc.email}
+        if deps.safe_next(exc.next) != "/":
+            q["next"] = exc.next
+        return RedirectResponse("/sso?" + urlencode(q), status_code=303)
 
     @app.exception_handler(HTTPException)
     async def _http(request: Request, exc: HTTPException):
@@ -97,6 +111,8 @@ def create_app(settings: Optional[Settings] = None, *,
     from . import testset  # CI and schedule page, test-set API; before web
     testset.install(app)
     app.include_router(trends.router)
+    app.include_router(issues.router)
+    app.include_router(reports.router)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)
@@ -114,10 +130,9 @@ def create_app(settings: Optional[Settings] = None, *,
     if cloud_openapi is not None:
         cloud_openapi.install(app)
     # Outermost to innermost: request id and logs (observability), security
-    # headers, the rate limit, then the audit log and SSO enforcement
-    # (enterprise.install above). A 429 carries the request id and the security
-    # headers, and is refused before the audit or SSO middleware reads the
-    # body or the database.
+    # headers, the rate limit, then the audit log (enterprise.install above).
+    # A 429 carries the request id and the security headers, and is refused
+    # before the audit middleware reads the database.
     ratelimit.install(app, settings)
 
     @app.middleware("http")

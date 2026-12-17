@@ -36,6 +36,7 @@ from . import (
     upload,
 )
 from . import db as m
+from . import rules as rules_mod
 from .account import check_new_password
 from .api import _json_body
 from .deps import (
@@ -60,6 +61,7 @@ from .deps import (
     pretty_json,
     project_ctx,
     redirect,
+    refuse_without_sso,
     render,
     require_user,
     revoke_sessions,
@@ -163,6 +165,8 @@ def login_form(request: Request, next: str = "/", db: DbSession = Depends(get_db
 def login(request: Request, email: str = Form(""), password: str = Form(""),
           next: str = Form("/"), db: DbSession = Depends(get_db)):
     email = email.strip().lower()[:320]
+    request.state.sign_in_email = email   # the audit log names a failed sign-in by it
+    refuse_without_sso(db, email, safe_next(next))   # before the password is looked at
     ip_key, em_key = f"login-ip:{client_ip(request)}", "login-em:" + sha256_hex(email)[:40]
     if throttled(db, ip_key, 20, 15) or throttled(db, em_key, 8, 15):
         return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
@@ -321,6 +325,7 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
         raise HTTPException(403, "sign up with the emailed link: enter your email on /signup")
     key = f"signup:{client_ip(request)}"
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
+    refuse_without_sso(db, email)
     err = None
     if throttled(db, key, 10, 60):
         err = "Too many sign-ups from this address. Try again later."
@@ -374,6 +379,7 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
     if user is None:
         key = f"invite:{client_ip(request)}"
         email = email.strip().lower()[:320]
+        refuse_without_sso(db, email)   # before the account is made or the invite used
         err = None
         if throttled(db, key, 10, 60):
             err = "Too many attempts. Try again later."
@@ -438,9 +444,26 @@ def create_project(org_id: str, name: str = Form(""), user=Depends(require_user)
     return redirect(f"/p/{p.id}/onboarding")
 
 
+class AgentNamer:
+    """``agent_name(id)`` for the templates: the agent's name from its platform
+    (read once, on first use, from the app's cached agent lists), else the id
+    itself, else a dash for a call with no agent id."""
+
+    def __init__(self, request, db, ctx):
+        self.request, self.db, self.ctx, self.names = request, db, ctx, None
+
+    def __call__(self, agent_id) -> str:
+        if not agent_id:
+            return "-"
+        if self.names is None:
+            self.names = _agent_names(self.request, self.db, self.ctx)[0]
+        return self.names.get(agent_id) or agent_id
+
+
 def _base(request, ctx: ProjectCtx, user, db, section, **extra):
     return dict(user=user, ctx=ctx, project=ctx.project, org=ctx.org, section=section,
-                projects=user_projects(db, user), **extra)
+                projects=user_projects(db, user), agent_name=AgentNamer(request, db, ctx),
+                **extra)
 
 
 # ------------------------------------------------------------------- overview
@@ -469,31 +492,81 @@ def _float_or_none(v: str) -> Optional[float]:
     return f if f is None or math.isfinite(f) else None
 
 
+CALL_FILTER_KEYS = ("agent", "since", "incident_type", "only_incidents", "score_below", "q",
+                    "verdict", "tag", "date_from", "date_to", "metric", "metric_op",
+                    "metric_value")
+
+
+def call_filters(agent: str = "", since: str = "7d", incident_type: str = "",
+                 only_incidents: str = "", score_below: str = "", q: str = "",
+                 verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
+                 metric: str = "", metric_op: str = ">", metric_value: str = "") -> dict:
+    """The calls list's filters, as the list page, its CSV download and the
+    bulk actions all read them: ``(search keywords, metric filter, page values)``."""
+    verdict = verdict if verdict in callview.VERDICTS else ""
+    mf = callview.metric_filter(metric, metric_op, metric_value)
+    f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
+             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
+             date_to=date_to, metric=mf[0] if mf else "", metric_op=mf[1] if mf else "",
+             metric_value=metric_value.strip()[:30] if mf else "")
+    keys = dict(q=q, agent=agent, verdict=verdict, incident_type=incident_type, tag=tag,
+                since=since, date_from=date_from, date_to=date_to,
+                only_incidents=bool(only_incidents), score_below=_float_or_none(score_below))
+    return {"f": f, "keys": keys, "metric_f": mf}
+
+
 @router.get("/p/{pid}/calls")
-def calls(request: Request, agent: str = "", since: str = "7d", incident_type: str = "",
-          only_incidents: str = "", score_below: str = "", page: int = 1, q: str = "",
-          verdict: str = "", tag: str = "", date_from: str = "", date_to: str = "",
+def calls(request: Request, page: int = 1, cf: dict = Depends(call_filters),
           ctx: ProjectCtx = Depends(project_ctx), user=Depends(require_user),
           db: DbSession = Depends(get_db)):
     page = max(1, min(page, 10000))
-    verdict = verdict if verdict in callview.VERDICTS else ""
-    rows, total = callview.search_calls(
-        db, ctx.project.id, q=q, agent=agent, verdict=verdict, incident_type=incident_type,
-        tag=tag, since=since, date_from=date_from, date_to=date_to,
-        only_incidents=bool(only_incidents), score_below=_float_or_none(score_below), page=page)
-    f = dict(agent=agent, since=since, incident_type=incident_type, only_incidents=only_incidents,
-             score_below=score_below, q=q[:200], verdict=verdict, tag=tag, date_from=date_from,
-             date_to=date_to)
+    f = cf["f"]
+    rows, total = callview.search_calls(db, ctx.project.id, page=page, metric_f=cf["metric_f"],
+                                        **cf["keys"])
     return render(request, "calls.html", **_base(
         request, ctx, user, db, "calls", rows=rows, total=total, page=page, f=f,
         pages=max(1, -(-total // queries.PAGE)), agents=queries.call_filters(db, ctx.project.id),
         since_options=list(queries.SINCE), qs=urlencode({k: v for k, v in f.items() if v}),
         metrics=callview.metric_options(db, ctx.project.id),
+        metric_columns=callview.list_columns(), metric_ops=tuple(callview.METRIC_OPS),
+        csv_limit=callview.CSV_LIMIT,
         tags_all=comments.project_tags(db, ctx.project.id),
         tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
         verdict_of=callview.verdict, chips_of=callview.metric_chips,
         notice=request.query_params.get("notice", "")[:300],
         n_samples=sample_calls(db, ctx)))
+
+
+@router.get("/p/{pid}/calls/export.csv")
+def calls_csv(request: Request, cf: dict = Depends(call_filters),
+              ctx: ProjectCtx = Depends(project_ctx), db: DbSession = Depends(get_db)):
+    """The calls the list's filters match, all of them (not one page), as a CSV
+    file. Cells that could run as a spreadsheet formula are quoted as text."""
+    import csv
+    import io
+
+    found, cut = callview.matching_calls(db, ctx.project.id, metric_f=cf["metric_f"],
+                                         **cf["keys"])
+    tags = comments.call_tags(db, ctx.project.id, [c.id for c in found])
+    names = _agent_names(request, db, ctx)[0]
+
+    def body():
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\r\n")
+        w.writerow(callview.CSV_HEAD)
+        yield buf.getvalue()
+        for c in found:
+            buf.seek(0)
+            buf.truncate()
+            w.writerow(callview.csv_row(c, tags.get(c.id, []), names.get(c.agent_id or "", ""),
+                                        connections.stack_label(c.stack)))
+            yield buf.getvalue()
+
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(body(), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="calls.csv"',
+        "Cache-Control": "private, no-store",
+        "X-Rows": str(len(found)), "X-Cut": "1" if cut else "0"})
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
@@ -643,8 +716,13 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         webhook_signed=bool(saved.get("webhook_secret")), new_webhook_secret=None,
         channels=schemas.CHANNELS)
     c.update(rule_form_ctx())
+    names, choices = _agent_names(request, db, ctx)
+    c.update(agent_choices=choices, rule_rows=[
+        (r, rules_mod.sentence(r, metric_label, names, when_only=True),
+         ", ".join(rules_mod.agent_label(a, names) for a in r.get("agents") or []) or "every agent")
+        for r in c["rules"]])
     kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
-    c["rule_kind"] = kind if kind in ("metric", "incident") else "metric"
+    c["rule_kind"] = kind if kind in ("metric", "incident", "trend") else "metric"
     c.update(_alert_history_ctx(db, ctx, mon), tested=request.query_params.get("tested"))
     c.update(extra)
     return c
@@ -652,9 +730,7 @@ def _alerts_ctx(request, ctx, user, db, **extra):
 
 # ---- alerts: history, fired count, test alert, metric names (field E, gap 10/17)
 
-FAULT_NAMES = {"any": "any fault", "barge-in": "missed interruption", "talk-over": "talk-over",
-               "dead-air": "dead air", "latency-spike": "slow reply",
-               "echo-suspected": "echo suspected"}
+FAULT_NAMES = timing.FAULT_NAMES
 METRIC_LABELS = {
     "score": "Call score", "incident_count": "Faults found", "critical_count": "Critical faults",
     "warning_count": "Warning faults", "duration_s": "Call length (s)",
@@ -748,8 +824,7 @@ def alert_test(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
                     call_id=event["call_id"], stack=event["stack"], agent_id=event["agent_id"],
                     score=event["score"], started_at=None, incidents=event["incidents"],
                     test=True)
-                ok = _notify.post_notification(dest.webhook_url, payload,
-                                               secrets=dest.webhook_secrets)
+                ok = dest.post(dest.webhook_url, payload, secrets=dest.webhook_secrets)
             else:
                 ok = _mon._send_channel(dest, ch, rule, event, link, prefix="[TEST] ")
         except Exception:  # noqa: BLE001 - one broken channel never hides the others
@@ -1024,14 +1099,26 @@ class KeyRefused(Exception):
     """The key was not saved; ``args[0]`` is the sentence to show."""
 
 
+def _enable_monitor(db: DbSession, ctx: ProjectCtx, user, provider: str) -> None:
+    """The scheduled monitor goes ON for a newly connected platform (when nobody
+    set one)."""
+    mon = _monitor_row(db, ctx.project.id)
+    if mon.schedule == "off" and mon.provider in (None, provider):
+        mon.provider, mon.schedule, mon.next_run_at = provider, "hourly", None
+        mon.updated_at, mon.updated_by = m.utcnow(), user.id
+
+
 def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider: str,
-                api_key: str):
+                api_key: str, first: Optional[dict] = None):
     """Test ``api_key`` against the platform through the app's connection test and
     save it only when the platform accepts it (KeyRefused otherwise: nothing is
     stored, so a rejected key never shows as saved). On success, a platform the
     monitor can pull from also gets the scheduled monitor ON (when nobody set one)
     and a backfill pull of its recent calls queued at once. Returns the pull job
-    id or None."""
+    id or None. ``first`` is the first import's choice (``{"since", "agents"}``,
+    see :func:`parse_first_import`): ``since`` of ``skip`` starts no pull and
+    the monitor follows from now; ``{"hold": True}`` saves the key and starts
+    nothing, so the page can offer the agents first."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "unknown provider")
     api_key = api_key.strip()
@@ -1060,16 +1147,22 @@ def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider
     row.secret_enc, row.last_test_at, row.last_test_ok = enc, m.utcnow(), True
     row.last_test_detail = (detail or "")[:300]
     job_id = None
-    if provider in monitoring.PROVIDERS:
+    first = first or {}
+    if provider in monitoring.PROVIDERS and not first.get("hold"):
+        _enable_monitor(db, ctx, user, provider)
+    if provider in monitoring.PROVIDERS and first.get("since") == "skip":
         mon = _monitor_row(db, ctx.project.id)
-        if mon.schedule == "off" and mon.provider in (None, provider):
-            mon.provider, mon.schedule, mon.next_run_at = provider, "hourly", None
-            mon.updated_at, mon.updated_by = m.utcnow(), user.id
+        if mon.provider in (None, provider) and mon.cursor is None:
+            mon.provider, mon.cursor = provider, time.time()
     db.commit()
+    if first.get("hold") or first.get("since") == "skip":
+        return None
     if provider in monitoring.PROVIDERS and ctx.can_run:
+        payload = {"provider": provider}
+        if first.get("since"):
+            payload.update(since=first["since"], agents=first.get("agents") or [])
         try:
-            job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL,
-                                      {"provider": provider})
+            job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, payload)
             if created:
                 jobs.submit(request.app.state, job.id)
             job_id = job.id
@@ -1079,11 +1172,15 @@ def connect_key(request: Request, ctx: ProjectCtx, user, db: DbSession, provider
 
 
 @router.post("/p/{pid}/settings/connections", dependencies=[Depends(csrf_guard)])
-def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
-                    ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
-                    db: DbSession = Depends(get_db)):
+async def connection_save(request: Request, provider: str = Form(""), api_key: str = Form(""),
+                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                          db: DbSession = Depends(get_db)):
     try:
-        job_id = connect_key(request, ctx, user, db, provider, api_key)
+        first = parse_first_import(await request.form())
+        job_id = connect_key(request, ctx, user, db, provider, api_key, first)
+    except ValueError as exc:
+        return render(request, "settings.html", 400, **_settings_ctx(
+            request, ctx, user, db, key_error=str(exc), key_error_provider=provider))
     except KeyRefused as exc:
         return render(request, "settings.html", 400, **_settings_ctx(
             request, ctx, user, db, key_error=str(exc), key_error_provider=provider))
@@ -1193,7 +1290,9 @@ def _monitor_settings(request, db, ctx) -> dict:
                mon_conns=_monitor_conns(db, ctx.project.id), monitor_error=None,
                monitor_saved=request.query_params.get("monitor_saved"), pull_result=None,
                pull_provider=None, pull_providers=monitoring.PROVIDERS,
-               ingest_providers=monitoring.WEBHOOK_PROVIDERS)
+               ingest_providers=monitoring.WEBHOOK_PROVIDERS,
+               agent_providers=tuple(connections.AGENT_LISTS),
+               import_limit=monitoring.FIRST_IMPORT_LIMIT)
     out.update(_pull_view(request, db, ctx))
     return out
 
@@ -1240,8 +1339,37 @@ def _onboarding_ctx(request, ctx, user, db, provider: str = "", **extra) -> dict
               key_error=None, pull_result=None, sample_error=None)
     c.update(_pull_view(request, db, ctx))
     c.update(_landing(request))
+    c.update(_import_view(request, db, ctx, provider, conns, c.get("pull_job")))
     c.update(extra)
     return c
+
+
+def _import_view(request, db, ctx, provider: str, conns: dict, pull_job) -> dict:
+    """What step 3's first-import form needs. It shows while the connection has
+    not imported yet (the monitor has no cursor for it, no pull is running) and
+    the member may run pulls; the agents come from the platform's own list. It
+    opens only when the owner asked to choose agents first (``?import_since=``)."""
+    out = dict(import_open=False, import_agents=None, import_agents_note=None,
+               import_since=request.query_params.get("import_since") or "7d",
+               import_limit=monitoring.FIRST_IMPORT_LIMIT,
+               agent_providers=tuple(connections.AGENT_LISTS),
+               skipped=request.query_params.get("skipped") == "1")
+    if provider not in conns or provider not in monitoring.PROVIDERS or not ctx.can_run \
+            or request.query_params.get("import_since") is None:
+        return out
+    mon = db.get(m.ProjectMonitor, ctx.project.id)
+    done = mon is not None and mon.cursor is not None and mon.provider == provider
+    if done or pull_job is not None or out["skipped"]:
+        return out
+    out["import_open"], out["import_agents"] = True, []
+    if provider in connections.AGENT_LISTS:
+        try:
+            key = request.app.state.vault.decrypt(conns[provider].secret_enc)
+            out["import_agents"] = list(_agent_lister(request)(provider, key) or [])
+        except ValueError as exc:
+            out["import_agents_note"] = (f"The agent list could not be read ({exc}); "
+                                         "the import takes every agent.")
+    return out
 
 
 @router.get("/p/{pid}/onboarding")
@@ -1251,20 +1379,85 @@ def onboarding(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 
 
 @router.post("/p/{pid}/onboarding/connection", dependencies=[Depends(csrf_guard)])
-def onboarding_connection(request: Request, provider: str = Form(""), api_key: str = Form(""),
-                          ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
-                          db: DbSession = Depends(get_db)):
+async def onboarding_connection(request: Request, provider: str = Form(""),
+                                api_key: str = Form(""),
+                                ctx: ProjectCtx = Depends(owner_ctx), user=Depends(require_user),
+                                db: DbSession = Depends(get_db)):
     """Step 2: test the key against the platform and save it only when accepted;
-    the backfill pull starts at once and the page follows it."""
+    the backfill pull starts at once and the page follows it. The form may also
+    say how far back that first import goes (``import_window``); nothing sent
+    keeps today's 7 days."""
     if provider not in connections.PROVIDERS:
         raise HTTPException(400, "pick a platform")
     try:
-        job_id = connect_key(request, ctx, user, db, provider, api_key)
+        first = parse_first_import(await request.form())
+    except ValueError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, key_error=str(exc)))
+    try:
+        job_id = connect_key(request, ctx, user, db, provider, api_key, first)
     except KeyRefused as exc:
         return render(request, "onboarding.html", 400, **_onboarding_ctx(
             request, ctx, user, db, provider, key_error=str(exc)))
     q = {"provider": provider, **({"job": job_id} if job_id else {})}
+    if first and first.get("hold"):
+        q["import_since"] = first.get("since") or ""
     return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(q)}#pull")
+
+
+def parse_first_import(form) -> Optional[dict]:
+    """The first-import choice of a connect form, or None when it sent none (the
+    default: the newest calls of the last 7 days). ``import_window`` is 7d, 30d,
+    90d, custom (with ``import_since``, YYYY-MM-DD) or skip; each ``import_agent``
+    narrows the import to that agent; ``import_pick`` saves the key and waits
+    for the agents to be chosen. Raises ValueError with the sentence to show."""
+    if "import_window" not in form:
+        return None
+    since = monitoring.import_since(form.get("import_window", ""), form.get("import_since", ""))
+    agents = []
+    for a in form.getlist("import_agent") if hasattr(form, "getlist") else []:
+        a = str(a).strip()
+        if a and len(a) <= 200 and a not in agents:
+            agents.append(a)
+    if len(agents) > 200:
+        raise ValueError("Pick up to 200 agents.")
+    return {"since": since, "agents": [] if since == "skip" else agents,
+            "hold": bool(form.get("import_pick")) and since != "skip"}
+
+
+@router.post("/p/{pid}/onboarding/import", dependencies=[Depends(csrf_guard)])
+async def onboarding_import(request: Request, provider: str = Form(""),
+                            ctx: ProjectCtx = Depends(member_ctx), user=Depends(require_user),
+                            db: DbSession = Depends(get_db)):
+    """Start the first import of a saved connection with the window and agents
+    the page chose (or skip it: the monitor then follows from now)."""
+    if provider not in monitoring.PROVIDERS or provider not in _conns(db, ctx.project.id):
+        raise HTTPException(404, "no saved connection for that platform")
+    form = await request.form()
+    try:
+        first = parse_first_import(form) or {"since": "7d", "agents": []}
+    except ValueError as exc:
+        return render(request, "onboarding.html", 400, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=str(exc)))
+    if first["since"] == "skip":
+        mon = _monitor_row(db, ctx.project.id)
+        if mon.provider in (None, provider) and mon.cursor is None:
+            mon.provider, mon.cursor = provider, time.time()
+        _enable_monitor(db, ctx, user, provider)
+        db.commit()
+        return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode({'provider': provider, 'skipped': '1'})}#pull")
+    _enable_monitor(db, ctx, user, provider)
+    db.commit()
+    try:
+        job, created = jobs.start(db, ctx.project.id, user.id, jobs.PULL, {
+            "provider": provider, "since": first["since"], "agents": first["agents"]})
+    except jobs.RateLimited as exc:
+        return render(request, "onboarding.html", 429, **_onboarding_ctx(
+            request, ctx, user, db, provider, pull_error=exc.message))
+    if created:
+        jobs.submit(request.app.state, job.id)
+    params = {"provider": provider, "job": job.id, **({} if created else {"already": "1"})}
+    return redirect(f"/p/{ctx.project.id}/onboarding?{urlencode(params)}#pull")
 
 
 @router.post("/p/{pid}/onboarding/{provider}/test", dependencies=[Depends(csrf_guard)])
@@ -1549,7 +1742,7 @@ def agent_page(stack: str, agent_ref: str, request: Request,
     return render(request, "agent.html", **_base(
         request, ctx, user, db, "agents", stack=stack, agent_id=agent_id, calls=calls,
         platform=connections.stack_label(stack),
-        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0, "pass_rate": None}))
+        stats=s.get((stack, agent_id)) or {"last_ts": None, "calls_7d": 0}))
 
 
 # ------------------------------------------------------------ webhook receiver
@@ -1906,6 +2099,60 @@ async def calls_to_testset(request: Request, ctx: ProjectCtx = Depends(writer_ct
         if not created:
             notes.append(f"{c.call_id}: already in the test set.")
     return _testset_done(ctx, request, db, added, notes, user)
+
+
+def _bulk_back(ctx, form, notice: str):
+    """Back to the list with the filters the bulk form was sent from."""
+    from urllib.parse import parse_qsl
+    keep = {k: v for k, v in parse_qsl(str(form.get("back_qs") or "")[:2000])
+            if k in CALL_FILTER_KEYS}
+    return redirect(f"/p/{ctx.project.id}/calls?" + urlencode({**keep, "notice": notice}))
+
+
+def _bulk_calls(db, ctx, form) -> list:
+    pks = list(dict.fromkeys(str(v) for v in form.getlist("call")))[:100]
+    if not pks:
+        return []
+    return list(db.scalars(select(m.Call).where(m.Call.id.in_(pks),
+                                                m.Call.project_id == ctx.project.id)))
+
+
+@router.post("/p/{pid}/calls/tags", dependencies=[Depends(csrf_guard)])
+async def calls_tag(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                    db: DbSession = Depends(get_db)):
+    """Bulk: one tag on each selected call of this project."""
+    form = await request.form()
+    chosen = _bulk_calls(db, ctx, form)
+    if not chosen:
+        return _bulk_back(ctx, form, "Select one or more calls first.")
+    try:
+        tag = comments.normalise_tag(str(form.get("tag") or ""))
+        for c in chosen:
+            comments.add_tag(db, c, tag)
+    except comments.ReviewError as exc:
+        db.rollback()
+        return _bulk_back(ctx, form, str(exc))
+    db.commit()
+    return _bulk_back(ctx, form, f"Tagged {len(chosen)} call{'s' * (len(chosen) != 1)} "
+                                 f"\"{tag}\".")
+
+
+@router.post("/p/{pid}/calls/review", dependencies=[Depends(csrf_guard)])
+async def calls_to_review(request: Request, ctx: ProjectCtx = Depends(member_ctx),
+                          user=Depends(require_user), db: DbSession = Depends(get_db)):
+    """Bulk: send each selected call of this project to the review queue."""
+    form = await request.form()
+    chosen = _bulk_calls(db, ctx, form)
+    if not chosen:
+        return _bulk_back(ctx, form, "Select one or more calls first.")
+    new = 0
+    for c in chosen:
+        _item, created = review.flag(db, ctx.project.id, "call", c.id,
+                                     title=f"Call {c.call_id}", user_id=user.id)
+        new += int(created)
+    db.commit()
+    return _bulk_back(ctx, form, f"Sent {len(chosen)} call{'s' * (len(chosen) != 1)} to review"
+                                 f" ({new} new).")
 
 
 @router.post("/p/{pid}/tests/{run_pk}/cases/{case_pk}/testset",
@@ -2530,26 +2777,73 @@ RULE_INCIDENT_TYPES = ("any", "barge-in", "talk-over", "dead-air", "latency-spik
 
 def rule_form_ctx() -> dict:
     from .. import monitor as _mon
-    return {"rule_metrics": _mon.METRICS, "rule_ops": tuple(_mon.OPS),
+    return {"rule_metrics": rules_mod.form_metrics(), "rule_ops": rules_mod.form_ops(),
+            "rule_stats": tuple(rules_mod.STAT_LABELS.items()),
             "rule_incidents": RULE_INCIDENT_TYPES, "rule_severities": _mon.SEVERITIES,
             "rule_error": None, "rule_v": {"kind": "metric", "cooldown_min": "15",
-                                           "channels": []}}
+                                           "channels": [], "agents": [], "resolve": True,
+                                           "trend_dir": "falls", "trend_unit": "units",
+                                           "baseline_calls": "50", "recent_calls": "20"}}
 
 
-def parse_rule_form(form, existing: list) -> dict:
-    """One alert rule from the form fields, in the saved-rules shape."""
+def _whole(form, key: str, what: str, *, lo: int = 1) -> int:
+    text = str(form.get(key) or "").strip()
+    try:
+        n = int(text)
+    except ValueError:
+        raise schemas.SchemaError(f"{what} is a whole number.") from None
+    if n < lo:
+        raise schemas.SchemaError(f"{what} is at least {lo}.")
+    return n
+
+
+def parse_rule_form(form, existing: list, *, preview: bool = False) -> dict:
+    """One alert rule from the form fields, in the saved-rules shape. ``preview``
+    asks for the rule as far as it is filled in: no channel needed, no id clash."""
     from .. import monitor as _mon
     kind = str(form.get("kind") or "metric")
     rid = str(form.get("rule_id") or "").strip()[:100]
+    window = None
+    if kind in ("metric", "trend"):
+        metric = str(form.get("metric") or "")
+        if metric not in _mon.METRICS:
+            raise schemas.SchemaError("Pick a metric from the list.")
+        if metric in schemas.RETIRED_METRICS:
+            raise schemas.SchemaError("The stability score is retired; pick another metric.")
     if kind == "metric":
-        metric, op = str(form.get("metric") or ""), str(form.get("op") or "")
-        if metric not in _mon.METRICS or op not in _mon.OPS:
-            raise schemas.SchemaError("Pick a metric and an operator from the lists.")
+        op = str(form.get("op") or "")
+        if op not in _mon.OPS:
+            raise schemas.SchemaError("Pick an operator from the list.")
         val = _float_or_none(str(form.get("value") or ""))
         if val is None:
             raise schemas.SchemaError("The threshold is a number.")
         when = {"metric": metric, "op": op, "value": val}
-        rid = rid or metric.replace("_", "-")
+        stat = str(form.get("stat") or "")
+        if stat:
+            if stat not in _mon.STATS:
+                raise schemas.SchemaError("Pick a statistic from the list.")
+            when["stat"] = stat
+            window = {"calls": _whole(form, "window_calls",
+                                      f"The number of calls the {rules_mod.STAT_LABELS[stat]} "
+                                      "is taken over")}
+            if str(form.get("window_min_calls") or "").strip():
+                window["min_calls"] = _whole(form, "window_min_calls", "The call count to wait for")
+                if window["min_calls"] > window["calls"]:
+                    raise schemas.SchemaError("Wait for no more calls than the window holds.")
+        rid = rid or metric.replace("_", "-") + (f"-{stat}" if stat else "")
+    elif kind == "trend":
+        amount = _float_or_none(str(form.get("trend_amount") or ""))
+        if amount is None or amount <= 0:
+            raise schemas.SchemaError("The change is a number above zero.")
+        if str(form.get("trend_dir") or "") not in ("rises", "falls"):
+            raise schemas.SchemaError("Say whether the metric rises or falls.")
+        sign = 1 if form.get("trend_dir") == "rises" else -1
+        key = "delta_pct" if str(form.get("trend_unit") or "") == "percent" else "delta"
+        when = {"drift": {"metric": metric,
+                          "baseline_calls": _whole(form, "baseline_calls", "The baseline size"),
+                          "recent_calls": _whole(form, "recent_calls", "The recent window"),
+                          key: sign * amount}}
+        rid = rid or f"{metric.replace('_', '-')}-trend"
     elif kind == "incident":
         itype, sev = str(form.get("incident_type") or ""), str(form.get("severity") or "")
         if itype not in RULE_INCIDENT_TYPES or sev not in _mon.SEVERITIES:
@@ -2559,8 +2853,7 @@ def parse_rule_form(form, existing: list) -> dict:
     else:
         raise schemas.SchemaError("Pick a metric or an incident condition.")
     calls, hits = (str(form.get(k) or "").strip() for k in ("window_calls", "window_hits"))
-    window = None
-    if calls or hits:
+    if kind in ("incident", "metric") and window is None and (calls or hits):
         try:
             window = {"calls": int(calls), "min_hits": int(hits or 1)}
         except ValueError:
@@ -2570,11 +2863,55 @@ def parse_rule_form(form, existing: list) -> dict:
     except ValueError:
         raise schemas.SchemaError("The cooldown is a whole number of minutes.") from None
     chans = [c for c in form.getlist("channels") if c]
-    if not chans:
+    if not chans and not preview:
         raise schemas.SchemaError("Pick at least one channel.")
     rule = {"id": rid, "when": when, "window": window, "channels": chans,
             "cooldown_min": cooldown}
-    return schemas.validate_rules(list(existing) + [rule])[-1]
+    agents = [a.strip() for a in form.getlist("rule_agent") if a and a.strip()]
+    if agents:
+        rule["agents"] = agents
+    if form.get("resolve_sent") and not form.get("resolve"):
+        rule["resolve"] = False
+    return schemas.validate_rules(([] if preview else list(existing)) + [rule])[-1]
+
+
+@router.get("/p/{pid}/alerts/rules/preview")
+def alert_rule_preview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
+                       db: DbSession = Depends(get_db)):
+    """The rule the form describes so far, as one plain sentence (JSON), for the
+    form's live preview. Reads nothing but the query; any member of the project
+    may ask."""
+    try:
+        rule = parse_rule_form(request.query_params, [], preview=True)
+    except schemas.SchemaError as exc:
+        msg = str(exc).split(": ", 1)[-1]
+        return JSONResponse({"sentence": None, "error": f"{msg[:1].upper()}{msg[1:]}"})
+    names = _agent_names(request, db, ctx)[0]
+    return JSONResponse({"sentence": rules_mod.sentence(rule, metric_label, names),
+                         "error": None})
+
+
+def _agent_names(request, db, ctx) -> tuple:
+    """({agent id: name}, [{"id", "name"}]): the agents of this project's saved
+    connections and stored calls, for the rule form and the tables. A platform
+    that cannot be listed leaves its agents shown by id."""
+    try:
+        rows, _notes = agents_mod.rows(db, request.app.state.vault, ctx.project.id,
+                                       lister=_agent_lister(request))
+    except Exception:  # noqa: BLE001 - names are a nicety; the page never fails for them
+        rows = []
+    names, choices = {}, []
+    for r in rows:
+        if not r["agent_id"]:
+            continue
+        if r["name"] and not names.get(r["agent_id"]):
+            names[r["agent_id"]] = r["name"]
+        # one choice per platform and agent: the same id on two platforms stays apart
+        if not any(c["id"] == r["agent_id"] and c["stack"] == r["stack"] for c in choices):
+            choices.append({"id": r["agent_id"], "name": r["name"] or "",
+                            "stack": r["stack"], "platform": r["platform"],
+                            "ref": f"{r['stack']}:{r['agent_id']}"})
+    return {k: v for k, v in names.items() if v}, choices[:200]
 
 
 @router.post("/p/{pid}/alerts/rules", dependencies=[Depends(csrf_guard)])
@@ -2592,8 +2929,11 @@ async def alert_rule_add(request: Request, ctx: ProjectCtx = Depends(member_ctx)
             msg = f"Rule: {msg[:1].upper()}{msg[1:]}."
         v = {k: str(form.get(k) or "") for k in (
             "kind", "rule_id", "metric", "op", "value", "incident_type", "severity",
-            "window_calls", "window_hits", "cooldown_min")}
+            "window_calls", "window_hits", "cooldown_min", "stat", "window_min_calls",
+            "trend_dir", "trend_unit", "trend_amount", "baseline_calls", "recent_calls")}
         v["channels"] = form.getlist("channels")
+        v["agents"] = form.getlist("rule_agent")
+        v["resolve"] = bool(form.get("resolve")) or not form.get("resolve_sent")
         return render(request, "alerts.html", 400, **_alerts_ctx(
             request, ctx, user, db, rule_error=msg, rule_v=v))
     if row is None:

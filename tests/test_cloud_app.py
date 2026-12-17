@@ -282,7 +282,7 @@ def test_ingest_events_and_call_pages(alice):
     assert "agent-a" in calls and "barge_in" in calls
     # the retired score column is gone; the timing columns replace it
     assert "Reply P95" in calls and "0.10" not in calls
-    cid = re.search(rf"{p}/calls/([0-9a-f]+)", calls).group(1)
+    cid = re.search(rf"{p}/calls/([0-9a-f]{{24}})", calls).group(1)
     assert alice.page(f"{p}/calls/{cid}").status_code == 200
     ov = alice.page(f"{p}/").text
     assert "barge_in" in ov and "not enough data" not in ov

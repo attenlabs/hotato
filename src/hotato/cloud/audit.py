@@ -29,15 +29,14 @@ import json
 import logging
 import os
 import re
-import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from urllib.parse import parse_qs
 
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import object_session
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
 
 from . import db as m
 from .security import sha256_hex
@@ -63,7 +62,6 @@ _DOWNLOAD = re.compile(r"/audio$|\.zip$|/export(\.[a-z]+)?$|/audit\.(jsonl|csv|n
                        r"|^/api/v1/orgs/[^/]+/audit$|^/account/export\.json$")
 # oidc.py and scim.py write their own entries
 _SKIP = re.compile(r"^/(static/|health(z)?$|sso$|sso/|scim/)")
-MAX_FORM = 64 * 1024
 APPEND_TRIES = 8
 
 
@@ -318,16 +316,6 @@ def _ingest_audited() -> bool:
         "1", "true", "yes", "on")
 
 
-def _cookie(headers: List[Tuple[bytes, bytes]], name: str) -> Optional[str]:
-    for k, v in headers:
-        if k.lower() == b"cookie":
-            for part in v.decode("latin-1").split(";"):
-                key, _, val = part.strip().partition("=")
-                if key == name:
-                    return val
-    return None
-
-
 def _set_cookie_value(headers: List[Tuple[bytes, bytes]], name: str) -> Optional[str]:
     """The value a response sets for cookie ``name`` (None when it sets none or clears it)."""
     for k, v in headers:
@@ -359,8 +347,9 @@ def _unseal(state, value: str) -> str:
 
 
 class AuditMiddleware:
-    """Pure ASGI, so the request body passes through untouched (a sign-in form is
-    read once here, for the attempted email, and replayed to the route)."""
+    """Pure ASGI, and it never reads the body: the sign-in route leaves the email
+    it tried in ``request.state.sign_in_email``, and cookies are read with the
+    app's own helpers, so an entry names who the app dealt with."""
 
     def __init__(self, app, state_getter):
         self.app = app
@@ -381,15 +370,11 @@ class AuditMiddleware:
             return await self.app(scope, receive, send)
         state = self._state()
         headers = scope.get("headers") or []
-        from .deps import DEMO_COOKIE, SESSION_COOKIE
-        if state.settings.demo_org and state.vault.demo_ok(
-                _unseal(state, _cookie(headers, DEMO_COOKIE) or ""), time.time()):
+        from .deps import SESSION_COOKIE, get_cookie, is_demo
+        request = Request(scope)
+        if is_demo(request):
             return await self.app(scope, receive, send)
-        form_email = ""
-        if sign_in == "password":
-            body, receive = await _buffer(receive)
-            form_email = (parse_qs(body.decode("utf-8", "replace")).get("email") or [""])[0]
-        before = _unseal(state, _cookie(headers, SESSION_COOKIE) or "")
+        before = get_cookie(request, SESSION_COOKIE)
         actor = await run_in_threadpool(_session_actor, state, before)
         sent: Dict[str, Any] = {}
 
@@ -400,17 +385,17 @@ class AuditMiddleware:
             await send(msg)
 
         await self.app(scope, receive, _send)
-        if "status" not in sent:
+        if "status" not in sent or getattr(request.state, "not_signed_in", False):
             return
         try:
             await run_in_threadpool(self._write, state, scope, sign_in, actor, sent,
-                                    form_email.strip().lower()[:320], before)
+                                    getattr(request.state, "sign_in_email", ""))
         except Exception:  # noqa: BLE001 - never turn a done request into an error
             log.exception("audit log write failed for %s %s", method, path)
             print(json.dumps({"hotato_alert": "audit_write_failed", "severity": "ERROR",
                               "detail": f"{method} {path}"}), flush=True)
 
-    def _write(self, state, scope, sign_in, actor, sent, form_email, before) -> None:
+    def _write(self, state, scope, sign_in, actor, sent, form_email) -> None:
         from .deps import SESSION_COOKIE
         headers = scope.get("headers") or []
         path, method, status = scope["path"], scope["method"].upper(), sent["status"]
@@ -459,29 +444,6 @@ class AuditMiddleware:
                 target["query"] = q[:200]
             record(db, orgs, name, actor_kind=kind, actor_id=uid, actor_label=label,
                    target=target, **common)
-
-
-async def _buffer(receive):
-    """Read a form body up to MAX_FORM and hand back a receive that replays it
-    (and passes any rest of a larger body straight through)."""
-    chunks, more, size = [], True, 0
-    while more and size <= MAX_FORM:
-        msg = await receive()
-        if msg["type"] != "http.request":
-            break
-        chunks.append(msg.get("body", b""))
-        size += len(chunks[-1])
-        more = msg.get("more_body", False)
-    body = b"".join(chunks)
-    done = {"v": False}
-
-    async def replay():
-        if not done["v"]:
-            done["v"] = True
-            return {"type": "http.request", "body": body, "more_body": more}
-        return await receive()
-
-    return body, replay
 
 
 def _client_ip(state, scope) -> str:

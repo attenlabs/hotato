@@ -76,6 +76,34 @@ FAULT_KEYS = {TALK_OVER: "talk-over", MISSED: "missed-interruption", DEAD_AIR: "
 # barge-in the agent yielded to (late) is no fault (see fault_of).
 INCIDENT_FAULT = {"talk-over": TALK_OVER, "barge-in": MISSED, "dead-air": DEAD_AIR,
                   "latency-spike": SLOW}
+# The plain words for the faults, in ONE place (issues, reports, the alert rule
+# form and the sentences about rules all read these). FAULT_WORDS: the fault as a
+# title or a sentence about the agent. FAULT_PHRASES: the fault inside a
+# sentence ("Alert when a missed interruption is found ..."). FAULT_NAMES: the
+# short label of a choice in the rule form. Keys: FAULT_KEYS values and the
+# engine's incident types ("barge-in", "latency-spike") for the rule form.
+FAULT_WORDS = {
+    "talk-over": "The agent talked over the caller",
+    "missed-interruption": "The agent kept talking when the caller cut in",
+    "dead-air": "Long silence on the call",
+    "slow-reply": "The agent answered late",
+}
+FAULT_PHRASES = {
+    "any": "any fault", "talk-over": "a talk-over", "missed-interruption": "a missed interruption",
+    "barge-in": "a missed interruption", "dead-air": "a long silence",
+    "slow-reply": "a slow reply", "latency-spike": "a slow reply",
+    "echo-suspected": "an echo",
+}
+FAULT_NAMES = {"any": "any fault", "barge-in": "missed interruption", "talk-over": "talk-over",
+               "dead-air": "dead air", "latency-spike": "slow reply",
+               "echo-suspected": "echo suspected"}
+
+
+def fault_words(fault: str) -> str:
+    """The plain title of a fault, given its name ("dead air") or its key."""
+    return FAULT_WORDS.get(FAULT_KEYS.get(fault, fault), fault)
+
+
 # Old names the app used, kept readable on old links and saved rules.
 OLD_NAMES = {"barge-in": MISSED, "latency spike": SLOW, "latency-spike": SLOW,
              "latency_spike": SLOW, "dead-air": DEAD_AIR, "talk_over": TALK_OVER,

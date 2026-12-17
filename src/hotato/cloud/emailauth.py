@@ -36,6 +36,7 @@ from .deps import (
     client_ip,
     csrf_guard,
     get_db,
+    refuse_without_sso,
     render,
     safe_next,
 )
@@ -227,6 +228,7 @@ def signup_email(request: Request, email: str = Form(""), org_name: str = Form("
     if not web.link_signup_open(request, db):
         raise HTTPException(403, "signup is closed")
     email, org_name = email.strip().lower()[:320], org_name.strip()[:200]
+    refuse_without_sso(db, email)
     if not web._email_ok(email):
         return web.signup_page(request, db, 400, error="Enter a valid email address.")
     if not org_name:
@@ -240,6 +242,7 @@ def login_email(request: Request, email: str = Form(""), next: str = Form("/"),
     from . import web
     _need_links(request)
     email = email.strip().lower()[:320]
+    refuse_without_sso(db, email, safe_next(next))
     if not web._email_ok(email):
         return render(request, "login.html", 400, next=safe_next(next),
                       error="Enter a valid email address.", **web._login_landing(request, db))
@@ -264,6 +267,7 @@ def link_use(request: Request, t: str = Form(""), db: DbSession = Depends(get_db
         return render(request, "error.html", 400, status=400,
                       message="This link has expired or was already used. "
                               "Ask for a new one on the sign-in page.")
+    refuse_without_sso(db, row.email, safe_next(row.next_path))   # before the link is used up
     if not claim(db, row):  # one use, whatever happens next; a racing second use loses
         db.rollback()
         return render(request, "error.html", 400, status=400,

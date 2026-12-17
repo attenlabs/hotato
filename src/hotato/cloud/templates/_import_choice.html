@@ -1,0 +1,28 @@
+{# The first import's choice: how far back, and (when asked) which agents. #}
+<fieldset class="import-choice">
+  <legend>How far back should the first import go?</legend>
+  {% set sel = import_since or '7d' %}
+  <div class="checks">
+  {% for val, label in (('7d', 'Last 7 days (default)'), ('30d', 'Last 30 days'), ('90d', 'Last 90 days')) %}
+  <label><input type="radio" name="import_window" value="{{ val }}" {% if sel == val %}checked{% endif %}><span>{{ label }}</span></label>
+  {% endfor %}
+  <label><input type="radio" name="import_window" value="custom" {% if sel not in ('7d', '30d', '90d', 'skip') %}checked{% endif %}><span>From a date</span></label>
+  </div>
+  <div><label for="imp-since-{{ provider }}">Start date</label>
+  <input id="imp-since-{{ provider }}" class="auto" type="date" name="import_since" value="{{ sel if sel not in ('7d', '30d', '90d', 'skip') else '' }}"></div>
+  <div class="checks">
+  <label><input type="radio" name="import_window" value="skip" {% if sel == 'skip' %}checked{% endif %}><span>Skip the history: only calls from now on</span></label>
+  </div>
+  <p class="muted">A platform only returns the calls it still keeps. The first import takes up to {{ import_limit }} calls, the newest first; if the window holds more, the result says so.</p>
+  {% if import_agents is not none %}
+  {% if import_agents %}
+  <p>Agents <span class="muted">(none ticked: every agent)</span></p>
+  <div class="checks">{% for a in import_agents %}
+  <label><input type="checkbox" name="import_agent" value="{{ a.id }}"><span>{{ a.name or a.id }}{% if a.name %} <span class="muted">{{ a.id }}</span>{% endif %}</span></label>{% endfor %}</div>
+  {% else %}
+  <p class="muted">{{ import_agents_note or 'This platform does not list its agents, so the import takes every agent.' }}</p>
+  {% endif %}
+  {% elif provider in agent_providers %}
+  <div class="checks"><label><input type="checkbox" name="import_pick" value="1"><span>Let me choose agents before anything is imported</span></label></div>
+  {% endif %}
+</fieldset>

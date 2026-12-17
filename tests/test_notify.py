@@ -462,3 +462,132 @@ def test_failed_webhook_delivery_never_prints_the_webhook_path():
     assert "SECRET" not in text and "T000" not in text
     assert _errors.sanitize_destination("not a url") == "<redacted-url>"
     assert _errors.sanitize_destination("https://host.example") == "https://host.example"
+
+
+# a redirect is never followed
+# =========================================================================
+
+def _redirecting_pair(status):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    hits = {"post": 0, "other": 0}
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            hits["other"] += 1
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *a):
+            pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    target = f"http://127.0.0.1:{other.server_port}/elsewhere-only"
+
+    class First(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            hits["post"] += 1
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            self.send_response(status)
+            self.send_header("Location", target)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    first = HTTPServer(("127.0.0.1", 0), First)
+    for srv in (other, first):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return first, other, hits
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_refused_and_never_followed(status, capsys):
+    first, other, hits = _redirecting_pair(status)
+    try:
+        url = f"http://127.0.0.1:{first.server_port}/services/T0/B0/pathsecret"
+        assert _notify.post_notification(url, {"a": 1}) is False
+        assert hits["other"] == 0                    # the redirect target was never reached
+        why = _notify.deliver_notification(url, {"a": 1})
+    finally:
+        first.shutdown()
+        other.shutdown()
+    assert hits["post"] == 2
+    assert "redirect" in why and str(status) in why
+    err = capsys.readouterr().err
+    assert "redirect" in err
+    for text in (why, err):
+        assert "elsewhere-only" not in text and "pathsecret" not in text
+
+
+# ------------------------------------------------------- public addresses only
+
+def _local_server():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    hits = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            hits.append(self.path)
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, hits
+
+
+def test_public_only_checks_the_address_it_connects_to(monkeypatch, capsys):
+    """A name that was public when it was checked and is private at the
+    connection reaches nothing."""
+    srv, hits = _local_server()
+    answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", srv.server_port))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: answer)
+    url = f"http://rebind.example:{srv.server_port}/in/x"
+    try:
+        why = _notify.deliver_notification(url, {"a": 1}, public_only=True)
+        assert hits == [] and "private-network" in why and "127.0.0.1" not in why
+        assert _notify.deliver_notification(url, {"a": 1}) is None      # allowed without the rule
+        assert hits == ["/in/x"]
+    finally:
+        srv.shutdown()
+
+
+def test_public_only_connects_to_the_checked_address_not_the_name(monkeypatch):
+    """The name is looked up once; the connection goes to that answer, and one
+    private answer among several refuses them all."""
+    asked, dialled = [], []
+    answers = [["93.184.216.34"], ["93.184.216.34", "10.0.0.7"], ["::ffff:10.0.0.7"]]
+
+    def lookup(host, port, *a, **k):
+        asked.append(host)
+        return [(0, 0, 0, "", (ip, port)) for ip in answers[len(asked) - 1]]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket, "create_connection",
+                        lambda addr, *a: dialled.append(addr) or "sock")
+    assert _notify._connect_public(("alerts.example", 443), 5) == "sock"
+    assert asked == ["alerts.example"] and dialled == [("93.184.216.34", 443)]
+    for _ in range(2):
+        with pytest.raises(_notify.PrivateAddressRefused):
+            _notify._connect_public(("alerts.example", 443), 5)
+    assert len(dialled) == 1
+
+
+@pytest.mark.parametrize("host, private", [
+    ("127.0.0.1", True), ("10.1.2.3", True), ("169.254.169.254", True), ("[::1]", True),
+    ("fe80::1%eth0", True), ("::ffff:192.168.0.1", True), ("0.0.0.0", True),
+    ("8.8.8.8", False), ("::ffff:8.8.8.8", False), ("2606:4700::1111", False),
+    ("64:ff9b::7f00:1", True), ("64:ff9b::a00:1", True), ("::7f00:1", True),
+    ("64:ff9b::808:808", False), ("2002:7f00:1::", True),
+    ("alerts.example", False)])
+def test_address_is_private(host, private):
+    assert _notify.address_is_private(host) is private

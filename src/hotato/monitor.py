@@ -128,6 +128,7 @@ DEFAULT_MIN_CALLS = 10
 OPS = {"<": lambda a, b: a < b, ">": lambda a, b: a > b,
        ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
 SEVERITIES = ("warning", "critical")
+MAX_RULE_AGENTS = 100
 
 # Per-call score: the Voice Stability Score for one call. The project's score
 # is the share of dual-channel calls with zero critical incidents, times 100
@@ -265,9 +266,35 @@ def _validate_rule(raw: Any, i: int, seen: set, *, need_channels: bool = True) -
     cooldown = raw.get("cooldown_min", DEFAULT_COOLDOWN_MIN)
     if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or cooldown < 0:
         raise ValueError(f"{where}: cooldown_min must be a number >= 0")
-    return {"id": rid, "when": norm_when, "window": norm_window,
-            "channels": list(dict.fromkeys(channels)),
-            "cooldown_min": float(cooldown)}
+    out = {"id": rid, "when": norm_when, "window": norm_window,
+           "channels": list(dict.fromkeys(channels)),
+           "cooldown_min": float(cooldown)}
+    # optional: only these agents' calls are judged; resolve false = an open
+    # incident is never closed by the monitor (left out when it is the default)
+    agents = raw.get("agents")
+    if agents is not None:
+        if (not isinstance(agents, list) or len(agents) > MAX_RULE_AGENTS
+                or any(not isinstance(a, str) or not a.strip() for a in agents)):
+            raise ValueError(f"{where}: agents must be a list of agent ids "
+                             f"(at most {MAX_RULE_AGENTS})")
+        if agents:
+            out["agents"] = list(dict.fromkeys(a.strip() for a in agents))
+    resolve = raw.get("resolve", True)
+    if not isinstance(resolve, bool):
+        raise ValueError(f"{where}: resolve must be true or false")
+    if not resolve:
+        out["resolve"] = False
+    return out
+
+
+def agent_in_scope(scope: List[str], stack: str, agent: Optional[str]) -> bool:
+    """Whether a call from ``agent`` on platform ``stack`` is in a rule's agent
+    list. An entry is ``"<platform>:<agent id>"`` (rules saved by the app's form,
+    so one id on two platforms stay apart) or a bare agent id (earlier rules,
+    which keep matching that id on any platform)."""
+    if not agent:
+        return False
+    return agent in scope or f"{stack}:{agent}" in scope
 
 
 def _is_int(v: Any) -> bool:
@@ -690,7 +717,8 @@ class Destinations:
                  email_to: Any = None,
                  smtp: Optional[SmtpSettings] = None,
                  use_env: bool = True,
-                 webhook_secrets: Optional[List[str]] = None):
+                 webhook_secrets: Optional[List[str]] = None,
+                 public_only: bool = False):
         env = os.environ.get if use_env else (lambda _k: None)
         self.slack_url = slack_url or env(ENV_SLACK) or None
         self.pagerduty_key = pagerduty_key or env(ENV_PAGERDUTY) or None
@@ -702,11 +730,20 @@ class Destinations:
         self.pagerduty_url = (pagerduty_url or env(ENV_PAGERDUTY_URL)
                               or PAGERDUTY_EVENTS_URL)
         self.report_url_base = report_url_base
+        # a hosted server never sends to its own machine or private network
+        self.public_only = bool(public_only)
         # JSON webhook deliveries carry a Hotato-Signature header under these
         self.webhook_secrets = [s for s in (webhook_secrets or []) if s] or None
         for url in (self.slack_url, self.webhook_url, self.teams_url, self.pagerduty_url):
             if url:
                 _notify.validate_notify_url(url)
+
+    def post(self, url: str, payload: Dict[str, Any], **kw: Any) -> bool:
+        """:func:`hotato.notify.post_notification` under this server's rule on
+        private addresses. Every webhook delivery goes through here."""
+        if self.public_only:
+            kw["public_only"] = True
+        return _notify.post_notification(url, payload, **kw)
 
     def configured(self, channel: str) -> bool:
         return bool({"slack": self.slack_url, "pagerduty": self.pagerduty_key,
@@ -902,16 +939,16 @@ def dedup_key(rule_id: str, agent_id: Optional[str]) -> str:
 def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
                   ref: Optional[str], prefix: str = "") -> bool:
     if channel == "slack":
-        return _notify.post_notification(dest.slack_url,
+        return dest.post(dest.slack_url,
                                          slack_message(rule, event, ref, prefix))
     if channel == "teams":
-        return _notify.post_notification(dest.teams_url,
+        return dest.post(dest.teams_url,
                                          teams_message(rule, event, ref, prefix))
     if channel == "email":
         subject, body = email_message(rule, event, ref, prefix)
         return send_email(dest.smtp, dest.email_to, subject, body)
     if channel == "pagerduty":
-        return _notify.post_notification(
+        return dest.post(
             dest.pagerduty_url,
             pagerduty_event("trigger", rule, event.get("agent_id"),
                             dest.pagerduty_key, event, ref))
@@ -925,7 +962,7 @@ def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
         rule_id=rule["id"], call_id=event["call_id"], stack=event["stack"],
         agent_id=event.get("agent_id"), score=event["score"],
         started_at=event.get("started_at"), incidents=event["incidents"])
-    return _notify.post_notification(dest.webhook_url, payload, secrets=dest.webhook_secrets)
+    return dest.post(dest.webhook_url, payload, secrets=dest.webhook_secrets)
 
 
 NOTICE_CHANNELS = ("slack", "teams", "webhook", "email")
@@ -941,7 +978,7 @@ def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monit
         if not dest.configured(ch):
             continue
         if ch == "slack":
-            ok = _notify.post_notification(dest.slack_url, {
+            ok = dest.post(dest.slack_url, {
                 "text": f"{title}: {text}" + (f" {link}" if link else ""),
                 "blocks": [{"type": "header", "text": {"type": "plain_text",
                                                        "text": title[:150]}},
@@ -955,9 +992,9 @@ def send_notice(dest: Destinations, title: str, text: str, *, kind: str = "monit
             if _is_link(link):
                 card["potentialAction"] = [{"@type": "OpenUri", "name": "Open in hotato",
                                             "targets": [{"os": "default", "uri": link}]}]
-            ok = _notify.post_notification(dest.teams_url, card)
+            ok = dest.post(dest.teams_url, card)
         elif ch == "webhook":
-            ok = _notify.post_notification(dest.webhook_url, _notify.build_payload(
+            ok = dest.post(dest.webhook_url, _notify.build_payload(
                 kind=kind, text=f"{title}: {text}", counts={},
                 artifacts={"console": link} if link else {}), secrets=dest.webhook_secrets)
         else:
@@ -1288,6 +1325,8 @@ class Monitor:
         now = self.clock()
         agent = event.get("agent_id")
         for rule in self.rules:
+            if rule.get("agents") and not agent_in_scope(rule["agents"], self.stack, agent):
+                continue  # a rule scoped to other agents never judges this call
             key = f"{rule['id']}|{agent or ''}"
             when, window = rule["when"], rule["window"]
             if "drift" in when:
@@ -1344,6 +1383,8 @@ class Monitor:
         """An open incident resolves once its rule has not matched for the
         cooldown: a rule that flaps (hit, clean, hit) inside it stays one open
         incident, not a resolve and a fresh page on every re-open."""
+        if rule.get("resolve") is False:
+            return False   # the rule asked to stay open until someone closes it
         last = rs.get("last_hit", rs.get("last_fired", 0.0))
         return (now - last) >= rule["cooldown_min"] * 60
 
@@ -1395,7 +1436,7 @@ class Monitor:
 
     def _resolve(self, rule: dict, agent: Optional[str]) -> None:
         if "pagerduty" in rule["channels"] and self.dest.pagerduty_key:
-            _notify.post_notification(
+            self.dest.post(
                 self.dest.pagerduty_url,
                 pagerduty_event("resolve", rule, agent, self.dest.pagerduty_key))
 
@@ -1682,16 +1723,16 @@ def run_test_alert(rules_path: str, *, dest: Optional[Destinations] = None,
     for rule in rules:
         for ch in rule["channels"]:
             if ch == "slack":
-                ok = _notify.post_notification(
+                ok = dest.post(
                     dest.slack_url, slack_message(rule, event, None, "TEST: "))
             elif ch == "pagerduty":
                 trule = dict(rule, id=f"test-{rule['id']}")
-                ok = _notify.post_notification(
+                ok = dest.post(
                     dest.pagerduty_url,
                     pagerduty_event("trigger", trule, event["agent_id"],
                                     dest.pagerduty_key, event))
                 if ok:
-                    ok = _notify.post_notification(
+                    ok = dest.post(
                         dest.pagerduty_url,
                         pagerduty_event("resolve", trule, event["agent_id"],
                                         dest.pagerduty_key))

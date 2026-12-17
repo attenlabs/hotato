@@ -24,8 +24,6 @@ def overview(db: DbSession, pid: str, now: Optional[dt.datetime] = None) -> dict
         return db.scalar(select(func.count()).select_from(m.Call)
                          .where(m.Call.project_id == pid, m.Call.ts >= t)) or 0
 
-    avg7 = db.scalar(select(func.avg(m.Call.score))
-                     .where(m.Call.project_id == pid, m.Call.ts >= d7))
     types: Counter = Counter()
     rows = db.execute(select(m.Call.incidents).where(
         m.Call.project_id == pid, m.Call.ts >= d7, m.Call.n_incidents > 0).limit(20000)).all()
@@ -34,35 +32,33 @@ def overview(db: DbSession, pid: str, now: Optional[dt.datetime] = None) -> dict
             types[i.get("type", "?")] += 1
 
     start = (now - dt.timedelta(days=DAYS - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    per_day = [[0, 0.0, 0] for _ in range(DAYS)]  # count, score sum, score n
-    for ts, score in db.execute(select(m.Call.ts, m.Call.score).where(
+    per_day = [[0, 0, 0] for _ in range(DAYS)]  # calls, scored calls, scored calls with no critical incident
+    for ts, score, incs in db.execute(select(m.Call.ts, m.Call.score, m.Call.incidents).where(
             m.Call.project_id == pid, m.Call.ts >= start).limit(100000)):
         idx = (ts - start).days
         if 0 <= idx < DAYS:
             per_day[idx][0] += 1
-            if score is not None:
-                per_day[idx][1] += score
-                per_day[idx][2] += 1
+            if score is not None:   # a call that was scored (the figure itself is not shown)
+                per_day[idx][1] += 1
+                per_day[idx][2] += not any(i.get("severity") == "critical" for i in incs or [])
+    scored7 = sum(d[1] for d in per_day if True)
     runs = db.scalars(select(m.TestRun).where(m.TestRun.project_id == pid)
                       .order_by(m.TestRun.started_at.desc()).limit(20)).all()
     runs.reverse()
     latest = runs[-1] if runs else None
     return {
         "calls_24h": count_since(d1), "calls_7d": count_since(d7),
-        "avg_score_7d": avg7,
         "incidents_by_type": types.most_common(),
         "calls_per_day": [d[0] for d in per_day],
-        "critical_free_7d": (avg7 / 100.0) if avg7 is not None else None,
-        "score_per_day": [(d[1] / d[2]) if d[2] else None for d in per_day],
+        "critical_free_7d": (sum(d[2] for d in per_day) / scored7) if scored7 else None,
+        "critical_free_per_day": [(100.0 * d[2] / d[1]) if d[1] else None for d in per_day],
         "latest_run": latest,
         "latest_run_summary": run_summary(db, latest) if latest else None,
         "recent_incidents": recent_incidents(db, pid),
         "run_trend": [r.pass_rate for r in runs],
         "total_calls": db.scalar(select(func.count()).select_from(m.Call)
                                  .where(m.Call.project_id == pid)) or 0,
-        # The turn-timing figures of the last 7 days (timing.summarize). The
-        # score keys above are the retired stability score, kept only until
-        # the overview page stops reading them.
+        # The turn-timing figures of the last 7 days (timing.summarize).
         "timing_7d": timing_summary(db, pid, since="7d", now=now),
     }
 

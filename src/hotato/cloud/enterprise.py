@@ -28,10 +28,9 @@ AUDIT_PAGE = 100
 
 
 def install(app) -> None:
-    """Routes and the two middlewares; the one call app.py makes."""
+    """Routes and the audit middleware; the one call app.py makes."""
     app.include_router(router)
     app.include_router(oidc.router)
-    app.add_middleware(oidc.SsoEnforceMiddleware, state_getter=lambda: app.state)
     app.add_middleware(audit.AuditMiddleware, state_getter=lambda: app.state)
 
 

@@ -44,6 +44,14 @@ class LoginRedirect(Exception):
         self.next = nxt
 
 
+class SsoRequired(Exception):
+    """This person signs in through their workspace's single sign-on only
+    (app.py answers with a redirect to /sso)."""
+
+    def __init__(self, email: str, nxt: str = "/"):
+        self.email, self.next = email, nxt
+
+
 def get_db(request: Request):
     s = request.app.state.sessions()
     try:
@@ -143,8 +151,9 @@ def policy_limits(db: DbSession, user_id: str):
 def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
     """The live Session row of the cookie, or None. Ends (deletes) a session that
     is past its idle timeout or maximum lifetime, that lacks a second factor a
-    workspace now requires, or whose SSO sign-in the IdP no longer accepts.
-    Checked once per request."""
+    workspace now requires, whose SSO sign-in the IdP no longer accepts, or that
+    did not come from the SSO its person's workspace requires (so a session older
+    than the rule ends at its next request). Checked once per request."""
     cached = getattr(request.state, "hotato_session", False)
     if cached is not False:
         return cached
@@ -161,6 +170,11 @@ def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
         if not dead and row.method == "sso" and row.sso_org_id:
             from . import oidc
             dead = not oidc.recheck_session(request, db, row, now)
+        if not dead:
+            person = db.get(m.User, row.user_id)
+            if person is not None and needs_sso(
+                    db, person.email, row.sso_org_id if row.method == "sso" else None):
+                dead, request.state.sso_email = True, person.email
         if dead:
             db.delete(row)
             db.commit()
@@ -187,13 +201,36 @@ def revoke_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) 
 def require_user(request: Request, user: Optional[m.User] = Depends(current_user)) -> m.User:
     if user is None:
         nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
+        if getattr(request.state, "sso_email", ""):   # session_row ended it for this
+            raise SsoRequired(request.state.sso_email,
+                              nxt if request.method in SAFE_METHODS else "/")
         raise LoginRedirect(nxt)
     return user
+
+
+def needs_sso(db: DbSession, email: str, sso_org_id: Optional[str] = None) -> bool:
+    """True when a workspace requires its own SSO for this email and the sign-in
+    is not from it (``sso_org_id``: the workspace whose SSO it came from)."""
+    from .oidc import enforced_org
+    org_id = enforced_org(db, email)
+    return org_id is not None and org_id != sso_org_id
+
+
+def refuse_without_sso(db: DbSession, email: str, nxt: str = "/") -> None:
+    """Send a person who must use SSO there. A route that signs someone in calls
+    this with the email it acts on before it creates, uses up or changes
+    anything; ``start_session`` refuses the session whether it does or not."""
+    if needs_sso(db, email):
+        raise SsoRequired(email, nxt)
 
 
 def start_session(request: Request, db: DbSession, user: m.User, resp, *,
                   method: str = "password", mfa: bool = False, sso_org_id: Optional[str] = None,
                   sso_refresh_enc: Optional[str] = None) -> None:
+    """Sign ``user`` in: the one place a session is made. SsoRequired, and no
+    session, when a workspace requires its own SSO and this is not it."""
+    if needs_sso(db, user.email, sso_org_id if method == "sso" else None):
+        raise SsoRequired(user.email)
     old = get_cookie(request, SESSION_COOKIE)
     if old:
         prev = db.get(m.Session, sha256_hex(old))

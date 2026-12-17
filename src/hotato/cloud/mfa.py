@@ -30,6 +30,7 @@ from .deps import (
     note_attempt,
     policy_limits,
     redirect,
+    refuse_without_sso,
     render,
     safe_next,
     set_cookie,
@@ -89,6 +90,7 @@ def new_recovery(row: m.UserMfa) -> list:
 def after_first_factor(request: Request, db: DbSession, user: m.User, nxt: str,
                        method: str = "password"):
     """Open the session, or send the browser to /login/mfa first."""
+    refuse_without_sso(db, user.email, safe_next(nxt))
     has = enabled(db, user.id)
     if has is None and not required(db, user.id):
         resp = redirect(safe_next(nxt))
@@ -142,6 +144,8 @@ def mfa_submit(request: Request, code: str = Form(""), db: DbSession = Depends(g
     if ch is None:
         return redirect("/login")
     user = db.get(m.User, ch.user_id)
+    if user is not None:   # SSO may have become required since the first factor
+        refuse_without_sso(db, user.email, safe_next(ch.next_path))
     key = f"mfa:{ch.user_id}"
     if user is None or throttled(db, key, 10, 15):
         return _page(request, db, ch, 429, "Too many codes tried. Wait 15 minutes and sign in again.")
