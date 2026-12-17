@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Dashboards - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/dashboards' %}
+<h1>Dashboards</h1>
+<p class="sub">Pages of figures from this project's calls, built by your team.</p>
+{% if notice == 'deleted' %}<p class="ok" role="status">Dashboard removed.</p>{% endif %}
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if rows %}
+<div class="card tablewrap"><table class="stacked">
+<thead><tr><th>Dashboard</th><th>Widgets</th><th>Order</th></tr></thead><tbody>
+{% for d in rows %}
+<tr><td data-label="Dashboard"><a href="{{ base }}/{{ d.id }}">{{ d.name }}</a>{% if d.id == home %} <span class="chip pass">first page</span>{% endif %}</td>
+<td data-label="Widgets">{{ counts[d.id] }}</td>
+<td data-label="Order">{% if ctx.can_run %}<div class="dtools">
+<form method="post" action="{{ base }}/{{ d.id }}/move" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="direction" value="up"><button class="secondary" type="submit" {% if loop.first %}disabled{% endif %} aria-label="Move {{ d.name }} up">Up</button></form>
+<form method="post" action="{{ base }}/{{ d.id }}/move" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="direction" value="down"><button class="secondary" type="submit" {% if loop.last %}disabled{% endif %} aria-label="Move {{ d.name }} down">Down</button></form>
+</div>{% else %}-{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}
+<div class="card"><h2>No dashboards</h2><p class="muted">{% if ctx.can_run %}Make one below.{% else %}Someone who can change this project can make one.{% endif %}</p></div>
+{% endif %}
+{% if ctx.can_run %}
+<section class="card" aria-labelledby="new"><h2 id="new">New dashboard</h2>
+<form method="post" action="{{ base }}">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label for="nm">Name</label>
+<input id="nm" name="name" maxlength="60" required value="{{ draft }}">
+<p class="actions"><button type="submit">Make dashboard</button>
+<button class="secondary" type="submit" name="starter" value="1">Make one with reply time, missed interruptions, talk-over and long silences</button></p>
+</form></section>
+{% endif %}
+{% endblock %}

@@ -4,7 +4,7 @@
 {% set base = '/p/' ~ project.id ~ '/scenarios' %}
 <p><a href="{{ base }}">&larr; Scenarios</a></p>
 <h1>Generate scenarios</h1>
-<p class="sub">Write a scenario set from your agent's own system prompt, or turn a failed production call into a scenario. You review the result before anything is saved; every scenario is a <code>hotato test run</code> case file, so it exports and runs from the CLI as written.</p>
+<p class="sub">Start with your agent’s prompt or a failed call. Review the scenarios before saving them. You can run them here or export them as YAML.</p>
 <nav class="main" aria-label="Generate">
   <a href="{{ base }}/generate" {% if tab == 'prompt' %}aria-current="page"{% endif %}>From the agent's prompt</a>
   <a href="{{ base }}/generate?tab=replay" {% if tab == 'replay' %}aria-current="page"{% endif %}>From a failed call</a>
@@ -61,7 +61,7 @@ Read from the prompt: {{ suite.extraction.capabilities|length }} goal{{ 's' if s
   <div class="fit"><button type="submit">Generate scenarios</button></div>
 </div>
 </form>
-<p class="muted nm">The set crosses caller personas with the goals the prompt names and five edge cases: a straight path, an interruption, a silence, a correction and an off-topic turn, plus red-team probes from the library. Evaluators come from the catalogue: talk-over and silence are measured on the two-channel recording of every call. From the CLI: <code>hotato generate --from-prompt prompt.txt</code>.</p>
+<p class="muted nm">Check the caller lines and expected outcomes before you run a scenario. Timing checks need a two-channel recording.</p>
 </section>
 
 {% else %}
@@ -80,7 +80,7 @@ Read from the prompt: {{ suite.extraction.capabilities|length }} goal{{ 's' if s
 <input id="name" name="name" value="{{ v.name }}" maxlength="200">
 <p><button type="submit">Create replay scenario</button></p>
 </form>
-<p class="muted nm">The scenario opens in the editor marked <code>origin=replay</code>; review the masked lines before running it. From the CLI: <code>hotato generate --from-call call.json</code> also writes a timed scenario.v1 file.</p>
+<p class="muted nm">Review the masked lines in the editor before running the scenario.</p>
 </section>
 {% endif %}
 {% endblock %}

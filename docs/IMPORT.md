@@ -52,6 +52,29 @@ call needs them. A later turn the source only describes (a Roark
 named by its own field. Until then `simulate`, `scenario validate` and `suite run`
 refuse that scenario (exit 2) and name the field.
 
+### In the web app
+
+The self-hosted app takes these files on its Scenarios page, under Import and
+export. Choose `suite.json`, the files in `tests/` and the files in `scenarios/`
+together, or a single test or caller script. A test and its caller script become
+one saved scenario, with the criteria, the must-not lines and the expected tool
+calls. A line nobody wrote yet stays as a visible blank, and the scenario does
+not run until you fill it in. A file the app cannot read in full is refused, and
+nothing is saved.
+
+### Words the agent must or must not say
+
+In a saved scenario, start a line with `says:` to check the agent's words, for
+example `says: booked for Friday` under the expected outcome or `says: no refunds`
+under must not. It matches whole words. An expected line has to stand inside one
+agent reply. A must-not line is also found when the agent's words are split over
+several replies, with no caller words and no end of a sentence between them, and the result shows each of
+those replies. Capitals, spacing,
+punctuation between words and the kind of apostrophe or hyphen don't matter. It
+checks wording only: an agent that says "you're booked" has not proved that it
+booked anything. A call without agent replies, or one that was cut short, is
+shown as not judged, never as a pass.
+
 ### What `hotato suite run` says about an import
 
 `suite run` is offline and never contacts your agent; `--agent` is a label.

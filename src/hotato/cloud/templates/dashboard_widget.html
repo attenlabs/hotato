@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit widget' if wid else 'Add a widget' }} - {{ d.name }} - hotato{% endblock %}
+{% block body %}
+{% set base = '/p/' ~ project.id ~ '/dashboards/' ~ d.id %}
+<link rel="stylesheet" href="/static/dashboards.css">
+<p><a href="{{ base }}">&larr; {{ d.name }}</a></p>
+<h1>{{ 'Edit widget' if wid else 'Add a widget' }}</h1>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ base }}/widgets{{ '/' ~ wid if wid else '' }}" class="card dform">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+{% if wid %}<input type="hidden" name="base" value="{{ token }}">{% endif %}
+<div class="wide"><label for="title">Title (optional)</label><input id="title" name="title" maxlength="80" value="{{ v.title }}"></div>
+<div><label for="kind">What to show</label><select id="kind" name="kind">{% for k, label in kinds.items() %}<option value="{{ k }}" {% if v.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="figure">Figure (not used for a fault)</label><select id="figure" name="figure">{% for k, label in figures.items() %}<option value="{{ k }}" {% if v.figure == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="stat">Statistic (not used for a fault)</label><select id="stat" name="stat">{% for k, label in stats.items() %}<option value="{{ k }}" {% if v.stat == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="limit">Limit, for calls above and share above (optional)</label><input id="limit" name="limit" inputmode="decimal" value="{{ v.limit }}" aria-describedby="limit-help"><span id="limit-help" class="small muted">Empty: {{ default_limits['reply_p50_s'] }} s for reply times, 0 for the rest.</span></div>
+<div><label for="fault">Fault (for the count of a fault)</label><select id="fault" name="fault">{% for k, label in faults.items() %}<option value="{{ k }}" {% if v.fault == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="agent">Agent</label><select id="agent" name="agent"><option value="">All agents</option>{% for a, label in agent_choices %}<option value="{{ a }}" {% if v.agent == a %}selected{% endif %}>{{ label }}</option>{% endfor %}{% if v.agent and v.agent not in agent_choices|map(attribute=0) %}<option value="{{ v.agent }}" selected>{{ v.agent }}</option>{% endif %}</select></div>
+<div><label for="period">Period</label><select id="period" name="period">{% for k, label in periods.items() %}<option value="{{ k }}" {% if v.period|string == k|string %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="group">Points (for a figure over time)</label><select id="group" name="group">{% for k, label in groups.items() %}<option value="{{ k }}" {% if v.group == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="width">Width</label><select id="width" name="width">{% for k, label in widths.items() %}<option value="{{ k }}" {% if v.width|string == k|string %}selected{% endif %}>{{ label|capitalize }}</option>{% endfor %}</select></div>
+<div class="wide checks"><label><input type="checkbox" name="compare" value="1" {% if v.compare %}checked{% endif %}><span>Compare with the period before</span></label></div>
+<p class="actions wide"><button type="submit">Save</button> <a class="btn secondary" href="{{ base }}">Cancel</a></p>
+</form>
+{% endblock %}

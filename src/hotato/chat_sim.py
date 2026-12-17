@@ -183,6 +183,9 @@ def _post_turn(url: str, payload: Dict[str, Any], timeout_sec: float) -> tuple:
             f"chat agent at {url} answered without a string 'text' for turn "
             f"{payload['turn_index']}; {contract}"
         )
+    if "turn_index" in doc and (type(doc["turn_index"]) is not int
+                                or doc["turn_index"] != payload["turn_index"]):
+        raise ValueError(f"chat agent at {url} answered for another turn; {contract}")
     return text, latency_ms
 
 
@@ -301,6 +304,7 @@ def drive_target(
     contract, or a caller-session adapter) with the same timeline construction
     as :func:`drive_chat`. ``latency_ms`` is the measured ``agent.send`` round
     trip on ``clock`` (a fixed clock makes a scripted target's run reproducible).
+    A target can instead report the time to its first message in the reply.
     Returns :func:`drive_chat`'s keys (``target`` in place of ``url``) plus
     ``tool_calls`` (what the target reported) and ``stopped_at_limit``."""
     agent.start({"case_id": str(scenario.get("id") or "scenario"), "variables": {}})
@@ -309,10 +313,18 @@ def drive_target(
         t0 = clock()
         reply = agent.send(payload["text"])
         latency_ms = max(0, int(round((clock() - t0) * 1000)))
-        return str(reply.text or ""), latency_ms, list(reply.tool_calls or [])
+        reported = getattr(reply, "latency_ms", None)
+        if reported is not None:
+            latency_ms = reported
+        if not isinstance(reply.text, str):
+            raise ValueError("The target returned a non-text agent reply.")
+        return reply.text, latency_ms, list(reply.tool_calls or [])
 
     out = _drive(scenario, seed, post, max_duration_sec=max_duration_sec,
                  agent_replies=f"live-{getattr(agent, 'stack', 'agent')}")
+    finish = getattr(agent, "finish_replies", None)
+    if callable(finish):
+        finish(out)
     out["target"] = {"stack": getattr(agent, "stack", ""), "id": getattr(agent, "id", "")}
     return out
 

@@ -51,7 +51,7 @@ from .simcases import (  # noqa: F401 - re-exported for the routes and templates
 
 RUN_ACTIVE = ("queued", "running")
 CASE_FINISHED = ("passed", "failed", "completed", "error", "blocked")
-# Statuses a pass rate counts: a call that completed with no verdict judged
+# Statuses a pass rate counts: a call with an unresolved check proves
 # nothing, so it is neither a pass nor a failure.
 CASE_JUDGED = ("passed", "failed", "error")
 JUDGE = ("hotato-assert", "shipped assertion packs")
@@ -125,7 +125,7 @@ def audio_file(settings, rel: Optional[str]) -> Optional[str]:
 
 def _summarise(db: DbSession, tr: m.TestRun) -> None:
     """Pass rate over the calls that were judged (passed, failed, error); a
-    blocked call never ran and a completed one had no verdict, so both are left
+    blocked call never ran and a completed one lacks a full verdict, so both are left
     out."""
     statuses = db.scalars(select(m.SimCase.status).where(m.SimCase.test_run_pk == tr.id)).all()
     judged = [s for s in statuses if s in CASE_JUDGED]
@@ -381,7 +381,7 @@ def drain(state, limit: Optional[int] = None) -> int:
 # call is a SimCase of kind "scenario" whose ref is the scenario id, and the
 # run's config keeps a snapshot of every scenario it holds.
 
-JUDGE_SCENARIOS = ("hotato-assert", "deterministic scenario checks")
+JUDGE_SCENARIOS = ("hotato-assert", "scenario rules and any cited local judgements")
 SCENARIO_CADENCES = {"off": "Off", "hourly": "Every hour", "daily": "Every day",
                      "weekly": "Every week"}
 CADENCE_SECONDS = {"hourly": 3600, "daily": 24 * 3600, "weekly": 7 * 24 * 3600}
@@ -423,25 +423,35 @@ def _case_scenario(job: CaseJob, spec: Optional[Dict[str, Any]], pack) -> Dict[s
     return scenario_doc(spec, job.seed)
 
 
+def scenario_calls(s: m.Scenario, repeat: Optional[int] = None) -> int:
+    """How many calls one scenario makes in a run: ``repeat`` when given, else its own."""
+    return int(repeat) if repeat else max(1, min(int(s.repeat or 1), MAX_COUNT))
+
+
 def create_scenario_run(db: DbSession, project: m.Project, user_id: str,
                         target: Dict[str, Any], scenarios: List[m.Scenario],
-                        max_duration_s: int) -> m.TestRun:
+                        max_duration_s: int, repeat: Optional[int] = None) -> m.TestRun:
     """Queue a run of saved scenarios: each scenario repeats its own ``repeat``
-    times. Raises FormError (nothing queued) for an empty selection, too many
-    calls, or a custom scenario with no line for the caller to say. The caller
-    commits."""
+    times, or ``repeat`` times when that is given. Raises FormError (nothing
+    queued) for an empty selection, too many calls, or a custom scenario with
+    no line for the caller to say. The caller commits."""
     if not scenarios:
         raise FormError("Pick at least one scenario.")
     if not MIN_DURATION_S <= int(max_duration_s) <= MAX_DURATION_S:
         raise FormError(f"Max duration is {MIN_DURATION_S} to {MAX_DURATION_S} seconds.")
     snaps = {s.id: scenario_snapshot(s) for s in scenarios}
+    from .scenario_files import draft_reason
     for s in scenarios:
-        if not s.persona_ref:
+        if s.persona_ref:
+            reason = draft_reason(snaps[s.id])
+            if reason:
+                raise FormError(reason)
+        else:
             try:
                 scenario_doc(snaps[s.id])
             except ValueError as exc:
                 raise FormError(f"Scenario {s.name!r}: {exc}.") from None
-    n = sum(max(1, min(int(s.repeat or 1), MAX_COUNT)) for s in scenarios)
+    n = sum(scenario_calls(s, repeat) for s in scenarios)
     if n > MAX_CASES:
         raise FormError(f"That is {n} calls; a run holds at most {MAX_CASES}.")
     now = m.utcnow()
@@ -460,7 +470,7 @@ def create_scenario_run(db: DbSession, project: m.Project, user_id: str,
     for s in scenarios:
         label = "Red-team probe" if s.kind == "redteam" else "Scenario"
         slug = re.sub(r"[^a-z0-9]+", "-", s.name.lower()).strip("-")[:120] or "scenario"
-        for i in range(1, max(1, min(int(s.repeat or 1), MAX_COUNT)) + 1):
+        for i in range(1, scenario_calls(s, repeat) + 1):
             case = m.TestCaseRow(
                 project_id=project.id, test_run_pk=tr.id, case_id=f"{slug}-{s.id[:6]}#{i}",
                 name=f"{s.name} (call {i})"[:300], persona=f"{label}: {s.persona}",

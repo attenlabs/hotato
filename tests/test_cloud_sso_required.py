@@ -347,7 +347,10 @@ def test_a_session_ends_when_the_address_moves_under_the_rule(app, alice):
     r = alice.c.patch(f"/scim/v2/Users/{sid}", headers=scim(app, alice), json={
         "schemas": [SCIM_PATCH],
         "Operations": [{"op": "replace", "path": "userName", "value": FRANK}]})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 400 and signed_in(guest)     # not on a verified domain: not the directory's
+    with app.state.sessions() as db:
+        db.get(m.User, u.id).email = FRANK
+        db.commit()
     assert to_sso(guest.c.get("/account"))
     assert not signed_in(guest)
 

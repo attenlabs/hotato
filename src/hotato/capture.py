@@ -1842,6 +1842,15 @@ def _ymd(epoch: float) -> str:
     return datetime.datetime.utcfromtimestamp(epoch).strftime("%Y-%m-%d")
 
 
+_YEAR_1 = -62135596800.0     # 0001-01-01 UTC, the first date Python can write
+
+
+def short_repr(value) -> str:
+    """``value`` as an error message repeats it: a very long one is cut."""
+    text = str(value)
+    return repr(text if len(text) <= 40 else text[:37] + "...")
+
+
 def since_epoch(spec: Optional[str]) -> Optional[float]:
     """Parse a ``--since`` window (e.g. ``7d``, ``12h``, ``30m``, ``2w``) into an
     absolute UTC epoch-seconds cutoff, or ``None`` when unset. Raises a clean
@@ -1851,15 +1860,16 @@ def since_epoch(spec: Optional[str]) -> Optional[float]:
     import re
     import time
 
-    m = re.fullmatch(r"\s*(\d+)\s*([smhdw])\s*", spec.lower())
-    if not m:
-        raise ValueError(
-            f"--since {spec!r} is not a duration; use e.g. 7d, 12h, 30m, 2w "
-            "(s=seconds, m=minutes, h=hours, d=days, w=weeks)."
-        )
-    n = int(m.group(1))
-    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
-    return time.time() - n * mult
+    m = re.fullmatch(r"\s*(\d{1,9})\s*([smhdw])\s*", spec.lower())
+    if m:
+        mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+        cutoff = time.time() - int(m.group(1)) * mult
+        if cutoff >= _YEAR_1:
+            return cutoff
+    raise ValueError(
+        f"--since {short_repr(spec)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
+        "(s=seconds, m=minutes, h=hours, d=days, w=weeks)."
+    )
 
 
 _ISO_FRACTION = re.compile(r"(T\d{2}:\d{2}:\d{2})\.(\d+)")

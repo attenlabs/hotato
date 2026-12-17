@@ -15,6 +15,7 @@ from . import (
     agents,
     api,
     connections,
+    dashboards,
     demo,
     deps,
     emailauth,
@@ -24,8 +25,10 @@ from . import (
     observability,
     oidc,
     ratelimit,
+    repeats,
     reports,
     runs,
+    saml,
     simrun,
     trends,
     web,
@@ -65,7 +68,8 @@ def create_app(settings: Optional[Settings] = None, *,
                        timeline_svg=deps.timeline_svg, is_demo=deps.is_demo,
                        stack_label=connections.stack_label,
                        email_links=emailauth.links_ready(settings),
-                       sso_ready=oidc.available())
+                       sso_ready=oidc.available(),
+                       sso_login=oidc.available() or saml.available())
     st = app.state
     st.settings, st.engine, st.sessions = settings, engine, m.make_session_factory(engine)
     st.vault, st.templates = Vault(settings.secret), env
@@ -134,8 +138,10 @@ def create_app(settings: Optional[Settings] = None, *,
     from . import testset  # CI and schedule page, test-set API; before web
     testset.install(app)
     app.include_router(trends.router)
+    app.include_router(dashboards.router)
     app.include_router(issues.router)
     app.include_router(reports.router)
+    app.include_router(repeats.router)
     app.include_router(web.router)
     app.include_router(emailauth.router)
     app.include_router(demo.router)

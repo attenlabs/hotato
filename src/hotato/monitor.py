@@ -396,7 +396,7 @@ def history_start(spec: Optional[str]) -> Optional[float]:
         return _capture.since_epoch(text)
     except ValueError:
         raise ValueError(
-            f"--since {spec!r} is not a history window; use a duration (7d, 30d, "
+            f"--since {_capture.short_repr(spec)} is not a history window; use a duration (7d, 30d, "
             "90d, 12h), a date (YYYY-MM-DD) or skip") from None
 
 

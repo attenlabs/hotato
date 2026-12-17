@@ -23,7 +23,7 @@ import httpx  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 
-from hotato.cloud import audit, oidc, redact, retention  # noqa: E402
+from hotato.cloud import audit, oidc, redact, retention, saml  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
@@ -635,6 +635,7 @@ def test_sso_test_result_is_for_the_owner_who_started_it(app, alice, idp):
 
 def test_security_page_without_the_sso_extra(app, alice, monkeypatch):
     monkeypatch.setattr(oidc, "available", lambda: False)
+    monkeypatch.setattr(saml, "available", lambda: False)
     page = alice.page(f"/orgs/{alice.org}/security").text
     # customer wording; the pip hint is operator detail and no longer printed on the page
     assert "Single sign-on is not available on this server." in page
@@ -647,4 +648,5 @@ def test_login_page_links_to_sso_only_when_the_extra_is_installed(tmp_path, monk
     page = Browser(make_app(tmp_path)).c.get("/login?next=/p/x").text
     assert 'href="/sso?next=/p/x"' in page and "Sign in with SSO" in page
     monkeypatch.setattr(oidc, "available", lambda: False)
+    monkeypatch.setattr(saml, "available", lambda: False)
     assert "Sign in with SSO" not in Browser(make_app(tmp_path)).c.get("/login").text

@@ -252,12 +252,15 @@ def _run_pull(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
 
 
 def _run_testset(state, db: DbSession, job: m.Job) -> Dict[str, Any]:
-    from . import testset
+    from . import repeats, testset
 
     project = db.get(m.Project, job.project_id)
-    tr = testset.run(state.settings, db, project, progress=lambda d, t: _beat(db, job, d, t))
+    n, group = repeats.job_options(db, project.id, job.payload)
+    tr = testset.run(state.settings, db, project, progress=lambda d, t: _beat(db, job, d, t),
+                     repeats=n, only=repeats.group_item_ids(db, group) if group else None)
     if tr is None:
         return {"empty": True}
+    repeats.record_info(db, tr, repeats=n, group=group)
     out = {"run_pk": tr.id, "run_id": tr.run_id, "n_cases": tr.n_cases,
            "n_pass_all": tr.n_pass_all}
     db.commit()

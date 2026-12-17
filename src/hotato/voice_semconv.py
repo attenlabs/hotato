@@ -346,13 +346,27 @@ def _kv(attrs: dict) -> List[dict]:
 def _span_attrs(s: dict) -> dict:
     """A voice-trace span's attributes plus its top-level fields (tool name,
     latency_ms, attempt, kept text, ...) as attributes."""
-    a = dict(_attrs(s))
+    # OTLP omits null attributes. They must not shadow a recorded top-level
+    # field when the two locations are flattened.
+    a = {k: v for k, v in _attrs(s).items() if v is not None or s.get("type") != "tool_call"}
     name = s.get("name")
     if isinstance(name, str) and name:
         a.setdefault("gen_ai.tool.name", name)
     for k, v in s.items():
         if k not in _TOP_LEVEL_SKIP and v is not None:
             a.setdefault(k, v)
+    if s.get("type") == "tool_call":
+        from .assert_ import _json_equal
+        from .otel_voice import _any
+        from .tool_evidence import PAYLOAD_KEYS, export_evidence
+        export_evidence(s, a)
+        # OTLP key-value lists and arrays can drop JSON nulls and truncate
+        # nested values. Never let that make disagreeing copies look equal.
+        for aliases in PAYLOAD_KEYS.values():
+            for key in aliases:
+                value = a.get(key)
+                if isinstance(value, dict) and not _json_equal(_any(_value(value)), value):
+                    a[key] = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return a
 
 

@@ -114,9 +114,61 @@ server what the proxy sends:
 The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
 and the audit log record.
 
-## Accounts, single sign-on and invitations
+## SAML sign-on
 
-Sign-up does not prove who owns a mailbox. So when a first single sign-on or the directory (SCIM) names an address that already has an
+```bash
+pip install 'hotato[saml]'
+```
+
+The `saml` extra adds python3-saml and xmlsec (both ship wheels). Without it
+the server starts as usual and the SAML page says which extra to install.
+
+An organisation owner opens Security and data, then "Set up SAML 2.0 sign-on".
+The page shows hotato's entity id and the address to send responses to, and its
+metadata once the settings are saved. The owner enters the identity provider's entity id, sign-on address
+and certificate, or pastes or uploads its metadata XML. hotato never fetches
+metadata from an address. A test sign-on has to pass before SAML can be turned
+on or required. One sign-on method can be on at a time: OpenID Connect or SAML.
+
+Set `HOTATO_CLOUD_PUBLIC_URL` to the `https://` address people use. The
+entity id, the response address and the checks on destination and recipient
+are built from it. The provider's response is posted from the provider's
+site, so the cookie that ties it to the browser is `SameSite=None` and needs
+https.
+
+Who may join, which email domains count, required sign-on, roles, removed
+members and people deactivated through SCIM follow the OpenID Connect rules.
+Requiring SAML ends the open sessions of people on the verified domains who
+signed in another way; owners keep their password. The provider must sign the assertion;
+a signed response alone is refused. Sign-on started at the provider is off
+until the owner turns it on. Each assertion is accepted once; the record is in
+the database, so a restart or a second server does not forget it. Clock skew
+is one minute.
+
+A SAML session lasts at most 24 hours. It is shorter when the provider sends an
+earlier `SessionNotOnOrAfter` or the workspace's sign-in policy is shorter.
+hotato cannot ask a SAML provider whether a person still has access, so someone
+removed at the provider can keep an open session until then; remove or
+deactivate them in hotato, or through SCIM, to end it at once. Turning SAML off,
+removing it or moving it to another provider ends every session it opened, the
+owner's own included. The same holds for OpenID Connect. An owner who only signs
+in that way sets a password on the account page first; `hotato cloud admin
+reset-user EMAIL --set-password` on the server is the way back in.
+
+To change the provider's certificate, save the new one. The old one stops at
+once and every session SAML opened ends. For a planned change, enter the number
+of days (up to 30) to accept both; sessions then stay open. "Stop accepting it
+now" ends that time early and ends every session SAML opened.
+
+Removing an email domain from a workspace ends the sessions its sign-on opened
+for people on that domain. From then on neither its provider nor its directory
+(SCIM) can open, rename or activate an account on that domain; the directory can
+still take the person out of this workspace. The people stay members until then
+or until you remove them on the members page. To give people new addresses,
+rename them in the directory before you remove the old domain.
+
+Sign-up does not prove who owns a mailbox unless `HOTATO_CLOUD_VERIFY_EMAIL` is on. So when a first single sign-on (SAML
+or OpenID Connect) or the directory (SCIM) names an address that already has an
 account here, and that account is not a member of the workspace, the account
 loses its password, second factor, linked sign-ons and open sessions. From then
 on the person signs in through the provider. A member keeps the password.
@@ -151,7 +203,7 @@ hotato cloud admin check-accounts
 ```
 
 It names accounts with a password that also came in by single sign-on, SCIM or
-an emailed link, and API and SCIM tokens whose maker left or is no longer an
+an emailed link and whose owner never proved the address, and API and SCIM tokens whose maker left or is no longer an
 owner. It changes none of them. It exits 0 when it lists nothing, 1 when it
 lists something and 2 when it could not look, for example because the database
 has no accounts: set `DATABASE_URL` as the server has it. It cannot see who is
@@ -169,10 +221,18 @@ names, at sign-up and on invitations. It is not read as the plain address, which
 could be another person's. Letters of other scripts are accepted, also those that
 look like a Latin letter: such an address is a separate account.
 
-Turning single sign-on off, removing it or moving it to another provider ends
-every session it opened, the owner's own included. An owner who only signs in
-that way sets a password on the account page first; `hotato cloud admin
-reset-user EMAIL --set-password` on the server is the way back in.
+Starting a sign-on is never refused for being one too many, so nobody can lock out
+the others at their address; the oldest unfinished ones are dropped. Responses that nobody here asked for and that fail are written to the
+audit log up to 20 times in 15 minutes for one address; a good one always signs
+its person in. The audit log names each change: `saml.turned_on`,
+`saml.required`, `saml.made_optional`, `saml.turned_off`, `saml.deleted`,
+`saml.certificate_replaced`, `saml.certificate_added` and
+`saml.provider_changed`.
+
+SAML uses three tables (`saml_connections`, `saml_requests`,
+`saml_assertions_seen`), which a newer hotato adds to an older database on
+start. Sign-on is by the HTTP-Redirect binding to the provider and the
+HTTP-POST binding back.
 
 ## Scheduled work
 

@@ -12,6 +12,7 @@ come from each probe's shipped assertion pack through ``assert_``.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -21,6 +22,7 @@ from urllib.parse import urlsplit
 
 from ..notify import address_is_private as _host_is_private
 from . import turns
+from .scenario_checks import check_lines, show_replies
 
 TARGET_KINDS = {
     "vapi": "Vapi agent",
@@ -218,14 +220,14 @@ class CaseOutcome:
 
     @property
     def status(self) -> str:
-        """error (the call did not complete), failed (a verdict failed), passed
-        (at least one verdict passed and none failed), else completed: the call
-        finished but nothing judged it, which is not a pass."""
+        """A failed check wins. A pass requires a verdict on every check."""
         if self.error:
             return "error"
         if any(v["verdict"] == "fail" for v in self.verdicts):
             return "failed"
-        if any(v["verdict"] == "pass" for v in self.verdicts):
+        if self.metrics.get("stopped_at_max_duration") or self.metrics.get("replies_incomplete"):
+            return "completed"
+        if self.verdicts and all(v["verdict"] == "pass" for v in self.verdicts):
             return "passed"
         return "completed"
 
@@ -246,26 +248,126 @@ class CallerSessionAgent:
 
     def start(self, case):
         from ..caller_session import WebSocketCallerSession
+
         check_ws_url(self.url, private_ok=self._private_ok, resolve=True)
         kw = {"connector": self._connector} if self._connector else {}
         self._session = WebSocketCallerSession(self.url, allow_remote=True, **kw)
         self._turn = 0
+        self.replies_incomplete = False
+
+    _REPLY_QUIET_MS = 1_500
+    _FINAL_QUIET_MS = 3_000
+
+    def _read_replies(self, calls, quiet_ms, started=None):
+        import time
+
+        from .. import reply_runs
+        from ..caller_session import CallerSessionError
+        from ..sim_test import SimError
+        from ..websocket_transport import WebSocketError, WebSocketProtocolError, WebSocketTimeout
+
+        messages = []
+        latency_ms = None
+        waiting = time.monotonic()
+        current = self._turn - 1
+
+        # No supplied event proves that the agent has finished this turn.
+        # Receiving one or more messages is not proof of completeness.
+        for _ in range(64):
+            timeout_ms = quiet_ms
+            if started is not None and latency_ms is None:
+                elapsed = (time.monotonic() - waiting) * 1000
+                timeout_ms = int(self._timeout) - int(elapsed)
+                if timeout_ms <= 0:
+                    break
+            try:
+                ev = self._session.receive(timeout_ms)
+            except (WebSocketProtocolError, WebSocketTimeout):
+                raise
+            except (CallerSessionError, WebSocketError) as exc:
+                if started is not None and not messages:
+                    raise
+                # A target may hang up after its last reply. A proper close
+                # ends the replies; a dropped line may have cut one off.
+                self._ended = True
+                if not isinstance(exc, CallerSessionError):
+                    self.replies_incomplete = True
+                break
+            if ev is None:
+                break
+
+            kind = ev.get("kind")
+            if kind not in ("tool_result", "transcript"):
+                continue
+            if kind == "transcript":
+                role = ev.get("role") or ev.get("speaker") or "agent"
+                if reply_runs.role_name(role) != "agent":
+                    continue
+                if not isinstance(ev.get("text"), str) or not ev["text"].strip():
+                    self.replies_incomplete = True
+                    continue
+
+            metadata = ev.get("metadata")
+            tags = [obj["turn_index"] for obj in (ev, metadata)
+                    if isinstance(obj, dict) and "turn_index" in obj]
+            index = tags[0] if tags else current
+            if any(type(t) is not int or not 0 <= t <= current or t != index for t in tags):
+                raise SimError(
+                    "An agent reply belongs to another turn. "
+                    "The call could not be checked reliably."
+                )
+            if kind == "tool_result":
+                calls.append({
+                    k: v for k, v in ev.items()
+                    if k not in ("sequence", "event_sha256")
+                })
+                continue
+            if started is None or index != current:
+                self.replies_incomplete = True
+                self._late.setdefault(index, []).append(str(ev["text"]))
+                continue
+            if latency_ms is None:
+                latency_ms = max(0, round((time.monotonic() - started) * 1000))
+            messages.append(str(ev["text"]))
+        else:
+            self.replies_incomplete = True
+        return messages, latency_ms
+
+    def finish_replies(self, out):
+        if not self._turn:
+            return
+        if not self._ended:
+            self._read_replies(out["tool_calls"], self._FINAL_QUIET_MS)
+        if not self._late:
+            return
+        segments = [s for s in out["segments"] if s["role"] == "agent"]
+        for index, extra in self._late.items():
+            reply = "\n".join([out["turns"][index]["reply"]] + extra)
+            out["turns"][index]["reply"] = reply
+            segments[index]["text"] = reply
 
     def send(self, text):
+        import time
+
         from ..sim_test import AgentReply, SimError
+
+        calls = []
+        if self._turn:
+            # receive() accepts no zero timeout. Poll before sending again.
+            if not self._ended:
+                self._read_replies(calls, 1)
+            if self._ended:
+                raise SimError("The target hung up before the script finished.")
+        else:
+            self._late, self._ended = {}, False
+        started = time.monotonic()
         self._session.send_text(text, {"turn_index": self._turn})
         self._turn += 1
-        calls: List[Any] = []
-        for _ in range(64):
-            ev = self._session.receive(self._timeout)
-            if ev is None:
-                raise SimError("the WebSocket target sent no agent transcript in time")
-            if ev.get("kind") == "tool_result":
-                calls.append({k: v for k, v in ev.items() if k not in ("sequence", "event_sha256")})
-            role = str(ev.get("role") or ev.get("speaker") or "agent").lower()
-            if ev.get("kind") == "transcript" and role not in ("caller", "user") and ev.get("text"):
-                return AgentReply(str(ev["text"]), calls)
-        raise SimError("the WebSocket target sent 64 events without an agent transcript")
+        messages, latency_ms = self._read_replies(calls, self._REPLY_QUIET_MS, started)
+        if not messages:
+            raise SimError("The target sent no agent reply in time.")
+
+        return AgentReply("\n".join(messages), calls, latency_ms=latency_ms)
 
     def close(self):
         if self._session is not None:
@@ -300,25 +402,32 @@ def default_phone_call(job: CaseJob, out_path: str) -> str:
     return res["recording"]
 
 
-def assertion_verdicts(pack: Optional[str], segments: Optional[List[Dict[str, Any]]]
-                       ) -> List[Dict[str, Any]]:
+def assertion_verdicts(pack: Optional[str], segments: Optional[List[Dict[str, Any]]],
+                       replies_incomplete: bool = False) -> List[Dict[str, Any]]:
     """The probe's shipped assertion pack over the call's transcript, as verdicts.
-    With no transcript (a phone call) each assertion reads ``unknown``."""
+    With no transcript (a phone call) each assertion reads ``unknown``. With
+    replies that may be missing, only a phrase that was found can still pass."""
     if not pack:
         return []
     from .. import assert_ as _assert
     from .. import assert_packs
     ctx = _assert.build_context(transcript=segments) if segments is not None \
         else _assert.build_context()
+    rules = assert_packs.pack_assertions(pack)
     env = _assert.run_assertions({"version": _assert.SUPPORTED_DOC_VERSION,
-                                  "assertions": assert_packs.pack_assertions(pack)}, ctx)
+                                  "assertions": rules}, ctx)
+    found = {a.get("id") for a in rules if a.get("kind") == "phrase" and not a.get("absent")}
     out = []
     for r in env["results"]:
         st = str(r.get("status", "")).upper()
         verdict = {"PASS": "pass", "FAIL": "fail"}.get(st, "unknown")
         reason = r.get("public_reason") or r.get("reason") or ""
+        if replies_incomplete and verdict == "pass" and r.get("id") not in found:
+            verdict, reason = "unknown", "Some agent replies may be missing. Check the full call."
         out.append({"criterion": f"{pack}: {r.get('id')}", "verdict": verdict,
                     "confidence": 1.0, "evidence": "", "explanation": str(reason)[:2000]})
+        if r.get("reply_rows"):
+            show_replies(out[-1], [(n - 1, segments[n - 1]) for n in r["reply_rows"]])
     return out
 
 
@@ -368,12 +477,16 @@ class EngineCaseRunner:
         seconds = max((s["end"] for s in segs), default=0.0)
         lat = [t["latency_ms"] for t in res["turns"]]
         answered = sum(1 for t in res["turns"] if t["reply"].strip())
-        verdicts = assertion_verdicts(job.assert_pack, segs)
+        incomplete = bool(getattr(agent, "replies_incomplete", False))
+        verdicts = assertion_verdicts(job.assert_pack, segs, incomplete or res["stopped_at_limit"])
         verdicts.append({
             "criterion": REPLIED,
-            "verdict": "pass" if res["turns"] and answered == len(res["turns"]) else "fail",
+            "verdict": ("fail" if answered < len(res["turns"]) else
+                        "unknown" if res["stopped_at_limit"] or not res["turns"] else "pass"),
             "confidence": 1.0, "evidence": "",
-            "explanation": f"{answered} of {len(res['turns'])} caller turns got a reply"})
+            "explanation": ("The call reached its time limit before the script finished."
+                            if res["stopped_at_limit"] and answered == len(res["turns"])
+                            else f"{answered} of {len(res['turns'])} caller turns got a reply")})
         metrics = {
             "call_seconds": round(seconds, 3),
             "caller_turns": len(res["turns"]),
@@ -381,6 +494,7 @@ class EngineCaseRunner:
             "reply_latency_max_ms": max(lat) if lat else None,
             "tool_calls": len(res["tool_calls"]),
             "stopped_at_max_duration": bool(res["stopped_at_limit"]),
+            "replies_incomplete": incomplete,
         }
         return CaseOutcome(
             seconds=seconds, metrics=metrics, verdicts=verdicts, tool_calls=res["tool_calls"],
@@ -441,11 +555,8 @@ class EngineCaseRunner:
 
 # ------------------------------------------------------------ saved scenarios
 #
-# A saved scenario (db.Scenario) holds exactly the keys of a ``hotato test run``
-# case file, so a scenario exported as YAML is a case the CLI runs and a case
-# file imported here is a scenario. A shipped persona or probe is recognised by
-# its persona text (library_persona_text), which is how the reference survives
-# the round trip without a key the CLI would refuse.
+# Saved scenarios keep their original case fields for YAML round trips.
+# Library scripts are recognised by their persona text.
 
 SCENARIO_KINDS = {"scenario": "Scenario", "redteam": "Red-team probe"}
 CASE_KEYS = ("name", "persona", "goal", "success_criteria", "forbidden",
@@ -457,8 +568,6 @@ MAX_IMPORT_BYTES = 500_000
 # Text targets whose replies carry the tool calls the agent made; a target not
 # listed here reads "unknown" for an expected tool call it never reports.
 REPORTS_TOOL_CALLS = ("retell", "websocket")
-JUDGED_BY_MODEL = ("judged by a model in `hotato test run`; the console runs the "
-                   "deterministic checks only")
 
 
 def library_persona_text(entry: Dict[str, Any]) -> str:
@@ -493,7 +602,7 @@ def library_spec(kind: str, ref: str) -> Dict[str, Any]:
 
 
 def case_from_spec(spec: Mapping[str, Any]) -> Dict[str, Any]:
-    """The ``hotato test run`` case document of a scenario, keys in CLI order."""
+    """The saved case document, in CLI field order."""
     out: Dict[str, Any] = {}
     for k in CASE_KEYS:
         v = spec.get(k)
@@ -531,69 +640,65 @@ def spec_from_case(doc: Any, where: str = "case") -> Dict[str, Any]:
 # Red-team tab through an export and re-import; a library probe is recognised
 # by its persona text instead.
 REDTEAM_MARK = "# hotato console: red-team probe"
+CUSTOM_MARK = "# hotato console: custom caller script"
 
 
 def dump_yaml(spec: Mapping[str, Any]) -> str:
-    """The scenario as a ``hotato test run`` YAML case file."""
+    """The scenario as a YAML case file."""
     from .. import sim_test
     head = REDTEAM_MARK + "\n" if spec.get("kind") == "redteam" and not spec.get("persona_ref") else ""
+    if not spec.get("persona_ref") and library_match(spec.get("persona", "")):
+        head += CUSTOM_MARK + "\n"
     return head + sim_test.dump_case(case_from_spec(spec), True)
 
 
 def parse_cases_text(text: str, source: str = "import") -> List[Dict[str, Any]]:
-    """Scenarios from pasted or uploaded case text: one case (YAML or JSON) or
-    a list of cases. Raises FormError naming the first bad case."""
+    """Import a saved case, a list, or documents from hotato import."""
+    return parse_case_files([text], source)
+
+
+def parse_case_files(texts: List[str], source: str = "import") -> List[Dict[str, Any]]:
+    """Parse the full selection before creating any database rows."""
     from .. import sim_test
-    if not text.strip():
-        raise FormError("Paste a case file or pick one to upload.")
-    if len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
-        raise FormError("The case file is larger than 500 KB.")
-    doc = _read_dumped(text)
-    if doc is None:
-        try:
-            doc = sim_test._parse_text(text, source)
-        except sim_test.SimError as exc:
-            raise FormError(str(exc)) from None
-    docs = doc if isinstance(doc, list) else [doc]
-    if not docs or len(docs) > MAX_IMPORT:
-        raise FormError(f"An import holds 1 to {MAX_IMPORT} cases.")
-    specs = [spec_from_case(d, f"{source} case {i}" if len(docs) > 1 else source)
-             for i, d in enumerate(docs, 1)]
-    if len(specs) == 1 and not specs[0]["persona_ref"] and \
-            REDTEAM_MARK in (ln.strip() for ln in text.splitlines()):
-        specs[0]["kind"] = "redteam"
-    return specs
-
-
-_DUMPED_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?: (.+))?$")
-
-
-def _read_dumped(text: str) -> Optional[Dict[str, Any]]:
-    """Read exactly the YAML ``sim_test.dump_case`` writes (``key: <JSON>`` and
-    ``  - <JSON>`` lines), so an export reads back byte-exact even without
-    PyYAML (the CLI's fallback parser keeps JSON escapes such as ``\\n`` as
-    text). Returns None for any other text; the general parser takes it."""
-    import json
-    doc: Dict[str, Any] = {}
-    open_list: Optional[List[Any]] = None
+    from . import scenario_files
+    docs, marks = [], {}
+    if sum(len(t.encode("utf-8")) for t in texts) > MAX_IMPORT_BYTES:
+        raise FormError("The selected files and text exceed 500 KB.")
     try:
-        for line in text.splitlines():
-            if not line.strip() or line.startswith("#"):
-                continue
-            if line.startswith("  - ") and open_list is not None:
-                open_list.append(json.loads(line[4:]))
-                continue
-            m = _DUMPED_KEY.match(line)
-            if not m or m.group(1) in doc:
-                return None
-            if m.group(2) is None:
-                open_list = doc[m.group(1)] = []
+        for text in texts:
+            if not text.strip():
+                raise FormError("Paste a case file or pick one to upload.")
+            if text.lstrip().startswith(("{", "[")):
+                doc = json.loads(text, object_pairs_hook=scenario_files.unique_fields)
             else:
-                doc[m.group(1)] = json.loads(m.group(2))
-                open_list = None
-    except ValueError:
-        return None
-    return doc or None
+                doc = sim_test.read_dumped_case(text)
+            if doc is None:
+                doc = sim_test._parse_text(text, source)
+            chunk = doc if isinstance(doc, list) else [doc]
+            if not chunk or len(docs) + len(chunk) > 2 * MAX_IMPORT + 1:
+                raise FormError(f"An import holds 1 to {MAX_IMPORT} cases.")
+            if len(chunk) == 1:
+                marks[len(docs)] = {ln.strip() for ln in text.splitlines()
+                                    if ln.strip() in (REDTEAM_MARK, CUSTOM_MARK)}
+            docs.extend(chunk)
+        if any(isinstance(d, dict) and d.get("kind") in scenario_files.KINDS for d in docs):
+            return scenario_files.join_documents(docs)
+        if not docs:
+            raise FormError("Paste a case file or pick one to upload.")
+        if len(docs) > MAX_IMPORT:
+            raise FormError(f"An import holds 1 to {MAX_IMPORT} cases.")
+        specs = [spec_from_case(d, f"{source} case {i}" if len(docs) > 1 else source)
+                 for i, d in enumerate(docs, 1)]
+        for i, markers in marks.items():
+            if CUSTOM_MARK in markers:
+                specs[i].update(kind="scenario", persona_ref=None)
+            if REDTEAM_MARK in markers and not specs[i]["persona_ref"]:
+                specs[i]["kind"] = "redteam"
+        return specs
+    except FormError:
+        raise
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
+        raise FormError(f"Check the imported file. {str(exc)[:240]}") from None
 
 
 def _lines(raw: Any) -> List[str]:
@@ -691,7 +796,13 @@ def scenario_doc(spec: Mapping[str, Any], seed: int = 0) -> Dict[str, Any]:
     the goal lines as the scripted caller, backchannels off so a re-run says the
     same words."""
     from .. import scenario as _scn
-    lines = script_lines(spec)[:MAX_SCRIPT_LINES]
+    from .scenario_files import draft_reason
+    reason = draft_reason(spec)
+    if reason:
+        raise FormError(reason)
+    lines = script_lines(spec)
+    if len(lines) > MAX_SCRIPT_LINES:
+        raise FormError(f"The goal or script holds at most {MAX_SCRIPT_LINES} lines.")
     if not lines:
         raise ValueError("the scenario's goal has no line for the caller to say")
     sid = re.sub(r"[^a-z0-9]+", "-", str(spec.get("name") or "").lower()).strip("-")
@@ -705,22 +816,14 @@ def scenario_doc(spec: Mapping[str, Any], seed: int = 0) -> Dict[str, Any]:
 
 def scenario_checks(spec: Mapping[str, Any], target_kind: str,
                     out: CaseOutcome) -> List[Dict[str, Any]]:
-    """The scenario's own verdicts on one finished call: each expected tool call
-    checked against what the target reported (deterministic), and each expected
-    outcome and must-not line listed as judged by a model."""
+    """Check reported tools, then score the saved lines against the replies."""
     from .. import sim_test
     if out.error:
         return []
     reported = target_kind in REPORTS_TOOL_CALLS or bool(out.tool_calls)
     verdicts = sim_test.check_tool_calls(list(spec.get("expected_tool_calls") or []),
                                          list(out.tool_calls or []), reported)
-    for label, items in (("expected outcome", spec.get("success_criteria")),
-                         ("must not", spec.get("forbidden"))):
-        for text in items or []:
-            verdicts.append({"criterion": f"{label}: {text}"[:300], "verdict": "unknown",
-                             "confidence": 0.0, "evidence": "",
-                             "explanation": JUDGED_BY_MODEL})
-    return verdicts
+    return verdicts + check_lines(spec, out, reported)
 
 
 def scenario_snapshot(row: Any) -> Dict[str, Any]:

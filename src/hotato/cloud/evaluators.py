@@ -6,7 +6,7 @@ Nothing here measures anything new. A metric evaluator reads a number the
 scorer or the runner already stored (a call's incidents and timeline, a
 simulated case's metrics); a check evaluator groups the verdicts a run already
 recorded; an assertion kind, assertion pack or rubric pack names what the CLI
-runs over a transcript or trace (``hotato assert run``, ``hotato rubric run``).
+runs over a transcript or trace (``hotato judge assert``, ``hotato judge run``).
 A result is computed from stored data on every page view, so a changed
 threshold applies to every call at once and never rewrites a stored result.
 """
@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
 from . import timing, turns
-from .simcases import JUDGED_BY_MODEL, REPLIED
+from .scenario_checks import RULE_HELP
+from .simcases import REPLIED
 
 OPS = {"<=": operator.le, "<": operator.lt, ">=": operator.ge, ">": operator.gt,
        "==": operator.eq}
@@ -126,7 +127,7 @@ CHECKS = (
                     "with the expected arguments."},
     {"key": "check:judged", "label": "Expected outcome and must-not lines",
      "match": ("expected outcome:", "must not:"),
-     "description": "A scenario's plain-language lines; " + JUDGED_BY_MODEL + "."},
+     "description": RULE_HELP},
 )
 
 
@@ -149,20 +150,20 @@ def _catalogue() -> tuple:
                     "description": p.get("description") or "", "match": f"{p['name']}:",
                     "enabled": True, "op": None, "threshold": None, "unit": "",
                     "kinds": p.get("kinds") or [],
-                    "cli": f"hotato assert run --pack {p['name']} --transcript call.json"})
+                    "cli": f"hotato judge assert --pack {p['name']} --transcript call.json"})
     for k in assert_.KINDS:
         out.append({"key": f"assert_kind:{k}", "label": k.replace("_", " "),
                     "group": "assert_kinds", "type": "cli", "applies": ("cli",),
                     "description": "A deterministic assertion kind of assertions.yaml.",
                     "enabled": True, "op": None, "threshold": None, "unit": "",
-                    "cli": "hotato assert run --assertions assertions.yaml "
+                    "cli": "hotato judge assert --assertions assertions.yaml "
                            "--transcript call.json"})
     for p in rubric.rubric_pack_entries():
         out.append({"key": f"rubric_pack:{p['name']}", "label": p.get("title") or p["name"],
                     "group": "rubric_packs", "type": "cli", "applies": ("cli",),
                     "description": p.get("description") or "", "enabled": False,
                     "op": None, "threshold": None, "unit": "",
-                    "cli": f"hotato rubric run --pack {p['name']} --transcript call.json"})
+                    "cli": f"hotato judge run --pack {p['name']} --transcript call.json"})
     return tuple(out)
 
 
@@ -299,7 +300,7 @@ def evaluate(evals: List[Dict[str, Any]], applies: str, metrics: Dict[str, Any],
     """The enabled evaluators' results for one call (``applies`` "call") or
     case ("case"). A metric with no stored value is left out; a metric with no
     threshold reads "measured". A check reads fail when any of its verdicts
-    failed, pass when one passed and none failed, else unknown."""
+    failed, pass when all passed, else unknown."""
     out = []
     for e in evals:
         if not e["enabled"] or applies not in e["applies"]:
@@ -332,7 +333,7 @@ def evaluate(evals: List[Dict[str, Any]], applies: str, metrics: Dict[str, Any],
             if not hits:
                 continue
             n = {k: sum(1 for v in hits if v.get("verdict") == k) for k in ("pass", "fail")}
-            verdict = "fail" if n["fail"] else ("pass" if n["pass"] else "unknown")
+            verdict = "fail" if n["fail"] else ("pass" if n["pass"] == len(hits) else "unknown")
             parts = [f"{n['pass']} pass", f"{n['fail']} fail"]
             if len(hits) - n["pass"] - n["fail"]:
                 parts.append(f"{len(hits) - n['pass'] - n['fail']} not judged here")

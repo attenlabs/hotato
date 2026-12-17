@@ -104,7 +104,7 @@ class Session(Base):
     last_seen_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
     ip: Mapped[str] = mapped_column(String(45), default="")
     user_agent: Mapped[str] = mapped_column(String(200), default="")
-    method: Mapped[str] = mapped_column(String(12), default="password")  # password|email|sso|...
+    method: Mapped[str] = mapped_column(String(12), default="password")  # password|email|sso|saml|...
     mfa: Mapped[bool] = mapped_column(Boolean, default=False)   # a second factor was checked
     sso_org_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     sso_checked_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
@@ -358,7 +358,7 @@ class CallUsage(Base):
 # --------------------------------------------- scenarios, evaluators, review
 
 class Scenario(Base):
-    """One saved test scenario of a project: the fields of a ``hotato test run``
+    """One saved test scenario of a project: the fields of a saved scenario
     case file (sim_test.parse_case), so YAML export and import round-trip with
     the CLI. ``kind``: scenario | redteam. ``persona_ref`` names the shipped
     persona or red-team probe whose scripted caller the console drives; None

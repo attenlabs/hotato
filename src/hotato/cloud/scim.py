@@ -37,6 +37,7 @@ from .deps import (
     client_ip,
     get_db,
     hold_org,
+    hold_user,
     keep_only_the_mailbox,
     revoke_sessions,
     revoke_tokens_of,
@@ -263,14 +264,13 @@ def _leave(ctx: Ctx, su: m.ScimUser) -> None:
 # --------------------------------------------------------------------- users
 
 def _user_json(request: Request, db: DbSession, su: m.ScimUser) -> Dict[str, Any]:
-    u = db.get(m.User, su.user_id)
     groups = db.execute(select(m.ScimGroup.id, m.ScimGroup.display_name)
                         .join(m.ScimGroupMember, m.ScimGroupMember.group_id == m.ScimGroup.id)
                         .where(m.ScimGroupMember.scim_user_id == su.id)).all()
     out = {"schemas": [USER], "id": su.id, "userName": su.user_name,
            "name": {"givenName": su.given_name, "familyName": su.family_name},
            "displayName": su.display_name or su.user_name,
-           "emails": [{"value": u.email if u else su.user_name, "type": "work", "primary": True}],
+           "emails": [{"value": su.user_name, "type": "work", "primary": True}],
            "active": su.active,
            "groups": [{"value": gid, "display": name} for gid, name in groups],
            "meta": {"resourceType": "User", "created": su.created_at.isoformat() + "Z",
@@ -306,6 +306,18 @@ def _check_domain(db: DbSession, org_id: str, email: str) -> None:
                              "the Security page first)", "invalidValue")
 
 
+GONE = ("this account is no longer on a verified domain of this workspace; it can only be "
+        "deactivated or deleted here")
+
+
+def _ours(db: DbSession, su: m.ScimUser) -> bool:
+    """Is the account still on a verified domain of this workspace? If not, the directory may
+    only take the person out of the workspace: the account itself is not its any more."""
+    from .oidc import email_domain, verified_domains
+    u = db.get(m.User, su.user_id)
+    return u is not None and email_domain(u.email) in verified_domains(db, su.org_id)
+
+
 def _set_names(su: m.ScimUser, body: Dict[str, Any]) -> None:
     name = body.get("name")
     if isinstance(name, dict):
@@ -326,6 +338,8 @@ def _rename(ctx: Ctx, su: m.ScimUser, email: str) -> None:
         raise ScimError(409, "another account already has that email", "uniqueness")
     u = ctx.db.get(m.User, su.user_id)
     if u is not None:
+        if not _ours(ctx.db, su):
+            raise ScimError(400, GONE, "mutability")
         u.email = email
     # An invitation to the old address is not for this person any more, and would not
     # be found by their new one when they leave.
@@ -340,13 +354,16 @@ def _set_active(ctx: Ctx, su: m.ScimUser, active: bool) -> bool:
     if active == su.active and (active or ctx.db.scalar(select(m.Membership.id).where(
             m.Membership.org_id == su.org_id, m.Membership.user_id == su.user_id)) is None):
         return False        # already so; somebody who is a member all the same is removed
+    ours = _ours(ctx.db, su)
     if active:
+        if not ours:
+            raise ScimError(400, GONE, "mutability")
         su.active = True
         _join(ctx, su)
         return False
     _leave(ctx, su)
     su.active = False
-    return True
+    return ours
 
 
 def _user(ctx: Ctx, uid: str) -> m.ScimUser:
@@ -512,16 +529,21 @@ def users_delete(uid: str, ctx: Ctx = Depends(scim_ctx)):
     su = _user(ctx, uid)
     if su.active:
         _leave(ctx, su)
-    user_id = su.user_id
+    user_id, ours = su.user_id, _ours(db, su)
     db.delete(su)
     db.commit()
+    if not ours:
+        ctx.log("scim.user_deleted", scim_id=uid, user_id=user_id)
+        return Response(status_code=204)
     revoke_sessions(db, user_id)
-    u = db.get(m.User, user_id)
+    hold_user(db, user_id)      # and FOR UPDATE: a join under way commits first, and counts
+    u = db.scalar(select(m.User).where(m.User.id == user_id).with_for_update()
+                  .execution_options(populate_existing=True))
     left = db.scalar(select(func.count()).select_from(m.Membership)
                      .where(m.Membership.user_id == user_id)) or 0
     if u is not None and left == 0 and u.pw_hash == NO_PASSWORD:
         db.delete(u)     # an account only this workspace's IdP made, with nothing left
-        db.commit()
+    db.commit()
     ctx.log("scim.user_deleted", scim_id=uid, user_id=user_id)
     return Response(status_code=204)
 

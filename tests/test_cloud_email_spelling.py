@@ -1,6 +1,7 @@
 """An email address whose part before the @ is another spelling of a plain one (a
 full-width letter, a Kelvin sign, an invisible character) is refused wherever an
-account starts, and never read as the plain address."""
+account starts, and never read as the plain address. Single sign-on over SAML is
+covered in test_cloud_saml_hardening.py."""
 
 from __future__ import annotations
 

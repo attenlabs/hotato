@@ -2,51 +2,53 @@
 """mutcheck in `make ready`: do the tests on this commit catch a broken guard in the lines it changed?
 
 `make ready` proves the tests pass, not that they are strong: tests that pass on broken code stamp
-green. After the tests pass, this runs verify-kit's `mutcheck` (deterministic, zero model calls) on
-the HEAD commit's changed lines and sorts every surviving mutant:
+green. After the tests pass, this runs `mutcheck`, a mutation tester installed outside this repo
+(deterministic, zero model calls), on the HEAD commit's changed lines and sorts every surviving mutant:
 
   guard (rule)   the file is a guard file: its whole file name is in GUARD_FILES below (an explicit list,
                  not a substring match). The rule decides.
   advisory       every other survivor: printed and logged, never blocks.
 
-Jev (the fleet's local judge, decide-local) is NOT part of the decision. Law 54 rule 4: Jev measured weak
-on this classification, so the rule floor carries it. Its P(the changed line is part of a check that blocks,
-refuses, raises or protects) is only logged as a shadow note (jev_note: guard-like / below-cut / unjudged,
-plus jev_p) for the two weeks of review. Any exception from the judge is caught and counts as unjudged.
+The judge (a local model server) is NOT part of the decision: it measured weak on this classification,
+so the rule floor carries it. Its P(the changed line is part of a check that blocks,
+refuses, raises or protects) is only logged as a shadow note (judge_note: guard-like / below-cut / unjudged,
+plus judge_p) for the two weeks of review. Any exception from the judge is caught and counts as unjudged.
 
 Mode (HOTATO_MUTCHECK_MODE):
   shadow (default, the first two weeks) -- prints the survivors, writes one summary line into the
-         stamp (after the sha, so shipq's first-word read is unchanged) and appends one JSONL record
+         stamp (after the sha, so a reader of its first word sees no change) and appends one JSONL record
          per survivor to the shadow log next to the current behaviour ("stamp written, not blocked").
          Exit is always 0.
   live   -- `make ready` refuses to stamp only when a survivor sits in a guard file (the rule floor).
-         Jev can neither cause nor lift a block.
+         The judge can neither cause nor lift a block.
 
-Shadow note cut: THRESHOLD = 0.8 on Jev's P(guard), question mutcheck_guard_v2. Measured 9 Dec 2026 on
-41 labelled seeded mutants of hotato's own gate code (tests/data/jev_mutcheck_cases.json): at 0.8, 11 of 11
+Shadow note cut: THRESHOLD = 0.8 on the judge's P(guard), question mutcheck_guard_v2. Measured 9 Dec 2026 on
+41 labelled seeded mutants of hotato's own gate code (tests/data/mutcheck_cases.json): at 0.8, 11 of 11
 flagged are guards, 11 of 16 guards found, accuracy 0.88. THESE FIGURES ARE IN-SAMPLE: the v2 class examples
 were written from the same cases' labels. On a held-out set of 24 fresh mutants (verified independently) the
-same wording gives accuracy 0.67 and recall 0.43 at 0.8, which is why Jev does not decide here.
+same wording gives accuracy 0.67 and recall 0.43 at 0.8, which is why the judge does not decide here.
 Weak class: a mutant of a `return <verdict>` line (the redaction result, the gate's exit code) scores
 low in both wordings; the rule floor carries it.
 
 Failure modes (all open: this is a quality gate, not an outward or irreversible step):
   mutcheck missing, timed out, load too high, or errored -> "mutcheck: not run (<why>)" in the stamp,
-  ready is not blocked. Jev down or raising -> survivors are noted "unjudged", nothing else changes.
+  ready is not blocked. The judge down or raising -> survivors are noted "unjudged", nothing else changes.
 
 Override (logged): HOTATO_MUTCHECK_OVERRIDE="<reason>" lets a live-mode stamp through despite
 guard-file survivors; the reason goes into the stamp line and every shadow record. MUTCHECK=0 skips
 the run entirely and writes "mutcheck: skipped (MUTCHECK=0)" into the stamp.
 
-Environment: MUTCHECK_BIN (default ~/Projects/verify-kit/bin/mutcheck), MUTCHECK_MAX (20),
+Environment: MUTCHECK_BIN (default: ~/Projects/*/bin/mutcheck), MUTCHECK_MAX (20),
 MUTCHECK_BUDGET_S (3600), MUTCHECK_LOG (default $XDG_STATE_HOME/hotato/mutcheck-ready-shadow.jsonl),
-DECIDE_URL / DECIDE_TOKEN(_FILE) for Jev. On the fleet box the run goes through ~/bin/bg-run
-(--hw cpu --budget 1h) and ~/bin/bg-wait; elsewhere (CI) it runs directly under the same budget.
+DECIDE_URL / DECIDE_TOKEN(_FILE) for the judge. Where ~/bin/bg-run and ~/bin/bg-wait exist the run goes
+through them (--hw cpu --budget 1h, queue label MUTCHECK_LANE, default hotato); elsewhere (CI) it runs
+directly under the same budget.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import glob
 import json
 import os
 import re
@@ -64,7 +66,7 @@ from pathlib import Path
 GUARD_FILES = ("check_dist_no_leak.py", "private_banlist.py", "truth_check.py", "redact.py", "scangate.py",
                "gate.py", "emailauth.py")
 GUARD_PATH = re.compile(r"(^|/)(" + "|".join(re.escape(n) for n in GUARD_FILES) + r")$")
-# The cut on Jev's P(guard): chosen on the calibration fixture (see module docstring and the fixture).
+# The cut on the judge's P(guard): chosen on the calibration fixture (see module docstring and the fixture).
 THRESHOLD = 0.8
 QUESTION_NAME = "mutcheck_guard_v2"
 
@@ -96,7 +98,7 @@ def now():
 
 
 def state_for(s: dict) -> str:
-    """The text Jev judges for one survivor (also used by the calibration replay)."""
+    """The text the judge judges for one survivor (also used by the calibration replay)."""
     text = (f"file: {s['file']}\nfunction: {s.get('func', '?')}\nmutation ({s['kind']}): "
             f"{s['original']}  ->  {s['mutant']}")
     if s.get("context"):
@@ -112,8 +114,8 @@ def context_for(repo: Path, rev: str, path: str, line: int) -> str:
     return "\n".join(f"{i + 1}: {src[i]}" for i in range(max(0, line - 3), min(len(src), line + 2)))
 
 
-def ask_jev(states: list[str], question: str = QUESTION_NAME, timeout: float = 120.0) -> list[float] | None:
-    """P(guard) per state from Jev in one batch request at batch priority; None when Jev is down."""
+def ask_judge(states: list[str], question: str = QUESTION_NAME, timeout: float = 120.0) -> list[float] | None:
+    """P(guard) per state from the judge in one batch request at batch priority; None when the judge is down."""
     if not states:
         return []
     url = os.environ.get("DECIDE_URL", "http://127.0.0.1:8102").rstrip("/") + "/v1/systemone/batch"
@@ -139,8 +141,8 @@ def ask_jev(states: list[str], question: str = QUESTION_NAME, timeout: float = 1
         return None
 
 
-def classify(survivors: list[dict], judge=ask_jev) -> list[dict]:
-    """Rule floor first; Jev only for survivors the rule does not settle."""
+def classify(survivors: list[dict], judge=ask_judge) -> list[dict]:
+    """Rule floor first; the judge only for survivors the rule does not settle."""
     out = [dict(s, rule="guard-file" if GUARD_PATH.search(s["file"]) else "none") for s in survivors]
     # one batch for every survivor; on a guard file the answer is only logged (the rule already decided)
     try:
@@ -149,13 +151,13 @@ def classify(survivors: list[dict], judge=ask_jev) -> list[dict]:
         ps = None
     for i, r in enumerate(out):
         p = None if ps is None or i >= len(ps) else ps[i]
-        r["jev_p"] = p
+        r["judge_p"] = p
         if r["rule"] == "guard-file":
             r["cls"] = "guard (rule)"
         else:
-            r["cls"] = "advisory"      # the decision never rests on Jev (law 54 rule 4: Jev is weak here)
-        # Shadow note only: what Jev thought, for the two weeks of review. Never read by a gate.
-        r["jev_note"] = "unjudged" if p is None else ("guard-like" if p >= THRESHOLD else "below-cut")
+            r["cls"] = "advisory"      # the decision never rests on the judge (it is weak here)
+        # Shadow note only: what the judge thought, for the two weeks of review. Never read by a gate.
+        r["judge_note"] = "unjudged" if p is None else ("guard-like" if p >= THRESHOLD else "below-cut")
     return out
 
 
@@ -171,10 +173,18 @@ def changed(repo: Path, rev: str) -> tuple[list[str], list[str]]:
     return src, tests
 
 
+def find_mutcheck() -> str:
+    """MUTCHECK_BIN, else the first ~/Projects/*/bin/mutcheck, else "" (not installed here)."""
+    named = os.environ.get("MUTCHECK_BIN")
+    if named is not None:
+        return os.path.expanduser(named)
+    return next(iter(sorted(glob.glob(os.path.expanduser("~/Projects/*/bin/mutcheck")))), "")
+
+
 def run_mutcheck(repo: Path, rev: str, tests: list[str], py: str, budget: int) -> tuple[dict | None, str]:
-    mut = os.path.expanduser(os.environ.get("MUTCHECK_BIN", "~/Projects/verify-kit/bin/mutcheck"))
+    mut = find_mutcheck()
     if not os.access(mut, os.X_OK):
-        return None, "verify-kit mutcheck not found"
+        return None, "mutcheck not found"
     jdir = Path(tempfile.mkdtemp(prefix="mutcheck-ready-"))
     jout = jdir / "verdict.json"
     cmd = [mut, "--repo", str(repo), "--rev", rev, "--tests", *tests, "--python", py,
@@ -183,7 +193,7 @@ def run_mutcheck(repo: Path, rev: str, tests: list[str], py: str, budget: int) -
     try:
         if os.access(bgrun, os.X_OK) and os.access(bgwait, os.X_OK) and os.environ.get("MUTCHECK_BG", "1") != "0":
             name = f"mutcheck-ready-{rev[:8]}-{os.getpid()}"
-            rc, out, err = sh([bgrun, "--lane", os.environ.get("MUTCHECK_LANE", "cc-05-teal"), "--name", name,
+            rc, out, err = sh([bgrun, "--lane", os.environ.get("MUTCHECK_LANE", "hotato"), "--name", name,
                                "--budget", "1h", "--hw", "cpu", "--cwd", str(repo), "--", *cmd], timeout=120)
             unit = out.strip().splitlines()[-1].strip() if rc == 0 and out.strip() else ""
             if not unit:
@@ -211,7 +221,7 @@ def log_records(path: Path, records: list[dict]) -> None:
         pass
 
 
-def main(argv=None, verdict=None, judge=ask_jev) -> int:
+def main(argv=None, verdict=None, judge=ask_judge) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--rev", default="HEAD")
     ap.add_argument("--out", help="file the one-line summary is written to (make ready appends it to the stamp)")
@@ -265,16 +275,16 @@ def main(argv=None, verdict=None, judge=ask_jev) -> int:
         log_records(logp, [{
             "ts": now(), "sha": sha, "event": "survivor", "mode": mode, "file": r["file"], "line": r["line"],
             "kind": r["kind"], "original": r["original"], "mutant": r["mutant"], "rule": r["rule"],
-            "jev_question": QUESTION_NAME, "jev_p": r["jev_p"], "threshold": THRESHOLD,
-            "jev_answer": None if r["jev_p"] is None else r["jev_p"] >= THRESHOLD, "jev_note": r["jev_note"],
+            "judge_question": QUESTION_NAME, "judge_p": r["judge_p"], "threshold": THRESHOLD,
+            "judge_answer": None if r["judge_p"] is None else r["judge_p"] >= THRESHOLD, "judge_note": r["judge_note"],
             "cls": r["cls"],
             "would_block_live": r["cls"] == "guard (rule)" and not override, "current_behaviour": current,
             "override": override or None} for r in rows] or [{
             "ts": now(), "sha": sha, "event": "clean", "mode": mode, "tested": verdict.get("tested"),
             "killed": verdict.get("killed"), "coverage": verdict.get("coverage")}])
         for r in rows:
-            p = "-" if r["jev_p"] is None else f"{r['jev_p']:.2f}"
-            print(f"  survived [{r['cls']}, jev note {r['jev_note']} {p}] {Path(r['file']).name}:{r['line']} {r['kind']}: "
+            p = "-" if r["judge_p"] is None else f"{r['judge_p']:.2f}"
+            print(f"  survived [{r['cls']}, judge note {r['judge_note']} {p}] {Path(r['file']).name}:{r['line']} {r['kind']}: "
                   f"{r['original'][:50]} -> {r['mutant'][:50]}")
         counts = {c: sum(r["cls"] == c for r in rows) for c in ("guard (rule)", "advisory")}
         line = (f"mutcheck: {verdict.get('tested', 0)} tested, {verdict.get('killed', 0)} killed, {len(rows)} survived"

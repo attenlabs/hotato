@@ -11,15 +11,21 @@
 </section>
 {% endif %}
 {% if rows %}
+{% if sims %}<p class="muted">For simulated runs, the pass rate and passed count use judged calls only.</p>{% endif %}
 <div class="card tablewrap"><table>
-<thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Agent</th><th class="num">Cases</th><th class="num">Pass rate</th><th class="num">All repeats passed</th></tr></thead><tbody>
+<thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Agent</th><th class="num">Cases</th><th class="num">Pass rate</th><th class="num">Passed</th></tr></thead><tbody>
 {% for r in rows %}
 {% set s = sims.get(r.id) %}
 <tr><td><a href="/p/{{ project.id }}/tests/{{ r.id }}">{{ r.run_id }}</a></td>
 <td>{% if s %}<span class="chip {{ s.status }}">{{ s.status }}</span>{% else %}<span class="muted">pushed</span>{% endif %}</td>
 <td>{{ fmt_ts(r.started_at) }}</td>
 <td>{{ r.agent_id }} <span class="muted">{{ r.agent_stack }}</span></td><td class="num">{{ r.n_cases }}</td>
-<td class="num">{{ fmt_pct(r.pass_rate) }}</td><td class="num">{{ r.n_pass_all }} of {{ r.n_cases }}</td></tr>
+{% if s %}
+{% set passed, total = judged.get(r.id, (0, 0)) %}
+<td class="num">{{ fmt_pct(passed / total if total else none) }}</td><td class="num">{{ passed }} of {{ total }}</td>
+{% else %}
+<td class="num">{{ fmt_pct(r.pass_rate) }}</td><td class="num">{{ r.n_pass_all }} of {{ r.n_cases }}</td>
+{% endif %}</tr>
 {% endfor %}</tbody></table></div>
 <div class="pager">
   {% if page > 1 %}<a class="btn secondary" href="?page={{ page - 1 }}">Newer</a>{% endif %}

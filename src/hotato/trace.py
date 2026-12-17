@@ -163,7 +163,7 @@ def load_voice_trace_jsonl(path: str) -> dict:
     if not raw_lines:
         raise ValueError(f"{path!r} is empty; not a hotato voice trace")
     try:
-        meta = json.loads(raw_lines[0])
+        meta = _otel_voice._trace_json(raw_lines[0])
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path!r} is not a readable voice trace: {exc}") from exc
     if not isinstance(meta, dict) or not meta.get("_meta") or meta.get("schema") != SCHEMA:
@@ -175,7 +175,7 @@ def load_voice_trace_jsonl(path: str) -> dict:
     spans = []
     for ln in raw_lines[1:]:
         try:
-            spans.append(json.loads(ln))
+            spans.append(_otel_voice._trace_json(ln))
         except json.JSONDecodeError as exc:
             raise ValueError(f"{path!r} has a corrupt span line: {exc}") from exc
     meta["spans"] = spans
@@ -206,6 +206,8 @@ def _flatten_otel_attributes(attrs, diag: Optional[dict] = None) -> dict:
         key = a.get("key")
         if not isinstance(key, str):
             continue
+        if key in out:
+            raise ValueError("duplicate attribute in OTLP trace")
         val = a.get("value")
         if isinstance(val, dict):
             out[key] = _otel_voice._any(val)
@@ -327,7 +329,7 @@ def _parse_otel_standard_json(doc: dict, *, include_text: bool = False,
     deployment metadata).
 
     This is NOT full OTel coverage: only ``name``, ``startTimeUnixNano``,
-    ``endTimeUnixNano``, ``attributes``, and span ``events`` are read. Times
+    ``endTimeUnixNano``, ``attributes``, ``status`` and span ``events`` are read. Times
     are converted to seconds relative to the EARLIEST timestamp anywhere in
     the export, matching the audio-relative-seconds convention every other
     hotato timestamp uses.
@@ -365,11 +367,13 @@ def _parse_otel_standard_json(doc: dict, *, include_text: bool = False,
                 start_nano = _nano(span.get("startTimeUnixNano"), diag, name)
                 end_nano = _nano(span.get("endTimeUnixNano"), diag, name)
                 attrs = _flatten_otel_attributes(span.get("attributes"), diag)
+                events = _objects(span.get("events"), diag)
+                _otel_voice._otel_outcome(attrs, span.get("status"), events, include_text)
                 for n in (start_nano, end_nano):
                     if n is not None:
                         all_nanos.append(n)
                 raw_entries.append((name, start_nano, end_nano, attrs, scope_name))
-                for ev in _objects(span.get("events"), diag):
+                for ev in events:
                     ev_name = ev.get("name")
                     ev_name = ev_name if isinstance(ev_name, str) and ev_name.strip() else name
                     ev_nano = _nano(ev.get("timeUnixNano"), diag, ev_name)
@@ -424,6 +428,10 @@ def _parse_otel_standard_json(doc: dict, *, include_text: bool = False,
             span["time_sec"] = time_sec
         if mapped in TOOL_LIFECYCLE_SPAN_TYPES:
             tool_name = attrs.get("tool.name") or attrs.get("gen_ai.tool.name")
+            if name.startswith("execute_tool "):
+                # Keep both names for the evidence check if the attribute disagrees.
+                tool_name = name[len("execute_tool "):].strip() or tool_name
+                attrs.setdefault("gen_ai.tool.name", tool_name)
             if tool_name is not None:
                 span["name"] = tool_name
             if "latency_ms" in attrs:
@@ -444,7 +452,7 @@ def _parse_otel_standard_json(doc: dict, *, include_text: bool = False,
     return out, resource
 
 
-def _parse_bridge_jsonl(text: str) -> tuple:
+def _parse_bridge_jsonl(text: str, *, include_text: bool = False) -> tuple:
     """hotato's own documented bridge shape: one JSON object per line, each
     either a span (``{"type": ..., ...}``) or a meta line (``{"call_id":
     ..., "deployment": {...}}``, no ``"type"`` key). A bare JSON array of the
@@ -454,7 +462,7 @@ def _parse_bridge_jsonl(text: str) -> tuple:
     if not text:
         raise ValueError("the input file is empty; nothing to ingest")
     try:
-        whole = json.loads(text)
+        whole = _otel_voice._trace_json(text)
     except json.JSONDecodeError:
         whole = None
     if isinstance(whole, list):
@@ -468,7 +476,7 @@ def _parse_bridge_jsonl(text: str) -> tuple:
             if not ln:
                 continue
             try:
-                records.append(json.loads(ln))
+                records.append(_otel_voice._trace_json(ln))
             except json.JSONDecodeError as exc:
                 raise ValueError(
                     f"line {i + 1} of the OTel bridge JSONL is not valid "
@@ -492,6 +500,14 @@ def _parse_bridge_jsonl(text: str) -> tuple:
             # already has "type" keeps its own "name" untouched (tool_call's
             # tool name, for example).
             span["type"] = span.pop("name", None)
+        span = _otel_voice._bridge_outcome(span, include_text)
+        attrs = span.get("attributes")
+        if span["type"] == "tool_call" and isinstance(attrs, dict) and any(
+                _dialects.is_content_key(k) and k not in ("arguments", "result") for k in attrs):
+            # Dialect content can arrive again via an exported bridge. Apply
+            # the current import's privacy choice, not the previous import's.
+            span["attributes"] = _dialects.normalize_span(
+                "tool_call", attrs, include_content=include_text)["attributes"]
         text_val = span.pop("text", None)
         if text_val is not None:
             span["_raw_text"] = text_val
@@ -538,7 +554,7 @@ def _merge_resource_spans_lines(text: str) -> Optional[dict]:
     merged = []
     for ln in lines:
         try:
-            rec = json.loads(ln)
+            rec = _otel_voice._trace_json(ln)
         except json.JSONDecodeError:
             return None
         if not isinstance(rec, dict) or "resourceSpans" not in rec:
@@ -567,7 +583,7 @@ def parse_otel_source(otel_path: str, *, include_text: bool = False) -> dict:
 
     doc = None
     try:
-        candidate = json.loads(text)
+        candidate = _otel_voice._trace_json(text)
         if isinstance(candidate, dict) and "resourceSpans" in candidate:
             doc = candidate
     except json.JSONDecodeError:
@@ -583,7 +599,7 @@ def parse_otel_source(otel_path: str, *, include_text: bool = False) -> dict:
                     "dialects": dict(sorted(diag["dialects"].items())),
                     "warnings": _diag_warnings(diag),
                     "t0_unix_nano": diag["t0_unix_nano"]}
-        raw_spans, resource, src_call_id = _parse_bridge_jsonl(text)
+        raw_spans, resource, src_call_id = _parse_bridge_jsonl(text, include_text=include_text)
     except (AttributeError, TypeError) as exc:
         # A JSON value of the wrong kind where an object or list was expected
         # (a span that is a bare number, attributes that are a string, ...):
@@ -1042,6 +1058,9 @@ def export_trace(bundle_dir: str, *, out_path: str, fmt: str = "otel",
                   "attempt", "text_redacted", "text", "attributes"):
             if k in s:
                 span_out[k] = s[k]
+        if s.get("type") == "tool_call":
+            from .tool_evidence import export_evidence
+            export_evidence(s, span_out)
         lines.append(json.dumps(span_out, sort_keys=True))
     text = "\n".join(lines) + "\n"
     _atomic_write(out_path, text)

@@ -3,9 +3,9 @@
 # The ship queue takes a branch only when that stamp equals the branch tip.
 #
 #   make ready     lint + generated files + tests (parallel) + package smoke + mutcheck + stamp
-#                  mutcheck (scripts/mutcheck_shadow.py): verify-kit mutcheck on HEAD's changed lines,
+#                  mutcheck (scripts/mutcheck_shadow.py): mutcheck on HEAD's changed lines,
 #                  survivors in a listed guard file block (rule floor); the rest are advisory, with
-#                  the local judge Jev's view logged as a note only. Shadow by default: never blocks, logs to
+#                  a local judge model's view logged as a note only. Shadow by default: never blocks, logs to
 #                  ~/.local/state/hotato/mutcheck-ready-shadow.jsonl, adds one line to the stamp after
 #                  the sha. Fails open ("mutcheck: not run (...)"). MUTCHECK=0 skips; live mode
 #                  (HOTATO_MUTCHECK_MODE=live) refuses the stamp on a guard-file survivor unless

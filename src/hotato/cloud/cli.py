@@ -102,7 +102,7 @@ def reset_user(email: str, *, set_password: bool = False, password: Optional[str
     or whose owner is locked out by a second factor that is not theirs."""
     from sqlalchemy import select
 
-    from . import audit, emailauth
+    from . import audit, emailauth, saml
     from . import db as m
     from .deps import keep_only_the_mailbox
     from .security import hash_password, new_login_refusal
@@ -146,8 +146,9 @@ def reset_user(email: str, *, set_password: bool = False, password: Optional[str
                      actor_kind="system", actor_label="hotato cloud admin reset-user",
                      target={"user_id": user.id})
         ids = [oid for _n, oid, _r in places]
-        sso = db.scalar(select(m.SsoConnection.org_id).where(
-            m.SsoConnection.org_id.in_(ids), m.SsoConnection.enabled.is_(True)).limit(1)) is not None
+        sso = any(db.scalar(select(t.org_id).where(
+            t.org_id.in_(ids), t.enabled.is_(True)).limit(1)) is not None
+            for t in (m.SsoConnection, saml.SamlConnection))
     print(f"reset {email}. Removed: " + (", ".join(
         k if v is True else f"{k} ({v})" for k, v in removed.items() if v) or "nothing"))
     for name, _oid, role in places:

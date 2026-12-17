@@ -6,7 +6,7 @@ A label is the human decision: whether the measured result is right, and
 whether the agent should have yielded or held at the flagged moment. hotato
 never infers it. A label with an expected behaviour on a call whose recording
 is kept becomes a fixture through ``hotato.fixture.create_fixture``, the code
-behind ``hotato fixture create``; its label stays an asserted expectation (no
+behind ``hotato pin``; its label stays an asserted expectation (no
 signed human-review record is minted from a web form).
 """
 

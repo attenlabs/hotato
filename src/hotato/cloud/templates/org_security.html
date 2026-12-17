@@ -85,8 +85,9 @@
   <p><button type="submit">Save SSO settings</button></p>
 </form>
 {% if conn %}<form method="post" action="/orgs/{{ sec_org.id }}/security/sso/delete" class="nm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">Remove SSO settings</button></form>{% endif %}
-<p class="muted">Google Workspace: issuer <code>https://accounts.google.com</code>. Microsoft Entra ID: <code>https://login.microsoftonline.com/TENANT_ID/v2.0</code>. Okta: <code>https://YOUR_ORG.okta.com</code>. A SAML-only IdP can connect through an OIDC bridge such as Keycloak or Dex.</p>
+<p class="muted">Google Workspace: issuer <code>https://accounts.google.com</code>. Microsoft Entra ID: <code>https://login.microsoftonline.com/TENANT_ID/v2.0</code>. Okta: <code>https://YOUR_ORG.okta.com</code>.</p>
 {% endif %}
+<p><a href="/orgs/{{ sec_org.id }}/security/saml">Set up SAML 2.0 sign-on instead</a></p>
 </section>
 
 <section class="card" aria-labelledby="domains"><h2 id="domains">Verified domains</h2>

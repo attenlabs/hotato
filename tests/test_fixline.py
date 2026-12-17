@@ -355,3 +355,11 @@ def test_check_with_out_keeps_the_fix_line(tmp_path, monkeypatch, capsys):
                      "--out", str(out)]) == 0
     assert "change pipecat: lower VADParams.start_secs" in capsys.readouterr().out
     assert 'data-platform="pipecat"' in out.read_text()
+
+
+@pytest.mark.parametrize("kind", ["talk-over", "latency-spike"])
+def test_a_pipecat_wait_names_the_strategy_that_has_it(kind):
+    """Pipecat's default turn detector has no user_speech_timeout."""
+    fix = fixline.fix_for(INCIDENTS[kind], "pipecat")
+    assert "user_speech_timeout" in fix["text"]
+    assert "only if the bot uses SpeechTimeoutUserTurnStopStrategy" in fix["text"]

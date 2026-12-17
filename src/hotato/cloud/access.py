@@ -32,6 +32,7 @@ from .deps import (
     AUDIT_ROLES,
     PROJECT_ROLES,
     ROLES,
+    SSO_METHODS,
     ProjectCtx,
     bearer,
     check_token,
@@ -105,7 +106,7 @@ def signin_policy_save(org_id: str, request: Request, require_mfa: str = Form("o
         return _page(request, db, org, user, 400, error=str(exc))
     if require_mfa != "off":
         here = db.get(m.Session, mfa.current_session_hash(request))
-        if here is None or not (here.mfa or here.method == "sso"):
+        if here is None or not (here.mfa or here.method in SSO_METHODS):
             return _page(request, db, org, user, 400, error=(
                 "Turn on two-factor sign-in for your own account first (Account), then sign "
                 "in with it, so requiring it cannot lock you out."))

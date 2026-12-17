@@ -26,6 +26,9 @@ DEMO_COOKIE = "hotato_demo"
 # reserved name: no mail ever reaches it.
 DEMO_EMAIL = "demo@hotato.invalid"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+SSO_METHODS = ("sso", "saml")   # Session.method of single sign-on: OpenID Connect, SAML
+SAML_SESSION = dt.timedelta(hours=24)   # SAML has no re-check, so its sessions are short
+ADDRESS_LIMIT = (20, 15)        # failed sign-ins from one address, in this many minutes
 DEMO_READ_ONLY = ("This is the read-only demo workspace, so nothing here can be changed. "
                   "Sign in for a workspace of your own.")
 ROLES = ("owner", "member", "viewer", "auditor")
@@ -151,7 +154,8 @@ def policy_limits(db: DbSession, user_id: str):
 def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
     """The live Session row of the cookie, or None. Ends (deletes) a session that
     is past its idle timeout or maximum lifetime, that lacks a second factor a
-    workspace now requires, whose SSO sign-in the IdP no longer accepts, or that
+    workspace now requires, whose SSO sign-in the IdP no longer accepts, that came
+    from SAML a day ago or from a workspace where SAML is now off, or that
     did not come from the SSO its person's workspace requires (so a session older
     than the rule ends at its next request). Checked once per request."""
     cached = getattr(request.state, "hotato_session", False)
@@ -166,14 +170,18 @@ def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
         dead = (row.expires_at < now
                 or (hours and row.created_at + dt.timedelta(hours=hours) < now)
                 or (idle and seen + dt.timedelta(minutes=idle) < now)
-                or (mfa_req and not row.mfa and row.method != "sso"))
+                or (mfa_req and not row.mfa and row.method not in SSO_METHODS))
         if not dead and row.method == "sso":
             from . import oidc
             dead = not row.sso_org_id or not oidc.recheck_session(request, db, row, now)
+        if not dead and row.method == "saml":
+            from . import saml
+            dead = (row.created_at + SAML_SESSION < now
+                    or not saml.active_here(db, row.sso_org_id or ""))
         if not dead:
             person = db.get(m.User, row.user_id)
             if person is not None and needs_sso(
-                    db, person.email, row.sso_org_id if row.method == "sso" else None):
+                    db, person.email, row.sso_org_id if row.method in SSO_METHODS else None):
                 dead, request.state.sso_email = True, person.email
         if dead:
             db.delete(row)
@@ -347,12 +355,14 @@ def password_holds(db: DbSession, user: m.User, checked: str) -> bool:
 def start_session(request: Request, db: DbSession, user: m.User, resp, *,
                   method: str = "password", checked: Optional[str] = None,
                   mfa: bool = False, sso_org_id: Optional[str] = None,
-                  sso_refresh_enc: Optional[str] = None) -> None:
+                  sso_refresh_enc: Optional[str] = None,
+                  until: Optional[dt.datetime] = None) -> None:
     """Sign ``user`` in: the one place a session is made. SsoRequired, and no
-    session, when a workspace requires its own SSO and this is not it.
-    ``checked``: the password hash the sign-in verified; a password changed or
-    removed since then refuses the session."""
-    if needs_sso(db, user.email, sso_org_id if method == "sso" else None):
+    session, when a workspace requires its own SSO and this is not it. The
+    session ends at the earliest of the server's and the workspace's limits,
+    a day for SAML, and ``until``. ``checked``: the password hash the sign-in
+    verified; a password changed or removed since then refuses the session."""
+    if needs_sso(db, user.email, sso_org_id if method in SSO_METHODS else None):
         raise SsoRequired(user.email)
     if method in PASSWORD_METHODS and not password_holds(db, user, checked or user.pw_hash):
         db.rollback()
@@ -370,6 +380,10 @@ def start_session(request: Request, db: DbSession, user: m.User, resp, *,
     if hours:
         life = min(life, dt.timedelta(hours=hours))
     now = m.utcnow()
+    if method == "saml":
+        life = min(life, SAML_SESSION)
+    if until is not None:
+        life = max(min(life, until - now), dt.timedelta(0))
     db.add(m.Session(id_hash=sha256_hex(raw), user_id=user.id, expires_at=now + life,
                      created_at=now, last_seen_at=now, ip=client_ip(request),
                      user_agent=request.headers.get("user-agent", "")[:200],

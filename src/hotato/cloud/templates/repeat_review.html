@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Run the test set - {{ project.name }} - hotato{% endblock %}
+{% block body %}
+<p><a href="/p/{{ project.id }}/testset">&larr; Test set</a></p>
+<h1>Run the test set</h1>
+{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+{% if plan %}
+<form method="post" action="/p/{{ project.id }}/testset/repeat" class="card">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="repeats" value="{{ plan.repeats }}">
+<input type="hidden" name="group" value="{{ group_id }}">
+<input type="hidden" name="confirm" value="1">
+<h2 class="nm">{{ plan.total }} check{{ 's' if plan.total != 1 }}</h2>
+<p>{{ plan.tests }} test{{ 's' if plan.tests != 1 }}{% if plan.group %} in the group {{ plan.group.name }}{% endif %}, each run {{ plan.repeats }} time{{ 's' if plan.repeats != 1 }}.</p>
+<p class="actions nm"><button type="submit">Start {{ plan.total }} check{{ 's' if plan.total != 1 }}</button> <a class="btn secondary" href="/p/{{ project.id }}/testset">Cancel</a></p>
+</form>
+{% else %}
+<p><a class="btn secondary" href="/p/{{ project.id }}/testset">Back to the test set</a></p>
+{% endif %}
+{% endblock %}

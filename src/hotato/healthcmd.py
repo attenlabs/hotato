@@ -116,7 +116,7 @@ def _window_cutoff(last: str) -> Optional[float]:
         return _capture.since_epoch(last)
     except ValueError as exc:
         raise ValueError(
-            f"--last {last!r} is not a duration; use e.g. 7d, 12h, 30m, 2w "
+            f"--last {_capture.short_repr(last)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
             "(s=seconds, m=minutes, h=hours, d=days, w=weeks)."
         ) from exc
 

@@ -351,45 +351,68 @@ def _explain(res: Dict[str, Any], expect: str) -> str:
     return "did not yield" + tail
 
 
+def _figures(res: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The measured figures of one verification, for the run comparison; a figure
+    the verification could not measure is absent, never 0."""
+    meas = (res or {}).get("measurement") or {}
+    out: Dict[str, Any] = {}
+    if meas.get("talk_over_sec") is not None:
+        out["talk_over_s"] = float(meas["talk_over_sec"])
+    if meas.get("did_yield") and meas.get("seconds_to_yield") is not None:
+        out["yield_s"] = float(meas["seconds_to_yield"])
+    return out
+
+
 def _case_for(db: DbSession, settings, item: m.TestSetItem, run_pk: str,
-              first: Optional[Dict[str, bool]] = None) -> m.TestCaseRow:
+              first: Optional[Dict[str, bool]] = None, repeats: int = 1) -> m.TestCaseRow:
     from .. import contract as _contract
 
     path = bundle_dir(settings, item)
-    error, res = None, None
-    if path is None:
-        error = "the contract bundle is missing from the server's artifact store"
-    else:
-        try:
-            res = _contract.verify_contracts(path)["results"][0]
-        except UNREADABLE as exc:
-            error = f"the contract could not be verified: {exc}"[:500]
-    ok = bool(res and res.get("passed") and res.get("authenticity") != "tampered")
     criterion = f"Contract {item.contract_id}: expect {item.expect}"
-    verdicts = [] if res is None else [{
-        "criterion": criterion, "verdict": "pass" if ok else "fail", "confidence": 1.0,
-        "evidence": "", "explanation": _explain(res, item.expect)}]
     who = "case" if item.source_kind == "case" else "call"
-    kind = _kind((first or {}).get(item.id, ok))
+    runs: List[Dict[str, Any]] = []
+    oks: List[bool] = []
+    for i in range(max(1, int(repeats))):
+        error, res = None, None
+        if path is None:
+            error = "the contract bundle is missing from the server's artifact store"
+        else:
+            try:
+                res = _contract.verify_contracts(path)["results"][0]
+            except UNREADABLE as exc:
+                error = f"the contract could not be verified: {exc}"[:500]
+        ok = bool(res and res.get("passed") and res.get("authenticity") != "tampered")
+        oks.append(ok)
+        verdicts = [] if res is None else [{
+            "criterion": criterion, "verdict": "pass" if ok else "fail", "confidence": 1.0,
+            "evidence": "", "explanation": _explain(res, item.expect)}]
+        kind = _kind((first or {}).get(item.id, oks[0]))
+        run_i = {"run_index": i, "transcript": [], "tool_calls": [], "verdicts": verdicts,
+                 "error": error, "set": kind, "known_failure": kind == KNOWN_FAILING and not ok}
+        if res is not None:
+            run_i["figures"] = _figures(res)
+        runs.append(run_i)
+    n, passed = len(runs), sum(oks)
+    scored = any(r["verdicts"] for r in runs)
     return m.TestCaseRow(
         project_id=item.project_id, test_run_pk=run_pk, case_id=item.contract_id,
         name=item.name, persona=f"Pinned from {who} {item.source_label}"
         + (f" (agent {item.agent_id})" if item.agent_id else ""),
-        goal=f"expect {item.expect}: {EXPECT_TEXT[item.expect]}", repeats=1, passed=int(ok),
-        pass_rate=float(ok), pass_all=ok,
-        criteria=[{"name": criterion, "pass_rate": float(ok)}] if res is not None else [],
-        runs=[{"run_index": 0, "transcript": [], "tool_calls": [], "verdicts": verdicts,
-               "error": error, "set": kind,
-               "known_failure": kind == KNOWN_FAILING and not ok}])
+        goal=f"expect {item.expect}: {EXPECT_TEXT[item.expect]}", repeats=n, passed=passed,
+        pass_rate=passed / n, pass_all=passed == n,
+        criteria=[{"name": criterion, "pass_rate": passed / n}] if scored else [], runs=runs)
 
 
 def run(settings, db: DbSession, project: m.Project,
-        progress: Optional[Callable[[int, int], None]] = None) -> Optional[m.TestRun]:
+        progress: Optional[Callable[[int, int], None]] = None, repeats: int = 1,
+        only: Optional[Sequence[str]] = None) -> Optional[m.TestRun]:
     """Re-measure every contract of the set; one TestRun, one case per
     contract. None when the set is empty. ``progress(done, total)`` is called
     after each contract, before anything of the run is added to the session
     (so it may commit the session). The caller commits."""
     rows = items(db, project.id)
+    if only is not None:   # one group of the set
+        rows = [it for it in rows if it.id in set(only)]
     if not rows:
         return None
     now = m.utcnow()
@@ -397,7 +420,7 @@ def run(settings, db: DbSession, project: m.Project,
     cases = []
     first = first_results(db, project.id)
     for it in rows:
-        cases.append(_case_for(db, settings, it, run_pk, first))
+        cases.append(_case_for(db, settings, it, run_pk, first, repeats))
         if progress is not None:
             progress(len(cases), len(rows))
     tr = m.TestRun(id=run_pk, project_id=project.id,
@@ -638,7 +661,7 @@ def record_ci_run(db: DbSession, project: m.Project, body: Any) -> m.TestRun:
             repeats=1, passed=int(ok), pass_rate=float(ok), pass_all=ok,
             criteria=[{"name": f"Contract {cid}", "pass_rate": float(ok)}],
             runs=[{"run_index": 0, "transcript": [], "tool_calls": [], "set": which,
-                   "known_failure": outcome == "known-failing", "error": None,
+                   "known_failure": outcome == "known-failing", "ci_outcome": outcome, "error": None,
                    "verdicts": [{"criterion": f"Contract {cid}", "verdict": "pass" if ok else "fail",
                                  "confidence": 1.0, "evidence": "",
                                  "explanation": (f"{outcome}: {words[outcome]}"
