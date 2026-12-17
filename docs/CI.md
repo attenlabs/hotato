@@ -26,32 +26,41 @@ your agent" or "(FROZEN CLIP)"):
   fixed. See [Replay the pinned caller](#replay-the-pinned-caller-against-the-pr-build)
   below and [REPLAY.md](REPLAY.md).
 
-## One command writes the record CI renders
+## See a finding, then add the gate
 
-`hotato check --demo` runs the whole loop offline and writes a Failure Record
-under `hotato-failure-record/` -- `failure-record.{json,md,html,svg}`: one
-caught failure with its evidence, in four paste-safe shapes. The Action below
-renders it per non-passing unit (its `records` output). The demo prints the
-headline and the Markdown and SVG share paths:
+`hotato check --demo` checks a bundled call offline. It prints the finding and the
+setting to change, and writes the report under `hotato-output/`: one HTML page and the
+same result as JSON. It exits 0: the demo is no gate.
 
-```
-Conversation failed: Agent did not yield; measured talk-over was 2.5 s.
-
-  Share in a PR:      hotato-failure-record/failure-record.md
-  Share as an image:  hotato-failure-record/failure-record.svg
+```bash
+hotato check --demo
 ```
 
-Preview it locally, then scaffold the durable gate into your own repository
-in one command:
+```text
+hotato-output/autopsy-apx-6b6440627a76.html
+hotato-output/autopsy-apx-6b6440627a76.json
+```
+
+Then add the gate to your own repository with one command:
 
 ```bash
 hotato init starter --stack generic --out .
 # stack-tuned instead:  --stack vapi, retell, twilio, livekit, pipecat
 ```
 
-That writes a CI workflow verifying `contracts/` and re-scoring `fixtures/`
-on every push and pull request (a no-op until your first one lands), plus a
-stack-tuned `hotato.yaml`, `contracts/`, and `fixtures/`.
+It writes these files, and refuses to overwrite one that is there unless you pass `--force`:
+
+| File | What it is |
+|---|---|
+| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato contract verify contracts --junit hotato.xml`. Passes while `contracts/` is empty. |
+| `hotato.yaml` | the folders and the stack you chose |
+| `HOTATO.md` | the next steps |
+| `contracts/` | where `hotato pin` puts the moments CI checks |
+| `reports/` | where you can keep reports |
+| `.gitignore` | keeps recordings and local output out of git |
+
+For a vendor whose calls hotato can download (Vapi, Retell, Twilio) the workflow also
+has a weekly scan, switched off until you turn it on.
 
 ## The root Action: verify your pinned contracts from any repository
 
@@ -349,12 +358,26 @@ every run instead:
 3. score the pair, caller on channel 0 and your agent on channel 1:
 
 ```bash
-hotato check your_call.wav --onset <seconds> --expect yield --format json > hotato-check.json
+hotato check your_call.wav --onset 2.4 --expect yield --format json > hotato-check.json
 ```
 
-`--onset` is the second the caller starts. Exit 0 is a pass, 1 means the
+Replace `2.4` with the second the caller starts. Exit 0 is a pass, 1 means the
 agent missed the expectation, 2 means the call was not scorable or the
-command was wrong; the JSON's `exit_code` field carries the same value.
+command was wrong. **Prefer that process status, without `--no-fail`.**
+
+If you use `--no-fail` to save a completed score first, still fail the job
+on command errors or missing/invalid output. The JSON `exit_code` is the
+frozen 2.7 bit, not the process status. It may be 0 even if nothing was
+judged, or 1 for a former failure now reported as unjudged. For a parsed
+score envelope `env`, reject either a nonzero bit or incomplete coverage
+(including an empty set):
+
+```python
+ok = env["exit_code"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
+```
+
+Fail the job if `ok` is false. For the actual number of measured faults,
+use `env["summary"]["failed"]`, not `exit_code`.
 
 ## Deltas against the base branch
 
@@ -447,17 +470,16 @@ hotato init ci --system azure      # azure-pipelines.yml
 hotato init ci --system circleci   # .circleci/config.yml
 ```
 
-Every generated config does the same four things: install the pinned
+Every generated config does the same three things: install the pinned
 hotato version (the one that generated the file), verify `contracts/`
-with `hotato contract verify`, re-score `fixtures/`, and
-publish the JSON reports plus the JUnit file. A regression exits non-zero
-and fails the pipeline; an empty `contracts/` or `fixtures/` directory is
-a normal starting state, and each gate is a no-op until your first one
-lands.
+with `hotato contract verify`, and publish its JSON result
+(`contracts-verify.json`) and the JUnit file (`hotato.xml`). A regression exits
+non-zero and fails the pipeline. An empty `contracts/` directory is a normal
+starting state: the gate does nothing until your first contract lands.
 
 - **GitLab CI**: one `hotato` job on `python:3.12`;
   `artifacts.reports.junit` feeds the merge request test widget, and the
-  JSON reports upload with `when: always`.
+  JSON result uploads with `when: always`.
 - **Jenkins**: a declarative pipeline on a `python:3.12` docker agent
   (swap in `agent any` on a controller with Python 3.10+); `junit` and
   `archiveArtifacts` publish in the `post { always }` block.

@@ -29,10 +29,10 @@ from .channels import settle_agent_channel as _settle_channels
 from .core import (
     SNR_GATE_DEFAULT_DB,
     SUITE_ID,
+    _score_suite,
     dump_frames_for_input,
     process_exit_code,
     run_single,
-    run_suite,
 )
 from .errors import open_regular as _open_regular
 
@@ -102,11 +102,11 @@ _LABEL_NOTE = (
 # meaning does not change once documented.
 _EXIT_CODES: dict = {
     "run": (
-        (0, "every scorable event passed"),
+        (0, "every event was judged and passed, or scoring completed with --no-fail"),
         (1, "a scorable event failed (regression)"),
         (2, "usage error or unusable input (bad flags, a corrupt file, a "
-            "recording or battery with no scorable events, or a --scenarios "
-            "directory with no scenario files); --no-fail always exits 0"),
+            "recording or battery with incomplete coverage, or a --scenarios "
+            "directory with no scenario files)"),
     ),
     "setup": (
         (0, "the recording scaffold was printed"),
@@ -243,15 +243,15 @@ _EXIT_CODES: dict = {
             "is reported over zero calls)"),
     ),
     "report": (
-        (0, "report written, every scorable event passed"),
+        (0, "report written, every event was judged and passed, or scoring completed with --no-fail"),
         (1, "a scorable event failed"),
         (2, "usage error or unusable input (including an unreadable or "
-            "schema-mismatched --trace file); --no-fail always exits 0"),
+            "schema-mismatched --trace file or incomplete coverage)"),
     ),
     "export": (
-        (0, "exported, every scorable event passed"),
+        (0, "exported, every event was judged and passed, or scoring completed with --no-fail"),
         (1, "a scorable event failed, or --max-response-gap latency SLA "
-            "breached; --no-fail always exits 0"),
+            "breached"),
         (2, "usage error or unusable input"),
     ),
     "demo": (
@@ -356,14 +356,16 @@ _EXIT_CODES: dict = {
     ),
     "check": (
         (0, "the recording was analyzed (incidents listed, possibly zero, and "
-            "the report written), or the no-argument quick start was printed"),
+            "the report written), scoring completed with --no-fail (recordings "
+            "not judged are named on stderr), or the no-argument quick start was printed"),
         (1, "with --fail-on LEVEL, an incident at or above that level "
-            "(critical, or warning) was found"),
+            "(critical, or warning) was found; plain check WAV --out also "
+            "exits 1 on a failed score (default expectation: yield)"),
         (2, "usage error or unusable input (an unreadable file, a bad "
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
-            "identical channels or a silent channel, the same gate, reason "
-            "and next step hotato check --trust-only applies), or, on a FOLDER with "
+            "identical channels or a silent channel, as in hotato check --trust-only), "
+            "cross-channel leakage when gating a verdict, or, on a FOLDER with "
             "--fail-on, any file that could not be analysed (named on "
             "stderr), even when the others are clean"),
     ),
@@ -546,7 +548,7 @@ def _add_cred_args(parser) -> None:
                              "the US default)")
 
 
-def _emit(env: dict, fmt: str) -> None:
+def _emit(env: dict, fmt: str, *, code=None) -> None:
     if fmt == "json":
         print(_errors.safe_json_dumps(env, indent=2))
         return
@@ -603,13 +605,10 @@ def _emit(env: dict, fmt: str) -> None:
               "see funnel pointer in --format json.")
     if env.get("transcript"):
         _print_transcript_panel(env["transcript"])
-    # The envelope exit_code is schema-frozen to 0|1 and reflects scorable
-    # failures only. When the process-level code differs (a run -- single or
-    # battery -- whose every event is not scorable maps to the CLI's exit-2
-    # unusable-input convention), printing the envelope code would mislead;
-    # print the code the process actually returns instead. Runs with at least
-    # one scorable event keep the exact `exit_code=` line.
-    pec = process_exit_code(env)
+    # The envelope exit_code is schema-frozen to 0|1 and reflects the 2.7
+    # failure bit. When the process-level code differs (incomplete coverage
+    # maps to exit 2), printing only the envelope code would mislead.
+    pec = process_exit_code(env) if code is None else code
     if pec != env["exit_code"]:
         print(f"  process_exit_code={pec}")
     else:
@@ -657,6 +656,25 @@ def _print_transcript_panel(block: dict) -> None:
                 f"baseline (cached_sha256={drift.get('cached_sha256')} "
                 f"fresh_sha256={drift.get('fresh_sha256')})"
             )
+
+
+def _score_exit(env, no_fail, *, list_unjudged=False):
+    # Only completed scores reach here. Usage and I/O errors still exit 2.
+    if no_fail:
+        names = []
+        for event in env["events"]:
+            if event.get("scorable") is False:
+                sides = event.get("audio_provenance", {}).get("sides", [])
+                # Missing suite audio has no provenance. Use its scenario id.
+                names.extend([side["path"] for side in sides] or [event["event_id"]])
+        if names:
+            print("hotato: --no-fail: not judged: " + ", ".join(map(repr, names)), file=sys.stderr)
+        return 0
+    if list_unjudged:
+        for event in env["events"]:
+            if event.get("scorable") is False:
+                print(f"NOT SCORABLE {event['event_id']}: {event['not_scorable_reason']}", file=sys.stderr)
+    return process_exit_code(env)
 
 
 def _cmd_run(args) -> int:
@@ -709,7 +727,7 @@ def _cmd_run(args) -> int:
     if suite_mode:
         # The bundled battery is the ENERGY reference: it always scores with energy
         # so the golden numbers stay byte-stable, regardless of --backend.
-        env = run_suite(
+        env = _score_suite(
             suite=args.suite or SUITE_ID,
             stack=args.stack,
             scenarios_dir=args.scenarios,
@@ -776,10 +794,9 @@ def _cmd_run(args) -> int:
             transcribe_cache=transcribe_cache,
             transcribe_no_cache=bool(getattr(args, "no_transcribe_cache", False)),
         )
-    _emit(env, args.format)
-    if args.no_fail:
-        return 0
-    return process_exit_code(env)
+    code = _score_exit(env, args.no_fail)
+    _emit(env, args.format, code=code)
+    return code
 
 
 def _cmd_setup(args) -> int:
@@ -922,9 +939,7 @@ def _cmd_report(args) -> int:
         size = os.path.getsize(out)
         print(f"report size: {size} bytes ({size / 1048576.0:.1f} MB) "
               f"with audio embedded", file=sys.stderr)
-    if args.no_fail:
-        return 0
-    return process_exit_code(env)
+    return _score_exit(env, args.no_fail, list_unjudged=True)
 
 
 def _cmd_export(args) -> int:
@@ -976,11 +991,10 @@ def _cmd_export(args) -> int:
         verdict = "pass" if sla["passed"] else "fail"
         print(f"latency SLA: p95 response gap {observed} vs bound "
               f"{sla['bound_sec']:.2f}s ({verdict})", file=sys.stderr)
-    if args.no_fail:
-        return 0
-    if sla["passed"] is False:
+    code = _score_exit(res["env"], args.no_fail, list_unjudged=True)
+    if not args.no_fail and sla["passed"] is False:
         return 1
-    return process_exit_code(res["env"])
+    return code
 
 
 def _try_open(path: str, *, hint_file=None) -> None:
@@ -2058,13 +2072,20 @@ def _cmd_autopsy(args) -> int:
         live, fix_notes = _fixline.live_context(
             from_platform, agent_id=getattr(args, "agent_id", None),
             call_id=getattr(args, "call_id", None))
+    out_copy = getattr(args, "out", None)
+    markdown = args.format == "md" or (out_copy and out_copy.lower().endswith((".md", ".markdown")))
+    if getattr(args, "fail_on", None) and any(hasattr(args, opt) for opt in
+            ("onset", "expect", "max_talk_over", "max_time_to_yield", "no_fail")):
+        raise ValueError("--fail-on checks the whole recording; do not combine it with moment limits or --no-fail")
     result, html_str = _autopsy.run_autopsy(
         args.recording, cost_config=cost_config, trace=trace_vt,
-        embed_audio=not getattr(args, "no_audio", False),
+        embed_audio=not args.no_audio and (not out_copy or
+                                           (not markdown and getattr(args, "embed_audio", False))),
         stack=getattr(args, "stack", None),
         caller_channel=args.caller_channel, agent_channel=args.agent_channel,
         channel_explicit=getattr(args, "channel_explicit", False),
-        platforms=platforms, live=live, fix_notes=fix_notes)
+        platforms=platforms, live=live, fix_notes=fix_notes,
+        require_verdict=bool(args.fail_on))
     report_dir = os.path.dirname(result["report_path"])
     if report_dir:
         os.makedirs(report_dir, exist_ok=True)
@@ -2073,17 +2094,29 @@ def _cmd_autopsy(args) -> int:
     # deterministic (the measured facts, minus the cost-rendering layer), the
     # offline store `hotato pin apx-...#N` resolves.
     _atomic_write_json(result["envelope_path"], _autopsy.envelope_dict(result))
-    out_copy = getattr(args, "out", None)
-    if out_copy:
+    if out_copy and args.format == "csv":
+        from . import export as _export
+        exported = _export.run_export(out_dir=out_copy, stereo=args.recording, stack=args.stack,
+                                      caller_channel=args.caller_channel, agent_channel=args.agent_channel)
+        if _score_exit(exported["env"], getattr(args, "no_fail", False)) == 2:
+            return 2
+    elif out_copy:
         # `check --demo --out PATH` (the only --out that reaches here: a WAV
         # with --out is folded to the report path first). The canonical copy
         # under hotato-output/ stays, since `hotato pin` resolves from there.
         if os.path.isdir(out_copy) or out_copy.endswith(("/", os.sep)):
-            out_copy = os.path.join(out_copy, os.path.basename(result["report_path"]))
+            name = os.path.basename(result["report_path"])
+            out_copy = os.path.join(out_copy, os.path.splitext(name)[0] + ".md" if markdown else name)
         out_dir = os.path.dirname(out_copy)
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)
-        _atomic_write_text(out_copy, html_str)
+        # Keep the same incidents and platform advice. Indentation makes the
+        # text a literal Markdown block, including any markup in a filename.
+        content = html_str
+        if markdown:
+            content = "# hotato check\n\n" + "".join(
+                "    " + line + "\n" for line in _autopsy.render_text(result).splitlines())
+        _atomic_write_text(out_copy, content)
         print(f"check: report also written to {out_copy}", file=sys.stderr)
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
@@ -2117,9 +2150,13 @@ def _cmd_check_folder(args) -> int:
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
     result, calls_raw = _scanfolder.run_scan_folder(
-        args.recording, cost_config=cost_config)
+        args.recording, cost_config=cost_config, require_verdict=bool(args.fail_on))
     prior_runs = _scanfolder.persist_run(result, calls_raw)
     result["prior_runs"] = prior_runs
+    if getattr(args, "out", None):
+        if args.format in ("csv", "md") or args.out.lower().endswith((".md", ".markdown")):
+            raise ValueError("folder reports require an HTML destination")
+        _atomic_write_text(args.out, _scanfolder.build_scan_report_html(result, prior_runs))
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
@@ -3102,7 +3139,7 @@ def build_parser(include_registered: bool = True,
                         "most likely heard its own audio bleed rather than a real caller; "
                         "off by default, and the additive signals.echo block is always "
                         "reported either way")
-    r.add_argument("--no-fail", action="store_true", help="always exit 0 (do not fail CI on a regression)")
+    r.add_argument("--no-fail", action="store_true", help=_retire.NO_FAIL_HELP)
     r.set_defaults(func=_cmd_run)
 
     # --- setup: scaffold the exact recording config for a stack -----------
@@ -3324,7 +3361,7 @@ def build_parser(include_registered: bool = True,
     rp.add_argument("--out", default=None, metavar="PATH",
                     help="where to write the report (default hotato-report.html, "
                          "or hotato-report.md with --format md)")
-    rp.add_argument("--no-fail", action="store_true", help="always exit 0 (do not fail CI on a regression)")
+    rp.add_argument("--no-fail", action="store_true", help=_retire.NO_FAIL_HELP)
     rp.set_defaults(func=_cmd_report)
 
     # --- export: research-grade CSVs + the envelope --------------------------
@@ -3375,7 +3412,7 @@ def build_parser(include_registered: bool = True,
     x.add_argument("--out", required=True, metavar="DIR",
                    help="output directory (created if missing): events.csv, "
                         "frames.csv, envelope.json")
-    x.add_argument("--no-fail", action="store_true", help="always exit 0 (do not fail CI on a regression)")
+    x.add_argument("--no-fail", action="store_true", help=_retire.NO_FAIL_HELP)
     x.set_defaults(func=_cmd_export)
 
     # --- demo: the packaged failing battery ---------------------------------
@@ -4245,8 +4282,8 @@ def build_parser(include_registered: bool = True,
                     default=None, metavar="LEVEL",
                     help="exit 1 when any incident is at or above LEVEL "
                          "(critical, or warning meaning warning and "
-                         "critical). Without it the exit code is 0 whenever "
-                         "the recording was analyzed.")
+                         "critical). Plain check WAV analyzes without gating; "
+                         "check WAV --out defaults to scoring a yield.")
     au.add_argument("--demo", action="store_true",
                     help="analyze the stereo call bundled in this "
                          "install, so the command works before you have "
@@ -4283,9 +4320,8 @@ def build_parser(include_registered: bool = True,
                     help="the agent's channel (default: the one the caller "
                          "is not on)")
     au.add_argument("--no-audio", action="store_true",
-                    help="leave the audio clips out of the HTML report "
-                         "(by default each problem carries a short clip, "
-                         "2 MB in all at most).")
+                    help="leave the audio clips out of the HTML report; "
+                         "--out already omits them unless --embed-audio is set.")
     au.add_argument("--stack", default=None,
                     choices=["generic", "vapi", "twilio", "livekit",
                              "pipecat", "retell"],
@@ -5721,7 +5757,13 @@ def _dispatch(raw) -> int:
         _intro.print_intro()
         return 0
     try:
-        return args.func(args)
+        code = args.func(args)
+        if (code == 1 and folded and folded[0] in ("report", "export")
+                and not any(_retire._has(folded, flag) for flag in ("--onset", "--expect"))):
+            print("hotato check: exit 1: --out scored the recording against the default "
+                  "yield expectation and it failed; use --fail-on critical or --fail-on warning "
+                  "to set an explicit incident rule.", file=sys.stderr)
+        return code
     except _errors.HANDLED as exc:
         # The SHARED handled-error contract (errors.HANDLED): ValueError, the
         # OSError family (missing / unreadable / directory / already-exists file

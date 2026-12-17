@@ -18,8 +18,11 @@ The public surface is:
 - every JSON document that carries a schema id (the run envelope, contracts,
   scan candidates): a field is never removed or retyped
   within one schema id, and new fields are additive;
-- the names exported from the top-level `hotato` package and listed in
-  [`API.md`](API.md);
+- in Python, the names the top-level `hotato` package exports (`hotato.__all__`):
+  `run_single`, `run_suite`, `LIMITS`, `SUITE_ID` and `__version__`.
+
+No other Python name is covered, `hotato.sdk` and the modules [`API.md`](API.md) describes
+included.
 
 Commands removed in 2.0.0 print one line naming what replaced them
 ([`RETIRED.md`](RETIRED.md)).
@@ -39,3 +42,6 @@ When something public is going away:
 
 Security fixes can shorten this when keeping the old behaviour would leave
 users exposed; the CHANGELOG says so when it happens.
+
+The removals of 2.0.0 on 8 December 2026 broke this rule: the commands had been deprecated
+in 1.26.0, one day earlier. The rule holds from now on.

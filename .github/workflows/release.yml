@@ -1,17 +1,21 @@
 # hotato release workflow.
 #
-# Two jobs:
+# Three jobs:
 #   1. sanity ..................... build hotato's and hotato-mcp's sdist + wheel
 #      from a clean checkout, leak-scan them, install both wheels into a fresh
 #      venv, and smoke-test them (`hotato check --demo`, one MCP handshake
 #      through `hotato-mcp`). Runs on every version tag push and on manual
 #      dispatch. PURELY A CHECK: it does not publish anything anywhere.
-#   2. github-release ............. on a version tag push only: creates the GitHub
+#   2. tests-green ................ on a version tag push only: waits for the `tests` run
+#      of the same tag push (about 10 to 20 minutes) and fails when it is not green.
+#      `tests` does not wait for this workflow, so neither can block the other for ever.
+#      After a red run: re-run `tests`, and when it is green re-run the failed job here.
+#   3. github-release ............. after 1 and 2, on a version tag push only: creates the GitHub
 #      Release for the tag, its notes the release template around that version's
 #      CHANGELOG.md section (scripts/release_notes.py --release: tagline, demo
 #      line, upgrade lines, highlights, changelog), and attaches the wheels and
-#      sdists `sanity` built plus its SBOMs zipped into one file. Re-running it on an existing Release only
-#      re-uploads the files. PyPI publishing (both packages) is the dispatch of
+#      sdists `sanity` built plus its SBOMs zipped into one file. The files go onto a draft that is published last;
+#      a re-run finishes a draft, and only checks a Release that is already public. PyPI publishing (both packages) is the dispatch of
 #      publish-pypi-oidc.yml; the MCP registry follows it (mcp-registry.yml).
 
 name: release
@@ -28,6 +32,7 @@ permissions:
 jobs:
   sanity:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -93,12 +98,29 @@ jobs:
             dist/*.cdx.json
           if-no-files-found: error
 
+  # Same tag push as the `tests` workflow, so this waits for it. 100 minutes is more than
+  # the slowest job there may take (40) plus a long queue.
+  tests-green:
+    if: ${{ github.repository == 'attenlabs/hotato' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      contents: read
+      actions: read # read the result of the `tests` run on this tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Wait for the tests on this tag and require green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tag_tests_green.py --wait 100
+
   # The GitHub Release for the tag: the release template around CHANGELOG.md,
   # the sanity job's wheels and sdists attached, its SBOMs as one zip. Tag pushes only; idempotent on re-run.
   github-release:
-    needs: sanity
+    needs: [sanity, tests-green]
     if: ${{ github.repository == 'attenlabs/hotato' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # create the Release and upload its files
     steps:
@@ -125,15 +147,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            echo "release $GITHUB_REF_NAME exists; re-uploading its files"
-          else
-            # Only the highest version tag becomes "Latest" (a backport does not).
-            git fetch --tags --quiet origin
-            newest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
-            latest=--latest=false
-            [ "$GITHUB_REF_NAME" = "$newest" ] && latest=--latest
-            gh release create "$GITHUB_REF_NAME" --verify-tag "$latest" \
+          # The files go onto a draft and the draft is published last, so a Release is
+          # complete when it becomes public and works with GitHub's immutable releases.
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = false ]; then
+            have=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+            missing=0
+            for f in dist/*.whl dist/*.tar.gz "$SBOM_ZIP"; do
+              if ! grep -qxF "$(basename "$f")" <<< "$have"; then
+                echo "::error::the public Release has no $(basename "$f")"
+                missing=1
+              fi
+            done
+            [ "$missing" = 1 ] || echo "release $GITHUB_REF_NAME is public and complete"
+            exit "$missing"
+          fi
+          if [ "$state" = none ]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
               --title "hotato ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz "$SBOM_ZIP" --clobber
+          # Only the highest version tag becomes "Latest" (a backport does not).
+          git fetch --tags --quiet origin
+          newest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          latest=--latest=false
+          if [ "$GITHUB_REF_NAME" = "$newest" ]; then latest=--latest; fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false "$latest"

@@ -18,8 +18,8 @@ Both are input problems, not agent verdicts. The contract pinned here:
     scorable; the envelope exit_code stays 0 or 1 and reflects scorable
     failures only; process_exit_code maps a run whose EVERY event is not
     scorable (single or suite) to the CLI's existing exit-2 (unusable input)
-    convention, while a suite with at least one scored event keeps its
-    scored verdict;
+    convention; partial coverage also exits 2 unless a measured failure
+    takes precedence;
   * every valid recording is byte-identical to before: no scorable key
     anywhere, and the checked-in golden still matches.
 """
@@ -209,11 +209,12 @@ def test_suite_lists_not_scorable_without_failing(tmp_path):
         "regression": False,
         "not_scorable": 1,
     }
+    # The envelope retains the original rule:
     # a not-scorable event does not fail the suite by itself: a suite with at
     # least one SCORED event keeps its scored verdict (only a suite whose
     # every event is not scorable maps to the exit-2 refuse convention)
     assert env["exit_code"] == 0
-    assert process_exit_code(env) == 0
+    assert process_exit_code(env) == 2  # the process now requires full coverage
 
 
 def test_missing_scenario_audio_is_not_scorable_not_a_missed_interruption(tmp_path):

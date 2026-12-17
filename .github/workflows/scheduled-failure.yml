@@ -1,0 +1,62 @@
+# A red scheduled run on main reaches a person: one open issue per workflow, assigned to a
+# maintainer. The first red run opens it, each further one adds a comment, and the next
+# green scheduled (or hand-started) run on main closes it.
+#
+# The truth check is not listed: truth-check.yml keeps its own issue with the details.
+# A workflow that gets a schedule is added to the list below (tests/test_scheduled_failure.py).
+#
+# workflow_run takes this file from the default branch and gives it a token that may write
+# issues, so nothing is checked out and every value reaches the script through `env`.
+name: scheduled failure
+on:
+  workflow_run:
+    workflows: [tests, codeql, supply-chain]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: scheduled-failure-${{ github.event.workflow_run.workflow_id }}
+  cancel-in-progress: false
+jobs:
+  issue:
+    if: >-
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.event == 'schedule'
+      || (github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # open, comment on and close the one issue
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          LABEL: scheduled-failure
+          ASSIGNEE: quantumCF
+        run: |
+          export TITLE="Scheduled run failed: $WORKFLOW"
+          num=$(gh issue list --label "$LABEL" --state open --limit 50 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+          case "$CONCLUSION" in
+            success)
+              [ -z "$num" ] || gh issue close "$num" --comment "Green again: $RUN_URL"
+              ;;
+            failure|timed_out|startup_failure)
+              body="The scheduled run of \`$WORKFLOW\` on main ended with \`$CONCLUSION\` at $SHA: $RUN_URL"
+              if [ -n "$num" ]; then
+                gh issue comment "$num" --body "$body"
+              else
+                gh label create "$LABEL" --color B60205 --description "A scheduled run on main failed" 2>/dev/null || true
+                num=$(gh issue create --title "$TITLE" --label "$LABEL" --body "$body" | grep -Eo '[0-9]+$')
+                # Assigned apart from opening: an account that cannot be assigned never hides the issue.
+                gh issue edit "$num" --add-assignee "$ASSIGNEE" || echo "::warning::could not assign #$num to $ASSIGNEE"
+              fi
+              ;;
+            *) echo "nothing to do for: $CONCLUSION" ;;
+          esac

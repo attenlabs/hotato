@@ -50,6 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ASSIGNEE: quantumCF
         run: |
           python - > body.md <<'PY'
           import json, os
@@ -72,8 +73,11 @@ jobs:
           if [ -n "$num" ]; then
             gh issue comment "$num" --body-file body.md
           else
-            gh issue create --title "Truth check: the live product and hotato.dev disagree" --label truth-check --body-file body.md
+            num=$(gh issue create --title "Truth check: the live product and hotato.dev disagree" \
+              --label truth-check --body-file body.md | grep -Eo '[0-9]+$')
           fi
+          # every time, so an issue that nobody holds gets a person
+          gh issue edit "$num" --add-assignee "$ASSIGNEE" || echo "::warning::could not assign #$num to $ASSIGNEE"
       - name: Close the truth-check issue on a green run
         if: success()
         env:

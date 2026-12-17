@@ -2308,6 +2308,23 @@ def testset_run(request: Request, ctx: ProjectCtx = Depends(writer_ctx),
     return redirect(f"/p/{ctx.project.id}/testset?" + urlencode(params))
 
 
+@router.post("/p/{pid}/testset/{item_id}/recheck", dependencies=[Depends(csrf_guard)])
+def testset_recheck(item_id: str, request: Request, ctx: ProjectCtx = Depends(writer_ctx),
+                    db: DbSession = Depends(get_db)):
+    """Repair a known failure only if the restored bundle actually passes."""
+    item = testset.get_item(db, ctx.project.id, item_id)
+    if item is None:
+        raise HTTPException(404, "not found")
+    testset.ensure_kinds(db, ctx.project.id)  # the page also shows kinds from legacy runs
+    baseline = db.get(testset.TestSetKind, item.id)
+    if (baseline and baseline.kind == testset.KNOWN_FAILING
+            and testset.measure_pin(request.app.state.settings, item) is True):
+        baseline.kind = testset.EXPECTED_PASS
+        baseline.recorded_at = m.utcnow()
+        db.commit()
+    return redirect(f"/p/{ctx.project.id}/testset")
+
+
 @router.post("/p/{pid}/testset/{item_id}/delete", dependencies=[Depends(csrf_guard)])
 def testset_remove(item_id: str, request: Request, ctx: ProjectCtx = Depends(writer_ctx),
                    db: DbSession = Depends(get_db)):

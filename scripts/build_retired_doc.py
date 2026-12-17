@@ -43,7 +43,8 @@ def render() -> str:
         "`doctor` and the rest of `hotato --help`) runs as typed and is not listed here. "
         "Only the commands below are still removed.",
         "",
-        "To keep a removed command, stay on 1.x: `pip install 'hotato<2'`.",
+        "The removed commands are still in 1.x (`pip install 'hotato<2'`), but 1.x gets no "
+        "fixes, security fixes included: only the latest 2.x release does.",
         "",
         "Hidden commands that still run as typed, and why:",
         "",

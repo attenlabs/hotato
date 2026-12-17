@@ -4,8 +4,7 @@ hotato 2.0 keeps one job: find where a voice agent cuts callers off, pin the
 moment, prove the fix in CI. The public commands are ``check``, ``scan``,
 ``pin``, ``prove`` and ``init``. Every other command of 1.x is in
 :data:`REMOVED`: typing it prints one line to stderr (what to run instead, or
-where it went) and exits 2. hotato 1.x keeps every one of them
-(``pip install 'hotato<2'``).
+where it went) and exits 2. hotato 1.x still has them, but gets no fixes.
 
 :data:`RETIRED` is the mechanism 1.27 used to warn before a removal (the
 command still runs and prints one line); it is empty in 2.0 and stays for the
@@ -64,8 +63,7 @@ def _r(old, wave, new, why, display=None, when=(), removed_in=REMOVED_IN):
 #: the next release. Empty in 2.0: every 1.27 row moved to :data:`REMOVED`.
 RETIRED: tuple = ()
 
-_MOVED = ("moved to a private repo; for access write to " + CONTACT
-          + ", or stay on 1.x: pip install 'hotato<2'")
+_MOVED = "moved to a private repo; for access write to " + CONTACT
 _CONV = "conversation tests " + _MOVED
 _UI = "use: hotato check WAV --out report.html to write the report; the local viewer " + _MOVED
 
@@ -522,6 +520,10 @@ def _fold_check(a, vf):
         _, r = _take(r, "--demo", 0)
         return ["demo"] + r
     if _has(a, "--out"):
+        # Incident severity is a whole-call check, not a moment's yield verdict.
+        if _has(a, "--fail-on") or any(_has(a, f) for f in _FIX_FLAGS):
+            # the fix line lives in check itself, which writes --out too
+            return None
         pos = _positionals(a, vf)
         if not pos:
             if _has(a, "--demo"):
@@ -538,13 +540,14 @@ def _fold_check(a, vf):
             return None
         rest = _drop_positional(a, pos[0], vf)
         fmt, r2 = _take(rest, "--format")
+        # Keep the report/export gate unless the caller asks for --no-fail.
         if fmt == ["csv"]:
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
             return ["analyze", pos[0]] + rest
-        if any(_has(a, f) for f in _FIX_FLAGS):
-            # the fix line lives in check itself, which writes --out too
-            return None
+        out, _ = _take(a, "--out")
+        if not fmt and out and out[0].lower().endswith((".md", ".markdown")):
+            rest += ["--format", "md"]
         return ["report", "--stereo", pos[0]] + rest
     if _has(a, "--onset"):
         pos = _positionals(a, vf)
@@ -691,14 +694,17 @@ def add_fold_epilogs(parser) -> None:
 # code; registering it here makes the parser accept it and --help list it. Default is
 # SUPPRESS, so the parsed namespace never carries it (the delegated command reads its
 # own flags). A flag the command already has is left alone.
+NO_FAIL_HELP = ("exit 0 after scoring, even for failures or recordings not judged "
+                "(named on stderr); bad options and unreadable files still exit 2")
+
 _FOLDED_FLAGS = {
     "check": [
         ("--onset", dict(metavar="SECONDS", help="score the moment at SECONDS (with --expect)")),
         ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
         ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
         ("--max-time-to-yield", dict(metavar="SECONDS", help="with --onset: the time-to-yield budget")),
-        ("--out", dict(metavar="PATH", help="write the HTML report here (a folder: the folder dashboard; "
-                                           "with --format csv: the CSV directory)")),
+        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; plain check WAV --out "
+                                           "scores a yield by default (use --fail-on for incident severity)")),
         ("--trust-only", dict(action="store_true", help="only run the input-health gate (channels, swap, scorability)")),
         ("--rank", dict(action="store_true", help="rank the candidate moments of a call")),
         ("--all", dict(action="store_true", help="with --demo: run the whole demo battery")),
@@ -713,8 +719,7 @@ _FOLDED_FLAGS = {
                                                    "to PATH as JSON")),
         ("--embed-audio", dict(action="store_true", help="with --out on one recording: embed the scored audio "
                                                          "under each timeline as an inline WAV (HTML only)")),
-        ("--no-fail", dict(action="store_true", help="with --onset, or --out on one recording: always exit 0 "
-                                                     "(report, do not fail CI)")),
+        ("--no-fail", dict(action="store_true", help="with --onset or --out: " + NO_FAIL_HELP)),
     ],
     "scan": [
         ("--from", dict(metavar="STACK", help="pull recent calls from a voice stack and write the health report "

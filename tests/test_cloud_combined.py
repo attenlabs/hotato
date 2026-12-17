@@ -57,7 +57,7 @@ BUCKET = "combined-artifacts"
 # What the two features added to the schema.
 NEW_TABLES = {
     # hosted reliability
-    "cloud_worker_leases",
+    "cloud_worker_leases", "pending_recording_deletes",
     # identity and access
     "audit_pii", "user_mfa", "mfa_challenges", "org_auth_policies", "project_roles",
     "scim_tokens", "scim_users", "scim_groups", "scim_group_members",

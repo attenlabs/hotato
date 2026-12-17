@@ -77,3 +77,23 @@ def test_base_delta_flags_slower_scenario():
     body = pr_comment.render_markdown(env, base=base)
     assert target in body
     assert "vs base" in body
+
+
+def test_unjudged_event_is_neither_a_failure_nor_a_timing_baseline():
+    good = _envelope()
+    refused = _envelope()
+    event = refused["events"][0]
+    name = event["event_id"]
+    event.update(scorable=False, not_scorable_reason="missing caller")
+    event["verdict"].update(passed=False, reasons=["missing caller"],
+                            talk_over_sec=0.0, seconds_to_yield=0.0)
+    refused["summary"]["passed"] -= 1
+    refused["summary"]["not_scorable"] = 1
+    for bit in (0, 1):
+        refused["exit_code"] = bit
+        body = pr_comment.render_markdown(refused, base=good)
+        assert "1 not judged" in body and "FAIL" not in body
+        assert f"| {name} | yield | - | - | - | NOT SCORABLE |" in body
+        assert name not in body.split("### Regressions")[1]
+        recovered = pr_comment.render_markdown(good, base=refused)
+        assert name not in recovered.split("### Regressions")[1]

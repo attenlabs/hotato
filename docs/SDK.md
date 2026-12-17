@@ -1,6 +1,6 @@
 # Python and TypeScript SDKs
 
-Use hotato from code instead of the command line. Both return the same data the commands print with `--format json`, under the same field names.
+Use hotato from code instead of the command line. Both return the data of one command's `--format json`, under the same field names; the table says which command.
 
 ## Python: `hotato.sdk`
 
@@ -20,7 +20,7 @@ report = verify_contracts("contracts/")
 | Function | Same data as |
 | --- | --- |
 | `run_suite`, `run_single` | scoring a battery or one recording |
-| `verify_contracts` | `hotato prove --contracts DIR` |
+| `verify_contracts` | `hotato contract verify DIR` (`count`, `results`, `summary`, ...). Not the proof of `hotato prove --contracts`, which has `lanes` and `overall`. |
 | `replay` | replaying contracts against a live agent (`docs/REPLAY.md`) |
 | `investigate` | the investigate report |
 | `transcribe` | cached transcription (needs the `transcribe` extra) |
@@ -37,4 +37,4 @@ npm ci
 HOTATO_BIN=/path/to/hotato npm test
 ```
 
-The package is built and tested in this repository. Publishing it to npm is the maintainer's step.
+It is not on npm. [`sdk/typescript/README.md`](../sdk/typescript/README.md) shows how to install it in a project from a checkout.

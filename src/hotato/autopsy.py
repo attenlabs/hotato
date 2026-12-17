@@ -614,6 +614,7 @@ def run_autopsy(
     platforms: Optional[List[str]] = None,
     live: Optional[dict] = None,
     fix_notes: Optional[List[str]] = None,
+    require_verdict: bool = False,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
@@ -677,6 +678,11 @@ def run_autopsy(
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))
+            # Exploration can still show candidate incidents. A severity gate
+            # requires the same leakage decision as an explicit yield/hold gate,
+            # not the broader echo warning or a possible channel swap.
+            if require_verdict and trust_rep.get("crosstalk_verdict_refused"):
+                raise ValueError(_trust.CROSSTALK_VERDICT_REASON)
             frames = shared.get("frames") or _scan.windowed_frame_rms(
                 wav_path, caller_channel, agent_channel, cfg.frame_ms,
                 cfg.hop_ms)

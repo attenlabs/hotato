@@ -4,18 +4,17 @@ Typed TypeScript client for [hotato](https://github.com/attenlabs/hotato), local
 
 ## Install
 
-```bash
-npm install @hotato/sdk
-```
-
-Node 18.17 or newer. The package ships ES modules with type declarations.
-
-To build from a checkout instead:
+This client is not on npm. Build it from a checkout, then install that folder in your project:
 
 ```bash
-cd sdk/typescript
-npm install && npm run build
+git clone https://github.com/attenlabs/hotato
+cd hotato/sdk/typescript
+npm ci && npm run build
+cd /path/to/your/project
+npm install /path/to/hotato/sdk/typescript
 ```
+
+Node 18.17 or newer. The build writes ES modules with type declarations. The `@hotato` name on npm belongs to somebody else, so do not install `@hotato/sdk` by name.
 
 The client launches `hotato` from PATH (`uv tool install hotato`). `hotatoBin` accepts any launcher:
 

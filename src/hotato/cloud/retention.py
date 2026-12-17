@@ -86,15 +86,41 @@ def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int
         path = os.path.realpath(os.path.join(root, rel))
         if os.path.commonpath([root, path]) != root or path == root:
             continue
-        gone = storage.remove(settings, rel)
-        if os.path.isfile(path):
+        gone = storage.remove(settings, rel, strict=True)
+        try:
             os.remove(path)
             gone = True
+        except FileNotFoundError:
+            pass
         n += bool(gone)
     return n
 
 
-def _purge_calls(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
+def _queue_files(db: DbSession, org_id: str, paths: Iterable[Optional[str]]) -> None:
+    # Commit the work with the last reference, before touching storage.
+    db.add_all(m.PendingRecordingDelete(org_id=org_id, path=rel)
+               for rel in set(paths) if rel)
+    db.commit()
+
+
+def _retry_files(settings, db: DbSession, org_id: str, out: Dict[str, int]) -> None:
+    pending = m.PendingRecordingDelete
+    rows = db.execute(select(pending.id, pending.path).where(pending.org_id == org_id)).all()
+    done = []
+    for pk, path in rows:
+        try:
+            n = _remove_files(settings, [path], db)
+        except (OSError, storage.StoreError):
+            out["files_pending"] = out.get("files_pending", 0) + 1
+            continue
+        out["files"] = out.get("files", 0) + n
+        done.append(pk)
+    for part in _chunks(done):
+        db.execute(delete(pending).where(pending.id.in_(part)))
+    db.commit()
+
+
+def _purge_calls(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
                  dry: bool) -> Dict[str, int]:
     rows = db.execute(select(m.Call.id, m.Call.audio_path).where(
         m.Call.project_id.in_(pids), m.Call.ts < cutoff)).all()
@@ -108,11 +134,11 @@ def _purge_calls(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
         db.execute(delete(m.ReviewItem).where(m.ReviewItem.source == "call",
                                               m.ReviewItem.ref_pk.in_(part)))
         db.execute(delete(m.Call).where(m.Call.id.in_(part)))
-    db.commit()
-    return {"calls": len(pks), "files": _remove_files(settings, (a for _, a in rows), db)}
+    _queue_files(db, org_id, (a for _, a in rows))
+    return {"calls": len(pks), "files": 0}
 
 
-def _purge_recordings(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
+def _purge_recordings(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
                       dry: bool) -> Dict[str, int]:
     rows = db.execute(select(m.Call.id, m.Call.audio_path).where(
         m.Call.project_id.in_(pids), m.Call.ts < cutoff, m.Call.audio_path.is_not(None))).all()
@@ -121,9 +147,8 @@ def _purge_recordings(settings, db: DbSession, pids: List[str], cutoff: dt.datet
     for part in _chunks([pk for pk, _ in rows]):
         db.execute(update(m.Call).where(m.Call.id.in_(part)).values(audio_path=None))
         db.execute(delete(m.PendingEvidence).where(m.PendingEvidence.call_pk.in_(part)))
-    db.commit()
-    return {"recordings": len(rows),
-            "files": _remove_files(settings, (a for _, a in rows), db)}
+    _queue_files(db, org_id, (a for _, a in rows))
+    return {"recordings": len(rows), "files": 0}
 
 
 def _purge_transcripts(db: DbSession, pids: List[str], cutoff: dt.datetime,
@@ -138,7 +163,7 @@ def _purge_transcripts(db: DbSession, pids: List[str], cutoff: dt.datetime,
     return {"transcripts": len(pks)}
 
 
-def _purge_runs(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
+def _purge_runs(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
                 dry: bool) -> Dict[str, int]:
     busy = select(m.SimRun.test_run_pk).where(m.SimRun.status.in_(BUSY))
     run_pks = list(db.scalars(select(m.TestRun.id).where(
@@ -159,8 +184,8 @@ def _purge_runs(settings, db: DbSession, pids: List[str], cutoff: dt.datetime,
         db.execute(delete(m.SimRun).where(m.SimRun.test_run_pk.in_(part)))
         db.execute(delete(m.TestCaseRow).where(m.TestCaseRow.test_run_pk.in_(part)))
         db.execute(delete(m.TestRun).where(m.TestRun.id.in_(part)))
-    db.commit()
-    return {"runs": len(run_pks), "files": _remove_files(settings, files, db)}
+    _queue_files(db, org_id, files)
+    return {"runs": len(run_pks), "files": 0}
 
 
 def backfill_redaction(db: DbSession, pol: m.OrgDataPolicy, pids: List[str],
@@ -194,15 +219,18 @@ def purge_org(settings, db: DbSession, org_id: str, *, now: Optional[dt.datetime
     """Apply one workspace's policy; returns what it removed (or would remove)."""
     pol = policy(db, org_id)
     if pol is None:
-        return {}
+        orphaned: Dict[str, int] = {}
+        if not dry:
+            _retry_files(settings, db, org_id, orphaned)
+        return orphaned
     now = now or m.utcnow()
     pids = list(db.scalars(select(m.Project.id).where(m.Project.org_id == org_id)))
     out: Dict[str, int] = {}
     if pids:
-        steps = (("calls_days", lambda c: _purge_calls(settings, db, pids, c, dry)),
-                 ("recordings_days", lambda c: _purge_recordings(settings, db, pids, c, dry)),
+        steps = (("calls_days", lambda c: _purge_calls(org_id, db, pids, c, dry)),
+                 ("recordings_days", lambda c: _purge_recordings(org_id, db, pids, c, dry)),
                  ("transcripts_days", lambda c: _purge_transcripts(db, pids, c, dry)),
-                 ("runs_days", lambda c: _purge_runs(settings, db, pids, c, dry)))
+                 ("runs_days", lambda c: _purge_runs(org_id, db, pids, c, dry)))
         for key, step in steps:
             days = getattr(pol, key)
             if days:
@@ -214,6 +242,7 @@ def purge_org(settings, db: DbSession, org_id: str, *, now: Optional[dt.datetime
     if dry:
         db.rollback()
         return out
+    _retry_files(settings, db, org_id, out)
     pol = policy(db, org_id)
     pol.last_purge_at, pol.last_purge_result = now, dict(out)
     db.commit()
@@ -227,7 +256,8 @@ def purge(settings, sessions, *, now: Optional[dt.datetime] = None,
           dry: bool = False) -> Dict[str, Dict[str, int]]:
     """Every workspace that has a policy, one after another."""
     with sessions() as db:
-        org_ids = list(db.scalars(select(m.OrgDataPolicy.org_id)))
+        org_ids = list(db.scalars(select(m.OrgDataPolicy.org_id).union(
+            select(m.PendingRecordingDelete.org_id))))
     out = {}
     for oid in org_ids:
         with sessions() as db:
@@ -279,6 +309,7 @@ def main(argv=None) -> int:
     print(f"retention: {len(res)} workspace(s) with a policy, {len(touched)} {verb} data")
     for oid, counts in sorted(touched.items()):
         print(f"  {oid}: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    later += sum(v.get("files_pending", 0) for v in res.values())
     if later:   # a bucket outage: nonzero so the scheduler shows a failed run
         print(f"error: {later} deletion(s) postponed; the next run retries", file=sys.stderr)
         return 3

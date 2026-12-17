@@ -8,10 +8,18 @@ installed with pip and run as one Python process.
 ## Install
 
 ```bash
-pip install 'hotato[cloud]'
+HOTATO=X.Y.Z    # the release you install
+pip install "hotato[cloud,sso,saml]==$HOTATO" \
+  -c "https://raw.githubusercontent.com/attenlabs/hotato/v$HOTATO/constraints/cloud.txt"
 ```
 
-The `cloud` extra adds the web stack and the Postgres driver (psycopg).
+Use Python 3.11 or newer for the server. On 3.9 and 3.10, pip can install some of the
+packages only in older versions with known security holes.
+
+The `cloud` extra adds the web stack and the Postgres driver (psycopg); leave out `sso`
+(OpenID Connect) or `saml` if you do not need them. The file after `-c` names one exact
+version of every package, the one this release is tested with, so two servers get the same
+packages. Version 2.7.0 and older have no such file: leave the `-c` line out there.
 `hotato cloud push` needs no extra; a CI machine can push with a plain
 `pip install hotato`.
 
@@ -271,9 +279,11 @@ be previewed, sent now, paused and deleted.
 - The Slack address is kept encrypted and checked like an alert webhook: when
   `HOTATO_CLOUD_PRIVATE_TARGETS` is off, a loopback or private-network host is
   refused.
-- Each period is sent once, even with two workers or after a restart. A
-  period missed while the server was down is sent once, not once per missed
-  period. A send that fails is tried again after 5, 15 and 45 minutes, four
+- Two workers do not send the same period twice, and people who already got it do
+  not get it again after a restart. One case is left: if the worker stops after
+  the mail server or Slack took a message and before hotato noted that down,
+  the same report arrives there twice. After a long time down, only the latest
+  period is sent. A send that fails is tried again after 5, 15 and 45 minutes, four
   tries in all, and the reason shows on the page.
 - The hour follows the clock of the time zone, so it stays at the same local
   hour across summer and winter time changes.
@@ -285,7 +295,8 @@ be previewed, sent now, paused and deleted.
 ## The demo organisation
 
 `/demo` opens one organisation read-only, without an account. Fill it with
-example data from the recordings bundled with hotato:
+example data from the recordings bundled with hotato. Start the server once before, so
+that the database has all its tables:
 
 ```bash
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
@@ -319,7 +330,140 @@ state, agent, fault and call dates; sort by calls affected, last seen or first
 seen. The state lives in one small table, `issue_states`, which a newer hotato
 adds to an older database on start.
 
-## Back up and upgrade
+## Back up
 
-Back up the database and the artifact directory together. To upgrade, stop the
-server, `pip install -U 'hotato[cloud]'`, and start it again.
+A backup has four parts. Without one of them a restore is not complete.
+
+| Part | Where it is |
+|---|---|
+| The database | the file or server that `DATABASE_URL` names |
+| The recordings | `HOTATO_CLOUD_ARTIFACT_DIR`, or the bucket `HOTATO_CLOUD_ARTIFACT_BUCKET` names |
+| The server secret | `HOTATO_CLOUD_SECRET` |
+| The hotato version | `hotato --version` |
+
+**Keep the secret.** It encrypts the saved platform keys, the single sign-on
+secret, alert addresses and second factors. With another secret the server
+starts, but nobody can read those values again, and people with a second factor
+cannot sign in. Keep it in a password manager, apart from the backup: whoever
+has both can read the platform keys.
+
+Stop the server and the timers that run the worker and the retention job, so the
+database and the recordings belong together. Then, on SQLite:
+
+```bash
+B=/backup/hotato-$(date +%F)
+umask 077 && mkdir -p "$B"
+python -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).backup(sqlite3.connect(sys.argv[2]))' \
+  hotato-cloud.sqlite3 "$B/hotato-cloud.sqlite3"
+cp -a hotato-cloud-artifacts "$B/artifacts"
+hotato --version > "$B/version.txt"
+```
+
+On PostgreSQL, use this in place of the `python -c` command (`pg_dump` has to be at
+least as new as the server):
+
+```bash
+pg_dump --format=custom --file="$B/hotato.dump" "$DATABASE_URL"
+```
+
+Start the server and the timers again. The commands read the folder the server
+runs in; use your own paths if you set `HOTATO_CLOUD_ARTIFACT_DIR` or another
+database file. A backup holds call recordings. Calls that you or a retention policy
+delete later are still in it, so delete old backups too.
+
+## Restore
+
+Install the version in `version.txt`. Restore beside what is there, and delete the
+old data only when the restored server works.
+
+SQLite:
+
+```bash
+mkdir restored && cd restored
+cp "$B/hotato-cloud.sqlite3" hotato-cloud.sqlite3
+cp -a "$B/artifacts" hotato-cloud-artifacts
+export DATABASE_URL=sqlite:///hotato-cloud.sqlite3
+export HOTATO_CLOUD_ARTIFACT_DIR="$PWD/hotato-cloud-artifacts"
+```
+
+PostgreSQL, into a new empty database (`ADMIN_URL` names the same server with a
+user who may create databases):
+
+```bash
+mkdir restored && cd restored
+psql "$ADMIN_URL" -c 'CREATE DATABASE hotato_restored OWNER hotato'
+export DATABASE_URL='postgresql://hotato:...@db.internal:5432/hotato_restored'
+pg_restore --no-owner --exit-on-error --dbname="$DATABASE_URL" "$B/hotato.dump"
+cp -a "$B/artifacts" hotato-cloud-artifacts
+export HOTATO_CLOUD_ARTIFACT_DIR="$PWD/hotato-cloud-artifacts"
+```
+
+Set `HOTATO_CLOUD_SECRET` to the secret the backup was made with. Then run the check
+below before you start the server for everybody.
+
+What was stored after the backup is gone. Accounts, tokens and memberships are as they
+were then: remove again whoever you removed since. A scheduled report that went out
+after the backup can be sent again.
+
+## Test a backup
+
+Do this from time to time, on another machine or in another folder. Restore as above, do
+not start the worker, and leave the mail settings out, so that the copy sends nothing.
+Save this as `check_restore.py`:
+
+```python
+"""Can this server read its saved secrets, and is every recording there?"""
+import os
+from sqlalchemy import select
+from hotato.cloud import app, db
+from hotato.cloud.config import Settings
+from hotato.cloud.security import Vault
+
+settings = Settings.from_env()
+engine = db.engine_for(settings)
+vault = Vault(settings.secret)
+found = {"secrets": 0, "recordings": 0}
+bad = {"secrets": 0, "recordings": 0}
+with engine.connect() as conn:
+    for table in db.Base.metadata.sorted_tables:
+        for column in table.columns:
+            secret = column.name.endswith("_enc")
+            if not secret and column.name not in ("audio_path", "bundle_path"):
+                continue
+            for value in conn.scalars(select(column).where(column.is_not(None), column != "")):
+                kind = "secrets" if secret else "recordings"
+                found[kind] += 1
+                try:
+                    ok = bool(vault.decrypt(value)) if secret else os.path.exists(
+                        os.path.join(settings.artifact_dir, value))
+                except ValueError:
+                    ok = False
+                bad[kind] += not ok
+for kind in found:
+    print(f"{kind}: {found[kind]} in the database, {bad[kind]} cannot be read")
+raise SystemExit(1 if any(bad.values()) else 0)
+```
+
+```bash
+python check_restore.py
+HOTATO_CLOUD_BACKGROUND=queue hotato cloud serve --port 8099
+```
+
+The first command has to end with `0 cannot be read` on both lines. On the second, open
+`http://127.0.0.1:8099`, sign in and play one recording. With a bucket for the recordings
+the script counts them as missing, because it looks only at the folder.
+
+## Upgrade
+
+1. Read the changes in [CHANGELOG.md](../CHANGELOG.md), also "After the update" where there is one.
+2. Make a backup, as above. A newer hotato changes the database when it starts.
+3. Stop the server and the timers, install the new version as under Install, and start it again.
+4. Run `hotato cloud admin check-accounts`.
+
+## Go back to the version before
+
+Use the backup you made before the upgrade. Older versions are not tested with a
+database that a newer one has changed. Stop the server and the timers, install the older
+version (`pip install 'hotato[cloud]==X.Y.Z'` with the number in `version.txt`), restore as
+above, and start it. Only the latest version gets security fixes
+([SECURITY.md](../SECURITY.md)), so upgrade again as soon as you can.

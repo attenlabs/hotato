@@ -216,7 +216,8 @@ class SuiteResult:
     is the count of failed scorable events, so ``run_suite`` reads as a boolean
     pass plus a failure count without re-deriving the exit code. :attr:`suite`
     is the suite id on a suite run and ``None`` on a single-recording run,
-    matching the key's presence in the JSON.
+    matching the key's presence in the JSON. ``exit_code`` is the frozen
+    2.7 score bit, not a coverage check; use ``passed`` to gate a build.
     """
 
     tool: str
@@ -235,7 +236,14 @@ class SuiteResult:
 
     @property
     def passed(self) -> bool:
-        return self.exit_code == 0
+        return self.process_exit_code == 0
+
+    @property
+    def process_exit_code(self) -> int:
+        """Unlike the raw envelope's exit_code, 2 denotes incomplete coverage."""
+        return _core.process_exit_code({
+            "mode": self.mode, "summary": vars(self.summary), "exit_code": self.exit_code,
+        })
 
     @property
     def failed(self) -> int:
@@ -295,7 +303,7 @@ def run_suite(
             "pass both `scenarios` and `audio` for a custom set, "
             "or neither to run the bundled battery"
         )
-    env = _core.run_suite(
+    env = _core._score_suite(
         suite=suite,
         stack=stack,
         scenarios_dir=_opt_path(scenarios),
@@ -341,7 +349,7 @@ def run_single(
         result = run_single(stereo=wav, expect="yield", onset_sec=0.3)
         print(result.events[0].seconds_to_yield)
     """
-    env = _core.run_single(
+    env = _core._score_single(
         stereo=_opt_path(stereo),
         caller=_opt_path(caller),
         agent=_opt_path(agent),

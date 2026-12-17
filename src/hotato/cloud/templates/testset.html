@@ -31,6 +31,9 @@
 <td>{% if lc %}{% set known = (lc.runs[0].known_failure if lc.runs and lc.runs[0] is mapping else false) %}<a class="chip {{ 'pass' if lc.pass_all else ('unknown' if known else 'fail') }}" href="/p/{{ project.id }}/tests/{{ lc.test_run_pk }}/cases/{{ lc.id }}">{{ 'pass' if lc.pass_all else ('known failure' if known else 'fail') }}</a>{% else %}<span class="muted">not run</span>{% endif %}</td>
 <td>{{ fmt_ts(it.created_at) }}</td>
 <td class="actions">{% if has_bundle[it.id] %}<a class="btn secondary" href="/p/{{ project.id }}/testset/{{ it.id }}/bundle.zip">Bundle</a>{% endif %}
+{% if can_write and it.set_kind == 'known-failing' and has_bundle[it.id] %}
+<form method="post" action="/p/{{ project.id }}/testset/{{ it.id }}/recheck" class="di">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Require pass if fixed</button></form>{% endif %}
 {% if can_write %}<form method="post" action="/p/{{ project.id }}/testset/{{ it.id }}/delete" class="di">
 <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary" aria-label="Remove {{ it.contract_id }} from the test set">Remove</button></form>{% endif %}</td></tr>
 {% endfor %}</tbody></table></div>

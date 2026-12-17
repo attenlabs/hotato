@@ -106,7 +106,7 @@ def test_a_moved_command_says_where_it_went():
             "optimize", "bench", "simulate", "lab"} <= {r.old for r in moved}
     for row in moved:
         assert retire.CONTACT in row.why, row.old
-        assert "hotato<2" in row.why, row.old
+        assert "1.x" not in row.why and "hotato<2" not in row.why, row.old  # it gets no fixes
         assert "private repo" in row.why, row.old
 
 

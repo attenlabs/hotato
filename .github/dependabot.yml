@@ -4,6 +4,7 @@
 #     policy, docs/RELEASE-CHECKLIST.md).
 #   - pip: the CI tool pins in ci/requirements-ci.txt. The core package has
 #     zero runtime dependencies, so pyproject.toml itself is not tracked here.
+#     A second entry covers constraints/cloud.txt, what the self-hosted web app installs.
 #   - docker: the digest-pinned base image of the MCP server Dockerfile (Glama builds it).
 # Security updates (Settings > Code security > Dependabot security updates) are a
 # repository setting the owner turns on; see docs/SUPPLY-CHAIN.md.
@@ -25,6 +26,14 @@ updates:
       interval: weekly
     groups:
       ci-tools:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /constraints
+    schedule:
+      interval: weekly
+    groups:
+      web-app:
         patterns: ["*"]
 
   - package-ecosystem: docker

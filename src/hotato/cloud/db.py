@@ -797,6 +797,14 @@ def _audit_guards(target, connection, **_kw) -> None:  # noqa: ANN001
 event.listen(AuditEvent.__table__, "after_create", _audit_guards)
 
 
+class PendingRecordingDelete(Base):
+    """Durable retention work. Survives removal of the policy or workspace."""
+    __tablename__ = "pending_recording_deletes"
+    id: Mapped[str] = _pk()
+    org_id: Mapped[str] = mapped_column(String(32), index=True)
+    path: Mapped[str] = mapped_column(Text)
+
+
 class OrgDataPolicy(Base):
     """A workspace's data controls. Retention (retention.py): rows older than
     the given number of days are purged by the daily job; NULL keeps them.
