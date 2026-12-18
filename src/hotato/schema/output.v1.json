@@ -51,7 +51,7 @@
       "required": ["tool", "kind", "next"],
       "properties": {
         "tool": { "const": "hotato" },
-        "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents"] },
+        "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents", "init-auto"] },
         "files": { "type": "array", "description": "each file written, skipped or planned" },
         "next": { "type": "array", "items": { "type": "string" }, "description": "the commands to run next" }
       }

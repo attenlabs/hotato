@@ -7,7 +7,7 @@
   "required": ["schema", "provider", "call_id_sha256", "lanes"],
   "properties": {
     "schema": {"const": "hotato.load-evidence.v1"},
-    "provider": {"enum": ["local", "twilio", "vapi", "retell"]},
+    "provider": {"enum": ["local", "twilio", "vapi", "retell", "telnyx"]},
     "call_id_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "lanes": {
       "type": "object",
