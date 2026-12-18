@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import time
 
 import pytest
 
@@ -328,23 +327,51 @@ def test_deleting_a_call_or_project_leaves_nothing_broken(app, alice):
 
 # --------------------------------------------------------------- speed
 
-def test_five_thousand_calls_compute_fast(app, alice):
+def bounded_compute(db, pid, calls, faults, monkeypatch):
+    # A single totals pass and a single fault pass across ALL agents. Count
+    # both queries and judgments so neither N+1 nor repeated row work hides.
+    from hotato.cloud import counting
+    from sqlalchemy import event
+
+    queries = []
+    judgments = 0
+    judge = counting.judge
+
+    def counted(call):
+        nonlocal judgments
+        judgments += 1
+        return judge(call)
+
+    def record(*args):
+        queries.append(args[2])
+
+    conn = db.connection()
+    with monkeypatch.context() as patch:
+        patch.setattr(counting, "judge", counted)
+        event.listen(conn, "before_cursor_execute", record)
+        try:
+            data = issues.compute(db, pid)
+        finally:
+            event.remove(conn, "before_cursor_execute", record)
+    # Two scans plus the issue states (there are no owners to look up).
+    assert len(queries) <= 3, queries
+    assert judgments == calls + faults
+    assert sum(t.calls for t in data["totals"].values()) == calls
+    return data
+
+
+def test_five_thousand_calls_compute_fast(app, alice, monkeypatch):
     rows = []
     for i in range(5000):
         faults = [("talk-over", 1.0)] if i % 3 == 0 else [("latency-spike", 2.0)] if i % 7 == 0 else []
         rows.append(call(alice.pid, f"g{i}", ago(minutes=i * 40), agent=f"agent-{i % 12}",
                          faults=faults, unscored=(i % 50 == 0)))
+    faults = sum(c.n_incidents > 0 for c in rows)
     add(app, *rows)
     with app.state.sessions() as db:
-        t = time.perf_counter()
-        data = issues.compute(db, alice.pid)
-        took = time.perf_counter() - t
+        data = bounded_compute(db, alice.pid, len(rows), faults, monkeypatch)
     assert len(data["issues"]) >= 12
-    print(f"issues.compute on 5000 calls: {took * 1000:.0f} ms")
-    assert took < 3.0
-    t = time.perf_counter()
     assert alice.c.get(f"/p/{alice.pid}/issues").status_code == 200
-    print(f"issues page on 5000 calls: {(time.perf_counter() - t) * 1000:.0f} ms")
 
 
 # ------------------------------------------------------------ follow-up fixes

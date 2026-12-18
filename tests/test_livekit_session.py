@@ -398,7 +398,7 @@ class _SlowAudioSource(_FakeAudioSource):
         del frame
         import asyncio
 
-        await asyncio.sleep(1)
+        await asyncio.Event().wait()  # only cancellation can finish this frame
 
 
 class _FakeAudioFrame:
@@ -535,7 +535,8 @@ def test_concrete_driver_maps_official_rtc_surface_with_fake_sdk():
     driver._loop.call_soon_threadsafe(  # fake SDK callback on the SDK loop
         room.handlers["track_subscribed"], track, None, participant
     )
-    audio = session.receive(1_000)
+    audio = session.receive(120_000)
+    assert audio is not None, "hang guard: SDK audio callback did not arrive"
     assert audio["event"] == "received_audio_frame"
     assert audio["authority"] == "local_livekit_receiver"
     session.close()
@@ -576,7 +577,11 @@ def test_concrete_driver_subscribes_only_to_target_audio_publications():
     session.close()
 
 
-def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details():
+def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details(monkeypatch):
+    import asyncio
+    import concurrent.futures
+    from unittest.mock import Mock
+
     class SlowRTC(_FakeRTC):
         AudioSource = _SlowAudioSource
 
@@ -584,8 +589,22 @@ def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details():
     driver = LiveKitRTCDriver(rtc_module=rtc)
     session, _ = _session(driver=driver, operation_timeout_seconds=0.01)
     _drain_connected(session)
-    with pytest.raises(LiveKitSessionError) as caught:
-        session.send_audio(b"\x01\x00" * 48, 48_000, {})
+    submit = asyncio.run_coroutine_threadsafe
+    submissions = []
+
+    def blocked(coro, loop):
+        future = submit(coro, loop)
+        submissions.append(future)
+        future.result = Mock(side_effect=concurrent.futures.TimeoutError)
+        return future
+
+    with monkeypatch.context() as scope:
+        scope.setattr(asyncio, "run_coroutine_threadsafe", blocked)
+        with pytest.raises(LiveKitSessionError) as caught:
+            session.send_audio(b"\x01\x00" * 48, 48_000, {})
+    future, = submissions
+    future.result.assert_called_once_with(timeout=pytest.approx(0.011))  # operation + 1 ms audio
+    assert future.cancelled()
     assert "bounded timeout" in str(caught.value)
     assert "short-lived-token" not in str(caught.value)
     summary = session.media_summary()
@@ -593,6 +612,7 @@ def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details():
     assert summary["outgoing_successful_submissions"] == 0
     assert summary["outgoing_pcm_bytes"] == 0
     session.close()
+
 
 def test_connect_waits_for_a_loop_that_starts_slowly():
     """The RTC driver used to set its ready flag BEFORE run_forever().
@@ -604,26 +624,28 @@ def test_connect_waits_for_a_loop_that_starts_slowly():
     signalled from inside the loop now, so a slow start costs latency instead of
     failing.
 
-    The race is forced here by delaying run_forever() well past the point where
-    the old code released the caller.
+    Observe the ready signal itself rather than guessing when a thread runs.
     """
     import asyncio as _asyncio
     import threading
-    import time
 
     real_new_event_loop = _asyncio.new_event_loop
     started_running = threading.Event()
 
     def slow_new_event_loop():
         loop = real_new_event_loop()
-        original_run_forever = loop.run_forever
+        original = loop.call_soon
 
-        def run_forever_late():
-            time.sleep(0.3)
-            started_running.set()
-            original_run_forever()
+        def observe(callback, *args, **kwargs):
+            if isinstance(getattr(callback, "__self__", None), threading.Event):
+                def signal():
+                    if loop.is_running():
+                        started_running.set()
+                    callback()
+                return original(signal, *args, **kwargs)
+            return original(callback, *args, **kwargs)
 
-        loop.run_forever = run_forever_late   # a real loop, just a late start
+        loop.call_soon = observe
         return loop
 
     _asyncio.new_event_loop = slow_new_event_loop
@@ -632,6 +654,7 @@ def test_connect_waits_for_a_loop_that_starts_slowly():
         driver = LiveKitRTCDriver(rtc_module=rtc)
         session, _ = _session(driver=driver)   # raised before the fix
         _drain_connected(session)
+        session.close()
         assert started_running.is_set(), "connect returned before the loop ran"
         assert rtc.rooms, "the fake SDK never saw a connect"
     finally:

@@ -4,7 +4,6 @@ redirects, a fixed error body, string-based email checks and no secret in output
 from __future__ import annotations
 
 import logging
-import time
 
 import pytest
 
@@ -102,11 +101,22 @@ def test_scim_email_rejects(value):
 
 
 def test_scim_email_check_is_linear_on_hostile_input():
-    hostile = "!@!" + ".!" * 200000
-    start = time.perf_counter()
-    assert scim._is_email(hostile) is False
-    assert scim._is_email("a@" + "!." * 100000) is False
-    assert time.perf_counter() - start < 0.5
+    class LengthOnly(str):
+        checks = 0
+
+        def __len__(self):
+            self.checks += 1
+            return super().__len__()
+
+        def scan(self, *args):
+            pytest.fail("overlong address scanned instead of rejected at the length cap")
+
+        __iter__ = __getitem__ = split = __contains__ = scan
+
+    for text in ("!@!" + ".!" * 200000, "a@" + "!." * 100000):
+        value = LengthOnly(text)
+        assert scim._is_email(value) is False
+        assert 1 <= value.checks <= 2  # truth test and explicit length cap
 
 
 # ---------------------------------------------------------- no secret printed

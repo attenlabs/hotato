@@ -204,14 +204,23 @@ def test_agent_that_dies_mid_call_is_red_not_a_usage_error(pinned, tmp_path, cap
     assert "fake agent crashed" in r["not_scorable_reason"]
 
 
-def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsys):
+def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsys, monkeypatch):
     """The write hits a broken pipe before the exit is noticed; the reason
     must still carry the agent's own stderr."""
+    settled = []
+    settle = _replay._PipeAgent._settle
+
+    def observed(agent):
+        settled.append(True)
+        settle(agent)
+
+    monkeypatch.setattr(_replay._PipeAgent, "_settle", observed)
     rc, doc = _verify_json(capsys, str(pinned), "--replay", "--agent",
                            _agent("--die-early"), "--replay-out", str(tmp_path))
     assert rc == 1
     reason = doc["results"][0]["not_scorable_reason"]
     assert reason.startswith("replay failed:")
+    assert settled and "stopped reading audio" in reason
     assert "fake agent died early" in reason
 
 
@@ -396,7 +405,7 @@ def test_unreachable_bridge_is_red(pinned, tmp_path, capsys):
     s.close()
     rc, doc = _verify_json(capsys, str(pinned), "--replay", "--agent",
                            f"ws://127.0.0.1:{port}/replay", "--replay-out", str(tmp_path),
-                           "--replay-timeout", "2")
+                           "--replay-timeout", "120")
     assert rc == 1
     assert "could not connect" in doc["results"][0]["not_scorable_reason"]
 

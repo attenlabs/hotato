@@ -4,7 +4,6 @@ saved platform key."""
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 import pytest
@@ -21,6 +20,7 @@ from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud import demoseed  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import Vault  # noqa: E402
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRET = "the-secret-of-the-first-server"
@@ -64,8 +64,8 @@ def test_back_up_restore_and_check_on_sqlite(tmp_path, monkeypatch):
         [os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH", "")]))
 
     def sh(script, cwd, **env):
-        done = subprocess.run(["bash", "-e", "-c", script], cwd=cwd, capture_output=True,
-                              text=True, timeout=120, env=dict(os.environ, **env))
+        done = run_process(["bash", "-e", "-c", script], cwd=cwd, capture_output=True,
+                              text=True, env=dict(os.environ, **env))
         return done.returncode, done.stdout + done.stderr
 
     first, rest = backup.split("\n", 1)

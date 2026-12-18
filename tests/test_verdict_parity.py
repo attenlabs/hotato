@@ -3,7 +3,6 @@ import csv
 import json
 import shutil
 import struct
-import subprocess
 import sys
 import wave
 from pathlib import Path
@@ -12,6 +11,7 @@ import pytest
 
 import hotato
 from hotato import contract, run_suite, sdk
+from tests._hang import run_process
 
 ROOT = Path(hotato.__file__).parent / 'data'
 GOOD = ROOT / 'audio/01-hard-interruption.example.wav'
@@ -28,8 +28,8 @@ def source_on_path(monkeypatch):
 
 
 def run(cwd, *args):
-    return subprocess.run([sys.executable, '-m', 'hotato', *args], cwd=cwd,
-                          capture_output=True, text=True, timeout=30)
+    return run_process([sys.executable, '-m', 'hotato', *args], cwd=cwd,
+                          capture_output=True, text=True)
 
 
 def make_call(path, silent):
@@ -116,7 +116,7 @@ def pytest_gate(tmp_path, monkeypatch, scenarios, audio, *extra):
            '-p', 'hotato.pytest_plugin', '-p', 'no:cacheprovider', '--hotato-suite',
            '--hotato-suite-audio', str(audio), '--hotato-suite-scenarios', str(scenarios),
            'test_ok.py', *extra]
-    return subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    return run_process(cmd, cwd=tmp_path, capture_output=True, text=True)
 
 
 def test_pytest_gate_without_terminal(tmp_path, monkeypatch):

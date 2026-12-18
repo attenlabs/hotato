@@ -9,7 +9,6 @@ import datetime as dt
 import html
 import os
 import re
-import time
 
 import pytest
 
@@ -379,7 +378,7 @@ def test_one_read_of_the_calls_serves_every_widget(app, alice, monkeypatch):
     assert len(reads) == 1 and len(widgets(app, did)) == 8
 
 
-def test_twenty_thousand_calls_are_fast(app, alice):
+def test_twenty_thousand_calls_are_fast(app, alice, monkeypatch):
     n = int(os.environ.get("HOTATO_DASH_CALLS", "20000"))
     block = call(alice.pid, "x", day(0), reply=1.5, missed=1)
     rows = []
@@ -396,9 +395,24 @@ def test_twenty_thousand_calls_are_fast(app, alice):
     did = make(alice, starter=True)
     add_widget(alice, did, kind="agents", period="90", stat="p95")
     add_widget(alice, did, kind="series", period="90", group="week", stat="share")
-    t0 = time.perf_counter()
+    reads = samples = 0
+    read, statistic = timing.call_timing, dashboards.statistic
+
+    def counted(call):
+        nonlocal reads
+        reads += 1
+        return read(call)
+
+    def measure(vals, *args):
+        nonlocal samples
+        samples += len(vals)
+        return statistic(vals, *args)
+
+    monkeypatch.setattr(timing, "call_timing", counted)
+    monkeypatch.setattr(dashboards, "statistic", measure)
     r = alice.get(f"/p/{alice.pid}/dashboards/{did}")
-    took = time.perf_counter() - t0
     assert r.status_code == 200 and f"{n} calls read" in r.text
-    print(f"dashboard of 7 widgets over {n} calls: {took:.2f} s")
-    assert took < 15
+    assert reads == n
+    # Per widget: one summary plus one partition into time or agent buckets.
+    # Current and comparison windows do not overlap.
+    assert 0 < samples <= 2 * 7 * n

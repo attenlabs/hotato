@@ -3,9 +3,10 @@ script runs here against a stand-in for GitHub's command line tool."""
 import glob
 import os
 import shutil
-import subprocess
 
 import pytest
+
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
@@ -66,8 +67,8 @@ def test_the_script(tmp_path, conclusion, open_issue, expected, never, assign_ex
            "CONCLUSION": conclusion, "RUN_URL": "https://example.test/run", "SHA": "a" * 40,
            "LABEL": step["env"]["LABEL"], "ASSIGNEE": step["env"]["ASSIGNEE"]}
     # as GitHub runs a `run:` step
-    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True,
-                          text=True, timeout=60)
+    done = run_process(["bash", "-e", "-c", step["run"]], env=env, capture_output=True,
+                          text=True)
     assert done.returncode == 0, done.stderr
     said = calls.read_text(encoding="utf-8")
     assert all(x in said for x in expected), said

@@ -200,17 +200,20 @@ def test_a_password_login_in_flight_loses_to_the_reset(app, alice, idp, monkeypa
     def slow(h, pw):
         ok = real_verify(h, pw)
         inside.set()
-        go.wait(20)
+        assert go.wait(120), "hang guard: resume password operation"
         return ok
     monkeypatch.setattr(web, "verify_password", slow)
     res = {}
     t = threading.Thread(target=lambda: res.update(r=outsider.post(
         "/login", {"email": BOB, "password": PW})))
     t.start()
-    assert inside.wait(20)
-    assert sso_login(app, idp, BOB)[1].status_code == 303    # the real person, meanwhile
-    go.set()
-    t.join(30)
+    try:
+        assert inside.wait(120), "hang guard: enter password operation"
+        assert sso_login(app, idp, BOB)[1].status_code == 303    # the real person, meanwhile
+    finally:
+        go.set()
+        t.join(120)
+        assert not t.is_alive(), "hang guard: password operation did not finish"
     assert res["r"].status_code == 401
     assert not signed_in(outsider) and not opens(outsider, alice.pid)
 
@@ -641,20 +644,23 @@ def test_a_password_change_in_flight_loses_to_the_reset(app, alice, idp, monkeyp
 
     def slow(pw):
         inside.set()
-        go.wait(20)
+        assert go.wait(120), "hang guard: resume password operation"
         return real_hash(pw)
     monkeypatch.setattr(account, "hash_password", slow)
     res = {}
     t = threading.Thread(target=lambda: res.update(r=outsider.post(
         "/account/password", {"current": PW, "new": PW + "-2"}, form_page="/account")))
     t.start()
-    assert inside.wait(20)
-    if by == "sign-on":
-        assert sso_login(app, idp, BOB)[1].status_code == 303
-    else:
-        assert _cli(app, monkeypatch).reset_user(BOB) == 0
-    go.set()
-    t.join(30)
+    try:
+        assert inside.wait(120), "hang guard: enter password operation"
+        if by == "sign-on":
+            assert sso_login(app, idp, BOB)[1].status_code == 303
+        else:
+            assert _cli(app, monkeypatch).reset_user(BOB) == 0
+    finally:
+        go.set()
+        t.join(120)
+        assert not t.is_alive(), "hang guard: password operation did not finish"
     assert res["r"].status_code == 303 and "/login" in res["r"].headers["location"]
     assert not signed_in(outsider)
     with app.state.sessions() as db:

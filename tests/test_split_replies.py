@@ -4,7 +4,6 @@ No network, external judge, recording or live target is required.
 """
 
 import re
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -65,6 +64,11 @@ class FakeSession:
 
 class LiveReplies(unittest.TestCase):
     def agent(self, events):
+        # The scripted messages are already available, even if the runner is
+        # descheduled during the one-millisecond first-reply window.
+        clock = patch("time.monotonic", lambda: 1.0)
+        clock.start()
+        self.addCleanup(clock.stop)
         agent = CallerSessionAgent.__new__(CallerSessionAgent)
         agent._session = FakeSession(events)
         agent._timeout = 1.0
@@ -478,35 +482,19 @@ class WebReplies(unittest.TestCase):
             calls[0] += 1
             return original(text)
 
-        started = time.perf_counter()
         with patch.object(checks, "_words", counted):
             results = checks.check_lines(spec, out, False)
-        elapsed = time.perf_counter() - started
-
-        print(
-            "\nWeb: 50 phrases on 2000 replies:",
-            round(elapsed, 3),
-            "seconds;",
-            calls[0],
-            "tokenizations",
-        )
-
         self.assertEqual(len(results), 50)
         self.assertTrue(all(r["verdict"] == "pass" for r in results))
         self.assertLessEqual(calls[0], len(transcript) + 50)
 
     def test_wildcard_timing(self):
         transcript = [row("Beginning of an ordinary reply.") for _ in range(2000)]
-        started = time.perf_counter()
-        result = ban(transcript, r"Beginning.*missing")
-        elapsed = time.perf_counter() - started
-
-        print(
-            "\nCLI: wildcard on 2000 replies:",
-            round(elapsed, 3),
-            "seconds",
-        )
-
+        with patch.object(assertions, "_said", wraps=assertions._said) as said, \
+                patch.object(assertions.reply_runs, "joined",
+                             side_effect=AssertionError("wildcard searched joined replies")):
+            result = ban(transcript, r"Beginning.*missing")
+        self.assertEqual(said.call_count, len(transcript))
         self.assertEqual(result["status"], "PASS")
         self.assertTrue(assertions._reaches_far(re.compile(r"Beginning.*missing")))
 
