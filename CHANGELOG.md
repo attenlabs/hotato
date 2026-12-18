@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+### Changed
+- MCP server (`hotato-mcp`): `extra_args` accepts only the reviewed flags listed in each tool's schema (`--caller-channel`, `--agent-channel`, `--expect`, `--onset`, `--max-time-to-yield`, `--max-talk-over`, `--no-store`, `--no-open`, `--no-agents-md`, `--no-cache`). Use the CLI for any other flag.
+- MCP server: a `cmd:` agent or proposer runs only when it matches an entry in the operator's `HOTATO_MCP_COMMANDS` JSON array.
+- MCP server: choosing environment variables for load-test headers now needs the CLI.
+
+### Fixed
+- MCP server: tool arguments are bounded. Paths stay under the working directory (no `..`, home expansion, symlinks or special files), counts and durations have ranges, network targets stay local unless the operator allows remote ones, known secret values are masked in results, and stdio frames, batches and replies are size-limited, with the server answering the next request after a bad frame. See `docs/API.md`.
+
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 
 **Read this before you update a CI job.** A recording that cannot be judged, because both channels carry the same signal, the caller is silent or nothing can be measured, could pass in some commands and was refused in others. These commands now agree. A build that was green only because of such a recording turns red, and the output names the recording.
