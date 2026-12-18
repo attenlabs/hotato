@@ -17,6 +17,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - Reports, timing assertions and exports distinguish unjudged inputs from
   measured failures. Incomplete CSV exports append `scorable`. Refused events
   do not enter pooled timing statistics or produce a pass rate by themselves.
+- The public contact address is now contact@hotato.dev (security reports, conduct reports, access requests).
 
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 

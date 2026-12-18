@@ -128,7 +128,8 @@ def end_demo(request: Request, resp) -> None:
 
 def current_user(request: Request, db: DbSession = Depends(get_db)) -> Optional[m.User]:
     if is_demo(request):
-        return db.scalar(select(m.User).where(m.User.email == DEMO_EMAIL))
+        from .demo import resolve_org, viewer
+        return viewer(db, resolve_org(db, request.app.state.settings.demo_org))
     return session_user(request, db)
 
 

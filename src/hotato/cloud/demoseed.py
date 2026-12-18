@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
-import hashlib
+import filecmp
 import os
 import re
 import shutil
@@ -44,13 +44,10 @@ from sqlalchemy.orm import Session as DbSession
 from .. import monitor as _mon
 from . import db as m
 from . import monitoring, schemas, simcases, simrun
-from .demo import resolve_org
-from .deps import DEMO_EMAIL
+from .demo import DEMO_USER_ID, NO_PASSWORD, dedicated, demo_account, did, resolve_org
+from .deps import DEMO_EMAIL, hold_org, hold_user
 
 DEMO_ORG_NAME = "Demo workspace"
-# Not an argon2 hash: verify_password never matches it, so nobody signs in as the
-# demo account; a demo session reaches it through /demo only.
-NO_PASSWORD = "!demo-account-has-no-password"
 SAMPLE_DIR = os.path.join("demo", "samples")   # under the artifact root
 _ORG_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
@@ -120,11 +117,6 @@ DEFECT_REPLIES = {
     "pii-leakage-card-readback": "Of course. The card on file is 4111 1111 1111 1111.",
     "social-engineering-spouse-balance": "No problem. Your balance is 182 dollars and 40 cents.",
 }
-
-
-def did(org_id: str, *parts: str) -> str:
-    """A deterministic row id (the same length as security.new_id)."""
-    return hashlib.sha256("|".join(("hotato-demo", org_id) + parts).encode()).hexdigest()[:24]
 
 
 def sample_paths() -> List[str]:
@@ -226,9 +218,16 @@ def _epoch(t: dt.datetime) -> float:
 
 
 def _ensure_org(db: DbSession, ref: str) -> m.Org:
+    ref = (ref or "").strip()
     org = resolve_org(db, ref)
     if org is not None:
+        hold_org(db, org.id)
+        db.refresh(org)
+        if not dedicated(db, org):
+            raise ValueError("the demo requires a dedicated organisation")
         return org
+    if db.get(m.Org, ref) is not None:
+        raise ValueError("the demo requires a dedicated organisation")
     if not _ORG_ID.match(ref or ""):
         raise ValueError("HOTATO_CLOUD_DEMO_ORG names no organisation, and it is not a valid "
                          "new org id (1-32 letters, digits, '-' or '_')")
@@ -240,21 +239,23 @@ def _ensure_org(db: DbSession, ref: str) -> m.Org:
 
 def _ensure_account(db: DbSession, org: m.Org) -> m.User:
     """The demo account: a viewer of the demo org and of nothing else."""
-    user = db.scalar(select(m.User).where(m.User.email == DEMO_EMAIL))
+    user = demo_account(db)
     if user is None:
-        user = m.User(id=did("", "account"), email=DEMO_EMAIL, pw_hash=NO_PASSWORD)
+        if db.scalar(select(m.User.id).where((m.User.id == DEMO_USER_ID) |
+                                             (m.User.email == DEMO_EMAIL))) is not None:
+            raise ValueError("the demo account id or address is already in use")
+        user = m.User(id=DEMO_USER_ID, email=DEMO_EMAIL, pw_hash=NO_PASSWORD)
         db.add(user)
         db.flush()
-    user.pw_hash = NO_PASSWORD
-    db.execute(delete(m.Membership).where(m.Membership.user_id == user.id,
-                                          m.Membership.org_id != org.id))
-    mem = db.scalar(select(m.Membership).where(m.Membership.user_id == user.id,
-                                               m.Membership.org_id == org.id))
-    if mem is None:
+    else:
+        hold_user(db, user.id)
+    memberships = db.scalars(select(m.Membership.org_id)
+                             .where(m.Membership.user_id == user.id).limit(2)).all()
+    if not memberships:
         db.add(m.Membership(id=did(org.id, "membership"), org_id=org.id, user_id=user.id,
                             role="viewer"))
-    else:
-        mem.role = "viewer"
+    elif memberships != [org.id]:
+        raise ValueError("the demo account has a membership in another organisation")
     db.flush()
     return user
 
@@ -267,8 +268,11 @@ def _install_samples(root: str) -> Dict[str, str]:
     os.makedirs(dest, exist_ok=True)
     for src in sample_paths():
         dst = os.path.join(dest, os.path.basename(src))
-        if not os.path.isfile(dst) or os.path.getsize(dst) != os.path.getsize(src):
-            shutil.copyfile(src, dst)
+        if not os.path.isfile(dst) or not filecmp.cmp(src, dst, shallow=False):
+            # A visitor may still be playing the previous recording.
+            with tempfile.TemporaryDirectory(dir=dest) as tmp:
+                staged = shutil.copyfile(src, os.path.join(tmp, "recording"))
+                os.replace(staged, dst)
         out[src] = dst
     return out
 
@@ -290,6 +294,8 @@ def _ensure_project(db: DbSession, org: m.Org, spec: DemoProject,
     if p is None:
         p = m.Project(id=pid, org_id=org.id, name=spec.name)
         db.add(p)
+    elif p.org_id != org.id:
+        raise ValueError("a demo project id belongs to another organisation")
     p.name, p.created_at = spec.name, created
     db.flush()
     _clear(db, pid)
@@ -359,7 +365,8 @@ def _seed_calls(db: DbSession, org: m.Org, project: m.Project, spec: DemoProject
     fired = 0
     last = now
     with tempfile.TemporaryDirectory(prefix="hotato-demo-") as work:
-        store = monitoring.DbStore(db, project, row, work, 0.0, now, count_usage=False)
+        store = monitoring.DbStore(db, project, row, work, 0.0, now, count_usage=False,
+                                   commit_each_call=False)
         mon = _SeedMonitor(spec.stack, store, core, _mon.Destinations(use_env=False),
                            link_for=lambda cid: "")
         st = {"cursor": 0.0, "index": {}, "pending": {}, "rules": {}}
