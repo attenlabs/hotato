@@ -302,11 +302,22 @@ that the database has all its tables:
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
 ```
 
-With the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`, this creates the
-organisation `demo` (or fills an existing one with that id or name) and
-prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
-Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
-`/demo` answers 404.
+Use the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`. The command creates
+the organisation `demo` and prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo`
+on the server too. Without this setting, `/demo` answers 404.
+
+**Choose a new, dedicated ID.** An exact ID can also select an existing
+organisation with no members. Treat **all** its projects and recordings as
+public, including any that predate the seed. A name alone cannot select an
+unseeded organisation. The seeder refuses workspaces with regular members,
+workspaces pending deletion and conflicts with the reserved demo account.
+It will not move that account from another workspace.
+
+The demo needs the seeded viewer as its only member, and that viewer must
+belong only to this workspace. Otherwise `/demo` answers 404. Re-running the
+command refreshes the example rows in one database transaction. Each local
+recording is replaced as a complete file. If you use an artifact bucket,
+publishing the recordings is a separate step after the database commit.
 
 ## Issues
 

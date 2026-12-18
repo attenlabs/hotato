@@ -18,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ENVELOPE_SCHEMA_URL = "https://hotato.dev/schema/envelope.v1.json"
 ERROR_SCHEMA_URL = "https://hotato.dev/schema/error.v1.json"
+ENVELOPE_V2_SCHEMA_URL = "https://hotato.dev/schema/envelope.v2.json"
 
 
 def _read(*parts):
@@ -146,13 +147,16 @@ def test_envelope_and_error_schema_ids_match_the_hosted_urls():
     error = json.loads(_read("src", "hotato", "schema", "error.v1.json"))
     assert envelope["$id"] == ENVELOPE_SCHEMA_URL
     assert error["$id"] == ERROR_SCHEMA_URL
+    envelope_v2 = json.loads(_read("src", "hotato", "schema", "envelope.v2.json"))
+    assert envelope_v2["$id"] == ENVELOPE_V2_SCHEMA_URL
 
 
 def test_describe_schema_urls_match_the_shipped_schema_files():
     manifest = cli_json(["describe"], entry=cli.main)
     assert manifest["schemas"]["envelope"] == ENVELOPE_SCHEMA_URL
     assert manifest["schemas"]["error"] == ERROR_SCHEMA_URL
-    assert set(manifest["schemas"]) == {"envelope", "error"}
+    assert manifest["schemas"]["envelope_v2"] == ENVELOPE_V2_SCHEMA_URL
+    assert set(manifest["schemas"]) == {"envelope", "envelope_v2", "error"}
 
 
 def test_llms_txt_quotes_the_schema_urls():
