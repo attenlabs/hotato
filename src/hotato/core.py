@@ -653,9 +653,12 @@ def _envelope(*, mode: str, stack: Optional[str], events: list,
         # Additive: the key appears only when at least one event is not
         # scorable, so every existing summary stays byte-identical.
         summary["not_scorable"] = len(not_scorable)
+    # Only missing audio and refused diarization lack engine readings.
+    # Other refusals retain diagnostic numbers and are valid frozen v1.
+    has_placeholder = any(e["verdict"]["did_yield"] is None for e in not_scorable)
     return {
         "tool": "hotato",
-        "schema_version": "1",
+        "schema_version": "2" if has_placeholder else "1",
         "mode": mode,
         "stack": (stack or "generic").strip().lower(),
         "offline": True,

@@ -255,7 +255,8 @@ def verify_sides(
         expect_yield = bool(b.get("expected_yield"))
         result = _compare.classify_pair(expect_yield, b, a)
         counts[result] += 1
-        bv, av = b.get("verdict") or {}, a.get("verdict") or {}
+        bv = b["verdict"] if _scorable(b) else {}
+        av = a["verdict"] if _scorable(a) else {}
         per_fixture.append({
             "fixture": key,
             "expect": "yield" if expect_yield else "hold",
