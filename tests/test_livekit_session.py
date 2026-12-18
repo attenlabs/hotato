@@ -587,7 +587,11 @@ def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details(monkey
 
     rtc = SlowRTC()
     driver = LiveKitRTCDriver(rtc_module=rtc)
-    session, _ = _session(driver=driver, operation_timeout_seconds=0.01)
+    operation_timeout = 0.01
+    pcm, rate = b"\x01\x00" * 48, 48_000
+    # Block publish_audio, not the preceding control message (publish_data).
+    session, _ = _session(driver=driver, operation_timeout_seconds=operation_timeout,
+                          control_topic=None)
     _drain_connected(session)
     submit = asyncio.run_coroutine_threadsafe
     submissions = []
@@ -601,11 +605,12 @@ def test_concrete_driver_timeout_is_bounded_and_does_not_leak_sdk_details(monkey
     with monkeypatch.context() as scope:
         scope.setattr(asyncio, "run_coroutine_threadsafe", blocked)
         with pytest.raises(LiveKitSessionError) as caught:
-            session.send_audio(b"\x01\x00" * 48, 48_000, {})
+            session.send_audio(pcm, rate, {})
     future, = submissions
-    future.result.assert_called_once_with(timeout=pytest.approx(0.011))  # operation + 1 ms audio
+    audio_seconds = len(pcm) / (2 * rate)  # mono PCM16
+    future.result.assert_called_once_with(timeout=pytest.approx(operation_timeout + audio_seconds))
     assert future.cancelled()
-    assert "bounded timeout" in str(caught.value)
+    assert "publish_audio exceeded its bounded timeout" in str(caught.value)
     assert "short-lived-token" not in str(caught.value)
     summary = session.media_summary()
     assert summary["outgoing_submission_attempts"] == 1

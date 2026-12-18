@@ -40,7 +40,9 @@ def connect(b, extra=None, page="onboarding"):
 
 
 def test_the_default_import_still_reaches_back_seven_days(tmp_path, monkeypatch):
-    now = time.time()
+    instant = m.utcnow()
+    now = monitoring._epoch(instant)
+    monkeypatch.setattr(m, "utcnow", lambda: instant)
     monkeypatch.setattr(time, "time", lambda: now)
     v = vendor(tmp_path)
     app = make(vendor=v)
