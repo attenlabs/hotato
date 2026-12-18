@@ -1,6 +1,6 @@
 """Request rate limiting, per API token or per client address.
 
-``HOTATO_CLOUD_RATE_LIMIT_PER_MIN`` requests a minute (default 240, 0 = off),
+``HOTATO_CLOUD_RATE_LIMIT_PER_MIN`` requests a minute (default 0 = off),
 with bursts of up to ``HOTATO_CLOUD_RATE_LIMIT_BURST`` (default: the same
 figure). A request that names an API token (``Authorization: Bearer ...``, or
 ``?token=`` while HOTATO_CLOUD_QUERY_TOKENS is on) counts against that token

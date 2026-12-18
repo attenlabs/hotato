@@ -232,6 +232,10 @@ def test_middleware_installed():
     from hotato.cloud.app import create_app
     app = create_app(settings())
     assert app.build_middleware_stack()
+    assert getattr(app.state, 'rate_limit', None) is None  # off by default
+    app.state.engine.dispose()
+    app = create_app(settings(rate_limit_per_min=240))
+    assert app.build_middleware_stack()
     assert app.state.rate_limit.burst == 240
     app.state.engine.dispose()
 

@@ -11648,7 +11648,7 @@ as described above. Anonymous demo reads count too.
 
 | Variable | Default | What happens at the limit |
 |---|---:|---|
-| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN` | 240 | Per process per token or client IP. HTTP 429, “Too many requests”, `Retry-After`. Set 0 to disable. Health and static files are exempt. Token traffic also has a 4× address limit. |
+| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN` | 0 (off) | Per process per token or client IP. Behind a reverse proxy, set `HOTATO_CLOUD_TRUST_PROXY` or `HOTATO_CLOUD_PROXY_SECRET` first, or every user shares one bucket. HTTP 429, “Too many requests”, `Retry-After`. Set 0 to disable. Health and static files are exempt. Token traffic also has a 4× address limit. |
 | `HOTATO_CLOUD_RATE_LIMIT_BURST` | same as rate | Token bucket capacity; 0 uses the rate. |
 | `HOTATO_CLOUD_MAX_BODY_BYTES` | 8388608 | HTTP 413 “body larger than … bytes”. Includes forms, multipart overhead, webhook raw bytes and SCIM. The recording upload below has its own limit. |
 | `HOTATO_CLOUD_MAX_QUERY_BYTES` | 16384 | Encoded query string; HTTP 414 “query larger than … bytes”. |

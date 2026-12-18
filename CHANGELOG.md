@@ -9,7 +9,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ## [Unreleased]
 
 ### Changed
-- Self-hosted cloud now limits requests by default (240/minute per address or token per process). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before upgrading a busy sender.
+- Self-hosted cloud can limit requests per address or token (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, still off by default). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before turning the limit on behind a reverse proxy.
 - Bound call searches, dashboards, repeat expansion, exports, recording conversion, saved scenarios, manual runs, webhook admissions and token/invitation creation. A calls CSV over the limit now returns HTTP 413 instead of a truncated download.
 - Large ZIP, CSV, audit and personal downloads spill to disk. Recording uploads share a conversion timeout across files and no longer wait for a busy project monitor.
 

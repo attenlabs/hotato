@@ -47,7 +47,8 @@ Operation (any install):
   during requests).
 - ``HOTATO_CLOUD_RATE_LIMIT_PER_MIN``: requests a minute one API token, or one
   client address without a token, may make (ratelimit.py); past it, HTTP 429
-  with Retry-After. Counted per server process. Default 240; 0 = no limit.
+  with Retry-After. Counted per server process. Default 0 (no limit); behind a reverse proxy,
+  set HOTATO_CLOUD_TRUST_PROXY or HOTATO_CLOUD_PROXY_SECRET first, or every user shares one bucket.
   ``HOTATO_CLOUD_RATE_LIMIT_BURST`` (default: the per-minute figure) is how
   many may come at once.
 - ``HOTATO_CLOUD_DB_POOL_SIZE`` / ``HOTATO_CLOUD_DB_MAX_OVERFLOW``: database
@@ -134,7 +135,7 @@ class Settings:
     # "thread" runs test runs and jobs in-process; "queue" leaves them to a worker.
     background: str = "thread"
     # Requests a minute per API token or client address (ratelimit.py); 0 = off.
-    rate_limit_per_min: int = 240
+    rate_limit_per_min: int = 0
     rate_limit_burst: int = 0
     # Database connections per process (pool, overflow); None = SQLAlchemy's default.
     db_pool_size: Optional[int] = None
@@ -226,7 +227,7 @@ class Settings:
             background=_choice(overrides, "background", "HOTATO_CLOUD_BACKGROUND",
                                ("thread", "queue")),
             rate_limit_per_min=_int(overrides, "rate_limit_per_min",
-                                    "HOTATO_CLOUD_RATE_LIMIT_PER_MIN", 240),
+                                    "HOTATO_CLOUD_RATE_LIMIT_PER_MIN", 0),
             rate_limit_burst=_int(overrides, "rate_limit_burst", "HOTATO_CLOUD_RATE_LIMIT_BURST", 0),
             db_pool_size=_opt_int(overrides, "db_pool_size", "HOTATO_CLOUD_DB_POOL_SIZE"),
             db_max_overflow=_opt_int(overrides, "db_max_overflow", "HOTATO_CLOUD_DB_MAX_OVERFLOW"),

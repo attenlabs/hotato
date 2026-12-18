@@ -23,7 +23,30 @@ def test_wire_limits(app):
     assert c.post('/p/123/scenarios/import', files={'cases_file': ('a.yaml', b'a' * 20)}).status_code == 413
 
 
-def test_chunked_form_is_limited_and_charged(app):
+@pytest.fixture()
+def limited_app(tmp_path):
+    from hotato.cloud import jobs
+    from hotato.cloud.app import create_app
+    from hotato.cloud.config import Settings
+    from tests.test_cloud_calls_export import SECRET
+    app = create_app(Settings.from_env(secret=SECRET, database_url="sqlite://", allow_signup=True,
+                                       artifact_dir=str(tmp_path / "art"), rate_limit_per_min=240),
+                     job_runner=jobs.InlineJobRunner())
+    yield app
+    app.state.engine.dispose()
+
+
+def test_default_does_not_throttle_users_behind_one_proxy(app):
+    # Off by default, as before: an operator behind a reverse proxy who has not
+    # set TRUST_PROXY or PROXY_SECRET must not put every user in one bucket.
+    c = TestClient(app)
+    codes = {c.get('/login', headers={'X-Forwarded-For': f'198.51.100.{n % 250}'}).status_code
+             for n in range(300)}
+    assert 429 not in codes
+
+
+def test_chunked_form_is_limited_and_charged(limited_app):
+    app = limited_app
     # No Content-Length: the form parser encounters the limit while reading.
     app.state.settings = replace(app.state.settings, max_body_bytes=8)
     app.state.rate_limit.burst = 1
