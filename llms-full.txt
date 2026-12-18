@@ -74,7 +74,7 @@ A first finding in under a minute.
    ```
 
    - **`change`** is the setting to move, which way, and why.
-   - **`report`** opens in a browser: both tracks, the talk-over shaded.
+   - **`report`** prints a path. Open it in a browser to see both tracks, the talk-over shaded.
    - **`--brief`** prints just the four lines from the animation above.
    - **`--platform`** takes `vapi`, `retell`, `livekit` or `pipecat`. Setting names per platform: [docs/FIX.md](docs/FIX.md).
 
@@ -102,7 +102,7 @@ A first finding in under a minute.
    hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** `hotato prove` exits 1 while a contract still fails. The GitHub Action keeps CI red until the fix holds.
+5. **Prove.** `hotato prove --contracts contracts` exits 1 while a contract still fails. The GitHub Action keeps CI red until the fix holds.
 
    ```bash
    hotato prove --contracts contracts
@@ -290,7 +290,7 @@ The same command with no arguments scores the 16 synthetic fixtures instead.
 |---|---|
 | **Pulls both channels** with your API key | Vapi, Twilio, Retell, Telnyx |
 | **Runs inside your pipeline** | LiveKit, Pipecat |
-| **Mono only**, scored as indicative behind `--allow-mono` | Bland, ElevenLabs, Synthflow, Millis, Cartesia |
+| **Mono only**, indicative automatically on `scan --from`; `monitor run` needs `--allow-mono` | Bland, ElevenLabs, Synthflow, Millis, Cartesia |
 | **No stored recording**: you score the file your deployment writes | OpenAI Realtime, Gemini Live, Grok Voice, Deepgram |
 | **Tooling** | OpenTelemetry, pytest, GitHub Actions |
 
@@ -753,11 +753,11 @@ each moment -- barge-in, talk-over, dead air, a latency spike -- with its
 timestamp and magnitude, one HTML report, and an `apx-` id from its bytes.
 
 ```bash
-hotato check call .wav
+hotato check call.wav
 ```
 
 ```
-hotato check : call.wav  (12.0s, 2 channels, stereo)
+hotato check: call.wav  (12.0s, 2 channels, stereo)
   [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
       the agent went quiet for 1.94 s with no caller energy nearby
   [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
@@ -784,7 +784,7 @@ hotato scan --from vapi
 ```
 
 ```
-hotato scan --from vapi : pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
+hotato vapi health: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
@@ -805,6 +805,10 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 hotato scan --from elevenlabs              # ELEVENLABS_API_KEY / hotato connect elevenlabs
 hotato scan --from cartesia                # CARTESIA_API_KEY + CARTESIA_AGENT_ID / hotato connect cartesia
 ```
+
+For `scan --from` on Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect,
+Dialogflow CX and Kore, see [INTEGRATIONS.md](INTEGRATIONS.md). Those stacks
+require `--allow-mono` except for Amazon Connect.
 
 Synthflow lists calls per model and Cartesia per agent, so the list step
 needs the second variable (Cartesia also takes `--agent-id`; `--call-id`
@@ -921,7 +925,7 @@ on every run.
 ## With a voice trace: `--trace voice_trace.jsonl`
 
 ```bash
-hotato check call .wav --trace voice_trace.jsonl
+hotato check call.wav --trace voice_trace.jsonl
 ```
 
 The file is a `hotato.voice_trace.v1` JSONL, with its
@@ -1165,7 +1169,7 @@ Cost lines render only when you supply your own per-incident figures;
 hotato ships no default dollar amount:
 
 ```bash
-hotato check call .wav --cost-config costs.json
+hotato check call.wav --cost-config costs.json
 ```
 
 ```json
@@ -1217,7 +1221,7 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 
 ## Which channel is the caller
 
-Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. No voice platform documents its channel order, so every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
 
 Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall. It only warns; it never swaps for you.
 
@@ -1356,7 +1360,7 @@ refund-cutoff-001.hotato/
   source/
     call_metadata.json               # redacted-by-default: stack, category, expect
     stack_config_snapshot.json       # placeholder until populated by hand
-  policy/verify.yaml                 # the SAME subset `hotato prove --policy` reads
+  policy/verify.yaml                 # the saved policy for verification
   reports/
     initial.html                     # the full scored report at creation time
     after.html                       # placeholder until a fix is re-captured and verified
@@ -1379,6 +1383,9 @@ hotato pin --promote candidates.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
+The scan stores the recording’s basename. Run `pin` from the recording
+directory, keep the WAV beside the JSON, or pass `--folder DIR` to `pin`.
+
 From a raw two-channel recording you already have:
 
 ```bash
@@ -1391,9 +1398,8 @@ Both forms wrap the SAME round-trip guarantee `hotato pin`
 gives: the moment is scored immediately, and a not-scorable input (the
 agent silent at the onset, an unreadable file, a bad channel map) is
 refused with a clear reason and exit code 2 -- no bundle is written. A
-single-channel (mono) recording passed as `--stereo` is rejected the
-same way `fixture create` rejects it: caller and agent cannot be told
-apart on one channel.
+single-channel (mono) recording passed as `--stereo` is rejected:
+caller and agent cannot be told apart on one channel.
 
 `--caller FILE --agent FILE` (two mono WAVs) is a third input form,
 scored and clipped identically.
@@ -1446,15 +1452,14 @@ Exit codes are the CI contract:
 | ---: | --- |
 | `0` | every contract passes |
 | `1` | at least one regressed (or is no longer scorable), or an embedded assertion deterministically FAILed (below -- it still counts toward this exit) |
-| `2` | usage error, empty directory, or corrupt `contract.json` |
+| `2` | usage error, empty directory, missing or corrupt `contract.json`, unreadable transcript or malformed assertions |
 
 `--junit` writes one `<testcase>` per contract; the workflow
 `hotato init starter` writes runs this on push, on PR, and weekly, and
 publishes the JUnit file as an artifact.
 
-Every text and HTML render of `verify` also prints, verbatim: *"This
-result re-measures stored evidence. It does not test the current
-agent."* A green CI run here means the evidence, policy, and scorer are
+By default `verify` re-measures stored evidence, not the current agent.
+A green CI run here means the evidence, policy, and scorer are
 still intact; checking today's deployed agent takes the fresh-recapture
 lane above. See
 [`docs/RECAPTURE.md`](RECAPTURE.md#claim-language-what-each-kind-of-evidence-lets-you-accurately-say)
@@ -2892,16 +2897,15 @@ FILE: docs/CONNECT.md
 
 # Connect and scan: score every call across your stack
 
-`hotato scan --from <stack>` connects once and ranks the turn-taking moments
-across your recent calls, in two steps:
+`hotato scan --from <stack>` writes a health report for recent calls.
+To set it up:
 
 1. **`hotato connect <stack>`** -- store one stack's credentials, locally.
 2. **`hotato scan --from <stack>`** -- bulk-fetch your recent recordings into
-   a folder, then score every pulled call and write one offline report
-   ranking the turn-taking moments it measured.
+   a folder, then score the folder and rank its worst calls.
 
-Everything scores offline; the only network call is the direct recording
-download from vendor to machine. Your audio and keys stay between you and
+Everything scores offline; network requests include authentication, listing and
+downloading calls from your vendor. Your audio and keys stay between you and
 the vendor.
 
 ## 1. Connect once
@@ -2910,8 +2914,10 @@ the vendor.
 hotato connect vapi --api-key <key>
 ```
 
-Runs a live auth check (lists one recent call), then writes the
-credentials to `~/.hotato/connections.json` (mode `0600`, dir `0700`). The
+Tries to list one recent call, then writes the credentials to
+`~/.hotato/connections.json` (mode `0600`, dir `0700`). HTTP 401/403
+stops the command (exit 2); an inconclusive probe can still store the
+credentials (exit 0). The
 key never prints and reaches only the vendor's API. Credentials also fall
 back to the environment:
 
@@ -2919,7 +2925,8 @@ back to the environment:
 VAPI_API_KEY=<key> hotato connect vapi
 ```
 
-Per-stack credentials:
+Credentials for the nine stacks below. See [INTEGRATIONS.md](INTEGRATIONS.md)
+for eight more, including Amazon Connect and Ultravox:
 
 | Stack | Flags (or env vars) |
 | --- | --- |
@@ -2947,7 +2954,8 @@ hotato scan --from vapi --since 7d --limit 50
 ```
 
 Lists recent recordings via the vendor's verified endpoint, then downloads
-each into a folder (override `--dir DIR`). `--since` accepts `7d`, `12h`,
+each into a folder (override `--dir DIR`). The defaults are `--since 7d` and `--limit 100`.
+`--since` accepts `7d`, `12h`,
 `30m`, `2w`. A recording that fails to fetch is a clean skip with its
 reason; the pull continues. A pull in which **every** listed recording
 failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
@@ -2966,8 +2974,9 @@ For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
 they are recording ids; a Telnyx recording must be dual-channel WAV.
 
 **Mono / mixed stacks** (bland, elevenlabs, synthflow, millis, cartesia)
-produce one combined recording with no per-party channel; attributing
-talk-over needs `--allow-mono`, and results stay indicative only:
+produce one combined recording with no per-party channel,
+so talk-over cannot be attributed. `scan --from` implies `--allow-mono`
+for these stacks. Results stay indicative only:
 
 ```
 hotato scan --from bland --allow-mono --limit 20
@@ -2983,15 +2992,11 @@ your agent process and score the WAV with `hotato check` instead. Per-provider s
 
 After the pull, scan runs the same zero-config scoring as `hotato check`
 over the pulled folder and writes one self-contained offline HTML report
-(override the path with `--out`): every call's candidate moments ranked.
-`--format json` emits the candidates plus a pull summary instead.
-
-Dual-channel stacks get separated scoring. Mono/mixed stacks need
-`--allow-mono`; without per-party separation their calls land in the
-report's Skipped section.
-
-A candidate is one measured timing moment you review and label with `hotato
-pin`: a timestamp and a magnitude, not a verdict on intent.
+(also copy it with `--out PATH`). `--format json` prints the folder health
+summary and a pull summary. Dual-channel calls contribute to the stability
+score. Mixed calls get their own best-effort observations, not a verdict.
+For ranked candidates to promote, use `hotato check call.wav --rank` on a
+downloaded dual-channel file.
 
 ## Which stacks pull, and how
 
@@ -3019,8 +3024,8 @@ Terms:
   writes.
 - **mono / mixed**: a single combined channel. Attributing overlap to
   caller or agent needs separated tracks, so Hotato scores a combined
-  channel only behind an explicit `--allow-mono` / `HOTATO_ALLOW_MONO=1`
-  opt-in, labeled indicative only. Separated turn-taking analysis needs a
+  channel as indicative only. `scan --from` implies `--allow-mono` for
+  the five mixed stacks below; `monitor run` needs explicit opt-in. Separated turn-taking analysis needs a
   dual-channel file.
 
 Each adapter ships only the endpoints its vendor's spec confirms. Where a
@@ -3040,15 +3045,15 @@ separated turn-taking without `--allow-mono`.
 - **Twilio**
   - List recent calls: `GET .../Accounts/{Sid}/Recordings.json` (params `PageSize`, `DateCreated>`/`DateCreated<`, `CallSid`) → `recordings[].sid`
   - Fetch recording: `GET .../Recordings/{RE...}.wav?RequestedChannels=2` (HTTP Basic)
-  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (each call leg on its own channel; Twilio's recording page, twilio.com/docs/voice/api/recording, gives the channel order only for conferences, so caller = ch0, agent = ch1 is Hotato's assumption for two-party calls, remapped with `--caller-channel` / `--agent-channel`); the download format with the parameter omitted follows what was requested at creation. 400 → clean stop or `--allow-mono` → `RequestedChannels=1`. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
+  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (each call leg on its own channel; Twilio's recording page, twilio.com/docs/voice/api/recording, gives the channel order only for conferences, so caller = ch0, agent = ch1 is Hotato's assumption for two-party calls, remapped with `--caller-channel` / `--agent-channel`); the download format with the parameter omitted follows what was requested at creation. On HTTP 400 `scan --from twilio` skips the recording; the Python fetcher can opt into a mono retry. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
 - **Retell**
   - List recent calls: Retell documents `POST https://api.retellai.com/v3/list-calls` (Bearer, body `limit`/`pagination_key`/`filter_criteria`, items carry `call_id`); hotato lists through it with cursor paging (`pagination_key`/`has_more`); `get-call` stays on v2
-  - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; plain mono `recording_url` rejected unless `--allow-mono`
+  - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; `scan --from retell` rejects a plain mono `recording_url`
   - Channel basis: per-party channels on the `*_multi_channel_url` fields
 - **Telnyx** (read 2026-11-30 from Telnyx's public API reference)
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
-  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
-  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `scan --from telnyx` refuses `channels: "single"`
+  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap on the downloaded file with `hotato check call.wav --caller-channel 1 --agent-channel 0` if needed
   - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
@@ -3063,7 +3068,7 @@ separated turn-taking without `--allow-mono`.
 
 Each has a verified list + fetch, but the vendor produces a single combined
 recording with **no documented per-party channel**. Hotato scores it
-indicative-only, behind `--allow-mono`. One entry per stack, verified
+indicative-only, automatically on `scan --from`. One entry per stack, verified
 2026-07-07.
 
 - **Bland AI**
@@ -3089,8 +3094,8 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
   - Fetch recording: `GET /agents/calls/{id}/audio` → `audio/wav`
   - Mono basis (verbatim): dual-vs-mono **unconfirmed** in the docs; treated as mono until a live channel-count check proves otherwise
 
-`--stack synthflow` needs `--model-id` (its list endpoint requires `model_id`);
-`--stack cartesia` needs `--agent-id`; `--stack millis` accepts `--base-url` for
+`hotato connect synthflow` takes `--model-id` (its list endpoint requires `model_id`);
+`hotato connect cartesia` takes `--agent-id`; `hotato connect millis` accepts `--base-url` for
 the EU region. A single call by explicit id (`scan --from STACK --call-id ID`) needs none of these.
 
 ## One-command health
@@ -3163,21 +3168,21 @@ All of it is listed here so the supported set stays exact.
   but neither vendor documents or guarantees it; unconfirmed until tested against
   a live account.
 
-Also researched, login-gated or SPA-only docs or transcript-only APIs: Daily,
-Ultravox, Hume EVI, Infobip, Amazon Connect, Parloa,
-Sierra, Decagon, PolyAI, Voiceflow, Cognigy, Dialogflow CX, Genesys Cloud,
+Also researched, login-gated or SPA-only docs or transcript-only APIs:
+Hume EVI, Infobip, Parloa, Sierra, Decagon, PolyAI, Voiceflow, Cognigy,
 NICE CXone. The integration spec carries the per-platform facts and gaps.
 
 ## What holds across every adapter
 
 Every adapter validates that a dual-channel file has one party per channel
 (2 channels) before producing separated talk-over numbers; mono stacks
-score degraded, only behind `--allow-mono`. Every live fetch/list path is
+score degraded. See [INTEGRATIONS.md](INTEGRATIONS.md) for the eight
+additional pull adapters and their explicit `--allow-mono` requirements. Every live fetch/list path is
 stdlib-only (`urllib`); stack SDKs import lazily, only inside your own
 infra. Credentials from `hotato connect` sit locally at
 `~/.hotato/connections.json` (mode 0600), going straight from your machine
 to the vendor's API -- Hotato stays out of that exchange. Scoring runs
-offline; the only network call is the recording download itself.
+offline; authentication, listing and fetching calls use the network.
 
 
 ================================================================================
@@ -4231,7 +4236,7 @@ self-contained file with inline CSS and SVG, per-event timelines, analytics,
 a frame inspector, and print CSS for PDF. `build_report_md` mirrors it as
 Markdown tables. `write_report` builds in `fmt` (`"html"` or `"md"`), writes
 to `path`, and returns the envelope. Pass `base` (a prior envelope, e.g.
-loaded from `hotato check --onset 3 --format json`) to render per-scenario regression
+loaded from `hotato check call.wav --onset 3 --format json`) to render per-scenario regression
 deltas; `base_label` names it on the page.
 
 ```python
@@ -4600,7 +4605,7 @@ hotato analyze ./recordings --format json
 
 Prints the ranked candidates and their metadata (source file, timestamp,
 kind, salience, measured durations, audio/timeline window) to stdout,
-capped by `--top`. `--out FILE` also writes the full ranked JSON.
+capped by `--top`. `--out FILE` writes the same JSON. Use `--top 0` for all candidates.
 
 ## Framing
 
@@ -4609,9 +4614,11 @@ number, not a verdict on intent. Energy sounds the same whether a caller
 said "mhm" or "stop," so you decide and label the moments that matter:
 
 ```bash
-hotato pin --stereo <call>.wav --onset <t> \
-    --expect yield|hold --id found-moment-001 --out tests/hotato
+hotato pin --stereo call.wav --onset 2.4 \
+    --expect yield --id found-moment-001 --out tests/hotato
 ```
+
+Substitute your recording and onset. Use `--expect hold` for a backchannel.
 
 Non-dual-channel or unreadable files land in a "Skipped files" section
 with their reason (a mono mix can't attribute talk-over), and the run
@@ -4629,7 +4636,7 @@ continues.
 | `--min-gap` | 2.0 | minimum response gap (seconds) to surface as a candidate |
 | `--caller-channel` / `--agent-channel` | 0 / 1 | channel assignment |
 | `--format` | `html` | `html` (dashboard) or `json` (ranked candidates) |
-| `--out` | `hotato-analyze.html` | where to write the dashboard, or the JSON |
+| `--out` | `hotato-analyze.html` for HTML; stdout only for JSON | where to write the dashboard or a copy of the JSON |
 | `--no-open` | off | do not launch a browser for the dashboard |
 
 ## Exit codes
@@ -4779,7 +4786,7 @@ FILE: docs/CHANNELS.md
 # Which channel is the caller
 
 A two-channel call recording has the caller on one channel and the agent on the
-other. No voice platform documents which is which, and a swapped recording
+other. Channel order can vary by platform and recording type. A swapped recording
 gives wrong answers without any error: a missed interruption reads as a
 talk-over, and a warning becomes a critical. This page says how hotato picks the
 caller channel, how to change it, and when it warns that a recording looks
@@ -4791,7 +4798,8 @@ swapped.
   **right** channel (channel 1).
 - `--caller-channel left|right` changes it (a channel number such as `0` or `1`
   also works). It is taken by `hotato check`, `hotato scan` (a folder and
-  `--stereo`) and every other command that reads a two-channel recording.
+  `--stereo`) and `hotato analyze`. For vendor pulls, apply the flag when
+  checking the downloaded file, not on `scan --from`.
 - `--caller-channel right` puts the agent on the left channel unless
   `--agent-channel` says otherwise.
 - A report made with a non-default mapping gets its own report id, and
@@ -4914,7 +4922,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`record`](#hotato-record) | Project ONE failed, inconclusive, or error result into the canonical failure-record.v1 artifact and render it as JSON, Markdown, HTML, and an SVG share card. |
 | [`check`](#hotato-check) | Check one call recording, or every recording in a folder, with zero config. |
 | [`pin`](#hotato-pin) | Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. |
-| [`scan`](#hotato-scan) | Two modes. |
+| [`scan`](#hotato-scan) | hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: |
 | [`analyze`](#hotato-analyze) | Zero-config discovery over a whole FOLDER of dual-channel call recordings. |
 | [`prove`](#hotato-prove) | hotato prove composes the checks you already ran -- one lane per flag -- into ONE portable proof, headlined by the CLAIM SCOPE the evidence actually supports: |
 | [`describe`](#hotato-describe) | Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: |
@@ -4945,7 +4953,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 
 ## hotato connect
 
-Capture a voice stack's API credentials ONCE, run a lightweight live auth check (list one recent call, unless --no-verify), and store them in ~/.hotato/connections.json with file mode 0600. The credentials stay on this machine and are sent only to the vendor's own API, never to Hotato. After connecting, `hotato scan --from STACK` needs no --api-key. Connectable stacks are the vendor-hosted-recording ones (vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato connect --setup livekit`).
+Capture a voice stack's API credentials ONCE, run a lightweight live auth check (list one recent call, unless --no-verify), and store them in ~/.hotato/connections.json with file mode 0600. The credentials stay on this machine and are sent only to the vendor's own API, never to Hotato. After connecting, `hotato scan --from STACK` needs no --api-key. Connectable stacks are the vendor-hosted-recording ones (vapi, twilio, retell, telnyx, bland, elevenlabs, synthflow, millis, cartesia, ultravox, vocode, daily, plivo, genesys, amazon-connect, dialogflow-cx, kore); LiveKit/Pipecat are capture-in-your-infra (use `hotato connect --setup livekit`).
 
 Arguments: `stack`.
 
@@ -4953,8 +4961,8 @@ Flags: `--api-key`, `--account-sid`, `--auth-token`, `--model-id`, `--agent-id`,
 
 Exit codes:
 
-- `0`: credentials stored (0600); a live auth check ran when the stack supports it
-- `2`: usage error, missing credentials, or a failed auth check (nothing stored)
+- `0`: credentials stored (0600), including when the probe was skipped or inconclusive; with --setup, recording instructions printed instead
+- `2`: usage error, missing credentials or authentication rejected (HTTP 401/403)
 
 Example:
 
@@ -4966,13 +4974,13 @@ hotato connect vapi
 
 ## hotato contract
 
-Failure-contract tooling: create a self-contained <id>.hotato bundle from a real call moment (audio, frame evidence, an input-health report, a shareable card, and a CI policy), verify a directory of contracts for CI, inspect one, and pack/unpack the bundle as a single portable archive. See docs/CONTRACTS.md.
+Failure-contract tooling: create a self-contained <id>.hotato bundle from a real call moment (audio, frame evidence, an input-health report, a shareable card, and a CI policy) or verify a directory of contracts for CI. Use pin --inspect, --pack or --unpack for saved bundles. See docs/CONTRACTS.md.
 
 Subcommands: `contract create`, `contract verify`.
 
 Exit codes:
 
-- `2`: no subcommand given (see hotato contract create/verify/inspect/pack/unpack --help)
+- `2`: no subcommand given (see hotato contract create --help or hotato contract verify --help)
 
 Example:
 
@@ -4990,7 +4998,7 @@ Subcommands: `record render`, `record verify`.
 
 Exit codes:
 
-- `2`: no subcommand given (see hotato record render/verify --help)
+- `2`: no subcommand given (see hotato record render --help or hotato record verify --help)
 
 Example:
 
@@ -5002,16 +5010,16 @@ hotato record render result.json --all --out records
 
 ## hotato check
 
-Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. Scoring runs offline; hotato connects only to services you configure.
+Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. With --rank, --top limits the candidates (10 by default, 0 for all); --trust-only --diarize checks mono separation. On a whole-call check, --otel exports findings as OTLP spans. For a local scored report, check WAV --otel FILE --out report.html reads an OpenTelemetry trace instead. Scoring runs offline; hotato connects only to services you configure.
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
-- `1`: with --fail-on LEVEL, an incident at or above that level (critical, or warning) was found; plain check WAV --out also exits 1 on a failed score (default expectation: yield)
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
 - `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
 
 Example:
@@ -5046,7 +5054,7 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-Two modes. hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). Offline; no accuracy percentage anywhere.
+hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). These modes are offline. hotato scan --from STACK downloads recent recordings (default: --since 7d --limit 100) and reports on the folder. There is no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
@@ -5056,7 +5064,7 @@ Exit codes:
 
 - `0`: scanned: one recording's candidate moments were listed (with or without candidates; the count is reported), or a directory's folder health report was written (refused files listed with their reasons, never scored)
 - `1`: folder mode with --against and --fail-on-worse: at least one call is worse than in the earlier run
-- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, or an unusable --against (not a scan envelope or folder, or no call matches by file name)
+- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, failed or empty platform pull, or an unusable --against (not a scan envelope or folder, or no call matches by file name)
 
 Example:
 
@@ -5154,7 +5162,7 @@ Subcommands: `pr comment`.
 
 Exit codes:
 
-- `2`: no subcommand given (see hotato pr create --help or hotato pr comment --help)
+- `2`: no subcommand given (see hotato pr comment --help)
 
 Example:
 
@@ -5172,9 +5180,9 @@ Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`,
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: compared (not a gate by default)
+- `1`: B is worse with --fail-on-worse
+- `2`: unusable input
 
 Example:
 
@@ -5192,9 +5200,9 @@ Subcommands: `cloud serve`, `cloud push`, `cloud admin`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: completed
+- `1`: rejected upload or account check finding
+- `2`: usage or operational error
 
 Example:
 
@@ -5214,9 +5222,9 @@ Flags: `--for`, `--format`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: ready
+- `1`: a requirement for --for is missing
+- `2`: invalid request
 
 Example:
 
@@ -5234,9 +5242,9 @@ Subcommands: `dtmf decode`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: decoded and any expectation matched
+- `1`: digits did not match --expect
+- `2`: bad input
 
 Example:
 
@@ -5254,9 +5262,8 @@ Flags: `--from-prompt`, `--from-call`, `--describe`, `--from-dataset`, `--tools`
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: generated scenarios
+- `2`: bad input or generation failed
 
 Example:
 
@@ -5297,9 +5304,8 @@ Flags: `--contracts`, `--config`, `--agent`, `--proposer`, `--rounds`, `--varian
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: loop completed, whether or not it improved
+- `2`: unusable input or unavailable model
 
 Example:
 
@@ -5317,9 +5323,8 @@ Flags: `--stack`, `--event`, `--call-id`, `--recording-sid`, `--allow-mono`, `--
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: listed candidates (possibly none)
+- `2`: unusable input, fetch error or unscorable recording
 
 Example:
 
@@ -5337,9 +5342,9 @@ Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `jud
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: completed (rubrics advisory by default)
+- `1`: assertion failure or gated rubric failure
+- `2`: unusable input or judge unavailable
 
 Example:
 
@@ -5358,9 +5363,9 @@ Subcommands: `load telephony`, `load caller`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: limits held, or package verified (verify only)
+- `1`: run failed a declared limit
+- `2`: refused, inconclusive or failed verification
 
 Example:
 
@@ -5378,9 +5383,9 @@ Subcommands: `mock init`, `mock serve`, `mock calls`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: completed
+- `1`: expected tool not called
+- `2`: bad input
 
 Example:
 
@@ -5400,9 +5405,8 @@ Subcommands: `models list`, `models pull`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: listed or pulled models
+- `2`: bad input or unavailable model
 
 Example:
 
@@ -5420,9 +5424,9 @@ Subcommands: `monitor run`, `monitor test-alert`, `monitor pin`, `monitor promot
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: completed or stopped
+- `1`: test alert delivery or cluster promotion failed
+- `2`: invalid configuration or unusable input
 
 Example:
 
@@ -5440,9 +5444,8 @@ Subcommands: `persona build`, `persona list`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: listed choices or built a persona
+- `2`: unknown choice or bad input
 
 Example:
 
@@ -5483,9 +5486,8 @@ Subcommands: `release compare`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: compared, even with an empty side
+- `2`: unusable input or registry
 
 Example:
 
@@ -5503,9 +5505,8 @@ Subcommands: `scenario init`, `scenario generate`, `scenario validate`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: created or validated scenarios
+- `2`: bad input or generation failed
 
 Example:
 
@@ -5526,9 +5527,9 @@ Flags: `--list`, `--init`, `--example`, `--force`, `--matrix`, `--conversation-t
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: simulation validated or chat completed
+- `1`: invalid simulation or scored matrix failure
+- `2`: bad input, missing extra, refused egress or withheld verdict
 
 Example:
 
@@ -5546,9 +5547,9 @@ Subcommands: `suite run`.
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: scored without failure
+- `1`: a test failed
+- `2`: unusable input, withheld verdict or no checks scored
 
 Example:
 
@@ -5568,9 +5569,9 @@ Flags: `--port`, `--dir`, `--host`, `--no-open`, `--demo`, `--watch`, `--no-stor
 
 Exit codes:
 
-- `0`: pass
-- `1`: a check failed
-- `2`: refused: bad input or a missing extra
+- `0`: completed
+- `1`: report rejected on import
+- `2`: unusable input or configuration
 
 Example:
 
@@ -5810,7 +5811,7 @@ collaboration, a persistent searchable trace explorer with saved views,
 built-in dataset and prompt management, or vendor-operated execution at high
 concurrency. hotato is deliberately local and CLI-first; those surfaces are
 limited today. The two compose: pass a hosted platform's OTel export to
-`hotato check --otel` and keep the deterministic test and release-evidence
+`hotato check call.wav --otel` and keep the deterministic test and release-evidence
 layer on your own machine.
 
 ## The layer hotato is not
@@ -6467,14 +6468,15 @@ How to read the tables:
 
 ## Runs entirely on your machine
 
-These open no connection of their own: `check` (without `--otel`), `pin`,
+These open no connection of their own: local `check` (without OTLP export, live config or hosted diarization), local `pin`,
 `prove` (without `--replay-agent`), `scan` on a folder, `init`, `dtmf`,
-`persona`, `scenario`, `suite run`, `mock` without `--host`, `doctor`, and
-`judge` with the default local model. The core imports only the Python
+`persona`, `scenario validate`, `suite run`, `mock init`, `mock calls` and
+`judge assert`. The core imports only the Python
 standard library.
 
-The model server is local by default. `llm.py` talks to Ollama or a llama.cpp
-server on `127.0.0.1` and refuses any other host.
+`mock serve` listens on `127.0.0.1` by default. `doctor` can probe a model
+server and `judge run` contacts one. The default is local; see the model
+opt-ins below.
 
 ## Reaches a service because that is the command's job
 
@@ -6487,13 +6489,13 @@ server on `127.0.0.1` and refuses any other host.
 | `candidate.py` | A Vapi assistant fetch when you bind a candidate with an assistant id and key | Off. One GET through `capture.py`. |
 | `importers/_common.py` | `import VENDOR --api` reads your tests from the vendor's API (Bluejay, Roark, Coval, Vapi, ElevenLabs, Cekura) with the key in its environment variable. | Off. Without `--api` the import reads a file you already hold and makes no call. GETs only, through `capture.py`; the key goes only to the vendor's API host or `--base-url` (https, or http to localhost) and is never printed. |
 | `ingest.py` | `hotato ingest --stack S --event PAYLOAD.json` | Off. It is not a server: you call it once per webhook event. It downloads the `recording_url` in an event only over http(s) and only when the host passes the private-host check (no private, loopback or metadata addresses) and, if `HOTATO_INGEST_ALLOWED_HOSTS` is set, is on that list. A LiveKit or Pipecat event reads a local file inside `HOTATO_INGEST_DIR`. |
-| `inspectcfg.py` | The hidden `plan --assistant-id` path that reads one Vapi or Retell assistant config (GET only) | Off. No public command starts it. |
+| `inspectcfg.py` | The `check --fix-plan RESULT --assistant-id ID` or `--agent-id ID` path that reads one Vapi or Retell assistant config (GET only) | Off unless requested. |
 | `monitor.py` | `monitor run --stack STACK` pulls new calls through `capture.py`. An alert goes out only when a rule fires and you set that destination. | A rule that names a channel with no destination is refused (exit 2) before the first cycle. |
 | `notify.py` | One POST per fired alert to a Slack, Teams, JSON webhook or PagerDuty destination: `--slack-webhook-url`, `--teams-webhook-url`, `--webhook-url`, `--pagerduty-routing-key`, or the matching `HOTATO_*` variable | Off. What leaves is the call id, rule id, score, incident kinds with timing numbers and a report path or link. Audio, credentials and transcript text stay out. A failed delivery never changes the exit code. |
 | `monitor.py` (email) | `--email-to` or `HOTATO_ALERT_EMAIL_TO`, with `HOTATO_SMTP_HOST` and `HOTATO_SMTP_FROM` set | Off. Every send upgrades to STARTTLS with a verified certificate before login, and a server without STARTTLS fails the delivery. `monitor test-alert` sends one labelled test per channel only when you run it. |
 | `telephony.py` | `load telephony run PLAN.json` with a Twilio, Vapi, Retell or Telnyx provider in the plan | Off. A plan with a real provider must declare its billable limits (calls, cost, allowed destinations). Credentials come from your environment. Fixed HTTPS origins, no redirects, no proxy. The `local` provider opens nothing. |
 | `call_runtime.py` | A SIPp target in a load plan | Loopback only. A remote target needs `allow_remote`, an IP allowlist and an acknowledgement in the plan. |
-| `websocket_transport.py`, `replay.py`, `replay_stacks.py` | `prove --replay-agent` or `pin --replay-agent` with a `ws://` or `wss://` target (LiveKit and Pipecat targets included) | A loopback target needs nothing. A remote target is refused unless you pass `--replay-allow-remote`. |
+| `websocket_transport.py`, `replay.py`, `replay_stacks.py` | `prove --replay-agent` or `contract verify --replay --agent` with a `ws://` or `wss://` target (LiveKit and Pipecat targets included) | A loopback target needs nothing. A remote target is refused unless you pass `--replay-allow-remote`. |
 | `replay_vapi.py`, `replay_hosted.py` | `contract verify --replay --agent vapi:<assistantId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one paid Vapi call per contract and sends the pinned caller audio to `api.vapi.ai` with your `VAPI_API_KEY` or `hotato connect vapi` key. `--replay-max-calls` (default 20) caps the calls. No redirects, no proxy. `HOTATO_VAPI_API_BASE` is accepted for loopback hosts only. |
 | `replay_elevenlabs.py`, `replay_hosted.py` | `contract verify --replay --agent elevenlabs:<agentId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one billed ElevenLabs conversation per contract and sends the pinned caller audio to `api.elevenlabs.io` (or the regional host you name in `HOTATO_ELEVENLABS_REGION`) with your `ELEVENLABS_API_KEY` or `hotato connect elevenlabs` key. Built from ElevenLabs' documentation and not run against a live account. `--replay-max-calls` (default 20) caps the calls of a whole run, `vapi:` and `elevenlabs:` together. No redirects, no proxy. `HOTATO_ELEVENLABS_API_BASE` is accepted for loopback hosts only. |
 | `livekit_session.py` | A `livekit:` replay target, or `load caller run` against a LiveKit room, with `hotato[livekit]` installed | Loopback unless `--replay-allow-remote` or `--allow-remote` is passed. |
@@ -6508,14 +6510,14 @@ server on `127.0.0.1` and refuses any other host.
 | `cloud_cli.py` | `hotato cloud push --url URL` (or `HOTATO_CLOUD_URL`) | Off. Posts results only to the team server you name. |
 | `state_adapter.py` | A library call to `load_state_adapter` with an `http` adapter or a `sql` adapter over a network DSN. No command does this: `suite run` uses the local mock. | The config must set `egress_opt_in: true`, or the load is refused before any connection. |
 | `drive.py` | A library call to `place_call_twilio`, `place_call_telnyx` or `place_call_vapi`, which places a real, billable call. No command calls it. | Refused before any request unless `HOTATO_DRIVE_OPT_IN=1` is set, and it needs real credentials. |
-| `integrations/otel.py`, `cli.py` | `check --otel`, `HOTATO_OTEL_EXPORT=1`, or `report.to_otel()` (`cli.py` only checks that the extra is installed) | Off. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never sends. One trace per call with incident kinds and timing numbers, never audio or transcript. See [`OTEL-EXPORT.md`](OTEL-EXPORT.md). |
+| `integrations/otel.py`, `cli.py` | `check WAV --otel`, `HOTATO_OTEL_EXPORT=1`, or `report.to_otel()` | Off. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never sends. One trace per call with the file name, incident kinds and timing numbers, never audio or transcript. `check WAV --otel FILE --out report.html` reads a local trace instead. See [`OTEL-EXPORT.md`](OTEL-EXPORT.md). |
 
 ## The model endpoint
 
 | Module | Turned on by | Default |
 |---|---|---|
-| `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge --judge-egress-opt-in`. No proxy, no redirect to another host. |
-| `rubric.py` | `judge --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
+| `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge run --judge-egress-opt-in`. No proxy, no redirect to another host. |
+| `rubric.py` | `judge run --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 | `sim_test.py` | The caller and judge model of `generate --llm` and the simulated-call judge (`HOTATO_JUDGE_PROVIDER` of `openai`, `anthropic` or `gemini`) | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 
 ## Model downloads
@@ -6634,7 +6636,7 @@ Every artifact above is re-derivable from a command:
 
 ```bash
 hotato check --demo --all --format text          # the two bundled failures
-hotato check FILE.wav --expect yield  # diff two runs, get nothing
+hotato check FILE.wav --onset 2.4 --expect yield  # diff two runs, get nothing
 hotato check FILE.wav --trust-only               # the refusal contract, live
 ```
 
@@ -7540,7 +7542,7 @@ Built by **composition**, adding only a per-stack webhook parser:
 parse the webhook payload   ->  extract the call id / recording locator
 fetch the recording         ->  hotato.capture (the SAME fetch the adapters use)
 scan for candidates         ->  hotato.scan (no labels, no verdict)
-write a candidate report     ->  JSON always; --out an HTML report (optional)
+write a candidate report     ->  text by default; --format json for JSON; --out for HTML
 ```
 
 ## How it runs
@@ -7554,13 +7556,9 @@ write a candidate report     ->  JSON always; --out an HTML report (optional)
 ## Contract
 
 ```
-hotato ingest --stack {vapi|retell|twilio|livekit|pipecat} \
-    (--event PAYLOAD.json | --call-id ID | --recording-sid RE...) \
-    [--out report.html] [--format text|json] [--allow-mono] [--top N] [--min-gap S]
-
-hotato ingest --stack deepgram --event EVENTS.jsonl \
-    (--stereo CALL.wav | --caller CALLER.wav --agent AGENT.wav) \
-    [--keep DIR] [--out report.html] [--format text|json] [--top N] [--min-gap S]
+hotato ingest --stack vapi --event PAYLOAD.json --out report.html --format json --top 5 --min-gap 2
+hotato ingest --stack deepgram --event EVENTS.jsonl --stereo CALL.wav --keep calls/
+hotato ingest --stack deepgram --event EVENTS.jsonl --caller CALLER.wav --agent AGENT.wav
 ```
 
 - **Exit 0** -- ran (candidates reported, possibly zero).
@@ -7568,7 +7566,7 @@ hotato ingest --stack deepgram --event EVENTS.jsonl \
   recording, for example, which can't attribute overlap to caller vs
   agent). Never a pass/fail.
 
-`--format` controls stdout (`text` listing, or `json` candidates capped by
+`--format` controls stdout (`text` listing by default, or `json` candidates capped by
 `--top`). `--out` additionally writes an HTML report with every
 candidate. A webhook payload is **untrusted DATA**: `ingest` reads only
 the named locator fields.
@@ -7689,7 +7687,7 @@ See [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) for the full loop.
 
 Discovery needs one party per channel to attribute overlap. `--allow-mono`
 (or `HOTATO_ALLOW_MONO=1`) lets the *fetch* pull a mono-only recording on
-retell/twilio (matching `hotato scan --from`), but a mono mix still reports
+Retell/Twilio for `ingest` (unlike `scan --from` on those stacks), but a mono mix still reports
 **not-scorable** (exit 2): overlap can't split between caller and agent.
 Record dual-channel for candidates.
 
@@ -7740,7 +7738,7 @@ uses `generic`.
 | :-- | :-- | :-- |
 | `livekit` | `livekit-agents`, `livekit`, `@livekit/agents` | `hotato-output/livekit-*.wav`, kept by `assert_turn_taking(session)` from `hotato.integrations.livekit` |
 | `pipecat` | `pipecat-ai` | `recordings/**/*.wav`, written by `hotato.integrations.pipecat.recorder(...)` in the pipeline |
-| `vapi`, `retell`, `twilio`, `telnyx` | `vapi-server-sdk`, `@vapi-ai/server-sdk`, `retell-sdk`, `twilio`, `telnyx` | `recordings/**/*.wav`, fetched by `hotato scan --from <stack> --out recordings` |
+| `vapi`, `retell`, `twilio`, `telnyx` | `vapi-server-sdk`, `@vapi-ai/server-sdk`, `retell-sdk`, `twilio`, `telnyx` | `recordings/**/*.wav`, fetched by `hotato scan --from <stack> --dir recordings` |
 | `elevenlabs` | `elevenlabs`, `@elevenlabs/elevenlabs-js` | `recordings/**/*.wav` recorded two-channel by your own client; one-channel files are skipped |
 | `deepgram` | `deepgram-sdk`, `@deepgram/sdk` | `recordings/**/*.wav`, the agent process's caller and playback streams as one two-channel WAV |
 | `generic` | (fallback) | `recordings/**/*.wav`, any two-channel WAV (caller channel 0, agent channel 1) |
@@ -7798,7 +7796,7 @@ This page lists the voice platforms hotato covers and how a call on each one
 gets into hotato. It covers agent platforms, telephony and contact-centre
 (CCaaS) systems, and realtime speech APIs. Each row says how calls arrive and
 whether the two voices come on separate channels. hotato's timing scores need
-separate channels; one mixed channel still scores behind `--allow-mono`, but
+separate channels; one mixed channel can still be analyzed, but
 its timing is only indicative.
 
 Commands and environment variables for each platform are in
@@ -7825,8 +7823,11 @@ Commands and environment variables for each platform are in
 ## Coverage table
 
 Channels: **dual** means separate caller and agent channels in a documented
-order. **mixed** means one channel, or two channels in an undocumented order,
-scored behind `--allow-mono`.
+order. **mixed** means one channel, or two channels in an undocumented order.
+Treat timing as indicative until the channel order is known.
+Mixed stacks require `--allow-mono` for `monitor run`.
+For `scan --from`, Bland, ElevenLabs, Synthflow, Millis and Cartesia imply it;
+the other mixed stacks require it explicitly.
 
 | Platform | hotato | Channels |
 |---|---|---|
@@ -7837,7 +7838,7 @@ scored behind `--allow-mono`.
 | Pipecat | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
 | Bland | pull `bland` | mixed |
 | Synthflow | pull `synthflow` | mixed |
-| Twilio | pull `twilio`, `drive` | dual |
+| Twilio | pull `twilio`, Python `hotato.drive` | dual |
 | Plivo | pull `plivo` | mixed (stereo, order undocumented) |
 | Daily | pull `daily` | mixed |
 | OpenAI Realtime (and SIP) | live hook `openai-realtime`; SIP calls by phone number | dual |
@@ -7940,7 +7941,7 @@ The record is a plain JSON transcript file you can read next to the score.
 
 ## Hosted Vapi and Retell: proving a fix
 
-By itself, `hotato prove` re-scores the recording a contract was pinned from.
+Without replay, `hotato prove --contracts contracts/` re-scores the recording a contract was pinned from.
 
 On Vapi, add `--replay-agent vapi:<assistantId> --replay-allow-remote` with your
 key in `VAPI_API_KEY`: it replays the pinned caller against your assistant and
@@ -7970,7 +7971,7 @@ If the record fetch fails, the audio is still kept and the pull entry
 carries `record_error`.
 
 ElevenLabs serves one combined MP3 per conversation, with no separate caller
-and agent channels. That is why `--allow-mono` is required, and timing on it
+and agent channels. On this stack `scan --from` implies `--allow-mono`, and timing on it
 is indicative only. The ElevenLabs API reference for `GET /v1/convai/conversations/{id}/audio` lists the conversation id as its only parameter and describes no per-party channels or stereo option (checked 8 Dec 2026); if that changes, the pull can write a two-channel file. The file is saved as `.mp3`, and hotato reads it
 through ffmpeg.
 
@@ -7994,8 +7995,8 @@ Nothing touches the network.
 | Variable | Needed for |
 | --- | --- |
 | `TELNYX_API_KEY` | every call (Bearer) |
-| `TELNYX_CONNECTION_ID` | `drive` only: the TeXML Application id the call is placed through |
-| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | `drive` only, or `--to` / `--from` |
+| `TELNYX_CONNECTION_ID` | Python `hotato.drive` only: the TeXML Application id the call is placed through |
+| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | Python `hotato.drive` only, not CLI options |
 
 Pull recordings you already have:
 
@@ -8006,8 +8007,8 @@ hotato scan --from telnyx --since 1d
 
 Record calls with `RecordingChannels=dual` (TeXML) or `record_channels=dual`
 (Call Control). hotato downloads the WAV and checks that it has 2 channels.
-A single-channel recording is refused unless you pass `--allow-mono`. If the
-parties come out swapped, score with `--caller-channel 1 --agent-channel 0`.
+A single-channel Telnyx recording is refused even with `--allow-mono`. If the
+parties come out swapped, use `hotato check call.wav --caller-channel right`.
 
 ## More platforms pulled from their APIs
 
@@ -8017,11 +8018,11 @@ the credentials and saves them in `~/.hotato/connections.json` (mode 0600).
 Then run `hotato scan --from <stack>`. To fetch one call by its id, add
 `--call-id ID`.
 
-Most of these platforms do not document which party is on which channel, so
-their recordings score as one mixed channel. That needs `--allow-mono`, and
-the timing is indicative. Amazon Connect is the exception: it documents a
-stereo layout, so its recordings are checked for two channels and scored as
-dual.
+All eight except Amazon Connect need `--allow-mono` because the channel
+order is undocumented. The flag permits the download; it does not downmix
+the file. The folder report scores the channels it finds. Treat timing as
+indicative until you confirm who is on each channel. Amazon Connect
+documents its stereo layout and its recordings are checked for two channels.
 
 | Stack | Variables | Channels | Call record |
 |---|---|---|---|
@@ -8062,7 +8063,7 @@ Platform notes:
   `s3:GetObject` on the recordings bucket and `kms:Decrypt` on its key. The
   customer is on the left channel and the agent on the right, which is
   hotato's default order. An IVR or bot recording puts the customer on the
-  right: score it with `--caller-channel 1 --agent-channel 0`.
+  right: use `hotato check call.wav --caller-channel right`.
 - **Dialogflow CX**: the access token comes from
   `gcloud auth print-access-token` and lasts about an hour. Audio is read from
   the agent's audio export bucket. A `.mulaw` export is decoded to a 16-bit
@@ -8139,10 +8140,10 @@ FILE: docs/INVESTIGATE.md
 Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
-turn each one into a signed, CI-ready contract.
+turn each one into a CI-ready contract (signed only with a signing key).
 
 ```bash
-hotato pin --promote <candidate_ref> --expect yield|hold
+hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 ```
 
 The one decision that stays with you: which candidate is a bug, and whether
@@ -8157,28 +8158,27 @@ hotato check call.wav --rank                        # a local WAV
 hotato check --rank --stack vapi --call-id abc123    # or pull live
 ```
 
-Give it a local `SOURCE` path, or `--stack`/`--call-id`, never both. Stacks:
-`vapi`, `twilio`, `retell`, `bland`, `elevenlabs`, `synthflow`, `millis`,
-`cartesia`. LiveKit and Pipecat capture in your own infra: run `hotato connect
+Give it a local `SOURCE` path, or `--stack`/`--call-id`, never both.
+`--stack` takes the [pull stacks](CONNECT.md), including Telnyx and the
+[additional adapters](INTEGRATIONS.md). LiveKit and Pipecat capture in your own infra: run `hotato connect
 --setup <name>` and pass the resulting WAV as `SOURCE`. `--allow-mono`
 accepts a mono/mixed recording, but a summed channel can't score separated
 candidates.
 
 Flags: `--min-gap` (min. gap in seconds to surface, default `2.0`), `--top`
-(candidates shown, default `10`, `0` = all), `--caller-channel` /
+(candidate limit, default `10`, `0` = all), `--caller-channel` /
 `--agent-channel`, `--state PATH` (default `.hotato/investigate-state.json`).
 
 ### What it reports
 
-```
-hotato check --rank: call.wav
-  capture origin: operator-asserted local file (call.wav)
-  input health: <trust recommendation>
-  verdict path: eligible (a labeled event here can carry a yield/hold verdict)
-  N candidate moment(s) (showing N):
-    [1] t=42.18s <kind>  <durations>
-        label: hotato pin --promote .hotato/investigate-state.json#1 --expect yield|hold
-  state remembered at: .hotato/investigate-state.json
+The text report highlights one candidate and prints its `pin` command,
+capture origin, input health and verdict status. Use the rank in that
+command: the highlighted moment need not be `#1`. `--all` shows the
+other candidates up to `--top`. JSON output also respects `--top`;
+the state file keeps every candidate.
+
+```bash
+hotato check call.wav --rank --all --top 0
 ```
 
 ## Capture origin: tracked every run
@@ -8207,7 +8207,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato analyze` / `hotato scan` use, so it's a
+written) in the same shape `hotato analyze` uses, so it's a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract
@@ -8252,7 +8252,7 @@ machine unless you pull it from your own stack
 
 `hotato pin`:
 
-- **`0`** -- a signed, CI-ready contract was written.
+- **`0`** -- a CI-ready contract (signed only with a signing key) was written.
 - **`2`** -- usage error (a bad `--expect`, a bad candidate ref, an
   unresolved source, an existing contract without `--force`), or not
   scorable.
@@ -8332,7 +8332,7 @@ FILE: docs/LATENCY-STAGES.md
 
 # Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
-`hotato check call.wav --otel FILE` reads the OpenTelemetry trace of the same
+`hotato check call.wav --otel FILE --out report.html` reads the OpenTelemetry trace of the same
 call and breaks every turn's response latency into its pipeline stages: speech
 to text (STT), the end-of-turn decision (turn detection), the LLM's time to
 first token and total time, the TTS time to first byte, and the end-to-end
@@ -8343,8 +8343,8 @@ on, and the OpenTelemetry GenAI realtime spans. It works offline and only reads
 the file.
 
 ```bash
-hotato check call.wav --otel trace.json            # raw OTel file
-hotato check call.wav --trace voice_trace.jsonl    # a hotato.voice_trace.v1 file
+hotato check call.wav --otel trace.json --out report.html  # raw OTel file
+hotato check call.wav --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
 ```
 
 ## Input
@@ -8354,12 +8354,18 @@ hotato check call.wav --trace voice_trace.jsonl    # a hotato.voice_trace.v1 fil
   exporter writes; the lines are merged);
 - hotato's bridge JSONL (one `{"type": ..., "start_sec": ...}` span per line).
 
-`--otel` parses the file in memory with the redaction defaults on.
+Use the scored report form shown above for local trace input. On a plain
+whole-call check, `hotato check call.wav --otel` instead
+[exports spans](OTEL-EXPORT.md). Adding a file to that command without
+`--out` is a usage error (exit 2). Don't combine `--otel FILE` with
+`--trace`, `--fail-on`, or platform advice flags such as `--platform`.
+The report reads the trace in memory with redaction on. It scores a single
+moment (default expectation `yield`), so a failed score exits 1.
 
 ## Output
 
 The HTML report adds a "Per-stage latency" table (stage, P50, P95, n) to its
-forensic analysis section, and the JSON envelope carries the same table under
+forensic analysis section, and the in-memory report envelope carries the same table under
 `forensic.latency_stages`. The table is context next to the timing verdict:
 talk-over, time to yield, and PASS/FAIL do not change with it. A trace without
 recognized stage spans gets no table. Pipecat emits no turn-detection span, so
@@ -8443,7 +8449,7 @@ FILE: docs/LOAD.md
 `hotato load` runs a declared workload against a voice agent and judges it against declared limits: how many calls at once, how fast calls arrive, how the stages ramp, the latency percentiles, and the failure rate. It needs no install beyond hotato.
 
 ```
-hotato load caller run PLAN.json --out DIR --target-ws ws://127.0.0.1:8765/ [--allow-remote]
+hotato load caller run PLAN.json --out DIR --target-ws ws://127.0.0.1:8765/
 hotato load caller verify DIR
 hotato load telephony run PLAN.json --out DIR
 hotato load telephony verify DIR
@@ -8456,7 +8462,7 @@ hotato load telephony verify DIR
 
 A run writes one package: `summary.json` (or `result.json` for `caller`) with per-stage and total counts, p50, p95 and max for scheduling delay, creation and terminal time, the dropped-start rate and the completion rate, plus one child package per started call and an HTML report. `verify` recomputes every number and the verdict from the children, offline.
 
-Exit codes: 0 every declared limit held, 1 a limit failed, 2 the plan was refused, the package did not verify, or no limit was declared (a run with no limits is inconclusive).
+`run` exit codes: 0 every declared limit held, 1 a limit failed, 2 the plan was refused, the package did not verify, or no limit was declared (a run with no limits is inconclusive). `verify` checks integrity, not whether the workload passed: 0 for a verified package, 2 otherwise.
 
 Remote targets need `--allow-remote` and a `safety.remote_execution` block (endpoint, `max_calls`, `external_cost_state`, and the fixed acknowledgement phrase `I_ACCEPT_REMOTE_CALL_SIDE_EFFECTS_AND_UNOBSERVABLE_EXTERNAL_COST`). A `--target-ws` that is not a loopback address, run without `--allow-remote`, is refused before any call is scheduled: exit 2, no package written. Header secrets come only from `--header-env HEADER=ENV_VAR`; they are never written to a package. A concurrent load over one LiveKit room is not supported; use a sidecar.
 
@@ -9586,8 +9592,12 @@ This page shows how to send hotato's findings for a call to an
 OpenTelemetry endpoint, so they sit next to your agent's own traces in
 Langfuse, Arize Phoenix, LangSmith, Braintrust or any OTLP collector. Export is opt-in
 per run. It sends timing findings and the recording's file name. Audio and
-transcripts stay on your machine. (Reading OTel traces INTO hotato is a
-separate feature: `docs/OTEL.md`.)
+transcripts stay on your machine.
+
+For export, `--otel` takes **no file**. To read a trace instead, use
+`hotato check call.wav --otel trace.json --out report.html`.
+That [local report](LATENCY-STAGES.md) does not send spans or need the
+exporter extra.
 
 ```bash
 pip install 'hotato[otel]'        # opentelemetry-sdk + OTLP/HTTP exporter (Apache-2.0)
@@ -9597,7 +9607,7 @@ pip install 'hotato[otel]'        # opentelemetry-sdk + OTLP/HTTP exporter (Apac
 
 | Where | How |
 | --- | --- |
-| CLI | `hotato check call .wav --otel` (or `HOTATO_OTEL_EXPORT=1`), optional `--otel-endpoint URL` |
+| CLI | `hotato check call.wav --otel` (or `HOTATO_OTEL_EXPORT=1`), optional `--otel-endpoint URL` |
 | Python | `report.to_otel()` on a turn-taking report, or `hotato.integrations.otel.export_report(result)` |
 | Pytest | `check_recording(path).to_otel()` before `.assert_ok()` |
 
@@ -9684,7 +9694,7 @@ call's real start instead, so the spans line up with the agent's own trace.
 
 ## Delivery
 
-`hotato check --otel` prints the trace id and the endpoint it handed the
+`hotato check call.wav --otel` prints the trace id and the endpoint it handed the
 spans to. The OpenTelemetry SDK logs a delivery error (a wrong key, an
 unreachable host) rather than raising it, so check the tool's UI or the
 logged warning when a trace does not appear. `docs/EGRESS.md` lists this
@@ -9810,7 +9820,7 @@ One interrupted turn, as OTLP/JSON (abridged):
 
 ## 5. Reading existing traces: the dialect mapping
 
-`hotato check --otel` reads a standard OTLP/JSON export from any of the
+`hotato check call.wav --otel trace.json --out report.html` reads a standard OTLP/JSON export from any of the
 conventions below. Each span goes through three tables, kept as data in
 [`src/hotato/otel_dialects.py`](../src/hotato/otel_dialects.py), read top to
 bottom, first match wins:
@@ -9848,8 +9858,8 @@ Fields:
 
 | Field | Written as | Read from, first match wins |
 | --- | --- | --- |
-| Input (content) | removed unless `--include-text` | `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.prompt.{n}.content`, `gen_ai.prompt`, `llm.input_messages.{n}.message.content`, `input.value`, `traceloop.entity.input`, `ai.prompt.messages`, `ai.prompt`, `ai.toolCall.args`, `pydantic_ai.all_messages`, `all_messages_events`, `tool_arguments`, `lk.user_input`, `lk.chat_ctx`, `lk.input_text`, `messages`, `text` (tts spans only) |
-| Output (content) | removed unless `--include-text` | `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.completion.{n}.content`, `gen_ai.completion`, `llm.output_messages.{n}.message.content`, `output.value`, `traceloop.entity.output`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.toolCall.result`, `final_result`, `tool_response`, `lk.response.text`, `lk.user_transcript`, `transcript`, `output` |
+| Input (content) | removed unless `include_text=True` | `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.prompt.{n}.content`, `gen_ai.prompt`, `llm.input_messages.{n}.message.content`, `input.value`, `traceloop.entity.input`, `ai.prompt.messages`, `ai.prompt`, `ai.toolCall.args`, `pydantic_ai.all_messages`, `all_messages_events`, `tool_arguments`, `lk.user_input`, `lk.chat_ctx`, `lk.input_text`, `messages`, `text` (tts spans only) |
+| Output (content) | removed unless `include_text=True` | `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.completion.{n}.content`, `gen_ai.completion`, `llm.output_messages.{n}.message.content`, `output.value`, `traceloop.entity.output`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.toolCall.result`, `final_result`, `tool_response`, `lk.response.text`, `lk.user_transcript`, `transcript`, `output` |
 | Response model | `gen_ai.response.model` | `gen_ai.response.model`, `ai.response.model` |
 | Request model | `gen_ai.request.model` | `gen_ai.request.model`, `ai.model.id`, `llm.model_name`, `model_name` |
 | Provider | `gen_ai.provider.name` | `gen_ai.provider.name`, `gen_ai.system`, `ai.model.provider`, `llm.provider`, `llm.system` |
@@ -9879,14 +9889,14 @@ Fields:
 
 **Content.** Input and output fields are conversation content. By default
 every content attribute of every dialect is removed on ingest, and the span
-gets `hotato.content.redacted` = `true`. `--include-text` keeps them. The
+gets `hotato.content.redacted` = `true`. `include_text=True` in the Python `hotato.trace.load_otel_trace` API keeps them; the CLI has no such option. The
 console's OTLP receiver removes the same keys, always.
 
 **Tool outcomes.** An unset span status says nothing about completion. An
 `exception` event then counts against the invocation. Explicit OK means that
 an exception event alone was handled. OK does not override `error.type` or
 other independent failure evidence. ERROR always counts as a failed
-invocation. The error status message is kept only with `--include-text`.
+invocation. The error status message is kept only with `include_text=True`.
 An expected business refusal is different from an invocation error.
 
 A missing or hidden result or required argument leaves `tool_result`
@@ -9917,7 +9927,7 @@ recognized stages ([`LATENCY-STAGES.md`](LATENCY-STAGES.md)).
 
 * Emit `voice.turn` spans with the section 2 attributes, or put the
   `hotato.voice.latency.*` attributes on your own STT, LLM and TTS spans.
-  `hotato check --otel` reads them after every framework-specific name.
+  `hotato check call.wav --otel trace.json --out report.html` reads them after every framework-specific name.
 * Keep durations in seconds and leave out what you did not measure.
 * Name the scope `hotato.voice` with the convention version you follow.
 * These conventions are written to be proposed upstream as an OpenTelemetry
@@ -10708,11 +10718,10 @@ envelope a scoring run emits, with the method exposed at every layer.
 
 One command: pass a recording and it scores that; pass `--demo` and it
 scores the call bundled in the install. Either way it writes a
-self-contained HTML report and opens it in your browser -- on a headless
-box, it prints the path instead.
+self-contained HTML report and prints its path. Open the file in a browser.
 
 ```bash
-uvx hotato check call.wav     # score your call, open the report
+uvx hotato check call.wav     # score your call, print the report path
 uvx hotato check --demo       # the bundled call, same flow
 ```
 
@@ -10740,7 +10749,8 @@ uvx hotato check call.wav --format md --out report.md
 ```
 
 A report written with `--out` carries the timelines and numbers, not the
-audio.
+audio, unless you request `--embed-audio` for HTML. Unlike plain `check`,
+these commands score a moment (default `yield`): a failed score exits 1.
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -10847,7 +10857,8 @@ carries it. The Failure Record keeps its own footer, which has no link.
 
 ## CSV export: research-grade CSVs
 
-`hotato check --format csv` scores a recording exactly like a plain check,
+`hotato check call.wav --format csv --out research/` scores one moment
+(default `yield`), not the whole-call incident list,
 and writes three files into a directory:
 
 ```bash
@@ -11022,7 +11033,7 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 | Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
-| Audio leaving your machine | opt-in paths only: the hosted diarizer (library use, behind `egress_opt_in=True`) | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
+| Audio leaving your machine | opt-in paths include hosted diarization and remote replay | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
 | Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
@@ -11055,18 +11066,16 @@ system you named, or add a flag that does:
 | What you run | What it reaches | What leaves |
 |---|---|---|
 | `scan --from STACK`, `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
-| `inspect --stack vapi\|retell` | your voice platform's API, read only | a request for the assistant's turn-taking config |
-| `ingest` (a webhook worker you host) | inbound calls from your voice platform; outbound only to download the recording an event names | the download request |
-| `apply --clone --yes` | your voice platform's API | a request to create a staging copy of the assistant; without `--yes` it is a dry run |
-| `issue create --yes`, `pr create --yes` | GitHub, through your own `gh` login; without `--yes` they are dry runs | the issue or pull request you asked for |
+| `check WAV --from vapi --agent-id ID` | voice platform API | read-only configuration request |
+| `ingest` | recording provider | request to download a recording |
+| `prove --contracts DIR --replay-agent TARGET` | the replay target | pinned caller audio; hosted replay needs `--replay-allow-remote` |
 | `monitor run` alerts, `monitor test-alert` | the Slack, PagerDuty or webhook destination you set | call id, rule, agent, score, incident kinds and timing numbers, a report path or link; never audio, credentials or transcript text |
-| `--notify URL` on `sweep` or `fleet run` | the webhook you name | counts, top candidate moments (id, kind, timing numbers) and local artifact paths |
+| `check WAV --otel` | OTLP endpoint | recording file name, incident kinds and timing numbers |
 | `--notify URL` on `contract verify` | the webhook you name | pass and fail counts and the failing contracts' ids and timing numbers; no file paths |
-| `test run --state F` with an `http` or `sql` adapter | your own system of record; needs `egress_opt_in: true` in the state config | the lookup each state assertion needs |
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
-| `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
-| the pyannoteai diarizer (library use) | the hosted diarization service; needs `egress_opt_in=True` | the mono recording |
-| placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
+| `judge run --judge SPEC` with a non-local endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
+| `--diarize --diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
+| placing a test call via the Python library (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
 turned off. Standard proxy variables are honoured; `HOTATO_NO_PROXY=1` ignores
@@ -11141,12 +11150,11 @@ The release steps are listed in
 
 The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
 
-1. **You apply every production change yourself.** `plan` and `patch` produce
-   a proposal; `apply` runs on a fresh staging clone and is a dry run by
-   default. No command pushes to production on its own.
-2. **Recordings stay on your machine.** Audio moves from your voice platform to
-   your disk only when you run `scan --from STACK`. The one exception
-   is the hosted diarizer (library use), which needs `egress_opt_in=True`.
+1. **You apply every production change yourself.** `check --fix-plan RESULT`
+   proposes changes. No command pushes them to production.
+2. **Local scoring needs no upload.** Vendor pulls download audio. Hosted
+   diarization and remote replay can send audio off-box with explicit opt-in.
+   See [EGRESS.md](EGRESS.md) for destinations and conditions.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.
@@ -12122,7 +12130,7 @@ no model writes its words and nothing here calls a language model.
 
 ## Keypad presses and IVR menus
 
-`hotato persona build --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
+`hotato persona build keypad-caller --dtmf 4821#@1.0 --ivr-path 1,3 --ivr-at 2.5` writes the
 presses into the persona (`DIGITS@SECONDS`, repeatable). With `--audio` they are
 rendered as ITU-T Q.23 tones. `hotato dtmf decode caller.wav --expect 4821#`
 reads the keys back out of a recording with a Goertzel detector (exit 1 when the
@@ -12148,8 +12156,8 @@ the docs assume already exist.
 hotato init starter --stack vapi --out .
 ```
 
-`--stack` is one of `vapi`, `retell`, `twilio`, `livekit`, `pipecat` --
-every stack hotato has a shipped connector for
+`--stack` is one of `generic`, `vapi`, `retell`, `twilio`, `livekit`, `pipecat` --
+a subset of the available integrations
 ([`ADAPTER-STATUS.md`](ADAPTER-STATUS.md)). `--out` is usually `.`, the
 repo root. Generation runs offline -- nothing to connect.
 
@@ -12163,17 +12171,17 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .github/workflows/hotato-contracts.yml   # the CI gate
 fixtures/
   README.md
-  scenarios/.gitkeep                     # -> hotato pin --out fixtures
+  scenarios/.gitkeep                     # fixture labels
   audio/.gitkeep
 contracts/
   README.md
-  .gitkeep                               # -> hotato contract create --out contracts
+  .gitkeep                               # pin contracts here
 reports/
   README.md
   .gitkeep                               # local/CI scratch: check/scan output
 ```
 
-Each file writes only when it doesn't already exist (`--force` to
+An existing destination file stops generation (`--force` to
 overwrite), whole or not at all. Names are namespaced away from your own
 files (`HOTATO.md`, not `README.md`; `hotato-contracts.yml`, not
 `hotato.yml`), so a first run drops in cleanly next to files you already
@@ -12249,21 +12257,20 @@ Both APIs move. Full field-level detail, with the verified-against date:
 ## The CI gate
 
 `.github/workflows/hotato-contracts.yml` runs on push, pull request, and
-weekly. Two guarded steps that pass clean, as a no-op, until you add a
-first contract or fixture (a fresh scaffold's normal starting state):
+weekly. Once you add a contract, the verification step runs:
 
 ```bash
 hotato contract verify contracts --junit hotato.xml --format json > contracts-verify.json
 ```
 
-A second step scores the fixtures directory the same way.
+The gate skips verification until there is a contract in `contracts/`.
 
-The JUnit file publishes as a build artifact on every run (`always()`),
-whether the gate passed, failed, or had nothing to check yet.
+The workflow uploads JUnit even after a failure (`always()`), ignoring a
+missing file if there was nothing to check.
 
-The three auto-pull stacks also get a `weekly-sweep` job: a passive,
-candidate-only sweep of recent calls (`hotato scan --from <stack>`),
-ranked by salience for you to review and label. It ships disabled (`if:
+The three auto-pull stacks also get a `weekly-scan` job: a passive
+health report of recent calls (`hotato scan --from <stack>`),
+for you to review. It ships disabled (`if:
 false`) -- flip it to `true` once the stack's credential env var(s) are
 repo secrets (Settings -> Secrets and variables -> Actions). A live pull
 runs only on your say-so, made once, in your own CI config.
@@ -12275,9 +12282,9 @@ deployment.
 ```bash
 # auto-pull stacks
 hotato connect vapi --api-key <key>
-hotato scan --from vapi --out hotato-sweep.html
-# open hotato-sweep.html, pick a candidate moment, then:
-hotato pin --promote hotato-sweep.json#1 \
+hotato check --rank --stack vapi --call-id CALL_ID
+# replace CALL_ID above, then choose a candidate number from the ranking:
+hotato pin --promote .hotato/investigate-state.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 
 # capture-in-your-infra stacks
@@ -12474,19 +12481,17 @@ FILE: docs/THREAT-MODEL.md
 
 # Threat model
 
-Your call recordings stay on your machine. Every network action is one you
+Local scoring keeps recordings on your machine. Every network action is one you
 name. This page draws the line: which commands are offline-only, which
 reach the network, and what holds true either way.
 
 ## Three guarantees
 
-1. **You apply every production change yourself.** `plan` and `patch`
-   produce a proposal; `apply` dry-runs by default on a fresh staging
-   clone. No command pushes to production on its own.
-2. **Recordings stay on your machine.** Audio moves only from your stack to
-   your disk, only when you run `pull`/`capture`/`sweep`. The one opt-in
-   exception: the hosted pyannoteai diarizer, library use only, which
-   refuses to run unless the caller passes `egress_opt_in=True`.
+1. **You apply every production change yourself.** `check --fix-plan RESULT`
+   proposes changes. No command pushes them to production.
+2. **Local scoring needs no upload.** Vendor pulls download audio. Hosted
+   diarization and remote replay can send audio off-box with explicit opt-in.
+   See [EGRESS.md](EGRESS.md) for destinations and conditions.
 3. **A webhook payload is data, never code.** `ingest` reads a
    completed-call notification, extracts a recording reference, and scans
    it. Payload fields are read, never executed or used to choose what
@@ -12500,22 +12505,20 @@ surface.
 
 | Command | What it does |
 |---|---|
-| `run` | score a local WAV (or the bundled self-test battery) |
-| `scan` | list candidate moments in a local recording |
-| `trust` | input-health check on a local recording |
-| `report` | render a self-contained HTML report from local run data |
-| `fixture` | create or promote a local moment into a regression fixture |
-| `compare` | score a before/after pair of local takes |
-| `verify` | roll up before/after run envelopes on disk |
-| `diagnose` | explain a finished local run envelope (read-only) |
-| `plan` | combine a diagnosis and config into a fix-plan JSON |
-| `patch` | render a fix plan into a paste-ready patch; never applies it |
-| `demo` | run the packaged two-call battery, zero extra files |
-| `team`, `export`, `benchmark` | aggregate or export local run data |
-| `setup`, `describe`, `init` | print recording config, emit the CLI manifest, scaffold local integration files |
-| `rubric run`, `rubric calibrate` | score a local transcript against a rubric with a **local** model (Ollama on `localhost`); opens no off-box socket by default, and the verdict cache is local too. Reaches the network only with an explicit hosted or non-local judge (see below) |
-| `test run` (rubric lane) | same local judge as `rubric run`, run inline on a test's `assertions.rubric` lane. Local by default |
-| `counterexample compile\|verify\|reproduce\|inspect\|export\|predicate` | read local scenario/test/capsule files, write a new local capsule or share-safe projection. Loads no provider adapter, model, subprocess, or network client |
+| `check WAV --onset T` | score a local moment |
+| `scan --stereo WAV` | list candidate moments |
+| `check WAV --trust-only` | check input health |
+| `check WAV --out report.html` | render a self-contained report |
+| `pin REF` | create a regression contract |
+| `prove --before A --after B` | compare takes or run envelopes |
+| `check --diagnose RESULT`, `check --fix-plan RESULT` | explain a local result or suggest changes without reading live configuration |
+| `check --demo --all` | run the packaged two-call battery |
+| `check WAV --format csv --out DIR` | export local measurements |
+| `connect --setup STACK`, `describe`, `init` | print recording config, emit the CLI manifest, scaffold local integration files |
+
+These are local modes, without opt-in exports or hosted backends. The
+counterexample and state-adapter sections describe Python library behavior,
+not commands in the current CLI.
 
 Default retention is local-only: reports, envelopes, and exports land
 exactly where you point them.
@@ -12598,19 +12601,14 @@ you configured.
 
 | Command | Network surface | Notes |
 |---|---|---|
-| `connect` | none at connect time | stores a stack's credentials locally at `0600`. Setup for the pull path; no audio moves |
-| `pull` | your voice stack's API | bulk-fetch recent recordings from a stack **you** connected, into a local folder |
-| `capture` | your voice stack's API | fetch and score one call from your stack |
-| `sweep` | your voice stack's API | `pull` + analyze in one command |
-| `inspect` | your voice stack's API | read (never write) the current turn-taking config. Read-only |
-| `ingest` | a webhook endpoint you host | worker that scans each completed call. Payloads are data, not instructions (guarantee 3) |
-| `issue` | GitHub, via your local `gh` | file a sweep's candidates as an issue. Uses your existing `gh` auth |
-| `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
-| `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
-| the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
-| `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and `docs/RUBRIC.md` |
-| `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See `docs/STATE-ADAPTERS.md` |
-| `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
+| `connect STACK` | stack API where supported | checks credentials unless `--no-verify`, then stores them locally at `0600` |
+| `scan --from STACK`, `monitor run --stack STACK` | voice stack API | fetch recordings |
+| `check WAV --from vapi --agent-id ID` | voice stack API | read live configuration |
+| `ingest` | recording provider | fetch a recording named by a webhook event |
+| `--diarizer pyannoteai` with `--diarize` | hosted diarizer | sends audio only with `--egress-opt-in` |
+| `judge run --judge SPEC` | model endpoint | a non-local endpoint requires `--judge-egress-opt-in` or the corresponding environment opt-in; otherwise exit 2 |
+
+For replay, alerts and other network paths, see [EGRESS.md](EGRESS.md).
 
 The state adapters read a post-call **system of record** to ground an
 Authority-2 `state` assertion (did the refund/appointment get written?). A
@@ -12620,7 +12618,7 @@ timeout, 5xx, non-JSON) is INCONCLUSIVE, never a guessed verdict.
 Credentials come from environment-variable **names** in the config, keeping
 the secret itself out of it; the HTTP adapter refuses a plain-`http://`
 base URL unless `allow_http: true` is set for a trusted local endpoint. The
-default `--state` path -- the local mock sandbox (a JSON/SQLite fixture)
+local state adapter path -- the local mock sandbox (a JSON/SQLite fixture)
 and a local `sqlite_path` SQL DB -- runs entirely on-machine, no opt-in
 needed.
 
@@ -12629,8 +12627,8 @@ configured (`gh`, a Slack token), and only for actions you invoked.
 
 ## Network trust: proxies and TLS
 
-Every networked command above (`pull`, `capture`, `sweep`, `inspect`,
-`apply`, and the credential probe in `connect`) makes its HTTP calls
+Recording downloads in `scan --from` and the credential probe in
+`connect` make their HTTP calls
 through Python's standard `urllib`, which honors the `HTTP_PROXY` /
 `HTTPS_PROXY` / `NO_PROXY` convention -- the same one `curl`, `pip`, `git`,
 and `docker` follow. That's deliberate: it lets Hotato work behind a
@@ -12641,7 +12639,7 @@ requests go -- a trust decision worth stating plainly.
 Two things bound how far that ambient trust reaches:
 
 - **TLS certificate validation is always enforced.** Every credentialed
-  base URL in `capture.py` and `apply.py` is hardcoded `https://`
+  built-in vendor API URL in `capture.py` uses `https://`
   (`api.vapi.ai`, `api.retellai.com`, `api.twilio.com`, and the other
   supported stacks). A proxy set via `HTTP_PROXY`/`HTTPS_PROXY` can see the
   `CONNECT` target host and port, and can refuse or stall the connection (a
@@ -12680,9 +12678,9 @@ Confirm the posture yourself, without trusting this page:
   with owner-only permissions; check with `ls -l` on your credentials path.
 - **Local-only retention.** Reports, envelopes, and exports exist exactly
   where you wrote them.
-- **Egress is opt-in.** The hosted pyannoteai diarizer (library use,
-  refused without `egress_opt_in=True`) can send audio off-box; audio stays on
-  the machine until you set it.
+- **Egress is opt-in.** The hosted pyannoteai diarizer needs
+  `--egress-opt-in` (`egress_opt_in=True` in Python). Remote replay
+  requires `--replay-allow-remote`.
 
 ## Drive-a-call (`run_scenario`): placing a live call
 
@@ -13046,7 +13044,7 @@ hotato check --trust-only: mono-mixed.wav
 ```
 
 **Verdict:** `NOT SCORABLE`, exit 2 -- the gold-standard refusal. Two
-opt-in escapes exist, both indicative only: `--allow-mono` on `scan --from`
+alternatives exist: `scan --from` with `--allow-mono` (implied on some stacks)
 accepts a mono-only stack in degraded mode (talk-over
 unattributable, no SLA gate), and the `--diarize` separation front-end
 reports a `high` / `low` / `refuse` tier, stamping the verdict
@@ -13065,7 +13063,7 @@ keeps talking. A backchannel the agent talks through is not a problem, so
 ```text
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 0 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
@@ -13095,7 +13093,7 @@ second is Hotato flagging that the "caller" activity is leaked TTS.
 ```text
 $ hotato scan --stereo 07-echo-bleed.example.wav --top 5
 hotato scan: 07-echo-bleed.example.wav  (6.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=0.32s  overlap_while_agent_talking  overlap=3.00s  agent did not go silent within 3.0s
   [ 2] t=0.32s  echo_correlated_activity     WARNING likely agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
 ```
@@ -13132,11 +13130,11 @@ FILE: docs/TRUST-MATRIX.md
 
 # Trust matrix: what Hotato does for each input condition
 
-Before Hotato scores a recording, `hotato check --trust-only` checks the audio and
+Before Hotato scores a recording, `hotato check call.wav --trust-only` checks the audio and
 decides whether a score would mean anything -- catching a bad export before
 it becomes a confident-looking but hollow verdict. This page is the exact
 contract: input condition on the left, Hotato's behavior on the right. It
-covers input health only; a turn-taking verdict is `scan`'s and `run`'s job.
+covers input health only; use `check` with `--onset` for a verdict.
 
 Worked examples with CLI output for every row are in
 [TRUST-GALLERY.md](TRUST-GALLERY.md). The four-tier evidence policy the
@@ -13147,15 +13145,15 @@ rows below implement is stated once in
 
 | Input condition | `trust` says | Exit | Downstream scoring |
 |---|---|---|---|
-| Clean dual-channel (stereo) | `eligible for scan` | 0 | **Full scoring.** `scan`, `run`, `compare`, `verify` all run normally. |
+| Clean dual-channel (stereo) | `eligible for scan` | 0 | **Full scoring.** Scan for candidates or score a moment with `check`. |
 | Silent caller channel | `NOT SCORABLE: caller channel has no detected speech` | 2 | **Refused.** No caller to measure a yield against. |
 | Silent agent channel | `NOT SCORABLE: agent channel has no detected speech` | 2 | **Refused.** No agent floor to interrupt. |
-| Channel swap risk | `eligible for scan` **plus** `possible channel swap` warning | 0 | Scores -- but confirm the mapping first (`--caller-channel` / `--agent-channel`); a swap silently inverts every yield/hold. |
-| High crosstalk / echo bleed | `eligible for scan` **plus** high `crosstalk: coherence` warning | 0 | Scores at **lower confidence.** `scan` tags the moment `echo_correlated_activity`; a "yield" there may be the agent hearing itself. |
+| Channel swap risk | `scan with caution` **plus** `possible channel swap` warning | 0 | Confirm the mapping first (`--caller-channel` / `--agent-channel`); a swap silently inverts every yield/hold. |
+| High crosstalk / echo bleed | `scan with caution` **plus** high `crosstalk: coherence` warning | 0 | Verdict may be withheld. `scan` tags the moment `echo_correlated_activity`; a "yield" there may be the agent hearing itself. |
 | Mixed mono (single channel) | `NOT SCORABLE: single channel, caller and agent cannot be told apart` | 2 | **Refused by default.** Export dual-channel, or use one of the two opt-in escapes below. |
-| Mono, opt-in `--allow-mono` | Accepted in **degraded mode**, results **indicative only** | 0 | Used by `scan --from` for a mono-only stack. Talk-over can't be attributed, so no SLA gate fires; dual-channel stays the gold reference. |
+| Mono-only vendor scan (not `--trust-only`) | Accepted in **degraded mode**, results **indicative only** | 0 | Used by `scan --from` for a mono-only stack. Talk-over can't be attributed, so no SLA gate fires; dual-channel stays the gold reference. |
 | Mono, opt-in `--diarize` | Separability **tier**: `high` / `low` / `refuse` | 0 (high/low), 2 (refuse) | The separation front-end. Scoring through `--diarize` scores it; `low` stamps the verdict `indicative_only`. Dual-channel stays the gold reference. |
-| Short backchannel ("mhm") overlap | Outside `trust`'s scope; `scan` lists it as a **candidate** | 0 | **Candidate only, human labels.** `trust`/`scan` report the timing; you always label `yield` vs `hold`. |
+| Short backchannel ("mhm") overlap | Outside `trust`'s scope; `scan` may filter it out | 0 | **Candidate only, human labels.** `trust`/`scan` report the timing; you always label `yield` vs `hold`. |
 | Noisy / false-positive candidate | `trust` warns (clipping, crosstalk, hot capture); `scan` still lists the candidate | 0 | Surfaced **with** the warning, as a candidate for you to inspect and label `hold`. |
 
 **Reading the two axes.** `trust` answers one question: is this audio good
@@ -13180,9 +13178,9 @@ something.
 Mono is refused by default: one channel cannot separate the two parties.
 Two opt-in escapes exist, both indicative only.
 
-**1. `--allow-mono` (degraded mode).** On `scan --from`,
-the `--allow-mono` flag (or `HOTATO_ALLOW_MONO=1`) accepts a mono-only
-recording from a mono stack. Nothing is separated, so talk-over can't be
+**1. Vendor scan (degraded mode).** `scan --from` implies `--allow-mono`
+for Bland, ElevenLabs, Synthflow, Millis and Cartesia. Other mixed stacks
+require the flag. This is not a `--trust-only` option. Nothing is separated, so talk-over can't be
 attributed to caller or agent: the result is explicitly indicative and no
 SLA gate fires. Use it when a stack only exports a mono mix and a rough
 signal still beats none.
@@ -13495,24 +13493,24 @@ are deterministic, so the numbers are byte-stable.
 **How to check it.** Score the same file twice and diff the output.
 
 ```text
-$ hotato check 01-hard-interruption.example.wav --expect yield
+$ hotato check 01-hard-interruption.example.wav --onset 2.4 --expect yield
 hotato [single] stack=generic offline=True
   1/1 events pass  (failed=0)
-  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
+  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.35s talk_over=0.35s
   exit_code=0
 
-$ hotato check 01-hard-interruption.example.wav --expect yield
-  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
+$ hotato check 01-hard-interruption.example.wav --onset 2.4 --expect yield
+  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.35s talk_over=0.35s
 ```
 
-`seconds_to_yield=0.51s` and `talk_over=0.51s` are identical across runs. This
+`seconds_to_yield=0.35s` and `talk_over=0.35s` are identical across runs. This
 is the property a regression test needs: under a fixed hotato version and the
 same pinned audio, channel map, onset, label, and scoring config, a changed
 result means one of those pinned inputs changed, not that the scorer drifted.
 
 **What this job establishes.** That the measurement is stable and re-derivable
 by hand from [`METHODOLOGY.md`](../METHODOLOGY.md). It is a claim about
-stability, not that 0.51s is the absolute "true" yield latency or that the
+stability, not that 0.35s is the absolute "true" yield latency or that the
 reference thresholds fit your product.
 
 ---
@@ -13531,7 +13529,7 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
@@ -13619,17 +13617,18 @@ opaque key.
 
 ```text
 $ hotato check --demo --all --format text
-hotato check --demo --all : bundled calls an agent fails
+hotato demo: bundled calls an agent fails
 hotato [suite] stack=generic offline=True
   0/2 events pass  (failed=2)
-  [FAIL] fd-01-missed-interruption: did_yield=False seconds_to_yield=n/a talk_over=2.65s
+  [FAIL] fd-01-missed-interruption: did_yield=False seconds_to_yield=n/a talk_over=2.50s
          fix[config]: Missed interruption: the agent kept talking over the caller
-  [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.34s talk_over=0.32s
+  [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.19s talk_over=0.17s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
   note: no single sensitivity threshold satisfies this battery
   exit_code=1
 ```
 
+`exit_code=1` is the score in the output; the demo process exits 0.
 Both labelled failures are caught, and the battery-level note reports the
 disagreement plainly: a missed interruption and a false stop failing in the
 same run means no single threshold satisfies both. Reporting that
@@ -13821,7 +13820,7 @@ Every number is reproducible from the frame dump by hand, every threshold
 exposed -- that is what you debug with.
 
 Ready to pin a failure? The loop from one bad call to a CI gate, with `hotato
-fixture create`, `compare`, and `plan`: [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md).
+check`, `hotato pin`, and `hotato prove`: [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md).
 
 
 ================================================================================
@@ -13892,7 +13891,7 @@ A failed check raises `AssertionError` with the measured numbers and the
 hotato turn-taking: 2 check(s) failed in greeting-and-question (run.hotato.wav, 20.00s)
   talk_over: 1.810s over the 0.815s limit at 1.19s -- overlap=1.81s  caller kept talking 1.96s
   dead_air: 6.140s over the 4.000s limit at 6.65s -- gap=6.14s  next agent onset 12.79s
-  inspect: hotato check run .hotato.wav
+  inspect: hotato check run.hotato.wav
 ```
 
 ## Pipecat Evals: one line around the run

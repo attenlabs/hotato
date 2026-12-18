@@ -112,10 +112,9 @@ _EXIT_CODES: dict = {
         (0, "the recording scaffold was printed"),
     ),
     "connect": (
-        (0, "credentials stored (0600); a live auth check ran when the stack "
-            "supports it"),
-        (2, "usage error, missing credentials, or a failed auth check (nothing "
-            "stored)"),
+        (0, "credentials stored (0600), including when the probe was skipped "
+            "or inconclusive; with --setup, recording instructions printed instead"),
+        (2, "usage error, missing credentials or authentication rejected (HTTP 401/403)"),
     ),
     "sweep": (
         (0, "pulled recent recordings then analyzed them (candidate moments "
@@ -276,8 +275,7 @@ _EXIT_CODES: dict = {
             "is not a hotato result, or an unreadable contract bundle)"),
     ),
     "contract": (
-        (2, "no subcommand given (see hotato contract create/verify/inspect/"
-            "pack/unpack --help)"),
+        (2, "no subcommand given (see hotato contract create --help or hotato contract verify --help)"),
     ),
     "contract create": (
         (0, "contract bundle written (scored immediately)"),
@@ -326,7 +324,7 @@ _EXIT_CODES: dict = {
             "silent pass)"),
     ),
     "record": (
-        (2, "no subcommand given (see hotato record render/verify --help)"),
+        (2, "no subcommand given (see hotato record render --help or hotato record verify --help)"),
     ),
     "record render": (
         (0, "wrote failure-record.json, .md, .html, and .svg into --out; with "
@@ -359,8 +357,9 @@ _EXIT_CODES: dict = {
             "the report written), scoring completed with --no-fail (recordings "
             "not judged are named on stderr), or the no-argument quick start was printed"),
         (1, "with --fail-on LEVEL, an incident at or above that level "
-            "(critical, or warning) was found; plain check WAV --out also "
-            "exits 1 on a failed score (default expectation: yield)"),
+            "(critical or warning) was found; check WAV with --out (HTML, "
+            "Markdown or CSV) or --onset failed its score (default expectation: "
+            "yield); or --explain produced an attribution or refusal"),
         (2, "usage error or unusable input (an unreadable file, a bad "
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
@@ -377,7 +376,7 @@ _EXIT_CODES: dict = {
         (1, "folder mode with --against and --fail-on-worse: at least one "
             "call is worse than in the earlier run"),
         (2, "usage error, unreadable input (--stereo mode), a directory "
-            "with no call recordings, or an unusable --against (not a scan "
+            "with no call recordings, failed or empty platform pull, or an unusable --against (not a scan "
             "envelope or folder, or no call matches by file name)"),
     ),
     "pin": (
@@ -470,8 +469,7 @@ _EXIT_CODES: dict = {
             "exists without --force"),
     ),
     "pr": (
-        (2, "no subcommand given (see hotato pr create --help or hotato pr "
-            "comment --help)"),
+        (2, "no subcommand given (see hotato pr comment --help)"),
     ),
     "pr comment": (
         (0, "rendered the pull-request comment Markdown (to --out, or to "
@@ -2328,11 +2326,25 @@ def _cmd_scan(args) -> int:
     from . import scan as _scan
 
     stack = getattr(args, "from", None)
+    if stack in _capture.PLATFORM_MODULES:
+        # The later adapters have no <vendor> health alias to fold into.
+        # Use the same report, keeping capture's explicit mixed-audio gate.
+        from . import healthcmd
+
+        if (args.directory or args.stereo or args.against or args.fail_on_worse
+                or args.tolerance is not None or args.cost_config):
+            raise ValueError("--from cannot be combined with a local scan")
+        return healthcmd.run_health(
+            stack, last=getattr(args, "since", healthcmd.DEFAULT_LAST),
+            limit=getattr(args, "limit", healthcmd.DEFAULT_LIMIT),
+            output=args.out, dir=getattr(args, "dir", None),
+            ids=getattr(args, "call_id", None), fmt=args.format,
+            api_key=getattr(args, "api_key", None),
+            allow_mono=getattr(args, "allow_mono", False))
     if stack is not None:
-        # a known stack is folded into its pull before parsing (retire.fold)
         raise ValueError(
             f"--from {stack!r} is not a voice stack hotato pulls calls from "
-            f"({', '.join(_retire._VENDORS)}). Run, e.g.: hotato scan --from "
+            f"({', '.join(_capture.PULL_STACKS)}). Run, e.g.: hotato scan --from "
             "vapi --since 7d, or hotato scan --from vapi --demo with no key.")
     if args.directory is not None and args.stereo:
         raise ValueError(
@@ -2689,6 +2701,18 @@ def build_capability_manifest(include_registered: bool = True,
         for name, sub_parser in (subs_action.choices.items() if subs_action else ())
         if name in _PUBLIC_SURFACE or name in _HIDDEN_COMMANDS or name in registered
     ]
+    # These options belong to the delegated parser only. Describe them with
+    # their real defaults without accepting them on an ordinary whole-call check.
+    check = next(c for c in subcommands if c["name"] == "check")
+    for mode, target, flags in (
+        ("--rank", "investigate", {"--top", "--min-gap", "--state"}),
+        ("--trust-only", "trust", {"--diarize", "--diarizer", "--egress-opt-in"}),
+    ):
+        for action in subs_action.choices[target]._actions:
+            if flags.intersection(action.option_strings):
+                arg = _manifest_arg(action)
+                arg["help"] = f"with {mode}: {arg['help']}"
+                check["args"].append(arg)
 
     def _schema_id(filename: str) -> str:
         return json.loads(
@@ -3170,8 +3194,8 @@ def build_parser(include_registered: bool = True,
             "stay on this machine and are sent only to the vendor's own API, never "
             "to Hotato. After connecting, `hotato scan --from STACK` needs no "
             "--api-key. Connectable stacks are the vendor-hosted-recording ones "
-            "(vapi, retell, twilio, telnyx, bland, elevenlabs, synthflow, millis, "
-            "cartesia); LiveKit/Pipecat are capture-in-your-infra (use `hotato "
+            f"({', '.join(_capture.CONNECT_STACKS)}); "
+            "LiveKit/Pipecat are capture-in-your-infra (use `hotato "
             "connect --setup livekit`)."
         ),
         epilog=(
@@ -3652,20 +3676,19 @@ def build_parser(include_registered: bool = True,
     ct = sub.add_parser(
         "contract",
         help="turn a bad call moment into a portable, CI-enforced failure "
-             "contract (hotato contract create/verify/inspect/pack/unpack)",
+             "contract (create or verify)",
         description=(
             "Failure-contract tooling: create a self-contained "
             "<id>.hotato bundle from a real call moment (audio, frame "
             "evidence, an input-health report, a shareable card, and a CI "
-            "policy), verify a directory of contracts for CI, inspect one, "
-            "and pack/unpack the bundle as a single portable archive. See "
-            "docs/CONTRACTS.md."
+            "policy) or verify a directory of contracts for CI. Use pin "
+            "--inspect, --pack or --unpack for saved bundles. See docs/CONTRACTS.md."
         ),
         epilog=_exit_codes_epilog("contract"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ctsub = ct.add_subparsers(dest="contract_command", required=True,
-                              metavar="create|verify|inspect|pack|unpack")
+                              metavar="create|verify")
 
     cc = ctsub.add_parser(
         "create",
@@ -3676,8 +3699,7 @@ def build_parser(include_registered: bool = True,
             "portable failure contract: contract.json, the (clipped) "
             "audio, frame-level evidence, an input-health (trust) report, a "
             "shareable SVG card, a CI policy, and the exact replay/CI "
-            "commands. Reuses the same round-trip scorability guarantee "
-            "`fixture create` gives: a not-scorable moment is refused with "
+            "commands. As with `hotato pin`, a not-scorable moment is refused with "
             "the reason (exit 2) and no bundle is written. A mono "
             "recording is rejected by default; pass --mono with --diarize "
             "for the opt-in, quality-gated diarized-mono path (never "
@@ -3698,10 +3720,9 @@ def build_parser(include_registered: bool = True,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     cc.add_argument("--from-candidate", metavar="FILE#N",
-                    help="a hotato scan --from/analyze --format json candidate ref "
+                    help="a hotato check --rank state, scan --stereo or analyze JSON candidate ref "
                          "(FILE#N or FILE#CALL:N); resolves the source "
-                         "recording and onset the same way `fixture promote` "
-                         "does")
+                         "recording and onset as in `hotato pin --promote`")
     cc.add_argument("--stereo", help="two-channel WAV (caller on one channel, "
                                      "agent on the other)")
     cc.add_argument("--caller", help="mono WAV of the caller channel (with --agent)")
@@ -4254,6 +4275,11 @@ def build_parser(include_registered: bool = True,
             "requested against the caller onset and how long audio took to "
             "stop, or the tool-call and first-token time inside a gap. Only "
             "what the spans show; no cause is named. "
+            "With --rank, --top limits the candidates (10 by default, 0 for all); "
+            "--trust-only --diarize checks mono separation. "
+            "On a whole-call check, --otel exports findings as OTLP spans. "
+            "For a local scored report, check WAV --otel FILE --out report.html "
+            "reads an OpenTelemetry trace instead. "
             "Scoring runs offline; hotato connects only to services you configure."
         ),
         epilog=(
@@ -4266,6 +4292,7 @@ def build_parser(include_registered: bool = True,
             "  hotato check call.mp3\n"
             "  hotato check call.wav --cost-config costs.json\n"
             "  hotato check call.wav --otel\n"
+            "  hotato check call.wav --otel trace.json --out report.html\n"
             "  hotato check call.wav --trace voice_trace.jsonl\n"
             "  hotato check call.wav --platform vapi\n"
             "  hotato check call.wav --from vapi --call-id CALL_ID\n"
@@ -4298,7 +4325,9 @@ def build_parser(include_registered: bool = True,
                          "OTLP (needs hotato[otel]); endpoint and headers come "
                          "from OTEL_EXPORTER_OTLP_ENDPOINT / _HEADERS. Same as "
                          "HOTATO_OTEL_EXPORT=1. Sends timing findings only, "
-                         "never audio. See docs/OTEL-EXPORT.md.")
+                         "never audio. For local input instead, use "
+                         "--otel FILE --out report.html on a single WAV. "
+                         "See docs/OTEL-EXPORT.md.")
     au.add_argument("--otel-endpoint", default=None, metavar="URL",
                     help="base OTLP/HTTP endpoint for --otel (overrides "
                          "OTEL_EXPORTER_OTLP_ENDPOINT; /v1/traces is appended)")
@@ -4312,8 +4341,8 @@ def build_parser(include_registered: bool = True,
                     metavar="left|right",
                     help="which channel of the two-channel recording is the "
                          "caller: left (channel 0, the default), right "
-                         "(channel 1) or a channel number. No platform "
-                         "documents the order; the report says which one was "
+                         "(channel 1) or a channel number. The report "
+                         "says which one was "
                          "used and warns when the recording looks swapped.")
     au.add_argument("--agent-channel", type=_channel_arg, default=1,
                     metavar="left|right",
@@ -4434,9 +4463,9 @@ def build_parser(include_registered: bool = True,
     sc = sub.add_parser(
         "scan",
         help="one recording's candidate turn-taking moments (--stereo), or "
-             "the folder health report over a directory of recordings",
+             "a folder health report on local or --from STACK recordings",
         description=(
-            "Two modes. hotato scan --stereo WAV walks the caller and agent "
+            "hotato scan --stereo WAV walks the caller and agent "
             "VAD activity tracks across the WHOLE recording and lists "
             "candidate turn-taking moments as timing facts: overlap onsets "
             "(the caller became active while the agent was active, with the "
@@ -4459,7 +4488,9 @@ def build_parser(include_registered: bool = True,
             "--against PREVIOUS the folder run is also a build-vs-build "
             "gate: calls are matched by file name and each call's critical "
             "incidents are judged worse, better or same against the earlier "
-            "run (--fail-on-worse exits 1 on any worse). Offline; "
+            "run (--fail-on-worse exits 1 on any worse). These modes are offline. "
+            "hotato scan --from STACK downloads recent recordings (default: "
+            "--since 7d --limit 100) and reports on the folder. There is "
             "no accuracy percentage anywhere."
         ),
         epilog=(
@@ -4507,8 +4538,8 @@ def build_parser(include_registered: bool = True,
                     metavar="left|right",
                     help="which channel of each two-channel recording is the "
                          "caller: left (channel 0, the default), right "
-                         "(channel 1) or a channel number. No platform "
-                         "documents the order; the report says which one was "
+                         "(channel 1) or a channel number. The report "
+                         "says which one was "
                          "used and warns when a recording looks swapped. "
                          "Applies to --stereo and to every file in a folder.")
     sc.add_argument("--agent-channel", type=_channel_arg, default=1,
@@ -4523,8 +4554,8 @@ def build_parser(include_registered: bool = True,
                          "candidate (default 2.0)")
     _add_format_arg(sc, choices=("text", "json"))
     sc.add_argument("--out", default=None, metavar="PATH",
-                    help="write EVERY candidate as JSON here (--top caps only "
-                         "the stdout listing)")
+                    help="with --stereo, write every candidate as JSON (--top caps "
+                         "only stdout); with --from, copy the HTML health report here")
     sc.set_defaults(func=_cmd_scan)
 
     # --- <platform> health: pull recent calls + the folder health report ----
@@ -4926,7 +4957,7 @@ def build_parser(include_registered: bool = True,
                          "or 'json' (ranked candidates + metadata to stdout)")
     an.add_argument("--out", default=None, metavar="PATH",
                     help="where to write the dashboard (default hotato-analyze.html); "
-                         "with --format json, also writes the full ranked JSON here")
+                         "with --format json, also writes the stdout JSON here (--top 0 for all)")
     an.add_argument("--no-open", action="store_true",
                     help="do not launch a browser for the HTML dashboard; just "
                          "write and print the path")
@@ -5286,9 +5317,8 @@ def build_parser(include_registered: bool = True,
                     help="how many top candidate moments to show and print "
                          "label commands for (default 10; 0 shows all)")
     iv.add_argument("--all", action="store_true",
-                    help="show every candidate moment in the human report "
-                         "(default: only the top-ranked one plus its label "
-                         "command; the machine JSON always lists all)")
+                    help="show all candidates within --top in the human report "
+                         "(default: one highlight; --top 0 removes the cap)")
     iv.add_argument("--state", default=None, metavar="PATH",
                     help="investigate state file (default "
                          ".hotato/investigate-state.json in the current "

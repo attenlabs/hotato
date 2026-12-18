@@ -70,7 +70,7 @@ A first finding in under a minute.
    ```
 
    - **`change`** is the setting to move, which way, and why.
-   - **`report`** opens in a browser: both tracks, the talk-over shaded.
+   - **`report`** prints a path. Open it in a browser to see both tracks, the talk-over shaded.
    - **`--brief`** prints just the four lines from the animation above.
    - **`--platform`** takes `vapi`, `retell`, `livekit` or `pipecat`. Setting names per platform: [docs/FIX.md](docs/FIX.md).
 
@@ -98,7 +98,7 @@ A first finding in under a minute.
    hotato pin apx-6b6440627a76
    ```
 
-5. **Prove.** `hotato prove` exits 1 while a contract still fails. The GitHub Action keeps CI red until the fix holds.
+5. **Prove.** `hotato prove --contracts contracts` exits 1 while a contract still fails. The GitHub Action keeps CI red until the fix holds.
 
    ```bash
    hotato prove --contracts contracts
@@ -286,7 +286,7 @@ The same command with no arguments scores the 16 synthetic fixtures instead.
 |---|---|
 | **Pulls both channels** with your API key | Vapi, Twilio, Retell, Telnyx |
 | **Runs inside your pipeline** | LiveKit, Pipecat |
-| **Mono only**, scored as indicative behind `--allow-mono` | Bland, ElevenLabs, Synthflow, Millis, Cartesia |
+| **Mono only**, indicative automatically on `scan --from`; `monitor run` needs `--allow-mono` | Bland, ElevenLabs, Synthflow, Millis, Cartesia |
 | **No stored recording**: you score the file your deployment writes | OpenAI Realtime, Gemini Live, Grok Voice, Deepgram |
 | **Tooling** | OpenTelemetry, pytest, GitHub Actions |
 

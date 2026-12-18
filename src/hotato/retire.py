@@ -570,7 +570,7 @@ def _fold_scan(a):
         return [stack, "health"] + _rename(r, {"--since": "--last", "--out": "--output"})
     if demo:
         return ["sweep"] + r  # --demo takes no stack: it sweeps the bundled calls
-    return None  # an unknown stack: `scan` itself refuses it with the next command
+    return None  # scan handles the generic pull adapters and rejects unknown stacks
 
 
 def _fold_pin(a):
@@ -726,12 +726,12 @@ _FOLDED_FLAGS = {
                                             "(vapi, retell, bland, synthflow, millis, twilio, telnyx, "
                                             "elevenlabs, cartesia, ...)")),
         ("--since", dict(metavar="WINDOW", help="with --from: how far back to pull (7d, 12h, 2w)")),
-        ("--limit", dict(metavar="N", help="with --from: the most calls to pull")),
+        ("--limit", dict(type=int, metavar="N", help="with --from: the most calls to pull")),
         ("--dir", dict(metavar="DIR", help="with --from: where the recordings are downloaded")),
-        ("--call-id", dict(metavar="ID", help="with --from: check this call id (repeatable)")),
+        ("--call-id", dict(action="append", metavar="ID", help="with --from: check this call id (repeatable)")),
         ("--allow-mono", dict(action="store_true",
                               help="with --from: score one-channel recordings best-effort "
-                                   "(the stacks that only serve mixed audio imply it)")),
+                                   "(implied for Bland, ElevenLabs, Synthflow, Millis and Cartesia)")),
         ("--demo", dict(action="store_true", help="with --from: use the bundled demo calls, no credentials")),
         ("--api-key", dict(metavar="KEY", help="with --from: the vendor API key (else the connection store)")),
         ("--account-sid", dict(metavar="SID", help="with --from twilio")),

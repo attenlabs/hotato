@@ -222,7 +222,7 @@ self-contained file with inline CSS and SVG, per-event timelines, analytics,
 a frame inspector, and print CSS for PDF. `build_report_md` mirrors it as
 Markdown tables. `write_report` builds in `fmt` (`"html"` or `"md"`), writes
 to `path`, and returns the envelope. Pass `base` (a prior envelope, e.g.
-loaded from `hotato check --onset 3 --format json`) to render per-scenario regression
+loaded from `hotato check call.wav --onset 3 --format json`) to render per-scenario regression
 deltas; `base_label` names it on the page.
 
 ```python

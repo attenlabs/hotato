@@ -3,7 +3,7 @@
 `hotato load` runs a declared workload against a voice agent and judges it against declared limits: how many calls at once, how fast calls arrive, how the stages ramp, the latency percentiles, and the failure rate. It needs no install beyond hotato.
 
 ```
-hotato load caller run PLAN.json --out DIR --target-ws ws://127.0.0.1:8765/ [--allow-remote]
+hotato load caller run PLAN.json --out DIR --target-ws ws://127.0.0.1:8765/
 hotato load caller verify DIR
 hotato load telephony run PLAN.json --out DIR
 hotato load telephony verify DIR
@@ -16,7 +16,7 @@ hotato load telephony verify DIR
 
 A run writes one package: `summary.json` (or `result.json` for `caller`) with per-stage and total counts, p50, p95 and max for scheduling delay, creation and terminal time, the dropped-start rate and the completion rate, plus one child package per started call and an HTML report. `verify` recomputes every number and the verdict from the children, offline.
 
-Exit codes: 0 every declared limit held, 1 a limit failed, 2 the plan was refused, the package did not verify, or no limit was declared (a run with no limits is inconclusive).
+`run` exit codes: 0 every declared limit held, 1 a limit failed, 2 the plan was refused, the package did not verify, or no limit was declared (a run with no limits is inconclusive). `verify` checks integrity, not whether the workload passed: 0 for a verified package, 2 otherwise.
 
 Remote targets need `--allow-remote` and a `safety.remote_execution` block (endpoint, `max_calls`, `external_cost_state`, and the fixed acknowledgement phrase `I_ACCEPT_REMOTE_CALL_SIDE_EFFECTS_AND_UNOBSERVABLE_EXTERNAL_COST`). A `--target-ws` that is not a loopback address, run without `--allow-remote`, is refused before any call is scheduled: exit 2, no package written. Header secrets come only from `--header-env HEADER=ENV_VAR`; they are never written to a package. A concurrent load over one LiveKit room is not supported; use a sidecar.
 

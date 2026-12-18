@@ -7,11 +7,10 @@ envelope a scoring run emits, with the method exposed at every layer.
 
 One command: pass a recording and it scores that; pass `--demo` and it
 scores the call bundled in the install. Either way it writes a
-self-contained HTML report and opens it in your browser -- on a headless
-box, it prints the path instead.
+self-contained HTML report and prints its path. Open the file in a browser.
 
 ```bash
-uvx hotato check call.wav     # score your call, open the report
+uvx hotato check call.wav     # score your call, print the report path
 uvx hotato check --demo       # the bundled call, same flow
 ```
 
@@ -39,7 +38,8 @@ uvx hotato check call.wav --format md --out report.md
 ```
 
 A report written with `--out` carries the timelines and numbers, not the
-audio.
+audio, unless you request `--embed-audio` for HTML. Unlike plain `check`,
+these commands score a moment (default `yield`): a failed score exits 1.
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -146,7 +146,8 @@ carries it. The Failure Record keeps its own footer, which has no link.
 
 ## CSV export: research-grade CSVs
 
-`hotato check --format csv` scores a recording exactly like a plain check,
+`hotato check call.wav --format csv --out research/` scores one moment
+(default `yield`), not the whole-call incident list,
 and writes three files into a directory:
 
 ```bash

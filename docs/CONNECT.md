@@ -1,15 +1,14 @@
 # Connect and scan: score every call across your stack
 
-`hotato scan --from <stack>` connects once and ranks the turn-taking moments
-across your recent calls, in two steps:
+`hotato scan --from <stack>` writes a health report for recent calls.
+To set it up:
 
 1. **`hotato connect <stack>`** -- store one stack's credentials, locally.
 2. **`hotato scan --from <stack>`** -- bulk-fetch your recent recordings into
-   a folder, then score every pulled call and write one offline report
-   ranking the turn-taking moments it measured.
+   a folder, then score the folder and rank its worst calls.
 
-Everything scores offline; the only network call is the direct recording
-download from vendor to machine. Your audio and keys stay between you and
+Everything scores offline; network requests include authentication, listing and
+downloading calls from your vendor. Your audio and keys stay between you and
 the vendor.
 
 ## 1. Connect once
@@ -18,8 +17,10 @@ the vendor.
 hotato connect vapi --api-key <key>
 ```
 
-Runs a live auth check (lists one recent call), then writes the
-credentials to `~/.hotato/connections.json` (mode `0600`, dir `0700`). The
+Tries to list one recent call, then writes the credentials to
+`~/.hotato/connections.json` (mode `0600`, dir `0700`). HTTP 401/403
+stops the command (exit 2); an inconclusive probe can still store the
+credentials (exit 0). The
 key never prints and reaches only the vendor's API. Credentials also fall
 back to the environment:
 
@@ -27,7 +28,8 @@ back to the environment:
 VAPI_API_KEY=<key> hotato connect vapi
 ```
 
-Per-stack credentials:
+Credentials for the nine stacks below. See [INTEGRATIONS.md](INTEGRATIONS.md)
+for eight more, including Amazon Connect and Ultravox:
 
 | Stack | Flags (or env vars) |
 | --- | --- |
@@ -55,7 +57,8 @@ hotato scan --from vapi --since 7d --limit 50
 ```
 
 Lists recent recordings via the vendor's verified endpoint, then downloads
-each into a folder (override `--dir DIR`). `--since` accepts `7d`, `12h`,
+each into a folder (override `--dir DIR`). The defaults are `--since 7d` and `--limit 100`.
+`--since` accepts `7d`, `12h`,
 `30m`, `2w`. A recording that fails to fetch is a clean skip with its
 reason; the pull continues. A pull in which **every** listed recording
 failed to fetch exits 2 -- an outage, not a completed pull -- so a cron or
@@ -74,8 +77,9 @@ For Twilio, `--call-id` values are Recording SIDs (`RE...`). For Telnyx
 they are recording ids; a Telnyx recording must be dual-channel WAV.
 
 **Mono / mixed stacks** (bland, elevenlabs, synthflow, millis, cartesia)
-produce one combined recording with no per-party channel; attributing
-talk-over needs `--allow-mono`, and results stay indicative only:
+produce one combined recording with no per-party channel,
+so talk-over cannot be attributed. `scan --from` implies `--allow-mono`
+for these stacks. Results stay indicative only:
 
 ```
 hotato scan --from bland --allow-mono --limit 20
@@ -91,15 +95,11 @@ your agent process and score the WAV with `hotato check` instead. Per-provider s
 
 After the pull, scan runs the same zero-config scoring as `hotato check`
 over the pulled folder and writes one self-contained offline HTML report
-(override the path with `--out`): every call's candidate moments ranked.
-`--format json` emits the candidates plus a pull summary instead.
-
-Dual-channel stacks get separated scoring. Mono/mixed stacks need
-`--allow-mono`; without per-party separation their calls land in the
-report's Skipped section.
-
-A candidate is one measured timing moment you review and label with `hotato
-pin`: a timestamp and a magnitude, not a verdict on intent.
+(also copy it with `--out PATH`). `--format json` prints the folder health
+summary and a pull summary. Dual-channel calls contribute to the stability
+score. Mixed calls get their own best-effort observations, not a verdict.
+For ranked candidates to promote, use `hotato check call.wav --rank` on a
+downloaded dual-channel file.
 
 ## Which stacks pull, and how
 
