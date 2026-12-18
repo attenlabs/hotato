@@ -338,10 +338,14 @@ jobs:
 
   # Every other supported Python with no extras. 3.12 and 3.9 run in the fast lane. 3.15 is
   # new: its result shows here and does not fail the run.
+  # 3.10, 3.11, 3.13 and 3.14 are required checks, so this job always starts and reports under
+  # its own name; when there is nothing to test (a pull request that changes no code, or a push
+  # to main) its steps are skipped and it passes. A job skipped by `if:` would never report its
+  # expanded matrix names, and every pull request without code changes would wait on them forever.
   pytest-versions:
     needs: changes
     # !cancelled(): `changes` is skipped off pull requests, which would skip this job too.
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')) }}
+    if: ${{ !cancelled() }}
     name: pytest (${{ matrix.python-version }}, no extras)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -351,13 +355,35 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.13", "3.14", "3.15"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          if [ "$EVENT" = pull_request ] && [ "$CHANGES" != success ]; then
+            echo "::error::the changes job did not succeed ($CHANGES), so whether code changed is unknown"
+            exit 1
+          fi
+          case "$EVENT" in
+            schedule|workflow_dispatch) run=true ;;
+            pull_request) run=$CODE ;;
+            *) case "$REF" in refs/tags/*) run=true ;; *) run=false ;; esac ;;
+          esac
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "No code changed: nothing for this Python to test."
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
-      - run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
-      - run: python -m pytest -q -rs -n auto --reruns 1
+      - if: steps.gate.outputs.run == 'true'
+        run: pip install -e ".[dev]" pytest-xdist==3.8.0 pytest-rerunfailures==16.7
+      - if: steps.gate.outputs.run == 'true'
+        run: python -m pytest -q -rs -n auto --reruns 1
 
   # The whole 3.12 suite unsplit, recording each test's duration; the cache it saves is what
   # the fast lane's shards are balanced on (no timing file lives in the repository).
