@@ -8,8 +8,8 @@ the docs assume already exist.
 hotato init starter --stack vapi --out .
 ```
 
-`--stack` is one of `vapi`, `retell`, `twilio`, `livekit`, `pipecat` --
-every stack hotato has a shipped connector for
+`--stack` is one of `generic`, `vapi`, `retell`, `twilio`, `livekit`, `pipecat` --
+a subset of the available integrations
 ([`ADAPTER-STATUS.md`](ADAPTER-STATUS.md)). `--out` is usually `.`, the
 repo root. Generation runs offline -- nothing to connect.
 
@@ -23,17 +23,17 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .github/workflows/hotato-contracts.yml   # the CI gate
 fixtures/
   README.md
-  scenarios/.gitkeep                     # -> hotato pin --out fixtures
+  scenarios/.gitkeep                     # fixture labels
   audio/.gitkeep
 contracts/
   README.md
-  .gitkeep                               # -> hotato contract create --out contracts
+  .gitkeep                               # pin contracts here
 reports/
   README.md
   .gitkeep                               # local/CI scratch: check/scan output
 ```
 
-Each file writes only when it doesn't already exist (`--force` to
+An existing destination file stops generation (`--force` to
 overwrite), whole or not at all. Names are namespaced away from your own
 files (`HOTATO.md`, not `README.md`; `hotato-contracts.yml`, not
 `hotato.yml`), so a first run drops in cleanly next to files you already
@@ -109,21 +109,20 @@ Both APIs move. Full field-level detail, with the verified-against date:
 ## The CI gate
 
 `.github/workflows/hotato-contracts.yml` runs on push, pull request, and
-weekly. Two guarded steps that pass clean, as a no-op, until you add a
-first contract or fixture (a fresh scaffold's normal starting state):
+weekly. Once you add a contract, the verification step runs:
 
 ```bash
 hotato contract verify contracts --junit hotato.xml --format json > contracts-verify.json
 ```
 
-A second step scores the fixtures directory the same way.
+The gate skips verification until there is a contract in `contracts/`.
 
-The JUnit file publishes as a build artifact on every run (`always()`),
-whether the gate passed, failed, or had nothing to check yet.
+The workflow uploads JUnit even after a failure (`always()`), ignoring a
+missing file if there was nothing to check.
 
-The three auto-pull stacks also get a `weekly-sweep` job: a passive,
-candidate-only sweep of recent calls (`hotato scan --from <stack>`),
-ranked by salience for you to review and label. It ships disabled (`if:
+The three auto-pull stacks also get a `weekly-scan` job: a passive
+health report of recent calls (`hotato scan --from <stack>`),
+for you to review. It ships disabled (`if:
 false`) -- flip it to `true` once the stack's credential env var(s) are
 repo secrets (Settings -> Secrets and variables -> Actions). A live pull
 runs only on your say-so, made once, in your own CI config.
@@ -135,9 +134,9 @@ deployment.
 ```bash
 # auto-pull stacks
 hotato connect vapi --api-key <key>
-hotato scan --from vapi --out hotato-sweep.html
-# open hotato-sweep.html, pick a candidate moment, then:
-hotato pin --promote hotato-sweep.json#1 \
+hotato check --rank --stack vapi --call-id CALL_ID
+# replace CALL_ID above, then choose a candidate number from the ranking:
+hotato pin --promote .hotato/investigate-state.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 
 # capture-in-your-infra stacks

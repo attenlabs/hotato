@@ -271,15 +271,13 @@ def test_cli_dump_frames_flag_writes_json_and_roundtrips():
         os.unlink(tmp.name)
 
 
-def test_cli_dump_frames_rejects_suite():
+def test_cli_dump_frames_rejects_suite(tmp_path):
     # --dump-frames is single-recording only; combined with --suite it is a usage
     # error that main() surfaces as exit code 2 (never silently writing a file).
-    target = os.path.join(tempfile.gettempdir(), "hotato_should_not_write.json")
-    if os.path.exists(target):
-        os.unlink(target)
-    code = cli._dispatch(["run", "--suite", "barge-in", "--dump-frames", target])
+    target = tmp_path / "hotato_should_not_write.json"
+    code = cli._dispatch(["run", "--suite", "barge-in", "--dump-frames", str(target)])
     assert code == 2
-    assert not os.path.exists(target)
+    assert not target.exists()
 
 
 # --- back-compat: three originals + mirroring ------------------------------

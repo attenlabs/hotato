@@ -438,11 +438,15 @@ def _suite_run(args) -> int:
 COMMANDS = [
     Command(
         name="scenario",
+        exit_codes=((0, "created or validated scenarios"),
+                    (2, "bad input or generation failed")),
         help="write a starter conversation-test, generate a scenario suite from a prompt or "
              "transcripts, or validate test files",
         configure=_scenario_configure, run=_scenario_run, epilog=_EXIT),
     Command(
         name="generate",
+        exit_codes=((0, "generated scenarios"),
+                    (2, "bad input or generation failed")),
         help="write test scenarios from a system prompt, one sentence, a CSV/JSONL table or a "
              "failed call",
         configure=_generate_configure, run=_generate_run,
@@ -454,6 +458,9 @@ COMMANDS = [
                 "  hotato generate --from-call failed-call.json --out ./tests\n\n" + _EXIT)),
     Command(
         name="suite",
+        exit_codes=((0, "scored without failure"),
+                    (1, "a test failed"),
+                    (2, "unusable input, withheld verdict or no checks scored")),
         help="run a suite.v1 of conversation-tests offline against mock agents and write a "
              "per-dimension report",
         configure=_suite_configure, run=_scenario_run, epilog=_EXIT),

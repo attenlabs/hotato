@@ -322,6 +322,9 @@ def _run_ingest(args) -> int:
 COMMANDS = [
     Command(
         name="monitor",
+        exit_codes=((0, "completed or stopped"),
+                    (1, "test alert delivery or cluster promotion failed"),
+                    (2, "invalid configuration or unusable input")),
         help="score every new call on your voice platform as it arrives and alert Slack, email "
              "or a webhook on your rules",
         description="Production call monitoring. `monitor run` lists new calls on a Vapi, "
@@ -343,6 +346,8 @@ COMMANDS = [
         configure=_configure_monitor, run=_run_monitor),
     Command(
         name="ingest",
+        exit_codes=((0, "listed candidates (possibly none)"),
+                    (2, "unusable input, fetch error or unscorable recording")),
         help="point a call-completed webhook at hotato to scan each call for candidate moments",
         description="Parses a platform webhook payload for the call id or recording locator, "
                     "fetches the dual-channel recording the way `hotato scan --from` does and "
