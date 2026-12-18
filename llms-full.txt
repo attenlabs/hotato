@@ -11642,9 +11642,9 @@ above, and start it. Only the latest version gets security fixes
 
 Set these environment variables on each server, then restart it. The new
 size, row, time and workspace settings take positive whole numbers. The
-request rate is **on by default**. Review it before upgrading a busy CI
-sender or a server behind a shared proxy. Configure trusted client addresses
-as described above. Anonymous demo reads count too.
+request rate limit is **off by default**. Behind a shared proxy, configure
+trusted client addresses as described above before turning it on, or every
+user shares one limit. Anonymous demo reads count too.
 
 | Variable | Default | What happens at the limit |
 |---|---:|---|
