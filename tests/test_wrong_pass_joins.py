@@ -2,7 +2,7 @@
 did not say, and must not fail on words that only look alike."""
 import pytest
 
-from tests.test_wrong_pass_review import banned, receipt, run, said
+from tests.test_wrong_pass_review import banned, counted_searches, receipt, repeats, run, said
 
 
 def need(phrase, *rows, **more):
@@ -148,9 +148,13 @@ def test_another_role_with_words_ends_a_phrase(role, want):
 @pytest.mark.parametrize("rule", [
     "full[^.]*credit[^.]*refund", r"(?:\w+\s+){0,5}refund", r"(this|your) .*(call|order).*(recorded|monitored)",
     "(?=.*refund)(?=.*credit)", "full refund"])
-def test_a_long_run_of_replies_stays_fast(rule):
-    import time
+def test_a_long_run_of_replies_stays_fast(rule, monkeypatch):
     rows = [f"this is your full credit and more words for the order number {n} " * 4 for n in range(2000)]
-    start = time.process_time()
+    # Counted, not timed. A rule that can run over any number of words (all but the two
+    # below) is never run over replies joined together, where its search would grow with
+    # the square of the call. A short rule may read the joined replies: that stays linear.
+    far = rule not in (r"(?:\w+\s+){0,5}refund", "full refund")
+    log = counted_searches(monkeypatch, longest=max(map(len, rows)) if far else None)
     run({"kind": "phrase", "regex": rule, "role": "agent", "absent": True}, said(*rows))
-    assert time.process_time() - start < 5
+    assert {text for _, _, text, _ in log} >= set(rows)
+    assert not repeats(log), f"{repeats(log)} of {len(log)} searches repeat one already run"

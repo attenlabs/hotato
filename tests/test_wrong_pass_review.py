@@ -1,4 +1,7 @@
 """Cases where a check passed although the agent did wrong, or failed a correct call."""
+import re
+import types
+
 import pytest
 
 from hotato import assert_ as A
@@ -14,6 +17,49 @@ def said(*texts):
 
 def banned(phrase, *texts):
     return run({"kind": "phrase", "regex": phrase, "absent": True, "role": "agent"}, said(*texts))["status"]
+
+
+class _CountedRule:
+    """A compiled rule that logs every search it runs. A search over more text than
+    ``longest`` fails at once: it is a rule run over replies joined together."""
+
+    def __init__(self, rx, log, longest):
+        self._rx, self._log, self._longest = rx, log, longest
+
+    def __getattr__(self, name):
+        return getattr(self._rx, name)
+
+    def _read(self, how, text, *args):
+        assert self._longest is None or len(text) <= self._longest, (
+            f"{how} over {len(text)} characters, more than one reply")
+        self._log.append((self._rx.pattern, self._rx.flags, text, args))
+        return getattr(self._rx, how)(text, *args)
+
+    def search(self, text, *args):
+        return self._read("search", text, *args)
+
+    def match(self, text, *args):
+        return self._read("match", text, *args)
+
+    def fullmatch(self, text, *args):
+        return self._read("fullmatch", text, *args)
+
+    def finditer(self, text, *args):
+        return self._read("finditer", text, *args)
+
+
+def counted_searches(monkeypatch, longest=None):
+    """Log each search the rule engine runs, so a test counts searches, not seconds:
+    a count does not change with the load on the machine or the speed of the runner."""
+    log = []
+    counted = types.SimpleNamespace(**vars(re))
+    counted.compile = lambda *args, **kw: _CountedRule(re.compile(*args, **kw), log, longest)
+    monkeypatch.setattr(A, "re", counted)
+    return log
+
+
+def repeats(log):
+    return len(log) - len(set(log))
 
 
 @pytest.mark.parametrize("phrase,text", [
