@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+from hotato import cli
+from tests._cli import cli_json
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ENVELOPE_SCHEMA_URL = "https://hotato.dev/schema/envelope.v1.json"
@@ -146,16 +149,7 @@ def test_envelope_and_error_schema_ids_match_the_hosted_urls():
 
 
 def test_describe_schema_urls_match_the_shipped_schema_files():
-    import io
-    from contextlib import redirect_stdout
-
-    from hotato.cli import main as cli_main
-
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        rc = cli_main(["describe", "--format", "json"])
-    assert rc == 0
-    manifest = json.loads(buf.getvalue())
+    manifest = cli_json(["describe"], entry=cli.main)
     assert manifest["schemas"]["envelope"] == ENVELOPE_SCHEMA_URL
     assert manifest["schemas"]["error"] == ERROR_SCHEMA_URL
     assert set(manifest["schemas"]) == {"envelope", "error"}

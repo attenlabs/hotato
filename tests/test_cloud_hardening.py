@@ -425,7 +425,7 @@ def test_webhook_url_is_documented_with_the_header_form(tmp_path):
 
 # ------------------------------------------------------------- webhook retry
 
-def test_webhook_call_without_a_recording_is_retried_then_scored(tmp_path):
+def test_webhook_call_without_a_recording_is_retried_then_scored(tmp_path, monkeypatch):
     v = Recording(tmp_path)
     v.add("vc-1", 1796040000.0, "asst-1", RuntimeError("recording not ready"))
     app = make_app(tmp_path, vendor=v)                           # a webhook-only project
@@ -433,18 +433,20 @@ def test_webhook_call_without_a_recording_is_retried_then_scored(tmp_path):
     p = f"/p/{b.pid}"
     tok = make_token(b)
     seed_key(b)
-    before = m.utcnow()
+    now = m.utcnow()
+    monkeypatch.setattr(m, "utcnow", lambda: now)
     r = b.c.post(f"{p}/ingest/vapi", json=VAPI_END, headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 202 and stored(app, b.pid) == {}
     first, retry = job_rows(app, b.pid, jobs.WEBHOOK)
     assert first.status == "done" and first.result["waiting"] == ["vc-1"]
     assert retry.status == "queued" and retry.attempt == 2
-    wait = (retry.run_after - before).total_seconds()
-    assert jobs.RETRY_DELAYS_S[0] - 5 <= wait <= jobs.RETRY_DELAYS_S[0] + 30
-    assert jobs.run_due(app.state) == 0                          # not due yet
+    due = now + dt.timedelta(seconds=jobs.RETRY_DELAYS_S[0])
+    assert retry.run_after == due
+    now = due - dt.timedelta(microseconds=1)
+    assert jobs.run_due(app.state) == 0
     v.add("vc-1", 1796040000.0, "asst-1", BARGE)                 # the recording is ready
-    later = m.utcnow() + dt.timedelta(seconds=jobs.RETRY_DELAYS_S[0] + 1)
-    assert jobs.run_due(app.state, now=later) == 1
+    now = due
+    assert jobs.run_due(app.state) == 1
     rows = stored(app, b.pid)
     assert "barge-in" in rows["vc-1"].incident_types and v.fetches == ["vc-1", "vc-1"]
     assert [j.status for j in job_rows(app, b.pid, jobs.WEBHOOK)] == ["done", "done"]
