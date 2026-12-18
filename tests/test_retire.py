@@ -462,7 +462,9 @@ def _invocations(text):
                      r"hotato (?:lab )?([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
     hits = []
     for i, line in enumerate(text.splitlines(), 1):
-        if re.match(r"\s*hotato [a-z-]+: ", line):
+        # Output lines (`hotato scan: ...`, `hotato vapi health: ...`): no command has a
+        # colon straight after its subcommand.
+        if re.match(r"\s*hotato [a-z-]+(?: [a-z-]+)?: ", line):
             continue
         for m in pat.finditer(line):
             words = [m.group(1)] + ([m.group(2)] if m.group(2) else [])
