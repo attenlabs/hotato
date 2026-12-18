@@ -5,7 +5,7 @@ Pipecat's names. They cannot see Pipecat's own shutdown: it cancels the
 observer's proxy task as the pipeline ends, which used to cancel the scoring
 (a thread hop awaited inside that task) and leave no turn-taking.json or
 summary.txt. This test runs real BaseInputTransport / BaseOutputTransport
-subclasses in a real PipelineTask with a sample clock and checks the files.
+subclasses in a real PipelineTask at real time (about 5 s) and checks the files.
 
 Skips when pipecat-ai is not installed (``pip install 'hotato[pipecat]'``).
 """
@@ -72,10 +72,12 @@ class WavIn(BaseInputTransport):
         self.create_task(self._feed())
 
     async def _feed(self):
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
         for i in range(0, len(CALLER_PCM), STEP):
             await self.push_audio_frame(InputAudioRawFrame(
                 audio=CALLER_PCM[i:i + STEP], sample_rate=SR, num_channels=1))
-            await asyncio.sleep(0)  # yield to transport tasks, not a timing assumption
+            await asyncio.sleep(max(0, t0 + (i // STEP + 1) * CHUNK - loop.time()))
 
 
 class AgentSource(FrameProcessor):
@@ -86,12 +88,13 @@ class AgentSource(FrameProcessor):
             self.create_task(self._speak())
 
     async def _speak(self):
-        await self.caller_started.wait()
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
         for i in range(0, len(AGENT_PCM), STEP):
             chunk = AGENT_PCM[i:i + STEP]
             if _active(chunk):
                 await self.push_frame(TTSAudioRawFrame(audio=chunk, sample_rate=SR, num_channels=1))
-            await asyncio.sleep(0)  # yield to transport tasks, not a timing assumption
+            await asyncio.sleep(max(0, t0 + (i // STEP + 1) * CHUNK - loop.time()))
 
 
 class WavOut(BaseOutputTransport):
@@ -109,37 +112,14 @@ def _run(out_dir):
     async def main():
         p = TransportParams(audio_in_enabled=True, audio_out_enabled=True,
                             audio_in_sample_rate=SR, audio_out_sample_rate=SR)
-        source = AgentSource()
-        source.caller_started = asyncio.Event()
-        delivered = asyncio.Event()
-        # The bot only sends active chunks, starting at AGENT[0]. Timestamp the
-        # actual frames delivered by Pipecat, not the scheduling of its tasks.
-        offsets = {obs._user: 0, obs._bot: int(AGENT[0] * SR)}
-        record = obs._audio
-
-        def audio(track, _ts, frame):
-            record(track, offsets[track] * 1_000_000_000 // SR, frame)
-            offsets[track] += len(frame.audio) // 2
-            if track is obs._user:
-                source.caller_started.set()
-            if offsets[obs._user] >= DUR * SR and offsets[obs._bot] >= AGENT[1] * SR:
-                delivered.set()
-
-        obs._audio = audio
-        task = PipelineTask(Pipeline([WavIn(p), source, WavOut(p)]), observers=[obs])
+        task = PipelineTask(Pipeline([WavIn(p), AgentSource(), WavOut(p)]), observers=[obs])
 
         async def ender():
-            await delivered.wait()
+            await asyncio.sleep(DUR + 0.5)
             await task.queue_frame(EndFrame())
 
-        end = asyncio.create_task(ender())
-        try:
-            await asyncio.wait_for(PipelineRunner(handle_sigint=False).run(task), timeout=120)
-            await end
-        except asyncio.TimeoutError:
-            pytest.fail("hang guard: real Pipecat pipeline did not finish")
-        finally:
-            end.cancel()
+        asyncio.create_task(ender())
+        await PipelineRunner(handle_sigint=False).run(task)
 
     asyncio.run(main())
     return obs
