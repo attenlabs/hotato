@@ -330,8 +330,9 @@ def test_deleting_a_call_or_project_leaves_nothing_broken(app, alice):
 def bounded_compute(db, pid, calls, faults, monkeypatch):
     # A single totals pass and a single fault pass across ALL agents. Count
     # both queries and judgments so neither N+1 nor repeated row work hides.
-    from hotato.cloud import counting
     from sqlalchemy import event
+
+    from hotato.cloud import counting
 
     queries = []
     judgments = 0

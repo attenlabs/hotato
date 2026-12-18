@@ -923,6 +923,7 @@ def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path, monkeyp
     the cooldown holds the other two (the walkthrough saw three alerts in three
     minutes)."""
     import threading
+
     from hotato.cloud import worker
 
     rx = Receiver()
