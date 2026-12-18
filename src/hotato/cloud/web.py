@@ -1103,9 +1103,13 @@ TOKEN_EXPIRY_DAYS = (30, 90, 365)   # the choices; blank = never expires
 ROTATE_OVERLAP_HOURS = 24
 
 
-def _new_token(db: DbSession, project_id: str, name: str, scopes, expires_at, user_id):
+def _new_token(request: Request, db: DbSession, ctx: ProjectCtx, name: str, scopes,
+               expires_at, user_id):
+    # Generate outside the workspace write lock. Admission and insertion still
+    # share one locked transaction, including the caller's final owner check.
     raw = new_secret_token(TOKEN_PREFIX)
-    tok = m.ApiToken(project_id=project_id, name=(name.strip() or "token")[:100],
+    bounds.issue_room(request, db, ctx)
+    tok = m.ApiToken(project_id=ctx.project.id, name=(name.strip() or "token")[:100],
                      token_hash=sha256_hex(raw), hint=raw[:8], scopes=",".join(scopes),
                      expires_at=expires_at, created_by=user_id)
     db.add(tok)
@@ -1126,8 +1130,7 @@ async def token_create(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
     exp = m.utcnow() + dt.timedelta(days=int(days)) if days else None
 
     def make() -> str:      # in a thread, whole: the event loop must not wait for a lock
-        bounds.issue_room(request, db, ctx)
-        raw, _tok = _new_token(db, ctx.project.id, str(form.get("name") or ""), scopes, exp,
+        raw, _tok = _new_token(request, db, ctx, str(form.get("name") or ""), scopes, exp,
                                user.id)
         still_owner(request, db, ctx.org.id, user.id)
         db.commit()
@@ -1152,8 +1155,7 @@ def token_rotate(tok_id: str, request: Request, ctx: ProjectCtx = Depends(owner_
     if old.rotated_to:
         raise HTTPException(409, "this token was already rotated; rotate its successor")
     life = (old.expires_at - old.created_at) if old.expires_at else None
-    bounds.issue_room(request, db, ctx)
-    raw, new = _new_token(db, ctx.project.id, old.name, token_scopes(old),
+    raw, new = _new_token(request, db, ctx, old.name, token_scopes(old),
                           now + life if life else None, user.id)
     overlap = now + dt.timedelta(hours=ROTATE_OVERLAP_HOURS)
     old.expires_at = min(old.expires_at, overlap) if old.expires_at else overlap
@@ -1314,8 +1316,8 @@ def invite_create(request: Request, role: str = Form("member"), email: str = For
             "Enter the email address of the person you invite: only that address can "
             "accept the invitation.")
         return render(request, "settings.html", 400, **c)
-    bounds.issue_room(request, db, ctx, invite=True)
     raw = new_secret_token()
+    bounds.issue_room(request, db, ctx, invite=True)
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,
                     email=email, expires_at=m.utcnow() + dt.timedelta(days=7)))
     db.flush()
@@ -1648,8 +1650,7 @@ def _webhook_token(request, db, ctx, provider: str, user_id: str):
             m.ApiToken.revoked_at.is_(None)))
         if live is not None and live:
             return raw, live, False
-    bounds.issue_room(request, db, ctx)
-    raw, tok = _new_token(db, project_id, WEBHOOK_TOKEN_NAMES[provider], ["ingest"], None,
+    raw, tok = _new_token(request, db, ctx, WEBHOOK_TOKEN_NAMES[provider], ["ingest"], None,
                           user_id)
     st["webhook_tokens"] = dict(st.get("webhook_tokens") or {}, **{provider: vault.encrypt(raw)})
     row.state = json.loads(json.dumps(st))

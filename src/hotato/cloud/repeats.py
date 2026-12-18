@@ -228,7 +228,9 @@ def tests_of_run(db: DbSession, run: m.TestRun, *, settings=Settings) -> List[Te
     cases = list(db.scalars(select(m.TestCaseRow).where(m.TestCaseRow.test_run_pk == run.id)
                             .order_by(m.TestCaseRow.name, m.TestCaseRow.id)
                             .limit(settings.max_scan_rows + 1)))
-    bounds.check_repeats(settings, ((c.repeats, c.passed, len(c.runs or [])) for c in cases))
+    # A case with individual runs need not carry an aggregate pass count.
+    bounds.check_repeats(settings, (
+        (c.repeats, getattr(c, "passed", 0), len(c.runs or [])) for c in cases))
     sims = {s.test_case_pk: s for s in db.scalars(
         select(m.SimCase).where(m.SimCase.test_run_pk == run.id))}
     out: Dict[str, TestResult] = {}
@@ -260,9 +262,11 @@ def tests_of_run(db: DbSession, run: m.TestRun, *, settings=Settings) -> List[Te
                 t.figures.append({})
         else:   # a case with no stored repeats: its own counts
             n = max(1, int(c.repeats or 1))
-            t.outcomes = [PASS] * int(c.passed or 0) + [FAIL] * max(0, n - int(c.passed or 0))
-            if not c.criteria:
+            passed = getattr(c, "passed", None)
+            if passed is None or not c.criteria:
                 t.outcomes = [UNSCORED] * n
+            else:
+                t.outcomes = [PASS] * int(passed) + [FAIL] * max(0, n - int(passed))
             t.figures = [{} for _ in t.outcomes]
         t.case_pks = [c.id] * len(t.outcomes)
         out[c.case_id] = t

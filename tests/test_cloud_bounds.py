@@ -151,7 +151,7 @@ def test_issue_room(data, invite):
         db.add(m.Invite(org_id=ctx.org.id, token_hash='a', role='member', created_by='u',
                         expires_at=m.utcnow()))
     else:
-        web._new_token(db, ctx.project.id, 'token', ['read'], None, 'u')
+        web._new_token(req, db, ctx, 'token', ['read'], None, 'u')
     db.commit()
     with pytest.raises(HTTPException) as exc:
         bounds.issue_room(req, db, ctx, invite=invite)
@@ -502,3 +502,22 @@ def test_repeat_admission_and_comparison(data, monkeypatch):
     db.commit()
     with pytest.raises(HTTPException, match='per case'):
         repeats.tests_of_run(db, run, settings=st)
+
+
+def test_missing_pass_count_does_not_bypass_repeat_limits():
+    from unittest.mock import Mock
+
+    from hotato.cloud import repeats
+
+    st = settings(max_case_repeats=2)
+    case = NS(id='c', case_id='t', name='case', repeats=2, runs=[])
+    run = NS(id='r', agent_stack='testset')
+    db = Mock()
+    db.scalars.side_effect = [[case], []]
+    result, = repeats.tests_of_run(db, run, settings=st)
+    assert result.tally.unscored == 2
+    for case.repeats, case.runs in [(3, []), (1, [{}, {}, {}])]:
+        db.scalars.side_effect = [[case]]  # refused before the simulation query
+        with pytest.raises(HTTPException, match='per case') as err:
+            repeats.tests_of_run(db, run, settings=st)
+        assert err.value.status_code == 413

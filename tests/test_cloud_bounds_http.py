@@ -23,6 +23,21 @@ def test_wire_limits(app):
     assert c.post('/p/123/scenarios/import', files={'cases_file': ('a.yaml', b'a' * 20)}).status_code == 413
 
 
+def test_chunked_form_is_limited_and_charged(app):
+    # No Content-Length: the form parser encounters the limit while reading.
+    app.state.settings = replace(app.state.settings, max_body_bytes=8)
+    app.state.rate_limit.burst = 1
+    app.state.rate_limit.clock = lambda: 0
+    c = TestClient(app)
+    r = c.post('/signup', content=iter([b'email=', b'abc']),
+               headers={'Content-Type': 'application/x-www-form-urlencoded'})
+    assert r.status_code == 413 and '8 bytes' in r.text
+    r = c.get('/login', headers={'Accept': 'application/json'})
+    assert r.status_code == 429 and r.json()['error'] == 'rate_limited'
+    assert int(r.headers['retry-after']) >= 1
+    assert r.headers['x-request-id'] and r.headers['x-frame-options'] == 'DENY'
+
+
 def test_project_limits(app, seeded):
     p = f'/p/{seeded.pid}'
     app.state.settings = replace(app.state.settings, max_export_rows=2, max_issues_per_hour=1)
