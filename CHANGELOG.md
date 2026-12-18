@@ -11,6 +11,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Fixed
 - `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
 - `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.
+- A missing suite recording or refused mono separation now selects
+  `schema_version: "2"` for the run. Validate with `envelope.v2.json`:
+  unmeasured verdict readings are required nulls, not a hold or zero
+  talk-over. The frozen v1 schema and previously valid scores are unchanged.
+  Strict v1-only readers still reject these runs. See [the API](docs/API.md#the-envelope).
+- Reports, timing assertions and exports distinguish unjudged inputs from
+  measured failures. Incomplete CSV exports append `scorable`. Refused events
+  do not enter pooled timing statistics or produce a pass rate by themselves.
+- The public contact address is now contact@hotato.dev (security reports, conduct reports, access requests).
 
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 

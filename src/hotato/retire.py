@@ -41,7 +41,7 @@ ENV_SILENCE = "HOTATO_NO_RETIRE_NOTICE"
 REMOVED_IN = "2.0.0"
 
 #: Where a command that moved out of the open-source package went.
-CONTACT = "contact@attentionlabs.ai"
+CONTACT = "contact@hotato.dev"
 
 
 @dataclass(frozen=True)

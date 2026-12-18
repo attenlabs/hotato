@@ -162,7 +162,9 @@ uvx hotato check call.wav --format csv --out research/
 
 Column meanings live in comment lines at the top of each CSV, so the
 files are self-describing in a notebook or stats package months later. An
-empty cell means "not derivable", distinct from a zero. Stdlib only,
+empty cell means "not derivable", distinct from a zero. Incomplete runs append
+a `scorable` column. When false, ignore `passed`; `reasons` says why.
+See [the envelope versions](API.md#the-envelope). Stdlib only,
 offline.
 
 The export also prints mean/median/p90/p95 response gap pooled across the

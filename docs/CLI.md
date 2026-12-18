@@ -216,7 +216,7 @@ hotato prove --contracts contracts
 
 ## hotato describe
 
-Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: every subcommand's name, purpose, argument list (name, type, required, default, help), and documented exit codes, plus the tool version and the two schema URLs (envelope, error). One call for an agent to learn the whole CLI instead of scraping --help across every subcommand. Generated straight from the parser, so it can never drift from the real flags. Pure and deterministic: same input, same output, every time.
+Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: every subcommand's name, purpose, argument list (name, type, required, default, help), and documented exit codes, plus the tool version and the schema URLs (envelope v1/v2, error). One call for an agent to learn the whole CLI instead of scraping --help across every subcommand. Generated straight from the parser, so it can never drift from the real flags. Pure and deterministic: same input, same output, every time.
 
 Flags: `--format`.
 

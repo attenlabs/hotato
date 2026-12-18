@@ -126,7 +126,7 @@ Two private routes:
 
 - **GitHub**: the "Report a vulnerability" button on this repository's
   [Security tab](https://github.com/attenlabs/hotato/security), where shown.
-- **Email**: contact@attentionlabs.ai, subject starting `SECURITY:`.
+- **Email**: contact@hotato.dev, subject starting `SECURITY:`.
 
 Include what you found, how to reproduce it, the impact you see, and your
 version (`hotato --version`). Please do not send real

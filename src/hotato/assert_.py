@@ -2478,15 +2478,24 @@ def _get_path(obj: Any, path: str) -> Tuple[Any, bool]:
     return cur, True
 
 
-def _field_present_in_timing(timing: Any, path: str) -> bool:
-    if isinstance(timing, list):
-        for ev in timing:
-            val, found = _get_path(ev, path)
-            if found and val is not None:
-                return True
-        return False
-    val, found = _get_path(timing, path)
-    return found and val is not None
+def _timing_events(timing: Any, path: str) -> list:
+    events = timing if isinstance(timing, list) else [timing]
+    # Diagnostic fields (including the refusal reason) remain queryable,
+    # but a refused event cannot supply a verdict or a timing signal.
+    if path.startswith(("verdict.", "signals.")):
+        return [e for e in events if not isinstance(e, dict) or e.get("scorable") is not False]
+    return events
+
+
+def _field_present_in_timing(timing: Any, path: str) -> Optional[bool]:
+    events = _timing_events(timing, path)
+    if timing and not events:
+        return None  # no judgeable context: INCONCLUSIVE, not a failure
+    for ev in events:
+        val, found = _get_path(ev, path)
+        if found and val is not None:
+            return True
+    return False
 
 
 def _eval_outcome_predicate(p: Dict[str, Any], ctx: Context) -> Optional[bool]:
@@ -2996,14 +3005,11 @@ def _first_numeric_from_timing(timing: Any, path: str) -> Optional[float]:
     def _num(v: Any) -> Optional[float]:
         return v if (isinstance(v, (int, float)) and not isinstance(v, bool)) else None
 
-    if isinstance(timing, list):
-        for ev in timing:
-            val, found = _get_path(ev, path)
-            if found and _num(val) is not None:
-                return _num(val)
-        return None
-    val, found = _get_path(timing, path)
-    return _num(val) if found else None
+    for ev in _timing_events(timing, path):
+        val, found = _get_path(ev, path)
+        if found and _num(val) is not None:
+            return _num(val)
+    return None
 
 
 def _eval_latency(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
@@ -4038,7 +4044,7 @@ def build_init_stub(
     source_trace: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Infer a starter assertions document from a trace's ``tool_call``
-    spans and optional ``timing`` (an ``envelope.v1`` ``events`` list or a
+    spans and optional ``timing`` (a v1/v2 run envelope's ``events`` list or a
     single event dict, e.g. from scoring a recording with ``--stereo``):
 
     * one ``tool_call`` "was it called" assertion per distinct (safe-to-
