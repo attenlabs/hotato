@@ -11360,8 +11360,8 @@ already under way at that moment is refused.
 
 An invitation names one email address, works once, and is accepted only with
 that address. Whoever holds the link can open the account, so send the link to
-that mailbox and nowhere else. Invitations made before this version no longer
-work: send them again.
+that mailbox and nowhere else. Invitations made before 2.6.1 have no address
+and no longer work: send them again.
 
 If a second factor that is not theirs locks a person out, or an account may be
 in the wrong hands, reset it on the server:
@@ -11629,6 +11629,21 @@ the script counts them as missing, because it looks only at the folder.
 2. Make a backup, as above. A newer hotato changes the database when it starts.
 3. Stop the server and the timers, install the new version as under Install, and start it again.
 4. Run `hotato cloud admin check-accounts`.
+
+### If the upgrade stops halfway
+
+The server finishes the database upgrade before it takes requests. Some
+changes may already be saved when it stops. Leave the timers off, fix the
+cause of the error and start the **new** version again. It adds any missing
+tables and columns and finishes marking accounts with a proved email address.
+If you need to go back, restore the backup as described below.
+
+On SQLite, an older version could leave the audit log table without one or
+both of the triggers that prevent edits and deletions. **Startup repairs
+missing triggers automatically**, without replacing the table or its entries.
+If SQLite refuses the repair, the server does not start. The repair cannot
+recover entries already changed or lost. Open **Audit log** in each workspace
+to check the hash chain of the entries you have.
 
 ## Go back to the version before
 
