@@ -11,12 +11,15 @@
 #      `tests` does not wait for this workflow, so neither can block the other for ever.
 #      After a red run: re-run `tests`, and when it is green re-run the failed job here.
 #   3. github-release ............. after 1 and 2, on a version tag push only: creates the GitHub
-#      Release for the tag, its notes the release template around that version's
+#      Release for the tag as a DRAFT, its notes the release template around that version's
 #      CHANGELOG.md section (scripts/release_notes.py --release: tagline, demo
 #      line, upgrade lines, highlights, changelog), and attaches the wheels and
-#      sdists `sanity` built plus its SBOMs zipped into one file. The files go onto a draft that is published last;
-#      a re-run finishes a draft, and only checks a Release that is already public. PyPI publishing (both packages) is the dispatch of
-#      publish-pypi-oidc.yml; the MCP registry follows it (mcp-registry.yml).
+#      sdists `sanity` built plus its SBOMs zipped into one file. This workflow never makes
+#      the Release public: the last job of publish-pypi-oidc.yml does, once PyPI serves the
+#      version of both packages, so the Release page never offers a version pip cannot install.
+#      A re-run finishes a draft and only checks a Release that is already public.
+#      PyPI publishing (both packages) is the dispatch of publish-pypi-oidc.yml; the MCP
+#      registry follows it (mcp-registry.yml).
 
 name: release
 
@@ -114,15 +117,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/tag_tests_green.py --wait 100
 
-  # The GitHub Release for the tag: the release template around CHANGELOG.md,
+  # The GitHub Release for the tag, left a draft: the release template around CHANGELOG.md,
   # the sanity job's wheels and sdists attached, its SBOMs as one zip. Tag pushes only; idempotent on re-run.
+  # publish-pypi-oidc.yml makes it public after PyPI has the version.
   github-release:
     needs: [sanity, tests-green]
     if: ${{ github.repository == 'attenlabs/hotato' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # create the Release and upload its files
+      contents: write # create the draft Release and upload its files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -143,12 +147,13 @@ jobs:
           python3 -m zipfile -t "dist/$sbom_zip"
           echo "SBOM_ZIP=dist/$sbom_zip" >> "$GITHUB_ENV"
 
-      - name: Create or update the GitHub Release
+      - name: Create or finish the draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The files go onto a draft and the draft is published last, so a Release is
-          # complete when it becomes public and works with GitHub's immutable releases.
+          # The files go onto a draft. publish-pypi-oidc.yml makes it public once PyPI serves the
+          # version, so a Release is complete and installable when it becomes public, and works
+          # with GitHub's immutable releases. A public Release is only checked, never changed.
           state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           if [ "$state" = false ]; then
             have=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
@@ -167,9 +172,4 @@ jobs:
               --title "hotato ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz "$SBOM_ZIP" --clobber
-          # Only the highest version tag becomes "Latest" (a backport does not).
-          git fetch --tags --quiet origin
-          newest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
-          latest=--latest=false
-          if [ "$GITHUB_REF_NAME" = "$newest" ]; then latest=--latest; fi
-          gh release edit "$GITHUB_REF_NAME" --draft=false "$latest"
+          echo "release $GITHUB_REF_NAME is a complete draft; publish-pypi-oidc.yml makes it public after PyPI has the version"

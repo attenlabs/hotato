@@ -94,8 +94,9 @@ fixed, never deleted.
 the new version in `pyproject.toml`, a dated `CHANGELOG.md` section, and
 `make release-sync` to carry the version to every file that names it. The maintainer
 tags its tip `vX.Y.Z` and pushes the tag before queueing it; the tag push builds and
-smoke-tests both packages and creates the GitHub Release. Publishing to PyPI is a
-manual dispatch of `publish-pypi-oidc.yml`. The steps:
+smoke-tests both packages and creates the GitHub Release as a draft. Publishing to PyPI
+is a manual dispatch of `publish-pypi-oidc.yml`, which makes the Release public once PyPI
+serves the version. The steps:
 [`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md).
 
 Try the tool end to end with no account, keys, or network:
