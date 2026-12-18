@@ -13,6 +13,7 @@ as a child process with a timeout. Standard library only.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -22,10 +23,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+from . import mcp_limits
 
 #: property -> (flag, json kind). A flag of "" is positional, None is not an argv flag.
 Props = Dict[str, Tuple[Optional[str], str]]
@@ -597,6 +601,8 @@ def input_schema(tool: AgentTool) -> dict:
                         "default": tool.default if tool.default in live else live[0],
                         "description": _doc(tool, tool.selector, menus)}}
     for name, actions in uses.items():
+        if name == "header_refs":  # environment selection is CLI-only
+            continue
         acts = [a for a in actions if a in live]
         if not acts:
             continue
@@ -629,6 +635,7 @@ def input_schema(tool: AgentTool) -> dict:
     if any(tool.routes[a].long or tool.routes[a].long_when for a in live):
         props["timeout_sec"] = {"type": "integer", "minimum": 10, "maximum": 3600, "default": DEFAULT_TIMEOUT,
                                 "description": "seconds before a long run is stopped"}
+    mcp_limits.schema_limits(props)
     return {"type": "object", "properties": props, "additionalProperties": False}
 
 
@@ -645,7 +652,7 @@ def tool_description(tool: AgentTool) -> str:
 
 def is_loopback_url(url: str) -> bool:
     host = (urllib.parse.urlsplit(url.strip()).hostname or "").lower()
-    if host == "localhost" or host.endswith(".localhost"):
+    if host == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -655,9 +662,15 @@ def is_loopback_url(url: str) -> bool:
 
 def _hosts_in(kind: str, value: str) -> List[str]:
     """URLs inside a property value that a call would reach."""
-    value = str(value)
+    value = str(value).strip()
     if kind == "judge":
-        return re.findall(r"https?://[^\s#]+", value)
+        from .rubric import parse_judge_spec
+        endpoint = parse_judge_spec(value)["endpoint"]
+        return [endpoint] if endpoint else []
+    if value.startswith(("livekit:", "pipecat:")):
+        value = value.split(":", 1)[1]
+        if not value or value.startswith("?"):
+            value = os.environ.get("LIVEKIT_URL", "")
     if value.startswith("vapi:"):
         return ["https://api.vapi.ai"]  # a hosted target: the audio leaves this machine
     if value.startswith("elevenlabs:"):
@@ -701,8 +714,8 @@ def _persona_file(value: Any, out: Optional[str]) -> str:
     folder = out or tempfile.mkdtemp(prefix="hotato-persona-")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "persona.json")
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=2, sort_keys=True)
+    from .cli import _atomic_write_json
+    _atomic_write_json(path, doc)
     return path
 
 
@@ -743,7 +756,7 @@ def build_argv(tool: AgentTool, args: dict, *, check: bool = True) -> Tuple[List
         for url in _hosts_in(kind, args[name]):
             if not is_loopback_url(url):
                 if not _remote_allowed():
-                    raise Refused(f"{name} points off this machine ({url}); the operator allows that with "
+                    raise Refused(f"{name} points off this machine; the operator allows that with "
                                   f"{REMOTE_ENV}=1 in the server's environment")
                 if flag not in optins:
                     optins.append(flag)
@@ -825,26 +838,51 @@ def _stop_tree(pid: int, *, hard: bool) -> bool:
     return True
 
 
+@contextlib.contextmanager
+def _bounded_pipe():
+    """Drain a child stream concurrently without buffering arbitrary output."""
+    from .mcp_protocol import MAX_OUTPUT
+    reader, writer = os.pipe()
+    buf = bytearray()
+
+    def drain():
+        with os.fdopen(reader, "rb") as stream:
+            buf.extend(stream.read(MAX_OUTPUT + 1))
+
+    worker = threading.Thread(target=drain, daemon=True)
+    worker.start()
+    try:
+        yield writer, buf
+    finally:
+        os.close(writer)
+        worker.join(timeout=1)
+
+
 def _run_child(argv: List[str], controls: dict) -> dict:
     from . import mcp_server as core
+    from .mcp_protocol import MAX_OUTPUT
 
     command = "hotato " + " ".join(argv)
-    proc = subprocess.Popen([sys.executable, "-m", "hotato", *argv], cwd=os.getcwd(),
-                            env=_child_env(controls["send_alerts"]), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, **_group_kwargs())
-    try:
-        out, err = proc.communicate(timeout=controls["timeout"])
-    except subprocess.TimeoutExpired:
-        if not _stop_tree(proc.pid, hard=True):
-            try:
-                proc.kill()
-            except OSError:
-                pass
-        proc.communicate()
-        where = controls.get("out") or "the output folder"
-        return _refusal(f"timed out after {controls['timeout']} s; files written so far are in {where}; "
-                        f"the same command in a terminal: {command}", command)
-    payload = _payload(command, proc.returncode, out, err, core._parse)
+    with _bounded_pipe() as (stdout, out), _bounded_pipe() as (stderr, err):
+        proc = subprocess.Popen([sys.executable, "-m", "hotato", *argv], cwd=os.getcwd(),
+                                env=_child_env(controls["send_alerts"]), stdin=subprocess.DEVNULL,
+                                stdout=stdout, stderr=stderr, **_group_kwargs())
+        try:
+            proc.communicate(timeout=controls["timeout"])
+        except subprocess.TimeoutExpired:
+            if not _stop_tree(proc.pid, hard=True):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            proc.communicate(timeout=5)
+            where = controls.get("out") or "the output folder"
+            return _refusal(f"timed out after {controls['timeout']} s; files written so far are in {where}; "
+                            f"the same command in a terminal: {command}", command)
+    if max(len(out), len(err)) > MAX_OUTPUT:
+        return _refusal("command output too large", command)
+    payload = _payload(command, proc.returncode, out.decode("utf-8", "replace"),
+                       err.decode("utf-8", "replace"), core._parse)
     if not controls["send_alerts"] and "no destination is set" in json.dumps(payload.get("result", "")):
         payload["stderr"] = ((payload.get("stderr", "") + "\n").lstrip() +
                              "alerts are off for this call: use a rules file without channels, or pass "
@@ -972,6 +1010,8 @@ def _cmdline(pid: int) -> str:
 
 
 def _is_ui_pid(pid: int) -> bool:
+    if not 1 <= pid <= 2**31 - 1:
+        return False
     text = _cmdline(pid)
     return _alive(pid) and "hotato" in text and re.search(r"\bui\b", text) is not None
 
@@ -987,8 +1027,9 @@ def _ui_state(root: str) -> Optional[dict]:
 
     try:
         with open_regular(os.path.join(root, _UI_FILE), "r", encoding="utf-8") as fh:
-            state = json.load(fh)
-    except (OSError, ValueError):
+            text = fh.read(4097)
+            state = json.loads(text) if len(text) <= 4096 else None
+    except (OSError, ValueError, RecursionError):
         return None
     return state if isinstance(state, dict) else None
 
@@ -1044,8 +1085,8 @@ def ui_start(args: dict, argv: List[str]) -> dict:
         return _refusal(f"the console did not open port {port} within 15 s", "hotato ui")
     url = f"http://127.0.0.1:{port}/"
     state = {"pid": proc.pid, "port": port, "url": url, "started_at": time.time()}
-    with open(os.path.join(root, _UI_FILE), "w", encoding="utf-8") as fh:
-        json.dump(state, fh)
+    from .cli import _atomic_write_json
+    _atomic_write_json(os.path.join(root, _UI_FILE), state)
     return _ui_result("hotato ui", {"kind": "ui-start", "url": url, "pid": proc.pid, "port": port,
                                     "dir": root, "already_running": False})
 
