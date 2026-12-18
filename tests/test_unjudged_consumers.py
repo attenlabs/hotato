@@ -4,8 +4,20 @@ import json
 
 import pytest
 
-from hotato import (aggregate, assert_, baseline, compare, contract, core, diagnose,
-                    export, pr_report, prove_view, report, verify)
+from hotato import (
+    aggregate,
+    assert_,
+    baseline,
+    compare,
+    contract,
+    core,
+    diagnose,
+    export,
+    pr_report,
+    prove_view,
+    report,
+    verify,
+)
 
 
 @pytest.fixture(params=['missing', 'raw'])
