@@ -750,11 +750,20 @@ def _resolve_raw_input(*, from_candidate, stereo, caller, agent, folder,
     fixture agree on which recording and onset a ref names."""
     if from_candidate:
         path, call, number = _fixture.parse_candidate_ref(from_candidate)
-        doc = _fixture._load_result(path)
+        doc = _fixture._load_result(path, allow_scan=True)
         cand = _fixture._resolve_candidate(doc, path=path, call=call, number=number)
         audio = _fixture._resolve_source_audio(doc, cand, ref_path=path, folder=folder)
+        inputs = {"stereo": audio}
+        if doc["kind"] == "scan" and "channel_mapping" in doc:
+            mapping = doc["channel_mapping"]
+            if not isinstance(mapping, dict) or any(
+                type(mapping.get(k)) is not int for k in ("caller_channel", "agent_channel")
+            ):
+                raise ValueError(f"invalid channel mapping in {path!r}")
+            inputs.update(caller_channel=mapping["caller_channel"],
+                          agent_channel=mapping["agent_channel"])
         return (
-            {"stereo": audio},
+            inputs,
             float(cand["t_sec"]),
             "stereo",
             from_candidate,
@@ -788,6 +797,9 @@ def _create_from_fixture_path(
                            caller=caller, agent=agent, folder=folder,
                            onset_sec=onset_sec)
     )
+    # Preserve the caller/agent roles used to find this onset.
+    caller_channel = fx_kwargs.get("caller_channel", caller_channel)
+    agent_channel = fx_kwargs.get("agent_channel", agent_channel)
     # A caller that resolved the candidate itself (the Fleet one-click path builds
     # a contract from a --stereo temp clip, not a FILE#N ref) can supply the real
     # candidate reference + kind explicitly, so the sealed contract records the

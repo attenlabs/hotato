@@ -48,6 +48,8 @@ def _record(kind, res, ok):
 
 COMMAND = Command(
     name="release",
+    exit_codes=((0, "compared, even with an empty side"),
+                (2, "unusable input or registry")),
     help="compare two releases from the registry per dimension (hotato release compare)",
     configure=configure,
     run=run,

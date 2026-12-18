@@ -345,6 +345,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="judge",
+    exit_codes=((0, "completed (rubrics advisory by default)"),
+                (1, "assertion failure or gated rubric failure"),
+                (2, "unusable input or judge unavailable")),
     help="score a call transcript: model-judged rubrics and deterministic assertions",
     configure=configure,
     run=run,

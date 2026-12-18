@@ -460,25 +460,34 @@ def parse_candidate_ref(ref: str):
     return path, call, number
 
 
-def _load_result(path: str) -> dict:
-    """Read a ``hotato sweep/analyze --format json`` result file. A missing
-    file raises FileNotFoundError (exit 2, file_not_found); a file that is
-    not an analyze-kind envelope with a candidates list raises ValueError
-    with the honest reason."""
+def _load_result(path: str, *, allow_scan: bool = False) -> dict:
+    """Read ranked results, or a single stereo scan for contract promotion."""
     with _open_regular(path, "r", encoding="utf-8") as fh:
         try:
             doc = json.load(fh)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{path!r} is not JSON ({exc}); pass the file written by "
-                "hotato scan --format json"
+                "hotato analyze FOLDER --format json --out FILE"
             ) from exc
+    if allow_scan and isinstance(doc, dict) and doc.get("kind") == "scan":
+        # A single scan names its recording once, not on every candidate.
+        source = doc.get("source")
+        candidates = doc.get("candidates")
+        if (not isinstance(source, str) or not source or os.path.basename(source) != source
+                or not isinstance(candidates, list)
+                or not all(isinstance(c, dict) and isinstance(c.get("t_sec"), (int, float))
+                           for c in candidates)):
+            raise ValueError(f"{path!r} is missing a scan source or timed candidates")
+        for candidate in candidates:
+            candidate["source"] = source
+        return doc
     if (not isinstance(doc, dict) or doc.get("kind") != "analyze"
             or not isinstance(doc.get("candidates"), list)):
         raise ValueError(
             f"{path!r} is not a hotato scan result (expected kind "
-            "'analyze' with a candidates list); write one with hotato scan "
-            "--stereo WAV --format json --out FILE"
+            "'analyze' with a candidates list); write one with hotato check "
+            "WAV --rank --state FILE"
         )
     return doc
 

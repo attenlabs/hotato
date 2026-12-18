@@ -4,7 +4,7 @@ This page lists the voice platforms hotato covers and how a call on each one
 gets into hotato. It covers agent platforms, telephony and contact-centre
 (CCaaS) systems, and realtime speech APIs. Each row says how calls arrive and
 whether the two voices come on separate channels. hotato's timing scores need
-separate channels; one mixed channel still scores behind `--allow-mono`, but
+separate channels; one mixed channel can still be analyzed, but
 its timing is only indicative.
 
 Commands and environment variables for each platform are in
@@ -31,8 +31,11 @@ Commands and environment variables for each platform are in
 ## Coverage table
 
 Channels: **dual** means separate caller and agent channels in a documented
-order. **mixed** means one channel, or two channels in an undocumented order,
-scored behind `--allow-mono`.
+order. **mixed** means one channel, or two channels in an undocumented order.
+Treat timing as indicative until the channel order is known.
+Mixed stacks require `--allow-mono` for `monitor run`.
+For `scan --from`, Bland, ElevenLabs, Synthflow, Millis and Cartesia imply it;
+the other mixed stacks require it explicitly.
 
 | Platform | hotato | Channels |
 |---|---|---|
@@ -43,7 +46,7 @@ scored behind `--allow-mono`.
 | Pipecat | in your infra; Pipecat Cloud by pull `daily` | dual / mixed |
 | Bland | pull `bland` | mixed |
 | Synthflow | pull `synthflow` | mixed |
-| Twilio | pull `twilio`, `drive` | dual |
+| Twilio | pull `twilio`, Python `hotato.drive` | dual |
 | Plivo | pull `plivo` | mixed (stereo, order undocumented) |
 | Daily | pull `daily` | mixed |
 | OpenAI Realtime (and SIP) | live hook `openai-realtime`; SIP calls by phone number | dual |
