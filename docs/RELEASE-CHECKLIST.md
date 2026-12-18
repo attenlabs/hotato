@@ -16,13 +16,16 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 3. The tag push runs `release.yml`: `sanity` builds, leak-scans and smoke-tests both
    packages and their SBOMs; `tests-green` waits up to 100 minutes for `tests.yml` on the
    tagged commit and fails unless it passed; `github-release` then creates the GitHub
-   Release with that version's `CHANGELOG.md` section and attaches the files. Nothing
-   goes to PyPI yet.
+   Release as a draft with that version's `CHANGELOG.md` section and attaches the files.
+   Nothing goes to PyPI yet, and the Release stays a draft until step 5.
 4. Queue the branch with the title `chore: release X.Y.Z`. It squash-merges with the
    same tree as the tag.
 5. Publish to PyPI: dispatch `publish-pypi-oidc.yml` (below), started from the
-   tag. It stops before the build unless `tests.yml` has passed on the tagged commit. A
-   successful run starts `mcp-registry.yml`, which publishes `server.json` to the MCP registry.
+   tag. It stops before the build unless `tests.yml` has passed on the tagged commit. After
+   both uploads, its last job waits until PyPI serves the version of both packages and the
+   draft has all five files, then makes the GitHub Release public (Latest only for the
+   highest version tag). A successful run starts `mcp-registry.yml`, which publishes
+   `server.json` to the MCP registry.
 6. Work through the checks below; the release is done when
    `scripts/check_public_surfaces.py --online` exits 0.
 
@@ -60,7 +63,7 @@ Every gate to clear before a release ships, top to bottom: green means proceed.
 - [ ] Verify `uvx hotato check --demo --all` works from the published package (fresh machine or cleared uv cache): it renders and opens the failing demo report.
 - [ ] Verify `uvx hotato check --demo` (first-run path) works from the published package.
 - [ ] On a new minor version, update the supported-versions table in `SECURITY.md`.
-- [ ] Check the GitHub Release for `vX.Y.Z`: the `github-release` job in `release.yml` creates it on the tag push, with that version's CHANGELOG section as notes and the wheel, sdist and SBOMs attached. If the job did not run, `scripts/backfill_github_releases.sh --tags vX.Y.Z` (dry run) then `--apply`.
+- [ ] Check the GitHub Release for `vX.Y.Z`: the `github-release` job in `release.yml` creates it as a draft on the tag push, with that version's CHANGELOG section as notes and the wheel, sdist and SBOMs attached, and the `github-release` job in `publish-pypi-oidc.yml` makes it public once PyPI has the version. If it is still a draft after a green PyPI publish, re-run that last job. If the `release.yml` job did not run, `scripts/backfill_github_releases.sh --tags vX.Y.Z` (dry run) then `--apply`.
 - [ ] **Reconcile the public surfaces (release-blocking).** Run `python3 scripts/check_public_surfaces.py --online` from a clean network. It cross-checks the version across `pyproject.toml`, `hotato.__version__`, the git tag, the README Action pin, the CHANGELOG top entry, `llms.txt`, the MCP registry entry `server.json`, the plugin files and the `hotato-mcp` package (offline group A), then asserts PyPI's `/pypi/hotato/<version>/json`, `hotato.dev/release.json`, `hotato.dev/llms.txt`, and the `hotato.dev/` landing page (Googlebot UA, no-cache) all report the shipped version and positioning with no retired overclaim, and that `/pypi/hotato-mcp/<version>/json`, the MCP registry's latest entry, the plugin files on `main` and the GitHub release (published, marked latest) carry the same version (group B). The release is not done until this exits 0. If the site lags, redeploy from the `vX.Y.Z` tag and purge the Cloudflare HTML cache, then re-run. (Group A alone runs in CI with no egress.)
 
 ### Publishing path: PyPI Trusted Publishing (OIDC) -- DEFAULT
