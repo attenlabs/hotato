@@ -182,7 +182,7 @@ def test_removed_line_wording():
         "hotato run was removed in 2.0.0: use: hotato check WAV --onset SECONDS --expect yield")
     assert retire.removed_notice(["fleet", "status"]).startswith(
         "hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; "
-        "for access write to contact@attentionlabs.ai")
+        "for access write to contact@hotato.dev")
     assert retire.removed_notice(["lab"]).startswith("hotato lab was removed in 2.0.0: ")
     assert retire.removed_notice(["contract", "inspect", "x"]).endswith("use: hotato pin --inspect PATH")
     assert retire.removed_notice(["contract", "verify", "x"]) is None

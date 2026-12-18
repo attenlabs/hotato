@@ -988,7 +988,7 @@ def _cmd_export(args) -> int:
     if sla["bound_sec"] is not None:
         observed = (f'{sla["observed_p95_sec"]:.2f}s'
                     if sla["observed_p95_sec"] is not None else "no measurements")
-        verdict = "pass" if sla["passed"] else "fail"
+        verdict = "not judged" if sla["passed"] is None else "pass" if sla["passed"] else "fail"
         print(f"latency SLA: p95 response gap {observed} vs bound "
               f"{sla['bound_sec']:.2f}s ({verdict})", file=sys.stderr)
     code = _score_exit(res["env"], args.no_fail, list_unjudged=True)
@@ -2663,7 +2663,7 @@ def build_capability_manifest(include_registered: bool = True,
                               entry_points: bool = True) -> dict:
     """Generate the CAPABILITY MANIFEST straight from ``build_parser()``'s own
     argparse structure: every subcommand's name, purpose, argument list, and
-    documented exit codes, plus the tool version and the two schema URLs. This
+    documented exit codes, plus the tool version and the schema URLs. This
     is the ``hotato describe`` payload -- one call for an agent to learn the
     whole CLI instead of scraping --help across every subcommand. Because it
     is generated from the live parser (not hand-maintained), it can never
@@ -2715,6 +2715,7 @@ def build_capability_manifest(include_registered: bool = True,
         ],
         "schemas": {
             "envelope": _schema_id("envelope.v1.json"),
+            "envelope_v2": _schema_id("envelope.v2.json"),
             "error": _schema_id("error.v1.json"),
         },
         "subcommands": subcommands,
@@ -5310,7 +5311,7 @@ def build_parser(include_registered: bool = True,
             "Walk this CLI's own argparse structure and emit a generated "
             "CAPABILITY MANIFEST: every subcommand's name, purpose, argument "
             "list (name, type, required, default, help), and documented exit "
-            "codes, plus the tool version and the two schema URLs (envelope, "
+            "codes, plus the tool version and the schema URLs (envelope v1/v2, "
             "error). One call for an agent to learn the whole CLI instead of "
             "scraping --help across every subcommand. Generated straight from "
             "the parser, so it can never drift from the real flags. Pure and "

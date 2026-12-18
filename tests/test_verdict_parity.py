@@ -810,3 +810,11 @@ def test_field_for_set_label_past_end(tmp_path, want_yield, bit):
     result = sdk.run_suite(scenarios=tmp_path, audio=tmp_path)
     assert result.exit_code == bit and result.process_exit_code == 2
     assert result.summary.not_scorable == 1 and result.failed == 0
+
+
+def test_gated_suite_schema(field_case, tmp_path):
+    js = pytest.importorskip('jsonschema')
+    env = hotato.core._score_suite(scenarios_dir=str(tmp_path), audio_dir=str(tmp_path))
+    version = '2' if field_case[0] == 'missing' else '1'
+    schema = ROOT.parent / 'schema' / f'envelope.v{version}.json'
+    js.validate(env, json.loads(schema.read_text(encoding='utf8')))

@@ -2816,14 +2816,14 @@ Hidden commands that still run as typed, and why:
 | `hotato pr create` | nothing | The GitHub Action posts the PR comment; hotato init --ci github installs it |
 | `hotato card` | nothing | The share card is no longer in the package |
 | `hotato synth` | nothing | Synthetic clip generation is no longer in the package |
-| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@hotato.dev |
+| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@hotato.dev |
+| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@hotato.dev |
+| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@hotato.dev |
+| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@hotato.dev |
+| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev |
+| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev |
+| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@hotato.dev |
 
 Each line the CLI prints, word for word:
 
@@ -2875,14 +2875,14 @@ hotato issue was removed in 2.0.0: opening a GitHub issue is an outward write; o
 hotato pr create was removed in 2.0.0: the GitHub Action posts the PR comment; hotato init --ci github installs it
 hotato card was removed in 2.0.0: the share card is no longer in the package
 hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the package
-hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai
-hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai
-hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai
-hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai
-hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai
-hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
-hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
-hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai
+hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@hotato.dev
+hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@hotato.dev
+hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@hotato.dev
+hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@hotato.dev
+hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@hotato.dev
+hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev
+hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev
+hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@hotato.dev
 ```
 
 
@@ -4026,13 +4026,26 @@ function takes keyword arguments only.
 
 ## The envelope
 
-`run_single` and `run_suite` return the same machine-readable dict
-(schema: `src/hotato/schema/envelope.v1.json`):
+`run_single` and `run_suite` return the same machine-readable dict.
+Select the shipped JSON Schema by the **string** `schema_version`:
+
+- `"1"`: `src/hotato/schema/envelope.v1.json` (frozen, unchanged). This
+  includes all fully scored runs and refusals with raw engine readings.
+- `"2"`: `src/hotato/schema/envelope.v2.json` when at least one event
+  could not be measured at all. Validate the **whole** run with v2, even
+  when other events were measured. Those events keep the v1 shape.
+
+`hotato describe --format json` lists the IDs under `schemas.envelope`
+and `schemas.envelope_v2`. A validator pinned to v1 must dispatch on the
+version or reject v2. No previously valid v1 run needs to migrate. Older
+releases emitted the same placeholders tagged `"1"`; those archived runs
+still fail strict v1 validation. For such an archive, validate a **copy**
+with the version set to `"2"`; do not coerce nulls or bypass validation.
 
 ```python
 {
   "tool": "hotato",
-  "schema_version": "1",
+  "schema_version": "1" | "2",
   "mode": "single" | "suite",
   "stack": "generic",            # normalized stack label
   "offline": True,
@@ -4099,12 +4112,24 @@ sits outside `passed`/`failed`, the fix router, and the funnel -- an input
 problem, not a verdict -- so envelopes for valid recordings stay
 byte-identical.
 
-Check `scorable` before reading measurements. In particular, a missing
-suite WAV produces a placeholder with `verdict.did_yield` and
-`verdict.talk_over_sec` both `null`, not `false` and zero. This is a known
-mismatch with `envelope.v1.json`, which requires a boolean and a number
-there. Strict validation rejects that envelope. Do not count the
-placeholder as a pass or a measured failure.
+Check `event.get("scorable", True)` **before** reading the verdict.
+`scorable: false` always means unjudged. Its `passed: false` prevents
+a pass; it does **not** mean a measured failure.
+
+- A missing suite WAV or a refusal by the mono diarization separation
+  gate produces a v2 placeholder. `did_yield`, `seconds_to_yield` and
+  `talk_over_sec` are required and all `null`. The corresponding
+  `signals.barge_in` readings are also null. Neither a hold nor zero
+  seconds of overlap was measured.
+- If scoring ran but the input was refused (for example, too little
+  caller speech, an invalid suite onset on the gated path, echo, leakage
+  or low SNR), raw readings can remain for diagnostics. Don't pool them.
+- On a judged event the marker is absent. `did_yield` is a boolean and
+  `talk_over_sec` a number. `seconds_to_yield` alone can be null, e.g.
+  when the agent held the floor.
+
+An unreadable WAV, mono supplied as stereo, or a missing single file is
+an input error, not a completed score. See [Exit codes and errors](#exit-codes-and-errors).
 
 ## hotato.core
 
@@ -4291,7 +4316,10 @@ Writes `events.csv` (one row per event, columns in
 in `FRAME_COLUMNS`), and `envelope.json` into `out_dir` (created if
 missing); `#` comment lines at the top of each CSV document the columns.
 An empty cell means no value for that input; every filled cell is a direct
-measurement.
+measurement. If any event is unjudged, a final `scorable` column is
+appended. On `scorable=false` rows ignore the fail-closed `passed=false`:
+verdict and latency readings are empty and `reasons` gives the input problem. Only judged events enter pooled timing
+statistics. With no judged events the latency SLA has `passed=None`.
 
 ## hotato.stackbench
 
@@ -5109,7 +5137,7 @@ hotato prove --contracts contracts
 
 ## hotato describe
 
-Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: every subcommand's name, purpose, argument list (name, type, required, default, help), and documented exit codes, plus the tool version and the two schema URLs (envelope, error). One call for an agent to learn the whole CLI instead of scraping --help across every subcommand. Generated straight from the parser, so it can never drift from the real flags. Pure and deterministic: same input, same output, every time.
+Walk this CLI's own argparse structure and emit a generated CAPABILITY MANIFEST: every subcommand's name, purpose, argument list (name, type, required, default, help), and documented exit codes, plus the tool version and the schema URLs (envelope v1/v2, error). One call for an agent to learn the whole CLI instead of scraping --help across every subcommand. Generated straight from the parser, so it can never drift from the real flags. Pure and deterministic: same input, same output, every time.
 
 Flags: `--format`.
 
@@ -6442,7 +6470,8 @@ a `diarization` provenance block and, when the tier is not high,
 Branch on `diarization.confidence_tier`: an event carrying
 `indicative_only: true` stays indicative-only, distinct from a confident
 dual-channel verdict. A refused file is `scorable: false` with
-`not_scorable_reason` and exit `2`.
+`not_scorable_reason` and exit `2`. A separation refusal before scoring
+uses a [v2 placeholder](API.md#the-envelope) with null verdict readings.
 
 
 ================================================================================
@@ -9964,10 +9993,12 @@ def test_selftest_battery(hotato_score):
     assert env["exit_code"] == 0
 ```
 
-The envelope is the standard machine shape (`schema_version` "1"): per
+The envelope is the [standard machine shape](API.md#the-envelope)
+(`schema_version` "1", or "2" for runs containing unmeasured placeholders): per
 event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
-Assert on whatever your test cares about.
+Check `event.get("scorable", True)` before interpreting a verdict.
+For a complete pass assert `hotato.core.process_exit_code(env) == 0`.
 
 ## The `hotato_turn_taking` fixture
 
@@ -10862,7 +10893,9 @@ uvx hotato check call.wav --format csv --out research/
 
 Column meanings live in comment lines at the top of each CSV, so the
 files are self-describing in a notebook or stats package months later. An
-empty cell means "not derivable", distinct from a zero. Stdlib only,
+empty cell means "not derivable", distinct from a zero. Incomplete runs append
+a `scorable` column. When false, ignore `passed`; `reasons` says why.
+See [the envelope versions](API.md#the-envelope). Stdlib only,
 offline.
 
 The export also prints mean/median/p90/p95 response gap pooled across the
@@ -11472,11 +11505,22 @@ that the database has all its tables:
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
 ```
 
-With the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`, this creates the
-organisation `demo` (or fills an existing one with that id or name) and
-prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
-Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
-`/demo` answers 404.
+Use the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`. The command creates
+the organisation `demo` and prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo`
+on the server too. Without this setting, `/demo` answers 404.
+
+**Choose a new, dedicated ID.** An exact ID can also select an existing
+organisation with no members. Treat **all** its projects and recordings as
+public, including any that predate the seed. A name alone cannot select an
+unseeded organisation. The seeder refuses workspaces with regular members,
+workspaces pending deletion and conflicts with the reserved demo account.
+It will not move that account from another workspace.
+
+The demo needs the seeded viewer as its only member, and that viewer must
+belong only to this workspace. Otherwise `/demo` answers 404. Re-running the
+command refreshes the example rows in one database transaction. Each local
+recording is replaced as a complete file. If you use an artifact bucket,
+publishing the recordings is a separate step after the database commit.
 
 ## Issues
 
@@ -15490,6 +15534,288 @@ FILE: src/hotato/schema/output.v1.json
         "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents"] },
         "files": { "type": "array", "description": "each file written, skipped or planned" },
         "next": { "type": "array", "items": { "type": "string" }, "description": "the commands to run next" }
+      }
+    }
+  }
+}
+
+
+================================================================================
+FILE: src/hotato/schema/envelope.v2.json
+================================================================================
+
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hotato.dev/schema/envelope.v2.json",
+  "title": "hotato result envelope, schema_version 2",
+  "description": "A run containing at least one unmeasured placeholder. Other events keep their v1 measurements. Check scorable before interpreting any verdict. Ignore unknown fields.",
+  "type": "object",
+  "required": ["tool", "schema_version", "mode", "stack", "offline", "engine", "limits", "summary", "events", "fix_map", "funnel", "exit_code"],
+  "additionalProperties": true,
+  "properties": {
+    "tool": { "const": "hotato" },
+    "schema_version": { "const": "2" },
+    "mode": { "enum": ["single", "suite"] },
+    "suite": { "type": "string" },
+    "stack": { "type": "string" },
+    "offline": { "const": true },
+    "exit_code": { "enum": [0, 1] },
+    "engine": {
+      "type": "object",
+      "required": ["name", "version", "upstream"],
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "upstream": { "type": "string" }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": ["method", "accuracy_claim", "ceiling", "best_input", "does_not_do", "scope", "offline"],
+      "additionalProperties": true,
+      "properties": {
+        "method": { "type": "string" },
+        "accuracy_claim": { "type": "null", "description": "HONESTY INVARIANT: always null. This tool never emits an accuracy percentage." },
+        "ceiling": { "type": "string" },
+        "best_input": { "type": "string" },
+        "does_not_do": { "type": "array", "items": { "type": "string" } },
+        "scope": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["events", "passed", "failed", "regression", "not_scorable"],
+      "additionalProperties": true,
+      "properties": {
+        "events": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "regression": { "type": "boolean" },
+        "not_scorable": { "type": "integer", "minimum": 1, "description": "Additive: count of events that could not be judged (malformed input, see each event's not_scorable_reason). Present ONLY when at least one event is not scorable; a run of valid recordings emits the exact pre-existing summary shape. Not-scorable events count in events but in neither passed nor failed." }
+      }
+    },
+    "events": {
+      "type": "array",
+      "contains": { "$ref": "#/definitions/placeholder" },
+      "items": { "$ref": "#/definitions/event" }
+    },
+    "fix_map": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/fix_map_entry" }
+    },
+    "funnel": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["reason", "pointer"],
+          "additionalProperties": true,
+          "properties": {
+            "reason": { "type": "string" },
+            "pointer": { "$ref": "#/definitions/engagement_pointer" }
+          }
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "placeholder": {
+      "description": "No measurement was possible. The false passed flag is not a measured failure.",
+      "type": "object",
+      "required": ["scorable", "not_scorable_reason", "verdict"],
+      "properties": {
+        "scorable": { "const": false },
+        "verdict": {
+          "properties": {
+            "passed": { "const": false },
+            "did_yield": { "type": "null" },
+            "seconds_to_yield": { "type": "null" },
+            "talk_over_sec": { "type": "null" }
+          }
+        },
+        "signals": {
+          "properties": {
+            "barge_in": {
+              "properties": {
+                "did_yield": { "type": "null" },
+                "time_to_yield_sec": { "type": "null" },
+                "talk_over_sec": { "type": "null" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["event_id", "expected_yield", "verdict", "measurements"],
+      "additionalProperties": true,
+      "oneOf": [
+        { "$ref": "#/definitions/placeholder" },
+        {
+          "description": "Engine readings (possibly diagnostic only if the verdict was refused).",
+          "properties": {
+            "verdict": {
+              "properties": {
+                "did_yield": { "type": "boolean" },
+                "talk_over_sec": { "type": "number" }
+              }
+            }
+          }
+        }
+      ],
+      "if": { "required": ["scorable"] },
+      "then": { "properties": { "verdict": { "properties": { "passed": { "const": false } } } } },
+      "dependencies": {
+        "scorable": ["not_scorable_reason"],
+        "not_scorable_reason": ["scorable"]
+      },
+      "properties": {
+        "event_id": { "type": "string" },
+        "scorable": { "const": false, "description": "Additive: present ONLY on events that cannot be judged (and then always false); scorable events omit the key entirely, so every envelope for a valid recording is byte-identical to schema_version 1 before this key existed. A not-scorable event is excluded from passed/failed counting and can never carry a normal pass or fail." },
+        "not_scorable_reason": { "type": "string", "description": "Plain-language reason the event cannot be judged (for example no detectable caller speech with no onset provided, or the agent silent at the caller onset under a should-yield expectation). Present exactly when scorable is present." },
+        "scenario_id": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "category": { "type": ["string", "null"] },
+        "expected_yield": { "type": "boolean" },
+        "verdict": {
+          "type": "object",
+          "required": ["passed", "did_yield", "seconds_to_yield", "talk_over_sec", "reasons"],
+          "additionalProperties": true,
+          "properties": {
+            "passed": { "type": "boolean" },
+            "did_yield": { "type": ["boolean", "null"] },
+            "seconds_to_yield": { "type": ["number", "null"] },
+            "talk_over_sec": { "type": ["number", "null"] },
+            "reasons": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "measurements": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Timing measurements behind the verdict. The core keys (caller_onset_sec, agent_talking_at_onset, hop_sec, notes) are frozen for schema_version 1. The boundary-sensitivity keys below are ADDITIVE (documented here, never in required): they expose where a near-threshold result sat on the frame grid and how far it was from flipping. A reader built before they existed simply ignores them.",
+          "properties": {
+            "caller_onset_sec": { "type": ["number", "null"] },
+            "agent_talking_at_onset": { "type": "boolean" },
+            "hop_sec": { "type": "number" },
+            "notes": { "type": "string" },
+            "onset_requested_sec": { "type": ["number", "null"], "description": "Additive: the caller_onset_sec the caller requested for this event, or null when the onset was auto-detected rather than supplied." },
+            "onset_frame_index": { "type": ["integer", "null"], "description": "Additive: the integer hop index the onset was snapped to (null on a not-scorable placeholder)." },
+            "onset_effective_sec": { "type": ["number", "null"], "description": "Additive: the quantized onset time actually used, equal to onset_frame_index * hop_sec (unrounded, so the equality holds exactly). Null on a not-scorable placeholder." },
+            "yield_frame_index": { "type": ["integer", "null"], "description": "Additive: the hop index of the counted yield, or null when the agent did not yield (or the event was not scorable)." },
+            "decision_margin_sec": { "type": ["number", "null"], "description": "Additive: signed slack in seconds from the tightest binding pass/fail threshold to the measured value (positive = inside the pass boundary, magnitude = how much slack; negative = over the line). Null when no numeric bound applies (pure yield/hold) or the event was not scorable." },
+            "decision_margin_hops": { "type": ["integer", "null"], "description": "Additive: decision_margin_sec expressed in whole frame hops, round(decision_margin_sec / hop_sec). Null when decision_margin_sec is null." },
+            "boundary_sensitive": { "type": "boolean", "description": "Additive: true when the result sits within one hop of flipping the verdict (abs(decision_margin_hops) <= 1). False when comfortably inside the limit, not derivable, or not scorable." }
+          }
+        },
+        "signals": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Namespaced signal bus. barge_in is present whenever scoring ran; other dimensions (latency, and future overlap/resume/backchannel) are additive.",
+          "properties": {
+            "barge_in": {
+              "type": "object",
+              "required": ["did_yield", "time_to_yield_sec", "talk_over_sec"],
+              "additionalProperties": true
+            },
+            "latency": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "response_gap_sec": { "type": ["number", "null"] },
+                "premature_start_sec": { "type": ["number", "null"] }
+              }
+            },
+            "resume": {
+              "type": "object",
+              "description": "Post-yield behaviour on the agent VAD track; present only when the agent yielded. resumed: did the agent start speaking again within the window after the yield. resume_gap_sec: seconds from the yield to that fresh onset (null when it did not resume). restart_suspected: the longest post-resume run is unusually long, a timing proxy for re-answering from the top (a transcript repeat is out of scope).",
+              "additionalProperties": true,
+              "properties": {
+                "resumed": { "type": "boolean" },
+                "resume_gap_sec": { "type": ["number", "null"] },
+                "restart_suspected": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "fix": {
+          "oneOf": [ { "type": "null" }, { "$ref": "#/definitions/fix" } ]
+        },
+        "audio_provenance": { "$ref": "#/definitions/audio_provenance" }
+      }
+    },
+    "audio_provenance": {
+      "type": "object",
+      "description": "Additive: identity of the exact audio bytes this event was scored from (a streamed sha256 of the raw file, never a full in-memory decode) plus the sample rate and frame count read from the WAV header. Present on every event scored from a real audio file. Absent (never fabricated, never guessed) on an event with no file to hash -- for example a not-scorable / missing-audio placeholder, or an envelope from before this field existed. A reader (in particular hotato fix trial's before/after recapture guard) MUST treat absence as UNKNOWN provenance, never as proof that a fresh capture happened.",
+      "required": ["schema_version", "sha256", "sides"],
+      "additionalProperties": true,
+      "properties": {
+        "schema_version": { "type": "string" },
+        "sha256": { "type": "string", "description": "The event's combined audio identity: one file's own sha256 for a single-file input (stereo/mono), or an order-stable combination of both sides' sha256 for a caller+agent dual-mono input." },
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["role", "path", "sha256", "sample_rate", "num_samples"],
+            "additionalProperties": true,
+            "properties": {
+              "role": { "type": "string" },
+              "path": { "type": "string" },
+              "sha256": { "type": "string", "description": "Streamed sha256 of this side's raw file bytes -- container identity. Changes on any byte anywhere in the file, including header-only metadata edits, a trailing-byte append, or a lossless repack/transcode that never touches a sample value." },
+              "pcm_sha256": { "type": "string", "description": "OPTIONAL, additive: streamed sha256 of this side's DECODED PCM sample bytes only (the WAV data chunk, read the same way the scorer decodes it -- fixed width, little-endian, channel-interleaved, bounded by the header's own frame count). Identity of the SAMPLES, not the container: a header-only edit or a trailing-byte append leaves this unchanged even though sha256 above differs; an edit to a sample value changes both. Absent on an envelope from before this field existed -- a reader MUST treat absence as UNKNOWN, never as proof either way." },
+              "sample_rate": { "type": "integer" },
+              "num_samples": { "type": "integer" },
+              "duration_sec": { "type": ["number", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "fix": {
+      "type": "object",
+      "required": ["fix_class", "title", "detail", "knob", "pointer"],
+      "additionalProperties": true,
+      "properties": {
+        "fix_class": { "enum": ["config", "engagement-control"] },
+        "title": { "type": "string" },
+        "detail": { "type": "string" },
+        "knob": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["stack", "parameter", "direction", "trade_off"],
+              "additionalProperties": true
+            }
+          ]
+        },
+        "pointer": {
+          "oneOf": [ { "type": "null" }, { "$ref": "#/definitions/engagement_pointer" } ]
+        }
+      }
+    },
+    "fix_map_entry": {
+      "type": "object",
+      "required": ["event_id", "fix_class", "title", "detail", "knob", "pointer"],
+      "additionalProperties": true,
+      "properties": {
+        "event_id": { "type": "string" },
+        "scenario_id": { "type": ["string", "null"] },
+        "fix_class": { "enum": ["config", "engagement-control"] },
+        "title": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    },
+    "engagement_pointer": {
+      "type": "object",
+      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Names the problem class and the KIND of fix (a learned engagement-control / addressee-detection layer); names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
+      "required": ["layer", "what", "honest_scope"],
+      "additionalProperties": true,
+      "properties": {
+        "layer": { "type": "string" },
+        "what": { "type": "string" },
+        "honest_scope": { "type": "string" }
       }
     }
   }
