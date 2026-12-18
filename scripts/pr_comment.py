@@ -84,7 +84,7 @@ def render_markdown(env, base=None):
     summary = env.get("summary", {})
     events = env.get("events", [])
     passed = summary.get("passed", 0)
-    total = summary.get("events", len(events))
+    total = summary.get("events", len(events)) - summary.get("not_scorable", 0)
     failed = summary.get("failed", 0)
     regression = bool(summary.get("regression"))
 

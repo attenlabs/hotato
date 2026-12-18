@@ -558,13 +558,15 @@ def systemic_pointer(events: list) -> Optional[dict]:
     Returns a high-level, numbers-free pointer, or None.
     """
     missed_real = any(
-        (not e["verdict"]["passed"])
+        e.get("scorable") is not False
+        and (not e["verdict"]["passed"])
         and e["expected_yield"]
-        and not e["verdict"]["did_yield"]
+        and e["verdict"]["did_yield"] is False
         for e in events
     )
     false_barge = any(
-        (not e["verdict"]["passed"])
+        e.get("scorable") is not False
+        and (not e["verdict"]["passed"])
         and (not e["expected_yield"])
         and e["verdict"]["did_yield"]
         and not event_is_echo(e)
