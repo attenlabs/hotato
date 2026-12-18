@@ -60,7 +60,7 @@ _RESULT_NAME = {
 _REMOVED_INPUT = (
     "input {name!r} was removed in hotato 2.0.0: the suite and conversation-test"
     " runners moved to a private repo; for access write to"
-    " contact@attentionlabs.ai, or pin attenlabs/hotato@v1 and"
+    " contact@hotato.dev, or pin attenlabs/hotato@v1 and"
     " hotato-version 1.x. Use the 'contracts' input."
 )
 
