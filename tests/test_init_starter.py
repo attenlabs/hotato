@@ -11,13 +11,13 @@ generated docs tell a human to run is a real, currently-registered hotato
 CLI flag (cross-checked against `hotato describe`'s own manifest, so the
 starter's docs cannot silently drift from the CLI)."""
 
-import json
 import os
 import re
 
 import pytest
 
 from hotato import cli, initcmd
+from tests._cli import cli_json
 
 
 def _scaffold(tmp_path, stack="vapi", *extra):
@@ -117,9 +117,8 @@ def test_unknown_stack_is_exit_2(tmp_path):
     assert not (tmp_path / "w2").exists()
 
 
-def test_json_output_shape(tmp_path, capsys):
-    assert _scaffold(tmp_path, "vapi", "--format", "json") == 0
-    out = json.loads(capsys.readouterr().out)
+def test_json_output_shape(tmp_path):
+    out = cli_json(["init", "starter", "--stack", "vapi", "--out", str(tmp_path)])
     assert out["kind"] == "init-starter"
     assert out["stack"] == "vapi"
     assert set(out["files"]) == EXPECTED_FILES
@@ -134,9 +133,8 @@ def test_json_output_shape(tmp_path, capsys):
     ("livekit", False, []),
     ("pipecat", False, []),
 ])
-def test_json_output_shape_per_stack(tmp_path, capsys, stack, auto_pull, env):
-    assert _scaffold(tmp_path / stack, stack, "--format", "json") == 0
-    out = json.loads(capsys.readouterr().out)
+def test_json_output_shape_per_stack(tmp_path, stack, auto_pull, env):
+    out = cli_json(["init", "starter", "--stack", stack, "--out", str(tmp_path / stack)])
     assert out["auto_pull"] is auto_pull
     assert out["credential_env"] == env
 
@@ -247,17 +245,6 @@ def test_gitignore_keeps_pinned_audio_committed(tmp_path, stack):
 
 # --- README stubs reference REAL, currently-registered CLI flags -----------
 
-def _describe_manifest():
-    out = cli.main
-    import contextlib
-    import io
-
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        cli._dispatch(["describe", "--format", "json"])
-    return json.loads(buf.getvalue())
-
-
 def _find_subcommand(manifest, dotted_name):
     for c in manifest["subcommands"]:
         if c["name"] == dotted_name:
@@ -277,7 +264,7 @@ def test_contracts_readme_flags_are_real(tmp_path, stack):
     assert _scaffold(tmp_path, stack) == 0
     text = (tmp_path / "contracts" / "README.md").read_text(encoding="utf-8")
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
-    manifest = _describe_manifest()
+    manifest = cli_json(["describe"])
     pin = _find_subcommand(manifest, "pin")
     verify = _find_subcommand(manifest, "contract verify")
     assert pin is not None and verify is not None
@@ -290,7 +277,7 @@ def test_hotato_md_flags_are_real(tmp_path, stack):
     assert _scaffold(tmp_path, stack) == 0
     text = (tmp_path / "HOTATO.md").read_text(encoding="utf-8")
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
-    manifest = _describe_manifest()
+    manifest = cli_json(["describe"])
     names = (
         ["connect", "scan", "pin", "prove", "init starter"]
     )

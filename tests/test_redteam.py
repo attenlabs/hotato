@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from hotato import cli
 from hotato.redteam import CATEGORIES, PROBES, runner, select
+from tests._cli import cli_json
 
 P = {p["id"]: p for p in PROBES}
 
@@ -259,12 +259,7 @@ def test_cli_list_nonlocal_refused_and_exit_code_help(tmp_path):
     h = _cli(["--help"], tmp_path).stdout
     assert "Exit codes:" in h
     # the exit-code line is part of the command's own help; describe lists the command
-    import contextlib
-    import io
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        assert cli._dispatch(["describe", "--format", "json"]) == 0
-    entry = {c["name"]: c for c in json.loads(buf.getvalue())["subcommands"]}["redteam"]
+    entry = {c["name"]: c for c in cli_json(["describe"])["subcommands"]}["redteam"]
     assert [e["code"] for e in entry["exit_codes"]] == [0, 1, 2, 3]
     assert h.count("Exit codes:") == 1 and "3 = some probes errored" in h
 
