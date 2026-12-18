@@ -499,7 +499,17 @@ def ensure_schema(engine) -> list:
 
 
 def _ensure_schema(engine) -> list:
-    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        # In sqlite3's legacy transaction mode DDL alone doesn't start a
+        # transaction. Keep each table with its indexes and audit triggers:
+        # create_all skips the whole table on retry if it already exists.
+        if engine.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN")
+        Base.metadata.create_all(conn)
+        if engine.dialect.name == "sqlite":
+            # An older interrupted start may already have left the table
+            # without one or both guards. SQLite's triggers use IF NOT EXISTS.
+            _audit_guards(AuditEvent.__table__, conn)
     added = []
     for table, column, ddl in ADDED_COLUMNS:
         if column in _columns(engine, table):
@@ -787,7 +797,7 @@ _AUDIT_GUARD_POSTGRES = (
 
 
 def _audit_guards(target, connection, **_kw) -> None:  # noqa: ANN001
-    """Created with the table (create_all's after_create), once."""
+    """Created with the table (after_create); also safe to retry on SQLite."""
     stmts = {"sqlite": _AUDIT_GUARD_SQLITE,
              "postgresql": _AUDIT_GUARD_POSTGRES}.get(connection.dialect.name, ())
     for stmt in stmts:
