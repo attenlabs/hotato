@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import threading
+from functools import partial
 
 import pytest
 
@@ -337,14 +338,20 @@ def test_buckets_forget_old_keys():
     assert len(b.state) == 3
 
 
-def test_api_gets_429_with_retry_after_per_token(tmp_path):
+@pytest.fixture
+def frozen_buckets(monkeypatch):
+    # install() builds both the token and address buckets during app creation.
+    monkeypatch.setattr(ratelimit, "Buckets", partial(ratelimit.Buckets, clock=lambda: 0.0))
+
+
+def test_api_gets_429_with_retry_after_per_token(tmp_path, frozen_buckets):
     app = make_app(tmp_path, rate_limit_per_min=1, rate_limit_burst=2)
     c = TestClient(app)
     h1 = {"Authorization": "Bearer token-one"}
     assert c.get("/api/v1/nothing", headers=h1).status_code != 429
     assert c.get("/api/v1/nothing", headers=h1).status_code != 429
     r = c.get("/api/v1/nothing", headers=h1)
-    assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
+    assert r.status_code == 429 and int(r.headers["retry-after"]) == 60
     assert r.json()["error"] == "rate_limited"
     assert r.headers["x-request-id"] and r.headers["x-content-type-options"] == "nosniff"
     # another token has its own budget; health checks are never limited
@@ -352,7 +359,7 @@ def test_api_gets_429_with_retry_after_per_token(tmp_path):
     assert all(c.get("/healthz").status_code == 200 for _ in range(5))
 
 
-def test_pages_are_limited_per_address(tmp_path):
+def test_pages_are_limited_per_address(tmp_path, frozen_buckets):
     app = make_app(tmp_path, rate_limit_per_min=1, rate_limit_burst=1)
     c = TestClient(app)
     assert c.get("/login").status_code == 200

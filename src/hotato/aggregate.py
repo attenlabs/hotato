@@ -132,7 +132,8 @@ def aggregate_runs(runs: list, order: str = "name",
         s = env.get("summary", {})
         events = env.get("events", [])
         events_total += len(events)
-        for e in events:
+        scor_events = [e for e in events if e.get("scorable") is not False]
+        for e in scor_events:
             v = e.get("verdict", {})
             if v.get("talk_over_sec") is not None:
                 tov.append(v["talk_over_sec"])
@@ -152,7 +153,6 @@ def aggregate_runs(runs: list, order: str = "name",
         # rate (and n_ev - n_pass would mislabel it as a failure). This matches
         # core._envelope, compare.py and verify.py, which all exclude not-scorable
         # events from both sides of any ratio.
-        scor_events = [e for e in events if e.get("scorable") is not False]
         n_pass = s.get("passed", sum(
             1 for e in scor_events if e.get("verdict", {}).get("passed")))
         n_fail = s.get("failed", sum(
@@ -190,7 +190,7 @@ def aggregate_runs(runs: list, order: str = "name",
                        "of_failures": sum(failure_classes.values())}
 
     response_gap_sec = dist_summary(rg)
-    sla = latency_sla(response_gap_sec, max_response_gap_sec)
+    sla = latency_sla(response_gap_sec, max_response_gap_sec, has_scores=bool(rates))
 
     return {
         "tool": "hotato",
@@ -301,7 +301,7 @@ def _latency_sla_tile(sla: dict) -> str:
         return _tile("latency SLA (p95 response gap)", "not configured")
     observed = (f'{sla["observed_p95_sec"]:.2f}s'
                 if sla["observed_p95_sec"] is not None else "no measurements")
-    verdict = "pass" if sla["passed"] else "fail"
+    verdict = "not judged" if sla["passed"] is None else "pass" if sla["passed"] else "fail"
     return _tile("latency SLA (p95 response gap)",
                  f'{observed} vs bound {sla["bound_sec"]:.2f}s ({verdict})')
 
@@ -316,7 +316,7 @@ def build_team_section_html(agg: dict) -> str:
         _tile("events total", str(agg["events_total"])),
         _tile("pass rate latest",
               f'{latest["passed"]} of {latest["events"]} ({pr["latest"]:.2f})'
-              if pr["latest"] is not None else "n/a"),
+              if latest["pass_rate"] is not None else "n/a"),
         _tile("pass rate mean", f'{pr["mean"]:.2f}' if pr["mean"] is not None else "n/a"),
         _tile("trend", f'{pr["first"]:.2f} to {pr["latest"]:.2f} ({pr["direction"]})'
               if pr["first"] is not None else "n/a"),
@@ -332,10 +332,13 @@ def build_team_section_html(agg: dict) -> str:
     else:
         tiles.append(_tile("most common failure class", "no failures"))
 
+    def rate_text(rate):
+        return f"{rate:.2f}" if rate is not None else "n/a"
+
     rows = "".join(
         f'<tr><td class="mono">{i + 1}</td><td class="mono">{_esc(p["file"])}</td>'
         f'<td class="mono">{p["passed"]} of {p["events"]}</td>'
-        f'<td class="mono">{p["pass_rate"]:.2f}</td></tr>'
+        f'<td class="mono">{rate_text(p["pass_rate"])}</td></tr>'
         for i, p in enumerate(agg["pass_rate_over_time"])
     )
     return (

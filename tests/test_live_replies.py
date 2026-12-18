@@ -7,7 +7,7 @@ import io
 import json
 import re
 import unittest
-from contextlib import redirect_stdout
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -720,7 +720,7 @@ class TerminalEvidence(unittest.TestCase):
             "replies": [{"turn": 7, "text": text}],
         }]
         stream = io.StringIO()
-        with redirect_stdout(stream):
+        with patch.object(judge, "print", partial(print, file=stream), create=True):
             judge._print_reply_quotes(results, json.dumps)
         self.assertEqual(results[0]["replies"][0]["text"], text)
         return stream.getvalue()

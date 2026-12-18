@@ -30,10 +30,12 @@ def test_selftest_battery(hotato_score):
     assert env["exit_code"] == 0
 ```
 
-The envelope is the standard machine shape (`schema_version` "1"): per
+The envelope is the [standard machine shape](API.md#the-envelope)
+(`schema_version` "1", or "2" for runs containing unmeasured placeholders): per
 event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
-Assert on whatever your test cares about.
+Check `event.get("scorable", True)` before interpreting a verdict.
+For a complete pass assert `hotato.core.process_exit_code(env) == 0`.
 
 ## The `hotato_turn_taking` fixture
 

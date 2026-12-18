@@ -239,4 +239,5 @@ a `diarization` provenance block and, when the tier is not high,
 Branch on `diarization.confidence_tier`: an event carrying
 `indicative_only: true` stays indicative-only, distinct from a confident
 dual-channel verdict. A refused file is `scorable: false` with
-`not_scorable_reason` and exit `2`.
+`not_scorable_reason` and exit `2`. A separation refusal before scoring
+uses a [v2 placeholder](API.md#the-envelope) with null verdict readings.
