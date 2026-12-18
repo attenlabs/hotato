@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import agents as agents_mod
 from . import (
+    bounds,
     callview,
     comments,
     connections,
@@ -41,7 +42,7 @@ from . import (
 from . import db as m
 from . import rules as rules_mod
 from .account import check_new_password
-from .api import _json_body
+from .api import _json_body, read_limited
 from .deps import (
     ADDRESS_LIMIT,
     ANON_COOKIE,
@@ -339,7 +340,7 @@ def signup(request: Request, email: str = Form(""), password: str = Form(""),
     refuse_without_sso(db, email)
     err = None
     if throttled(db, key, 10, 60):
-        err = "Too many sign-ups from this address. Try again later."
+        return signup_page(request, db, 429, error="Too many sign-ups from this address. Try again later.")
     elif not first_token_ok(request, db, token):
         note_attempt(db, key)
         return signup_page(request, db, 403, error=FIRST_TOKEN_ERROR)
@@ -514,6 +515,7 @@ def overview(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     first = None if request.query_params.get("overview") else dashboards.home_path(db, ctx.project.id)
     if first:    # an owner chose a dashboard as the project's first page
         return redirect(first)
+    callview.check_window(db, ctx.project.id, {}, request.app.state.settings.max_scan_rows)
     ov = queries.overview(db, ctx.project.id)
     n_samples = sample_calls(db, ctx)
     # the sample calls are the demo's, not the customer's: they never stand in
@@ -564,6 +566,7 @@ def calls(request: Request, page: int = 1, cf: dict = Depends(call_filters),
           db: DbSession = Depends(get_db)):
     page = max(1, min(page, 10000))
     f = cf["f"]
+    callview.check_window(db, ctx.project.id, cf["keys"], request.app.state.settings.max_scan_rows)
     rows, total = callview.search_calls(db, ctx.project.id, page=page, metric_f=cf["metric_f"],
                                         **cf["keys"])
     return render(request, "calls.html", **_base(
@@ -572,7 +575,7 @@ def calls(request: Request, page: int = 1, cf: dict = Depends(call_filters),
         since_options=list(queries.SINCE), qs=urlencode({k: v for k, v in f.items() if v}),
         metrics=callview.metric_options(db, ctx.project.id),
         metric_columns=callview.list_columns(), metric_ops=tuple(callview.METRIC_OPS),
-        csv_limit=callview.CSV_LIMIT,
+        csv_limit=min(callview.CSV_LIMIT, request.app.state.settings.max_export_rows),
         tags_all=comments.project_tags(db, ctx.project.id),
         tags=comments.call_tags(db, ctx.project.id, [r.id for r in rows]),
         verdict_of=callview.verdict, chips_of=callview.metric_chips,
@@ -587,29 +590,45 @@ def calls_csv(request: Request, cf: dict = Depends(call_filters),
     file. Cells that could run as a spreadsheet formula are quoted as text."""
     import csv
     import io
+    import tempfile
 
-    found, cut = callview.matching_calls(db, ctx.project.id, metric_f=cf["metric_f"],
-                                         **cf["keys"])
-    tags = comments.call_tags(db, ctx.project.id, [c.id for c in found])
+    from . import export
+
+    settings = request.app.state.settings
+    pid = ctx.project.id
+    callview.check_window(db, pid, cf["keys"], settings.max_scan_rows)
+    limit = min(callview.CSV_LIMIT, settings.max_export_rows)
     names = _agent_names(request, db, ctx)[0]
-
-    def body():
+    # Spool so even late overflows return 413, not a successful partial CSV.
+    out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024)
+    budget = bounds.Budget(settings)
+    n = 0
+    try:
         buf = io.StringIO()
-        w = csv.writer(buf, lineterminator="\r\n")
-        w.writerow(callview.CSV_HEAD)
-        yield buf.getvalue()
-        for c in found:
+        writer = csv.writer(buf, lineterminator="\r\n")
+
+        def emit(row):
             buf.seek(0)
             buf.truncate()
-            w.writerow(callview.csv_row(c, tags.get(c.id, []), names.get(c.agent_id or "", ""),
-                                        connections.stack_label(c.stack)))
-            yield buf.getvalue()
+            writer.writerow(row)
+            data = buf.getvalue().encode("utf-8")
+            budget.charge(size=len(data))
+            out.write(data)
 
-    from fastapi.responses import StreamingResponse
-    return StreamingResponse(body(), media_type="text/csv; charset=utf-8", headers={
+        emit(callview.CSV_HEAD)
+        for rows in callview.csv_batches(db, pid, cf["keys"], cf["metric_f"], limit):
+            tags = comments.call_tags(db, pid, [c.id for c in rows])
+            for c in rows:
+                emit(callview.csv_row(c, tags.get(c.id, []), names.get(c.agent_id or "", ""),
+                                      connections.stack_label(c.stack)))
+                n += 1
+        out.seek(0)
+    except BaseException:
+        out.close()
+        raise
+    return export.Download(out, media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": 'attachment; filename="calls.csv"',
-        "Cache-Control": "private, no-store",
-        "X-Rows": str(len(found)), "X-Cut": "1" if cut else "0"})
+        "Cache-Control": "private, no-store", "X-Rows": str(n), "X-Cut": "0"})
 
 
 @router.get("/p/{pid}/calls/{call_pk}")
@@ -683,7 +702,7 @@ def test_run(run_pk: str, request: Request, ctx: ProjectCtx = Depends(project_ct
         cases = sorted(cases, key=lambda c: order.get(c.id, 0))
     reasons = {c.id: turns.reason(_verdicts(c)) for c in cases}
     statuses = [s.status for s in sim_cases.values()]
-    rep_tests = repeats.tests_of_run(db, r)
+    rep_tests = repeats.tests_of_run(db, r, settings=request.app.state.settings)
     return render(request, "testrun.html", **_base(
         request, ctx, user, db, "tests", run=r, cases=cases, sim=sim, sim_cases=sim_cases,
         rep_tests=rep_tests, rep_summary=repeats.summary(rep_tests),
@@ -776,6 +795,8 @@ def _alerts_ctx(request, ctx, user, db, **extra):
         for r in c["rules"]])
     kind = (extra.get("rule_v") or {}).get("kind") or request.query_params.get("kind") or "metric"
     c["rule_kind"] = kind if kind in ("metric", "incident", "trend") else "metric"
+    bounds.check_rows(db, select(m.Call.ts).where(m.Call.project_id == ctx.project.id),
+                      request.app.state.settings.max_scan_rows, "alert history")
     c.update(_alert_history_ctx(db, ctx, mon), tested=request.query_params.get("tested"))
     c.update(extra)
     return c
@@ -822,7 +843,7 @@ def read_alert_history(db, project_id: str, limit: int = HISTORY_ROWS):
     rows = db.execute(select(m.Call.id, m.Call.call_id, m.Call.agent_id, m.Call.stack,
                              m.Call.scored_at, m.Call.alerts_fired)
                       .where(m.Call.project_id == project_id)
-                      .order_by(m.Call.scored_at.desc())).all()
+                      .order_by(m.Call.scored_at.desc()).execution_options(yield_per=100))
     history, total = [], 0
     for pk, call_id, agent, stack, at, fired in rows:
         rules = [str(r) for r in (fired if isinstance(fired, list) else [])]
@@ -1105,6 +1126,7 @@ async def token_create(request: Request, ctx: ProjectCtx = Depends(owner_ctx),
     exp = m.utcnow() + dt.timedelta(days=int(days)) if days else None
 
     def make() -> str:      # in a thread, whole: the event loop must not wait for a lock
+        bounds.issue_room(request, db, ctx)
         raw, _tok = _new_token(db, ctx.project.id, str(form.get("name") or ""), scopes, exp,
                                user.id)
         still_owner(request, db, ctx.org.id, user.id)
@@ -1130,6 +1152,7 @@ def token_rotate(tok_id: str, request: Request, ctx: ProjectCtx = Depends(owner_
     if old.rotated_to:
         raise HTTPException(409, "this token was already rotated; rotate its successor")
     life = (old.expires_at - old.created_at) if old.expires_at else None
+    bounds.issue_room(request, db, ctx)
     raw, new = _new_token(db, ctx.project.id, old.name, token_scopes(old),
                           now + life if life else None, user.id)
     overlap = now + dt.timedelta(hours=ROTATE_OVERLAP_HOURS)
@@ -1291,6 +1314,7 @@ def invite_create(request: Request, role: str = Form("member"), email: str = For
             "Enter the email address of the person you invite: only that address can "
             "accept the invitation.")
         return render(request, "settings.html", 400, **c)
+    bounds.issue_room(request, db, ctx, invite=True)
     raw = new_secret_token()
     db.add(m.Invite(org_id=ctx.org.id, token_hash=sha256_hex(raw), role=role, created_by=user.id,
                     email=email, expires_at=m.utcnow() + dt.timedelta(days=7)))
@@ -1588,6 +1612,7 @@ def onboarding_sample_run(request: Request, provider: str = Form(""), agent_id: 
     except simrun.FormError as exc:
         return render(request, "onboarding.html", 400, **_onboarding_ctx(
             request, ctx, user, db, provider, sample_error=str(exc)))
+    bounds.active_room(st.settings, db, ctx.org.id)
     tr = simrun.create_run(db, ctx.project, user, spec)
     db.commit()
     st.executor.submit(st, tr.id)
@@ -1605,10 +1630,11 @@ WEBHOOK_TOKEN_NAMES = {"vapi": "vapi webhook"}
 WEBHOOK_REGISTER_LIMIT = (6, 10)     # runs per project per minutes
 
 
-def _webhook_token(db, vault, project_id: str, provider: str, user_id: str):
+def _webhook_token(request, db, ctx, provider: str, user_id: str):
     """(raw token, ApiToken row, minted) for a platform's webhook header: the one
     stored for the project while it is still live, else a new one (kept encrypted
     on the monitor row so a re-run reuses it instead of minting another)."""
+    project_id, vault = ctx.project.id, request.app.state.vault
     row = _monitor_row(db, project_id)
     st = dict(row.state) if isinstance(row.state, dict) else {}
     enc = (st.get("webhook_tokens") or {}).get(provider)
@@ -1622,6 +1648,7 @@ def _webhook_token(db, vault, project_id: str, provider: str, user_id: str):
             m.ApiToken.revoked_at.is_(None)))
         if live is not None and live:
             return raw, live, False
+    bounds.issue_room(request, db, ctx)
     raw, tok = _new_token(db, project_id, WEBHOOK_TOKEN_NAMES[provider], ["ingest"], None,
                           user_id)
     st["webhook_tokens"] = dict(st.get("webhook_tokens") or {}, **{provider: vault.encrypt(raw)})
@@ -1673,8 +1700,7 @@ def webhook_register(provider: str, request: Request, back: str = Form("onboardi
         try:
             token = None
             if provider in WEBHOOK_TOKEN_NAMES:  # Retell signs its calls; Vapi needs a header
-                token, token_row, minted = _webhook_token(
-                    db, request.app.state.vault, ctx.project.id, provider, user.id)
+                token, token_row, minted = _webhook_token(request, db, ctx, provider, user.id)
                 db.flush()
                 still_owner(request, db, ctx.org.id, user.id)
             db.commit()   # nothing stays locked while the platform answers
@@ -1742,7 +1768,8 @@ class CappedUploadRoute(APIRoute):
 
         async def handler(request: Request):
             declared = request.headers.get("content-length", "")
-            if declared.isdigit() and int(declared) > upload.MAX_BODY_BYTES:
+            if declared and (len(declared) > 20 or not declared.isdecimal() or
+                             int(declared) > upload.MAX_BODY_BYTES):
                 raise HTTPException(413, "the upload is larger than "
                                          f"{upload.MAX_BODY_BYTES // (1024 * 1024)} MB")
             return await inner(_CappedRequest(request.scope, request.receive))
@@ -1763,8 +1790,9 @@ def upload_recordings(request: Request, files: list[UploadFile] = File(default=[
         return _upload_page(request, ctx, user, db, 400, upload_error=(
             f"Upload at most {upload.MAX_FILES} recordings at a time."))
     results = []
-    with _tf.TemporaryDirectory(prefix="hotato-up-") as work:
-        for i, f in enumerate(files):
+    decoder = upload.Decoder(request.app.state.settings)
+    for i, f in enumerate(files):
+        with _tf.TemporaryDirectory(prefix="hotato-up-") as work:
             name = upload.safe_name(f.filename)
             if not upload.extension_ok(name):
                 results.append({"name": name, "status": "unsupported", "pk": None})
@@ -1773,7 +1801,7 @@ def upload_recordings(request: Request, files: list[UploadFile] = File(default=[
             # open-ok: a path we just made inside our own temp folder
             with open(dest, "wb") as out:
                 while True:
-                    chunk = f.file.read(1 << 20)
+                    chunk = f.file.read(min(1 << 20, upload.MAX_BYTES - size + 1))
                     if not chunk:
                         break
                     size += len(chunk)
@@ -1783,7 +1811,7 @@ def upload_recordings(request: Request, files: list[UploadFile] = File(default=[
             if size > upload.MAX_BYTES:
                 results.append({"name": name, "status": "too_big", "pk": None})
                 continue
-            got = upload.score_file(request.app.state, db, ctx.project, dest, name)
+            got = upload.score_file(request.app.state, db, ctx.project, dest, name, decoder=decoder)
             results.append({"name": name, **got})
     return _upload_page(request, ctx, user, db, results=results)
 
@@ -1916,9 +1944,9 @@ async def ingest_webhook(pid: str, provider: str, request: Request,
     try:
         if provider not in monitoring.WEBHOOK_PROVIDERS:
             raise HTTPException(404, "no webhook receiver for that platform")
-        raw_body = await request.body()
+        raw_body = await read_limited(request)
         project = _ingest_project(request, pid, db, provider, raw_body)
-        body = await _json_body(request)
+        body = await _json_body(request, raw_body)
         try:
             item = monitoring.webhook_item(provider, body)
         except monitoring.WebhookError as exc:
@@ -1931,6 +1959,14 @@ async def ingest_webhook(pid: str, provider: str, request: Request,
     except HTTPException as exc:
         return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
     st = request.app.state
+    slot = jobs.webhook_slot(project.id, str(item["id"]))
+    if db.scalar(select(m.Job.id).where(m.Job.slot == slot)):
+        return JSONResponse({"ok": True, "queued": True, "call_id": item["id"]}, status_code=202,
+                            headers=_deprecation(request))
+    try:
+        await run_in_threadpool(bounds.active_room, st.settings, db, project.org_id, webhook=True)
+    except HTTPException as exc:
+        return JSONResponse({"ok": False, "error": exc.detail}, status_code=exc.status_code)
     job = jobs.enqueue_webhook(db, project.id, provider, item)
     if job is not None:
         jobs.submit(st, job.id)
@@ -2268,7 +2304,7 @@ def testset_page(request: Request, ctx: ProjectCtx = Depends(project_ctx),
     settings = request.app.state.settings
     rows = testset.items(db, ctx.project.id)
     runs = testset.latest_runs(db, ctx.project.id)
-    set_runs = repeats.set_runs(db, ctx.project.id)
+    set_runs = repeats.set_runs(db, ctx.project.id, settings=request.app.state.settings)
     last = {}
     if runs:
         last = {c.case_id: c for c in db.scalars(select(m.TestCaseRow).where(
@@ -2339,13 +2375,13 @@ def testset_remove(item_id: str, request: Request, ctx: ProjectCtx = Depends(wri
 def testset_bundle(item_id: str, request: Request, ctx: ProjectCtx = Depends(project_ctx),
                    db: DbSession = Depends(get_db)):
     item = testset.get_item(db, ctx.project.id, item_id)
-    data = testset.bundle_zip(request.app.state.settings, item) if item else None
-    if data is None:
+    from . import export
+    settings = request.app.state.settings
+    path = testset.bundle_dir(settings, item) if item else None
+    if path is None:
         raise HTTPException(404, "not found")
-    name = f"{item.contract_id}.hotato.zip"
-    return Response(data, media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="{name}"',
-        "Cache-Control": "private, no-store"})
+    return export.archive(f"{item.contract_id}.hotato.zip", lambda zf: testset.write_bundle(
+        zf, path, bounds.Budget(settings)))
 
 
 # --------------------------------------------------------------- sample data
@@ -2396,11 +2432,12 @@ def _saved_providers(db, project_id) -> set:
         m.Connection.project_id == project_id)))
 
 
-def _scenario_rows(db, project_id, kind=None):
+def _scenario_rows(db, project_id, kind=None, *, limit=2000):
     q = select(m.Scenario).where(m.Scenario.project_id == project_id)
     if kind:
         q = q.where(m.Scenario.kind == kind)
-    return db.scalars(q.order_by(m.Scenario.name)).all()
+    bounds.check_rows(db, q.with_only_columns(m.Scenario.id), limit, f"more than {limit} scenarios")
+    return db.scalars(q.order_by(m.Scenario.name).limit(limit).execution_options(yield_per=32))
 
 
 def _scenario(db, ctx, sid) -> m.Scenario:
@@ -2416,7 +2453,7 @@ def _target_values(src) -> dict:
 
 
 def _scenarios_ctx(request, ctx, user, db, tab, **extra):
-    rows = _scenario_rows(db, ctx.project.id)
+    rows = list(_scenario_rows(db, ctx.project.id, limit=request.app.state.settings.max_scenarios))
     sched = db.get(m.ScenarioSchedule, ctx.project.id)
     left = None
     tv = _target_values(sched.target if sched is not None and sched.target else {})
@@ -2519,6 +2556,7 @@ async def scenario_create(request: Request, ctx: ProjectCtx = Depends(member_ctx
             raise simcases.FormError("A scenario with that name exists; pick another name.")
     except simcases.FormError as exc:
         return _editor(request, ctx, user, db, None, values, error=str(exc), status=400)
+    await run_in_threadpool(bounds.scenario_room, request, db, ctx, 1)
     row = m.Scenario(project_id=ctx.project.id)
     _apply_spec(row, spec, user)
     db.add(row)
@@ -2534,19 +2572,22 @@ def _case_file_name(name: str) -> str:
 def scenarios_export(request: Request, kind: str = "", ctx: ProjectCtx = Depends(project_ctx),
                      db: DbSession = Depends(get_db)):
     """One YAML case per scenario, under scenarios/ in the archive."""
-    import io
-    import zipfile
-    buf, used = io.BytesIO(), set()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for s in _scenario_rows(db, ctx.project.id, kind or None):
+    from . import export
+    budget = bounds.Budget(request.app.state.settings)
+
+    def write(z):
+        used, next_number = set(), {}
+        for s in _scenario_rows(db, ctx.project.id, kind or None, limit=budget.rows):
             fn = _case_file_name(s.name)
-            stem, n = fn[:-5], 2
+            stem, n = fn[:-5], next_number.get(fn, 2)
             while fn in used:
                 fn, n = f"{stem}-{n}.yaml", n + 1
+            next_number[f"{stem}.yaml"] = n
             used.add(fn)
-            z.writestr(f"scenarios/{fn}", simcases.dump_yaml(simcases.scenario_snapshot(s)))
-    return Response(buf.getvalue(), media_type="application/zip", headers={
-        "Content-Disposition": 'attachment; filename="hotato-scenarios.zip"'})
+            data = simcases.dump_yaml(simcases.scenario_snapshot(s)).encode("utf-8")
+            budget.charge(rows=1, size=len(data))
+            z.writestr(f"scenarios/{fn}", data)
+    return export.archive("hotato-scenarios.zip", write)
 
 
 @router.post("/p/{pid}/scenarios/import", dependencies=[Depends(csrf_guard)])
@@ -2574,6 +2615,7 @@ async def scenarios_import(request: Request, ctx: ProjectCtx = Depends(member_ct
     except simcases.FormError as exc:
         return render(request, "scenarios.html", 400, **_scenarios_ctx(
             request, ctx, user, db, "import", error=str(exc), import_text=text[:simcases.MAX_IMPORT_BYTES]))
+    await run_in_threadpool(bounds.scenario_room, request, db, ctx, len(specs))
     taken = set(db.scalars(select(m.Scenario.name).where(
         m.Scenario.project_id == ctx.project.id)))
     for spec in specs:
@@ -2594,6 +2636,8 @@ def _run_target(request, db, ctx, form) -> dict:
 
 
 def _chosen(db, ctx, ids) -> list:
+    if len(ids) > simcases.MAX_CASES:
+        raise HTTPException(413, f"select at most {simcases.MAX_CASES} scenarios")
     ids = [i for i in dict.fromkeys(ids) if i]
     rows = db.scalars(select(m.Scenario).where(m.Scenario.project_id == ctx.project.id,
                                                m.Scenario.id.in_(ids))).all() if ids else []
@@ -2630,6 +2674,7 @@ async def scenarios_run(request: Request, ctx: ProjectCtx = Depends(member_ctx),
         total = sum(simrun.scenario_calls(s, rep) for s in chosen)
         return render(request, "scenarios.html", **_scenarios_ctx(
             request, ctx, user, db, tab, run_v=run_v, pending=total))
+    await run_in_threadpool(bounds.active_room, request.app.state.settings, db, ctx.org.id)
     tr = simrun.create_scenario_run(db, ctx.project, user.id, target, chosen,
                                     _duration(form), rep)
     db.commit()
@@ -2879,8 +2924,14 @@ def review_fixture(item_id: str, request: Request, ctx: ProjectCtx = Depends(pro
     files = review.fixture_files(request.app.state.settings, item)
     if not files:
         raise HTTPException(404, "no fixture was written for this item")
-    return Response(review.fixture_zip(files), media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="{item.fixture_id}.zip"'})
+    from . import export
+    budget = bounds.Budget(request.app.state.settings)
+
+    def write(zf):
+        for path, arc in files:
+            budget.copy_file(zf, path, arc)
+
+    return export.archive(f"{item.fixture_id}.zip", write)
 
 
 # ------------------------------------------------------- alert rules as a form

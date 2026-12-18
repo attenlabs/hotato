@@ -15,18 +15,17 @@ log.
 from __future__ import annotations
 
 import datetime as dt
-import json
 import logging
 import os
 import shutil
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session as DbSession
 
-from . import audit, mfa
+from . import audit, bounds, export, mfa
 from . import db as m
 from .deps import (
     AUDIT_ROLES,
@@ -224,20 +223,15 @@ def member_sessions_revoke(org_id: str, member_user_id: str, user=Depends(requir
 
 
 @router.get("/orgs/{org_id}/members/{member_user_id}/export.json")
-def member_export(org_id: str, member_user_id: str, user=Depends(require_user),
+def member_export(org_id: str, member_user_id: str, request: Request, user=Depends(require_user),
                   db: DbSession = Depends(get_db)):
     """An owner answering a data-subject request: what this workspace holds
     about one of its members."""
-    from fastapi.responses import Response
-
-    from .account import personal_data
+    from .account import personal_download
     org = _owner(org_id, user, db)
     _member(db, org.id, member_user_id)
-    body = json.dumps(personal_data(db, db.get(m.User, member_user_id), org_id=org.id),
-                      indent=2, sort_keys=True, default=str)
-    return Response(body, media_type="application/json", headers={
-        "Content-Disposition": f'attachment; filename="hotato-member-{member_user_id}.json"',
-        "Cache-Control": "private, no-store"})
+    return personal_download(request, db, db.get(m.User, member_user_id),
+                             f"hotato-member-{member_user_id}.json", org.id)
 
 
 # ------------------------------------------------------------------ deletion
@@ -499,6 +493,11 @@ def scim_token_create(org_id: str, request: Request, user=Depends(require_user),
                       db: DbSession = Depends(get_db)):
     from .enterprise import _page, owner_change
     org = owner_change(request, db, org_id, user)
+    limit = request.app.state.settings.max_issues_per_hour
+    since = m.utcnow() - dt.timedelta(hours=1)
+    bounds.check_rows(db, select(m.ScimToken.id).where(m.ScimToken.org_id == org.id,
+                      m.ScimToken.created_at >= since), limit - 1,
+                      f"workspace may create {limit} SCIM tokens per hour", status=429)
     raw = new_secret_token("scim_")
     db.add(m.ScimToken(org_id=org.id, token_hash=sha256_hex(raw), hint=raw[:9],
                        created_by=user.id))
@@ -606,19 +605,6 @@ def audit_api_ndjson(org_id: str, request: Request, after: int = 0, action: str 
     """Every matching entry as JSON lines, streamed."""
     audit_reader(request, org_id, db)
     f = _filters(after, action, actor, since, until)
-    sessions = request.app.state.sessions
-
-    def lines():
-        last = f.pop("after")
-        with sessions() as s:
-            while True:
-                rows = audit.query(s, org_id, after=last, limit=AUDIT_API_MAX, **f)
-                if not rows:
-                    return
-                pii = audit.pii_map(s, rows)
-                yield "".join(json.dumps(audit.as_dict(e, pii), sort_keys=True,
-                                         ensure_ascii=False) + "\n" for e in rows)
-                last = rows[-1].seq
-
-    return StreamingResponse(lines(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "private, no-store"})
+    budget = bounds.Budget(request.app.state.settings)
+    chunks = audit.export_lines(db, org_id, budget=budget, **f)
+    return export.text_download(chunks, budget, "application/x-ndjson")

@@ -560,6 +560,10 @@ class MonitorError(Exception):
     run's error, never raised to the tick."""
 
 
+class MonitorBusy(MonitorError):
+    """An interactive caller cannot wait for the worker's lease."""
+
+
 def _connections(db: DbSession, vault, project_id: str,
                  provider: Optional[str]) -> List[Tuple[str, str]]:
     """[(provider, decrypted key)] the run pulls from: the one the monitor
@@ -787,7 +791,8 @@ RUN_LOCK_POLL_S = 0.2
 
 
 @contextmanager
-def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Iterator[None]:
+def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S, *,
+                     wait: bool = True) -> Iterator[None]:
     """Hold the project's run lock (a db.WorkerLease named for the project) for
     the body: one monitor run of a project at a time, across threads and
     processes. Every run reads the alert rule state (cooldowns, windows, open
@@ -806,8 +811,8 @@ def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Itera
                 break
         except OperationalError:   # SQLite busy with another writer: try again
             pass
-        if time.monotonic() > deadline:
-            raise MonitorError("another monitor run of this project holds its lock")
+        if not wait or time.monotonic() > deadline:
+            raise MonitorBusy("another monitor run of this project holds its lock")
         time.sleep(RUN_LOCK_POLL_S)
     try:
         yield

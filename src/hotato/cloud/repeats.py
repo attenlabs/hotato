@@ -34,8 +34,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 
+from . import bounds, jobs, simcases, simrun, testset
 from . import db as m
-from . import jobs, simcases, simrun, testset
+from .config import Settings
 from .deps import (
     ProjectCtx,
     csrf_guard,
@@ -220,12 +221,14 @@ def _sim_figures(metrics: Any) -> Dict[str, float]:
     return out
 
 
-def tests_of_run(db: DbSession, run: m.TestRun) -> List[TestResult]:
+def tests_of_run(db: DbSession, run: m.TestRun, *, settings=Settings) -> List[TestResult]:
     """The run's tests with their repeats. A console run holds one call per
     repeat (grouped by the scenario or persona they drove); a test-set or CI run
     holds one case per contract with its repeats inside."""
     cases = list(db.scalars(select(m.TestCaseRow).where(m.TestCaseRow.test_run_pk == run.id)
-                            .order_by(m.TestCaseRow.name, m.TestCaseRow.id)))
+                            .order_by(m.TestCaseRow.name, m.TestCaseRow.id)
+                            .limit(settings.max_scan_rows + 1)))
+    bounds.check_repeats(settings, ((c.repeats, c.passed, len(c.runs or [])) for c in cases))
     sims = {s.test_case_pk: s for s in db.scalars(
         select(m.SimCase).where(m.SimCase.test_run_pk == run.id))}
     out: Dict[str, TestResult] = {}
@@ -559,7 +562,7 @@ def infos_for(db: DbSession, run_pks: Sequence[str]) -> Dict[str, RunInfo]:
 
 # ------------------------------------------------------------------ listings
 
-def set_runs(db: DbSession, project_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+def set_runs(db: DbSession, project_id: str, limit: int = 20, *, settings=Settings) -> List[Dict[str, Any]]:
     """The test set's runs for its page: the app's own and the CI-reported ones
     (marked), newest first, each with its tally."""
     runs = list(db.scalars(select(m.TestRun).where(
@@ -571,7 +574,7 @@ def set_runs(db: DbSession, project_id: str, limit: int = 20) -> List[Dict[str, 
     for r in runs:
         info = infos.get(r.id)
         rows.append({"run": r, "source": run_source(r), "ci": r.agent_stack == testset.CI_STACK,
-                     "summary": summary(tests_of_run(db, r)),
+                     "summary": summary(tests_of_run(db, r, settings=settings)),
                      "group": info.group_name if info else None})
     return rows
 
@@ -737,7 +740,10 @@ def compare_page(request: Request, a: str = "", b: str = "",
         return render(request, "compare.html", 400, **base, result=None,
                       error="These runs are not of the same test set: one is a run of the "
                             "test set, the other a run of scenarios.")
-    ta, tb = tests_of_run(db, ra), tests_of_run(db, rb)
+    settings = request.app.state.settings
+    bounds.check_rows(db, select(m.TestCaseRow.id).where(m.TestCaseRow.test_run_pk.in_([ra.id, rb.id])),
+                      settings.max_scan_rows, "too many cases to compare")
+    ta, tb = (tests_of_run(db, r, settings=settings) for r in (ra, rb))
     infos = infos_for(db, [ra.id, rb.id])
     sims = {s.test_run_pk: s for s in db.scalars(
         select(m.SimRun).where(m.SimRun.test_run_pk.in_([ra.id, rb.id])))}
