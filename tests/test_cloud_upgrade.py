@@ -24,7 +24,18 @@ from sqlalchemy import event, inspect  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 
 from hotato.cloud import (  # noqa: E402
-    audit, counting, dashboards, deps, oidc, repeats, saml, security, testset, timing, turns, web,
+    audit,
+    counting,
+    dashboards,
+    deps,
+    oidc,
+    repeats,
+    saml,
+    security,
+    testset,
+    timing,
+    turns,
+    web,
 )
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
