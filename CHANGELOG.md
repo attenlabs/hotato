@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+- The public contact address is now contact@hotato.dev (security reports, conduct reports, access requests).
+
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 
 **Read this before you update a CI job.** A recording that cannot be judged, because both channels carry the same signal, the caller is silent or nothing can be measured, could pass in some commands and was refused in others. These commands now agree. A build that was green only because of such a recording turns red, and the output names the recording.
