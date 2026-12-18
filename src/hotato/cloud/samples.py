@@ -20,7 +20,7 @@ import os
 import shutil
 from typing import List, Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import callview, simrun, storage, testset
@@ -42,8 +42,8 @@ def _pinnable(c: m.Call, root: str) -> bool:
     tl = c.timeline if isinstance(c.timeline, dict) else None
     if callview.verdict(c) != "fail" or not c.audio_path:
         return False
-    path = os.path.realpath(os.path.join(root, c.audio_path))
-    if not os.path.isfile(path) or os.path.commonpath([root, path]) != root:
+    path = storage.local_path(root, c.audio_path)
+    if not path or not os.path.isfile(path):
         return False
     return testset.pick_incident(callview.incidents_for(c, tl)) is not None
 
@@ -146,8 +146,12 @@ def copy_failing_calls(db: DbSession, demo_org_id: str, project_id: str, artifac
         if db.scalar(select(m.Call.id).where(m.Call.project_id == project_id,
                                              m.Call.call_id == call_id)):
             continue
+        if os.path.basename(call_id) != call_id:
+            continue
+        wav = storage.local_path(root, os.path.join(DIR, project_id, call_id + ".wav"))
+        if not wav:
+            continue
         os.makedirs(dest, exist_ok=True)
-        wav = os.path.join(dest, call_id + ".wav")
         shutil.copyfile(os.path.join(root, src.audio_path), wav)
         if settings is not None:
             storage.publish(settings, wav)   # with an artifact bucket, the copy lives there
@@ -174,25 +178,14 @@ def remove(settings, db: DbSession, project_id: str) -> int:
     rows = db.execute(select(m.Call.id, m.Call.audio_path).where(_is_sample(project_id))).all()
     if not rows:
         return 0
-    pks = [pk for pk, _ in rows]
-    root = simrun.artifact_root(settings)
-    folder = os.path.realpath(os.path.join(root, DIR, project_id))
-    for model in (m.CallComment, m.CallTag, m.CallTranscript):
-        db.execute(delete(model).where(model.call_pk.in_(pks)))
-    db.execute(delete(m.ReviewItem).where(m.ReviewItem.project_id == project_id,
-                                          m.ReviewItem.source == "call",
-                                          m.ReviewItem.ref_pk.in_(pks)))
-    db.execute(delete(m.Call).where(m.Call.id.in_(pks)))
-    db.commit()
-    for _pk, rel in rows:   # only the copies these rows name, inside the folder
-        path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([folder, path]) != folder:
-            continue
-        storage.remove(settings, rel)
-        if os.path.isfile(path):
-            os.remove(path)
-    try:
-        os.rmdir(folder)    # only when nothing else is left in it
-    except OSError:
-        pass
-    return len(pks)
+    from . import retention
+    org_id = db.get(m.Project, project_id).org_id
+    retention.delete_calls(db, org_id, rows)
+    retention._retry_files(settings, db, org_id, {})
+    folder = storage.local_path(simrun.artifact_root(settings), os.path.join(DIR, project_id))
+    if folder:
+        try:
+            os.rmdir(folder)    # only when nothing else is left in it
+        except OSError:
+            pass
+    return len(rows)

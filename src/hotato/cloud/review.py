@@ -164,6 +164,11 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
         return
     from .. import fixture as _fixture
     fid = fixture_id(item)
+    base = fixture_dir(settings, item.project_id)
+    if any(os.path.realpath(os.path.join(base, sub)) != os.path.join(base, sub)
+           for sub in FIXTURE_DIRS):
+        item.fixture_detail = "Invalid fixture directory."
+        return
     try:
         _fixture.create_fixture(
             stereo=mo["audio"], fixture_id=fid, title=item.title[:200],
@@ -205,7 +210,7 @@ def _files_for(settings, project_id: str, fid: str,
     out = []
     for sub in FIXTURE_DIRS:
         d = os.path.join(base, sub)
-        if not os.path.isdir(d):
+        if os.path.realpath(d) != d or not os.path.isdir(d):
             continue
         for name in sorted(os.listdir(d)):
             if name.startswith(fid + ".") or name.startswith(fid + "-"):

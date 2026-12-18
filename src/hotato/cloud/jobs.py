@@ -342,7 +342,9 @@ def execute(state, job_id: str, now: Optional[dt.datetime] = None) -> Optional[s
             log.exception("%s job %s for project %s failed", job.kind, job_id, job.project_id)
             result, status = {}, "failed"
             error = f"{type(exc).__name__}: {exc}"[:500]
-        job = db.get(m.Job, job_id)
+        job = db.get(m.Job, job_id, populate_existing=True)
+        if job is None:  # retention or project deletion during the job
+            return None
         job.status, job.slot, job.finished_at = status, None, m.utcnow()
         job.result = _jsonable(result)
         job.error = error

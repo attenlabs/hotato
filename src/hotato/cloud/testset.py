@@ -230,8 +230,8 @@ def item_for_case(db: DbSession, run: m.TestRun, case: m.TestCaseRow) -> Optiona
 def bundle_dir(settings, item: m.TestSetItem) -> Optional[str]:
     """The item's bundle directory, only inside the artifact root."""
     root = simrun.artifact_root(settings)
-    path = os.path.realpath(os.path.join(root, item.bundle_path))
-    if os.path.commonpath([root, path]) != root or path == root:
+    path = storage.local_path(root, item.bundle_path)
+    if not path:
         return None
     # with an artifact bucket, fetch whatever this instance lacks (a cache eviction can
     # take single files, so a directory that exists may still be incomplete)
@@ -307,6 +307,9 @@ def add(settings, db: DbSession, project: m.Project, user: m.User, *, source_kin
     if n >= MAX_ITEMS:
         raise TestSetError(f"A test set holds at most {MAX_ITEMS} contracts.")
     out_dir = os.path.join(simrun.artifact_root(settings), project.id, DIR)
+    if not storage.local_path(simrun.artifact_root(settings),
+                              os.path.join(project.id, DIR, cid + ".hotato")):
+        raise TestSetError("Invalid bundle directory.")
     os.makedirs(out_dir, exist_ok=True)
     try:
         result = _contract.create_contract(
@@ -340,13 +343,17 @@ def remove(settings, db: DbSession, item: m.TestSetItem) -> None:
     its bundle. Runs already recorded keep their cases."""
     import shutil
     root = simrun.artifact_root(settings)
-    path = os.path.realpath(os.path.join(root, item.bundle_path))
+    path = storage.local_path(root, item.bundle_path)
     rel = item.bundle_path
+    pid = item.project_id
     from sqlalchemy import delete as _delete
     db.execute(_delete(TestSetKind).where(TestSetKind.item_id == item.id))
     db.delete(item)
     db.commit()
-    if os.path.commonpath([root, path]) == root and path != root and os.path.isdir(path):
+    from .access import _dir_shared
+    if not path or not rel.startswith(pid + os.sep) or _dir_shared(db, [], rel):
+        return
+    if os.path.isdir(path):
         shutil.rmtree(path, ignore_errors=True)
     storage.remove_dir(settings, rel)
 
@@ -494,8 +501,8 @@ def prune_runs(settings, db: DbSession, project_id: str, keep: Optional[int] = N
     db.commit()
     root = simrun.artifact_root(settings)
     for pk in old:
-        path = os.path.realpath(os.path.join(root, project_id, pk))
-        if os.path.commonpath([root, path]) == root and path != root and os.path.isdir(path):
+        path = storage.local_path(root, os.path.join(project_id, pk))
+        if path and os.path.isdir(path):
             shutil.rmtree(path, ignore_errors=True)
         storage.remove_dir(settings, os.path.join(project_id, pk))
     return len(old)

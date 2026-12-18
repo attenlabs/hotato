@@ -23,7 +23,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import func, select, true
+from sqlalchemy import delete, func, select, true, update
 from sqlalchemy.orm import Session as DbSession
 
 from . import audit, mfa
@@ -38,6 +38,7 @@ from .deps import (
     check_token,
     client_ip,
     csrf_guard,
+    ensure_not_deleting,
     get_db,
     owner_ctx,
     owner_now,
@@ -311,14 +312,6 @@ def _files(db: DbSession, pids: list) -> tuple:
     return audio, bundles
 
 
-def _inside(root: str, rel: str) -> Optional[str]:
-    """``rel`` as a path inside the artifact root (never the root), or None."""
-    path = os.path.realpath(os.path.join(root, rel))
-    if path == root or os.path.commonpath([root, path]) != root:
-        return None
-    return path
-
-
 def _shared(db: DbSession, pids: list, audio: set) -> set:
     """The recordings in ``audio`` a row outside ``pids`` also names (a demo
     sample several projects point at): those stay."""
@@ -380,15 +373,56 @@ def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
     from . import simrun, storage
     from .samples import DIR as SAMPLES
     root = simrun.artifact_root(settings)
+    # A write also locks on SQLite. Serialize the inventory with publication.
+    scope = (m.Project.id.in_(pids), m.Project.org_id == org_id)
+    db.execute(update(m.Project).where(*scope).values(name=m.Project.name))
+    pids = list(db.scalars(select(m.Project.id).where(*scope)))
     audio, bundles = _files(db, pids)
+    # Never recursively delete an arbitrary directory named by a bundle row.
+    bundles = {b for b in bundles if b and b.split(os.sep)[0] in pids}
+    dirs = []
+    for rel in sorted(bundles | set(_project_dirs(pids))):
+        path = storage.local_path(root, rel)
+        if not path:
+            continue
+        if not _dir_shared(db, pids, rel):
+            dirs.append((rel, path))
+            continue
+        # A single shared recording must not protect every private sibling.
+        # Enumerate the mixed tree instead of recursively deleting it.
+        names = {os.path.relpath(os.path.join(folder, name), root)
+                 for folder, _, files_in_dir in os.walk(path) for name in files_in_dir}
+        store = storage.for_settings(settings)
+        if store is not None:
+            prefix = storage.key(settings, rel) + "/"
+            try:
+                names.update(storage._rel_of_key(settings, key) for key in store.list(prefix)
+                             if key.startswith(prefix))
+            except Exception as exc:
+                raise storage.StoreError("artifact listing failed") from exc
+        protected = tuple(b.rstrip(os.sep) + os.sep for b in db.scalars(
+            select(m.TestSetItem.bundle_path).where(m.TestSetItem.project_id.not_in(pids))))
+        audio.update(name for name in names if not name.startswith(protected))
     audio -= _shared(db, pids, audio)
-    files = [(r, p) for r in sorted(a for a in audio if a) if (p := _inside(root, r))]
-    dirs = [(r, p) for r in sorted({b for b in bundles if b} | set(_project_dirs(pids)))
-            if (p := _inside(root, r)) and not _dir_shared(db, pids, r)]
+    files = [(r, p) for r in sorted(a for a in audio if a) if (p := storage.local_path(root, r))]
     objects = sum(storage.remove(settings, os.path.relpath(p, root), strict=True)
                   for _, p in files)
     objects += sum(storage.remove_dir(settings, os.path.relpath(p, root), strict=True)
                    for _, p in dirs)
+    # Keep an inventory through the row commit. A crash or failed local
+    # unlink leaves the daily recording retry queue a name to work from,
+    # even after the workspace (and its policy) have gone.
+    local = {path for _, path in files if os.path.isfile(path)}
+    for _, path in dirs:
+        for folder, _, names in os.walk(path):
+            local.update(os.path.join(folder, name) for name in names)
+    for pid in pids:
+        marker = storage.local_path(root, os.path.join(SAMPLES, pid + ".copied"))
+        if marker and os.path.isfile(marker):
+            local.add(marker)
+    queued = {path: m.PendingRecordingDelete(org_id=org_id, path=os.path.relpath(path, root))
+              for path in local if not os.path.islink(path)}
+    db.add_all(queued.values())
     for pid in pids:
         p = db.get(m.Project, pid)
         if p is not None:
@@ -402,10 +436,20 @@ def _purge_projects(settings, db: DbSession, org_id: str, pids: list) -> dict:
         if os.path.isdir(path) and _unlink(path, tree=True):
             n_dirs += rel in bundles
     for pid in pids:   # the "samples copied" marker
-        marker = _inside(root, os.path.join(SAMPLES, pid + ".copied"))
+        marker = storage.local_path(root, os.path.join(SAMPLES, pid + ".copied"))
         if marker and os.path.isfile(marker):
             _unlink(marker)
     out = {"projects": len(pids), "files": n_files, "bundles": n_dirs}
+    pending = 0
+    for path, entry in queued.items():
+        if os.path.lexists(path):
+            pending += 1
+        else:
+            db.delete(entry)
+    if queued:
+        db.commit()
+    if pending:
+        out["files_pending"] = pending
     if objects:
         out["objects"] = objects
     return out
@@ -454,6 +498,13 @@ def purge_deletions(settings, sessions, now: Optional[dt.datetime] = None) -> di
             members = db.scalar(select(func.count()).select_from(m.Membership)
                                 .where(m.Membership.org_id == oid)) or 0
             if org is not None:
+                # Sessions have no membership FK. End account sessions and this
+                # workspace's SSO sessions, not another workspace's SSO login.
+                users = select(m.Membership.user_id).where(m.Membership.org_id == oid)
+                db.execute(delete(m.Session).where(
+                    (m.Session.sso_org_id == oid) |
+                    (m.Session.sso_org_id.is_(None) & m.Session.user_id.in_(users))))
+                db.execute(delete(m.MfaChallenge).where(m.MfaChallenge.user_id.in_(users)))
                 db.delete(org)
                 db.commit()
             res["members"] = members
@@ -561,6 +612,7 @@ def audit_reader(request: Request, org_id: str, db: DbSession) -> None:
         p = db.get(m.Project, tok.project_id)
         if p is None or p.org_id != org_id:
             raise HTTPException(404, "not found")
+        ensure_not_deleting(db.get(m.Org, org_id), p)
         return
     user = session_user(request, db)
     if user is None:

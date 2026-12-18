@@ -35,7 +35,7 @@ import shutil
 import tempfile
 from typing import Any, Callable, Dict, List, Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
@@ -228,7 +228,7 @@ def keep(settings, db: DbSession, project: m.Project, call: m.Call, *,
     """Keep a stored call's evidence on its row (the caller commits): the
     recording ``wav`` and its timeline when the call was scored, and
     ``transcript`` lines when the provider gave them. Returns what was kept."""
-    from . import comments, retention, simrun
+    from . import comments, retention, simrun, storage
 
     now = now or m.utcnow()
     pol = retention.policy(db, project.org_id)
@@ -245,7 +245,14 @@ def keep(settings, db: DbSession, project: m.Project, call: m.Call, *,
         if not _older_than(call, pol.recordings_days if pol else None, now):
             root = simrun.artifact_root(settings)
             rel = recording_rel(project.id, call.id)
-            dest = os.path.join(root, rel)
+            dest = storage.local_path(root, rel)
+            if not dest or not storage.local_path(root, rel + ".part"):
+                raise OSError("invalid recording location")
+            # A monitor can finish after retention or a project deletion.
+            if not db.execute(update(m.Call).where(m.Call.id == call.id,
+                                                   m.Call.project_id == project.id)
+                              .values(audio_path=m.Call.audio_path)).rowcount:
+                return kept
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             tmp = dest + ".part"
             shutil.copyfile(wav, tmp)
@@ -349,14 +356,19 @@ def retry_uploads(settings, db: DbSession, project_id: str) -> int:
         data = db.scalar(select(pe.data).where(pe.id == row_id))
         if data is None:
             continue
-        full = os.path.join(root, name)
+        full = storage.local_path(root, name)
+        if not full or not storage.local_path(root, name + ".part"):
+            continue
         os.makedirs(os.path.dirname(full), exist_ok=True)
         tmp = full + ".part"
         with open(tmp, "wb") as fh:   # this instance may never have had the file
             fh.write(data)
         del data
         os.replace(tmp, full)
-        if _upload(settings, full):
+        uploaded = _upload(settings, full)
+        if db.scalar(select(m.Call.audio_path).where(m.Call.id == call_pk)) != name:
+            drop_recording(settings, name)
+        elif uploaded:
             db.execute(delete(pe).where(pe.id == row_id))
             n += 1
     return n
@@ -367,8 +379,11 @@ def drop_recording(settings, rel: str) -> None:
     the local file and the bucket copy, so no recording outlives its row."""
     from . import simrun, storage
 
+    path = storage.local_path(simrun.artifact_root(settings), rel)
+    if not path:
+        return
     try:
-        os.remove(os.path.join(simrun.artifact_root(settings), rel))
+        os.remove(path)
     except OSError:
         pass
     storage.remove(settings, rel)

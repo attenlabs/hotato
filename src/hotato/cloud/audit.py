@@ -442,10 +442,9 @@ class AuditMiddleware:
             if method == "GET":
                 name = "download." + name.split(".", 1)[-1]
             orgs = _orgs_for(db, params, uid)
-            target = dict(params)
-            q = scope.get("query_string", b"").decode("latin-1")
-            if q and method == "GET":
-                target["query"] = q[:200]
+            # Never commit download queries or external call identifiers to
+            # the immutable chain: they may contain search terms or secrets.
+            target = {k: v for k, v in params.items() if k != "call_id"}
             record(db, orgs, name, actor_kind=kind, actor_id=uid, actor_label=label,
                    target=target, **common)
 

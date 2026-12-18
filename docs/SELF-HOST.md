@@ -252,11 +252,50 @@ with the server's environment:
 python -m hotato.cloud worker
 ```
 
-Retention policies and the purge of deleted workspaces run once a day:
+## Deletion and retention
+
+Schedule this **separately**, once a day, with the server's environment and
+access to the same database and artifact folder. Neither `serve` nor the
+minute worker runs it for you:
 
 ```bash
 python -m hotato.cloud.retention
 ```
+
+Use `--dry-run` for retention counts only (not scheduled project or workspace
+deletions). Under **Security and data**, set 1–3650 days or leave a field blank
+for no separate limit. A pass per workspace selects up to 500 of each kind,
+oldest first, and tries up to 500 queued file removals. Related rows go with
+their parent. Run again to work through a backlog. Check the exit status:
+file failures can need another pass even when rows are already gone.
+
+- Call age uses start time, or scoring time if missing. Calls take their
+  recordings, transcripts, comments, tags, traces, linked alerts and reviews
+  (including fixtures) with them. Recording and transcript limits can remove
+  those separately while leaving the call and scores.
+- Run age uses receipt time. Queued and running simulations wait. Cases,
+  reviews and simulation recordings go with the run.
+- Call and run retention does **not** remove billing usage (including call IDs),
+  project issue decisions, pinned contracts (including copied audio and source
+  labels), or the audit log. Removing sample calls also leaves pins in place.
+  Remove the pins separately if you need those copies gone.
+
+Export before scheduling deletion. A project closes immediately and drops
+out of workspace exports. An owner can cancel on **Security and data** during
+`HOTATO_CLOUD_DELETE_GRACE_DAYS` (default 7). The next purge after that deletes
+project rows and artifacts, except files still shared. Workspace deletion
+includes all projects, tokens, invitations and memberships. It ends member
+account sessions and this workspace's SSO sessions, not other workspaces'
+SSO sessions or the accounts themselves. Keep the artifact folder private to
+hotato, with no symlinks. Backups, downloads, provider copies and previously
+sent reports are outside this job. A client's report path isn't a server file.
+
+The append-only audit chain survives. It retains times, action, status,
+workspace and actor IDs, target metadata (including route IDs, changes and
+deletion counts), and hashes. New download entries omit query strings.
+Workspace deletion pseudonymises stored actor labels and clears IP and user
+agent in the separate audit personal-data records. Owners can also set an
+age for this. It cannot rewrite older immutable entries or their targets.
 
 ## Scheduled reports
 
