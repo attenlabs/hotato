@@ -192,7 +192,8 @@ def build(db: DbSession, settings, org: m.Org, *, fmt: str = "jsonl",
     """The export zip as a rewound temporary file, and the counts it holds."""
     if fmt not in FORMATS:
         raise ValueError(f"format: one of {', '.join(FORMATS)}")
-    q = select(m.Project).where(m.Project.org_id == org.id).order_by(m.Project.name)
+    q = select(m.Project).where(m.Project.org_id == org.id, m.Project.delete_after.is_(None),
+                                org.delete_after is None).order_by(m.Project.name)
     if project_ids is not None:
         q = q.where(m.Project.id.in_(list(project_ids)))
     budget = bounds.Budget(settings)
