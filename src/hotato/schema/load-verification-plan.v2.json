@@ -14,7 +14,7 @@
       "additionalProperties": false,
       "required": ["provider", "call_spec_sha256", "normalized_plan_sha256", "terminal_timeout_seconds", "poll_seconds"],
       "properties": {
-        "provider": {"enum": ["local", "twilio", "vapi", "retell"]},
+        "provider": {"enum": ["local", "twilio", "vapi", "retell", "telnyx"]},
         "call_spec_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "normalized_plan_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "terminal_timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400},

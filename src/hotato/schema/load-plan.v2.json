@@ -12,7 +12,7 @@
           "call": {
             "type": "object",
             "required": ["provider"],
-            "properties": {"provider": {"enum": ["twilio", "vapi", "retell"]}}
+            "properties": {"provider": {"enum": ["twilio", "vapi", "retell", "telnyx"]}}
           }
         }
       },

@@ -10,13 +10,13 @@ clip and says so.
 
 import os
 import re
-import subprocess
 import sys
 
 import pytest
 
 from hotato import cli
 
+from ._hang import run_process
 from .test_contract_replay import FAKE_AGENT, ROOT, _write_stereo
 
 GATE = os.path.join(ROOT, "ci", "action", "gate.py")
@@ -54,8 +54,8 @@ def _gate(repo, tmp_path, replay=None):
                HOTATO_ACTION_OUTPUT=f".hotato/{tmp_path.name}")
     if replay:
         env["HOTATO_ACTION_REPLAY_AGENT"] = f"cmd:{sys.executable} {FAKE_AGENT} {replay}"
-    proc = subprocess.run([sys.executable, GATE], env=env, cwd=str(ws),
-                          capture_output=True, text=True, timeout=300)
+    proc = run_process([sys.executable, GATE], env=env, cwd=str(ws),
+                          capture_output=True, text=True)
     return proc, (gh_sum.read_text() if gh_sum.exists() else "")
 
 

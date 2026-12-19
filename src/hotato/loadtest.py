@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from .attribution import footer_html as _attribution_footer
 from .errors import safe_json_dumps
-from .telephony import SUCCESS_STATUSES, TelephonyClient, validate_spec
+from .telephony import PROVIDERS, SUCCESS_STATUSES, TelephonyClient, validate_spec
 from .theme import ATTENTION, BORDER, GREEN, GROUND, INK, RED
 
 _MAX_CALLS = 100_000
@@ -161,6 +161,8 @@ def validate_plan(value: Any, base_dir: str = ".") -> Dict[str, Any]:
         "record": call_spec.record,
         "metadata": dict(call_spec.metadata),
     }
+    # telephony-call.v1 optional strings are absent, never JSON null.
+    normalized_call = {k: v for k, v in normalized_call.items() if v is not None}
     stages = value.get("stages")
     if not isinstance(stages, list) or not stages or len(stages) > 100:
         raise ValueError("stages must contain 1..100 rows")
@@ -355,10 +357,14 @@ def _call_id_hash(provider: str, call_id: str) -> str:
 def _workload_binding(plan: Mapping[str, Any]) -> Dict[str, Any]:
     """Return the privacy-safe identity of the complete normalized workload."""
 
+    # Keep v2 identities stable: the original digest preimage included null
+    # slots for absent options. Never send those slots to the call controller.
+    call = dict.fromkeys(("from", "agent_id", "phone_number_id", "twiml_url", "callback_url"))
+    call.update(plan["call"])
     return {
-        "provider": plan["call"]["provider"],
-        "call_spec_sha256": _sha(_canonical(plan["call"])),
-        "normalized_plan_sha256": _sha(_canonical(plan)),
+        "provider": call["provider"],
+        "call_spec_sha256": _sha(_canonical(call)),
+        "normalized_plan_sha256": _sha(_canonical({**plan, "call": call})),
         "terminal_timeout_seconds": plan["terminal_timeout_seconds"],
         "poll_seconds": plan["poll_seconds"],
     }
@@ -586,7 +592,7 @@ def _validate_verification_plan(value: Any) -> Dict[str, Any]:
         "poll_seconds",
     }:
         raise ValueError("verification plan workload binding is invalid")
-    if workload.get("provider") not in {"local", "twilio", "vapi", "retell"}:
+    if workload.get("provider") not in PROVIDERS:
         raise ValueError("verification plan provider is invalid")
     if not _digest_string(workload.get("call_spec_sha256")) or not _digest_string(
         workload.get("normalized_plan_sha256")

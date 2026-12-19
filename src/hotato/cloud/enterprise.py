@@ -410,6 +410,8 @@ def audit_download(org_id: str, fmt: str, request: Request, user=Depends(require
 def data_export(org_id: str, request: Request, format: str = "jsonl", project: str = "",
                 audio: str = "", user=Depends(require_user), db: DbSession = Depends(get_db)):
     org = owner_org(org_id, user, db)
+    from .deps import ensure_not_deleting
+    ensure_not_deleting(org)
     if format not in export.FORMATS:
         raise HTTPException(400, "format: jsonl or csv")
     pids = None
@@ -417,6 +419,7 @@ def data_export(org_id: str, request: Request, format: str = "jsonl", project: s
         p = db.get(m.Project, project)
         if p is None or p.org_id != org.id:
             raise HTTPException(404, "not found")
+        ensure_not_deleting(org, p)
         pids = [p.id]
     fh, _counts = export.build(db, request.app.state.settings, org, fmt=format,
                                project_ids=pids, audio=audio == "1")

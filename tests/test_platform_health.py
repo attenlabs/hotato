@@ -724,6 +724,8 @@ def test_flags_reach_pull_and_output_writes_report(monkeypatch, tmp_path,
                                                    capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
     seen = {}
+    now = 1_800_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
 
     def fake_pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
                   allow_mono=False, log=None):
@@ -748,7 +750,7 @@ def test_flags_reach_pull_and_output_writes_report(monkeypatch, tmp_path,
     assert seen["allow_mono"] is False  # vapi pulls the two-channel export
     assert seen["creds"] == {"api_key": "k"}  # env var honored, as pull does
     # --last parsed into the epoch cutoff the pull layer filters on
-    assert abs((time.time() - 30 * 86400) - seen["since"]) < 120
+    assert seen["since"] == now - 30 * 86400
     out = capsys.readouterr().out
     assert f"report also written to {out_html}" in out
     html = out_html.read_text(encoding="utf-8")

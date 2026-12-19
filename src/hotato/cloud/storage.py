@@ -251,14 +251,24 @@ def _root(settings) -> str:
     return os.path.realpath(settings.artifact_dir)
 
 
-def _rel(settings, path: str) -> Optional[str]:
-    """``path`` (absolute or relative to the root) as a clean relative path, or
-    None when it leads outside the root."""
-    root = _root(settings)
-    full = os.path.realpath(os.path.join(root, path))
-    if full == root or os.path.commonpath([root, full]) != root:
+def local_path(root: str, rel: str) -> Optional[str]:
+    """Only canonical relative names, with no symlink even *within* the store.
+
+    References and bucket keys are compared literally. Resolving aliases before
+    a read or delete would bypass those comparisons and change the owner.
+    """
+    if (not rel or os.path.isabs(rel) or "\x00" in rel or "\\" in rel
+            or any(part in ("", ".", "..") for part in rel.split(os.sep))):
         return None
-    return os.path.relpath(full, root)
+    path = os.path.join(root, rel)
+    return path if os.path.realpath(path) == path else None
+
+
+def _rel(settings, path: str) -> Optional[str]:
+    root = _root(settings)
+    if path.startswith(root + os.sep):
+        path = path[len(root) + 1:]
+    return path if local_path(root, path) else None
 
 
 def key(settings, rel: str) -> str:
@@ -287,9 +297,10 @@ def publish(settings, path: str) -> int:
     if store is None or not path:
         return 0
     root = _root(settings)
-    full = os.path.realpath(os.path.join(root, path))
-    if _rel(settings, full) is None:
+    rel = _rel(settings, path)
+    if rel is None:
         return 0
+    full = os.path.join(root, rel)
     files = [full] if os.path.isfile(full) else [
         os.path.join(d, n) for d, _, names in os.walk(full) for n in names]
     n = 0

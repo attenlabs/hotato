@@ -18,7 +18,7 @@
 {% for k, v in facts.kept %}<li><strong>{{ k }}</strong><br>{{ v }}</li>
 {% endfor %}
 <li><strong>Transcript redaction</strong><br>{{ facts.redaction }}</li>
-<li><strong>Deleted projects and workspaces</strong><br>removed with their recordings after {{ facts.grace_days }} day{{ 's' if facts.grace_days != 1 }}; you can cancel until then</li>
+<li><strong>Deleted projects and workspaces</strong><br>removed with their recordings by the scheduled purge after {{ facts.grace_days }} day{{ 's' if facts.grace_days != 1 }}; you can cancel until then</li>
 <li><strong>Audit log</strong><br>kept; names and addresses can be pseudonymised after a number of days you set</li>
 </ul>
 <p class="muted">Change retention and redaction below. Export everything, or delete the workspace, from the same page.</p>
@@ -123,7 +123,7 @@
 </section>
 
 <section class="card" aria-labelledby="retention"><h2 id="retention">Retention</h2>
-<p class="muted">Data older than the number of days below is deleted by the daily purge job. Leave a field empty to keep that data. Usage counts, pinned test-set contracts and the audit log are kept.</p>
+<p class="muted">Your operator must schedule the daily purge. It removes up to 500 old items per kind and tries up to 500 file removals per workspace each pass. Backlogs and failed removals can take more passes. Leave a field empty for no separate limit. Usage records (including call IDs), issue decisions, pinned test-set contracts (including audio) and the audit log are kept.</p>
 {% if policy and policy.last_purge_at %}<p class="muted">Last purge {{ fmt_ts(policy.last_purge_at) }}: {% for k, v in (policy.last_purge_result or {}).items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% else %}nothing to remove{% endfor %}.</p>{% endif %}
 <form method="post" action="/orgs/{{ sec_org.id }}/security/retention" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -132,7 +132,7 @@
   {% endfor %}
   <div class="fit"><button type="submit">Save retention</button></div>
 </form>
-<p class="muted">Calls: the call with its transcript, comments, tags, traces, review items and recording. Recordings: only the audio. Transcripts: only the transcript. Test runs: the run with its cases and recordings.</p>
+<p class="muted">Calls: the call with its transcript, comments, tags, traces, linked alerts, reviews, fixtures and recording. Age starts at call start or scoring time. Recordings: only the audio. Transcripts: only the transcript. Test runs: age since receipt; cases, reviews and recordings go too. Queued and running simulations wait.</p>
 </section>
 
 <section class="card" aria-labelledby="redaction"><h2 id="redaction">PII redaction</h2>
@@ -146,12 +146,12 @@
 </section>
 
 <section class="card" aria-labelledby="audit"><h2 id="audit">Audit log</h2>
-<p>{{ audit_count }} entries: sign-ins, sign-outs and every change and download in this workspace. Append-only and hash-chained.</p>
+<p>{{ audit_count }} entries: sign-ins, sign-outs and every change and download in this workspace. Append-only and hash-chained. Actions, times, IDs, target details and counts survive deletion. Workspace deletion replaces separate actor labels with pseudonyms and clears IP and browser details. Older immutable entries cannot be changed.</p>
 <p><a class="btn" href="/orgs/{{ sec_org.id }}/audit">Open the audit log</a> <a href="/orgs/{{ sec_org.id }}/audit.jsonl">JSON Lines</a> <a href="/orgs/{{ sec_org.id }}/audit.csv">CSV</a></p>
 </section>
 
 <section class="card" aria-labelledby="export"><h2 id="export">Export all data</h2>
-<p class="muted">One zip with every project's calls (with transcripts, tags and comments), test runs and cases, pinned contracts with their bundles, and review labels.</p>
+<p class="muted">One zip with every open project's calls (with transcripts, tags and comments), test runs and cases, pinned contracts with their bundles, and review labels.</p>
 <form method="get" action="/orgs/{{ sec_org.id }}/export" class="inline">
   <div><label for="format">Format</label><select id="format" name="format"><option value="jsonl">JSON Lines</option><option value="csv">CSV</option></select></div>
   <div><label for="project">Project</label><select id="project" name="project"><option value="">All projects</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>
@@ -164,9 +164,9 @@
 <p>Project {{ p.name }} is deleted after {{ fmt_ts(p.delete_after) }}. <button class="secondary" type="submit">Keep it</button></p></form>{% endfor %}
 {% if sec_org.delete_after %}
 <form method="post" action="/orgs/{{ sec_org.id }}/delete/cancel"><input type="hidden" name="csrf_token" value="{{ csrf }}">
-<p class="err">This workspace and all its data are deleted after {{ fmt_ts(sec_org.delete_after) }}. Its projects are closed until then. <button type="submit">Keep the workspace</button></p></form>
+<p class="err">This workspace is due for deletion after {{ fmt_ts(sec_org.delete_after) }}. Its projects are closed until then. <button type="submit">Keep the workspace</button></p></form>
 {% else %}
-<p>Deleting the workspace removes every project, call, recording, run and member after a grace period; download the export above first. The audit log keeps a record of the deletion.</p>
+<p>Deleting the workspace removes every project, call, recording, run and member after a grace period; download the export above first. Account sessions and this workspace’s single sign-on sessions end at purge. Accounts, audit history, backups and sent reports remain.</p>
 <form method="post" action="/orgs/{{ sec_org.id }}/delete" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}">
   <div><label for="del-ws">Type the workspace name to confirm</label><input id="del-ws" name="confirm" autocomplete="off" required></div>
   <div class="fit"><button type="submit" class="danger">Delete workspace</button></div></form>

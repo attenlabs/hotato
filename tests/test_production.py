@@ -6,7 +6,7 @@ import http.client
 import json
 import os
 import socket
-import time
+import threading
 
 import pytest
 
@@ -682,12 +682,15 @@ def test_event_batch_rolls_back_on_storage_failure(tmp_path, monkeypatch):
 
 def request(gateway, method, path, body=b"", headers=None):
     host, port = gateway.address
-    connection = http.client.HTTPConnection(host, port, timeout=5)
-    connection.request(method, path, body=body, headers=headers or {})
-    response = connection.getresponse()
-    data = response.read()
-    connection.close()
-    return response.status, data
+    connection = http.client.HTTPConnection(host, port, timeout=120)
+    try:
+        connection.request(method, path, body=body, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, response.read()
+    except socket.timeout:
+        pytest.fail("hang guard: gateway did not respond")
+    finally:
+        connection.close()
 
 
 def saturated_request(gateway, method, path, body=b"", headers=None):
@@ -913,7 +916,7 @@ def test_gateway_returns_backpressure_when_worker_capacity_is_full(tmp_path):
         store.close()
 
 
-def test_gateway_times_out_partial_request_body_and_releases_worker(tmp_path):
+def test_gateway_times_out_partial_request_body_and_releases_worker(tmp_path, monkeypatch):
     store = ProductionStore(str(tmp_path / "production.sqlite"), clock=lambda: 1000.0)
     gateway = ProductionGateway(
         store,
@@ -921,30 +924,42 @@ def test_gateway_times_out_partial_request_body_and_releases_worker(tmp_path):
         max_workers=1,
         request_timeout_seconds=0.1,
     )
-    client = socket.create_connection(gateway.address, timeout=2)
+    # The product's read timeout is the stimulus, not a deadline for the
+    # test client to get scheduled and send its headers.
+    sent = threading.Event()
+    handler = gateway.server.RequestHandlerClass
+    setup = handler.setup
+
+    def after_send(self):
+        assert sent.wait(120), "hang guard: partial request not sent"
+        setup(self)
+
+    monkeypatch.setattr(handler, "setup", after_send)
     try:
-        client.sendall(
-            b"POST /v1/events HTTP/1.1\r\n"
-            b"Host: localhost\r\n"
-            b"Authorization: Bearer 0123456789abcdef\r\n"
-            b"Content-Length: 10\r\n\r\n{}"
-        )
-        response = client.recv(4096)
-        assert b" 408 " in response
-    finally:
-        client.close()
-    # The timed-out handler relinquishes the sole semaphore permit. Polls
-    # that land before the release are shed, which Windows can surface as a
-    # connection abort instead of a readable 503; both shapes mean "still
-    # saturated, poll again".
-    for _ in range(50):
+        with socket.create_connection(gateway.address, timeout=120) as client:
+            client.sendall(
+                b"POST /v1/events HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Authorization: Bearer 0123456789abcdef\r\n"
+                b"Content-Length: 10\r\n\r\n{}"
+            )
+            sent.set()
+            with http.client.HTTPResponse(client) as response:
+                response.begin()
+                assert response.status == 408
+                assert json.loads(response.read()) == {"error": "request_timeout"}
+        # Synchronize on actual handback rather than racing the worker.
+        capacity = gateway.server._capacity
+        assert capacity.acquire(timeout=120), "hang guard: gateway worker did not release its permit"
+        capacity.release()
         status, _body = saturated_request(gateway, "GET", "/healthz")
-        if status == 200:
-            break
-        time.sleep(0.01)
-    assert status == 200
-    gateway.close()
-    store.close()
+        assert status == 200
+    except socket.timeout:
+        pytest.fail("hang guard: no partial-request response")
+    finally:
+        sent.set()
+        gateway.close()
+        store.close()
 
 
 def test_schemas_validate_representative_outputs(tmp_path):

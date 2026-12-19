@@ -1,22 +1,18 @@
-name: "First catch: a moment hotato found on your call"
-description: Report the first candidate moment hotato surfaced on one of your own calls, with the card or report attached.
+name: First catch
+description: Share a timing finding from your stack without posting the call.
 title: "First catch: "
-labels: ["first-catch"]
+labels: [first-catch]
 body:
   - type: markdown
     attributes:
       value: >-
-        One filled form here is the strongest signal this tool can get: the
-        loop ran on a stack we did not operate. Attach the card or the
-        report text, never the audio. If the moment is worth contributing
-        as audio, the corpus path
-        [docs/SUBMITTING.md](https://github.com/attenlabs/hotato/blob/main/docs/SUBMITTING.md)
-        handles consent and PII.
+        Share timings only. **HTML reports can contain audio.** Don't upload reports,
+        recordings or contract bundles. To contribute a consent-cleared clip, use the
+        [corpus process](https://github.com/attenlabs/hotato/blob/main/docs/SUBMITTING.md).
   - type: dropdown
     id: stack
     attributes:
-      label: Stack
-      description: The voice-agent stack the call came from.
+      label: Where did the call come from?
       options:
         - Vapi
         - Retell
@@ -32,63 +28,39 @@ body:
     id: command
     attributes:
       label: Command you ran
-      description: The exact invocation, credentials removed. Optional, but it helps us reproduce.
-      placeholder: "hotato scan --from vapi --call-id <id>"
-    validations:
-      required: false
+      description: Replace private paths, IDs and credentials with placeholders.
   - type: textarea
     id: what_was_caught
     attributes:
-      label: What was caught
-      description: >-
-        The moment in your words plus the numbers: candidate kind
-        (talk-over, false stop, long gap), onset, durations, and the label
-        you chose (yield or hold) with why. The label is yours by design;
-        the why is the interesting part.
-      placeholder: "Talk-over at t=42.1s: agent kept the floor 1.4s after the caller cut in. Labeled yield: the caller was correcting an address, not backchanneling."
+      label: What did hotato find?
+      description: What happened? Should the agent have stopped or kept talking? Why?
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
-      label: Card or report
-      description: >-
-        Drag in the HTML report `hotato check` writes under hotato-output/,
-        or paste the text report block. Timings and
-        measurements only; no audio, call ids, phone numbers, or names.
+      label: Timing evidence
+      description: Paste the incident kind, start time and duration from the card or terminal. Text only.
     validations:
       required: true
   - type: dropdown
     id: where_it_went
     attributes:
-      label: Where it went next
+      label: What did you do next?
       options:
-        - Pinned as a check (hotato pin)
-        - Promoted to a fixture (fixture promote)
-        - Gating a branch in CI (contract verify)
-        - Still a candidate, deciding
-    validations:
-      required: false
+        - Pinned as a test
+        - Promoted to a fixture
+        - Added a CI check
+        - Still deciding
   - type: input
     id: version
     attributes:
       label: hotato version
-      description: Output of `hotato --version`. Optional.
-      placeholder: "hotato x.y.z"
-    validations:
-      required: false
+      description: Output of `hotato --version`
   - type: checkboxes
     id: share_safe
     attributes:
-      label: Share-safe
-      description: The card and the text report carry timings and measurements only. Keep it that way.
+      label: Before posting
       options:
-        - label: No audio is attached, and the paste carries no call id, phone number, or name of any call participant.
+        - label: I included no audio, credentials, call IDs, phone numbers, names or other personal data.
           required: true
-  - type: markdown
-    attributes:
-      value: >-
-        Thank you. A first catch from a stack we did not operate is the
-        clearest signal this tool works. If it earned a place in your loop,
-        a [star on the repo](https://github.com/attenlabs/hotato) helps the
-        next person find it.

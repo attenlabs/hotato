@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import struct
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -21,6 +20,7 @@ from hotato import replay_vapi as _vapi
 
 from .test_replay_elevenlabs import (  # noqa: F401  (fixtures used by name)
     AGENT,
+    _expire_metadata,
     _result,
     _verify,
     el_env,
@@ -43,9 +43,10 @@ def test_the_published_clients_first_message_is_sent_first(pinned, tmp_path, el_
     assert set(fake.first_messages[1:]) <= {"audio", "pong"}
 
 
-def test_a_queue_status_is_named_when_the_metadata_never_comes(pinned, tmp_path, el_env, capsys):
+def test_a_queue_status_is_named_when_the_metadata_never_comes(pinned, tmp_path, el_env, capsys, monkeypatch):
+    _expire_metadata(monkeypatch, queued=True)
     el_env("queued")
-    assert _verify(pinned, tmp_path, "--replay-timeout", "1") == 1
+    assert _verify(pinned, tmp_path) == 1
     reason = _result(capsys)["results"][0]["not_scorable_reason"]
     assert "queue_status waiting" in reason and "no conversation_initiation_metadata" in reason
 
@@ -55,7 +56,19 @@ def test_a_queue_status_is_named_when_the_metadata_never_comes(pinned, tmp_path,
 def test_agent_audio_that_arrives_before_the_first_caller_frame_is_played_from_zero(
         pinned, tmp_path, el_env, capsys, monkeypatch):
     el_env("greeting")
-    monkeypatch.setattr(_el, "_after_metadata", lambda: time.sleep(0.3))  # the greeting lands in this gap
+    ready = threading.Event()
+    push = _hosted.Playout.push
+
+    def received(play, chunk):
+        push(play, chunk)
+        if play.chunks == 5:
+            ready.set()
+
+    def wait_for_greeting():
+        assert ready.wait(120), "hang guard: five greeting chunks did not arrive"
+
+    monkeypatch.setattr(_hosted.Playout, "push", received)
+    monkeypatch.setattr(_el, "_after_metadata", wait_for_greeting)
     assert _verify(pinned, tmp_path) == 1  # it never yields: red, but the greeting is not lost
     rec = _result(capsys)["results"][0]["replay"]
     assert rec["audio_before_first_frame"] == 5

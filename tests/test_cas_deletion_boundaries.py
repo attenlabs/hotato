@@ -17,6 +17,8 @@ import pytest
 
 from hotato.fleet.store import ArtifactStore
 
+from ._hang import local_response
+
 
 @pytest.mark.parametrize(
     "bad",
@@ -69,7 +71,7 @@ def _request(base, path, token):
     req = urllib.request.Request(base + path)
     req.add_header("Authorization", "Bearer " + token)
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with local_response(req) as response:
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(), dict(exc.headers)

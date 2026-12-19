@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="212" viewBox="0 0 820 212" role="img" aria-labelledby="title desc">
+  <title id="title">Caller-onset error against AMI word alignments</title>
+  <desc id="desc">The median absolute difference across 13 clips was 20 milliseconds. One clip had an error of 1,430 milliseconds. Both bars start at zero and use the same scale.</desc>
+  <style>
+    text { font: 17px system-ui, sans-serif; fill: #f0f6fc; font-variant-numeric: tabular-nums }
+    .heading, .value { font-weight: 650; font-size: 20px }
+    .muted { fill: #b7c3d0 }
+    .median { fill: #ff824e }
+    .example { fill: #88bbeb }
+    .edge { stroke: #596674 }
+    @media (prefers-color-scheme: dark) {
+      .edge { stroke: #3d4855 }
+      .median { fill: #ff996e }
+      .example { fill: #a0ceff }
+    }
+  </style>
+  <rect x="1" y="1" width="818" height="210" rx="14" fill="#0d1117" class="edge"/>
+  <text class="heading" x="26" y="37">Caller onset · absolute error</text>
+  <text class="muted" x="792" y="37" text-anchor="end">AMI Meeting Corpus · 13 clips</text>
+  <!-- Shared linear scale: 0.34 px per millisecond. -->
+  <path d="M166 62V162 M336 62V162 M506 62V162 M676 62V162" class="edge"/>
+  <text x="26" y="92">Median</text>
+  <rect x="166" y="75" width="6.8" height="20" rx="2" class="median"/>
+  <text x="187" y="92" class="value median">20 ms</text>
+  <text x="26" y="143">One outlier</text>
+  <rect x="166" y="126" width="486.2" height="20" rx="2" class="example"/>
+  <text x="690" y="143" class="value example">1,430 ms</text>
+  <g text-anchor="middle">
+    <text x="166" y="189" class="muted">0</text>
+    <text x="336" y="189" class="muted">500</text>
+    <text x="506" y="189" class="muted">1,000</text>
+    <text x="676" y="189" class="muted">1,500 ms</text>
+  </g>
+</svg>

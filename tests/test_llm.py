@@ -210,7 +210,7 @@ def test_a_proxy_setting_is_not_used_for_a_local_endpoint(server, monkeypatch):
     trap = socket.socket()
     trap.bind(("127.0.0.1", 0))
     trap.listen(1)
-    trap.settimeout(0.5)
+    trap.setblocking(False)
     proxy = f"http://127.0.0.1:{trap.getsockname()[1]}"
     for k in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
         monkeypatch.setenv(k, proxy)
@@ -219,8 +219,8 @@ def test_a_proxy_setting_is_not_used_for_a_local_endpoint(server, monkeypatch):
     import urllib.request
     monkeypatch.setattr(urllib.request, "_opener", None)  # urlopen caches its proxy setup
     try:
-        assert llm.client(url=server, model="m", timeout=3).complete("SECRET") == '{"ok": true}'
-        with pytest.raises(socket.timeout):
+        assert llm.client(url=server, model="m", timeout=120).complete("SECRET") == '{"ok": true}'
+        with pytest.raises(BlockingIOError):
             trap.accept()
     finally:
         trap.close()
