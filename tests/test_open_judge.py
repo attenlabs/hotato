@@ -2,15 +2,15 @@
 judged rubric, over native Ollama or any OpenAI-compatible server, with no
 third-party API and no other network call.
 
-Everything here runs against a FAKE local HTTP server (stdlib
+Apart from the injected timeout cases, tests run against a FAKE local HTTP server (stdlib
 ``ThreadingHTTPServer`` on 127.0.0.1) that speaks both API shapes, so the real
 shipped HTTP clients are exercised end to end without a model.
 """
 import json
 import socket
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,14 +32,13 @@ class FakeJudgeServer:
     ``/v1/chat/completions`` (OpenAI-compatible). Replies come from a queue of
     content strings (the last one repeats); every request body is recorded."""
 
-    def __init__(self, replies, *, digest="sha256:aaaa", delay=0.0,
+    def __init__(self, replies, *, digest="sha256:aaaa",
                  fingerprint="fp_local_1", served_model=None, redirect_to=None,
                  missing_model=False):
         self.redirect_to = redirect_to
         self.missing_model = missing_model
         self.replies = list(replies)
         self.digest = digest
-        self.delay = delay
         self.fingerprint = fingerprint
         self.served_model = served_model
         self.requests = []
@@ -88,8 +87,6 @@ class FakeJudgeServer:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                if outer.delay:
-                    time.sleep(outer.delay)
                 idx = min(len(outer.requests) - 1, len(outer.replies) - 1)
                 content = outer.replies[idx]
                 if self.path == "/api/chat":
@@ -321,16 +318,30 @@ def test_server_down_is_a_clear_error(shape):
     assert str(port) in res["rationale"]
 
 
+@pytest.fixture
+def timed_out_posts(monkeypatch):
+    # Both clients go through urllib, including when the local proxy is bypassed.
+    import urllib.request
+    posts = []
+
+    def open_request(self, req, data=None, timeout=None):
+        if req.get_method() == "POST":
+            posts.append((req.selector, timeout))
+        raise socket.timeout("timed out")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_request)
+    return posts
+
+
 @pytest.mark.parametrize("shape", SHAPES)
-def test_timeout_is_honoured(shape):
-    with FakeJudgeServer([_verdict()], delay=2.0) as srv:
-        t0 = time.monotonic()
-        res = R.evaluate_rubric(_rubric(), transcript=_TX,
-                                judge=_judge(shape, srv, timeout=0.3))
-        elapsed = time.monotonic() - t0
+def test_timeout_is_honoured(shape, timed_out_posts):
+    url = "http://127.0.0.1:12345"
+    srv = SimpleNamespace(ollama_url=url, openai_url=url + "/v1")
+    res = R.evaluate_rubric(_rubric(), transcript=_TX, judge=_judge(shape, srv, timeout=0.3))
+    path = "/api/chat" if shape == "ollama" else "/v1/chat/completions"
+    assert timed_out_posts == [(path, 0.3)]
     assert res["status"] == "ERROR"
     assert "timed out" in res["rationale"]
-    assert elapsed < 1.9          # gave up well before the 2 s reply
 
 
 # =========================================================================
@@ -400,15 +411,13 @@ def test_simulated_test_judge_runs_at_temperature_zero_with_seed():
     assert c_body["temperature"] == 0.2 and "seed" not in c_body
 
 
-def test_simulated_test_judge_honours_the_timeout():
+def test_simulated_test_judge_honours_the_timeout(timed_out_posts):
     from hotato import sim_test as ST
-    with FakeJudgeServer(['{"verdicts": []}'], delay=2.0) as srv:
-        judge = ST.make_llm("openai-compat", "m", srv.openai_url, env={},
-                            temperature=0.0, seed=R.JUDGE_SEED, timeout=0.3)
-        t0 = time.monotonic()
-        with pytest.raises(ST.SimError, match="timed out"):
-            judge.chat("s", [{"role": "user", "content": "u"}])
-        assert time.monotonic() - t0 < 1.9
+    judge = ST.make_llm("openai-compat", "m", "http://127.0.0.1:12345/v1", env={},
+                        temperature=0.0, seed=R.JUDGE_SEED, timeout=0.3)
+    with pytest.raises(ST.SimError, match="timed out"):
+        judge.chat("s", [{"role": "user", "content": "u"}])
+    assert timed_out_posts == [("/v1/chat/completions", 0.3)]
 
 
 @pytest.mark.parametrize("shape", SHAPES)

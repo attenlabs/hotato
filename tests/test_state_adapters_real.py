@@ -2,7 +2,7 @@
 local ``http.server``, ``SqlStateAdapter`` against a real SQLite file, and the
 ``load_state_adapter`` config seam.
 
-These exercise the SHIPPED network / DB paths -- not doubles: a stdlib HTTP
+Apart from injecting a timeout at urlopen, these exercise the shipped network / DB paths: a stdlib HTTP
 server is spun up in-process and a real SQLite DB is written to disk, so the
 adapters make genuine requests / queries. What stays a test-only detail is the
 SERVER (a customer's real system of record cannot be hit deterministically in
@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -71,9 +71,6 @@ def _make_handler(seen):
             elif self.path.startswith("/orders/EMPTY"):
                 # 200, well-formed, but the pointer target is absent -> no record
                 self._json(200, {"data": {}})
-            elif self.path.startswith("/slow/"):
-                time.sleep(2.0)  # force a client read timeout
-                self._json(200, {"data": {"order": {"id": "S"}}})
             elif self.path.startswith("/boom/"):
                 self._json(500, {"error": "internal"})
             elif self.path.startswith("/garbage/"):
@@ -163,9 +160,13 @@ def test_http_404_returns_none_with_structured_last_error(http_server):
 
 # --- HttpStateAdapter: timeout -> None-of-verdict via raise + last_error -----
 
-def test_http_timeout_raises_stateadaptererror_with_last_error(http_server):
-    base, _seen, _stop = http_server
-    ad = _http(base, timeout=0.3)
+def test_http_timeout_raises_stateadaptererror_with_last_error(monkeypatch):
+    def stalled(req, timeout=None):
+        assert req.selector == "/slow/X" and timeout == 0.3
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(urllib.request, "urlopen", stalled)
+    ad = _http("http://127.0.0.1:12345", timeout=0.3)
     with pytest.raises(StateAdapterError):
         ad.query("slow", id="X")
     assert ad.last_error is not None
@@ -466,7 +467,7 @@ def test_e2e_state_assertion_fails_when_field_mismatches(http_server):
 
 def test_e2e_state_assertion_inconclusive_when_server_is_down(http_server):
     base, _seen, stop = http_server
-    ad = _http(base, timeout=0.5)
+    ad = _http(base)
     # sanity: PASS while up
     assert A.evaluate_assertion(
         _state_assertion(), A.build_context(state_adapter=ad))["status"] == "PASS"

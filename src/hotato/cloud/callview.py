@@ -663,3 +663,26 @@ def csv_row(call: m.Call, tags: Sequence[str], agent_name: str, platform: str) -
     return [csv_text(when), csv_text(call.call_id), csv_text(call.agent_id),
             csv_text(agent_name), csv_text(platform), verdict_of(call), *figures,
             csv_text(faults or "none"), dur, csv_text(", ".join(tags))]
+
+
+def check_window(db, pid, filters, limit):
+    """Probe the indexed date range *before* transcript and JSON predicates."""
+    from .bounds import check_rows
+    dates = {k: filters[k] for k in ('since', 'date_from', 'date_to') if k in filters}
+    check_rows(db, select(m.Call.ts).where(*_conditions(pid, **dates)), limit,
+               f'search window covers more than {limit} calls; narrow the dates')
+
+
+def csv_batches(db, pid, filters, metric_f, limit, batch=64):
+    """Stream a bounded cursor, including on Postgres. Don't load all tags at once."""
+    from fastapi import HTTPException
+    q = (select(m.Call).where(*_conditions(pid, **filters))
+         .order_by(m.Call.ts.desc(), m.Call.id).limit(limit + 1)
+         .execution_options(yield_per=batch))
+    seen = 0
+    with db.execute(q) as result:
+        for rows in result.scalars().partitions(batch):
+            seen += len(rows)
+            if seen > limit:
+                raise HTTPException(413, f'CSV covers more than {limit} calls; narrow the dates')
+            yield _by_metric(rows, metric_f) if metric_f else rows

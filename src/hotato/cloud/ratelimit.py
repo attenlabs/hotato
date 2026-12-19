@@ -1,6 +1,6 @@
 """Request rate limiting, per API token or per client address.
 
-``HOTATO_CLOUD_RATE_LIMIT_PER_MIN`` requests a minute (0 = off, the default),
+``HOTATO_CLOUD_RATE_LIMIT_PER_MIN`` requests a minute (default 0 = off),
 with bursts of up to ``HOTATO_CLOUD_RATE_LIMIT_BURST`` (default: the same
 figure). A request that names an API token (``Authorization: Bearer ...``, or
 ``?token=`` while HOTATO_CLOUD_QUERY_TOKENS is on) counts against that token
@@ -103,17 +103,16 @@ def install(app, settings) -> Optional[Buckets]:
     app.state.rate_limit = buckets
     query_tokens = bool(getattr(settings, "query_tokens", False))
 
-    @app.middleware("http")
-    async def rate_limit(request: Request, call_next):
+    def rate_limit(request: Request):
         path = request.url.path
         if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
-            return await call_next(request)
+            return None
         key = key_for(request, query_tokens)
         wait = buckets.take(key)
         if wait is None and key.startswith("t:"):
             wait = per_addr.take(address_key(request))
         if wait is None:
-            return await call_next(request)
+            return None
         headers = {"Retry-After": str(wait)}
         msg = f"Too many requests. Try again in {wait} s."
         if path.startswith("/api/") or "json" in request.headers.get("accept", ""):
@@ -121,4 +120,16 @@ def install(app, settings) -> Optional[Buckets]:
                                  "retry_after_s": wait}, status_code=429, headers=headers)
         return PlainTextResponse(msg, status_code=429, headers=headers)
 
+    # Pass receive through unchanged. BaseHTTPMiddleware would wrap a 413
+    # raised while reading a chunk in a task group, hiding it from the route.
+    def middleware(app):
+        async def limited(scope, receive, send):
+            if scope["type"] == "http":
+                refusal = rate_limit(Request(scope))
+                if refusal is not None:
+                    return await refusal(scope, receive, send)
+            return await app(scope, receive, send)
+        return limited
+
+    app.add_middleware(middleware)
     return buckets

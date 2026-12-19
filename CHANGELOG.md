@@ -12,6 +12,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 - `python -m hotato.benchmark` can publish and verify offline timing runs, sweep synthetic difficulty and score imported events.
 
+### Changed
+- Self-hosted cloud can limit requests per address or token (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, still off by default). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before turning the limit on behind a reverse proxy.
+- Bound call searches, dashboards, repeat expansion, exports, recording conversion, saved scenarios, manual runs, webhook admissions and token/invitation creation. A calls CSV over the limit now returns HTTP 413 instead of a truncated download.
+- Large ZIP, CSV, audit and personal downloads spill to disk. Recording uploads share a conversion timeout across files and no longer wait for a busy project monitor.
 ### Fixed
 - `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
 - `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.

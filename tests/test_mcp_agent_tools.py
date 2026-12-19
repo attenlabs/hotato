@@ -11,7 +11,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 import types
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -21,6 +20,7 @@ import hotato
 from hotato import commands, llm, mcp_server, mcp_tools
 from hotato.mcp_tools import build_argv, call
 
+from ._hang import guarded, run_process
 from .test_monitor import BARGE, DEAD, Receiver
 from .test_monitor_sessions import _rules, _session
 
@@ -114,8 +114,8 @@ def test_tools_list_over_stdio_matches_the_available_tools(tmp_path):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "prompts/list"}))
     env = dict(os.environ, PYTHONPATH=SRC)
-    proc = subprocess.run([sys.executable, "-m", "hotato.mcp_server"], input=stdin, capture_output=True,
-                          text=True, cwd=tmp_path, env=env, timeout=120)
+    proc = run_process([sys.executable, "-m", "hotato.mcp_server"], input=stdin, capture_output=True,
+                          text=True, cwd=tmp_path, env=env)
     assert proc.returncode == 0, proc.stderr
     replies = {r["id"]: r for r in map(json.loads, proc.stdout.splitlines())}
     listed = [t["name"] for t in replies[2]["result"]["tools"]]
@@ -543,19 +543,38 @@ def test_load_verify_of_a_missing_package_is_refused(chdir):
 # --- the long route -------------------------------------------------------------------
 
 def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir, monkeypatch):
-    pidfile = chdir / "pid"
-    code = f"import os,time;open({str(pidfile)!r},'w').write(str(os.getpid()));time.sleep(120)"
     real = subprocess.Popen
+    children = []
 
-    def popen(cmd, *a, **k):  # only the hotato child: Windows stops the tree with taskkill
-        return real([sys.executable, "-c", code] if cmd[1:3] == ["-m", "hotato"] else cmd, *a, **k)
+    class BlockedChild(real):
+        def communicate(self, *args, timeout=None, **kwargs):
+            if timeout is not None:
+                assert timeout == 10
+                assert self.stdout.readline().strip() == "ready"
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            return super().communicate(*args, **kwargs)
+
+    def popen(cmd, *a, **k):
+        if cmd[1:3] != ["-m", "hotato"]:
+            return real(cmd, *a, **k)
+        code = "import threading; print('ready', flush=True); threading.Event().wait()"
+        child = BlockedChild([sys.executable, "-c", code], *a, **k)
+        children.append(child)
+        return child
+
     monkeypatch.setattr(mcp_tools.subprocess, "Popen", popen)
-    started = time.monotonic()
-    out = call("monitor", {"stack": "vapi", "timeout_sec": 10})
-    assert time.monotonic() - started < 60
+    try:
+        out = guarded(call, "monitor", {"stack": "vapi", "timeout_sec": 10})
+        child, = children
+        assert child.returncode is not None
+    finally:
+        for proc in children:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
     assert out["ok"] is False and out["exit_code"] == 2
     assert "timed out after 10 s" in out["stderr"] and "hotato monitor run --once" in out["stderr"]
-    pid = int(pidfile.read_text())
+    pid = child.pid
 
     def gone():
         if os.name == "nt":  # os.kill(pid, 0) sends CTRL_C_EVENT there; it is not a probe
@@ -565,10 +584,6 @@ def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir
         except ProcessLookupError:
             return True
         return False
-    for _ in range(50):
-        if gone():
-            break
-        time.sleep(0.1)
     assert gone()
 
 
@@ -634,14 +649,21 @@ def test_ui_start_twice_then_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(commands, "registered_names", lambda: names)
     monkeypatch.setattr(commands, "discover", lambda **k: (types.SimpleNamespace(name="ui", missing=lambda: []),))
     port = _free_port()
-    listener = ("import socket,time;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);"
-                f"s.bind(('127.0.0.1',{port}));s.listen(5);time.sleep(120)")
+    listener = ("import socket,threading;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);"
+                f"s.bind(('127.0.0.1',{port}));s.listen(5);print('ready', flush=True);threading.Event().wait()")
     seen = []
 
     def spawn(argv):
         seen.append(argv)
-        return subprocess.Popen([sys.executable, "-c", listener, "hotato", "ui"], start_new_session=True,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        child = subprocess.Popen([sys.executable, "-c", listener, "hotato", "ui"], start_new_session=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            assert guarded(child.stdout.readline).strip() == b"ready"
+            return child
+        except BaseException:
+            child.kill()
+            child.wait()
+            raise
     monkeypatch.setattr(mcp_tools, "_spawn", spawn)
     root = str(tmp_path / "console")
     first = call("ui", {"dir": root, "port": port})

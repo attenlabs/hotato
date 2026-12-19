@@ -1,27 +1,33 @@
 name: Bug report
-description: Something behaved differently than documented
+description: Show how to reproduce unexpected behavior.
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        This issue is public. Use the demo or synthetic data. Remove credentials,
+        personal details and call IDs. Don't attach recordings, contracts or HTML reports.
+        [Report security and privacy issues privately](https://github.com/attenlabs/hotato/security/policy).
   - type: textarea
     id: what-happened
     attributes:
-      label: What happened
+      label: What happened?
+      description: Include the error or unexpected result.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: What you expected
+      label: What did you expect instead?
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: Reproduce
+      label: Steps to reproduce
       description: >-
-        The exact command(s), and the same command's `--format json` output.
-        Attach the failure record if one was produced
-        (hotato-failure-record/failure-record.json is share-safe by design).
+        Paste the commands and relevant output with `--format json` where supported.
+        If generated, include the relevant redacted fields from `hotato-failure-record/failure-record.json`.
       render: bash
     validations:
       required: true
@@ -29,7 +35,7 @@ body:
     id: hotato-version
     attributes:
       label: hotato version
-      description: The output of `hotato --version`
+      description: Output of `hotato --version`
     validations:
       required: true
   - type: input
@@ -39,4 +45,4 @@ body:
   - type: input
     id: os
     attributes:
-      label: OS
+      label: Operating system

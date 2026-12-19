@@ -349,7 +349,7 @@ def test_real_driver_resolves_an_agent_identity_prefix():
             done.set()
 
         driver._loop.call_soon_threadsafe(fire)  # SDK callbacks run on the SDK loop
-        assert done.wait(5)
+        assert done.wait(120), "hang guard: SDK callbacks"
     finally:
         driver.close(timeout_seconds=5)
     joined = [e for e in events if e.get("status") == "target_connected"]
@@ -412,8 +412,7 @@ class _FakeBot:
         self.agent = agent
         self.close_after, self.garbage = close_after, garbage
         self.q = queue.Queue()
-        self.cond = threading.Condition()
-        self.waiting = False
+        self.reader_started = threading.Event()
         self.received = []
         self.closed = False
         self.q.put(WebSocketMessage("text", '{"label": "rtvi-ai"}'))
@@ -440,19 +439,25 @@ class _FakeBot:
             self.q.put(WebSocketMessage("close", b""))
 
     def receive(self):
-        with self.cond:
-            self.waiting = self.q.empty()
-            self.cond.notify_all()
+        self.reader = threading.current_thread()
+        self.reader_started.set()
         msg = self.q.get()
-        with self.cond:
-            self.waiting = False
+        while isinstance(msg, threading.Event):
+            msg.set()
+            msg = self.q.get()
         return msg
 
     def settle(self):
-        """Wait until the reader has handled everything sent so far."""
-        with self.cond:
-            self.cond.wait_for(lambda: self.closed or (self.waiting and self.q.empty()),
-                               timeout=0.5)
+        """An empty queue alone doesn't mean the last frame was processed."""
+        if self.garbage or len(self.received) == self.close_after:
+            # The reader exits on an error or close instead of reading again.
+            assert self.reader_started.wait(120), "hang guard: replay reader did not start"
+            self.reader.join(120)
+            assert not self.reader.is_alive(), "hang guard: replay reader did not stop"
+        else:
+            drained = threading.Event()
+            self.q.put(drained)
+            assert drained.wait(120), "hang guard: replay reader did not drain"
 
     def close(self):
         self.closed = True

@@ -7,11 +7,11 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 
 import hotato
 from hotato import cli, sdk
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -35,8 +35,8 @@ def test_the_ci_guides_first_commands_write_what_it_says(tmp_path):
         return {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()}
 
     for command in commands:
-        done = subprocess.run([sys.executable, "-m", "hotato", *shlex.split(command)[1:]],
-                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        done = run_process([sys.executable, "-m", "hotato", *shlex.split(command)[1:]],
+                              cwd=tmp_path, env=env, capture_output=True, text=True)
         assert done.returncode == 0, done.stdout + done.stderr
         if "--demo" in command:
             named = set(re.search(r"```text\n(.*?)```", part, re.S).group(1).split())

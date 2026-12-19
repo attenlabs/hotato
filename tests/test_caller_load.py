@@ -4,8 +4,9 @@ import hashlib
 import json
 import multiprocessing
 import os
-import time
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,9 +16,9 @@ from hotato.websocket_transport import WebSocketMessage, WebSocketTimeout
 
 
 class Session:
-    def __init__(self, *, context=None, delay=0.0, evidence="PRESENT", supported=True):
+    def __init__(self, *, context=None, gate=None, evidence="PRESENT", supported=True):
         self.context = context or {}
-        self.delay = delay
+        self.gate = gate
         self.evidence_state = evidence
         self.supported = supported
         self.submitted = []
@@ -27,16 +28,16 @@ class Session:
         return {"send_text": state, "send_audio": state, "hangup": state}
 
     def send_text(self, text, metadata):
-        if self.delay:
-            time.sleep(self.delay)
+        if self.gate is not None:
+            assert self.gate.poll(120), "hang guard: caller release"
 
     def hangup(self, reason):
         return None
 
     def send_audio(self, pcm_s16le, sample_rate_hz, metadata):
         self.submitted.append(metadata["pcm_sha256"])
-        if self.delay:
-            time.sleep(self.delay)
+        if self.gate is not None:
+            assert self.gate.poll(120), "hang guard: caller release"
 
     def evidence(self):
         if self.evidence_state != "PRESENT":
@@ -161,8 +162,17 @@ def blocked_session(context):
     return Session(context=context, supported=False)
 
 
-def slow_session(context):
-    return Session(context=context, delay=0.25)
+def gated_session(gate, context):
+    return Session(context=context, gate=gate)
+
+
+def supervisor_clock(monkeypatch):
+    # Advance only the supervisor, not the worker or multiprocessing itself.
+    clock = SimpleNamespace(now=0.0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda delay: setattr(clock, "now", clock.now + delay)
+    monkeypatch.setattr(caller_load, "time", clock)
+    return clock
 
 
 def event_delivery_session(context):
@@ -254,7 +264,7 @@ def tts_factory(context):
     return TTS()
 
 
-def _caller_plan(*, duration_ms=2_000, cost=0):
+def _caller_plan(*, duration_ms=120_000, cost=0):
     return {
         "schema": caller.PLAN_SCHEMA,
         "id": "load-caller",
@@ -279,11 +289,17 @@ def _plan(stages, *, slos=None, safety=None, caller_plan=None):
     }
 
 
-def _run_caller_load(*args, **kwargs):
+def _run_caller_load(*args, expect_timeout=False, **kwargs):
     kwargs.setdefault(
         "execution_scope", "remote" if kwargs.get("remote_endpoint") else "local"
     )
-    return caller_load.run_caller_load(*args, **kwargs)
+    run = caller_load.run_caller_load(*args, **kwargs)
+    if not expect_timeout:
+        # The supervisor includes process creation in the duration limit.
+        rows = Path(run.output_dir, "observations.jsonl").read_text().splitlines()
+        assert not any(json.loads(row).get("supervisor_timeout") for row in rows), \
+            "hang guard: caller worker did not finish"
+    return run
 
 
 def _canonical(value):
@@ -396,7 +412,7 @@ def test_spawn_process_context_supports_module_level_factories(tmp_path, monkeyp
     assert run.result["metrics"]["started"] == 1
 
 
-def test_open_arrival_reports_capacity_drops_without_coordinated_omission(tmp_path):
+def test_open_arrival_reports_capacity_drops_without_coordinated_omission(tmp_path, monkeypatch):
     plan = _plan(
         [{
             "id": "burst", "model": "open", "arrival_rate_per_second": 100,
@@ -404,8 +420,32 @@ def test_open_arrival_reports_capacity_drops_without_coordinated_omission(tmp_pa
         }],
         safety={"max_call_duration_ms": 1_000, "max_start_delay_ms": 100},
     )
-    run = _run_caller_load(plan, str(tmp_path / "open"), slow_session)
+    gate, release = caller_load._process_context().Pipe(duplex=False)
+    supervisor_clock(monkeypatch)
+    start = caller_load._start_child
+    drop = caller_load._drop_observation
+    children, dropped = [], []
 
+    def launch(*args):
+        child = start(*args)
+        children.append(child.process)
+        return child
+
+    def record(*args):
+        dropped.append(drop(*args))
+        if len(dropped) == 3:
+            release.send(True)
+            # Let the actual worker finish before the next supervisor tick.
+            child, = children
+            child.join(120)
+            assert not child.is_alive(), "hang guard: released caller did not finish"
+        return dropped[-1]
+
+    monkeypatch.setattr(caller_load, "_start_child", launch)
+    monkeypatch.setattr(caller_load, "_drop_observation", record)
+    with gate, release:
+        run = _run_caller_load(plan, str(tmp_path / "open"), partial(gated_session, gate),
+                               created_at="2026-07-17T00:00:00Z")
     metrics = run.result["metrics"]
     assert metrics["scheduled"] == 4
     assert metrics["started"] == 1
@@ -554,15 +594,21 @@ def test_stop_file_prevents_starts_and_is_inconclusive(tmp_path):
     assert run.verification["ok"]
 
 
-def test_supervisor_timeout_produces_a_verified_error_child(tmp_path):
+def test_supervisor_timeout_produces_a_verified_error_child(tmp_path, monkeypatch):
+    clock = supervisor_clock(monkeypatch)
+    gate, release = caller_load._process_context().Pipe(duplex=False)
     run = _run_caller_load(
         _plan(
             [{"id": "timeout", "model": "closed", "concurrency": 1, "calls": 1}],
             safety={"max_call_duration_ms": 50},
             caller_plan=_caller_plan(duration_ms=100),
         ),
-        str(tmp_path / "timeout"), slow_session,
+        str(tmp_path / "timeout"), partial(gated_session, gate),
+        created_at="2026-07-17T00:00:00Z", expect_timeout=True,
     )
+    release.close()
+    gate.close()
+    assert 0.05 <= clock.now <= 0.0521
     assert run.result["metrics"]["caller_status"]["error"] == 1
     observation = json.loads(Path(run.output_dir, "observations.jsonl").read_text())
     assert observation["supervisor_timeout"] is True
@@ -634,7 +680,7 @@ def test_offline_verifier_rejects_rehashed_extra_file(tmp_path):
     assert "output:unexpected-or-missing-file" in verification["mismatches"]
 
 
-def test_verifier_refuses_fifo_without_blocking(tmp_path):
+def test_verifier_refuses_fifo_without_blocking(tmp_path, monkeypatch):
     if not hasattr(os, "mkfifo"):
         pytest.skip("FIFO unavailable")
     run = _run_caller_load(
@@ -644,9 +690,16 @@ def test_verifier_refuses_fifo_without_blocking(tmp_path):
     result_path = Path(run.output_dir, "result.json")
     result_path.unlink()
     os.mkfifo(result_path)
-    started = time.monotonic()
-    verification = caller_load.verify_caller_load(run.output_dir)
-    assert time.monotonic() - started < 1
+    original = os.open
+
+    def safe_open(path, flags, *args, **kwargs):
+        if Path(path) == result_path and not flags & os.O_NONBLOCK:
+            pytest.fail("attempted a blocking FIFO open")
+        return original(path, flags, *args, **kwargs)
+
+    from tests._hang import guarded
+    monkeypatch.setattr(os, "open", safe_open)
+    verification = guarded(caller_load.verify_caller_load, run.output_dir)
     assert not verification["ok"]
 
 
@@ -665,6 +718,7 @@ def test_hard_plan_bounds_refuse_calls_concurrency_duration_and_cost():
         caller_load.validate_plan(_plan(
             [{"id": "x", "model": "closed", "concurrency": 1, "calls": 1}],
             safety={"max_call_duration_ms": 2_001},
+            caller_plan=_caller_plan(duration_ms=2_000),
         ))
     with pytest.raises(ValueError, match="cost"):
         caller_load.validate_plan(_plan(

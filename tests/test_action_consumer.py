@@ -21,10 +21,11 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 import pytest
+
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACTION_DIR = os.path.join(ROOT, "ci", "action")
@@ -224,9 +225,9 @@ def _run_gate(tmp_path, ws, inputs):
         name = "VERSION" if key == "hotato-version" else (
             key.upper().replace("-", "_"))
         env[f"HOTATO_ACTION_{name}"] = value
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, os.path.join(ACTION_DIR, "gate.py")],
-        env=env, capture_output=True, text=True, cwd=str(ws), timeout=300,
+        env=env, capture_output=True, text=True, cwd=str(ws),
     )
     outputs = {}
     if gh_output.exists():
@@ -347,9 +348,9 @@ def test_gate_action_mode_runs_zero_egress_via_pythonpath(tmp_path):
     env["HOTATO_ACTION_PATH"] = ROOT
     env["HOTATO_ACTION_CONTRACTS"] = contracts
     env["HOTATO_ACTION_RELEASE"] = "harness-release"
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, os.path.join(ACTION_DIR, "gate.py")],
-        env=env, capture_output=True, text=True, cwd=str(ws), timeout=300)
+        env=env, capture_output=True, text=True, cwd=str(ws))
     assert proc.returncode == 0, proc.stderr
     summary = gh_summary.read_text() if gh_summary.exists() else ""
     assert "PYTHONPATH, zero-egress" in summary, summary
@@ -377,10 +378,10 @@ def _verify_record_valid(ws, record_json_rel):
            if not k.startswith(("HOTATO_ACTION_", "GITHUB_"))}
     env["PYTHONPATH"] = os.path.join(ROOT, "src") + os.pathsep + env.get(
         "PYTHONPATH", "")
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "record", "verify",
          record_json_rel, "--format", "json"],
-        env=env, capture_output=True, text=True, cwd=str(ws), timeout=120)
+        env=env, capture_output=True, text=True, cwd=str(ws))
     return proc.returncode, json.loads(proc.stdout)
 
 
@@ -496,11 +497,11 @@ def _create_contract_bundle(ws, cid, *extra):
         "PYTHONPATH", "")
     out = ws / "qa" / "contracts"
     out.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "contract", "create",
          "--stereo", hard, "--id", cid, "--onset", "2.40",
          "--expect", "yield", "--out", str(out), *extra],
-        env=env, capture_output=True, text=True, timeout=300)
+        env=env, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     return "qa/contracts"
 
