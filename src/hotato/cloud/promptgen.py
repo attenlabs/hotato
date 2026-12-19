@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
 from .. import prompt2tests as P
+from . import bounds, evaluators, simcases
 from . import db as m
-from . import evaluators, simcases
 from .deps import (
     ProjectCtx,
     csrf_guard,
@@ -186,6 +186,7 @@ async def generate_save(request: Request, ctx: ProjectCtx = Depends(member_ctx),
             specs.append(spec)
     except simcases.FormError as exc:
         return _page(request, ctx, user, db, status=400, error=str(exc))
+    await run_in_threadpool(bounds.scenario_room, request, db, ctx, len(specs))
     taken = set(db.scalars(select(m.Scenario.name).where(
         m.Scenario.project_id == ctx.project.id)))
     now = m.utcnow()
@@ -232,6 +233,7 @@ async def generate_replay(request: Request, ctx: ProjectCtx = Depends(member_ctx
         return _page(request, ctx, user, db, tab="replay", status=400, error=str(exc),
                      v={"prompt": "", "tools": "", "knowledge": "", "max": str(P.DEFAULT_MAX),
                         **v})
+    await run_in_threadpool(bounds.scenario_room, request, db, ctx, 1)
     taken = set(db.scalars(select(m.Scenario.name).where(
         m.Scenario.project_id == ctx.project.id)))
     row = m.Scenario(project_id=ctx.project.id)

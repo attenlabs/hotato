@@ -514,28 +514,31 @@ def latest_runs(db: DbSession, project_id: str, limit: int = 10) -> List[m.TestR
                            .order_by(m.TestRun.started_at.desc()).limit(limit)))
 
 
-def bundle_zip(settings, item: m.TestSetItem) -> Optional[bytes]:
+def bundle_zip(settings, item: m.TestSetItem, *, budget=None) -> Optional[bytes]:
     """The contract bundle as a zip whose one top-level folder is
     ``<id>.hotato``, ready to unpack under tests/hotato/contracts/."""
     path = bundle_dir(settings, item)
     if path is None:
         return None
+    from .bounds import Budget
     buf = io.BytesIO()
-    top = os.path.basename(path)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for dirpath, dirnames, filenames in os.walk(path):
-            dirnames.sort()
-            for name in sorted(filenames):
-                full = os.path.join(dirpath, name)
-                if os.path.islink(full) or not os.path.isfile(full):
-                    continue
-                arc = os.path.join(top, os.path.relpath(full, path))
-                info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                # open-ok: a regular file (islink/isfile checked) the server wrote under its artifact root
-                with open(full, "rb") as fh:
-                    zf.writestr(info, fh.read())
+        write_bundle(zf, path, budget or Budget(settings))
     return buf.getvalue()
+
+
+def write_bundle(zf, path, budget, prefix=""):
+    top = os.path.basename(path)
+    for dirpath, dirnames, filenames in os.walk(path):
+        dirnames.sort()
+        for name in sorted(filenames):
+            full = os.path.join(dirpath, name)
+            if os.path.islink(full) or not os.path.isfile(full):
+                continue
+            arc = os.path.join(prefix, top, os.path.relpath(full, path))
+            info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            budget.copy_file(zf, full, info)
 
 
 # ------------------------------------------------------------------ CI: the GitHub Action
@@ -605,17 +608,20 @@ def kind_of(db: DbSession, settings, item: m.TestSetItem,
     return EXPECTED_PASS if passed else KNOWN_FAILING
 
 
-def manifest(db: DbSession, settings, project: m.Project) -> Dict[str, Any]:
+def manifest(db: DbSession, settings, project: m.Project, *, paths=None) -> Dict[str, Any]:
     """What the Action fetches: the gates and each pinned contract with its set."""
     cfg = config(db, project.id)
     ensure_kinds(db, project.id)
     first = first_results(db, project.id)
     rows = []
     for it in items(db, project.id):
+        path = bundle_dir(settings, it)
+        if paths is not None:
+            paths[it.contract_id] = path
         rows.append({"id": it.contract_id, "name": it.name, "expect": it.expect,
                      "incident": it.incident_type, "onset_s": it.onset_s,
                      "agent_id": it.agent_id, "set": kind_of(db, settings, it, first),
-                     "has_bundle": bundle_dir(settings, it) is not None})
+                     "has_bundle": path is not None})
     db.commit()
     return {"project": project.id, "contracts": rows,
             "dirs": dict(SET_DIRS),
@@ -628,27 +634,30 @@ def ci_zip(db: DbSession, settings, project: m.Project) -> bytes:
     """Every pinned bundle in one zip laid out as the sprint kit does: ``contracts/`` for
     the moments expected to pass, ``contracts-known-failing/`` for the known failures,
     each ``<id>.hotato/``; plus ``manifest.json``."""
-    import json
-    man = manifest(db, settings, project)
-    by_id = {it.contract_id: it for it in items(db, project.id)}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        info = zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
-        info.compress_type = zipfile.ZIP_DEFLATED
-        zf.writestr(info, json.dumps(man, indent=2, sort_keys=True))
-        for row in man["contracts"]:
-            data = bundle_zip(settings, by_id[row["id"]])
-            if data is None:
-                continue
-            with zipfile.ZipFile(io.BytesIO(data)) as inner:  # open-ok: in-memory bytes the server just built
-                for name in inner.namelist():
-                    if name.endswith("/"):
-                        continue
-                    arc = f"{SET_DIRS[row['set']]}/{name}"
-                    i2 = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))
-                    i2.compress_type = zipfile.ZIP_DEFLATED
-                    zf.writestr(i2, inner.read(name))
+        write_ci(zf, db, settings, project)
     return buf.getvalue()
+
+
+def write_ci(zf, db, settings, project):
+    import json
+
+    from .bounds import Budget, check_rows
+    budget = Budget(settings)
+    check_rows(db, select(m.TestSetItem.id).where(m.TestSetItem.project_id == project.id),
+               budget.rows, "CI contract export")
+    paths = {}
+    man = manifest(db, settings, project, paths=paths)
+    info = zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    data = json.dumps(man, indent=2, sort_keys=True).encode("utf-8")
+    budget.charge(size=len(data), rows=len(man["contracts"]))
+    zf.writestr(info, data)
+    for row in man["contracts"]:
+        path = paths[row["id"]]
+        if path:
+            write_bundle(zf, path, budget, SET_DIRS[row["set"]])
 
 
 OUTCOMES = ("pass", "fail", "known-failing", "fixed", "error")

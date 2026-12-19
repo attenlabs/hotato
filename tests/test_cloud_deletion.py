@@ -8,6 +8,9 @@ import pytest
 for mod in ('sqlalchemy', 'fastapi', 'cryptography', 'multipart', 'jinja2'):
     pytest.importorskip(mod)
 
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+
 from hotato.cloud import access, audit, export, issues, reports, retention, samples, simrun, storage
 from hotato.cloud import db as m
 from hotato.cloud.config import Settings
@@ -228,6 +231,40 @@ def test_local_delete_failure_retried_even_without_policy(state, monkeypatch):
         assert path.exists()
     retention.purge(state.settings, state.sessions)
     assert not path.exists()
+
+
+@pytest.mark.parametrize('refuses', ['database', 'bucket'])
+def test_a_refused_project_deletion_keeps_rows_and_files(state, monkeypatch, refuses):
+    """The database is asked before the bucket, whose objects cannot come back."""
+    path = put(state, 'pa/run/call.wav')
+    table = m.Project.__tablename__
+    with state.sessions() as db:
+        call(db, 'pa', 'one', 'pa/run/call.wav')
+        db.get(m.Project, 'pa').delete_after = OLD
+        if refuses == 'database':
+            db.execute(text(f"CREATE TRIGGER keep BEFORE DELETE ON {table} "
+                            "BEGIN SELECT RAISE(ABORT, 'refused'); END"))
+        db.commit()
+    with monkeypatch.context() as mp:
+        if refuses == 'bucket':
+            def refuse(*a, **kw):
+                raise storage.StoreError('unreachable')
+            mp.setattr(state.store, 'delete', refuse)
+            assert 'error' in access.purge_deletions(state.settings, state.sessions)['project:pa']
+        else:
+            with pytest.raises(IntegrityError, match='refused'):
+                access.purge_deletions(state.settings, state.sessions)
+    with state.sessions() as db:
+        assert db.get(m.Project, 'pa') is not None
+        assert db.scalar(select(m.Call.call_id).where(m.Call.project_id == 'pa')) == 'one'
+        assert db.scalar(select(m.PendingRecordingDelete.id).limit(1)) is None
+        db.execute(text('DROP TRIGGER IF EXISTS keep'))
+        db.commit()
+    assert path.exists() and 'pa/run/call.wav' in state.store.objects
+    access.purge_deletions(state.settings, state.sessions)
+    with state.sessions() as db:
+        assert db.get(m.Project, 'pa') is None
+    assert not path.exists() and not state.store.objects
 
 
 def test_shared_file_does_not_save_its_private_neighbour(state):

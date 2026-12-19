@@ -208,7 +208,7 @@ def views(db: DbSession, rows: List[m.AuditEvent]) -> List[Dict[str, Any]]:
     return [as_dict(ev, pii, keep_dt=True) for ev in rows]
 
 
-def verify(db: DbSession, org_id: str, batch: int = 1000) -> Tuple[bool, int, str]:
+def verify(db: DbSession, org_id: str, batch: int = 1000, *, limit=None) -> Tuple[bool, int, str]:
     """Walk the chain from seq 1: (intact, entries checked, first problem or "").
     An entry's personal fields are checked against its commitment until they
     are pseudonymised."""
@@ -217,7 +217,10 @@ def verify(db: DbSession, org_id: str, batch: int = 1000) -> Tuple[bool, int, st
     while True:
         rows = list(db.scalars(select(m.AuditEvent).where(
             m.AuditEvent.org_id == org_id, m.AuditEvent.seq > last)
-            .order_by(m.AuditEvent.seq).limit(batch)))
+            .order_by(m.AuditEvent.seq).limit(batch if limit is None else min(batch, limit - n + 1))))
+        if limit is not None and n + len(rows) > limit:
+            from fastapi import HTTPException
+            raise HTTPException(413, "audit verification exceeds scan limit")
         if not rows:
             return True, n, ""
         pii = pii_map(db, rows)
@@ -282,17 +285,19 @@ def query(db: DbSession, org_id: str, *, after: int = 0, limit: int = 100,
     return list(db.scalars(q.order_by(m.AuditEvent.seq).limit(limit)))
 
 
-def export_lines(db: DbSession, org_id: str, fmt: str = "jsonl", batch: int = 1000):
+def export_lines(db: DbSession, org_id: str, fmt: str = "jsonl", batch: int = 1000, *,
+                 budget=None, after=0, **filters):
     """The whole log oldest first, as JSON lines or CSV text chunks."""
-    last = 0
+    last = after
     if fmt == "csv":
         buf = io.StringIO()
         csv.writer(buf).writerow(EXPORT_FIELDS)
         yield buf.getvalue()
     while True:
-        rows = list(db.scalars(select(m.AuditEvent).where(
-            m.AuditEvent.org_id == org_id, m.AuditEvent.seq > last)
-            .order_by(m.AuditEvent.seq).limit(batch)))
+        take = min(batch, budget.rows + 1) if budget else batch
+        rows = query(db, org_id, after=last, limit=take, **filters)
+        if budget:
+            budget.charge(rows=len(rows))
         if not rows:
             return
         buf = io.StringIO()

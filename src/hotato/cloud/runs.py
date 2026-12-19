@@ -9,8 +9,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from . import bounds, simrun
 from . import db as m
-from . import simrun
 from .deps import (
     ProjectCtx,
     csrf_guard,
@@ -67,6 +67,8 @@ async def run_submit(request: Request, ctx: ProjectCtx = Depends(member_ctx),
                                  private_ok=st.private_targets)
     except simrun.FormError as exc:
         return _form_page(request, ctx, user, db, error=str(exc), values=values, status=400)
+    from fastapi.concurrency import run_in_threadpool
+    await run_in_threadpool(bounds.active_room, st, db, ctx.org.id)
     tr = simrun.create_run(db, ctx.project, user, spec)
     db.commit()
     request.app.state.executor.submit(request.app.state, tr.id)
