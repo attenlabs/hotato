@@ -486,7 +486,9 @@ This includes existing output trees. Use the CLI for larger jobs. This is
 not a sandbox: use trusted workspace contents, local services, configured
 stores and commands. Don't let other users change the tree during a run.
 `cmd:` agent and proposer values must match an entry in the operator's
-`HOTATO_MCP_COMMANDS` JSON array of complete `cmd:` strings. Selecting
+`HOTATO_MCP_COMMANDS` JSON array of complete `cmd:` strings. A `metrics`
+plugin runs Python, so list it there too, as `metrics:PATH` with the path
+exactly as the call gives it, inside the working directory. Selecting
 environment variables for load-test headers requires the CLI.
 
 The tool schemas give count and timeout limits. `since` covers at most

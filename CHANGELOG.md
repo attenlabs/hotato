@@ -11,6 +11,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 ### Changed
 - MCP server (`hotato-mcp`): `extra_args` accepts only the reviewed flags listed in each tool's schema (`--caller-channel`, `--agent-channel`, `--expect`, `--onset`, `--max-time-to-yield`, `--max-talk-over`, `--no-store`, `--no-open`, `--no-agents-md`, `--no-cache`). Use the CLI for any other flag.
 - MCP server: a `cmd:` agent or proposer runs only when it matches an entry in the operator's `HOTATO_MCP_COMMANDS` JSON array.
+- MCP server: a `metrics` plugin on the `judge` tool runs Python, so it now needs a `metrics:PATH` entry in `HOTATO_MCP_COMMANDS` and must be inside the working directory.
 - MCP server: choosing environment variables for load-test headers now needs the CLI.
 - MCP server: a `*.localhost` address now counts as another machine, so it needs `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`. `localhost` and loopback addresses work as before.
 - Self-hosted cloud can limit requests per address or token (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, still off by default). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before turning the limit on behind a reverse proxy.

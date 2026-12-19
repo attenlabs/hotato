@@ -22,7 +22,8 @@ MIB = 1024 * 1024
 _MEDIA = {".wav", ".flac", ".mp3", ".ogg", ".m4a", ".mp4", ".webm", ".opus", ".onnx"}
 _PATHS = frozenset("""recording out directory dir stereo against contracts junit scenario noise_dir
     persona conversation_test prompt docs from_calls tools dataset transcript path suite rubrics
-    trace knowledge assertions plan piper_model piper_config config sessions rules store watch""".split())
+    trace knowledge assertions plan piper_model piper_config config sessions rules store watch
+    metrics""".split())
 _DEFAULTS = {
     "check": ("hotato-output",), "scan": ("hotato-output",),
     "prove": (".hotato/proofs", "hotato-replay"), "simulate": (".hotato",),
@@ -200,13 +201,19 @@ def _check_targets(name, args):
         raise Refused("environment header selection requires the CLI")
     targets = {'chat_url': ('http', 'https'), 'ollama_endpoint': ('http', 'https'),
                'target_ws': ('ws', 'wss'), 'model': ('http', 'https')}
+    allowed = json.loads(os.getenv('HOTATO_MCP_COMMANDS', '[]'))
+    if not isinstance(allowed, list):
+        allowed = []
+    for path in args.get('metrics') or ():  # a metrics file is Python that hotato runs
+        if 'metrics:' + path not in allowed:
+            raise Refused("metrics runs Python: it requires an exact metrics:PATH entry in the operator's "
+                          "HOTATO_MCP_COMMANDS")
     for key in ('agent_a', 'agent_b', 'replay_agent', 'proposer', 'agent'):
         if key == 'agent' and name != 'improve':
             continue
         value = (args.get(key) or '').strip()
         if value.startswith('cmd:'):
-            allowed = json.loads(os.getenv('HOTATO_MCP_COMMANDS', '[]'))
-            if not isinstance(allowed, list) or value not in allowed:
+            if value not in allowed:
                 raise Refused("cmd: requires an exact entry in the operator's HOTATO_MCP_COMMANDS")
         elif key != 'proposer' and value and value not in ('demo', 'demo:fixed', 'demo:buggy'):
             targets[key] = ('ws', 'wss')

@@ -914,6 +914,32 @@ def test_operator_explicit_permissions_and_safe_extra_options(mcp, chdir, monkey
     assert mcp.tools['prove'](replay_agent='wss://example.org/agent')['ok']
 
 
+def test_metrics_plugins_run_only_when_the_operator_lists_them(mcp, chdir, monkeypatch, tmp_path_factory):
+    """A plugin is Python that hotato imports, so a path alone must never run one."""
+    outside = tmp_path_factory.mktemp("outside")
+    ran = outside / "ran"
+    code = f"open({str(ran)!r}, 'w').close()\n"
+    (chdir / "plug.py").write_text(code)
+    (outside / "plug.py").write_text(code)
+    (chdir / "t.json").write_text('[{"role": "agent", "text": "hello"}]')
+    (chdir / "a.json").write_text(json.dumps({"version": 1, "assertions": [
+        {"id": "m", "kind": "custom", "metric": "absent"}]}))
+
+    def judge(path):
+        return mcp.tools["judge"](action="assert", assertions="a.json", transcript="t.json", metrics=[path])
+    far = str(outside / "plug.py")
+    for listed in (None, "{}", "[]", '["plug.py"]', '["metrics:plug"]', '["metrics:./plug.py"]'):
+        if listed is not None:
+            monkeypatch.setenv("HOTATO_MCP_COMMANDS", listed)
+        out = judge("plug.py")
+        assert out["exit_code"] == 2 and "HOTATO_MCP_COMMANDS" in out["stderr"] and not ran.exists(), listed
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", json.dumps(["metrics:plug.py", "metrics:" + far]))
+    out = judge(far)
+    assert out["exit_code"] == 2 and "workspace" in out["stderr"] and not ran.exists()
+    judge("plug.py")
+    assert ran.exists()  # listed by the operator: the plugin loads
+
+
 def test_mcp_session_and_batch_limits(monkeypatch):
     from hotato import mcp_protocol as rpc
     monkeypatch.setattr(rpc, 'MAX_REQUESTS', 1)

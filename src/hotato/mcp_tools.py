@@ -344,7 +344,7 @@ JUDGE = AgentTool(
         "gate": "make a model-judged failure exit 1",
         "save": "keep the verdicts in the local results store",
         "no_cache": "ignore cached verdicts",
-        "metrics": "metric names to include",
+        "metrics": "custom metric plugin files or folders; each runs Python, so the operator must list it",
         "out": "also write the result here",
     },
     remote={"model": ("judge", "--judge-egress-opt-in")},
