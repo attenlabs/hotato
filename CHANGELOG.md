@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [2.9.0](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.0) (2026-12-19)
+## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
+
+The first published 2.9 version: 2.9.0 was tagged but never released.
 
 **Read this before you update.** Four changes can turn a passing job or a working server into a refusal:
 

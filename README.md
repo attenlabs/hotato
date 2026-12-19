@@ -138,10 +138,10 @@ Run the demo in an empty directory so its contract stays separate from yours.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.9.0
+         - uses: attenlabs/hotato@v2.9.1
            with:
              contracts: contracts/
-             hotato-version: 2.9.0
+             hotato-version: 2.9.1
    ```
 
    [Full walkthrough and output](docs/GETTING-STARTED.md) · [Action inputs](action.yml) · [CI setup](docs/CI.md)
