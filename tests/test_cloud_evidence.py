@@ -917,13 +917,14 @@ def test_the_call_page_measures_a_call_stored_without_its_reply_times(tmp_path):
     assert timing.current(c.timeline.get("timing")) and c.timeline["agent_spans"]
 
 
-def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path):
+def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path, monkeypatch):
     """Three end-of-call webhooks for one agent, delivered at once on separate
     workers: each run waits for the one before it, so the rule fires once and
     the cooldown holds the other two (the walkthrough saw three alerts in three
     minutes)."""
     import threading
-    import time
+
+    from hotato.cloud import worker
 
     rx = Receiver()
     try:
@@ -942,8 +943,24 @@ def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path):
         for i in range(3):
             v.add(f"h{i}", 1796040000.0 + i, "a", DEAD)
 
-        def slow_fetch(*a, **k):   # every run holds the state it read while it fetches
-            time.sleep(0.3)
+        # Hold the first fetch until both competitors reach the lease.
+        # Signal before the SQL, which can itself wait on the first writer.
+        acquire = worker.acquire
+        contenders = set()
+        condition = threading.Condition()
+
+        def observed(sessions, name, holder, *args, **kwargs):
+            if name.startswith("monitor-run:"):
+                with condition:
+                    contenders.add(holder)
+                    condition.notify_all()
+            return acquire(sessions, name, holder, *args, **kwargs)
+
+        monkeypatch.setattr(worker, "acquire", observed)
+
+        def slow_fetch(*a, **k):
+            with condition:
+                assert condition.wait_for(lambda: len(contenders) == 3, timeout=120), "hang guard: leases"
             return v.fetcher(*a, **k)
 
         errors = []
@@ -962,7 +979,8 @@ def test_webhooks_seconds_apart_alert_once_inside_the_cooldown(tmp_path):
         for t in threads:
             t.start()
         for t in threads:
-            t.join(60)
+            t.join(120)
+            assert not t.is_alive(), "hang guard: webhook delivery"
         assert not errors, errors
         with app.state.sessions() as db:
             assert len(list(db.scalars(select(m.Call).where(m.Call.project_id == pid)))) == 3

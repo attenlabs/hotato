@@ -46,14 +46,12 @@ def main() -> int:
                 if 0.3 <= t < 5.5:
                     out[i] = int(0.35 * 32767 * math.sin(2 * math.pi * 330.0 * (t0 + i) / rate))
         t0 += n
+        if mode == "--die-early":
+            # Close before acknowledging frame one: the next write must fail.
+            os.close(0)
         stdout.write(out.tobytes())
         stdout.flush()
         if mode == "--die-early":
-            # Answered one frame, then stop reading and exit a little later, so
-            # the caller's next write fails with a broken pipe before the exit.
-            import time
-            os.close(0)
-            time.sleep(0.5)
             sys.stderr.write("fake agent died early\n")
             return 1
         if mode == "--crash" and t0 > rate:

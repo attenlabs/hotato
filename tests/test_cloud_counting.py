@@ -3,7 +3,6 @@ measured (cloud/counting.py), the same on the issues page and in reports."""
 from __future__ import annotations
 
 import datetime as dt
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +12,7 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
 
 from hotato.cloud import issues, timing  # noqa: E402
 
-from .test_cloud_issues import add, ago, alice, app, call  # noqa: E402, F401  (fixtures)
+from .test_cloud_issues import add, ago, alice, app, bounded_compute, call  # noqa: E402, F401  (fixtures)
 
 
 def _ns(**kw):
@@ -92,7 +91,7 @@ def test_a_fault_nobody_could_measure_is_not_shown_as_zero(app, alice):  # noqa:
     assert "Long silence on the call: 1 of 2 calls where this can be measured" in page
 
 
-def test_five_thousand_calls_are_counted_quickly(app, alice):  # noqa: F811
+def test_five_thousand_calls_are_counted_quickly(app, alice, monkeypatch):  # noqa: F811
     from hotato.cloud import counting
     t0 = ago(days=2)
     rows = []
@@ -100,12 +99,9 @@ def test_five_thousand_calls_are_counted_quickly(app, alice):  # noqa: F811
         f = [("talk-over", 2.0)] if i % 7 == 0 else [("dead-air", 6.0)] if i % 11 == 0 else []
         rows.append(call(alice.pid, f"p{i}", t0 + dt.timedelta(seconds=i), faults=f,
                          mono=i % 3 == 0 and not f, unscored=i % 50 == 1))
+    faults = sum(c.n_incidents > 0 for c in rows)
     add(app, *rows)
     with app.state.sessions() as db:
-        start = time.perf_counter()
-        data = issues.compute(db, alice.pid)
-        took = time.perf_counter() - start
+        data = bounded_compute(db, alice.pid, len(rows), faults, monkeypatch)
         n = sum(1 for _ in counting.rows(db, alice.pid))
     assert n == 5000 and data["issues"]
-    print(f"\ncounting 5000 calls: {took:.2f}s")
-    assert took < 10

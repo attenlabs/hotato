@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import threading
-import time
 
 import pytest
 
@@ -77,38 +75,29 @@ def test_table_pk_map_covers_every_replace_true_table(tmp_path):
 
 # --- #10: sqlite busy-timeout ceiling + clean error translation ------------
 
-def test_registry_survives_a_write_lock_held_past_the_old_5s_default(tmp_path):
-    """Reproduces the finding directly: a raw connection holds BEGIN IMMEDIATE
-    for longer than sqlite3's old implicit 5.0s connect-timeout default. A
-    fresh Registry() (which itself writes: schema init + meta bookkeeping)
-    must wait it out and succeed instead of raising after ~5s."""
+def test_registry_survives_a_write_lock_held_past_the_old_5s_default(tmp_path, monkeypatch):
+    # Inspect the effective SQLite setting, not the elapsed time on this host.
+    # Release the real lock when the waiter starts its contending write.
+    monkeypatch.delenv("HOTATO_FLEET_DB_TIMEOUT_SEC", raising=False)
     home = str(tmp_path)
-    Registry(home=home).close()  # create the db file / schema first
-    db_path = os.path.join(home, "fleet.db")
+    Registry(home=home).close()
+    holder = sqlite3.connect(tmp_path / "fleet.db")
+    holder.execute("BEGIN IMMEDIATE")
+    waiter = Registry(home=home)
+    try:
+        assert waiter.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30_000
 
-    started = threading.Event()
+        def release(sql):
+            if sql.lstrip().upper().startswith(("BEGIN", "INSERT")):
+                holder.commit()
 
-    def holder():
-        con = sqlite3.connect(db_path, timeout=30)
-        con.execute("BEGIN IMMEDIATE")
-        started.set()
-        time.sleep(6.5)  # longer than the OLD implicit 5.0s connect timeout
-        con.execute("COMMIT")
-        con.close()
-
-    t = threading.Thread(target=holder)
-    t.start()
-    assert started.wait(timeout=5)
-    time.sleep(0.3)  # let the holder's BEGIN IMMEDIATE actually land
-
-    t0 = time.time()
-    waiter = Registry(home=home)          # must NOT raise
-    waiter.ensure_workspace("ws1")
-    elapsed = time.time() - t0
-    t.join()
-    assert elapsed > 5.0, "did not actually wait past the old 5s ceiling"
-    assert waiter.get_workspace("ws1") is not None
-    waiter.close()
+        waiter.conn.set_trace_callback(release)
+        waiter.ensure_workspace("ws1")
+        assert not holder.in_transaction
+        assert waiter.get_workspace("ws1") is not None
+    finally:
+        holder.close()
+        waiter.close()
 
 
 def test_busy_database_raises_clean_oserror_not_a_raw_sqlite_traceback(tmp_path, monkeypatch):
@@ -125,33 +114,20 @@ def test_busy_database_raises_clean_oserror_not_a_raw_sqlite_traceback(tmp_path,
     db_path = os.path.join(home, "fleet.db")
     monkeypatch.setenv("HOTATO_FLEET_DB_TIMEOUT_SEC", "1")
 
-    started = threading.Event()
-    release = threading.Event()
-
-    def holder():
-        con = sqlite3.connect(db_path, timeout=30)
-        con.execute("BEGIN IMMEDIATE")
-        started.set()
-        # Hold until the test releases us, not for a fixed sleep: on a slow
-        # runner (macOS CI) the waiter's setup below can outlast any fixed
-        # window, the lock is gone before the contending write happens, and
-        # the test flakes with DID NOT RAISE. Event-held, the lock provably
-        # spans the write; the 30s ceiling only bounds a crashed test.
-        release.wait(timeout=30)
-        con.execute("COMMIT")
-        con.close()
-
-    t = threading.Thread(target=holder)
-    t.start()
-    assert started.wait(timeout=5)
-
-    waiter = Registry(home=home)  # no write needed here; succeeds even under 1s
+    holder = sqlite3.connect(db_path)
+    holder.execute("BEGIN IMMEDIATE")
     try:
-        with pytest.raises(OSError) as exc_info:
-            waiter.ensure_workspace("ws1")  # a real write; must hit the held lock
+        waiter = Registry(home=home)
+        try:
+            assert waiter.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 1000
+            # No retries needed: the lock stays held throughout the write.
+            waiter.conn.execute("PRAGMA busy_timeout=0")
+            with pytest.raises(OSError) as exc_info:
+                waiter.ensure_workspace("ws1")
+        finally:
+            waiter.close()
     finally:
-        release.set()
-        t.join()
+        holder.close()
     assert not isinstance(exc_info.value, sqlite3.OperationalError)
     assert "busy" in str(exc_info.value).lower()
     assert "retry" in str(exc_info.value).lower()
@@ -184,7 +160,7 @@ def test_newer_schema_version_refuses_closed_with_clean_error(tmp_path):
     assert isinstance(exc_info.value, ValueError)
 
     # the connection must not be left open/leaked on the refusal path
-    con2 = sqlite3.connect(str(db_path), timeout=1)
+    con2 = sqlite3.connect(str(db_path), timeout=0)
     con2.execute("BEGIN IMMEDIATE")   # would fail if the old connection still held a lock
     con2.execute("ROLLBACK")
     con2.close()

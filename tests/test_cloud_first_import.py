@@ -39,13 +39,17 @@ def connect(b, extra=None, page="onboarding"):
     return b.post(path, data, form_page=f"{p}/{page}")
 
 
-def test_the_default_import_still_reaches_back_seven_days(tmp_path):
+def test_the_default_import_still_reaches_back_seven_days(tmp_path, monkeypatch):
+    instant = m.utcnow()
+    now = monitoring._epoch(instant)
+    monkeypatch.setattr(m, "utcnow", lambda: instant)
+    monkeypatch.setattr(time, "time", lambda: now)
     v = vendor(tmp_path)
     app = make(vendor=v)
     b = Browser(app).signup("o@example.com")
     assert connect(b).status_code == 303
     assert set(stored(app, b.pid)) == {"new"}
-    assert abs((time.time() - v.lists[0][2]) - 7 * DAY) < 120
+    assert v.lists[0][2] == now - 7 * DAY
 
 
 def test_thirty_days_reaches_a_call_twenty_days_old_and_not_sixty(tmp_path):
@@ -83,7 +87,9 @@ def test_a_bad_window_is_refused_and_the_key_is_not_saved(tmp_path, window, sinc
     assert conn_rows(app, b.pid) == [] and stored(app, b.pid) == {}
 
 
-def test_skipping_the_history_starts_from_now(tmp_path):
+def test_skipping_the_history_starts_from_now(tmp_path, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     v = vendor(tmp_path)
     app = make(vendor=v)
     b = Browser(app).signup("o@example.com")
@@ -92,7 +98,7 @@ def test_skipping_the_history_starts_from_now(tmp_path):
     assert stored(app, b.pid) == {} and v.lists == []
     with app.state.sessions() as db:
         mon = db.get(m.ProjectMonitor, b.pid)
-        assert mon.cursor is not None and abs(mon.cursor - time.time()) < 60
+        assert mon.cursor == now
         assert mon.schedule == "hourly" and mon.provider == "vapi"
 
 

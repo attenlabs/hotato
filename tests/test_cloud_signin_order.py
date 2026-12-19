@@ -7,8 +7,8 @@ from __future__ import annotations
 import os
 import re
 import threading
-import time
 import uuid
+from contextlib import contextmanager
 
 import pytest
 
@@ -117,6 +117,49 @@ def test_a_login_past_its_password_check_gets_no_session(app, alice, idp, monkey
     assert not signed_in(out) and not opens(out, alice.pid)
 
 
+def _answer(future):
+    from concurrent.futures import wait
+
+    _, pending = wait([future], timeout=120)
+    assert not pending, "hang guard: concurrent request did not finish"
+    return future.result()
+
+
+class _Race:
+    """Each worker tries once before the change, during it and after it."""
+
+    def __init__(self, workers):
+        self.ready = threading.Barrier(workers + 1)
+        self.done = threading.Event()
+
+    def rendezvous(self):
+        try:
+            self.ready.wait(120)
+        except threading.BrokenBarrierError:
+            pytest.fail("hang guard: concurrent requests did not rendezvous")
+
+    def attempts(self):
+        yield
+        self.rendezvous()
+        yield
+        while not self.done.is_set():
+            yield
+        yield
+
+    @contextmanager
+    def running(self, threads):
+        for thread in threads:
+            thread.start()
+        try:
+            self.rendezvous()
+            yield
+        finally:
+            self.done.set()
+            for thread in threads:
+                thread.join(120)
+                assert not thread.is_alive(), "hang guard: request worker did not finish"
+
+
 def test_logins_in_a_loop_win_nothing_when_the_real_person_arrives(app, alice, idp):  # noqa: F811
     setup_sso(app, alice, idp)
     for i in range(6):
@@ -125,10 +168,10 @@ def test_logins_in_a_loop_win_nothing_when_the_real_person_arrives(app, alice, i
             db.query(m.LoginAttempt).delete()
             db.commit()
         Browser(app).signup(who, "Evil")
-        stop, got = threading.Event(), []
+        stop, got = _Race(2), []
 
         def loop(who=who, stop=stop, got=got):
-            while not stop.is_set():
+            for _ in stop.attempts():
                 b = Browser(app)
                 try:
                     if b.post("/login", {"email": who, "password": PW}).status_code == 303:
@@ -136,14 +179,8 @@ def test_logins_in_a_loop_win_nothing_when_the_real_person_arrives(app, alice, i
                 except Exception:     # a busy database refuses; it must never let in
                     pass
         threads = [threading.Thread(target=loop) for _ in range(2)]
-        for t in threads:
-            t.start()
-        time.sleep(0.2)
-        assert sso_login(app, idp, who)[1].status_code == 303
-        time.sleep(0.2)
-        stop.set()
-        for t in threads:
-            t.join(30)
+        with stop.running(threads):
+            assert sso_login(app, idp, who)[1].status_code == 303
         assert not [b for b in got if opens(b, alice.pid)]
 
 
@@ -300,33 +337,27 @@ def test_an_owner_making_things_in_a_loop_keeps_none(app, alice, monkeypatch, ca
             db.query(m.LoginAttempt).delete()
             db.commit()
         bob = join(app, alice, who, role="owner")
-        csrf, uid, stop = bob.csrf(s), _id(app, who), threading.Event()
+        csrf, uid, stop = bob.csrf(s), _id(app, who), _Race(3)
 
         def loop(bob=bob, csrf=csrf, stop=stop):
             mine = Browser(app)
             mine.c.cookies.update(bob.c.cookies)
             path = "/tokens" if what == "token" else "/invites"
-            while not stop.is_set():
+            for _ in stop.attempts():
                 try:
                     mine.c.post(s + path, data={"csrf_token": csrf, "name": "t", "role": "owner",
                                                 "email": "x@mail.test"})
                 except Exception:     # a busy database refuses
                     pass
         threads = [threading.Thread(target=loop) for _ in range(3)]
-        for t in threads:
-            t.start()
-        time.sleep(0.2)
-        if how == "reset":
-            assert cli.reset_user(who, set_password=True, password=NEW) == 0
-        elif how == "removed":
-            _remove(app, alice, who)
-        else:
-            assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"},
-                              form_page=s).status_code == 303
-        time.sleep(0.1)
-        stop.set()
-        for t in threads:
-            t.join(40)
+        with stop.running(threads):
+            if how == "reset":
+                assert cli.reset_user(who, set_password=True, password=NEW) == 0
+            elif how == "removed":
+                _remove(app, alice, who)
+            else:
+                assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"},
+                                  form_page=s).status_code == 303
         with app.state.sessions() as db:
             assert not db.scalars(select(m.ApiToken).where(
                 m.ApiToken.created_by == uid, m.ApiToken.revoked_at.is_(None))).all()
@@ -438,26 +469,20 @@ def test_a_demoted_owner_does_not_make_himself_owner_again(app, alice):
             db.query(m.LoginAttempt).delete()
             db.commit()
         bob = join(app, alice, who, role="owner")
-        csrf, uid, stop = bob.csrf(s), _id(app, who), threading.Event()
+        csrf, uid, stop = bob.csrf(s), _id(app, who), _Race(3)
 
         def loop(path, role, bob=bob, csrf=csrf, uid=uid, stop=stop):
             mine = Browser(app)
             mine.c.cookies.update(bob.c.cookies)
-            while not stop.is_set():
+            for _ in stop.attempts():
                 try:
                     mine.c.post(f"{s}/members/{uid}/{path}", data={"csrf_token": csrf, "role": role})
                 except Exception:     # a busy database refuses
                     pass
         threads = [threading.Thread(target=loop, args=a) for a in
                    (("role", "owner"), ("role", "owner"), ("project-role", "member"))]
-        for t in threads:
-            t.start()
-        time.sleep(0.15)
-        assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"}, form_page=s).status_code == 303
-        time.sleep(0.1)
-        stop.set()
-        for t in threads:
-            t.join(40)
+        with stop.running(threads):
+            assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"}, form_page=s).status_code == 303
         assert _role(app, alice.org, who) == "viewer"
         with app.state.sessions() as db:
             assert db.scalar(select(m.ProjectRole).where(m.ProjectRole.user_id == uid)) is None
@@ -532,7 +557,7 @@ def test_two_removals_at_once_both_get_an_answer_and_an_owner_stays(app, alice, 
                    for j in jobs[:1 if pair == "directory and owner" else 2]]
             if pair == "directory and owner":
                 got.append(pool.submit(lambda sid=sid: _off(alice, h, sid).status_code))
-            codes = [g.result(60) for g in got]
+            codes = [_answer(g) for g in got]
         assert max(codes) < 500, codes
         if pair == "the two last owners":
             with app.state.sessions() as db:
@@ -580,23 +605,17 @@ def test_a_demoted_owner_does_not_map_his_group_to_owner(app, alice, idp):  # no
             db.commit()
         bob = join(app, alice, who, role="owner")
         gid = _group(alice, h, f"G{i}", provision(alice, h, who).json()["id"])
-        csrf, uid, stop, seen = bob.csrf(sec), _id(app, who), threading.Event(), set()
+        csrf, uid, stop, seen = bob.csrf(sec), _id(app, who), _Race(3), set()
 
         def loop(bob=bob, csrf=csrf, gid=gid, stop=stop, seen=seen):
             mine = Browser(app)
             mine.c.cookies.update(bob.c.cookies)
-            while not stop.is_set():
+            for _ in stop.attempts():
                 seen.add(mine.c.post(f"{sec}/scim/groups/{gid}/role",
                                      data={"csrf_token": csrf, "role": "owner"}).status_code)
         threads = [threading.Thread(target=loop) for _ in range(3)]
-        for t in threads:
-            t.start()
-        time.sleep(0.2)
-        assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"}, form_page=s).status_code == 303
-        time.sleep(0.2)
-        stop.set()
-        for t in threads:
-            t.join(40)
+        with stop.running(threads):
+            assert alice.post(f"{s}/members/{uid}/role", {"role": "viewer"}, form_page=s).status_code == 303
         assert _role(app, alice.org, who) == "viewer" and max(seen) < 500, seen
         with app.state.sessions() as db:
             db.query(m.ScimGroup).update({"role": None})
@@ -629,7 +648,7 @@ def test_two_last_owners_who_delete_their_accounts_at_once_leave_one(app):
         jobs = [(x.c, {"csrf_token": x.csrf("/account"), "confirm": who, "password": PW})
                 for x, who in ((a, f"a{i}@own.test"), (b, f"b{i}@own.test"))]
         with ThreadPoolExecutor(2) as pool:
-            got = sorted(g.result(60) for g in [pool.submit(
+            got = sorted(_answer(g) for g in [pool.submit(
                 lambda c, d: c.post("/account/delete", data=d).status_code, *j) for j in jobs])
         assert got == [303, 409], got
         with app.state.sessions() as db:

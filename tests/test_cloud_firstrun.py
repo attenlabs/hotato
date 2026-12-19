@@ -196,16 +196,22 @@ def test_only_owners_save_keys_and_viewers_do_not_pull():
                        form_page=f"{p}/onboarding").status_code == 403
 
 
-def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
+def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path, monkeypatch):
     v = Recording(tmp_path)
-    now = time.time()
+    # Both the default monitor cursor and an explicit first-import window
+    # must use the same instant, even if the inline job runs much later.
+    instant = m.utcnow()
+    now = monitoring._epoch(instant)
     v.add("c1", now - 3 * 86400, "asst-1", BARGE)
     v.add("c2", now - 600, "asst-2", DEAD)
     v.add("old", now - 9 * 86400, "asst-1", DEAD)       # older than the first pull's 7 days
     app = make_app(vendor=v)
     b = owner(app)
     p = f"/p/{b.pid}"
-    r = save_key(b)                     # saving the key started the backfill pull
+    with monkeypatch.context() as freeze:
+        freeze.setattr(m, "utcnow", lambda: instant)
+        freeze.setattr(time, "time", lambda: now)
+        r = save_key(b)                 # saving the key started the backfill pull
     assert r.status_code == 303 and "/onboarding?provider=vapi&job=" in r.headers["location"]
     r = b.c.get(r.headers["location"])
     assert r.status_code == 200, r.text
@@ -213,7 +219,7 @@ def test_pull_calls_now_scores_and_shows_the_first_calls(tmp_path):
     assert "Open the latest call" in r.text
     stack, creds, since = v.lists[0]
     assert (stack, creds) == ("vapi", {"api_key": "vk-1"})
-    assert abs(since - (now - monitoring.PULL_NOW_BACKFILL_S)) < 120
+    assert since == now - monitoring.PULL_NOW_BACKFILL_S
     rows = stored(app, b.pid)
     assert set(rows) == {"c1", "c2"} and rows["c1"].agent_id == "asst-1"
     assert "barge-in" in rows["c1"].incident_types

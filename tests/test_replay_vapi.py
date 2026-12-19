@@ -18,7 +18,6 @@ import math
 import socket
 import struct
 import threading
-import time
 import wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -26,7 +25,11 @@ import pytest
 
 from hotato import cli
 from hotato import replay as _replay
+from hotato import replay_hosted as _hosted
 from hotato import replay_vapi as _vapi
+from hotato import websocket_transport as _ws
+
+from ._hang import guarded
 
 SR = 16000
 FRAME = SR // 50  # 20 ms
@@ -111,6 +114,7 @@ class FakeVapi:
         self.calls = []        # POST /call bodies
         self.auth = []
         self.hangups = []
+        self.hangup_seen = threading.Event()
         self.received_bytes = 0
         self.received = bytearray()
         self.status_gets = 0
@@ -169,7 +173,10 @@ class FakeVapi:
         try:
             head = b""
             while b"\r\n\r\n" not in head:
-                head += conn.recv(4096)
+                part = conn.recv(4096)
+                if not part:
+                    return
+                head += part
             key = [ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n")
                    if ln.lower().startswith(b"sec-websocket-key")][0]
             acc = base64.b64encode(hashlib.sha1(key + _GUID.encode()).digest())
@@ -182,7 +189,6 @@ class FakeVapi:
             conn.close()
 
     def _talk(self, conn):
-        time.sleep(0.1)  # the client rejects frames pipelined with its handshake
         lock = threading.Lock()
         state = {"heard": 0, "yielded": False, "frames": 0}
 
@@ -195,18 +201,19 @@ class FakeVapi:
             elif self.mode in ("fixed", "buggy") and 10 <= k < 90 and not state["yielded"]:
                 _send_frame(conn, 0x2, _tone((k - 10) * FRAME, FRAME))
 
-        if self.mode != "drop":
-            with lock:
-                _send_frame(conn, 0x1, json.dumps({"type": "call-started"}).encode())
         while True:
             op, data = _recv_frame(conn)
             if op == 0x8:
                 return
             if op == 0x1:
                 self.hangups.append(json.loads(data))
+                self.hangup_seen.set()
                 continue
             if op != 0x2:
                 continue
+            # A caller frame proves the handshake has been consumed.
+            if not state["frames"] and self.mode != "drop":
+                _send_frame(conn, 0x1, json.dumps({"type": "call-started"}).encode())
             self.received_bytes += len(data)
             self.received += data
             if self.mode == "drop" and state["frames"] == 15:
@@ -269,6 +276,7 @@ def test_fixed_assistant_goes_green_and_records_provenance(pinned, tmp_path, vap
         "provider": "vapi.websocket",
         "audioFormat": {"format": "pcm_s16le", "container": "raw", "sampleRate": 16000}}}]
     assert fake.auth == ["Bearer test-key-not-real"]
+    assert fake.hangup_seen.wait(120), "hang guard: no Vapi end-call frame"
     assert fake.hangups == [{"type": "end-call"}]
     assert fake.received_bytes == 2 * SR * 2  # the whole 2.0 s pin, 16 kHz s16le
     assert "test-key-not-real" not in json.dumps(doc)
@@ -485,12 +493,46 @@ def test_http_error_from_create(pinned, tmp_path, vapi_env, capsys):
     assert "HTTP 401" in r["not_scorable_reason"] and "Invalid assistantId" in r["not_scorable_reason"]
 
 
-def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys):
+def _failure_clock(monkeypatch, vendor, *, drop):
+    """Advance by caller frames. Deliver the disconnect between frames 16 and
+    17, or make the caller miss its deadline on the twentieth pacing step."""
+    now = 1000.0
+    waits = []
+    disconnected = threading.Event()
+    read = _hosted.CallSession._reader
+
+    def reader(session):
+        read(session)
+        disconnected.set()
+
+    def advance(seconds):
+        nonlocal now
+        waits.append(seconds)
+        now += seconds
+        if drop and len(waits) == 16:
+            assert disconnected.wait(120), "hang guard: reader did not observe socket drop"
+        elif not drop and len(waits) == 20:
+            now += 0.6
+
+    # Session shutdown uses the same absolute deadline as the WebSocket.
+    def connect(url, **kwargs):
+        return _ws.connect(url, clock=lambda: now, **kwargs)
+
+    monkeypatch.setattr(_hosted.CallSession, "_reader", reader)
+    monkeypatch.setattr(vendor, "_ws_connect", connect)
+    monkeypatch.setattr(vendor, "_clock", lambda: now)
+    monkeypatch.setattr(vendor, "_sleep", advance)
+    return waits
+
+
+def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys, monkeypatch):
+    waits = _failure_clock(monkeypatch, _vapi, drop=True)
     fake = vapi_env("drop")
-    t0 = time.monotonic()
-    assert _verify(pinned, tmp_path) == 1
-    assert time.monotonic() - t0 < 8
+    assert guarded(_verify, pinned, tmp_path) == 1
+    assert len(waits) == 16
+    assert fake.received_bytes == 16 * FRAME * 2
     r = _result(capsys)["results"][0]
+    assert r["scorable"] is False
     assert "before the caller audio ended" in r["not_scorable_reason"] or "mid-call" in r["not_scorable_reason"]
     assert "pipeline-error-test" in r["not_scorable_reason"]  # Vapi's own endedReason, looked up once
     assert fake.status_gets == 1
@@ -500,16 +542,11 @@ def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, vapi_env, capsys, 
     """A timing tool must not report its own delay as the assistant's."""
     vapi_env("fixed")
     monkeypatch.setattr(_vapi, "_MAX_LATE_SEC", 0.25)
-    real, n = time.sleep, []
-
-    def stall_once(sec):
-        n.append(sec)
-        real(sec + (0.6 if len(n) == 20 else 0.0))
-
-    monkeypatch.setattr(_vapi, "_sleep", stall_once)
+    waits = _failure_clock(monkeypatch, _vapi, drop=False)
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
+    assert len(waits) == 20
     assert "behind real time" in json.dumps(r)
 
 

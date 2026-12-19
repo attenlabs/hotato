@@ -5,18 +5,18 @@ recompute on read; backfill; pooled per-period and per-agent figures."""
 
 from __future__ import annotations
 
-import contextlib
 import datetime as dt
-import io
 import json
+import os
 import shutil
+import sys
 import wave
 from pathlib import Path
 
 import pytest
 
-from hotato import cli
 from hotato.cloud import schemas, timing
+from tests._hang import run_process
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "src/hotato/data"
@@ -38,13 +38,17 @@ FILES = {
 }
 
 
-def check_json(path, tmp_path, monkeypatch) -> dict:
-    """What `hotato check FILE --format json` prints, run in-process."""
-    monkeypatch.chdir(tmp_path)
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        assert cli.main(["check", str(path), "--format", "json"]) == 0
-    return json.loads(out.getvalue())
+def check_json(path, tmp_path) -> dict:
+    """Capture only the CLI's stdout, without redirecting other threads or
+    changing the pytest worker's working directory."""
+    paths = os.environ.get("PYTHONPATH", "").split(os.pathsep)
+    pythonpath = os.pathsep.join([str(ROOT / "src")] + [os.path.abspath(p) for p in paths if p])
+    proc = run_process(
+        [sys.executable, "-m", "hotato", "check", str(path), "--format", "json"],
+        cwd=tmp_path, env=dict(os.environ, PYTHONPATH=pythonpath), capture_output=True,
+    )
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    return json.loads(proc.stdout)
 
 
 def _cli_sizes(cli_out, kind, pred=lambda i: True):
@@ -54,10 +58,10 @@ def _cli_sizes(cli_out, kind, pred=lambda i: True):
 
 
 @pytest.mark.parametrize("name", sorted(FILES))
-def test_call_numbers_equal_hotato_check_on_the_same_file(name, tmp_path, monkeypatch):
+def test_call_numbers_equal_hotato_check_on_the_same_file(name, tmp_path):
     path = FILES[name]
     got = timing.measure(str(path))
-    want = check_json(path, tmp_path, monkeypatch)
+    want = check_json(path, tmp_path)
     card = want["scorecard"]
     assert got["schema"] == timing.SCHEMA and got["source"] == "recording"
     assert got["duration_s"] == want["duration_sec"]
@@ -148,7 +152,7 @@ def _tone_call(path: Path, turns, sr=16000, dur=None):
     return path
 
 
-def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
+def test_many_turns_percentiles_match_the_cli(tmp_path):
     """Six caller turns with replies of 0.4 to 3.0 s: P50 and P95 by linear
     interpolation, slow replies over 2.0 s, each reply placed on the call."""
     gaps = [0.4, 0.6, 0.8, 1.2, 2.5, 3.0]
@@ -160,12 +164,12 @@ def test_many_turns_percentiles_match_the_cli(tmp_path, monkeypatch):
         t += 1.5 + 0.8
     path = _tone_call(tmp_path / "turns.wav", turns)
     got = timing.measure(str(path))
-    want = check_json(path, tmp_path, monkeypatch)["scorecard"]["reply_time"]
+    cli = check_json(path, tmp_path)
+    want = cli["scorecard"]["reply_time"]
     assert got["reply_count"] == want["replies"] == 6
     assert round(got["reply_p50_s"], 2) == want["typical_sec"]
     assert round(got["reply_max_s"], 2) == want["slowest_sec"]
     assert want["replies"] - want["within_threshold"] == 2
-    cli = check_json(path, tmp_path, monkeypatch)
     spikes = [i for i in cli["incidents"] if i["kind_key"] == "latency-spike"]
     assert got["slow_reply_count"] == len(spikes) == 2
     vals = [r["reply_s"] for r in got["replies"]]
@@ -508,18 +512,24 @@ GAP_FILES = {
 }
 
 
+def _gap_recording(name, tmp_path):
+    """Give the CLI and all subsequent reads the same private copy of the WAV."""
+    path = GAP_FILES[name]
+    if not path.is_file():
+        pytest.skip(f"{path.relative_to(ROOT)} not present (partial checkout / sdist)")
+    return shutil.copyfile(path, tmp_path / path.name)
+
+
 @pytest.mark.parametrize("name", sorted(GAP_FILES))
-def test_slow_reply_is_the_cli_latency_spike_on_every_path(name, tmp_path, monkeypatch):
+def test_slow_reply_is_the_cli_latency_spike_on_every_path(name, tmp_path):
     """The page (measured), recompute on read (stored incidents), a producer's
     block (upsert) and the alert rules count the same slow replies: the CLI's
     latency-spike incidents."""
     from hotato import autopsy
     from hotato import monitor as core_monitor
 
-    path = GAP_FILES[name]
-    if not path.is_file():
-        pytest.skip(f"{path.relative_to(ROOT)} not present (partial checkout / sdist)")
-    cli = check_json(path, tmp_path, monkeypatch)
+    path = _gap_recording(name, tmp_path)
+    cli = check_json(path, tmp_path)
     want = sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike")
     result, _html = autopsy.run_autopsy(str(path), embed_audio=False)
     measured = timing.measure(str(path), result)
@@ -683,17 +693,15 @@ def test_the_cloud_monitor_measures_timing_when_it_scores_a_call(tmp_path):
     ("mup-pause-4s", 1, "fail", 0.39),  # the CLI latency spike of 3.99 s; one 0.39 s reply
 ])
 def test_call_page_panel_gives_the_slow_reply_verdict_of_the_fact_rows(
-        name, slow, verdict, slowest, tmp_path, monkeypatch):
+        name, slow, verdict, slowest, tmp_path):
     """evaluators.for_call (the call page panel): the Slow reply evaluator
     judges the CLI's latency spikes and shows the fact rows' slowest reply,
     even with an old saved threshold on the reply-time max."""
     m, sessions = _db()
     from hotato.cloud import evaluators
 
-    path = GAP_FILES[name]
-    if not path.is_file():
-        pytest.skip(f"{path.relative_to(ROOT)} not present (partial checkout / sdist)")
-    cli = check_json(path, tmp_path, monkeypatch)
+    path = _gap_recording(name, tmp_path)
+    cli = check_json(path, tmp_path)
     assert sum(1 for i in cli["incidents"] if i["kind_key"] == "latency-spike") == slow
     block = timing.measure(str(path))
     with sessions() as db:

@@ -86,7 +86,7 @@ An open stage does not queue work when its generator is saturated. It records a
 Closed stages keep a fixed number of calls in flight and start a replacement
 only after one finishes.
 
-The safety block is evaluated before a provider call. Twilio, Vapi, and Retell
+The safety block is evaluated before a provider call. Twilio, Vapi, Retell, and Telnyx
 workloads require a v2 plan with a positive per-call estimate, a positive total
 budget, and a non-empty destination allowlist. Omitting any one refuses the
 workload before the first provider request. Destination prefixes, a hard call

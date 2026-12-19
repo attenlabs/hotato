@@ -695,16 +695,21 @@ def test_external_entities_are_refused_and_nothing_is_read(live):
     assert refused(r) and "root:" not in r.text
 
 
-def test_an_entity_bomb_is_refused_quickly(live):
+def test_an_entity_bomb_is_refused_before_parsing(live, monkeypatch):
     w = live
     b, rid = w.start()
     bomb = ('<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY a "aaaaaaaaaa">'
             '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;">'
             ']><samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">&c;'
             "</samlp:Response>")
-    t = time.time()
+
+    def no_parser(*args, **kwargs):
+        pytest.fail("entity declaration reached the XML parser")
+
+    monkeypatch.setattr(etree, "XMLPullParser", no_parser)
+    with pytest.raises(saml.SamlError, match="DTD or an entity"):
+        saml.check_xml(bomb.encode())
     assert refused(w.acs(b, bomb))
-    assert time.time() - t < 3
 
 
 def test_deeply_nested_and_huge_xml_is_refused(live):

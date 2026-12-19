@@ -7,7 +7,6 @@ import hashlib
 import socket
 import struct
 import threading
-import time
 
 import pytest
 
@@ -98,24 +97,28 @@ def test_close_frame_validates_code_and_closes_socket():
 
 
 def test_absolute_deadline_interrupts_a_stalled_write():
-    client_sock, peer = socket.socketpair()
-    client_sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
-    client = WS.WebSocketClient(
-        client_sock,
-        max_message_bytes=4 * 1024 * 1024,
-        deadline=time.monotonic() + 0.05,
-    )
-    started = time.monotonic()
-    try:
-        with pytest.raises(WS.WebSocketTimeout, match="write deadline"):
-            client.send_binary(b"x" * (2 * 1024 * 1024))
-        # Without the deadline a write to a peer that never reads blocks
-        # forever. The window also covers framing the 2 MB payload, which
-        # took 1.5 s on a loaded machine, so the bound only rules out a hang.
-        assert time.monotonic() - started < 5.0
-    finally:
-        client.abort()
-        peer.close()
+    from unittest.mock import Mock
+
+    sock = Mock(spec=socket.socket)
+
+    def stalled(frame):
+        sock.settimeout.assert_called_once_with(0.25)
+        assert len(frame) > 2 * 1024 * 1024
+        raise socket.timeout("stalled peer")
+
+    sock.sendall.side_effect = stalled
+    now = 10.0
+    client = WS.WebSocketClient(sock, max_message_bytes=4 * 1024 * 1024,
+                                deadline=12.0, clock=lambda: now)
+    now = 11.75
+    with pytest.raises(WS.WebSocketTimeout, match="write deadline"):
+        client.send_binary(b"x" * (2 * 1024 * 1024))
+    sock.sendall.assert_called_once()
+    # At expiry even starting another write would be wrong.
+    now = 12.0
+    with pytest.raises(WS.WebSocketTimeout, match="write deadline"):
+        client.send_binary(b"x")
+    sock.sendall.assert_called_once()
 
 
 def test_remote_egress_and_header_injection_are_refused(monkeypatch):
@@ -167,7 +170,10 @@ class _HandshakeServer:
             with conn:
                 data = bytearray()
                 while b"\r\n\r\n" not in data:
-                    data.extend(conn.recv(4096))
+                    part = conn.recv(4096)
+                    if not part:
+                        raise EOFError("connection closed before handshake")
+                    data.extend(part)
                 headers = {}
                 for line in bytes(data).decode("iso-8859-1").split("\r\n")[1:]:
                     if ":" in line:
@@ -197,8 +203,8 @@ class _HandshakeServer:
             self.sock.close()
 
     def close(self):
-        self.thread.join(timeout=3)
-        assert not self.thread.is_alive()
+        self.thread.join(timeout=120)
+        assert not self.thread.is_alive(), "hang guard: handshake server did not exit"
         if self.error:
             raise self.error
 
