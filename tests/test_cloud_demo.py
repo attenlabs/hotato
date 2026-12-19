@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import io
 import os
 import re
 import sqlite3
@@ -18,7 +20,6 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
     pytest.importorskip(_mod)
 
 from fastapi import Depends, FastAPI, HTTPException, Request, routing  # noqa: E402
-from fastapi.responses import StreamingResponse  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import event, func, select  # noqa: E402
@@ -488,12 +489,12 @@ def test_demo_project_reads_without_writes_or_jobs(seeded, read_only_pages):
         detail, tests = f"calls/{call.id}", f"tests/{run}"
         scenario = f"{tests}/cases/{pk}"
         cf = web.call_filters(since="30d")
-        # Consume the actual CSV producer synchronously, before Starlette's
-        # asynchronous adapter. No event loop or socket is needed for this.
-        with patch("fastapi.responses.StreamingResponse", wraps=StreamingResponse) as stream:
-            export = web.calls_csv(page("calls/export.csv"), cf, ctx, db)
-            chunks = list(stream.call_args.args[0])
-        assert len(chunks) == int(export.headers["X-Rows"]) + 1 > 1
+        # Read the finished CSV from the response's own spool file, before
+        # Starlette's asynchronous adapter. No event loop or socket is needed.
+        export = web.calls_csv(page("calls/export.csv"), cf, ctx, db)
+        with export.file as spool:
+            rows = list(csv.reader(io.StringIO(spool.read().decode("utf-8"), newline="")))
+        assert len(rows) == int(export.headers["X-Rows"]) + 1 > 1
         recording = web.call_audio(call.id, page(detail + "/audio"), ctx, db)
         case_recording = runs.case_audio(run, pk, page(scenario + "/audio"), ctx, db)
         for audio in (recording, case_recording):

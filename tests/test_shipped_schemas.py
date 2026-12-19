@@ -190,6 +190,12 @@ def _examples(name, tmp):
                                      pcm_sha256='b' * 64, key=b'fixture')]
     if name == 'envelope.v1':
         return [core.run_suite(), test_fixplan._demo_envelope()]
+    if name == 'envelope.v2':  # every suite recording is missing
+        audio = tmp / 'no-recordings'
+        audio.mkdir()
+        env = core.run_suite(audio_dir=str(audio))
+        assert env['schema_version'] == '2'
+        return [env]
     if name == 'error.v1':
         return [errors.cli_error(ValueError('invalid input'))]
     if name == 'trial_manifest.v1':

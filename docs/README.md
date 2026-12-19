@@ -2,110 +2,79 @@
 
 Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to change, and proves the fix in CI.
 
-## The loop
+## Start here
 
-Five commands: `check` one recording (or `scan --from vapi|retell|twilio` to
-pull recent calls), `pin` the incident as a contract file in your repository,
-and `prove` re-checks the pinned evidence on every pull request, holding the
-build red until the failure clears. `init` adds the GitHub Action and the
-starter files.
+| I have | Next step |
+|---|---|
+| No recording yet | Run `hotato check --demo` and [follow the five steps](GETTING-STARTED.md). |
+| One recorded call | Run `hotato check ./call.wav` to [find the moments](AUTOPSY.md). Check [which track is the caller](CHANNELS.md). |
+| A platform account | [Connect your platform](CONNECT.md), then pull calls, for example `hotato scan --from vapi`. |
+| A missed interruption | [Pin it as a CI test](BAD-CALL-TO-CI.md) and [choose a setting to change](FIX.md). |
+| A red build after a fix | The default check re-scores the old clip. [Replay the caller](REPLAY.md) or [capture a new recording](RECAPTURE.md) to test the change. |
+| Tests from a hosted platform | [Migrate](MIGRATE.md) or [import tests](IMPORT.md) from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura. |
 
-New here? Run `hotato check --demo`, then `hotato check ./call.wav` on one of
-your own recordings (**[AUTOPSY.md](AUTOPSY.md)**), or follow
-**[GETTING-STARTED.md](GETTING-STARTED.md)** from first touch to a CI gate.
-Every command, with an example: **[CLI.md](CLI.md)**. Commands removed in 2.0.0
-and what replaced them: **[RETIRED.md](RETIRED.md)**.
+[All commands and flags](CLI.md) · [Commands retired in 2.0](RETIRED.md) · [Examples](../examples/README.md) · [Coding agents](../AGENTS.md)
 
-## Find, pin, prove
+## Inspect a recording
 
-- [FIX.md](FIX.md) - `check --platform`: which setting to change for each incident, and how `prove --replay-agent` proves the change
-- [AUTOPSY.md](AUTOPSY.md) - `check` and `scan`: one recording (or a folder, or your platform's recent calls) in, the incident list out; `pin` turns an incident into a check
-- [INVESTIGATE.md](INVESTIGATE.md) - `check --rank`: one recording in, ranked candidate moments out
-- [ANALYZE.md](ANALYZE.md) - a folder of recordings in, the worst moments ranked
-- [EXPLAIN.md](EXPLAIN.md) - `check --explain`: root-cause-by-layer attribution from existing results
-- [EVIDENCE-CONTRACT.md](EVIDENCE-CONTRACT.md) - the four-tier evidence policy: what every verdict stands on
-- [CONTRACTS.md](CONTRACTS.md) - failure contracts: a portable CI bundle of one call moment
-- [CI.md](CI.md) - `prove` and the GitHub Action: fail the pull request on the pinned evidence, offline
-- [REPLAY.md](REPLAY.md) - replay a pinned caller against the agent under test in CI
-- [RECAPTURE.md](RECAPTURE.md) - prove the current agent, not the frozen recording
-- [AB.md](AB.md) - `hotato ab`: replay the same pinned calls against two agent versions, pass-rate difference with a confidence interval
-- [IMPROVE.md](IMPROVE.md) - `hotato improve`: tune one prompt or settings file against your pinned calls, keep only what raises the pass rate
-- [RELEASE-COMPARE.md](RELEASE-COMPARE.md) - `hotato release compare`: what moved between two releases, per dimension
-- [GETTING-STARTED.md](GETTING-STARTED.md) - one path from first touch to a CI gate
-- [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) - one bad call to a CI gate, step by step
-- [INIT.md](INIT.md) - `hotato init`: wire the checks into your agent repo
-- [STARTER.md](STARTER.md) - `hotato init starter`: the starter kit
-- [PYTEST.md](PYTEST.md) - the pytest fixtures
-- [WHY.md](WHY.md) - four timing failures a text-level eval cannot see
+WAV needs no converter. MP3, M4A, FLAC and Ogg require `ffmpeg`.
+Record caller and agent separately for talk-over and missed barge-in.
+Mono can show gaps but can't support a yield or hold contract.
 
-## Your platform
+- [Four timing failures](WHY.md) and [what each kind of evidence supports](EVIDENCE-CONTRACT.md)
+- [Check audio quality](TRUST.md), [look up refusal rules](TRUST-MATRIX.md) or [compare example verdicts](TRUST-GALLERY.md)
+- [Separate speakers in mono](DIARIZE.md), [attach a transcript](TRANSCRIBE.md) or [measure simultaneous speech](FULL-DUPLEX.md)
+- [Rank moments in a call](INVESTIGATE.md) or [across a folder](ANALYZE.md), then [trace the likely cause](EXPLAIN.md)
+- [Read and export reports](REPORTS.md). HTML reports embed clips by default. Use `--no-audio` to omit them.
+- [Open the local console](LOCAL-UI.md) to review calls, transcripts and trends
 
-- [CONNECT.md](CONNECT.md) - store a stack's credentials once
-- [MONITOR.md](MONITOR.md) - `hotato monitor`: check every new production call, alert on a rule, turn a bad call into a test
-- [INGEST.md](INGEST.md) - `hotato ingest`: a webhook-driven scan of every completed call for candidate moments
-- [IMPORT.md](IMPORT.md) - `hotato import`: bring tests from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura
-- [MIGRATE.md](MIGRATE.md) - moving from a hosted tool: import its tests, check its recordings
-- [ADAPTER-STATUS.md](ADAPTER-STATUS.md) - per-stack pull, endpoint, and channel-separation status
-- [INTEGRATIONS-COVERAGE.md](INTEGRATIONS-COVERAGE.md) - every voice platform covered, how its calls arrive, and whether the voices come on separate channels
-- [INTEGRATIONS.md](INTEGRATIONS.md) - ElevenLabs, Deepgram Voice Agent and Telnyx: variables and first commands
-- [integrations-pipecat-livekit.md](integrations-pipecat-livekit.md) - one line in a Pipecat eval or LiveKit test asserts the turn-taking checks
-- [livekit-reporter.md](livekit-reporter.md) - a turn-taking report for every LiveKit session
-- [pipecat-observer.md](pipecat-observer.md) - a turn-taking report for every Pipecat bot session
+## Run regression tests
 
-## Test callers, judges and load
+- [Set up an existing repo](INIT.md) or [generate a starter project](STARTER.md)
+- [Read a contract bundle](CONTRACTS.md): the clip, expected behavior, evidence and timing limits
+- [Configure the GitHub Action](CI.md): PR checks, replay, `comment-pr: true` and status badges
+- [Use pytest fixtures](PYTEST.md) or [add assertions to Pipecat or LiveKit tests](integrations-pipecat-livekit.md)
+- [Replay with noise and timing variants](REPLAY.md), [compare two agent versions](AB.md) or [compare releases](RELEASE-COMPARE.md)
+- [Tune a prompt or settings file](IMPROVE.md) and review `improve.patch` before applying it
 
-- [SCENARIOS.md](SCENARIOS.md) - write test callers from a system prompt, a sentence, a table or a failed call
-- [SIMULATE.md](SIMULATE.md) - `hotato simulate`: a scenario through a scripted caller to a deterministic, labelled conversation
-- [JUDGE.md](JUDGE.md) - `hotato judge`: score what a call said, with a local model or deterministic assertions
-- [REDTEAM.md](REDTEAM.md) - `hotato redteam`: 21 adversarial caller scripts against a chat agent, a verdict per probe
-- [LOAD.md](LOAD.md) - `hotato load`: a declared workload against a voice agent, judged against declared limits
+Hosted replay sends caller audio to the provider and costs money.
+Read the [Vapi](REPLAY.md#vapi-hosted) or [ElevenLabs](REPLAY.md#elevenlabs-agents-hosted)
+requirements first. For hosted Retell, [place and score a fresh call](RECAPTURE.md).
 
-## Working with audio and traces
+## Connect your stack
 
-- [TRUST.md](TRUST.md) - is this recording scorable?
-- [TRUST-MATRIX.md](TRUST-MATRIX.md) - the input-condition-to-behaviour contract for the trust check
-- [TRUST-GALLERY.md](TRUST-GALLERY.md) - eight recordings, eight verdicts, verbatim output
-- [CHANNELS.md](CHANNELS.md) - which channel is the caller, `--caller-channel`, and the swap warning
-- [DIARIZE.md](DIARIZE.md) - diarize a mono recording to make it scorable
-- [TRANSCRIBE.md](TRANSCRIBE.md) - attach a transcript beside the timing score
-- [FULL-DUPLEX.md](FULL-DUPLEX.md) - score the moment both sides speak at once
-- [REPORTS.md](REPORTS.md) - the HTML, Markdown and CSV reports
-- [latency-waterfall.md](latency-waterfall.md) - per-hop latency waterfall from a scored call
-- [LATENCY-STAGES.md](LATENCY-STAGES.md) - per-turn STT, LLM, TTS, and end-to-end latency from Pipecat or LiveKit OTel traces
-- [OTEL-VOICE-CONVENTIONS.md](OTEL-VOICE-CONVENTIONS.md) - the `hotato.voice` OpenTelemetry conventions
-- [OTEL-EXPORT.md](OTEL-EXPORT.md) - export findings as OTel spans
+| Where the call comes from | Guide |
+|---|---|
+| Vapi, Retell, Twilio or Telnyx | [Dual-channel pulls and endpoint details](ADAPTER-STATUS.md) |
+| Bland, ElevenLabs, Synthflow, Millis or Cartesia | [Mixed recordings and `--allow-mono`](ADAPTER-STATUS.md) |
+| OpenAI Realtime, Gemini Live, Grok Voice or Deepgram | [Capture recordings in your deployment](INTEGRATIONS-COVERAGE.md) |
+| LiveKit or Pipecat | [LiveKit reporter](livekit-reporter.md) or [Pipecat observer](pipecat-observer.md) for per-session reports |
+| ElevenLabs, Deepgram Voice Agent or Telnyx | [Variables and first commands](INTEGRATIONS.md) |
 
-## Reference
+- [Ingest a completed-call webhook](INGEST.md) or [monitor new calls and send alerts](MONITOR.md)
+- [Inspect a latency waterfall](latency-waterfall.md) or [split latency into STT, LLM and TTS stages](LATENCY-STAGES.md)
+- [Export findings to OpenTelemetry](OTEL-EXPORT.md) and [read the voice span conventions](OTEL-VOICE-CONVENTIONS.md)
 
-- [ENVIRONMENT.md](ENVIRONMENT.md) - model authentication, judge model, reviewer display name, and retired-command notices
-- [API.md](API.md) - the stdlib-only scoring core, Python API
-- [SDK.md](SDK.md) - the Python and TypeScript SDKs: the commands' JSON output from code
-- [LOCAL-MODELS.md](LOCAL-MODELS.md) - `hotato doctor` and the local models and weights some commands use; no paid API
-- [LOCAL-UI.md](LOCAL-UI.md) - `hotato ui`: the console on your own machine, on a SQLite file
-- [SELF-HOST.md](SELF-HOST.md) - `hotato cloud serve`: run the team console yourself
-- [CLOUD-API.md](CLOUD-API.md) - the team app's `/api/v1` endpoints, generated from its OpenAPI document
-- [METHODOLOGY.md](../METHODOLOGY.md) - how the timing measurement works, end to end
-- [BENCHMARK.md](BENCHMARK.md) - the measurement-error harness over labelled recordings
-- [SECURITY-PACKET.md](SECURITY-PACKET.md) - one page for a security review: licence, data flow, provenance, SBOM, reporting
-- [THREAT-MODEL.md](THREAT-MODEL.md) - which commands are offline, which reach the network
-- [EGRESS.md](EGRESS.md) - every network path in the package, with the flag that turns it on and its default
-- [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) - how releases are built and published
-- [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md) - severity levels, roles, notification and post-mortems
-- [VERSIONING.md](VERSIONING.md) - SemVer, the public surface, deprecation windows
-- [VALIDATION.md](VALIDATION.md) - the separate jobs hotato is validated on
-- [EVIDENCE-PACK.md](EVIDENCE-PACK.md) - the reproducible proof artifacts, ranked
-- [GALLERY.md](GALLERY.md) - every image and worked example, each reproducible
-- [COMPARE.md](COMPARE.md) - where hotato sits next to broad QA platforms
-- [evidence/README.md](evidence/README.md) - the evidence standard: what counts, and ranking
-- [case-studies/README.md](case-studies/README.md) - the honesty standard every case study meets
+## Test before release
+
+- [Write scenarios](SCENARIOS.md) from a prompt, table or failed call
+- [Simulate callers](SIMULATE.md) with scripted turns, rendered audio or mocked tools
+- [Score transcripts](JUDGE.md) with deterministic assertions or a model judge
+- [Run adversarial caller scripts](REDTEAM.md) against a chat agent
+- [Load-test an agent](LOAD.md) against declared limits
+
+## Reference and deployment
+
+- [Python scoring API](API.md) · [Python and TypeScript SDKs](SDK.md) · [MCP server](../packages/hotato-mcp/README.md)
+- [Environment variables](ENVIRONMENT.md) · [Local models and weights](LOCAL-MODELS.md)
+- [Self-host the team console](SELF-HOST.md) · [Team API](CLOUD-API.md) · [Compare with hosted platforms](COMPARE.md)
+- [Measurement method](../METHODOLOGY.md) · [Benchmark](BENCHMARK.md) · [Validation](VALIDATION.md)
+- [Reproducible evidence](EVIDENCE-PACK.md) · [Evidence standard](evidence/README.md) · [Case studies](case-studies/README.md) · [Gallery](GALLERY.md)
+- [Security review packet](SECURITY-PACKET.md) · [Network access](EGRESS.md) · [Threat model](THREAT-MODEL.md)
+- [Report a vulnerability](../SECURITY.md) · [Incident response](INCIDENT-RESPONSE.md) · [Release provenance](SUPPLY-CHAIN.md)
 
 ## Contributing
 
-- [good-first-issues.md](good-first-issues.md) - small tasks, each with the file to change and what done looks like
-- [CONTRIBUTING-PACKAGES.md](CONTRIBUTING-PACKAGES.md) - adding a whole command package without editing `cli.py`
-- [SUBMITTING.md](SUBMITTING.md) - the full path from a call to a merged corpus entry
-- [CORPUS-GOVERNANCE.md](CORPUS-GOVERNANCE.md) - consent, PII, and publishing rules for contributed calls
-- [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) - the maintainer gates to clear before a release
-- [TRUTH-CHECK.md](TRUTH-CHECK.md) - the nightly read-only check that the live product does what hotato.dev says
-
-See also the repository [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`SECURITY.md`](../SECURITY.md), and [`CHANGELOG.md`](../CHANGELOG.md).
+- [Contributor guide](../CONTRIBUTING.md) · [First issues](good-first-issues.md) · [Add a command package](CONTRIBUTING-PACKAGES.md)
+- [Submit a recording](SUBMITTING.md) · [Consent and de-identification rules](CORPUS-GOVERNANCE.md)
+- [Version policy](VERSIONING.md) · [Release checklist](RELEASE-CHECKLIST.md) · [Nightly site checks](TRUTH-CHECK.md) · [Changelog](../CHANGELOG.md)

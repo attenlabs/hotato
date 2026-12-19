@@ -1,27 +1,24 @@
 name: Platform request
-description: Ask hotato to pull calls from a voice platform it does not support yet
+description: Request recording imports from another voice platform.
 title: "[platform] "
 labels: [platform-request]
 body:
   - type: markdown
     attributes:
       value: >-
-        hotato pulls recordings from Vapi, Twilio, Retell and Telnyx today, runs inside
-        LiveKit and Pipecat, and scores mono recordings from Bland, ElevenLabs, Synthflow,
-        Millis and Cartesia (docs/ADAPTER-STATUS.md). `hotato monitor run` also pulls from
-        Ultravox, Vocode, Daily, Plivo, Genesys Cloud, Amazon Connect, Dialogflow CX and
-        Kore.ai (docs/MONITOR.md).
+        Check [recording adapters](https://github.com/attenlabs/hotato/blob/main/docs/ADAPTER-STATUS.md)
+        and [monitoring support](https://github.com/attenlabs/hotato/blob/main/docs/MONITOR.md) first.
+        Share only public documentation, not account links, recordings or API keys.
   - type: input
     id: platform
     attributes:
-      label: Platform
-      placeholder: e.g. a voice agent platform or telephony provider
+      label: Voice platform or telephony provider
     validations:
       required: true
   - type: input
     id: api-docs
     attributes:
-      label: Link to its call recording or call list API docs
+      label: Public link to the recording or call list API docs
     validations:
       required: true
   - type: dropdown
@@ -38,7 +35,7 @@ body:
   - type: dropdown
     id: can-test
     attributes:
-      label: Can you test a pull request against a real account?
+      label: Can you test a pull request with your own account?
       options:
         - "Yes"
         - "No"

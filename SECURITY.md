@@ -1,136 +1,16 @@
-# Security Policy
-
-This page covers what Hotato sends where, how to report a vulnerability, what
-we do with a report and which versions get fixes. It applies to:
-
-- **The open-source package**: the `hotato` CLI, the Python API, the MCP
-  server, the pytest plugin and the GitHub Action.
-
-## Posture: the open-source package
-
-The package sends **no telemetry**. `pip install hotato` pulls zero runtime
-dependencies, so the core is standard-library Python with nothing to phone home.
-
-Hotato does not upload your call recordings by default. Scoring, scanning a
-folder, input-health checks, reports, fixtures, comparison, verification,
-diagnosis, plans, patches and demos are **offline**: they read the local files
-you point them at and write local files, and open no sockets. The exceptions
-are the commands and flags below that name a service (`--otel`, `--replay-agent`,
-`--notify`, `simulate --chat`, `load caller` with `--allow-remote`).
-
-Network access happens only when you explicitly run a command or pass a flag
-whose job is to reach out, and only to a service you configured:
-
-- `connect` stores a platform's credentials locally at mode `0600` (no audio moves).
-- `scan --from STACK` and `monitor run --stack STACK` call a platform **you**
-  connected with your stored credentials and download its recordings to your
-  machine.
-- `ingest` handles one call-completed webhook event per run. It treats the
-  payload as data, never as instructions. It downloads only http(s)
-  recording URLs, refuses private, loopback and cloud-metadata addresses, and,
-  when you set `HOTATO_INGEST_ALLOWED_HOSTS`, only hosts on that list.
-- `contract verify --notify URL` posts a run summary to the URL you pass.
-- `check --otel` (or `HOTATO_OTEL_EXPORT=1`) exports one trace per call to the
-  OpenTelemetry endpoint you set: incident kinds and timing numbers, never audio.
-- `monitor` sends an alert only to a Slack, Teams, webhook, PagerDuty or email
-  destination you set.
-- `cloud push` posts results to the team server URL you pass.
-- `simulate --chat` and `redteam --chat` refuse any host other than loopback
-  unless you pass `--egress-opt-in`.
-- `hotato ui`, `hotato cloud serve` and `mock serve` listen on `127.0.0.1`
-  unless you pass `--host`.
-
-**Hotato never mutates production by default, never uploads your recordings
-off-box by default, and never uses a webhook payload as instructions.** Audio
-leaves the machine only on a path you switch on: the hosted
-hosted pyannoteai diarizer (library use only: no 2.0 command exposes it, and
-`diarize.py` refuses it unless the caller passes `egress_opt_in=True`; the
-default diarizer is local), a remote `--replay-agent` target (needs `--replay-allow-remote`), and
-the team server's Cloud Storage bucket (`HOTATO_CLOUD_ARTIFACT_BUCKET`). Model
-calls (`judge`, `generate`, `redteam --judge llm`) go to a local model unless
-you pass an explicit opt-in (`--judge-egress-opt-in`, `HOTATO_LLM_ALLOW_REMOTE=1`).
-
-**Proxy env vars are honored; TLS is never disabled.** Hotato's HTTP calls
-follow the standard `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` convention, like
-`curl`/`pip`/`git`, so it works behind a corporate proxy by default. Every
-credentialed endpoint is hardcoded `https://` and certificate validation is
-never turned off, so a proxy cannot read or alter a credentialed request
-without also controlling a trusted CA. Set `HOTATO_NO_PROXY=1` (or unset the
-proxy variables) if you do not trust the ambient proxy environment for a
-given run. Full reasoning: [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md#network-trust-proxies-and-tls).
-
-Full detail, command by command: [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md). A
-per-command network table derived directly from the code (which commands are
-fully local, which reach your configured vendor and when, which optional
-extras add a hosted call): [`docs/EGRESS.md`](docs/EGRESS.md).
-For a security review, [`docs/SECURITY-PACKET.md`](docs/SECURITY-PACKET.md)
-collects the licence, data flow, build provenance, SBOM and threat model on
-one page.
-
-## Audio handling
-
-Every command that touches a real recording (`check`, `scan`, `pin`, `prove`
-with recordings) reads and writes the actual audio bytes, not just metadata
-about them. Raw call
-audio routinely carries:
-
-- names, account numbers, and other identifiers spoken aloud;
-- health, financial, or other regulated information a caller states out loud;
-- answers to authentication questions (a security question, a card number, a
-  one-time code read back);
-- the caller's and the agent's voices themselves, which some jurisdictions
-  treat as biometric data;
-- whatever a recording-consent law in your jurisdiction required notice or
-  consent for before the call was captured. That obligation attaches to the
-  raw audio you already have; Hotato does not add it and does not remove it.
-
-**Redaction hides metadata, not spoken content.** A contract written by
-`hotato pin` hides the candidate ref and the source recording's basename from
-`contract.json`, `source/call_metadata.json`, and `evidence/card.svg`. It never touches `audio/event.wav`. Nothing Hotato
-ships transcribes, redacts, or bleeps the audio itself: every word either
-party said is still audible in the bundle exactly as recorded.
-
-**Do not commit a production contract bundle, or an HTML report of a real
-call, to a public repository.** The report `hotato check` writes carries a
-short audio clip of each problem by default; pass `--no-audio` to leave the
-clips out. See `docs/REPORTS.md` for the same caution scoped to reports. Use sanitized fixtures (synthetic or
-consent-cleared) for anything public, and keep a real-customer bundle or
-embedded-audio report in a private repository or controlled artifact storage.
-
-**A self-contained bundle or report is technically portable, not approved
-for distribution.** `hotato pin --pack` producing one `.hotato` archive, or
-`hotato check` producing one `.html` file with audio clips, makes something easy to attach to
-an email, a chat message, or a public issue, and that portability is a
-packaging property, not a review of what is inside it. Give it the same
-distribution judgment you would give the raw recording, because the raw
-recording is inside it.
-
-**When you need to share proof without sharing the recording, prefer an
-audio-free evidence summary**: the contract id, the measured timing values,
-the trust (input-health) result, the human label, the evidence hashes
-(`source.source_audio_sha256` in `contract.json`, or a run envelope's
-`audio_provenance` sha256), the contract schema revision that produced it,
-and the pass/fail outcome. `hotato pin --inspect PATH --format json` and
-`hotato contract verify --format json` already carry every one of those
-fields without the audio; reach for the bundle or an embedded-audio report
-only once that is not enough.
+# Security policy
 
 ## Reporting a vulnerability
 
-Report privately. Do not open a public GitHub issue, discussion or pull request for:
+**Report privately**, including concerns about consent, recordings, personal
+information (PII) or protected health information (PHI). Do not open a public
+issue, discussion or pull request.
 
-- a vulnerability in Hotato or its packaging;
-- anything involving call recordings, consent, PII, PHI or private audio.
+- Use **Report a vulnerability** on the [Security tab](https://github.com/attenlabs/hotato/security) if available.
+- Or email [contact@hotato.dev](mailto:contact@hotato.dev) with a subject starting `SECURITY:`.
 
-Two private routes:
-
-- **GitHub**: the "Report a vulnerability" button on this repository's
-  [Security tab](https://github.com/attenlabs/hotato/security), where shown.
-- **Email**: contact@hotato.dev, subject starting `SECURITY:`.
-
-Include what you found, how to reproduce it, the impact you see, and your
-version (`hotato --version`). Please do not send real
-call recordings or personal data; a synthetic reproduction is enough.
+Include `hotato --version`, the impact and steps to reproduce with synthetic data.
+Do not send real recordings, credentials or personal data, even privately.
 
 ## What happens after you report
 
@@ -169,7 +49,8 @@ say publicly that you acted with our authorisation.
 
 In scope:
 
-- the `hotato` package from PyPI and this repository, at a supported version;
+- the supported `hotato` package from PyPI and this repo, including the CLI,
+  Python API, MCP server, pytest plugin and GitHub Action;
 - the local console (`hotato ui`) and the self-hosted team server
   (`hotato cloud serve`), including its `/api/v1` machine API, sign-in, SSO
   and tenant isolation;
@@ -178,7 +59,7 @@ In scope:
 
 Out of scope:
 
-- the voice platforms, model providers and other services you connect Hotato
+- the voice platforms, model providers and other services you connect hotato
   to (report those to their vendor);
 - findings that need a compromised machine, a malicious local administrator or
   physical access;
@@ -187,12 +68,59 @@ Out of scope:
 
 ## Supported versions
 
-| Version | Security fixes |
-|---|---|
-| The latest minor release | Yes |
-| Any older release | No: upgrade to the latest release |
+Only the latest minor version gets security fixes, as new patch releases.
+Upgrade older versions and confirm the issue on the latest release before reporting.
+[Version policy](docs/VERSIONING.md) · [Build, signing and verification](docs/SUPPLY-CHAIN.md)
 
-Fixes ship as a new patch release of the latest minor version. Confirm an issue
-reproduces on the latest release before reporting. How releases are built,
-signed and verified: [`docs/SUPPLY-CHAIN.md`](docs/SUPPLY-CHAIN.md); how versions
-and deprecations work: [`docs/VERSIONING.md`](docs/VERSIONING.md).
+## Audio handling
+
+**Treat a pinned contract or HTML report like the original recording.**
+`check`, `scan`, `pin` and `prove` can work with actual audio, not just metadata.
+A portable `.hotato` archive or standalone HTML file isn't cleared for distribution.
+
+- `hotato pin` hides the candidate reference and source basename in `contract.json`,
+  `source/call_metadata.json` and `evidence/card.svg`. It does **not** bleep or
+  redact speech in `audio/event.wav`. Packing the bundle doesn't remove it.
+- `hotato check` embeds short audio clips by default. Use `--no-audio` to omit
+  them and review remaining metadata before sharing. [Report contents](docs/REPORTS.md)
+- Keep production bundles and reports in a private repo or access-controlled
+  artifact store. Use synthetic or consent-cleared, sanitized fixtures in public.
+
+Voices may count as biometric data. Spoken names, account details, financial and
+health information, security answers and one-time codes can all survive in a clip.
+Recording notice and consent obligations still apply.
+
+**Share a summary first.** Review `hotato pin --inspect PATH --format json` or
+`hotato contract verify --format json` locally. Share only the necessary fields:
+contract ID, timing, input health, human label, evidence hashes, schema revision
+and verdict. Check identifiers before posting. [Contract contents](docs/CONTRACTS.md)
+
+## Posture: the open-source package
+
+The core uses the Python standard library, with no required third-party packages
+and no telemetry. Local scoring, folder scans, input checks, reports, demos and
+frozen verification run offline by default. hotato doesn't upload recordings
+or change production settings by default.
+
+### What can leave the machine?
+
+| When you enable | Data flow |
+|---|---|
+| Platform access | `connect` stores credentials locally with mode `0600`. `scan --from` and `monitor run --stack` download recordings from your platform. |
+| Webhook ingestion | `ingest` treats one event as data. Recording URLs must use HTTP(S); private, loopback and metadata addresses are refused. `HOTATO_INGEST_ALLOWED_HOSTS` restricts hosts further. |
+| Remote replay | `--replay-allow-remote` permits remote targets to receive caller audio. Hosted calls can incur charges. |
+| Hosted diarization | The library-only pyannoteai backend uploads audio with `egress_opt_in=True`. The default is local. |
+| Team storage | `cloud push` sends results to the specified server. `HOTATO_CLOUD_ARTIFACT_BUCKET` stores recordings in the configured bucket. |
+| Exports and alerts | `check --otel` or `HOTATO_OTEL_EXPORT=1` exports incident kinds and timing, not audio. `contract verify --notify` posts a summary. Monitor alerts go to configured Slack, Teams, webhook, PagerDuty or email destinations. |
+| Simulations and load | Remote `simulate --chat` and `redteam --chat` need `--egress-opt-in`. Remote caller load targets require explicit permission. Check costs before placing calls. |
+| Models | Model endpoints default to local. Remote models require opt-in, for example `--judge-egress-opt-in` or `HOTATO_LLM_ALLOW_REMOTE=1`. Check model download settings separately. |
+
+`hotato ui`, `hotato cloud serve` and `hotato mock serve` listen on `127.0.0.1`
+by default. Review access before changing `--host`.
+
+The standard HTTP opener respects `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
+HTTPS requests validate certificates. Some transports bypass proxies.
+To ignore ambient proxy settings, use `HOTATO_NO_PROXY=1` or unset the variables.
+[Proxy and TLS details](docs/THREAT-MODEL.md#network-trust-proxies-and-tls)
+
+[Network paths by command](docs/EGRESS.md) · [Threat model](docs/THREAT-MODEL.md) · [Security review packet and SBOM](docs/SECURITY-PACKET.md)

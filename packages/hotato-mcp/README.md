@@ -2,37 +2,53 @@
 
 <!-- mcp-name: io.github.attenlabs/hotato -->
 
-The [hotato](https://hotato.dev) MCP server under its own package name, so
-`uvx hotato-mcp` works. All behaviour lives in `hotato`; this package is the
-launcher, and carries the `hotato` release number.
+Let your coding agent check a local two-channel recording for interruptions.
+[hotato](https://github.com/attenlabs/hotato) measures the overlap, suggests a setting
+and turns a missed interruption into a regression test.
 
-hotato finds where a voice agent talks over or cuts off callers in call
-recordings, names the setting to change, and holds the fix in CI.
+## Connect a client
+
+**Claude Code** with `uvx` on your PATH:
 
 ```bash
-uvx hotato-mcp                        # or: uvx --from hotato hotato-mcp
 claude mcp add hotato -- uvx hotato-mcp
 ```
+
+If Claude Code can't find `uvx`, use its absolute path in place of `uvx`.
+
+**Cursor** (`.cursor/mcp.json`) or another client using `mcpServers`:
 
 ```json
 { "mcpServers": { "hotato": { "command": "uvx", "args": ["hotato-mcp"] } } }
 ```
 
-## Tools
+For other clients, launch `uvx hotato-mcp` over stdio.
+`uvx --from hotato hotato-mcp` runs the same server.
+This package is a launcher; the implementation and release number come from `hotato`.
 
-One per hotato command; each takes JSON arguments, runs the command with
-`--format json` and returns `{ok, exit_code, command, result, stderr}`.
+## Try the bundled call
 
-| Tool | What it does |
+> Run `check` with `demo: true` and `platform: vapi`. Show the incident and suggested setting.
+> Use its ID to `pin` it. Run `prove` once on the saved clip and again with `replay_agent: demo`.
+
+Use a scratch directory. Paths resolve from the server's working directory.
+The original clip fails. Replay tests a stand-in that stops for the caller.
+
+| Tool | Use it to |
 |---|---|
-| `check` | incidents in one recording (or a folder), the autopsy id and an HTML report |
-| `scan` | pull recent calls from Vapi, Retell or Twilio, or a folder health report |
-| `pin` | pin one incident as a failure contract in `contracts/` |
-| `prove` | the CI check over the pinned contracts |
-| `init` | wire the checks and the CI workflow into a repo |
+| `check` | Inspect a file or folder. Get incidents, an ID and an HTML report. |
+| `scan` | Review a folder or pull recent calls from Vapi, Retell or Twilio. |
+| `pin` | Save a talk-over or barge-in as a contract under `contracts/`. |
+| `prove` | Re-score contracts or replay callers against an agent. |
+| `init` | Add checks and a CI workflow to a repo. |
 
-Exit codes: 0 pass, 1 a failure was found, 2 refused (`ok: false`).
+Depending on registered commands, the server also offers `scenario`, `simulate`,
+`judge`, `redteam`, `load`, `improve`, `monitor` and `ui`.
 
-## License
+Tools take JSON arguments. The core tools run the CLI with `--format json`.
+Check `exit_code` in
+`{ok, exit_code, command, result, stderr}`: **0** means success, **1** a failed check
+with `ok: true`, **2** refusal or invalid input with `ok: false`. Read `stderr` for details.
 
-MIT.
+Local timing needs no API key. [Remote targets, paid calls and alerts](https://github.com/attenlabs/hotato/blob/main/AGENTS.md#mcp-tools) require opt-in. Check your client's data policy before sharing results.
+Reports and contracts can contain audio. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling) · [Network access](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md) · [MIT license](https://github.com/attenlabs/hotato/blob/main/LICENSE)
