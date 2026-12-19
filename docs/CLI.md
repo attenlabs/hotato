@@ -35,7 +35,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`import`](#hotato-import) | Read a vendor's exported tests (a file or directory you already hold: |
 | [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
-| [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
+| [`judge`](#hotato-judge) | Measure WER and CER from text, check deterministic assertions or run model-judged rubrics on a transcript. |
 | [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
@@ -435,19 +435,20 @@ hotato ingest --stack vapi --event payload.json
 
 ## hotato judge
 
-Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
+Measure WER and CER from text, check deterministic assertions or run model-judged rubrics on a transcript. Rubrics (task completion, hallucination against a knowledge file, sentiment) are model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
 
-Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
+Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`, `judge accuracy`.
 
 Exit codes:
 
 - `0`: completed (rubrics advisory by default)
-- `1`: assertion failure or gated rubric failure
+- `1`: assertion failure, gated rubric failure or accuracy limit missed
 - `2`: unusable input or judge unavailable
 
 Example:
 
 ```bash
+hotato judge accuracy --reference correct.txt --transcript heard.json --max-wer 0.1
 hotato judge run --pack task-completion --transcript call.json
 hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
 ```
@@ -618,7 +619,7 @@ hotato scenario validate tests
 
 ## hotato simulate
 
-Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (never real, never merged into a real bucket). The render path is offline: no live agent, no TTS, no network. A SEEDED REPLAY is byte-identical (the produced transcript is content-hashed); different seeds differ only where the scenario allows (probabilistic backchannels). Each produced conversation is checked for faithfulness to its scenario -- a bad rendering is reported as SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. --repetitions expands the variation matrix and reports Reliability (pass@1 / pass@k / pass^k); pass^k == pass@1 for this deterministic caller (zero variance by construction). No overall_score anywhere. --chat URL drives the same scripted turn plan at YOUR live chat agent over HTTP (localhost by default; --egress-opt-in for a non-local URL) and writes the timestamped transcript.
+Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (never real, never merged into a real bucket). The render path is offline: no live agent, no TTS, no network. A SEEDED REPLAY is byte-identical (the produced transcript is content-hashed); different seeds differ only where the scenario allows (probabilistic backchannels). Each produced conversation is checked for faithfulness to its scenario -- a bad rendering is reported as SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. Offline scenarios may declare tool_call and state assertions, measured from the simulated trace and mock_backend. --repetitions expands the variation matrix and reports Reliability (pass@1 / pass@k / pass^k); pass^k == pass@1 for this deterministic caller (zero variance by construction). No overall_score anywhere. --chat URL drives the same scripted turn plan at YOUR live chat agent over HTTP (localhost by default; --egress-opt-in for a non-local URL) and writes the timestamped transcript.
 
 Arguments: `scenario`.
 

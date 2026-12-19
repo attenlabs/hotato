@@ -118,3 +118,33 @@ def _has_codec(av, name):
         return True
     except Exception:
         return False
+
+
+def test_decode_rejects_truncated_wav_before_publish(tmp_path):
+    src = tmp_path / 'session.wav'
+    dst = tmp_path / 'kept' / 'call.wav'
+    src.write_bytes(b'RIFF')
+    with pytest.raises(ValueError, match='WAV'):
+        hl.decode_to_wav(str(src), str(dst))
+    assert not dst.exists()
+
+
+def test_pyav_output_bound_counts_frames(tmp_path, monkeypatch):
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    src = tmp_path / 'session.ogg'
+    src.write_bytes(b'OggS')
+    dst = tmp_path / 'kept' / 'call.wav'
+    stream = SimpleNamespace(codec_context=SimpleNamespace(channels=2, sample_rate=48000))
+    frame = SimpleNamespace(samples=2**31, sample_rate=48000)
+    container = SimpleNamespace(streams=SimpleNamespace(audio=[stream]),
+                                decode=lambda _: iter([frame]))
+    fake = SimpleNamespace(open=lambda *a, **kw: nullcontext(container),
+                           AudioResampler=lambda **kw: SimpleNamespace(
+                               resample=lambda f: pytest.fail('oversized frame')))
+    monkeypatch.setitem(sys.modules, 'av', fake)
+    with pytest.raises(ValueError):
+        hl.decode_to_wav(str(src), str(dst))
+    assert not dst.exists()

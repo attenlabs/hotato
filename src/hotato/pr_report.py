@@ -39,6 +39,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import _markdown as _md
 from . import attribution as _attribution
 from .errors import open_regular
 
@@ -81,11 +82,7 @@ _AMBER = frozenset({INCONCLUSIVE, REFUSED, NOT_SCORABLE})
 _STATUS_ORDER = (FAIL, TAMPERED, ERROR, REFUSED, NOT_SCORABLE, INCONCLUSIVE,
                  PASS)
 
-# GitHub rejects an issue comment above 65,536 characters. The row cap keeps a
-# large run readable; the byte budget is the hard backstop under the limit.
 DEFAULT_MAX_ROWS = 25
-_MAX_BODY_CHARS = 60000
-_CELL_CAP = 160
 
 
 def _class(status: str) -> str:
@@ -100,30 +97,8 @@ def _class(status: str) -> str:
 # Markdown safety
 # ---------------------------------------------------------------------------
 
-# Markdown punctuation a result-file value could use to open a link, an
-# image, emphasis, or strikethrough. Each is backslash-escaped, which
-# CommonMark and GitHub honour for any ASCII punctuation.
-_MD_PUNCT = frozenset("\\[]()!*_~")
-
-
-def _cell(value: Any, cap: int = _CELL_CAP) -> str:
-    """One table cell or inline phrase read off a result file, rendered as
-    inert text: whitespace collapsed, backticks dropped, ``&`` ``<`` ``>``
-    entity-escaped, Markdown link, image and emphasis punctuation
-    backslash-escaped, pipes escaped, and ``@``, ``://`` and ``www.``
-    neutralised so a value can never break the table, inject markup, render a
-    link or an image, autolink a URL, or mention a user from the comment."""
-    text = " ".join(str("" if value is None else value).split())
-    if len(text) > cap:
-        text = text[: cap - 3].rstrip() + "..."
-    text = (text.replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;").replace("`", "'"))
-    text = "".join("\\" + ch if ch in _MD_PUNCT else ch for ch in text)
-    # ``|`` breaks a table row; ``@`` mentions a user or autolinks an email;
-    # ``://`` and ``www.`` are where GitHub's bare-URL autolinks start.
-    text = re.sub(r"(?i)\bwww\.", lambda m: m.group(0)[:3] + "&#46;", text)
-    return (text.replace("|", "\\|").replace("@", "&#64;")
-            .replace("://", "&#58;//"))
+def _cell(value: Any, cap: int = 160) -> str:
+    return _md.text(value, cap=cap, strict=True)
 
 
 _SAFE_URL_RE = re.compile(
@@ -137,17 +112,11 @@ def safe_url(value: Any) -> Optional[str]:
     backslashes), else ``None``."""
     if not isinstance(value, str) or len(value) > 2000:
         return None
-    return value if _SAFE_URL_RE.match(value) else None
+    return value if _SAFE_URL_RE.fullmatch(value) else None
 
 
 def _code(value: Any, cap: int = 120) -> str:
-    """An identifier as inline code. Inside a code span GitHub renders no
-    mention and no markup, so only the backtick and the pipe need care."""
-    text = " ".join(str("" if value is None else value).split())
-    if len(text) > cap:
-        text = text[: cap - 3] + "..."
-    text = text.replace("`", "'").replace("|", "\\|")
-    return f"`{text}`" if text else "`?`"
+    return _md.code(value, cap)
 
 
 def _sec(value: Any) -> Optional[str]:
@@ -640,7 +609,7 @@ def _diff_section(head_units: Sequence[Dict[str, Any]],
         title += f" ({_code(base_label, 80)})"
     lines = [title, ""]
     if base_doc is None:
-        lines.append(base_note or "No base result was supplied, so there is"
+        lines.append(_md.text(base_note) or "No base result was supplied, so there is"
                      " nothing to compare against.")
         lines.append("")
         return lines
@@ -815,7 +784,7 @@ def render_pr_report(
         md.append("Reproduce locally:")
         md.append("")
         md.append("```bash")
-        md.append(" ".join(str(reproduce).split()).replace("`", "'"))
+        md.append(_md.line(reproduce).replace("`", "'"))
         md.append("```")
         md.append("")
     md.append("<sub>Deterministic checks decide this verdict; it re-renders"
@@ -823,10 +792,4 @@ def render_pr_report(
               " updated in place on every run.</sub>")
     if _attribution.footer_markdown():
         md += ["", _attribution.footer_markdown()]
-    body = "\n".join(md) + "\n"
-    if len(body) > _MAX_BODY_CHARS:
-        cut = body[:_MAX_BODY_CHARS]
-        cut = cut[: cut.rfind("\n") + 1]
-        body = (cut + "\n_Truncated to stay under the pull-request comment"
-                " size limit; the machine result JSON is complete._\n")
-    return body
+    return _md.comment(md)

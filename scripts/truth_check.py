@@ -590,13 +590,22 @@ def report(results, stream=sys.stdout):
 
 
 def step_summary(results, path):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+    try:
+        from hotato._markdown import text
+    finally:
+        sys.path.pop(0)
+
     with open(path, "a", encoding="utf-8") as fh:
         fh.write("## Truth check\n\n| check | result | reason |\n|---|---|---|\n")
         for r in results:
-            fh.write(f"| {r.name} | {r.status} | {r.reason.replace('|', '/')} |\n")
+            fh.write(f"| {text(r.name)} | {text(r.status)} | {text(r.reason)} |\n")
         for r in results:
             if r.status == "FAIL" and r.details:
-                fh.write(f"\n### {r.name}\n\n" + "\n".join(f"- {d}" for d in r.details[:60]) + "\n")
+                fh.write(f"\n### {text(r.name)}\n\n")
+                for detail in r.details[:60]:
+                    # Prose separators in bullets are not table delimiters.
+                    fh.write("- " + text(detail).replace(r" \| ", " | ") + "\n")
 
 
 def main(argv=None):

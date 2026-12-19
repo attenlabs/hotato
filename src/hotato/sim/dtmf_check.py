@@ -54,6 +54,7 @@ def decode(samples: List[float], rate: int, *, frame_ms: int = 40, min_ms: int =
 
 def decode_wav(path: str) -> Tuple[List[Tuple[str, float]], int]:
     from hotato import errors as _errors
+    from hotato.audioin import InvalidWav
 
     try:
         with _errors.wav_read(path) as w:
@@ -61,7 +62,7 @@ def decode_wav(path: str) -> Tuple[List[Tuple[str, float]], int]:
                 raise ValueError(f"{path}: expected 16-bit PCM")
             ch, rate = w.getnchannels(), w.getframerate()
             raw = w.readframes(w.getnframes())
-    except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
+    except (wave.Error, EOFError, struct.error, RuntimeError, InvalidWav) as exc:
         # a non-WAV, empty or truncated file: bad input (exit 2), never a traceback
         raise ValueError(
             f"{path!r} is not a readable WAV ({str(exc) or 'no RIFF/WAVE header'}). "

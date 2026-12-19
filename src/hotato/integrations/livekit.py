@@ -46,11 +46,12 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-import subprocess
+import tempfile
 import wave
 from typing import Any, Optional, Union
 
-from ..errors import open_regular
+from .. import audioin
+from ..errors import open_regular, require_regular_file
 from ..turn_checks import TurnTakingReport, check_recording
 
 __all__ = [
@@ -121,53 +122,66 @@ def recording_path(session_or_path: Union[str, "os.PathLike[str]", Any]) -> str:
 def _decode_with_av(src: str, dst: str, sample_rate: int) -> None:
     import av  # livekit-agents depends on PyAV
 
-    with av.open(src) as container:
+    limit = audioin._decode_limit(os.path.getsize(src))
+    # LiveKit records Ogg Opus. Do not probe arbitrary input protocols.
+    with open_regular(src) as fh, av.open(fh, format="ogg") as container:
+        if not container.streams.audio:
+            raise ValueError("LiveKit recording has no audio stream")
         stream = container.streams.audio[0]
         channels = stream.codec_context.channels
-        if channels < 2:
-            raise ValueError(
-                f"{src!r} has {channels} channel; LiveKit's session recording "
-                "is two-channel (user ch0, agent ch1)")
+        audioin._check_layout(channels, stream.codec_context.sample_rate)
+        if channels != 2:
+            raise ValueError(f"{src!r} has {channels} channels; expected two-channel LiveKit audio")
         resampler = av.AudioResampler(format="s16", layout="stereo", rate=sample_rate)
         with wave.open(dst, "wb") as wf:
             wf.setnchannels(2)
             wf.setsampwidth(2)
             wf.setframerate(sample_rate)
-            for frame in container.decode(stream):
+            remaining = limit - 44
+
+            def emit(frame):
+                nonlocal remaining
                 for out in resampler.resample(frame):
+                    if not 0 < out.samples <= remaining // 4:
+                        raise ValueError("LiveKit decoded audio exceeds the WAV size limit")
+                    remaining -= out.samples * 4
                     wf.writeframes(out.to_ndarray().tobytes())
-            for out in resampler.resample(None):
-                wf.writeframes(out.to_ndarray().tobytes())
 
-
-def _decode_with_ffmpeg(src: str, dst: str, sample_rate: int) -> None:
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise RuntimeError(
-            "decoding the LiveKit recording needs PyAV (pip install "
-            "'hotato[livekit]') or ffmpeg on PATH")
-    subprocess.run(
-        [ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", src,
-         "-ac", "2", "-ar", str(sample_rate), "-c:a", "pcm_s16le", dst],
-        check=True,
-    )
+            for frame in container.decode(stream):
+                audioin._check_layout(channels, frame.sample_rate)
+                if not 0 < frame.samples <= min(1 << 20, limit // 4):
+                    raise ValueError("invalid LiveKit audio frame size")
+                emit(frame)
+            emit(None)
 
 
 def decode_to_wav(src: str, dst: str, *, sample_rate: int = DEFAULT_SAMPLE_RATE) -> str:
-    """Decode a recording (LiveKit writes Ogg Opus) to a 16-bit two-channel
-    WAV, channel order preserved. A ``.wav`` source is copied as is."""
-    parent = os.path.dirname(dst)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    if src.lower().endswith(".wav"):
-        shutil.copyfile(src, dst)
-        return dst
-    try:
-        import av  # noqa: F401
-    except ImportError:
-        _decode_with_ffmpeg(src, dst, sample_rate)
-    else:
-        _decode_with_av(src, dst, sample_rate)
+    """Decode a LiveKit Ogg Opus recording or copy a valid WAV. Publish only
+    complete files; do not follow existing output links."""
+    require_regular_file(src)
+    audioin._check_layout(2, sample_rate)
+    parent = os.path.dirname(dst) or "."
+    os.makedirs(parent, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=parent) as stage:
+        tmp = os.path.join(stage, "session.wav")
+        if src.lower().endswith(".wav"):
+            with audioin._open_wav(src) as wf:
+                while wf.readframes(4096):  # also check float samples
+                    pass
+            shutil.copyfile(src, tmp)
+        else:
+            try:
+                import av  # noqa: F401
+            except ImportError:
+                audioin.ffmpeg_to_wav(src, "Ogg", stage, "session.wav", stereo_rate=sample_rate)
+            else:
+                try:
+                    _decode_with_av(src, tmp, sample_rate)
+                except (OSError, EOFError, OverflowError, wave.Error) as exc:
+                    raise ValueError(f"could not decode LiveKit audio {src!r}") from exc
+        with audioin._open_wav(tmp):
+            pass
+        os.replace(tmp, dst)
     return dst
 
 

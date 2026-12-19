@@ -948,14 +948,14 @@ def render_html(result: Dict[str, Any]) -> str:
     body = [f"<h1>hotato test run</h1><p class='m'>{e(result['agent']['stack'])}:"
             f"{e(result['agent']['id'])} &middot; judge {e(result['judge']['provider'])}/"
             f"{e(result['judge']['model'])} &middot; {e(result['started_at'])}</p>",
-            f"<p>{s['cases']} case(s), mean pass rate {s['pass_rate']:.0%}, "
-            f"{s['pass_all']} passed every repeat.</p>"]
+            f"<p>{e(str(s['cases']))} case(s), mean pass rate {s['pass_rate']:.0%}, "
+            f"{e(str(s['pass_all']))} passed every repeat.</p>"]
     for c in result["cases"]:
         cls = "pass" if c["pass_all"] else "fail"
         body.append(f"<div class='card'><h2><span class='{cls}'>"
                     f"{'PASS' if c['pass_all'] else 'FAIL'}</span> {e(c['name'])}</h2>"
                     f"<p class='m'>Goal: {e(c['goal'])}<br>Persona: {e(c['persona'])}</p>"
-                    f"<p>{c['passed']}/{c['repeats']} runs passed (pass rate "
+                    f"<p>{e(str(c['passed']))}/{e(str(c['repeats']))} runs passed (pass rate "
                     f"{c['pass_rate']:.0%}).</p><table><tr><th>Criterion</th>"
                     "<th>Pass rate</th></tr>")
         for cr in c["criteria"]:
@@ -969,7 +969,7 @@ def render_html(result: Dict[str, Any]) -> str:
             if r["error"]:
                 body.append(f"<p class='fail'>{e(r['error'])}</p>")
             for t in r["transcript"]:
-                body.append(f"<p><b class='{t['role']}'>{t['role']}</b> "
+                body.append(f"<p><b class='{e(t['role'])}'>{e(t['role'])}</b> "
                             f"<span class='m'>{t['t']:.1f}s</span> {e(t['text'])}</p>")
             if r["verdicts"]:
                 body.append("<table><tr><th>Criterion</th><th>Verdict</th>"

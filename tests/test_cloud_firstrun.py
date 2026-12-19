@@ -499,3 +499,26 @@ def test_webhook_call_without_a_recording_joins_the_monitor_retry_queue(tmp_path
     assert stored(app, b.pid) == {}
     pending = monitor_row(app, b.pid).state["pending"]
     assert pending["vc-1"]["attempts"] == 1 and pending["vc-1"]["agent_id"] == "asst-1"
+
+
+def test_login_says_how_to_get_back_in_after_a_forgotten_password():
+    from fastapi.testclient import TestClient
+
+    html = TestClient(make_app()).get("/login").text
+    assert "Forgot your password?" in html
+    assert "hotato cloud admin reset-user EMAIL --set-password" in html
+
+
+def test_favicon_is_served_and_linked():
+    from fastapi.testclient import TestClient
+
+    c = TestClient(make_app())
+    r = c.get("/favicon.ico")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert '<link rel="icon" href="/favicon.svg"' in c.get("/login").text
+
+
+def test_empty_calls_page_offers_upload():
+    b = owner(make_app())
+    html = b.c.get(f"/p/{b.pid}/calls").text
+    assert f'href="/p/{b.pid}/upload"' in html

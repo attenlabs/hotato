@@ -10,9 +10,12 @@ FILE: README.md
 
 **Your voice agent talks over people. hotato has the timestamps.**
 
-An offline CLI that turns voice agent interruptions in two-channel audio into CI tests.
+Find where a voice agent talks over a caller or ignores an interruption.
+Pin it as a test, then prove the fix in CI. Open source, offline.
 
 <img src="docs/media/hotato-check-demo.gif" alt="hotato finds a missed interruption, suggests a Vapi setting, pins the call, then replays the caller against an agent that stops talking" width="900">
+
+**Try it now.** No account, API key or recording needed:
 
 ```bash
 uvx hotato check --demo --brief
@@ -31,17 +34,19 @@ Two seconds into the [scripted call](src/hotato/data/demo/failing/scenarios/fd-0
 the caller says “Stop, I did not agree to the warranty.” The agent keeps reading the total.
 The words alone don't tell you they spoke over each other for **2.48 seconds**.
 
-The bundled demo needs no account, API key or recording. `uvx` fetches the package on first use.
+`uvx` comes with [uv](https://docs.astral.sh/uv/) and fetches the package on first use.
+Without uv, run `pip install hotato` and then `hotato check --demo --brief`.
 Scoring runs locally, without an LLM.
 
+**Next:** [Quickstart](#quickstart) to use your own call · [Docs](docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](examples/README.md) · [Coding agents](#pass-it-to-your-coding-agent)
+
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
+[![Glama](https://glama.ai/mcp/servers/attenlabs/hotato/badges/score.svg)](https://glama.ai/mcp/servers/attenlabs/hotato)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP-registry-ff5a1f?style=flat-square&labelColor=0d1117&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0/servers/io.github.attenlabs%2Fhotato/versions/latest)
 [![Agent Skills](https://img.shields.io/badge/agent%20skills-5-ff5a1f?style=flat-square&labelColor=0d1117&logo=claude&logoColor=white)](https://github.com/attenlabs/hotato/tree/main/skills)
-
-[Quickstart](#quickstart) · [Docs](docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](examples/README.md) · [Coding agents](#pass-it-to-your-coding-agent)
 
 ## Highlights
 
@@ -89,6 +94,7 @@ Run the demo in an empty directory so its contract stays separate from yours.
 
    Check the [channel order](docs/CHANNELS.md) first: caller left, agent right by default.
    If the caller is on the right, add `--caller-channel right`.
+   WAV and RF64 read natively; MP3, M4A, FLAC and Ogg need `ffmpeg`. See [formats and limits](docs/GETTING-STARTED.md#recording-formats-and-limits).
 
 4. **Pin.** Use the `pin:` ID from the demo or a talk-over or barge-in on your own call.
 
@@ -136,10 +142,10 @@ Run the demo in an empty directory so its contract stays separate from yours.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.8.0
+         - uses: attenlabs/hotato@v2.9.0
            with:
              contracts: contracts/
-             hotato-version: 2.8.0
+             hotato-version: 2.9.0
    ```
 
    [Full walkthrough and output](docs/GETTING-STARTED.md) · [Action inputs](action.yml) · [CI setup](docs/CI.md)
@@ -487,8 +493,8 @@ tracks carry the same audio is refused as NOT SCORABLE (exit 2), because caller
 and agent cannot be told apart. Check a file before you score it with
 `hotato check call.wav --trust-only`.
 
-WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which
-must be installed.
+WAV and RF64 read natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`,
+which must be installed. See [recording formats and limits](#recording-formats-and-limits).
 
 hotato assumes the caller is the left channel (0). If your stack records the
 caller on the right, add `--caller-channel right`; the report warns when a
@@ -578,10 +584,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.8.0
+      - uses: attenlabs/hotato@v2.9.0
         with:
           contracts: contracts/
-          hotato-version: 2.8.0
+          hotato-version: 2.9.0
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
@@ -615,6 +621,58 @@ On a hosted Retell agent, `prove` re-scores the recording, so the gate stays red
 until a new one is scored: make the change, place the call again, pull it
 (`hotato scan --from retell --call-id <new id>`) and follow
 [`RECAPTURE.md`](RECAPTURE.md).
+
+## Recording formats and limits
+
+Pass a finished, regular file, not a pipe. A recording saved by a streaming
+recorder is fine. Hotato reads **8 kHz telephone audio** directly, including
+G.711 mu-law and A-law. It skips unfamiliar recorder and editor chunks, even
+after a **sized** audio chunk. You do not have to strip the tags first.
+
+These are built-in limits, not CLI options. On bad input, `check FILE` and
+`scan --stereo FILE` give a reason and exit 2. `analyze` lists the file as
+skipped; the self-hosted upload reports it as unreadable. Hotato does not
+score a prefix of a file that exceeds a limit.
+
+| WAV limit | Default | What happens outside it |
+| :-- | :-- | :-- |
+| Sample rate | 100 to 192,000 Hz inclusive | Refused. Below 100 Hz a single sample lasts longer than the default 10 ms measurement step. The upper bound limits window and resampling work. |
+| Channels | 1 to 32 | Refused. Two distinct tracks are needed to attribute talk-over. |
+| Sample format | PCM 8/16/24/32 bits, float 32/64 bits, G.711 8 bits; these also work in supported extensible WAVs | Unsupported widths/codecs, incorrect bytes per frame, NaN and infinities are refused. |
+| Structure and lengths | One `fmt ` before one `data`, at least one complete audio frame, chunks inside the recording | Missing or repeated audio chunks, partial frames and lengths past the container or file are refused. See the placeholder rules below. |
+| Top-level chunk count (`_MAX_WAV_CHUNKS`) | 1,024 per file, including `fmt `, `data`, `ds64` and empty tags | Refused before reading the next chunk header. |
+| Metadata (`_MAX_METADATA_BYTES`) | 16 MiB total of all non-`data` payloads, including `fmt `, `ds64` and odd-byte padding; headers count separately above | Refused before reading or skipping the payload that crosses the budget. Audio does not use this budget. |
+| RF64 size table | One leading `ds64`, at least 28 bytes, at most 1,024 optional 12-byte entries, all within that chunk | Missing, truncated, repeated or inconsistent size information is refused. A nonzero sample count must match the complete frames. |
+
+**Streamed RIFF/WAVE:** `0` and `0xFFFFFFFF` in the RIFF size mean use the
+actual file length. Either marker in the `data` size means that audio runs
+to the end of the recording. A recorder that left the RIFF length at the
+end of the header is also supported. Otherwise a concrete RIFF boundary
+still applies. With an open-ended `data` chunk every remaining byte inside
+that boundary is audio, so finalize the lengths before appending metadata.
+An empty body is still refused. **RF64** uses the 64-bit sizes in `ds64`
+instead of guessing from the end of the file.
+
+### Conversion and upload limits
+
+Compressed files are decoded locally to a temporary PCM16 WAV. If conversion
+fails or hits a limit, the temporary file is discarded. The decoded WAV must
+pass the same checks as a native recording. The conversion budget is not a
+file-size cap on native WAV or RF64.
+
+| Limit | Default | What happens outside it |
+| :-- | :-- | :-- |
+| Decoded WAV (`_decode_limit`) | Smaller of 1 GiB and `64 KiB + 512 × input bytes` | ffmpeg output **at or above** this size is refused, even when the decoder reports success. |
+| ffmpeg input | Local files only; FLAC, Ogg/Opus, MP3, AAC, MOV/MP4/M4A/3GP, Matroska/WebM, ASF/WMA, AMR, CAF and AIFF; 8 streams maximum, first audio stream only | Other demuxers, playlists, network inputs and excess streams are refused. |
+| ffmpeg resources | 32 MiB per allocation (`-max_alloc`), 1,048,576 samples (`-max_samples`), one decoder thread and one filter thread | Decoder errors stop conversion. These settings do not cap total process memory. |
+| ffmpeg timeout | 10 seconds per MiB of input, minimum 60 seconds, maximum 900 seconds | The process is stopped and the recording refused. |
+| LiveKit PyAV path | Two-channel Ogg; at most `min(1,048,576, decoded budget in bytes / 4)` samples per input frame; stereo PCM16 output including its 44-byte header must fit the decoded budget | Invalid or oversized frames stop conversion. |
+| Joining separate tracks | Two mono PCM16 views at the same rate; `36 + 4 × frames` must fit a 32-bit RIFF size (4,294,967,295 bytes) | The pair cannot be merged. |
+| Self-hosted upload | 10 recordings per request, 100 MiB per recording, 250 MiB per request body | Excess count or body size rejects the request; an oversized recording is not scored. |
+
+For a readable file in an unsupported format, export a plain WAV locally,
+for example `ffmpeg -i input -map 0:a:0 -ar 16000 -c:a pcm_s16le call.wav`.
+For a truncated recording, retrieve the complete original instead.
 
 ## Reference
 
@@ -665,8 +723,10 @@ hotato check: call.wav  (12.0s, 2 channels, stereo)
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 
-WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
+WAV and RF64 read natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
+See [recording formats and limits](GETTING-STARTED.md#recording-formats-and-limits)
+for streamed headers, metadata budgets and conversion limits.
 Scoring runs offline; hotato connects only to services you configure. `hotato check`
 with no recording prints the quick start on the bundled rendered example.
 
@@ -1374,12 +1434,16 @@ the SAME `assert.v1` engine and reports it as a per-contract
 `{role, text, start, end}` turns, or hotato's own `{"segments": [...]}`
 shape) to give transcript context to `phrase`/`pii`/`policy`
 assertions; `tool_call` assertions read the bundle's own attached trace
-(`traces/voice_trace.jsonl`) if one exists. Missing context reports
-`INCONCLUSIVE`. A deterministic FAIL contributes to the batch's nonzero
+(`traces/voice_trace.jsonl`) if one exists. A `mock_backend` can replay
+that trace into an in-memory sandbox for `state` assertions. See the
+[worked booking example](SIMULATE.md#check-tool-calls-and-final-mock-state).
+`--replay` scores new audio, so the old trace is not evidence for that run.
+Missing context reports `INCONCLUSIVE` (`inconclusive_policy: refuse`
+gates this as exit 2). A deterministic FAIL contributes to the batch's nonzero
 exit code exactly like a timing regression; the batch result also
 carries a separate `assertions_failed` count. See
 [`schema/assert.v1.json`](../src/hotato/schema/assert.v1.json) for the
-result shape and `hotato.assert_` for the five deterministic kinds.
+result shape and `hotato.assert_` for the deterministic kinds.
 
 ## Inspect
 
@@ -1553,11 +1617,11 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.8.0), pinned
+Composite Action since v1.4.0. Adopt the current release (v2.9.0), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.8.0
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.9.0
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -1579,7 +1643,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.8.0
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.9.0
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -1625,7 +1689,7 @@ selects what runs. Everything else is optional:
 | Value | Effect |
 |---|---|
 | `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.8.0` | `pip install --no-deps hotato==2.8.0` |
+| an exact version, e.g. `2.9.0` | `pip install --no-deps hotato==2.9.0` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -1714,7 +1778,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.8.0
+      - uses: attenlabs/hotato@v2.9.0
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -1738,7 +1802,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.8.0
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.9.0
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -1794,7 +1858,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.8.0"
+        run: python -m pip install "hotato==2.9.0"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
@@ -2138,7 +2202,7 @@ Options go in the query:
 `livekit:` with no URL uses `LIVEKIT_URL`. LiveKit Cloud is a remote target:
 `--agent livekit:wss://<project>.livekit.cloud --replay-allow-remote`.
 
-`--replay-timeout` (default 10 s) bounds the connection, the agent joining
+`--replay-timeout` (default 10 s, and 60 s for the first answer of a `cmd:` agent, which includes starting up) bounds the connection, the agent joining
 and its subscription. A worker that starts cold can need 30 s. If any of those
 does not happen, the agent leaves before the caller audio ends, or the agent
 sends no sound at all, the contract is reported not scorable (exit 1), with
@@ -4506,7 +4570,9 @@ stores and commands. Don't let other users change the tree during a run.
 `cmd:` agent and proposer values must match an entry in the operator's
 `HOTATO_MCP_COMMANDS` JSON array of complete `cmd:` strings. A `metrics`
 plugin runs Python, so list it there too, as `metrics:PATH` with the path
-exactly as the call gives it, inside the working directory. Selecting
+exactly as the call gives it, inside the working directory. Python files in
+a `hotato_metrics/` folder of the working directory, and installed metric
+packages, load without being listed when a check uses a custom metric. Selecting
 environment variables for load-test headers requires the CLI.
 
 The tool schemas give count and timeout limits. `since` covers at most
@@ -4989,7 +5055,7 @@ that reach a voice platform need the credentials `hotato connect` stores.
 | [`import`](#hotato-import) | Read a vendor's exported tests (a file or directory you already hold: |
 | [`improve`](#hotato-improve) | Each round a proposer (your coding agent via cmd:, the local model, or a value sweep) suggests a changed config; the suite runs against it; the better one is... |
 | [`ingest`](#hotato-ingest) | Parses a platform webhook payload for the call id or recording locator, fetches the dual-channel recording the way `hotato scan --from` does and lists candid... |
-| [`judge`](#hotato-judge) | Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. |
+| [`judge`](#hotato-judge) | Measure WER and CER from text, check deterministic assertions or run model-judged rubrics on a transcript. |
 | [`load`](#hotato-load) | Run a declared workload (closed concurrency or open arrival rate, with stages that ramp) and judge it against declared SLOs. |
 | [`mock`](#hotato-mock) | a local mock server for the tools your agent calls during a simulated call |
 | [`models`](#hotato-models) | list or pull local model weights (an Ollama model, Kokoro voices, Whisper) |
@@ -5389,19 +5455,20 @@ hotato ingest --stack vapi --event payload.json
 
 ## hotato judge
 
-Model-judged rubrics (task completion, hallucination against a knowledge file, sentiment) and deterministic assertions on a transcript. model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
+Measure WER and CER from text, check deterministic assertions or run model-judged rubrics on a transcript. Rubrics (task completion, hallucination against a knowledge file, sentiment) are model-judged (non-deterministic): kept apart from the timing verdicts of `hotato check`.
 
-Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`.
+Subcommands: `judge run`, `judge packs`, `judge calibrate`, `judge assert`, `judge assert-packs`, `judge accuracy`.
 
 Exit codes:
 
 - `0`: completed (rubrics advisory by default)
-- `1`: assertion failure or gated rubric failure
+- `1`: assertion failure, gated rubric failure or accuracy limit missed
 - `2`: unusable input or judge unavailable
 
 Example:
 
 ```bash
+hotato judge accuracy --reference correct.txt --transcript heard.json --max-wer 0.1
 hotato judge run --pack task-completion --transcript call.json
 hotato judge run --pack hallucination --transcript call.json --knowledge policy.md
 ```
@@ -5572,7 +5639,7 @@ hotato scenario validate tests
 
 ## hotato simulate
 
-Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (never real, never merged into a real bucket). The render path is offline: no live agent, no TTS, no network. A SEEDED REPLAY is byte-identical (the produced transcript is content-hashed); different seeds differ only where the scenario allows (probabilistic backchannels). Each produced conversation is checked for faithfulness to its scenario -- a bad rendering is reported as SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. --repetitions expands the variation matrix and reports Reliability (pass@1 / pass@k / pass^k); pass^k == pass@1 for this deterministic caller (zero variance by construction). No overall_score anywhere. --chat URL drives the same scripted turn plan at YOUR live chat agent over HTTP (localhost by default; --egress-opt-in for a non-local URL) and writes the timestamped transcript.
+Render a hotato.scenario.v1 file with a DETERMINISTIC scripted caller into one or more hotato.conversation.v1 artifacts, each labelled origin=simulated (never real, never merged into a real bucket). The render path is offline: no live agent, no TTS, no network. A SEEDED REPLAY is byte-identical (the produced transcript is content-hashed); different seeds differ only where the scenario allows (probabilistic backchannels). Each produced conversation is checked for faithfulness to its scenario -- a bad rendering is reported as SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. Offline scenarios may declare tool_call and state assertions, measured from the simulated trace and mock_backend. --repetitions expands the variation matrix and reports Reliability (pass@1 / pass@k / pass^k); pass^k == pass@1 for this deterministic caller (zero variance by construction). No overall_score anywhere. --chat URL drives the same scripted turn plan at YOUR live chat agent over HTTP (localhost by default; --egress-opt-in for a non-local URL) and writes the timestamped transcript.
 
 Arguments: `scenario`.
 
@@ -8049,8 +8116,10 @@ Nothing touches the network.
 | Variable | Needed for |
 | --- | --- |
 | `TELNYX_API_KEY` | every call (Bearer) |
-| `TELNYX_CONNECTION_ID` | Python `hotato.drive` only: the TeXML Application id the call is placed through |
-| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | Python `hotato.drive` only, not CLI options |
+| `TELNYX_CONNECTION_ID` | load tests that place calls through Telnyx: the TeXML Application id |
+| `connection_id` argument | the same id for Python `hotato.drive.place_call_telnyx`, which does not read the variable |
+| `to_number`, `from_number` arguments | Python `hotato.drive` only, not CLI options and not environment variables |
+| `HOTATO_DRIVE_OPT_IN=1` | the one environment variable `hotato.drive` reads: it refuses to place a billable call without it |
 
 Pull recordings you already have:
 
@@ -8331,9 +8400,63 @@ FILE: docs/JUDGE.md
 | Lane | Commands | Answer |
 |---|---|---|
 | Model-judged | `judge run`, `judge packs`, `judge calibrate` | a local model's verdict; labelled non-deterministic |
-| Deterministic | `judge assert`, `judge assert-packs` | same input, same answer |
+| Deterministic | `judge accuracy`, `judge assert`, `judge assert-packs` | measured word and character error rates or exact checks; same input, same answer |
 
 Model-judged results are never merged into the timing verdicts of `hotato check`, never blended into a score, and advisory unless you pass `--gate`.
+
+## Transcript accuracy: WER and CER
+
+Supply a correct transcript (the reference) and the transcript to check
+(the hypothesis). This measures differences **from text**. It does not
+transcribe audio, judge meaning, contact a model or change a timing verdict.
+
+```sh
+printf 'Book a car now.\n' > correct.txt
+printf '[{"role":"agent","text":"book a cab now"}]\n' > heard.json
+hotato judge accuracy --reference correct.txt --transcript heard.json --max-wer 0.1
+```
+
+```text
+Transcript accuracy (measured from text)
+WER 25.00% (1/4; S=1 D=0 I=0)  FAIL (max 0.1)
+  substitute ref[2]='car' hyp[2]='cab'
+CER 9.09% (1/11; S=1 D=0 I=0)
+  substitute ref[7]='r' hyp[7]='b'
+```
+
+One word out of four was wrong, above the 10% limit, so this exits **1**.
+Use `--max-wer`, `--max-cer` or both. Limits are finite non-negative
+fractions, compared before display rounding. Exit **0** if neither limit
+is exceeded (also with no limits), **2** for unusable input or limits.
+
+- Either file can be plain UTF-8 text. A `.json` file must contain a turn
+  array, `{"segments":[...]}` or `{"transcript":{"segments":[...]}}`.
+  All turns must have a string `text`. They are joined with spaces in file
+  order, ignoring speakers and timestamps. Compare the same speakers on both sides.
+- Both sides use Unicode case folding then NFC. Unicode punctuation
+  (category P, including apostrophes and hyphens) becomes spaces. Split on
+  runs of whitespace for words. Keep accents and symbols; `two` is not `2`.
+  For CER, concatenate the words without spaces and count Unicode code points.
+  Prefer CER for languages that don't separate words with spaces.
+- Each rate is `(substitutions + deletions + insertions) / reference length`
+  in its own units. Insertions can take a rate above 100%. An empty
+  hypothesis is all deletions. An empty reference after normalization has
+  no denominator and is refused (exit 2), even if both files are empty.
+- Each alignment minimizes Levenshtein edits independently. Match common
+  suffix then prefix first. Trace remaining ties from the end, preferring
+  a diagonal step, then deletion, then insertion.
+
+`--format json` gives `wer` and `cer` with numeric `rate`, counts, lengths
+and ordered `differences`. Indices are zero-based in the normalized sequences.
+A missing side is `null` (`None` in text); its index is the gap before that
+position or at the end. **Differences can contain private transcript text.**
+Two hours of speech (about 120,000 characters a side) takes tens of seconds.
+The limit is 150,000 by 150,000 characters, or 1,000,000 in all, spaces left
+out, counted from the first difference to the last. A longer comparison exits
+**2** before the work starts: compare shorter parts.
+
+The MCP `judge` tool takes `action: "accuracy"`, `reference` and `transcript`
+file paths, and optional `max_wer` and `max_cer`.
 
 ## What it judges
 
@@ -11324,6 +11447,13 @@ server what the proxy sends:
 | `HOTATO_CLOUD_PROXY_SECRET` | a shared secret (16+ characters) the proxy sends in `X-Hotato-Proxy-Secret`; requests that carry it are counted from `X-Hotato-Client-IP` (else `CF-Connecting-IP`) |
 | `HOTATO_CLOUD_PUBLIC_URL` | the `https://` address the proxy serves |
 
+Behind a TLS proxy, set `HOTATO_CLOUD_PUBLIC_URL` or `HOTATO_CLOUD_TRUST_PROXY=true`
+before you update. Sign-in and every other form compare the scheme, host and port
+of the browser's `Origin` with the address the server sees. Without either setting
+the server sees `http`, the browser sends `https`, and every form answers 403
+"cross-origin form post refused". With `HOTATO_CLOUD_TRUST_PROXY=true` the proxy
+must also pass on `X-Forwarded-Proto: https` and the original `Host`.
+
 The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
 and the audit log record.
 
@@ -11797,7 +11927,9 @@ deterministic scripted caller into one or more **conversation artifacts**
 (`hotato.conversation.v1`), each labelled `origin=simulated`. Fully
 offline, scripted-caller only -- the deterministic input side of a
 simulation: the ground truth a caller holds, the caller's scripted turns,
-the environment, and an optional variation matrix.
+the environment, and an optional variation matrix. You can also
+[check tool calls and final mock state](#check-tool-calls-and-final-mock-state)
+against a scripted agent or replay a real tool-mock log.
 
 Use it to build the regression foundation you want before any generative
 caller: a fixed `(scenario, seed)` reproduces the transcript byte-for-byte
@@ -12210,8 +12342,8 @@ and variable substitution applies to the branch lines too.
 
 | Exit | Meaning |
 |---|---|
-| `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering (and, under `--matrix --conversation-test`, every scored aggregate passed); with `--chat`, every scripted turn was driven and the transcript written |
-| `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or, under `--matrix --conversation-test`, a scored aggregate FAILed |
+| `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering and any inline checks or scored aggregate passed under the selected policy; with `--chat`, every scripted turn was driven and the transcript written |
+| `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or an inline assertion or scored aggregate failed |
 | `2` | usage error / unusable input: `--audio` without `--out`, or a missing TTS engine, voice file or extra; a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
 
 ## Build a persona
@@ -12260,6 +12392,97 @@ calls from the spec's seeded generator, so the same spec and request order give
 the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
+
+## Check tool calls and final mock state
+
+Save this as `booking.json`. The caller asks for a seat. The mock agent
+looks it up and books it. The backend copies the **actual** seat argument
+into a booking, independently of the expected seat in the test.
+
+```json
+{
+  "kind": "hotato.scenario", "version": 1, "id": "booking",
+  "goal": {"type": "book", "target": "seat B-42"},
+  "caller": {"script": [{"say": "Book seat B-42."}]},
+  "agent_mock": {"tools": [
+    {"name": "find"}, {"name": "book", "arguments": {"seat": "B-42"}}
+  ]},
+  "mock_backend": {"on_call": {
+    "book": {"booking": {"seat": {"$arg": "seat"}, "confirmed": true}}
+  }},
+  "assertions": {"version": 1, "assertions": [
+    {"id": "once", "kind": "tool_call", "name": "book", "count": 1,
+     "args_match": {"seat": "^B-[0-9]+$"}},
+    {"id": "flow", "kind": "tool_call", "require_order": ["find", "book"]},
+    {"id": "saved", "kind": "state", "resource": "booking",
+     "expect": {"$.seat": "B-42", "confirmed": true}}
+  ]}
+}
+```
+
+`hotato simulate booking.json` (exit 0, first five lines):
+
+```text
+hotato simulate: booking -- 1 run(s), origin=simulated (never real)
+  run 1: seed=0 00af48f29b4c sim=ok
+      PASS once measured expected={"args_match":{"seat":"^B-[0-9]+$"},"count":1,"name":"book"} actual={"arguments":[{"seat":"B-42"}],"count":1}
+      PASS flow measured expected={"require_order":["find","book"]} actual={"order":["find","book"]}
+      PASS saved measured (mock) expected={"$.seat":"B-42","confirmed":true} actual={"$.seat":"B-42","confirmed":true}
+```
+
+Change only the `book` argument to `B-43`: the pattern and order still pass,
+but `saved` fails with the observed seat and the command exits 1. A malformed
+rule (for example `count: -1` or a broken regex) is refused before scoring (2).
+
+- `tool_call` counts attempts, including errors. Without `count` it needs at
+  least one match. Use `count: 0` to forbid a call, an integer for an exact
+  count, or `{"min": 1, "max": 3}` for inclusive bounds (either can be omitted).
+  `require_order` is a subsequence of trace names, not necessarily adjacent.
+  `never_before: {tool: book, until: find}` forbids even one premature booking.
+- Use one argument matcher per rule. `args_equal: {seat: B-42}` matches the
+  entire JSON object. `args_subset: {seat: B-42}` allows extra top-level
+  fields; each requested value is compared as JSON, including nested values.
+  `args_match` searches each named string with a Python regular expression.
+  Counts apply **after** filtering. Add an unfiltered count to catch extra calls.
+- `mock_backend.state` optionally seeds one object per resource. `on_call`
+  patches fields in trace order, last write wins. Each field is a literal or
+  `{"$arg":"name"}`. A missing key in a known argument object cancels that
+  update. Failed calls do not write. Each run gets a fresh sandbox. The same
+  `mock_backend` in a `hotato.toolmock.v1` spec updates `ToolMock.state` on
+  HTTP 2xx. Use the older `agent_mock.state` for static snapshots instead,
+  not both. `state.expect` paths are relative to a resource, e.g.
+  `$.details.tickets[0].paid` (`$.` optional). Missing is not JSON null.
+- `--format json` and MCP `simulate` (run or matrix) expose the `assert.v1`
+  envelope at `runs[].assertions`. These are measured checks of **simulated**
+  evidence, not a model judgment or proof of a live backend write. Keep local
+  reports private: they include expected and actual application values.
+  `--chat` has no tool trace and refuses these checks.
+- Put the same `assertions` and `mock_backend` blocks in `contract.json` to
+  replay the **attached trace** during frozen verification. The PR comment
+  shows statuses and counts, not payloads. With no trace or insufficient
+  evidence a check can be INCONCLUSIVE. In particular, `contract verify
+  --replay` exchanges audio, not a fresh trace: it cannot credit a new agent
+  for a previous agent's actions. Inline scenarios default to
+  `inconclusive_policy: refuse` (2); contracts default to `report`. With
+  `--matrix --conversation-test`, inline rules join the deterministic lane;
+  use distinct ids and the conversation test's policy.
+
+### Check requests from your agent instead of the script
+
+Point your agent's tools at `hotato mock serve` as above, using the same
+tool names and `mock_backend` in the server spec. Use a **fresh log for one
+call**: the server appends, and the log does not separate sessions. Then run:
+
+```sh
+hotato mock calls calls.jsonl --scenario booking.json --format json
+```
+
+This replays the log in file order without calling the agent again. It ignores
+`agent_mock` entirely. The scenario supplies the checks and backend rules;
+the log supplies the requests and HTTP statuses. Failed requests count as
+attempts but only 2xx responses update mock state. The `assertions` envelope
+sits alongside the original call counts. This checks the simulated backend,
+not a production database.
 
 ## Record runs in the results store
 
@@ -12866,8 +13089,8 @@ FILE: docs/TRANSCRIBE.md
 # Read a transcript next to the score: `hotato.run_single(..., transcribe=True)`
 
 Hotato's gold reference is a deterministic **energy VAD**: `did_yield`,
-`talk_over_sec`, and `seconds_to_yield` come from frame energy alone, and
-every published number is computed that way. The opt-in `[transcribe]`
+`talk_over_sec`, and `seconds_to_yield` come from frame energy alone.
+The opt-in `[transcribe]`
 extra runs an off-the-shelf speech-to-text model over the same recording
 and returns plain text with per-segment timestamps -- so a reader, human or
 agent, sees WHAT was said next to WHEN the timing engine says it was said.
@@ -12883,9 +13106,10 @@ into it. It is reached from Python, through `hotato.run_single`.
   identically with or without `transcribe=True`; adding it produces
   byte-identical timing numbers, pinned by a test
   (`tests/test_transcribe.py`).
-- **Plain text, not a quality judgment.** The transcript reports what was
-  said, not how well: plain text and timestamps only -- no WER, accuracy,
-  or quality number, anywhere in hotato.
+- **Plain text, not a quality judgment.** Attaching a transcript does not
+  score it. If you have reference text, compare it with the saved JSON using
+  [`hotato judge accuracy`](JUDGE.md#transcript-accuracy-wer-and-cer) to
+  measure word and character error rates separately.
 - **Timestamps only, no speaker attribution.** No caller/agent labels --
   anonymous speaker separation lives in the separate
   [`docs/DIARIZE.md`](DIARIZE.md) extra.
@@ -13034,7 +13258,7 @@ FILE: docs/TRUST-GALLERY.md
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.8.0, offline. The rows
+Every block below is verbatim CLI output from hotato 2.9.0, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples

@@ -152,3 +152,53 @@ def test_assert_packs_and_assert_are_deterministic(env, capsys):
                       str(env / "call.json"), "--format", "json"], capsys)
     assert code == 0
     assert "rubric" not in json.loads(out.out).get("schema", "")
+
+
+def _accuracy(tmp_path, capsys, ref, hyp, *flags):
+    reference = tmp_path / "reference.txt"
+    transcript = tmp_path / "heard.json"
+    reference.write_text(ref, encoding="utf-8")
+    transcript.write_text(json.dumps(hyp), encoding="utf-8")
+    return _run(["judge", "accuracy", "--reference", str(reference),
+                 "--transcript", str(transcript), *flags], capsys)
+
+
+@pytest.mark.parametrize("flags,expected", [
+    ([], 0), (["--max-wer", "0.25"], 0), (["--max-wer", "0.24999"], 1),
+    (["--max-cer", "0"], 1), (["--max-wer", "1", "--max-cer", "0.1"], 0),
+])
+def test_accuracy_json_and_thresholds(tmp_path, capsys, flags, expected):
+    hyp = {"transcript": {"segments": [{"role": "agent", "text": "Book a"},
+                                        {"speaker": "caller", "text": "CAB now."}]}}
+    code, out = _accuracy(tmp_path, capsys, "Book a car now.", hyp, "--format", "json", *flags)
+    doc = json.loads(out.out)
+    assert code == doc["exit_code"] == expected
+    assert doc["kind"] == "transcript-accuracy"
+    assert doc["label"] == "measured from text" and doc["deterministic"] is True
+    assert doc["wer"] == {
+        "rate": 0.25, "reference_length": 4, "hypothesis_length": 4, "errors": 1,
+        "substitutions": 1, "deletions": 0, "insertions": 0,
+        "differences": [{"op": "substitute", "ref_index": 2, "hyp_index": 2,
+                         "ref": "car", "hyp": "cab"}],
+    }
+    assert doc["cer"]["rate"] == 1 / 11
+
+
+@pytest.mark.parametrize("ref,hyp,flags", [
+    ("  !?", [], []), ("ok", [None], []), ("ok", [{}], []),
+    ("ok", [{"text": 123}], []), ("ok", {}, []),
+    ("ok", [], ["--max-wer", "nan"]), ("ok", [], ["--max-cer", "inf"]),
+    ("ok", [], ["--max-wer", "-0.01"]),
+])
+def test_accuracy_refused(tmp_path, capsys, ref, hyp, flags):
+    code, out = _accuracy(tmp_path, capsys, ref, hyp, "--format", "json", *flags)
+    doc = json.loads(out.out)
+    assert code == doc["exit_code"] == 2
+    assert doc["ok"] is False and doc["message"]
+
+
+def test_accuracy_text_empty_transcript(tmp_path, capsys):
+    code, out = _accuracy(tmp_path, capsys, "wait", [], "--max-wer", "0")
+    assert code == 1
+    assert "measured from text" in out.out and "FAIL" in out.out
+    assert "WER" in out.out and "CER" in out.out and "delete" in out.out and "wait" in out.out

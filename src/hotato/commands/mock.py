@@ -10,7 +10,7 @@ import json
 
 from hotato.commands import Command
 
-EXIT_CODES = "Exit codes: 0 = done, 1 = an --expect-tool call was not seen, 2 = bad input."
+EXIT_CODES = "Exit codes: 0 = done, 1 = missing --expect-tool or failed assertion, 2 = refused or bad input."
 
 
 def configure(parser):
@@ -34,6 +34,8 @@ def configure(parser):
     c.add_argument("log", metavar="CALLS.jsonl")
     c.add_argument("--expect-tool", action="append", default=[], metavar="NAME",
                    help="exit 1 unless this tool was called at least once (repeatable)")
+    c.add_argument("--scenario", metavar="FILE",
+                   help="replay one call's recorded requests against scenario assertions and mock_backend")
     c.add_argument("--format", default="text", choices=["text", "json"])
 
 
@@ -87,7 +89,11 @@ def run(args) -> int:
             print(f"stopped after {len(mock.calls)} call(s)")
         return 0
     if cmd == "calls":
-        summary = T.summarize(args.log)
+        from hotato import assert_ as checks
+        from hotato.scenario import load_scenario_file
+
+        scenario = load_scenario_file(args.scenario) if args.scenario else None
+        summary = T.summarize(args.log, scenario=scenario)
         missing = [n for n in args.expect_tool if n not in summary["tools"]]
         summary["expected_missing"] = missing
         if args.format == "json":
@@ -99,7 +105,9 @@ def run(args) -> int:
                 print(f"  {name}: {t['calls']} ({codes})")
             for n in missing:
                 print(f"  expected tool never called: {n}")
-        return 1 if missing else 0
+            if "assertions" in summary:
+                print(checks.render_run_text(summary["assertions"]), end="")
+        return max(int(bool(missing)), summary.get("assertions", {}).get("exit_code", 0))
     raise ValueError("choose a subcommand: hotato mock init | serve SPEC | calls LOG")
 
 

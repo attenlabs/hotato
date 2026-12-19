@@ -106,6 +106,16 @@
       }
     },
     "fix": { "type": ["object", "null"] },
+    "mock_backend": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "description": "Per-call in-memory sandbox. Each successful tool call patches named resource records in trace order. A field value of {$arg: name} copies a request argument.",
+      "properties": {
+        "state": {"type": "object", "additionalProperties": {"type": "object"}},
+        "on_call": {"type": "object", "additionalProperties": {
+          "type": "object", "additionalProperties": {"type": "object"}
+        }}
+      }
+    },
     "assertions": {
       "type": ["object", "null"],
       "description": "Optional deterministic assertions this contract carries (schema/assert.v1.json's INPUT shape -- the same {version, assertions} document `hotato assert` already reads from an assertions.yaml file). When present, `hotato contract verify` evaluates every assertion here through the SAME assert.v1 engine and reports the result as a separate `assertions` dimension per contract, alongside (never blended into) the timing pass/fail re-score. Absent or null on a contract that carries no assertions -- the common case today.",
@@ -123,8 +133,8 @@
             "properties": {
               "id": { "type": "string" },
               "kind": {
-                "enum": ["phrase", "pii", "policy", "tool_call", "outcome"],
-                "description": "All five kinds are 100% deterministic (regex/checksum/span-lookup); see schema/assert.v1.json for the per-kind fields."
+                "enum": ["phrase", "pii", "policy", "tool_call", "outcome", "state"],
+                "description": "Deterministic checks (regex/checksum/span-lookup/state); see schema/assert.v1.json for the per-kind fields."
               }
             }
           }

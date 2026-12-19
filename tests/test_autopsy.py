@@ -191,6 +191,30 @@ def test_garbage_input_is_refused_with_reason(tmp_path, monkeypatch, capsys):
     assert "not a readable PCM WAV" in err
 
 
+def test_empty_file_is_refused_in_words(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    empty = tmp_path / "empty.wav"
+    empty.write_bytes(b"")
+    assert cli._dispatch(["check", str(empty)]) == 2
+    err = capsys.readouterr().err
+    assert "()" not in err
+    assert "empty or too short" in err
+    assert "ffmpeg" in err
+
+
+def test_mono_call_with_no_incidents_prints_no_pin_line(tmp_path, monkeypatch, capsys):
+    import wave
+    monkeypatch.chdir(tmp_path)
+    quiet = tmp_path / "quiet.wav"
+    with wave.open(str(quiet), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * 8000)
+    assert cli._dispatch(["check", str(quiet)]) == 0
+    out = capsys.readouterr().out
+    assert "0 incidents" in out
+    assert "pin:" not in out
+
+
 def test_missing_file_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli._dispatch(["check", str(tmp_path / "absent.wav")]) == 2

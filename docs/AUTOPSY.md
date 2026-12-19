@@ -19,8 +19,10 @@ hotato check: call.wav  (12.0s, 2 channels, stereo)
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 
-WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
+WAV and RF64 read natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
+See [recording formats and limits](GETTING-STARTED.md#recording-formats-and-limits)
+for streamed headers, metadata budgets and conversion limits.
 Scoring runs offline; hotato connects only to services you configure. `hotato check`
 with no recording prints the quick start on the bundled rendered example.
 

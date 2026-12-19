@@ -35,6 +35,7 @@ from .deps import (
     ROLES,
     bearer,
     client_ip,
+    end_sessions,
     get_db,
     hold_org,
     hold_user,
@@ -217,8 +218,7 @@ def apply_group_roles(db: DbSession, org_id: str, scim_user_ids: List[str]) -> N
     people = []
     if _mapped(db, org_id):
         found = (db.get(m.ScimUser, sid, populate_existing=True) for sid in scim_user_ids)
-        people = [su for su in found if su is not None and su.active]
-    changed = []
+        people = [su for su in found if su is not None and su.org_id == org_id and su.active]
     for su in sorted(people, key=lambda su: su.user_id):    # row locks in one order
         mem = db.scalar(select(m.Membership).where(
             m.Membership.org_id == org_id, m.Membership.user_id == su.user_id
@@ -226,11 +226,9 @@ def apply_group_roles(db: DbSession, org_id: str, scim_user_ids: List[str]) -> N
         if mem is None:
             continue
         role = role_for(db, su)
-        if mem.role != role and change_role(db, mem, role):     # refused for the last owner
-            changed.append(su.user_id)
+        if mem.role != role:
+            change_role(db, mem, role)     # refused for the last owner
     db.commit()
-    for user_id in changed:
-        revoke_sessions(db, user_id)
 
 
 def _join(ctx: Ctx, su: m.ScimUser) -> None:
@@ -242,6 +240,7 @@ def _join(ctx: Ctx, su: m.ScimUser) -> None:
         if u is not None and u.mailbox_proved_at is None:   # as in users_create
             keep_only_the_mailbox(db, u)
         role = role_for(db, su) if _mapped(db, su.org_id) else default_role(db, su.org_id)
+        end_sessions(db, su.user_id)
         db.add(m.Membership(org_id=su.org_id, user_id=su.user_id, role=role))
 
 
@@ -340,7 +339,12 @@ def _rename(ctx: Ctx, su: m.ScimUser, email: str) -> None:
     if u is not None:
         if not _ours(ctx.db, su):
             raise ScimError(400, GONE, "mutability")
+        # An outstanding link must not follow a reassigned mailbox.
+        ctx.db.query(m.EmailLink).filter(
+            m.EmailLink.email.in_([u.email, email]), m.EmailLink.used_at.is_(None)
+        ).delete(synchronize_session=False)
         u.email = email
+        end_sessions(ctx.db, u.id)
     # An invitation to the old address is not for this person any more, and would not
     # be found by their new one when they leave.
     ctx.db.query(m.Invite).filter(
@@ -440,9 +444,9 @@ def users_get(uid: str, request: Request, ctx: Ctx = Depends(scim_ctx)):
 
 def _finish_user(ctx: Ctx, su: m.ScimUser, end: bool, action: str):
     su.updated_at = m.utcnow()
-    ctx.db.commit()
     if end:
-        revoke_sessions(ctx.db, su.user_id)
+        end_sessions(ctx.db, su.user_id)
+    ctx.db.commit()
     ctx.log(action, scim_id=su.id, user_id=su.user_id, active=su.active)
     return _out(_user_json(ctx.request, ctx.db, su))
 
@@ -531,8 +535,8 @@ def users_delete(uid: str, ctx: Ctx = Depends(scim_ctx)):
         _leave(ctx, su)
     user_id, ours = su.user_id, _ours(db, su)
     db.delete(su)
-    db.commit()
     if not ours:
+        db.commit()
         ctx.log("scim.user_deleted", scim_id=uid, user_id=user_id)
         return Response(status_code=204)
     revoke_sessions(db, user_id)

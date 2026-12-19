@@ -390,3 +390,85 @@ def test_unreadable_transcript_file_is_a_usage_error(tmp_path):
         "--transcript", str(tmp_path / "nope.json"),
     ])
     assert rc == 2
+
+
+def test_measured_backend_from_attached_trace_and_safe_pr(tmp_path):
+    from hotato import report, simulate
+    trace = simulate.render({
+        'kind': 'hotato.scenario', 'version': 1, 'id': 'book',
+        'goal': {'type': 'book', 'target': 'test'}, 'caller': {'script': [{'say': 'Book it'}]},
+        'agent_mock': {'tools': [{'name': 'book', 'arguments': {'slot': 'private-42'}}]}}, 0)['trace']
+    (tmp_path / 'traces').mkdir()
+    (tmp_path / 'traces' / 'voice_trace.jsonl').write_text(simulate._dump_trace_jsonl(trace))
+    contract = {'mock_backend': {'on_call': {'book': {'booking': {'slot': {'$arg': 'slot'}}}}},
+                'assertions': {'version': 1, 'assertions': [
+                    {'id': 'called', 'kind': 'tool_call', 'name': 'book', 'count': 1,
+                     'args_match': {'slot': '^private-'}},
+                    {'id': 'saved', 'kind': 'state', 'resource': 'booking', 'expect': {'slot': 'wrong'}}]}}
+    env = _contract._run_embedded_assertions(contract, str(tmp_path), event={}, transcript_path=None)
+    assert env['exit_code'] == 1
+    called, saved = env['results']
+    assert called['status'] == 'PASS' and saved['status'] == 'FAIL'
+    assert saved['actual'] == {'slot': 'private-42'} and saved['backend'] == 'mock'
+    row = {'id': 'booking', 'passed': True, 'assertions': env}
+    assert 'measured' in _contract._assertions_text_line(row)
+    assert 'private-42' in report._assertion_card(saved)
+    assert 'measured' in report._assertion_md_row(called)
+    pr = _contract.render_verify_pr_comment({'summary': {'passed': 1}, 'count': 1,
+                                             'results': [row], 'exit_code': 1})
+    assert 'called' in pr and 'saved' in pr and 'measured' in pr and 'expected' in pr
+    assert 'private' not in pr and 'wrong' not in pr
+    assert "expected 1 matching field" in pr and "actual 0" in pr
+
+
+def test_measured_contract_cli_attached_trace_only(tmp_path, capsys):
+    from hotato import simulate
+
+    from .test_contract_replay import _agent, _write_stereo
+
+    wav = _write_stereo(tmp_path / 'test.wav', [(2.0, 4.0)], [(0.3, 2.1)])
+    bundle = _create(tmp_path, cid='booking', src=wav, onset='2.0')
+    doc = _embed_assertions(bundle, {
+        'version': 1, 'inconclusive_policy': 'refuse', 'assertions': [
+            {'id': 'called', 'kind': 'tool_call', 'name': 'book', 'count': 1},
+            {'id': 'saved', 'kind': 'state', 'resource': 'booking', 'expect': {'seat': 'B-42'}},
+        ]})
+    doc['mock_backend'] = {'on_call': {'book': {'booking': {'seat': {'$arg': 'seat'}}}}}
+    _write_contract(bundle, doc)
+    trace = {'schema': simulate.VOICE_TRACE_SCHEMA, 'spans': [
+        {'type': 'tool_call', 'name': 'book', 'arguments': {'seat': 'B-43'}, 'result': {}}]}
+    (bundle / 'traces' / 'voice_trace.jsonl').write_text(simulate._dump_trace_jsonl(trace))
+    capsys.readouterr()
+    args = ['contract', 'verify', str(bundle), '--format', 'json']
+    pr = tmp_path / 'comment.md'
+    page = tmp_path / 'contract.html'
+    assert cli.main(args + ['--pr-comment', str(pr), '--html', str(page)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report['summary']['passed'] == 1 and report['assertions_failed'] == 1
+    assert report['results'][0]['assertions']['results'][1]['actual'] == {'seat': 'B-43'}
+    assert 'B-43' in page.read_text() and 'B-43' not in pr.read_text()
+    assert 'saved' in pr.read_text() and 'measured' in pr.read_text()
+    doc['assertions']['assertions'][1]['expect']['seat'] = 'B-43'
+    _write_contract(bundle, doc)
+    assert cli.main(args) == 0
+    capsys.readouterr()
+    # The audio-only replay protocol cannot prove a fresh call via a frozen trace.
+    assert cli.main(args + ['--replay', '--agent', _agent('--fixed'),
+                            '--replay-out', str(tmp_path / 'replay')]) == 2
+    fresh = json.loads(capsys.readouterr().out)['results'][0]['assertions']['results']
+    assert [r['status'] for r in fresh] == ['INCONCLUSIVE', 'INCONCLUSIVE']
+    assert [r['label'] for r in fresh] == ['not measured', 'not measured']
+    # With the default policy the exit code stays 0, but nothing may read as a pass.
+    doc['assertions']['inconclusive_policy'] = 'report'
+    _write_contract(bundle, doc)
+    assert cli.main(args[:-2] + ['--replay', '--agent', _agent('--fixed'), '--pr-comment', str(pr),
+                                 '--html', str(page), '--replay-out', str(tmp_path / 'replay2')]) == 0
+    text = capsys.readouterr().out
+    assert '[ASSERTIONS INCONCLUSIVE] booking: 0 pass, 0 fail, 2 inconclusive' in text
+    assert 'ASSERTIONS PASS' not in text and text.count('not measured expected=') == 2
+    assert pr.read_text().count('INCONCLUSIVE (not measured ') == 2
+    assert page.read_text().count('not measured expected=') == 2
+    doc['assertions']['assertions'][0]['count'] = {'min': -1}
+    _write_contract(bundle, doc)
+    assert cli.main(args) == 2
+    assert 'count' in capsys.readouterr().out

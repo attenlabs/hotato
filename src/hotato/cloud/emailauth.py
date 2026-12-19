@@ -19,6 +19,7 @@ forms are hidden and the request routes answer 404.
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session as DbSession
+from starlette.background import BackgroundTask
 
 from .. import monitor as _mon
 from . import db as m
@@ -163,9 +165,13 @@ def issue(db: DbSession, email: str, purpose: str, org_name: str = "",
 
 def claim(db: DbSession, row: m.EmailLink) -> bool:
     """Mark the link used, atomically: True for exactly one of two racing requests."""
+    now = m.utcnow()
     n = db.execute(update(m.EmailLink).where(m.EmailLink.id == row.id,
+                                             m.EmailLink.email == row.email,
+                                             m.EmailLink.token_hash == row.token_hash,
+                                             m.EmailLink.expires_at > now,
                                              m.EmailLink.used_at.is_(None))
-                   .values(used_at=m.utcnow())).rowcount
+                   .values(used_at=now)).rowcount
     db.flush()
     return n == 1
 
@@ -174,8 +180,10 @@ def valid(db: DbSession, raw: str) -> Optional[m.EmailLink]:
     """The unused, unexpired link this token names, else None."""
     if not raw or len(raw) > 200:
         return None
-    row = db.scalar(select(m.EmailLink).where(m.EmailLink.token_hash == sha256_hex(raw)))
-    if row is None or row.used_at is not None or row.expires_at <= m.utcnow():
+    digest = sha256_hex(raw)
+    row = db.scalar(select(m.EmailLink).where(m.EmailLink.token_hash == digest))
+    if (row is None or not hmac.compare_digest(row.token_hash, digest)
+            or row.used_at is not None or row.expires_at <= m.utcnow()):
         return None
     return row
 
@@ -196,15 +204,23 @@ def _request_link(request: Request, db: DbSession, email: str, purpose: str,
         raise HTTPException(429, "Too many email links requested. Wait an hour and try again.")
     if verdict == "cap":
         return _sent_page(request, email)  # same answer; the alert went to the operator
-    user = db.scalar(select(m.User).where(m.User.email == email))
-    if user is not None:
-        purpose, subject = "login", "Your hotato sign-in link"
-    elif purpose == "signup":
-        subject = "Confirm your email to open your hotato workspace"
-    else:
-        return _sent_page(request, email)  # no account: nothing to send, same answer
-    raw = issue(db, email, purpose, org_name, next_path)
-    url = f"{_base_url(request)}/auth/email?t={quote(raw)}"
+    # Neither the account lookup nor SMTP latency belongs on the response path.
+    response = _sent_page(request, email)
+    response.background = BackgroundTask(_deliver_link, request.app.state.sessions, st,
+                                         _base_url(request), email, purpose, org_name, next_path)
+    return response
+
+
+def _deliver_link(sessions, st, base_url, email, purpose, org_name, next_path):
+    with sessions() as db:
+        if db.scalar(select(m.User.id).where(m.User.email == email)) is not None:
+            purpose, subject = "login", "Your hotato sign-in link"
+        elif purpose == "signup":
+            subject = "Confirm your email to open your hotato workspace"
+        else:
+            return
+        raw = issue(db, email, purpose, org_name, next_path)
+    url = f"{base_url}/auth/email?t={quote(raw)}"
     # a fixed text: nothing the requester typed goes into mail to someone else's address
     what = "open your hotato workspace" if purpose == "signup" else "sign in to hotato"
     body = (f"Open this link to {what}:\n\n{url}\n\n"
@@ -213,7 +229,6 @@ def _request_link(request: Request, db: DbSession, email: str, purpose: str,
     if not send(st, email, subject, body):
         # same answer as a sent link: a 503 here would tell an asker this email has an account
         log.error("sign-in link email could not be handed to the relay (%s link)", purpose)
-    return _sent_page(request, email)
 
 
 def _need_links(request: Request) -> None:

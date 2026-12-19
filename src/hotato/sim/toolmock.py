@@ -29,6 +29,7 @@ import json
 import random
 import threading
 import time
+from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlsplit
@@ -37,17 +38,96 @@ KIND = "hotato.toolmock.v1"
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
+def validate_backend(spec):
+    """One record per resource. Effects patch fields, not arbitrary object paths."""
+    if not isinstance(spec, dict) or set(spec) - {"state", "on_call"}:
+        raise ValueError("mock_backend must be a mapping with state and/or on_call")
+    effects = spec.get("on_call", {})
+    if not isinstance(effects, dict) or not spec:
+        raise ValueError("mock_backend.on_call must map tool names to record updates")
+    for name, records in [("state", spec.get("state", {})), *effects.items()]:
+        where = f"mock_backend.{name}"
+        if not isinstance(name, str) or not name.strip() or not isinstance(records, dict):
+            raise ValueError(f"{where}: expected a name and a mapping of records")
+        for resource, fields in records.items():
+            if not isinstance(resource, str) or not resource.strip() or not isinstance(fields, dict):
+                raise ValueError(f"{where}: each resource needs a name and an object")
+            if {"before", "after"} & fields.keys():
+                raise ValueError(f"{where}: before/after are reserved for static state snapshots")
+            for key, value in fields.items():
+                if isinstance(value, dict) and "$arg" in value and (
+                    len(value) != 1 or not isinstance(value["$arg"], str) or not value["$arg"]
+                ):
+                    raise ValueError(f"{where}.{resource}.{key}: use {{$arg: field_name}}")
+
+
+def _apply(state, records, arguments):
+    """Apply one successful call atomically. A missing required arg writes nothing."""
+    updates = {}
+    for resource, fields in records.items():
+        patch = updates[resource] = {}
+        for key, value in fields.items():
+            if isinstance(value, dict) and "$arg" in value:
+                if value["$arg"] not in arguments:
+                    return
+                value = arguments[value["$arg"]]
+            patch[key] = deepcopy(value)
+    for resource, patch in updates.items():
+        state.setdefault(resource, {}).update(patch)
+
+
+def _apply_http(state, effects, rec):
+    """Use exactly the same commit rule on the server and when replaying its log."""
+    if 200 <= rec["status"] < 300 and rec["tool"] in effects:
+        _apply(state, effects[rec["tool"]], rec["request"])
+
+
+def replay_backend(spec, spans):
+    """Replay into a fresh sandbox. Never infer real backend state from a trace."""
+    from hotato import assert_ as checks
+    from hotato.state_adapter import MockStateAdapter
+
+    validate_backend(spec)
+    if spans is None:
+        return None
+    state = deepcopy(spec.get("state", {}))
+    effects = spec.get("on_call", {})
+    for span in spans:
+        if span.get("type") != "tool_call":
+            continue
+        names = checks._tool_names(span)
+        if not names.intersection(effects):
+            continue
+        if len(names) != 1:
+            return None  # ambiguous evidence cannot establish a final state
+        outcome = checks._tool_result_match(span, {})
+        if outcome is None:
+            return None  # an unobserved write may change the final state
+        if outcome != "match":
+            continue
+        records = effects[next(iter(names))]
+        fields = {v["$arg"] for row in records.values() for v in row.values()
+                  if isinstance(v, dict) and "$arg" in v}
+        arguments = checks._observed_arguments(span, fields) if fields else {}
+        if arguments is None:
+            return None
+        _apply(state, records, arguments)
+    return MockStateAdapter(state)
+
+
 def validate_spec(spec: Any) -> Dict[str, Any]:
     """The spec, checked. Raises ``ValueError`` (exit 2) naming what is wrong."""
     if not isinstance(spec, dict) or spec.get("kind") != KIND:
         raise ValueError(f"not a tool-mock spec: expected kind {KIND!r}")
+    if "mock_backend" in spec:
+        validate_backend(spec["mock_backend"])
     tools = spec.get("tools")
     if not isinstance(tools, list) or not tools:
         raise ValueError("tools must be a non-empty list")
     seen = set()
     for i, t in enumerate(tools):
         where = f"tools[{i}]"
-        if not isinstance(t, dict) or not t.get("name"):
+        if not isinstance(t, dict) or not isinstance(t.get("name"), str) or not t["name"].strip():
             raise ValueError(f"{where}: needs a name")
         method = str(t.get("method", "POST")).upper()
         if method not in _METHODS:
@@ -112,6 +192,9 @@ class ToolMock:
 
     def __init__(self, spec: Dict[str, Any], log_path: Optional[str] = None) -> None:
         self.spec = validate_spec(spec)
+        backend = spec.get("mock_backend", {})
+        self.state = deepcopy(backend.get("state", {}))
+        self._effects = backend.get("on_call", {})
         self._routes = {(str(t.get("method", "POST")).upper(), t["path"]): t
                         for t in self.spec["tools"]}
         self._rng = random.Random(int(self.spec.get("seed", 0)))
@@ -157,6 +240,7 @@ class ToolMock:
         rec = {"t": round(time.time(), 3), "tool": name, "method": method.upper(),
                "path": parts.path, "request": data, "status": status}
         with self._lock:
+            _apply_http(self.state, self._effects, rec)
             self.calls.append(rec)
             if self._log:
                 self._log.write(json.dumps(rec, sort_keys=True) + "\n")
@@ -187,20 +271,53 @@ def make_server(mock: ToolMock, host: str = "127.0.0.1", port: int = 0) -> Threa
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def summarize(log_path: str) -> Dict[str, Any]:
-    """Per-tool call and status counts from a call log."""
-    from hotato import errors as _errors
+def summarize(log_path: str, *, scenario: Optional[dict] = None) -> Dict[str, Any]:
+    """Summarise a log and optionally check the recorded requests in file order.
 
+    Never use agent_mock.tools or agent_mock.state in place of observed requests.
+    """
+    from hotato import errors as _errors
+    from hotato.tool_evidence import loads
+
+    backend = (scenario or {}).get("mock_backend")
+    state = deepcopy(backend.get("state", {})) if backend else {}
+    spans = []
+    if scenario is not None:
+        if not scenario.get("assertions"):
+            raise ValueError("mock calls --scenario needs a scenario with assertions")
+        rules = scenario["assertions"]
+        if not backend and any(a["kind"] == "state" for a in rules["assertions"]):
+            raise ValueError("mock calls: state checks need mock_backend, not a scripted snapshot")
     tools: Dict[str, Dict[str, Any]] = {}
     total = 0
     with _errors.open_regular(log_path, "r", encoding="utf-8") as fh:
-        for line in fh:
+        for i, line in enumerate(fh, 1):
             if not line.strip():
                 continue
-            rec = json.loads(line)
+            rec = loads(line) if scenario is not None else json.loads(line)
+            if scenario is not None:
+                if (not isinstance(rec, dict) or "tool" not in rec
+                        or (rec["tool"] is not None and not isinstance(rec["tool"], str))
+                        or type(rec.get("status")) is not int or not 100 <= rec["status"] <= 599
+                        or not isinstance(rec.get("request"), dict)):
+                    raise ValueError(f"{log_path}:{i}: expected a tool, HTTP status and request object")
+                # Null tool = unmatched URL. Include it in totals but never
+                # invent a named invocation, or infer a result from speech.
+                if rec["tool"] is not None:
+                    spans.append({"type": "tool_call", "name": rec["tool"],
+                                  "arguments": rec["request"], "http_status": rec["status"]})
+                    if backend:
+                        _apply_http(state, backend.get("on_call", {}), rec)
             total += 1
             t = tools.setdefault(rec.get("tool") or "(unmatched)", {"calls": 0, "status": {}})
             t["calls"] += 1
             s = str(rec["status"])
             t["status"][s] = t["status"].get(s, 0) + 1
-    return {"kind": "hotato.toolmock-calls", "calls": total, "tools": tools}
+    summary = {"kind": "hotato.toolmock-calls", "calls": total, "tools": tools}
+    if scenario is not None:
+        from hotato import assert_ as checks
+        from hotato.state_adapter import MockStateAdapter
+        ctx = checks.build_context(spans=spans, state_adapter=MockStateAdapter(state) if backend else None)
+        summary["assertions"] = checks.run_assertions(
+            rules, ctx, inconclusive_policy=rules.get("inconclusive_policy", "refuse"))
+    return summary

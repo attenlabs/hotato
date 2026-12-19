@@ -475,3 +475,28 @@ def test_otlp_null_attribute_does_not_erase_a_recorded_refusal(tmp_path):
     rows = round_trip(tmp_path, 'otlp-json', s)
     assert result(*rows) == 'INCONCLUSIVE'
     assert check('tool_result', *rows, args_subset=ARGS, result_subset={'status': 'declined'})['status'] == 'PASS'
+
+
+@pytest.mark.parametrize('rule,passed,failed', [
+    ({'args_equal': {'order': 'B'}}, ARGS, dict(ARGS, store=2)),
+    ({'args_equal': {'id': 1}}, {'id': 1}, {'id': True}),
+    ({'args_subset': {'item': {'id': 1}}}, {'item': {'id': 1}, 'qty': 4}, {'item': {'id': 2}}),
+    ({'args_match': {'order': '^B-[0-9]+$'}}, {'order': 'B-42'}, {'order': 42}),
+])
+def test_measured_call_arguments(rule, passed, failed):
+    for args, status in [(passed, 'PASS'), (failed, 'FAIL')]:
+        r = check('tool_call', span(arguments=json.dumps(args)), **rule)
+        assert r['status'] == status
+        assert r['label'] == 'measured' and r['deterministic']
+        assert r['expected'] == dict(rule, name='pay', count={'min': 1})
+        assert r['actual']['count'] == int(status == 'PASS')
+        assert r['actual']['arguments'][0] == {k: v for k, v in args.items()
+                                               if 'args_equal' in rule or k != 'qty'}
+
+
+@pytest.mark.parametrize('rule', [{'args_equal': ARGS}, {'args_match': {'order': '.*'}}])
+def test_new_matchers_cannot_prove_absence_from_hidden_data(rule):
+    for s in [span(), span(arguments={'order': '[REDACTED]'}),
+              span(arguments=ARGS, attributes={'arguments': {'order': 'A'}}),
+              span(arguments=ARGS, attributes={'hotato.content.redacted': True})]:
+        assert check('tool_call', s, count=0, **rule)['status'] == 'INCONCLUSIVE'

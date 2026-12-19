@@ -57,6 +57,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Optional
 
+from . import _markdown as _md
 from . import attest as _attest
 from . import card as _card
 from . import fixture as _fixture
@@ -1417,7 +1418,8 @@ def _bundle_trace_spans(bundle_dir: str) -> Optional[list]:
 
 def _run_embedded_assertions(contract: dict, bundle_dir: str, *,
                              event: dict,
-                             transcript_path: Optional[str]) -> Optional[dict]:
+                             transcript_path: Optional[str],
+                             audio_replay: bool = False) -> Optional[dict]:
     """Run this contract's own optional ``assertions`` block (schema/
     contract.v1.json) through the SAME ``assert.v1`` engine ``hotato assert``
     uses, and return its envelope. Returns ``None`` when the contract carries
@@ -1427,7 +1429,9 @@ def _run_embedded_assertions(contract: dict, bundle_dir: str, *,
     computed elsewhere in :func:`_verify_one`.
 
     Context: ``spans`` come from the bundle's own attached trace (see
-    :func:`_bundle_trace_spans`); ``timing`` is this exact re-verify run's
+    :func:`_bundle_trace_spans`) only on the frozen lane. The replay protocol
+    exchanges audio, not a new tool trace; never score the current agent on
+    its predecessor's calls. ``timing`` is this exact re-verify run's
     freshly re-scored event (so an ``outcome`` assertion's ``field_present``
     reads the CURRENT re-score, not a stale one); ``transcript`` comes from
     ``--transcript FILE`` if the caller passed one to ``contract verify``
@@ -1445,9 +1449,12 @@ def _run_embedded_assertions(contract: dict, bundle_dir: str, *,
     from . import assert_ as _assert_mod  # see _bundle_trace_spans: deferred
     ctx = _assert_mod.build_context(
         transcript_path=transcript_path,
-        spans=_bundle_trace_spans(bundle_dir),
+        spans=None if audio_replay else _bundle_trace_spans(bundle_dir),
         timing=event,
     )
+    if "mock_backend" in contract:
+        from .sim.toolmock import replay_backend
+        ctx.state_adapter = replay_backend(contract["mock_backend"], ctx.spans)
     return _assert_mod.run_assertions(doc, ctx)
 
 
@@ -1461,6 +1468,12 @@ def _replay_out_name(contract: dict, bundle_dir: str) -> str:
 def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
                 replay: Optional[dict] = None) -> dict:
     contract = _load_contract(bundle_dir)
+    if contract.get("assertions") is not None:
+        from .assert_ import validate_assertions_doc
+        validate_assertions_doc(contract["assertions"])
+    if "mock_backend" in contract:
+        from .sim.toolmock import validate_backend
+        validate_backend(contract["mock_backend"])
     cpath = os.path.join(bundle_dir, "contract.json")
     _require_shape(
         contract, cpath,
@@ -1530,7 +1543,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
                     expect=expect, onset_sec=onset_sec, seed=replay.get("seed"),
                     frame_ms=replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
                     pace=replay.get("pace", "lockstep"),
-                    timeout=replay.get("timeout", _replay.DEFAULT_TIMEOUT_SEC),
+                    timeout=replay.get("timeout"),
                     ws_connector=replay.get("ws_connector"),
                 )
                 replay_receipt["recording"] = _display_path(out_wav)
@@ -1644,6 +1657,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
     # contract carries no assertions block). Never blended into `passed`.
     assertions_env = _run_embedded_assertions(
         contract, bundle_dir, event=event, transcript_path=transcript_path,
+        audio_replay=replay is not None,
     )
     if media_tampered:
         # A swapped recording cannot be certified: force tampered + non-passing,
@@ -1791,8 +1805,19 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         # exit exactly like a timing regression, even though the two are
         # reported as the SEPARATE dimensions above (summary vs.
         # assertions_failed) -- never merged into one score.
-        "exit_code": 1 if (failed or assertions_failed) else 0,
+        "exit_code": max([int(bool(failed))] + [r["assertions"]["exit_code"] for r in assertions_failed]),
     }
+
+
+_VERIFY_MARK = {0: "PASS", 1: "FAIL", 2: "REFUSED"}
+
+
+def _assertions_mark(env: dict) -> str:
+    """PASS needs at least one check that gave a verdict."""
+    checks, judge = env["summary"]["deterministic"], env["summary"]["judge"]
+    if env["exit_code"] == 0 and checks["inconclusive"] and not checks["pass"] + judge["pass"]:
+        return "INCONCLUSIVE"
+    return _VERIFY_MARK[env["exit_code"]]
 
 
 def _assertions_text_line(r: dict) -> Optional[str]:
@@ -1804,15 +1829,19 @@ def _assertions_text_line(r: dict) -> Optional[str]:
     if env is None:
         return None
     d = env["summary"]["deterministic"]
-    mark = "FAIL" if env["exit_code"] else "PASS"
+    mark = _assertions_mark(env)
     line = (
         f"    [ASSERTIONS {mark}] {r['id']}: {d['pass']} pass, {d['fail']} fail, "
         f"{d['inconclusive']} inconclusive (deterministic; "
         f"{env['summary']['judge']['pass'] + env['summary']['judge']['fail']} judge)"
     )
-    if env["exit_code"]:
+    if d["fail"]:
         failed_ids = [x["id"] for x in env["results"] if x["status"] == "FAIL"]
         line += f" -- failed: {failed_ids}"
+    from .assert_ import measurement_text
+    for result in env["results"]:
+        if "label" in result:
+            line += f"\n      {result['status']} {result['id']} {measurement_text(result)}"
     return line
 
 
@@ -1929,15 +1958,6 @@ def render_verify_text(v: dict) -> str:
     return "\n".join(lines)
 
 
-def _md_cell(s) -> str:
-    """One Markdown table cell: pipes escaped, backticks dropped, newlines
-    collapsed, so a hostile contract id read off disk cannot break the table
-    or smuggle extra rows into a CI job summary."""
-    return (str("" if s is None else s)
-            .replace("\r", " ").replace("\n", " ")
-            .replace("`", "'").replace("|", "\\|"))
-
-
 def render_verify_step_summary(v: dict, *, top: int = 5) -> str:
     """Tight Markdown for a CI job summary (``--step-summary``, typically
     GitHub's ``$GITHUB_STEP_SUMMARY``): one verdict line with the pass/fail
@@ -1947,22 +1967,22 @@ def render_verify_step_summary(v: dict, *, top: int = 5) -> str:
     line, never blended into the pass count. Presentation over an
     already-decided verify; rendering this never changes the exit code."""
     s = v["summary"]
-    verdict = "PASS" if v["exit_code"] == 0 else "FAIL"
-    counts = f"{s['passed']}/{v['count']} contracts pass"
+    verdict = _VERIFY_MARK[v["exit_code"]]
+    counts = f"{_md.count(s['passed'])}/{_md.count(v['count'])} contracts pass"
     if s["failed"]:
-        counts += f", {s['failed']} failing"
+        counts += f", {_md.count(s['failed'])} failing"
     lines = [
         "### hotato contract verify",
         "",
-        f"**{verdict}**: {counts} (exit code {v['exit_code']})",
+        f"**{verdict}**: {counts} (exit code {_md.count(v['exit_code'])})",
     ]
     axes = []
     if v.get("tampered"):
-        axes.append(f"{v['tampered']} tampered (edited after creation)")
+        axes.append(f"{_md.count(v['tampered'])} tampered (edited after creation)")
     if v.get("refused"):
-        axes.append(f"{v['refused']} refused (channel mapping unconfirmed)")
+        axes.append(f"{_md.count(v['refused'])} refused (channel mapping unconfirmed)")
     if v.get("assertions_failed"):
-        axes.append(f"{v['assertions_failed']} with a failing embedded "
+        axes.append(f"{_md.count(v['assertions_failed'])} with a failing embedded "
                     "assertion")
     if axes:
         lines += ["", "Separate axes, never blended into the count above: "
@@ -1991,12 +2011,12 @@ def render_verify_step_summary(v: dict, *, top: int = 5) -> str:
                 note = ""
             did = {True: "true", False: "false"}.get(m.get("did_yield"), "n/a")
             lines.append(
-                f"| `{_md_cell(r.get('id'))}` | {_md_cell(r.get('expect'))} "
-                f"| {did} | {_md_cell(_report._s(m.get('seconds_to_yield')))} "
-                f"| {_md_cell(_report._s(m.get('talk_over_sec')))} "
-                f"| {_md_cell(note)} |")
+                f"| {_md.code(r.get('id'))} | {_md.text(r.get('expect'))} "
+                f"| {did} | {_md.text(_report._s(m.get('seconds_to_yield')))} "
+                f"| {_md.text(_report._s(m.get('talk_over_sec')))} "
+                f"| {_md.text(note)} |")
     lines += ["", lane_caveat(v)]
-    return "\n".join(lines) + "\n"
+    return _md.comment(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -2129,14 +2149,14 @@ def render_verify_pr_comment(v: dict) -> str:
     failing-embedded-assertion counts stay their own line, never blended into
     the pass count."""
     s = v["summary"]
-    verdict = "PASS" if v["exit_code"] == 0 else "FAIL"
+    verdict = _VERIFY_MARK[v["exit_code"]]
     plural = "" if v.get("count") == 1 else "s"
-    counts = f"{s['passed']} of {v['count']} contract{plural} pass"
+    counts = f"{_md.count(s['passed'])} of {_md.count(v['count'])} contract{plural} pass"
     lines = [
         _PR_COMMENT_MARKER,
         "### hotato: turn-taking regression guard",
         "",
-        f"**{verdict}**: {counts} (exit code {v['exit_code']}).",
+        f"**{verdict}**: {counts} (exit code {_md.count(v['exit_code'])}).",
     ]
     hero = _pr_hero(v)
     if hero is not None:
@@ -2146,7 +2166,7 @@ def render_verify_pr_comment(v: dict) -> str:
         moment = f"**{num} {sub}**" if num else f"**{sub}**"
         lines += [
             "",
-            f"{label} `{_md_cell(hero.get('id'))}` (expect {_md_cell(expect)}):"
+            f"{label} {_md.code(hero.get('id'))} (expect {_md.text(expect)}):"
             f" {moment}",
             "",
         ]
@@ -2158,17 +2178,39 @@ def render_verify_pr_comment(v: dict) -> str:
         ]
     axes = []
     if v.get("tampered"):
-        axes.append(f"{v['tampered']} tampered (edited after creation)")
+        axes.append(f"{_md.count(v['tampered'])} tampered (edited after creation)")
     if v.get("refused"):
-        axes.append(f"{v['refused']} refused (channel mapping unconfirmed)")
+        axes.append(f"{_md.count(v['refused'])} refused (channel mapping unconfirmed)")
     if v.get("assertions_failed"):
-        axes.append(f"{v['assertions_failed']} with a failing embedded "
+        axes.append(f"{_md.count(v['assertions_failed'])} with a failing embedded "
                     "assertion")
     if axes:
         lines += ["", "Separate axes, never blended into the count above: "
                   + "; ".join(axes) + "."]
+    # Counts are safe to share; never post application data, patterns or raw reasons.
+    for row in v.get("results", []):
+        for check in (row.get("assertions") or {}).get("results", []):
+            if "label" not in check:
+                continue
+            if check["kind"] == "state" and "met" in check:
+                unit = "field" if check["of"] == 1 else "fields"
+                detail = (f"expected {_md.count(check['of'])} matching {unit}, "
+                          f"actual {_md.count(check['met'])}")
+            elif check["kind"] == "tool_call" and "count" in check["expected"]:
+                expected = check["expected"]["count"]
+                actual = (check.get("actual") or {}).get("count", "unknown")
+                detail = f"expected count {_md.code(expected)}, actual {_md.code(actual)}"
+            elif check.get("actual") is None:
+                detail = "no observation available"
+            else:
+                detail = "expected and actual order in the local report"
+            source = "mock state" if check.get("backend") == "mock" else check["kind"]
+            name = _md.code(f"{row['id']}/{check['id']}")
+            lines.append(f"- {name} "
+                         f"{_md.text(check['status'])} ({_md.text(check['label'])} "
+                         f"{_md.text(source)}): {detail}")
     lines += ["", lane_caveat(v)]
-    return "\n".join(lines) + "\n"
+    return _md.comment(lines)
 
 
 def verify_result_json(v: dict) -> dict:
@@ -2259,15 +2301,18 @@ def render_verify_html(v: dict) -> str:
         if aenv is None:
             amark, acolor2 = "-", _C["muted"]
         else:
-            amark = "FAIL" if aenv["exit_code"] else "PASS"
-            acolor2 = _C["red"] if aenv["exit_code"] else _C["green"]
+            amark = _assertions_mark(aenv)
+            acolor2 = _C["red"] if aenv["exit_code"] else _C["green"] if amark == "PASS" else _C["muted"]
+        checks = "".join(_report._assertion_card(check)
+                         for check in (aenv or {}).get("results", [])
+                         if "label" in check)
         rows.append(
             f'<tr><td class="mono">{esc(r["id"])}</td>'
             f'<td>{esc(r["expect"])}</td>'
             f'<td style="color:{color};font-weight:700">{mark}</td>'
             f'<td class="mono">{esc(detail)}</td>'
             f'<td style="color:{acolor};font-weight:600">{esc(_INTEGRITY_LABEL.get(auth, auth))}</td>'
-            f'<td style="color:{acolor2};font-weight:600">{esc(amark)}</td></tr>'
+            f'<td style="color:{acolor2};font-weight:600">{esc(amark)}{checks}</td></tr>'
         )
     s = v["summary"]
     verdict = "PASSED" if v["exit_code"] == 0 else "FAILED"
@@ -2285,7 +2330,7 @@ def render_verify_html(v: dict) -> str:
         "</style></head><body><div class=\"wrap\">"
         f'<h1>hotato contract verify <span style="color:{vcolor}">'
         f'{verdict}</span></h1>'
-        f'<p>{esc(v["dir"])}: {s["passed"]}/{v["count"]} contracts pass.</p>'
+        f'<p>{esc(v["dir"])}: {esc(s["passed"])}/{esc(v["count"])} contracts pass.</p>'
         f'<p style="color:{_C["attention"]};font-weight:600">'
         f'{esc(lane_caveat(v))}</p>'
         '<table><thead><tr><th>id</th><th>expect</th><th>result</th>'

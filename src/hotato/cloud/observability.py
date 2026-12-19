@@ -131,8 +131,11 @@ def install(app) -> None:
     from fastapi import Request
     from fastapi.responses import HTMLResponse, JSONResponse
 
+    from .security import redact_token_query
+
     @app.middleware("http")
     async def request_id(request: Request, call_next):
+        path = redact_token_query(request.url.path)
         rid = request_id_from(request.headers.get(HEADER))
         tok = REQUEST_ID.set(rid)
         ttok = TRACE.set(trace_from(request.headers.get("x-cloud-trace-context")))
@@ -140,8 +143,8 @@ def install(app) -> None:
             try:
                 resp = await call_next(request)
             except Exception:  # noqa: BLE001 - logged for Error Reporting, answered as a 500
-                log.exception("unhandled error on %s %s", request.method, request.url.path,
-                              extra={"method": request.method, "path": request.url.path,
+                log.exception("unhandled error on %s %s", request.method, path,
+                              extra={"method": request.method, "path": path,
                                      "status": 500})
                 if request.url.path.startswith("/api/") or "json" in request.headers.get(
                         "accept", ""):
@@ -157,9 +160,9 @@ def install(app) -> None:
                 resp.headers["X-Content-Type-Options"] = "nosniff"
             else:
                 if resp.status_code >= 500:
-                    log.warning("%s %s answered %d", request.method, request.url.path,
+                    log.warning("%s %s answered %d", request.method, path,
                                 resp.status_code,
-                                extra={"method": request.method, "path": request.url.path,
+                                extra={"method": request.method, "path": path,
                                        "status": resp.status_code})
             resp.headers[HEADER] = rid
             return resp

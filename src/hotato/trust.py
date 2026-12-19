@@ -383,7 +383,7 @@ def _wav_header(path: str) -> Tuple[int, int]:
             return max(1, wf.getnchannels()), wf.getframerate()
     except (_wave.Error, EOFError, _struct.error, RuntimeError) as exc:
         raise ValueError(
-            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            f"{path!r} is not a readable PCM WAV ({str(exc) or 'the file is empty or too short to be a WAV'}). "
             "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
         ) from exc
 

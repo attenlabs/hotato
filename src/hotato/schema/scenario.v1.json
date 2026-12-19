@@ -192,6 +192,32 @@
         }
       }
     },
+    "mock_backend": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "description": "Per-call in-memory sandbox. Each successful tool call patches named resource records in trace order. A field value of {$arg: name} copies a request argument.",
+      "properties": {
+        "state": {"type": "object", "additionalProperties": {"type": "object"}},
+        "on_call": {"type": "object", "additionalProperties": {
+          "type": "object", "additionalProperties": {"type": "object"}
+        }}
+      }
+    },
+    "assertions": {
+      "type": "object", "required": ["version", "assertions"], "additionalProperties": false,
+      "properties": {
+        "version": {"const": 1},
+        "inconclusive_policy": {"enum": ["report", "fail", "refuse"]},
+        "assertions": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "required": ["id", "kind"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "kind": {"enum": ["tool_call", "state"]},
+            "args_equal": {"type": "object"}, "args_subset": {"type": "object"},
+            "args_match": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }}
+      }
+    },
     "agent_mock": {
       "type": "object",
       "additionalProperties": true,

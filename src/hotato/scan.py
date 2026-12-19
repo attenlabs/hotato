@@ -286,7 +286,7 @@ def windowed_frame_rms(
         # unreadable WAV so `scan`/`run`/`analyze`/`loop` return the clean exit-2
         # contract instead of dumping a traceback and exiting 1.
         raise ValueError(
-            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            f"{path!r} is not a readable PCM WAV ({str(exc) or 'the file is empty or too short to be a WAV'}). "
             "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
         ) from exc
     with wf:
@@ -355,7 +355,7 @@ def windowed_frame_rms(
                 # RuntimeError (seek past a truncated chunk); normalize it too.
                 raise ValueError(
                     f"{path!r} is not a readable PCM WAV "
-                    f"({exc or type(exc).__name__}). Export a PCM WAV, e.g. "
+                    f"({str(exc) or 'the file is empty or too short to be a WAV'}). Export a PCM WAV, e.g. "
                     "ffmpeg -i input -acodec pcm_s16le output.wav"
                 ) from exc
             if not raw:
@@ -575,9 +575,18 @@ def scan_recording(
             "recording (the caller and the agent are on separate channels)."
         )
     if frames is None:
+        stats = {"clip_lin": 1.0}
         frames = windowed_frame_rms(
-            path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
+            path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms, stats
         )
+        # A silent scan has zero candidates. Duplicated non-silent audio,
+        # however, fabricates talk-over wherever either party speaks.
+        if stats.get("identical") and stats.get("peak_caller"):
+            from .trust import NEXT_STEP_DUAL_CHANNEL, not_scorable_message
+            raise ValueError(not_scorable_message(path, {
+                "not_scorable_reason": "the two channels carry the same signal",
+                "next_step": NEXT_STEP_DUAL_CHANNEL,
+            }))
     rms_c, rms_a, hop, sample_rate, duration = frames
     c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)

@@ -73,8 +73,10 @@ from .deps import (
     require_user,
     revoke_sessions,
     revoke_tokens_of,
+    rotate_session,
     safe_next,
     session_user,
+    set_cookie,
     start_session,
     still_owner,
     throttled,
@@ -87,6 +89,7 @@ from .security import (
     hash_password,
     new_secret_token,
     odd_local_part,
+    redact_token_query,
     retell_signature_ok,
     sha256_hex,
     verify_password,
@@ -117,6 +120,18 @@ EXAMPLE_RULES = [{
 def healthz(db: DbSession = Depends(get_db)):
     db.execute(select(1))
     return {"ok": True}
+
+
+_FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="9" fill="#ff5a1f"/></svg>')
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+@router.get("/favicon.svg", include_in_schema=False)
+def favicon():
+    """The logo square, so a browser's automatic /favicon.ico request is not a 404."""
+    return Response(_FAVICON, media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/static/hotato.css")
@@ -184,16 +199,17 @@ def login(request: Request, email: str = Form(""), password: str = Form(""),
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
     u = db.scalar(select(m.User).where(m.User.email == email))
     now = m.utcnow()
-    if u is not None and u.locked_until is not None and u.locked_until > now:
+    checked = u.pw_hash if u else None
+    ok = verify_password(checked, password)
+    locked = u is not None and u.locked_until is not None and u.locked_until > now
+    if locked and ok:
         note_attempt(db, ip_key)
         return render(request, "login.html", 429, **_login_landing(request, db), next=safe_next(next),
                       error="Too many sign-in attempts. Wait a few minutes and try again.")
-    checked = u.pw_hash if u else None
-    ok = verify_password(checked, password)
     if not (u and ok):
         note_attempt(db, ip_key)
         note_attempt(db, em_key)
-        if u is not None:
+        if u is not None and not locked:
             lock_after_failure(u, now)
             db.commit()
         return render(request, "login.html", 401, **_login_landing(request, db), next=safe_next(next),
@@ -369,8 +385,10 @@ def _invite(db: DbSession, token: str) -> Optional[m.Invite]:
     """The open invitation this token names. One made before invitations named
     their address (no ``email``) is not valid any more: anyone holding it could
     have opened an account on any address with it."""
-    inv = db.scalar(select(m.Invite).where(m.Invite.token_hash == sha256_hex(token)))
-    if inv is None or inv.used_at is not None or inv.expires_at < m.utcnow() or not inv.email:
+    digest = sha256_hex(token)
+    inv = db.scalar(select(m.Invite).where(m.Invite.token_hash == digest))
+    if (inv is None or not hmac.compare_digest(inv.token_hash, digest) or not inv.email
+            or inv.used_at is not None or inv.expires_at <= m.utcnow()):
         return None
     return inv
 
@@ -380,7 +398,8 @@ def _claim_invite(db: DbSession, inv: m.Invite) -> bool:
     False when somebody else did so since it was read, or it has expired."""
     now = m.utcnow()
     return db.query(m.Invite).filter(
-        m.Invite.id == inv.id, m.Invite.used_at.is_(None), m.Invite.expires_at > now
+        m.Invite.id == inv.id, m.Invite.email == inv.email, m.Invite.token_hash == inv.token_hash,
+        m.Invite.used_at.is_(None), m.Invite.expires_at > now
     ).update({m.Invite.used_at: now}, synchronize_session=False) == 1
 
 
@@ -405,7 +424,7 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
     if inv is None:
         raise HTTPException(404, "this invite link is invalid, used or expired")
     org = db.get(m.Org, inv.org_id)
-    resp = None
+    new_account = user is None
     if user is not None and user.email != inv.email:
         return render(request, "invite.html", 403, user=user, invite=inv, org=org,
                       error=INVITE_OTHER, token=token)
@@ -425,7 +444,9 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
         elif (pw_err := check_new_password(request, password, email)):
             err = pw_err
         elif db.scalar(select(m.User).where(m.User.email == email)):
-            err = "That email already has an account. Sign in, then open this link again."
+            # Do the same password work as account creation.
+            hash_password(password)
+            err = "Could not join with these details. Sign in, then open this link again."
         if err:
             note_attempt(db, key)
             return render(request, "invite.html", 400, user=None, invite=inv, org=org,
@@ -436,18 +457,24 @@ def invite_accept(token: str, request: Request, email: str = Form(""), password:
         raise HTTPException(404, "this invite link is invalid, used or expired")
     if user is None:
         user = _create_account(db, email, password)
-        resp = True
-    if not db.scalar(select(m.Membership).where(m.Membership.org_id == inv.org_id,
-                                                m.Membership.user_id == user.id)):
+    joining = not db.scalar(select(m.Membership).where(m.Membership.org_id == inv.org_id,
+                                                      m.Membership.user_id == user.id))
+    if joining:
         db.add(m.Membership(org_id=inv.org_id, user_id=user.id, role=inv.role))
-    db.commit()
+    if joining and not new_account:
+        raw, age = rotate_session(request, db, user.id)
+    else:
+        db.commit()
     first = db.scalar(select(m.Project).where(m.Project.org_id == inv.org_id)
                       .order_by(m.Project.created_at))
     target = f"/p/{first.id}/" if first else "/"
-    if resp:
+    if new_account:
         from . import mfa
         return mfa.after_first_factor(request, db, user, target, method="invite")
-    return redirect(target)
+    resp = redirect(target)
+    if joining:
+        set_cookie(request, resp, SESSION_COOKIE, raw, max_age=age)
+    return resp
 
 
 # --------------------------------------------------------------- home + projects
@@ -1352,7 +1379,6 @@ def member_remove(member_user_id: str, request: Request, ctx: ProjectCtx = Depen
         m.ProjectRole.project_id.in_(select(m.Project.id).where(m.Project.org_id == ctx.org.id))
     ).delete(synchronize_session=False)
     revoke_tokens_of(db, ctx.org.id, member_user_id)
-    db.commit()
     revoke_sessions(db, member_user_id)
     return redirect(f"/p/{ctx.project.id}/settings" if member_user_id != user.id else "/login")
 
@@ -3189,21 +3215,14 @@ def agents_refresh(request: Request, ctx: ProjectCtx = Depends(project_ctx),
 # "uvicorn.access" logger, which the app's serve command leaves off but a
 # deployment may turn on) is filtered to redact it.
 
-_TOKEN_QUERY = re.compile(r"((?:^|[?&])token=)[^&#\s\"']*", re.IGNORECASE)
-REDACTED = "[redacted]"
 ACCESS_LOGGERS = ("uvicorn.access", "gunicorn.access")
 
 
-def redact_token_query(text: str) -> str:
-    """``text`` with every ``token=`` query value replaced by ``[redacted]``."""
-    return _TOKEN_QUERY.sub(lambda mo: mo.group(1) + REDACTED, text)
-
-
 class TokenRedactFilter(logging.Filter):
-    """Redacts ``token=`` query values in a log record's message and args."""
+    """Redacts link and webhook secrets in a log record's message and args."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str) and "token=" in record.msg.lower():
+        if isinstance(record.msg, str):
             record.msg = redact_token_query(record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(redact_token_query(a) if isinstance(a, str) else a

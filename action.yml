@@ -5,8 +5,9 @@
 #
 # Consumer contract (docs/CI.md has the copy-paste workflow):
 #   - permissions: contents: read is sufficient by default; no secret is read
-#     or needed. The opt-in PR comment (comment-pr: true) is the only path that
-#     reads a token, and then the workflow also grants pull-requests: write.
+#     or needed. The opt-in PR comment (comment-pr: true) reads a GitHub token,
+#     and then the workflow also grants pull-requests: write. App mode (app-url)
+#     reads a project API token and sends it only to that app.
 #   - the default install is the pinned Action revision itself
 #     (run directly off PYTHONPATH -- no pip, no index egress), so the executed code is
 #     exactly the revision the consumer pinned; hotato-version accepts an
@@ -123,6 +124,24 @@ inputs:
       keeps the frozen re-score.
     required: false
     default: ""
+  app-url:
+    description: >-
+      App mode. The https address of your hotato web app (plain http only for
+      localhost). Leave contracts empty: the project's pinned test set is
+      fetched from the app, run, and the run is reported back under Tests.
+      Empty (default) contacts no app.
+    required: false
+    default: ""
+  project:
+    description: App mode. The project id shown on the app's CI and schedule page.
+    required: false
+    default: ""
+  token:
+    description: >-
+      App mode. A project API token, passed from a repository secret. Sent only
+      to app-url as a bearer header; never printed.
+    required: false
+    default: ""
   baseline:
     description: >-
       Workspace-relative path to the base branch's machine result of the same
@@ -212,10 +231,23 @@ runs:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
-    - id: gate
+    # App mode only: fetch the project's pinned test set (two folders, expected-pass
+    # and known-failing). Fails closed (exit 2) when the app refuses.
+    - id: appfetch
+      if: ${{ inputs.app-url != '' }}
       shell: bash
       env:
-        HOTATO_ACTION_CONTRACTS: ${{ inputs.contracts }}
+        HOTATO_APP_URL: ${{ inputs.app-url }}
+        HOTATO_APP_PROJECT: ${{ inputs.project }}
+        HOTATO_APP_TOKEN: ${{ inputs.token }}
+        HOTATO_APP_CONTRACTS: ${{ inputs.contracts }}
+        HOTATO_APP_OUT: .hotato/app-set
+      run: python "${GITHUB_ACTION_PATH}/ci/action/app_ci.py" fetch
+    - id: gate
+      if: ${{ inputs.app-url == '' || steps.appfetch.outputs.contracts != '' }}
+      shell: bash
+      env:
+        HOTATO_ACTION_CONTRACTS: ${{ inputs.contracts || steps.appfetch.outputs.contracts }}
         HOTATO_ACTION_RELEASE: ${{ inputs.release }}
         HOTATO_ACTION_OUTPUT: ${{ inputs.output }}
         HOTATO_ACTION_TRANSCRIPT: ${{ inputs.transcript }}
@@ -254,3 +286,20 @@ runs:
         GITHUB_EVENT_PATH: ${{ github.event_path }}
         GITHUB_API_URL: ${{ github.api_url }}
       run: python "${GITHUB_ACTION_PATH}/ci/action/pr_comment_post.py"
+    # App mode only: post the run back to the project, and fail the build when a
+    # moment that passed when pinned turned red or a limit saved in the app is
+    # breached. Runs on pass and on failure of the gate; a failure to post never
+    # changes the verdict. Uses this Action's own checkout, because the gate (which
+    # installs hotato-version) does not run when every pinned moment is a known failure.
+    - id: appreport
+      if: ${{ always() && inputs.app-url != '' && steps.appfetch.outcome == 'success' }}
+      shell: bash
+      env:
+        HOTATO_APP_URL: ${{ inputs.app-url }}
+        HOTATO_APP_PROJECT: ${{ inputs.project }}
+        HOTATO_APP_TOKEN: ${{ inputs.token }}
+        HOTATO_APP_OUT: .hotato/app-set
+        HOTATO_APP_REPLAY_AGENT: ${{ inputs.replay-agent }}
+        HOTATO_APP_INSTALL: action
+        HOTATO_ACTION_PATH: ${{ github.action_path }}
+      run: python "${GITHUB_ACTION_PATH}/ci/action/app_ci.py" report

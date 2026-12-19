@@ -506,7 +506,7 @@ def replay(
     seed: Optional[int] = None,
     pace: str = "lockstep",
     frame_ms: int = 20,
-    timeout: float = 10.0,
+    timeout: Optional[float] = None,
     allow_remote: bool = False,
     max_calls: Optional[int] = None,
     transcript_path: Optional[PathArg] = None,
@@ -542,7 +542,8 @@ def replay(
     ``pace`` (``--replay-pace``: ``"lockstep"`` or ``"realtime"``; the LiveKit
     and Pipecat targets always run in real time), ``frame_ms``
     (``--replay-frame-ms``: 10, 20, 40 or 60), ``timeout``
-    (``--replay-timeout``, seconds per step: connect, agent join, one frame),
+    (``--replay-timeout``, seconds per step: connect, agent join, one frame;
+    default 10, and 60 for the first answer of a ``cmd:`` agent),
     ``allow_remote`` (``--replay-allow-remote``: required for a non-loopback
     target, which must then use ``wss://``) and ``transcript_path``
     (``--transcript``, for embedded assertions).
@@ -571,14 +572,16 @@ def replay(
         raise ValueError(f"pace must be one of {_replay.PACES}")
     if isinstance(frame_ms, bool) or frame_ms not in (10, 20, 40, 60):
         raise ValueError("frame_ms must be one of (10, 20, 40, 60)")
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+    if timeout is not None and (
+            isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0):
         raise ValueError("timeout must be a positive number of seconds")
     if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
         raise ValueError("seed must be a non-negative integer")
     v = _contract.verify_contracts(
         _as_path(path), transcript_path=_opt_path(transcript_path),
         replay={"target": target, "out_dir": _as_path(out_dir), "seed": seed,
-                "frame_ms": frame_ms, "pace": pace, "timeout": float(timeout),
+                "frame_ms": frame_ms, "pace": pace,
+                "timeout": None if timeout is None else float(timeout),
                 "max_calls": max_calls},
     )
     return ContractVerifyResult.from_json(v)

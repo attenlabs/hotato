@@ -40,7 +40,6 @@ import re
 import sys
 import threading
 import time
-import wave
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -404,16 +403,19 @@ def _decode_audio(pb2: Any, data: bytes) -> Optional[Tuple[bytes, int, int]]:
     audio = frame.audio
     pcm = bytes(audio.audio)
     rate, channels = int(audio.sample_rate), int(audio.num_channels) or 1
-    if pcm[:4] == b"RIFF":  # add_wav_header=True on older Pipecat transports
-        try:
-            # open-ok: wave.open on an in-memory BytesIO of the bot's frame, never a path
-            with wave.open(io.BytesIO(pcm), "rb") as w:
-                rate, channels = w.getframerate(), w.getnchannels()
-                pcm = w.readframes(w.getnframes())
-        except (wave.Error, EOFError) as exc:
-            raise ReplayError("the Pipecat bot sent an unreadable WAV audio frame") from exc
-    if rate <= 0:
-        raise ReplayError("the Pipecat bot sent an audio frame without a sample rate")
+    from .audioin import _check_layout, _parse_riff
+
+    try:
+        if pcm[:4] == b"RIFF":  # older Pipecat transports include a header
+            info = _parse_riff(io.BytesIO(pcm), len(pcm))
+            if info.tag != 1 or info.bits != 16:
+                raise ValueError("expected 16-bit PCM")
+            rate, channels = info.rate, info.channels
+            pcm = pcm[info.data_start:info.data_start + info.data_len]
+        else:
+            _check_layout(channels, rate)
+    except ValueError as exc:
+        raise ReplayError(f"the Pipecat bot sent an unreadable WAV audio frame: {exc}") from exc
     return pcm, rate, channels
 
 

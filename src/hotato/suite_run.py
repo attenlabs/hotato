@@ -40,10 +40,12 @@ test's expected calls, so a match says nothing: those checks are INCONCLUSIVE.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import _markdown as _md
 from . import assert_ as A
 from . import conversation_test as CT
 from . import scenario as SCN
@@ -250,16 +252,8 @@ def _representative_eval(
     scenario's ``agent_mock.state`` so ``state``/``state_change`` assertions
     evaluate offline; a test with no rubric lane never touches a model."""
     produced = SIM.render(scenario_doc, first_seed)
-    state_data = (scenario_doc.get("agent_mock") or {}).get("state")
-    state_adapter = None
-    if state_data:
-        from .state_adapter import MockStateAdapter
-        state_adapter = MockStateAdapter(state_data)
-    ctx = A.build_context(
-        transcript=produced["transcript"]["segments"],
-        spans=produced["trace"]["spans"],
-        state_adapter=state_adapter,
-    )
+    ctx = SIM.simulation_context(scenario_doc, produced)
+    test_doc = SIM.scoring_test(scenario_doc, test_doc)
     # Deterministic-only reference tests carry no rubric lane, so judge=None is
     # never reached; if a caller supplies a rubric lane with no judge the rubric
     # results are honest ERROR/INCONCLUSIVE, never a fabricated verdict.
@@ -747,20 +741,20 @@ def render_report_md(result: Dict[str, Any]) -> str:
     score anywhere."""
     c = result["counts"]
     out = [
-        f"# Suite report: {result['suite_id']}",
+        f"# Suite report: {_md.text(result['suite_id'])}",
         "",
-        f"- Agent: `{result['agent']}`",
-        f"- Release: `{result['release_id']}`",
-        f"- inconclusive_policy: `{result['inconclusive_policy']}` "
-        f"(required_for_release: {result['required_for_release']})",
+        f"- Agent: {_md.code(result['agent'])}",
+        f"- Release: {_md.code(result['release_id'])}",
+        f"- inconclusive_policy: {_md.code(result['inconclusive_policy'])} "
+        f"(required_for_release: {_md.text(result['required_for_release'])})",
         "- Origin: **simulated** (a scripted-caller simulation; a simulator's "
         "replay reliability is never production reliability)",
-        f"- **{_not_tested_line(result)}**",
-        f"- Checks: {_checks_line(result)}",
-        f"- Exit code: **{result['exit_code']}**",
+        f"- **{_md.text(_not_tested_line(result))}**",
+        f"- Checks: {_md.text(_checks_line(result))}",
+        f"- Exit code: **{_md.text(result['exit_code'])}**",
         "",
-        f"Tests: {c['tests']} ({_tests_line(c)}). Runs: {c['runs']} "
-        f"({c['valid']} valid, {c['simulator_invalid']} SIMULATOR_INVALID).",
+        f"Tests: {_md.text(c['tests'])} ({_md.text(_tests_line(c))}). Runs: {_md.text(c['runs'])} "
+        f"({_md.text(c['valid'])} valid, {_md.text(c['simulator_invalid'])} SIMULATOR_INVALID).",
         "",
         "## Per-dimension (grouped across tests; never blended)",
         "",
@@ -769,7 +763,7 @@ def render_report_md(result: Dict[str, Any]) -> str:
     ]
     for d in _DIMS:
         b = result["dimensions"][d]
-        out.append(f"| {d} | {b['pass']} | {b['fail']} | {b['inconclusive']} |")
+        out.append(f"| {d} | {_md.text(b['pass'])} | {_md.text(b['fail'])} | {_md.text(b['inconclusive'])} |")
     rel = result["reliability"]
     out += [
         "",
@@ -777,7 +771,7 @@ def render_report_md(result: Dict[str, Any]) -> str:
         "",
         (f"pass@1 = {rel.get('pass_at_1', 0.0):.3f} &nbsp; "
          f"pass@k = {rel.get('pass_at_k', 0.0):.3f} &nbsp; "
-         f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} &nbsp; (n = {rel.get('n', 0)})"
+         f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} &nbsp; (n = {_md.text(rel.get('n', 0))})"
          if rel.get("n") else _reliability_text(rel)),
         "",
         "## Per-test",
@@ -788,17 +782,18 @@ def render_report_md(result: Dict[str, Any]) -> str:
     for t in result["tests"]:
         dv = t["dimensions"]
         out.append(
-            f"| {t['test_id']} | {t.get('scenario_id') or '-'} | "
-            f"{t['status'].replace('_', ' ')} | "
-            f"{t['counts'].get('runs', 0)} | "
-            + " | ".join((dv[d] or "-") for d in _DIMS) + " |"
+            f"| {_md.text(t['test_id'])} | {_md.text(t.get('scenario_id') or '-')} | "
+            f"{_md.text(t['status'].replace('_', ' '))} | "
+            f"{_md.text(t['counts'].get('runs', 0))} | "
+            + " | ".join(_md.text(dv[d] or "-") for d in _DIMS) + " |"
         )
     out.append("")
     return "\n".join(out) + "\n"
 
 
 def _esc(x: Any) -> str:
-    return (str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    """HTML text, not an attribute: keep ordinary quotation marks literal."""
+    return html.escape(str(x), quote=False)
 
 
 _JUNIT_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;",
@@ -917,16 +912,16 @@ def render_report_html(result: Dict[str, Any]) -> str:
     rows = []
     for d in _DIMS:
         b = result["dimensions"][d]
-        rows.append(f"<tr><td>{d}</td><td>{b['pass']}</td><td>{b['fail']}</td>"
-                    f"<td>{b['inconclusive']}</td></tr>")
+        rows.append(f"<tr><td>{d}</td><td>{_esc(b['pass'])}</td><td>{_esc(b['fail'])}</td>"
+                    f"<td>{_esc(b['inconclusive'])}</td></tr>")
     test_rows = []
     for t in result["tests"]:
         dv = t["dimensions"]
         cells = "".join(f"<td>{_esc(dv[d] or '-')}</td>" for d in _DIMS)
         test_rows.append(
             f"<tr><td>{_esc(t['test_id'])}</td><td>{_esc(t.get('scenario_id') or '-')}</td>"
-            f"<td class='st-{t['status']}'>{t['status'].replace('_', ' ')}</td>"
-            f"<td>{t['counts'].get('runs', 0)}</td>{cells}</tr>"
+            f"<td class='st-{html.escape(t['status'])}'>{_esc(t['status'].replace('_', ' '))}</td>"
+            f"<td>{_esc(t['counts'].get('runs', 0))}</td>{cells}</tr>"
         )
     return (
         "<section class=\"suite-report\">"
@@ -947,11 +942,11 @@ def render_report_html(result: Dict[str, Any]) -> str:
         f"<p>Agent <code>{_esc(result['agent'])}</code>, release "
         f"<code>{_esc(result['release_id'])}</code>. inconclusive_policy "
         f"<code>{_esc(result['inconclusive_policy'])}</code>. Origin "
-        f"<strong>simulated</strong>. Exit code <strong>{result['exit_code']}</strong>.</p>"
+        f"<strong>simulated</strong>. Exit code <strong>{_esc(result['exit_code'])}</strong>.</p>"
         f"<p><strong>{_esc(_not_tested_line(result))}</strong></p>"
         f"<p>Checks: {_esc(_checks_line(result))}.</p>"
-        f"<p>Tests: {c['tests']} ({_tests_line(c)}). Runs: {c['runs']} ({c['valid']} valid, "
-        f"{c['simulator_invalid']} SIMULATOR_INVALID).</p>"
+        f"<p>Tests: {_esc(c['tests'])} ({_esc(_tests_line(c))}). Runs: {_esc(c['runs'])} ({_esc(c['valid'])} valid, "
+        f"{_esc(c['simulator_invalid'])} SIMULATOR_INVALID).</p>"
         "<h2>Per-dimension (grouped across tests; never blended)</h2>"
         "<table><thead><tr><th>Dimension</th><th>Pass</th><th>Fail</th>"
         "<th>Inconclusive</th></tr></thead><tbody>"
@@ -960,7 +955,7 @@ def render_report_html(result: Dict[str, Any]) -> str:
         "<h2>Reliability (its own dimension; no overall_score)</h2>"
         + (f"<p>pass@1 = {rel.get('pass_at_1', 0.0):.3f}, "
            f"pass@k = {rel.get('pass_at_k', 0.0):.3f}, "
-           f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} (n = {rel.get('n', 0)}).</p>"
+           f"pass^k = {rel.get('pass_caret_k', 0.0):.3f} (n = {_esc(rel.get('n', 0))}).</p>"
            if rel.get("n") else f"<p>{_reliability_text(rel)}.</p>") +
         "<h2>Per-test</h2>"
         "<table><thead><tr><th>Test</th><th>Scenario</th><th>Status</th><th>Runs</th>"

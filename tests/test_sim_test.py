@@ -263,3 +263,12 @@ def test_unusable_llm_on_first_run_is_a_refusal():
 
     with pytest.raises(S.SimError):
         S.run_cases([_case()], FakeAgent(), Down(), Down())
+
+
+def test_simulation_report_escapes_transcript_roles_and_replies():
+    llm = FakeLLM(verdicts=_good())
+    res = S.run_cases([_case()], FakeAgent(), llm, llm)
+    turn = res['cases'][0]['runs'][0]['transcript'][0]
+    turn['role'] = turn['text'] = "'><img></details>"
+    page = S.render_html(res)
+    assert '<img>' not in page and '&#x27;&gt;&lt;img&gt;' in page

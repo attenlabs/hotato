@@ -191,6 +191,43 @@ def test_run_matrix_summary_renders_real_numbers_md():
     assert '"overall_score"' not in md and '"score"' not in md
 
 
+def test_reliability_markdown_bytes():
+    agg = dict(n=5, k=5, passes=2, pass_at_1=0.4, pass_at_k=1, pass_caret_k=0,
+               ci=dict(low=0.07, high=0.83, method="wilson"))
+    cell = dict(locale="en-US", speaking_rate=1.0, noise="clean", behavior="normal")
+    data = dict(aggregate=agg, origin="simulated", runs=5,
+                cells=[dict(cell=cell, reliability=agg)])
+    expected = """Reliability is its OWN number -- pass^k is never blended into any other dimension, and there is no overall_score.
+
+Over 5 simulated run(s) (origin=simulated) -- the simulator's replay reliability, never production reliability.
+
+| metric | value |
+| --- | --- |
+| pass@1 (single-run pass rate) | 0.400 |
+| pass@k (>=1 of k passed) | 1.000 |
+| pass^k (all k passed) | 0.000 |
+| n (runs in aggregate) | 5 |
+| k (samples) | 5 |
+| passes | 2 |
+| 95% Wilson CI (on pass@1) | [0.070, 0.830] (wilson) |
+
+Per-variation cells (each its own pass^k, never blended):
+
+| cell | runs | pass@1 | pass@k | pass^k | n |
+| --- | --- | --- | --- | --- | --- |
+| en-US rate=1.0 noise=clean behavior=normal | 5 | 0.400 | 1.000 | 0.000 | 5 |
+"""
+    actual = "\n".join(report._reliability_block_md(data))
+    assert actual.encode("utf-8") == expected.encode("utf-8")
+
+
+def test_measured_cell_bytes():
+    cells = ["pass@1=0.400 n=3 < 5", "pass@k (>=1 of k passed)", "n<5", "[0.070, 0.830]"]
+    assert report._md_row(cells) == (
+        "| pass@1=0.400 n=3 < 5 | pass@k (>=1 of k passed) | n<5 | [0.070, 0.830] |"
+    )
+
+
 # --- SIMULATOR_INVALID bucket shown + excluded from n -----------------------
 
 def test_simulator_invalid_bucket_shown_and_excluded_from_n_html():

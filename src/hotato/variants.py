@@ -334,7 +334,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                     onset_sec=built["onset_sec"], seed=replay.get("seed"),
                     frame_ms=replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
                     pace=replay.get("pace", "lockstep"),
-                    timeout=replay.get("timeout", _replay.DEFAULT_TIMEOUT_SEC),
+                    timeout=replay.get("timeout"),
                     ws_connector=replay.get("ws_connector"),
                     echo=built["echo"])
             except _replay.ReplayError as exc:

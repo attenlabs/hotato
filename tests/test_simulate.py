@@ -314,3 +314,148 @@ def every_run_simulated(payload):
     return all(r["origin_kind"] == "simulated" for r in payload["runs"])
 
 
+
+
+def _booking(*rules):
+    return _scenario(variation_matrix={}, agent_mock={'tools': [
+        {'name': 'find'}, {'name': 'book', 'arguments': {'slot': 'B-42', 'seats': 2}},
+        {'name': 'book', 'arguments': {'slot': 'C-10'}, 'error': 'busy'}]},
+        mock_backend={'state': {'booking': {'open': True}}, 'on_call': {
+            'book': {'booking': {'slot': {'$arg': 'slot'}, 'open': False,
+                                  'details': {'tickets': [{'paid': None}]}}}}},
+        assertions={'version': 1, 'assertions': [dict(id=f'check{i}', **rule)
+                                                for i, rule in enumerate(rules)]})
+
+
+@pytest.mark.parametrize('rule,ok', [
+    ({'name': 'find'}, True), ({'name': 'refund'}, False),
+    ({'name': 'refund', 'count': 0}, True), ({'name': 'find', 'count': 0}, False),
+    ({'name': 'book', 'count': 2}, True), ({'name': 'book', 'count': 1}, False),
+    ({'name': 'book', 'count': {'min': 1, 'max': 2}}, True),
+    ({'name': 'book', 'count': {'max': 1}}, False),
+    ({'require_order': ['find', 'book', 'book']}, True),
+    ({'require_order': ['book', 'find']}, False),
+    ({'name': 'book', 'args_match': {'slot': '^B-'}, 'count': 1}, True),
+    ({'name': 'book', 'args_match': {'slot': '^B-'}, 'count': 2}, False),
+    ({'name': 'book', 'args_equal': {'seats': 2, 'slot': 'B-42'}}, True),
+    ({'name': 'book', 'args_equal': {'seats': 2}}, False),
+    ({'name': 'book', 'args_subset': {'seats': 2}}, True),
+    ({'name': 'book', 'args_subset': {'seats': 3}}, False),
+])
+def test_inline_tool_checks(tmp_path, capsys, rule, ok):
+    from hotato import cli
+    path = _write_scenario(tmp_path, _booking(dict(kind='tool_call', **rule)))
+    assert cli.main(['simulate', path, '--format', 'json']) == int(not ok)
+    data = json.loads(capsys.readouterr().out)
+    assert data['invalid_count'] == 0 and data['reliability']['pass_at_1'] == int(ok)
+    result, = data['runs'][0]['assertions']['results']
+    assert result['status'] == ('PASS' if ok else 'FAIL')
+    assert result['label'] == 'measured' and result['deterministic']
+    if 'require_order' in rule:
+        assert result['actual']['order'] == ['find', 'book', 'book']
+    else:
+        assert 'count' in result['expected'] and 'count' in result['actual']
+
+
+def test_inline_state_failed_attempt_and_missing_vs_null(tmp_path, capsys):
+    from hotato import cli
+    doc = _booking(*[dict(kind='state', resource='booking', expect=e) for e in [
+        {'slot': 'B-42', 'open': False, '$.details.tickets[0].paid': None},
+        {'slot': 'C-10'}, {'details.tickets[1].paid': None}, {'open': 0}]])
+    path = _write_scenario(tmp_path, doc)
+    assert cli.main(['simulate', path]) == 1
+    text = capsys.readouterr().out
+    assert 'measured' in text and 'expected=' in text and 'actual=' in text
+    doc['variation_matrix'] = {'repetitions': 3}
+    summary = SIM.run_matrix(doc, max_workers=3)
+    assert summary == SIM.run_matrix(doc, max_workers=1)
+    assert summary['exit_code'] == 1 and summary['counts']['scored'] == 3
+    for run in summary['runs']:
+        results = run['assertions']['results']
+        assert [r['status'] for r in results] == ['PASS', 'FAIL', 'FAIL', 'FAIL']
+        assert results[0]['actual'] == results[0]['expected']
+        assert results[1]['actual'] == {'slot': 'B-42'}
+        assert results[2]['actual'] == {}
+    assert doc['mock_backend']['state'] == {'booking': {'open': True}}
+
+
+@pytest.mark.parametrize('bad,field', [
+    ({'kind': 'tool_call', 'name': 'book', 'args_match': {'id': '['}}, 'args_match'),
+    ({'kind': 'tool_call', 'name': 'book', 'count': {'min': 2, 'max': 1}}, 'count'),
+    ({'kind': 'tool_call', 'name': 'book', 'count': -1}, 'count'),
+    ({'kind': 'tool_call', 'require_order': ['book', '']}, 'require_order'),
+    ({'kind': 'tool_call', 'name': 'book', 'args_equal': []}, 'args_equal'),
+    ({'kind': 'state', 'resource': 'booking', 'expect': {'$.rows[-1]': 1}}, 'path'),
+])
+def test_inline_bad_declaration_refused(tmp_path, capsys, bad, field):
+    from hotato import cli
+    path = _write_scenario(tmp_path, _booking(bad))
+    assert cli.main(['simulate', path]) == 2
+    assert field in capsys.readouterr().err
+
+
+def test_inline_state_is_not_a_spoken_or_static_claim(tmp_path, capsys):
+    from hotato import cli
+    doc = _booking(dict(kind='state', resource='booking', expect={'slot': 'B-42'}))
+    doc['agent_mock']['tools'] = []
+    doc['caller']['script'] = [{'say': 'I booked slot B-42'}]
+    assert cli.main(['simulate', _write_scenario(tmp_path, doc)]) == 1
+    doc['mock_backend']['on_call']['book']['booking']['slot'] = {'$arg': []}
+    assert cli.main(['simulate', _write_scenario(tmp_path, doc)]) == 2
+    assert '$arg' in capsys.readouterr().err
+
+
+def test_inline_plus_conversation_test_checks_last_successful_update():
+    doc = _booking(dict(kind='state', resource='booking', expect={'slot': 'D-11'}))
+    doc['agent_mock']['tools'].append({'name': 'book', 'arguments': {'slot': 'D-11'}})
+    ct = {'version': 1, 'kind': 'hotato.conversation-test', 'id': 'book', 'agent': 'a',
+          'assertions': {'deterministic': [{'id': 'tries', 'kind': 'tool_call',
+                                            'name': 'book', 'count': 3}]}}
+    result = SIM.run_matrix(doc, conversation_test=ct)
+    assert result['exit_code'] == 0
+    assert result['runs'][0]['score']['summary']['pass'] == 2
+
+
+def test_inline_yaml_and_premature_call(tmp_path, capsys):
+    from hotato import cli
+    path = tmp_path / 'order.yaml'
+    path.write_text('''kind: hotato.scenario
+version: 1
+id: order
+goal: {type: book, target: B-42}
+caller:
+  script:
+    - say: Book B-42
+agent_mock:
+  tools:
+    - name: book
+      arguments: {seat: B-42}
+    - name: find
+    - name: book
+      arguments: {seat: B-43}
+mock_backend:
+  on_call:
+    book:
+      booking:
+        seat: {$arg: seat}
+assertions:
+  version: 1
+  assertions:
+    - id: flow
+      kind: tool_call
+      require_order: [find, book]
+    - id: not-early
+      kind: tool_call
+      never_before: {tool: book, until: find}
+    - id: after-book
+      kind: tool_call
+      never_before: {tool: find, until: book}
+    - id: final
+      kind: state
+      resource: booking
+      expect: {seat: B-43}
+''')
+    assert cli.main(['simulate', str(path), '--format', 'json']) == 1
+    rules = json.loads(capsys.readouterr().out)['runs'][0]['assertions']['results']
+    assert [r['status'] for r in rules] == ['PASS', 'FAIL', 'PASS', 'PASS']
+    assert rules[1]['actual'] == {'order': ['book', 'find', 'book']}

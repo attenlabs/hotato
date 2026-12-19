@@ -836,6 +836,21 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
             "variation_matrix.barge_in_shift_ms shifts the declared interruption "
             "offsets, but caller.behavior declares no interruptions")
     _validate_agent_mock(doc.get("agent_mock"))
+    if "mock_backend" in doc:
+        from .sim.toolmock import validate_backend
+        validate_backend(doc["mock_backend"])
+        if "state" in (doc.get("agent_mock") or {}):
+            raise ValueError("use mock_backend.state instead of also setting agent_mock.state")
+    if "assertions" in doc:
+        from .assert_ import validate_assertions_doc
+        block = doc["assertions"]
+        _, rules = validate_assertions_doc(block)
+        if set(block) - {"version", "assertions", "inconclusive_policy"}:
+            raise ValueError("unknown scenario assertions field; use version, assertions, inconclusive_policy")
+        for rule in rules:
+            if rule["kind"] not in ("tool_call", "state"):
+                raise ValueError(f"scenario assertion {rule['id']!r}: use tool_call or state; "
+                                 "use --matrix --conversation-test for other kinds")
     _validate_variables(doc.get("variables"))
     _validate_branches(doc.get("branches"))
 
