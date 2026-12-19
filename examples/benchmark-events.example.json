@@ -1,0 +1,7 @@
+{
+  "source": "Made-up example on synthetic audio, not a product result",
+  "events": {
+    "clean-yield": {"onset_sec": 0.52, "time_to_yield_sec": 0.31, "response_gap_sec": 0.35, "did_yield": true},
+    "clean-hold": {"onset_sec": 0.48, "time_to_yield_sec": null, "response_gap_sec": null, "did_yield": false}
+  }
+}
