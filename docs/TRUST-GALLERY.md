@@ -152,7 +152,7 @@ hotato check --trust-only: mono-mixed.wav
 ```
 
 **Verdict:** `NOT SCORABLE`, exit 2 -- the gold-standard refusal. Two
-opt-in escapes exist, both indicative only: `--allow-mono` on `scan --from`
+alternatives exist: `scan --from` with `--allow-mono` (implied on some stacks)
 accepts a mono-only stack in degraded mode (talk-over
 unattributable, no SLA gate), and the `--diarize` separation front-end
 reports a `high` / `low` / `refuse` tier, stamping the verdict
@@ -171,7 +171,7 @@ keeps talking. A backchannel the agent talks through is not a problem, so
 ```text
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 0 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
@@ -201,7 +201,7 @@ second is Hotato flagging that the "caller" activity is leaked TTS.
 ```text
 $ hotato scan --stereo 07-echo-bleed.example.wav --top 5
 hotato scan: 07-echo-bleed.example.wav  (6.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=0.32s  overlap_while_agent_talking  overlap=3.00s  agent did not go silent within 3.0s
   [ 2] t=0.32s  echo_correlated_activity     WARNING likely agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
 ```

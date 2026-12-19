@@ -2,9 +2,11 @@
 the commands the generated reference lists, what the SDK guide says a function returns,
 and the Python names docs/VERSIONING.md covers."""
 import dataclasses
+import json
 import os
 import re
 import shlex
+import shutil
 import sys
 
 import hotato
@@ -79,3 +81,45 @@ def test_versioning_names_the_stable_python_names():
     text = _doc("VERSIONING.md")
     part = text[text.index("`hotato.__all__`"):text.index("No other Python name")]
     assert set(re.findall(r"`(\w+)`", part)) == set(hotato.__all__)
+
+
+def test_non_gating_commands_do_not_advertise_a_failed_check():
+    # These commands write, list or compare. Even a worse release or a loop
+    # without improvement is a completed run, not a regression gate.
+    commands = {c['name']: c for c in cli.build_capability_manifest(entry_points=False)['subcommands']}
+    for name in ('generate', 'improve', 'ingest', 'models', 'persona', 'release', 'scenario'):
+        assert [e['code'] for e in commands[name]['exit_codes']] == [0, 2], name
+
+
+def test_contract_guide_can_promote_the_stereo_scan(tmp_path, monkeypatch):
+    from hotato.investigate import demo_recording_path
+
+    monkeypatch.chdir(tmp_path)
+    block = _doc('CONTRACTS.md').split('## Create\n', 1)[1].split('```bash\n', 1)[1].split('```', 1)[0]
+    scan, promote = block.replace('\\\n', ' ').strip().splitlines()
+    shutil.copyfile(demo_recording_path(), 'call.wav')
+    assert cli.main(shlex.split(scan)[1:]) == 0
+    assert cli.main(shlex.split(promote)[1:]) == 0
+    bundle = tmp_path / 'contracts/refund-cutoff-001.hotato/contract.json'
+    assert bundle.is_file()
+    candidate = json.loads((tmp_path / 'candidates.json').read_text())['candidates'][0]
+    assert json.loads(bundle.read_text())['event']['source_onset_sec'] == candidate['t_sec']
+
+
+def test_latency_guide_reads_a_trace_without_exporting(tmp_path, monkeypatch):
+    from hotato.integrations import otel
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copyfile(os.path.join(ROOT, 'src/hotato/data/audio/01-hard-interruption.example.wav'),
+                    'call.wav')
+    shutil.copyfile(os.path.join(ROOT, 'tests/data/otel/pipecat-turns.otel.json'), 'trace.json')
+    command = next(line for line in _doc('LATENCY-STAGES.md').splitlines()
+                   if line.startswith('hotato check ') and '--otel' in line)
+
+    def unexpected_export(*args, **kwargs):
+        raise AssertionError("a local report must not export to a collector")
+
+    monkeypatch.setattr(otel, 'export_report', unexpected_export)
+    assert cli.main(shlex.split(command, comments=True)[1:]) == 0
+    report = (tmp_path / 'report.html').read_text(encoding='utf-8')
+    assert 'Per-stage latency (6 turn(s)' in report and '450 ms' in report

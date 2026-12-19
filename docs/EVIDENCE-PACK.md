@@ -44,7 +44,7 @@ Every artifact above is re-derivable from a command:
 
 ```bash
 hotato check --demo --all --format text          # the two bundled failures
-hotato check FILE.wav --expect yield  # diff two runs, get nothing
+hotato check FILE.wav --onset 2.4 --expect yield  # diff two runs, get nothing
 hotato check FILE.wav --trust-only               # the refusal contract, live
 ```
 

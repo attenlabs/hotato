@@ -118,3 +118,25 @@ def test_trusted_dual_and_location_parsing():
         acp.split_location("nobucket")
     with pytest.raises(ValueError, match="AWS_REGION"):
         acp._region({"region": "us east"})
+
+
+def test_scan_from_amazon_connect_downloads_and_scores(monkeypatch, tmp_path, capsys):
+    from pathlib import Path
+
+    from hotato import cli, investigate
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
+    for field, value in CREDS.items():
+        monkeypatch.setenv(cap.CONNECT_SPECS["amazon-connect"]["env"][field], value)
+    h.install(monkeypatch, {
+        "/search-contacts": {"Contacts": [{"Id": "ct-1", "Channel": "VOICE"}]},
+        "/contacts/inst-1/ct-1": CONTACT,
+        ".s3.us-east-1.amazonaws.com": Path(investigate.demo_recording_path()).read_bytes(),
+    })
+    assert cli.main(["scan", "--from", "amazon-connect", "--since", "1d",
+                     "--format", "json", "--out", "health.html"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["pull"]["window"] == "1d" and result["pull"]["pulled"] == 1
+    assert result["counts"]["analyzed"] == 1
+    assert (tmp_path / "health.html").is_file()

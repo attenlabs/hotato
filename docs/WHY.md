@@ -93,4 +93,4 @@ Every number is reproducible from the frame dump by hand, every threshold
 exposed -- that is what you debug with.
 
 Ready to pin a failure? The loop from one bad call to a CI gate, with `hotato
-fixture create`, `compare`, and `plan`: [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md).
+check`, `hotato pin`, and `hotato prove`: [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md).
