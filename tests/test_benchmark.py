@@ -308,3 +308,153 @@ def test_main_exits_2_on_truncated_byo_wav(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.err.startswith("error: ")
     assert "Traceback" not in captured.err
+
+
+# Portable runs are independent of the packaged audio and examples checkout.
+def test_default_output_bytes(tmp_path, monkeypatch, capsys):
+    """Digests from the pre-publication CLI on one fixed synthetic input."""
+    import hashlib
+
+    from hotato import benchmark as bench
+    from hotato._engine.audio import write_wav
+
+    wav = str(tmp_path / "test.wav")
+    write_wav(wav, 8000, [[0.0] * 4000, [0.1] * 4000])
+    sc = {"id": "test", "caller_onset_sec": 0.1, "expected": {"yield": False}}
+    fs = bench.FixtureSet("one", "synthetic", "synthetic", [(sc, wav)])
+    monkeypatch.setattr(bench, "default_fixture_sets", lambda: [fs])
+    monkeypatch.chdir(tmp_path)
+    assert main([]) == 0
+    out = tmp_path / "benchmark-report"
+    report, md = out / "measurement-error.json", out / "measurement-error.md"
+    assert set(out.iterdir()) == {report, md}
+    assert hashlib.sha256(report.read_text().encode()).hexdigest() == "6cb335e58c9438986a4c9b5bac5e2996a87395f22eaf211a8b965967975e754c"
+    assert hashlib.sha256(md.read_text().encode()).hexdigest() == "96a292b4360bcfb44ce4988b63f7fe1b3941e959cd5e59b4ac6da2e1d38437ae"
+    assert capsys.readouterr().out == md.read_text() + f"\nwrote {report}\nwrote {md}\n"
+
+
+def test_public_bytes_and_sweep_counts(tmp_path, monkeypatch):
+    import hashlib
+    import wave
+
+    def run(name):
+        cwd = tmp_path / name
+        cwd.mkdir()
+        monkeypatch.chdir(cwd)
+        assert main(["--sweep", "--quiet"]) == 0
+        out = cwd / "benchmark-report"
+        return {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    first = run("first")
+    assert first == run("second")
+    report = json.loads(first.pop("result.json"))
+    assert report["manifest"]["files_sha256"] == {
+        key.split("/")[1]: hashlib.sha256(data).hexdigest() for key, data in first.items()
+    }
+    with wave.open("benchmark-report/inputs/phone_hz_8000-yield.wav") as w:
+        assert w.getframerate() == 8000
+    groups = _sets_by_name(report)
+    assert len(groups) == 16
+    for group in groups.values():
+        assert group["kind"] == "synthetic"
+        assert sum(group["confusion"].values()) + group["refused"] == group["fixtures"] == 2
+        for stats in group["error_stats_ms"].values():
+            assert stats["n"] + stats["missing"] + stats["no_reference"] == 2
+    assert groups["snr_db_0"]["confusion"]["missed_yield"] == 1
+    assert groups["caller_db_-50"]["error_stats_ms"]["onset_sec"]["missing"] == 2
+    assert groups["pause_ms_400"]["error_stats_ms"]["response_gap_sec"]["median_ms"] > 500
+
+
+def test_public_verify(tmp_path, capsys):
+    assert main(["--publish", "--out", str(tmp_path)]) == 0
+    result = tmp_path / "result.json"
+    verify = ["--verify", str(result)]
+    assert main(verify) == 0
+    assert "same result.aggregate.confusion.correct_hold" in capsys.readouterr().out
+    original = result.read_bytes()
+    doc = json.loads(original)
+    doc["aggregate"]["confusion"]["correct_hold"] += 1
+    result.write_text(json.dumps(doc))
+    assert main(verify) == 1
+    assert "different result.aggregate.confusion.correct_hold" in capsys.readouterr().out
+    del doc["sets"][0]["rows"][0]["error_ms"]
+    for malformed in (json.dumps(doc), "{", "{}", "null"):
+        result.write_text(malformed)
+        assert main(verify) == 2
+    result.write_bytes(original)
+    for path in (tmp_path / "inputs").glob("clean-yield.*"):
+        data = path.read_bytes()
+        path.write_bytes(data + b" ")
+        assert main(verify) == 2
+        path.unlink()
+        assert main(verify) == 2
+        path.write_bytes(data)
+
+
+def test_public_verify_stays_inside_its_folder(tmp_path, capsys):
+    """A link to the same bytes would match every hash, so it is refused first."""
+    run, outside = tmp_path / "run", tmp_path / "outside"
+    assert main(["--publish", "--out", str(run), "--quiet"]) == 0
+    verify = ["--verify", str(run / "result.json"), "--quiet"]
+    wav = run / "inputs" / "clean-hold.wav"
+    outside.mkdir()
+    wav.rename(outside / wav.name)
+    try:
+        wav.symlink_to(outside / wav.name)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system cannot create links")
+    assert main(verify) == 2
+    assert "without links" in capsys.readouterr().err
+    wav.unlink()
+    (outside / wav.name).rename(wav)
+    assert main(verify) == 0
+    (run / "inputs").rename(outside / "inputs")
+    (run / "inputs").symlink_to(outside / "inputs", target_is_directory=True)
+    assert main(verify) == 2
+
+
+def test_public_import_and_refusals(tmp_path):
+    from pathlib import Path
+    example = Path(__file__).resolve().parents[1] / "examples" / "benchmark-events.example.json"
+    args = ["--publish", "--out", str(tmp_path), "--events"]
+    data = json.loads(example.read_text())
+    path = tmp_path / "events.json"
+    for wrong in ({}, [], {"source": "x", "events": {}},
+                  {"source": "x", "events": {"clean-hold": None, "clean-yield": {}}}):
+        path.write_text(json.dumps(wrong))
+        assert main(args + [str(path)]) == 2
+    for bad in (False, -1, "0", float("nan")):
+        data["events"]["clean-hold"]["onset_sec"] = bad
+        path.write_text(json.dumps(data))
+        assert main(args + [str(path)]) == 2
+    data["events"]["clean-hold"] = None
+    path.write_text(json.dumps(data))
+    assert main(args + [str(path)]) == 0
+    result = tmp_path / "result.json"
+    assert main(["--verify", str(result), "--quiet"]) == 0
+    agg = json.loads(result.read_text())["aggregate"]
+    assert agg["refused"] == 1 and agg["confusion"]["correct_hold"] == 0
+    assert agg["error_stats_ms"]["onset_sec"]["missing"] == 1
+    assert agg["error_stats_ms"]["time_to_yield_sec"]["median_ms"] == 60
+
+
+def test_public_byo_requires_every_pair_and_sorts_ids(tmp_path):
+    from hotato._engine.audio import write_wav
+
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    out = tmp_path / "bundle"
+    args = ["--publish", "--scenarios", str(labels), "--audio", str(tmp_path),
+            "--suffix", ".wav", "--out", str(out)]
+    for filename, sid in [("1.json", "z"), ("2.json", "a")]:
+        sc = {"id": sid, "caller_onset_sec": 0.1, "synthetic": True, "expected": {"yield": False}}
+        (labels / filename).write_text(json.dumps(sc))
+    write_wav(str(tmp_path / "z.wav"), 8000, [[0.] * 4000, [0.1] * 4000])
+    assert main(args) == 2
+    assert not (out / "result.json").exists()
+    write_wav(str(tmp_path / "a.wav"), 8000, [[0.] * 4000, [0.1] * 4000])
+    assert main(args) == 0
+    doc = json.loads((out / "result.json").read_text())
+    assert doc["sets"][0]["kind"] == "synthetic"
+    assert list(_rows_by_id(doc)) == ["a", "z"]
+    assert main(["--verify", str(out / "result.json"), "--quiet"]) == 0

@@ -8,6 +8,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## [Unreleased]
 
+### Added
+
+- `python -m hotato.benchmark` can publish and verify offline timing runs, sweep synthetic difficulty and score imported events.
+
 ### Changed
 - Load-test plans and results leave out an unset `from`, `agent_id`, `phone_number_id`, `twiml_url` or `callback_url` under `call`, as `telephony-call.v1` requires. They used to be `null`: read them with a default. Plan digests do not change.
 - Voice traces made by a scripted simulation or read from OpenTelemetry into memory carry the required `created_at`. A scripted trace uses a fixed time, so its bytes stay repeatable.

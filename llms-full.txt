@@ -3676,6 +3676,109 @@ worked example.
 
 ---
 
+## Publish and check a portable timing run
+
+From the source root, with Python 3 and no network or optional packages.
+Use a fresh output directory each time. These modes generate their own
+**synthetic** probes, independent of the frozen default battery. These are
+actual outputs here (Hotato 2.8.0, Python 3.12.3, Linux x86_64).
+
+```console
+$ PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-clean
+synthetic hotato
+step median_ms(onset/yield/gap) missing no_ref refused CY/MY/FY/CH
+clean 0/10/0 0/0/0 0/1/1 0 1/0/0/1
+$ PYTHONPATH=src python3 -m hotato.benchmark --sweep --out ../round33-sweep
+synthetic hotato
+step median_ms(onset/yield/gap) missing no_ref refused CY/MY/FY/CH
+clean 0/10/0 0/0/0 0/1/1 0 1/0/0/1
+snr_db_30 20/30/20 0/0/0 0/1/1 0 1/0/0/1
+snr_db_20 15/20/20 0/0/0 0/1/1 0 1/0/0/1
+snr_db_15 500/-/- 0/1/1 0/1/1 0 0/1/0/1
+snr_db_10 500/-/- 0/1/1 0/1/1 0 0/1/0/1
+snr_db_0 500/-/- 0/1/1 0/1/1 0 0/1/0/1
+leak_db_-60 0/10/0 0/0/0 0/1/1 0 1/0/0/1
+leak_db_-35 400/420/- 0/0/1 0/1/1 0 1/0/0/1
+leak_db_-15 410/-/- 0/1/1 0/1/1 0 0/1/0/1
+caller_db_-20 30/10/0 0/0/0 0/1/1 0 1/0/0/1
+caller_db_-35 90/10/1050 0/0/0 0/1/1 0 1/0/0/1
+caller_db_-50 -/-/- 2/1/1 0/1/1 0 0/1/0/1
+phone_hz_8000 10/20/0 0/0/0 0/1/1 0 1/0/0/1
+pause_ms_100 0/10/0 0/0/0 0/1/1 0 1/0/0/1
+pause_ms_250 0/10/0 0/0/0 0/1/1 0 1/0/0/1
+pause_ms_400 0/10/750 0/0/0 0/1/1 0 1/0/0/1
+$ PYTHONPATH=src python3 -m hotato.benchmark --verify ../round33-sweep/result.json --quiet
+1139 same, 0 different
+```
+
+**Read each line:** median absolute errors in ms, then counts in the same
+onset/yield/gap order. `missing` means a reference without a measurement
+(including refusals); `no_ref` means no reference, as for yield and gap on
+the hold. `-` means no comparable pair, never zero error. Refused recordings
+stay in the rows but not in CY/MY/FY/CH (correct yield, missed yield, false
+yield, correct hold). The benchmark uses the ungated energy scorer, not
+`check --snr-gate-db`; a missing onset is not itself a refusal. See
+`result.json` for every row, n, mean, minimum and maximum as well as medians.
+
+Each step pairs one interruption (caller 0.50 to 1.70 s; agent stops at 0.75 s
+and resumes at 2.00 s) and one hold (caller 0.50 to 0.75 s; agent continues).
+`simulate_voices.speech_shaped` supplies wordless harmonics at 16 kHz,
+seeds 33/34. Each change starts from clean: add independent white noise
+(seeds 133/134, active RMS to noise RMS per channel before PCM conversion),
+mix the other original channel into each at the stated dB gain, attenuate
+only the caller, or band-limit both to 300-3400 Hz, resample to 8 kHz and
+round-trip G.711 μ-law. Pause steps silence the caller from 0.95 s for the
+stated duration **inside** the same turn, retaining the last offset; the
+short hold is an unchanged control.
+
+**Limits:** at 15 dB and below here the yield disappears. At −35 dB leakage
+the decision alone hides 420 ms yield error. At −35 dB caller gain the gap
+error reaches 1050 ms; a 400 ms internal pause gives 750 ms gap error.
+These sparse, paired synthetic probes show failure examples, not precise
+thresholds, independent samples, interactions, speech understanding, real
+call performance or a product comparison.
+
+**Share the whole directory.** `result.json` contains a manifest with SHA-256
+of every file under adjacent `inputs/` (including raw WAVs and JSON labels),
+versions, platform, seeds and scoring settings. Verification checks those
+bytes first, then re-scores them without rendering. Omit `--quiet` to see
+`same` or `different` for each value. Exit 0 means all match, 1 means values
+changed (including environment metadata), 2 means malformed data or missing,
+extra or changed inputs. Hashes check consistency, not publisher identity.
+The same version and environment should give identical bytes; do not expect
+identical renders across all math libraries. To publish your own labels and
+recordings, add `--publish` to the `--scenarios` command below. **This copies
+raw data** under `<id>.json` and `<id>.wav`; share only with permission.
+All labelled inputs must exist. Use unique simple IDs and `expected.yield`.
+
+### Importing measurements
+
+Run the outside detector on the `inputs/*.wav` files. Pass `--events FILE`
+with the same `--publish` or `--sweep` command and a new `--out`. Check the
+WAV and label hashes against the first bundle. Example for the clean pair:
+
+```bash
+PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-example \
+  --events examples/benchmark-events.example.json
+```
+
+[This file](../examples/benchmark-events.example.json) is **made up**, not
+a product result. JSON has exactly `source` (nonempty description) and
+`events` (object keyed by every recording ID exactly once). A value is
+`null` for refusal, or an object with exactly these four fields:
+
+- `onset_sec`: detected caller start from recording start, without a hint.
+- `time_to_yield_sec`: elapsed time from **labelled** onset to agent stop.
+- `response_gap_sec`: elapsed time from caller end to agent restart.
+- `did_yield`: JSON boolean; a hold requires a null yield time.
+
+Times are finite nonnegative seconds no longer than the clip, or `null` if missing. Invalid data
+exits 2. The same reference, error and confusion code scores these values.
+Verification hashes the copied `events.external` JSON and replays the
+comparison, not the outside detector. It cannot attest how events were obtained.
+
+---
+
 ## What it measures
 
 For every `(recording, label)` pair it reports two things.
@@ -3734,7 +3837,7 @@ metrics") enforces the same rule for corpora; the benchmark applies it to
 the tooling itself.
 
 The reported error is what the default shipped config measures, so it is
-the number you get. On the synthetic fixtures the onset and gap error is
+the number you get. On the original synthetic fixtures the onset and gap error is
 one frame hop, and since 1.20.0 the yield error is 0.000 ms: runs end at
 their last frame of measured energy (`VADParams.trim_tail_to_raw`), so a
 turn-end signal no longer carries the hangover it used to be offset by.
@@ -3834,7 +3937,10 @@ competing speech as its own capture problem.
 
 ---
 
-## Reproducing it
+## Reproducing the original battery
+
+This older command needs the full fixture checkout, including the example
+renderer and audio. For a source tree without them use `--publish` above.
 
 ```bash
 # render the synthetic fixtures deterministically (sha256-seeded; byte-identical
