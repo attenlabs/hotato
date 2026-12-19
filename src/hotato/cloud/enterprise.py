@@ -14,11 +14,10 @@ import secrets
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from . import audit, export, oidc, redact, retention, saml
+from . import audit, bounds, export, oidc, redact, retention, saml
 from . import db as m
 from .deps import AUDIT_ROLES, ROLES, csrf_guard, get_db, owner_now, redirect, render, require_user
 
@@ -383,7 +382,9 @@ def audit_page(org_id: str, request: Request, before: Optional[int] = None,
                user=Depends(require_user), db: DbSession = Depends(get_db)):
     org = audit_org(org_id, user, db)
     rows = audit.entries(db, org.id, before_seq=before, limit=AUDIT_PAGE)
-    ok, n, problem = audit.verify(db, org.id)
+    bounds.check_rows(db, select(m.AuditEvent.seq).where(m.AuditEvent.org_id == org.id),
+                      request.app.state.settings.max_scan_rows, "audit verification")
+    ok, n, problem = audit.verify(db, org.id, limit=request.app.state.settings.max_scan_rows)
     older = rows[-1].seq if rows and rows[-1].seq > 1 else None
     rows = audit.views(db, rows)
     return render(request, "org_audit.html", user=user, sec_org=org, rows=rows, older=older,
@@ -398,15 +399,9 @@ def audit_download(org_id: str, fmt: str, request: Request, user=Depends(require
         raise HTTPException(404, "not found")
     stamp = m.utcnow().strftime("%Y%m%dT%H%M%SZ")
     media = "text/csv" if fmt == "csv" else "application/x-ndjson"
-    sessions = request.app.state.sessions
-
-    def lines():   # its own session: the request's closes before the body streams
-        with sessions() as s:
-            yield from audit.export_lines(s, org.id, fmt)
-
-    return StreamingResponse(lines(), media_type=media, headers={
-        "Content-Disposition": f'attachment; filename="hotato-audit-{org.id}-{stamp}.{fmt}"',
-        "Cache-Control": "private, no-store"})
+    budget = bounds.Budget(request.app.state.settings)
+    chunks = audit.export_lines(db, org.id, fmt, budget=budget)
+    return export.text_download(chunks, budget, media, f"hotato-audit-{org.id}-{stamp}.{fmt}")
 
 
 # ------------------------------------------------------------- bulk export
@@ -426,6 +421,6 @@ def data_export(org_id: str, request: Request, format: str = "jsonl", project: s
     fh, _counts = export.build(db, request.app.state.settings, org, fmt=format,
                                project_ids=pids, audio=audio == "1")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    return StreamingResponse(export.stream(fh), media_type="application/zip", headers={
+    return export.Download(fh, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="hotato-export-{org.id}-{stamp}.zip"',
         "Cache-Control": "private, no-store"})

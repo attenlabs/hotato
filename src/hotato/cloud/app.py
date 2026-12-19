@@ -159,10 +159,13 @@ def create_app(settings: Optional[Settings] = None, *,
     if cloud_openapi is not None:
         cloud_openapi.install(app)
     # Outermost to innermost: request id and logs (observability), security
-    # headers, the rate limit, then the audit log (enterprise.install above).
+    # headers, request limits, the rate limit, then the audit log (enterprise.install above).
     # A 429 carries the request id and the security headers, and is refused
     # before the audit middleware reads the database.
+    from .bounds import RequestLimits
     ratelimit.install(app, settings)
+    app.add_middleware(RequestLimits, max_uploads=settings.max_active_uploads,
+                       max_exports=settings.max_active_exports)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

@@ -215,12 +215,13 @@ class Scan:
     every widget of a page: a call's figures, its time and its agent. Counting
     the same call in two widgets reads the one record."""
 
-    def __init__(self, db: DbSession, pid: str, start: dt.datetime, end: dt.datetime):
+    def __init__(self, db: DbSession, pid: str, start: dt.datetime, end: dt.datetime, *, limit=None):
+        cap = SCAN_LIMIT if limit is None else limit
         tl = m.Call.timeline
         q = (select(m.Call.id, m.Call.ts, m.Call.agent_id, m.Call.duration_s, m.Call.incidents,
                     m.Call.score, tl["timing"], tl[("timing_error", "schema")].as_string())
              .where(m.Call.project_id == pid, m.Call.ts >= start, m.Call.ts < end)
-             .order_by(m.Call.ts.desc(), m.Call.id).limit(SCAN_LIMIT + 1))
+             .order_by(m.Call.ts.desc(), m.Call.id).limit(cap + 1).execution_options(yield_per=100))
         rows = []
         for pk, ts, aid, dur, incs, score, blk, err in db.execute(q):
             line: Dict[str, Any] = {}
@@ -231,8 +232,10 @@ class Scan:
             block = timing.call_timing(SimpleNamespace(timeline=line, incidents=incs or [],
                                                        score=score, duration_s=dur))
             rows.append((ts, aid, tuple(block.get(c) for c in COLS), pk))
-        self.truncated = len(rows) > SCAN_LIMIT
-        rows = rows[:SCAN_LIMIT]
+        self.truncated = len(rows) > cap
+        if self.truncated and limit is not None:
+            raise HTTPException(413, f"dashboard covers more than {cap} calls; shorten the period")
+        rows = rows[:cap]
         # Oldest first; the same time, the list's order (id up) reversed.
         rows.sort(key=lambda r: r[3], reverse=True)
         rows.sort(key=lambda r: r[0])
@@ -634,7 +637,7 @@ def _widget(db: DbSession, d: Dashboard, wid: str) -> DashboardWidget:
 
 
 def render_all(db: DbSession, pid: str, widgets: List[DashboardWidget], namer,
-               now: Optional[dt.datetime] = None) -> Tuple[List[Dict[str, Any]], Scan]:
+               now: Optional[dt.datetime] = None, *, limit=None) -> Tuple[List[Dict[str, Any]], Scan]:
     """Every widget's model from ONE read of the calls: the range is the widest any
     widget needs."""
     now = now or m.utcnow()
@@ -645,7 +648,7 @@ def render_all(db: DbSession, pid: str, widgets: List[DashboardWidget], namer,
         end = max(windows(now, c["period"])[0][1] for c in live)
     else:
         start = end = now
-    scan = Scan(db, pid, start, end)
+    scan = Scan(db, pid, start, end, limit=limit)
     out = []
     for w, cfg in zip(widgets, cfgs):
         model = build_widget(scan, pid, cfg, now, namer)
@@ -745,7 +748,8 @@ def dashboard_view(did: str, request: Request, view: str = "", ctx: ProjectCtx =
     d = _find(db, ctx, did)
     ws = widgets_of(db, d.id)
     namer = agents_mod.namer(request, db, ctx)
-    models, scan = render_all(db, ctx.project.id, ws, namer)
+    models, scan = render_all(db, ctx.project.id, ws, namer,
+                              limit=request.app.state.settings.max_scan_rows)
     home = db.scalar(select(DashboardHome.dashboard_id).where(DashboardHome.project_id == ctx.project.id))
     return render(request, "dashboard.html", **_base(
         request, ctx, user, db, d=d, widgets=models, scan=scan, is_home=(home == d.id),
