@@ -3720,13 +3720,13 @@ yield, correct hold). The benchmark uses the ungated energy scorer, not
 `check --snr-gate-db`; a missing onset is not itself a refusal. See
 `result.json` for every row, n, mean, minimum and maximum as well as medians.
 
-Each step pairs one interruption (caller 0.50–1.70 s; agent stops at 0.75 s
-and resumes at 2.00 s) and one hold (caller 0.50–0.75 s; agent continues).
+Each step pairs one interruption (caller 0.50 to 1.70 s; agent stops at 0.75 s
+and resumes at 2.00 s) and one hold (caller 0.50 to 0.75 s; agent continues).
 `simulate_voices.speech_shaped` supplies wordless harmonics at 16 kHz,
 seeds 33/34. Each change starts from clean: add independent white noise
 (seeds 133/134, active RMS to noise RMS per channel before PCM conversion),
 mix the other original channel into each at the stated dB gain, attenuate
-only the caller, or band-limit both to 300–3400 Hz, resample to 8 kHz and
+only the caller, or band-limit both to 300-3400 Hz, resample to 8 kHz and
 round-trip G.711 μ-law. Pause steps silence the caller from 0.95 s for the
 stated duration **inside** the same turn, retaining the last offset; the
 short hold is an unchanged control.

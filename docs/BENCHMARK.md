@@ -79,7 +79,7 @@ and resumes at 2.00 s) and one hold (caller 0.50 to 0.75 s; agent continues).
 seeds 33/34. Each change starts from clean: add independent white noise
 (seeds 133/134, active RMS to noise RMS per channel before PCM conversion),
 mix the other original channel into each at the stated dB gain, attenuate
-only the caller, or band-limit both to 300 to 3400 Hz, resample to 8 kHz and
+only the caller, or band-limit both to 300-3400 Hz, resample to 8 kHz and
 round-trip G.711 μ-law. Pause steps silence the caller from 0.95 s for the
 stated duration **inside** the same turn, retaining the last offset; the
 short hold is an unchanged control.
