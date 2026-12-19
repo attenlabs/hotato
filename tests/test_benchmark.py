@@ -391,6 +391,28 @@ def test_public_verify(tmp_path, capsys):
         path.write_bytes(data)
 
 
+def test_public_verify_stays_inside_its_folder(tmp_path, capsys):
+    """A link to the same bytes would match every hash, so it is refused first."""
+    run, outside = tmp_path / "run", tmp_path / "outside"
+    assert main(["--publish", "--out", str(run), "--quiet"]) == 0
+    verify = ["--verify", str(run / "result.json"), "--quiet"]
+    wav = run / "inputs" / "clean-hold.wav"
+    outside.mkdir()
+    wav.rename(outside / wav.name)
+    try:
+        wav.symlink_to(outside / wav.name)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system cannot create links")
+    assert main(verify) == 2
+    assert "without links" in capsys.readouterr().err
+    wav.unlink()
+    (outside / wav.name).rename(wav)
+    assert main(verify) == 0
+    (run / "inputs").rename(outside / "inputs")
+    (run / "inputs").symlink_to(outside / "inputs", target_is_directory=True)
+    assert main(verify) == 2
+
+
 def test_public_import_and_refusals(tmp_path):
     from pathlib import Path
     example = Path(__file__).resolve().parents[1] / "examples" / "benchmark-events.example.json"

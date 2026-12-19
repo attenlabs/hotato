@@ -95,7 +95,10 @@ def _coverage(section, rows):
 
 def _score(inputs, mode, expected_files=None):
     # Enumerate locally; never treat a path from a published result as a read request.
-    files = {p.name: _raw_sha256(p) for p in sorted(inputs.iterdir())}
+    entries = sorted(inputs.iterdir())
+    if inputs.is_symlink() or any(p.is_symlink() or not p.is_file() for p in entries):
+        raise ValueError("inputs must be a real folder of regular files, without links")
+    files = {p.name: _raw_sha256(p) for p in entries}
     if expected_files is not None and files != expected_files:
         changed = sorted(k for k in files.keys() | expected_files.keys() if files.get(k) != expected_files.get(k))
         raise ValueError(f"missing, extra or changed inputs: {changed}")
