@@ -639,6 +639,7 @@ def load_otel_trace(otel_path: str, *, include_text: bool = False) -> dict:
     resource = src["resource"]
     return {
         "schema": SCHEMA,
+        "created_at": _now_iso(),
         "created_by": CREATED_BY_INGEST,
         "call_id": None,
         "deployment": {

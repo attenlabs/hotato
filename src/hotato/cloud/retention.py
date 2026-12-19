@@ -28,7 +28,7 @@ import os
 import sys
 from typing import Dict, Iterable, List, Optional
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.orm import Session as DbSession
 
 from . import audit, redact, simrun, storage
@@ -83,8 +83,8 @@ def _remove_files(settings, rels: Iterable[Optional[str]], db: DbSession) -> int
                            .where(m.SimCase.audio_path == rel)) or 0)
         if still:
             continue
-        path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([root, path]) != root or path == root:
+        path = storage.local_path(root, rel)
+        if not path:
             continue
         gone = storage.remove(settings, rel, strict=True)
         try:
@@ -105,7 +105,8 @@ def _queue_files(db: DbSession, org_id: str, paths: Iterable[Optional[str]]) -> 
 
 def _retry_files(settings, db: DbSession, org_id: str, out: Dict[str, int]) -> None:
     pending = m.PendingRecordingDelete
-    rows = db.execute(select(pending.id, pending.path).where(pending.org_id == org_id)).all()
+    rows = db.execute(select(pending.id, pending.path).where(
+        pending.org_id == org_id).order_by(pending.id).limit(CHUNK)).all()
     done = []
     for pk, path in rows:
         try:
@@ -120,28 +121,58 @@ def _retry_files(settings, db: DbSession, org_id: str, out: Dict[str, int]) -> N
     db.commit()
 
 
-def _purge_calls(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
-                 dry: bool) -> Dict[str, int]:
-    rows = db.execute(select(m.Call.id, m.Call.audio_path).where(
-        m.Call.project_id.in_(pids), m.Call.ts < cutoff)).all()
-    if dry or not rows:
-        return {"calls": len(rows)}
-    pks = [pk for pk, _ in rows]
-    for part in _chunks(pks):
+def _reviews(db: DbSession, source: str, part: List[str]) -> List[str]:
+    """Queue all three files made by fixture.create_fixture, even if bucket-only."""
+    review = m.ReviewItem
+    where = (review.source == source, review.ref_pk.in_(part))
+    files = []
+    for pid, fid in db.execute(select(review.project_id, review.fixture_id).where(*where)):
+        if fid and os.path.basename(fid) == fid:
+            base = os.path.join(pid, "fixtures")
+            files.extend([os.path.join(base, "audio", fid + ".example.wav"),
+                          os.path.join(base, "scenarios", fid + ".json"),
+                          os.path.join(base, "labels", fid + ".label.json")])
+    db.execute(delete(review).where(*where))
+    return files
+
+
+def _webhooks(db: DbSession, part: List[str]) -> None:
+    # Webhook retries carry a second copy of the provider transcript.
+    keys = select(m.Call.project_id, m.Call.call_id).where(m.Call.id.in_(part))
+    db.execute(delete(m.Job).where(m.Job.kind == "webhook", tuple_(
+        m.Job.project_id, m.Job.payload["item"]["id"].as_string()).in_(keys))
+        .execution_options(synchronize_session=False))
+
+
+def delete_calls(db: DbSession, org_id: str, rows: list) -> None:
+    """Remove calls and commit file cleanup with the rows, also for sample removal."""
+    files = [a for _, a in rows]
+    for part in _chunks([pk for pk, _ in rows]):
+        _webhooks(db, part)
         for model in (m.CallComment, m.CallTag, m.CallTranscript, m.CallTrace, m.CallTraceId,
                       m.AlertEvent, m.PendingEvidence):
             db.execute(delete(model).where(model.call_pk.in_(part)))
-        db.execute(delete(m.ReviewItem).where(m.ReviewItem.source == "call",
-                                              m.ReviewItem.ref_pk.in_(part)))
+        files.extend(_reviews(db, "call", part))
         db.execute(delete(m.Call).where(m.Call.id.in_(part)))
-    _queue_files(db, org_id, (a for _, a in rows))
-    return {"calls": len(pks), "files": 0}
+    _queue_files(db, org_id, files)
+
+
+def _purge_calls(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
+                 dry: bool) -> Dict[str, int]:
+    rows = db.execute(select(m.Call.id, m.Call.audio_path).where(
+        m.Call.project_id.in_(pids), m.Call.ts < cutoff).order_by(
+            m.Call.ts, m.Call.id).limit(CHUNK)).all()
+    if dry or not rows:
+        return {"calls": len(rows)}
+    delete_calls(db, org_id, rows)
+    return {"calls": len(rows), "files": 0}
 
 
 def _purge_recordings(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime,
                       dry: bool) -> Dict[str, int]:
     rows = db.execute(select(m.Call.id, m.Call.audio_path).where(
-        m.Call.project_id.in_(pids), m.Call.ts < cutoff, m.Call.audio_path.is_not(None))).all()
+        m.Call.project_id.in_(pids), m.Call.ts < cutoff, m.Call.audio_path.is_not(None))
+        .order_by(m.Call.ts, m.Call.id).limit(CHUNK)).all()
     if dry or not rows:
         return {"recordings": len(rows)}
     for part in _chunks([pk for pk, _ in rows]):
@@ -155,9 +186,11 @@ def _purge_transcripts(db: DbSession, pids: List[str], cutoff: dt.datetime,
                        dry: bool) -> Dict[str, int]:
     pks = list(db.scalars(select(m.CallTranscript.call_pk)
                           .join(m.Call, m.Call.id == m.CallTranscript.call_pk)
-                          .where(m.Call.project_id.in_(pids), m.Call.ts < cutoff)))
+                          .where(m.Call.project_id.in_(pids), m.Call.ts < cutoff)
+                          .order_by(m.Call.ts, m.Call.id).limit(CHUNK)))
     if not dry:
         for part in _chunks(pks):
+            _webhooks(db, part)
             db.execute(delete(m.CallTranscript).where(m.CallTranscript.call_pk.in_(part)))
         db.commit()
     return {"transcripts": len(pks)}
@@ -168,7 +201,7 @@ def _purge_runs(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime
     busy = select(m.SimRun.test_run_pk).where(m.SimRun.status.in_(BUSY))
     run_pks = list(db.scalars(select(m.TestRun.id).where(
         m.TestRun.project_id.in_(pids), m.TestRun.received_at < cutoff,
-        m.TestRun.id.not_in(busy))))
+        m.TestRun.id.not_in(busy)).order_by(m.TestRun.received_at, m.TestRun.id).limit(CHUNK)))
     if dry or not run_pks:
         return {"runs": len(run_pks)}
     files: List[Optional[str]] = []
@@ -178,8 +211,10 @@ def _purge_runs(org_id: str, db: DbSession, pids: List[str], cutoff: dt.datetime
         case_pks = list(db.scalars(select(m.TestCaseRow.id)
                                    .where(m.TestCaseRow.test_run_pk.in_(part))))
         for cpart in _chunks(case_pks):
-            db.execute(delete(m.ReviewItem).where(m.ReviewItem.source == "case",
-                                                  m.ReviewItem.ref_pk.in_(cpart)))
+            files.extend(_reviews(db, "case", cpart))
+        db.execute(delete(m.Job).where(m.Job.project_id.in_(pids),
+                                      m.Job.result["run_pk"].as_string().in_(part))
+                   .execution_options(synchronize_session=False))
         db.execute(delete(m.SimCase).where(m.SimCase.test_run_pk.in_(part)))
         db.execute(delete(m.SimRun).where(m.SimRun.test_run_pk.in_(part)))
         db.execute(delete(m.TestCaseRow).where(m.TestCaseRow.test_run_pk.in_(part)))
@@ -298,6 +333,7 @@ def main(argv=None) -> int:
             raise failed
         gone = [k for k, v in ident["deleted"].items() if "error" not in v]
         later = len(ident["deleted"]) - len(gone)
+        later += sum(v.get("files_pending", 0) for v in ident["deleted"].values())
         print(f"identity: {sum(k.startswith('org:') for k in gone)} workspace(s) and "
               f"{sum(k.startswith('project:') for k in gone)} project(s) deleted, "
               f"{sum(ident['pseudonymised'].values())} audit entries pseudonymised"

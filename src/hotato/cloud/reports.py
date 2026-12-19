@@ -451,6 +451,10 @@ def deliver(state, delivery_id: str, now: Optional[dt.datetime] = None, *,
         project = db.get(m.Project, dv.project_id) if dv else None
         if dv is None or rep is None or project is None:
             return "gone"
+        org = db.get(m.Org, project.org_id)
+        if org is None or org.delete_after or project.delete_after:
+            dv.status, dv.last_error = "skipped", "deletion scheduled"
+            return dv.status if _save(db) else "gone"
         if dv.kind == "scheduled" and rep.paused:
             dv.status, dv.last_error = "skipped", "the report was paused"
             return dv.status if _save(db) else "gone"

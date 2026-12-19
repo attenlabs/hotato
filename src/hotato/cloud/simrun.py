@@ -16,6 +16,8 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import shutil
+import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -101,26 +103,11 @@ def artifact_root(settings) -> str:
     return os.path.realpath(settings.artifact_dir)
 
 
-def _inside(root: str, path: str) -> bool:
-    return os.path.commonpath([root, path]) == root
-
-
 def audio_file(settings, rel: Optional[str]) -> Optional[str]:
-    """The absolute path of a stored recording, only when it sits inside the
-    artifact root and exists (fetched from the artifact bucket into the local
-    root first, when one is configured: storage.py)."""
-    if not rel:
+    """A canonical recording in the store; never read through another name."""
+    if not rel or not storage.fetch(settings, rel):
         return None
-    root = artifact_root(settings)
-    path = os.path.realpath(os.path.join(root, rel))  # a symlink cannot lead out
-    if not _inside(root, path) or path == root:
-        return None
-    if not os.path.isfile(path):
-        storage.fetch(settings, os.path.relpath(path, root))
-        path = os.path.realpath(path)
-        if not _inside(root, path) or not os.path.isfile(path):
-            return None
-    return path
+    return storage.local_path(artifact_root(settings), rel)
 
 
 def _summarise(db: DbSession, tr: m.TestRun) -> None:
@@ -172,6 +159,8 @@ def _connection_secret(db: DbSession, vault, project_id: str,
 def _finish(db: DbSession, run_pk: str, status: str, error: Optional[str] = None) -> None:
     sr, tr = db.get(m.SimRun, run_pk), db.get(m.TestRun, run_pk)
     now = m.utcnow()
+    if sr is None or tr is None:  # project deleted during execution
+        return
     sr.status, sr.finished_at, tr.finished_at = status, now, now
     if error:
         sr.error = error[:500]
@@ -197,8 +186,13 @@ def execute_run(state, run_pk: str) -> Optional[str]:
         if not claimed:
             return None
         sr = db.get(m.SimRun, run_pk)
+        if sr is None:
+            return None
         project = db.get(m.Project, sr.project_id)
-        run_id = db.get(m.TestRun, run_pk).run_id
+        tr = db.get(m.TestRun, run_pk)
+        if project is None or tr is None:
+            return None
+        run_id = tr.run_id
         target, config = dict(sr.target), dict(sr.config)
         try:
             secret = _connection_secret(db, state.vault, project.id, target)
@@ -239,33 +233,45 @@ def _run_cases(state, run_pk: str, project: m.Project, run_id: str, target: Dict
             spec = _scenario_spec(config, sc)
             entry = _case_entry(sc, spec)
             limit = float(config["max_duration_s"])
+        # The project may disappear during a long call. Only promote the
+        # recording from scratch while its project still exists and is locked.
+        with tempfile.TemporaryDirectory(prefix="hotato-case-") as scratch:
             job = CaseJob(kind=sc.kind, ref=sc.ref, scenario={}, seed=int(entry.get("seed", 0)),
                           target=target, secret=secret,
                           max_duration_s=limit,
-                          artifact_dir=os.path.join(artifact_root(st), project.id, run_pk,
-                                                    sc.test_case_pk),
+                          artifact_dir=scratch,
                           assert_pack=entry.get("assert_pack"), private_ok=st.private_targets,
                           category=_case_category(spec, entry))
             case_pk = sc.test_case_pk
-        try:
-            job.scenario = _case_scenario(job, spec, simulate_pack)
-            out = runner(job)
-            if spec is not None:
-                out.verdicts = list(out.verdicts) + scenario_checks(spec, target["kind"], out)
-        except Exception as exc:  # noqa: BLE001 - one call's failure is that call's result
-            out = CaseOutcome(error=f"{type(exc).__name__}: {exc}"[:500])
-        if out.audio_path:
-            root, ap = artifact_root(st), os.path.realpath(out.audio_path)
-            out.audio_path = os.path.relpath(ap, root) if _inside(root, ap) else None
-            if out.audio_path:
-                storage.publish(st, ap)   # the bucket keeps it past this instance
-        with state.sessions() as db:
-            _record(db.get(m.SimCase, case_pk), db.get(m.TestCaseRow, case_pk), out)
-            if out.seconds > 0:
-                srow = db.get(m.SimRun, run_pk)
-                srow.seconds = round((srow.seconds or 0.0) + out.seconds, 3)
-            _summarise(db, db.get(m.TestRun, run_pk))
-            db.commit()
+            try:
+                job.scenario = _case_scenario(job, spec, simulate_pack)
+                out = runner(job)
+                if spec is not None:
+                    out.verdicts = list(out.verdicts) + scenario_checks(spec, target["kind"], out)
+            except Exception as exc:  # noqa: BLE001 - one call's failure is that call's result
+                out = CaseOutcome(error=f"{type(exc).__name__}: {exc}"[:500])
+            with state.sessions() as db:
+                if not db.execute(update(m.Project).where(m.Project.id == project.id)
+                                  .values(name=m.Project.name)).rowcount:
+                    return
+                if db.get(m.SimCase, case_pk) is None:
+                    return
+                if out.audio_path:
+                    rel = os.path.join(project.id, run_pk, case_pk, "call.wav")
+                    dest = storage.local_path(artifact_root(st), rel)
+                    src = os.path.realpath(out.audio_path)
+                    out.audio_path = None
+                    if dest and src.startswith(os.path.realpath(scratch) + os.sep) and os.path.isfile(src):
+                        os.makedirs(os.path.dirname(dest), exist_ok=True)
+                        shutil.move(src, dest)
+                        storage.publish(st, dest)
+                        out.audio_path = rel
+                _record(db.get(m.SimCase, case_pk), db.get(m.TestCaseRow, case_pk), out)
+                if out.seconds > 0:
+                    srow = db.get(m.SimRun, run_pk)
+                    srow.seconds = round((srow.seconds or 0.0) + out.seconds, 3)
+                _summarise(db, db.get(m.TestRun, run_pk))
+                db.commit()
 
 
 STALE_MARGIN_S = 120.0
