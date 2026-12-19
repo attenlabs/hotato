@@ -10,7 +10,6 @@ browser-unreachable path under a non-hidden $HOME directory before opening.
 
 import os
 import sys
-import tempfile
 
 import pytest
 
@@ -53,20 +52,16 @@ def test_browser_readable_target_stages_tempdir_paths_under_home(tmp_path, monke
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    src = os.path.join(tempfile.gettempdir(), "hotato-report-stage-probe.html")
-    with open(src, "w") as fh:
-        fh.write("<h1>marker</h1>")
-    try:
-        target = cli._browser_readable_target(src)
-        assert target != src
-        real_home = os.path.realpath(str(home))
-        assert os.path.realpath(target).startswith(real_home + os.sep)
-        rel = os.path.relpath(os.path.realpath(target), real_home)
-        assert not rel.split(os.sep)[0].startswith(".")  # readable: non-hidden
-        with open(target) as fh:
-            assert fh.read() == "<h1>marker</h1>"
-    finally:
-        os.remove(src)
+    src = tmp_path / "hotato-report-stage-probe.html"  # outside the fake HOME
+    src.write_text("<h1>marker</h1>")
+    target = cli._browser_readable_target(str(src))
+    assert target != str(src)
+    real_home = os.path.realpath(str(home))
+    assert os.path.realpath(target).startswith(real_home + os.sep)
+    rel = os.path.relpath(os.path.realpath(target), real_home)
+    assert not rel.split(os.sep)[0].startswith(".")  # readable: non-hidden
+    with open(target) as fh:
+        assert fh.read() == "<h1>marker</h1>"
 
 
 def test_browser_readable_target_stages_hidden_home_paths(tmp_path, monkeypatch):

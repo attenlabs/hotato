@@ -159,8 +159,8 @@ class Call:
     * ``transcript``: list of ``{"role", "text", "start", "end"}`` turns, or
       ``None`` when no transcript was supplied.
     * ``spans``: list of ``hotato.voice_trace.v1`` span dicts, or ``None``.
-    * ``timing``: the scored run's events (``envelope.v1`` ``events``), or
-      ``None``.
+    * ``timing``: the run's events (v1/v2 envelope ``events``), or ``None``.
+      Ignore ``scorable: false`` events when computing verdict metrics.
     * ``params``: the ``params`` mapping from the assertion that referenced the
       metric (empty when none was given).
     """

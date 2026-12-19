@@ -1,8 +1,6 @@
 """hotato doctor and hotato models: readiness checks and explicit pulls, against fake
 local servers only (no real model, no network)."""
 
-import contextlib
-import io
 import json
 import os
 import threading
@@ -12,6 +10,7 @@ import pytest
 
 from hotato import cli, llm, setup_doctor
 from hotato.commands import Command
+from tests._cli import run_cli
 
 
 def _cmd(name, requires=(), extra=None):
@@ -145,40 +144,30 @@ def test_cached_weights_are_found(tmp_path):
     assert setup_doctor.cached("Systran/faster-whisper-small") is None
 
 
-def _cli(argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            rc = cli.main(argv)
-        except SystemExit as e:
-            rc = e.code
-    return rc, out.getvalue(), err.getvalue()
-
-
 def test_doctor_cli_json_and_exit_codes(monkeypatch):
     _no_server(monkeypatch)
-    rc, out, _ = _cli(["doctor", "--format", "json"])
+    rc, out, _ = run_cli(["doctor", "--format", "json"])
     assert rc == 0 and json.loads(out)["schema"] == "hotato.doctor.v1"
-    rc, _, err = _cli(["doctor", "--for", "nope"])
+    rc, _, err = run_cli(["doctor", "--for", "nope"])
     assert rc == 2 and "no command named nope" in err
 
 
 def test_models_pull_goes_to_the_local_ollama(server):
     h = server(ollama=True)
-    rc, out, _ = _cli(["models", "pull", "qwen2.5:7b", "--format", "json"])
+    rc, out, _ = run_cli(["models", "pull", "qwen2.5:7b", "--format", "json"])
     assert rc == 0 and json.loads(out)["status"] == "success"
     assert h.pulls == [{"model": "qwen2.5:7b", "stream": False}]
 
 
 def test_models_pull_refuses_a_server_that_is_not_ollama(server):
     server(ollama=False)
-    rc, _, err = _cli(["models", "pull", "qwen2.5:7b"])
+    rc, _, err = run_cli(["models", "pull", "qwen2.5:7b"])
     assert rc == 2 and "is not an Ollama server" in err and "llama-server -m" in err
 
 
 def test_models_pull_refuses_a_remote_server(monkeypatch):
     monkeypatch.setenv("HOTATO_LLM_URL", "http://93.184.216.34:11434/v1")
-    rc, _, err = _cli(["models", "pull", "qwen2.5:7b"])
+    rc, _, err = run_cli(["models", "pull", "qwen2.5:7b"])
     assert rc == 2 and "local models only" in err
 
 
@@ -190,7 +179,7 @@ def test_models_pull_whisper_size_is_checked():
 def test_models_list_without_a_server(monkeypatch, tmp_path):
     _no_server(monkeypatch)
     (tmp_path / "hf" / "models--Systran--faster-whisper-tiny" / "snapshots" / "x").mkdir(parents=True)
-    rc, out, _ = _cli(["models", "list", "--format", "json"])
+    rc, out, _ = run_cli(["models", "list", "--format", "json"])
     data = json.loads(out)
     assert rc == 0 and data["server"] is None and "server_error" in data
     assert [m["model"] for m in data["cached"]] == ["Systran/faster-whisper-tiny"]
@@ -204,6 +193,6 @@ def test_doctor_reads_and_never_writes(monkeypatch, tmp_path):
 
 def test_the_1x_form_with_a_recording_prints_the_retire_line(monkeypatch):
     _no_server(monkeypatch)
-    rc, out, err = _cli(["doctor", "call.wav"])
+    rc, out, err = run_cli(["doctor", "call.wav"])
     assert rc == 2 and out == ""
     assert "hotato doctor was removed in 2.0.0" in err and "check" in err

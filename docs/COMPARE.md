@@ -43,7 +43,7 @@ collaboration, a persistent searchable trace explorer with saved views,
 built-in dataset and prompt management, or vendor-operated execution at high
 concurrency. hotato is deliberately local and CLI-first; those surfaces are
 limited today. The two compose: pass a hosted platform's OTel export to
-`hotato check --otel` and keep the deterministic test and release-evidence
+`hotato check call.wav --otel` and keep the deterministic test and release-evidence
 layer on your own machine.
 
 ## The layer hotato is not

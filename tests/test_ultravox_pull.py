@@ -118,3 +118,27 @@ def test_cli_pull_end_to_end(monkeypatch, tmp_path, capsys):
 def test_duration_and_role_parsing():
     assert uv._seconds("12.5s") == 12.5 and uv._seconds("bad") is None
     assert uv._role("MESSAGE_ROLE_USER") == "USER" and uv._role("agent") == "AGENT"
+
+
+def test_scan_from_ultravox_lists_and_scores_mono(monkeypatch, tmp_path, capsys):
+    from hotato import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("ULTRAVOX_API_KEY", "k")
+    seen = []
+    h.install(monkeypatch, {
+        "api.ultravox.ai/api/calls?": CALLS_PAGE_2,
+        "/recording": h.wav_bytes(tmp_path, channels=1, seconds=4),
+        "/messages": MESSAGES,
+    }, seen)
+    # Keep the November fixture inside the advertised seven-day window.
+    monkeypatch.setattr("time.time", lambda: cap._as_epoch("2026-12-01T00:00:00Z"))
+    cmd = ["scan", "--from", "ultravox", "--since", "7d"]
+    assert cli.main(cmd) == 2
+    assert "--allow-mono" in capsys.readouterr().err and not seen
+    assert cli.main(cmd + ["--allow-mono", "--format", "json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["pull"]["window"] == "7d" and result["pull"]["pulled"] == 1
+    assert result["counts"]["analyzed"] == 1
+    assert (tmp_path / "hotato-output/ultravox-calls/ultravox__c-0.wav").is_file()

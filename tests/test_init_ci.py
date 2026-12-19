@@ -11,14 +11,12 @@ deterministic, and every hotato flag a generated config uses is a real,
 currently-registered CLI flag (cross-checked against `hotato describe`'s own
 manifest, so the configs cannot silently drift from the CLI)."""
 
-import contextlib
-import io
-import json
 import re
 
 import pytest
 
 from hotato import __version__, cli, initcmd
+from tests._cli import cli_json
 
 
 def _scaffold(out_dir, system="gitlab", *extra):
@@ -198,9 +196,8 @@ def test_out_honored_and_created(tmp_path):
 
 # --- machine JSON -------------------------------------------------------------
 
-def test_json_output_shape(tmp_path, capsys):
-    assert _scaffold(tmp_path, "circleci", "--format", "json") == 0
-    out = json.loads(capsys.readouterr().out)
+def test_json_output_shape(tmp_path):
+    out = cli_json(["init", "ci", "--system", "circleci", "--out", str(tmp_path)])
     assert out["kind"] == "init-ci"
     assert out["system"] == "circleci"
     assert out["files"] == [".circleci/config.yml"]  # '/'-separated, always
@@ -220,13 +217,6 @@ def test_render_text_names_the_gate_and_the_docs(tmp_path):
 
 # --- every hotato flag in a generated config is a real CLI flag --------------
 
-def _describe_manifest():
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        cli._dispatch(["describe", "--format", "json"])
-    return json.loads(buf.getvalue())
-
-
 def _find_subcommand(manifest, dotted_name):
     for c in manifest["subcommands"]:
         if c["name"] == dotted_name:
@@ -245,7 +235,7 @@ def _flag_names(cmd) -> set:
 def test_generated_config_flags_are_real(tmp_path, system):
     text = _generated_text(tmp_path, system)
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
-    manifest = _describe_manifest()
+    manifest = cli_json(["describe"])
     real_flags = set()
     for name in ("contract verify", "init ci"):
         cmd = _find_subcommand(manifest, name)

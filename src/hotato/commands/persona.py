@@ -113,6 +113,8 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="persona",
+    exit_codes=((0, "listed choices or built a persona"),
+                (2, "unknown choice or bad input")),
     help="build the simulated caller's persona: accent, background, line, interruptions, emotion",
     configure=configure,
     run=run,

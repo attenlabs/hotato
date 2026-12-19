@@ -1,6 +1,6 @@
 # Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
-`hotato check call.wav --otel FILE` reads the OpenTelemetry trace of the same
+`hotato check call.wav --otel FILE --out report.html` reads the OpenTelemetry trace of the same
 call and breaks every turn's response latency into its pipeline stages: speech
 to text (STT), the end-of-turn decision (turn detection), the LLM's time to
 first token and total time, the TTS time to first byte, and the end-to-end
@@ -11,8 +11,8 @@ on, and the OpenTelemetry GenAI realtime spans. It works offline and only reads
 the file.
 
 ```bash
-hotato check call.wav --otel trace.json            # raw OTel file
-hotato check call.wav --trace voice_trace.jsonl    # a hotato.voice_trace.v1 file
+hotato check call.wav --otel trace.json --out report.html  # raw OTel file
+hotato check call.wav --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
 ```
 
 ## Input
@@ -22,12 +22,18 @@ hotato check call.wav --trace voice_trace.jsonl    # a hotato.voice_trace.v1 fil
   exporter writes; the lines are merged);
 - hotato's bridge JSONL (one `{"type": ..., "start_sec": ...}` span per line).
 
-`--otel` parses the file in memory with the redaction defaults on.
+Use the scored report form shown above for local trace input. On a plain
+whole-call check, `hotato check call.wav --otel` instead
+[exports spans](OTEL-EXPORT.md). Adding a file to that command without
+`--out` is a usage error (exit 2). Don't combine `--otel FILE` with
+`--trace`, `--fail-on`, or platform advice flags such as `--platform`.
+The report reads the trace in memory with redaction on. It scores a single
+moment (default expectation `yield`), so a failed score exits 1.
 
 ## Output
 
 The HTML report adds a "Per-stage latency" table (stage, P50, P95, n) to its
-forensic analysis section, and the JSON envelope carries the same table under
+forensic analysis section, and the in-memory report envelope carries the same table under
 `forensic.latency_stages`. The table is context next to the timing verdict:
 talk-over, time to yield, and PASS/FAIL do not change with it. A trace without
 recognized stage spans gets no table. Pipecat emits no turn-detection span, so
