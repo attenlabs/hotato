@@ -31,15 +31,17 @@ import tempfile
 import zipfile
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm import defer
 
+from . import bounds, simrun, testset
 from . import db as m
-from . import simrun, testset
 
 FORMATS = ("jsonl", "csv")
-SPOOL_BYTES = 32 * 1024 * 1024
-BATCH = 500
+SPOOL_BYTES = 1024 * 1024
+BATCH = 32
 READ_CHUNK = 256 * 1024
 
 
@@ -55,27 +57,31 @@ class _Table:
     """One output file, written as rows arrive: JSON Lines, or CSV with the
     columns of the first row (every row of a file has the same keys)."""
 
-    def __init__(self, zf: zipfile.ZipFile, path: str, fmt: str):
+    def __init__(self, zf: zipfile.ZipFile, path: str, fmt: str, budget):
+        self.budget = budget
         self.fmt, self.n = fmt, 0
         self._fh = zf.open(path + "." + fmt, "w", force_zip64=True)
         self._cols: List[str] = []
-        self._text = io.TextIOWrapper(self._fh, encoding="utf-8", newline="")
+        self._text = io.StringIO(newline="")
         self._csv = csv.writer(self._text) if fmt == "csv" else None
 
     def add(self, row: Dict[str, Any]) -> None:
         row = {k: _iso(v) for k, v in row.items()}
         self.n += 1
+        self._text.seek(0)
+        self._text.truncate()
         if self._csv is None:
             self._text.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            return
-        if not self._cols:
-            self._cols = list(row)
-            self._csv.writerow(self._cols)
-        self._csv.writerow([_cell(row.get(c)) for c in self._cols])
+        else:
+            if not self._cols:
+                self._cols = list(row)
+                self._csv.writerow(self._cols)
+            self._csv.writerow([_cell(row.get(c)) for c in self._cols])
+        data = self._text.getvalue().encode("utf-8")
+        self.budget.charge(rows=1, size=len(data))
+        self._fh.write(data)
 
     def close(self) -> None:
-        self._text.flush()
-        self._text.detach()
         self._fh.close()
 
 
@@ -85,30 +91,36 @@ def _cell(v: Any) -> Any:
     return "" if v is None else v
 
 
-def _batches(db: DbSession, q, key) -> Iterator[list]:
+def _batches(db: DbSession, q, key, budget) -> Iterator[list]:
     last = ""
     while True:
-        rows = list(db.scalars(q.where(key > last).order_by(key).limit(BATCH)))
+        rows = list(db.scalars(q.where(key > last).order_by(key).limit(min(BATCH, budget.rows + 1))))
         if not rows:
             return
+        if len(rows) > budget.rows:
+            budget.charge(rows=len(rows))
         yield rows
         last = getattr(rows[-1], key.key)
 
 
-def _calls(db: DbSession, settings, pid: str, t: _Table, audio: bool) -> List[tuple]:
+def _calls(db: DbSession, pid: str, t: _Table, audio: bool) -> List[tuple]:
     """Write the call rows; return (call pk, recording path) to add after."""
     files: List[tuple] = []
-    for calls in _batches(db, select(m.Call).where(m.Call.project_id == pid), m.Call.id):
+    q = select(m.Call).where(m.Call.project_id == pid).options(defer(m.Call.timeline))
+    for calls in _batches(db, q, m.Call.id, t.budget):
         pks = [c.id for c in calls]
         trs = {r.call_pk: r.lines for r in db.scalars(
-            select(m.CallTranscript).where(m.CallTranscript.call_pk.in_(pks)))}
+            select(m.CallTranscript).options(defer(m.CallTranscript.search))
+            .where(m.CallTranscript.call_pk.in_(pks)))}
         tags: Dict[str, List[str]] = {}
         for r in db.scalars(select(m.CallTag).where(m.CallTag.call_pk.in_(pks))
                             .order_by(m.CallTag.tag)):
             tags.setdefault(r.call_pk, []).append(r.tag)
         notes: Dict[str, List[Dict[str, Any]]] = {}
         for r in db.scalars(select(m.CallComment).where(m.CallComment.call_pk.in_(pks))
-                            .order_by(m.CallComment.created_at)):
+                            .order_by(m.CallComment.created_at).limit(t.budget.rows + 1)
+                            .execution_options(yield_per=BATCH)):
+            t.budget.charge(rows=1)
             notes.setdefault(r.call_pk, []).append(
                 {"author": r.author_email, "body": r.body, "at_s": r.at_s,
                  "created_at": _iso(r.created_at)})
@@ -121,15 +133,13 @@ def _calls(db: DbSession, settings, pid: str, t: _Table, audio: bool) -> List[tu
                    "tags": tags.get(c.id, []), "comments": notes.get(c.id, []),
                    "has_recording": bool(c.audio_path)})
             if audio and c.audio_path:
-                path = simrun.audio_file(settings, c.audio_path)
-                if path:
-                    files.append((c.id, path))
+                files.append((c.id, c.audio_path))
     return files
 
 
 def _runs(db: DbSession, pid: str, t: _Table) -> None:
     for runs in _batches(db, select(m.TestRun).where(m.TestRun.project_id == pid),
-                         m.TestRun.id):
+                         m.TestRun.id, t.budget):
         for r in runs:
             t.add({"id": r.id, "run_id": r.run_id, "started_at": r.started_at,
                    "finished_at": r.finished_at, "agent_stack": r.agent_stack,
@@ -141,7 +151,7 @@ def _runs(db: DbSession, pid: str, t: _Table) -> None:
 
 def _cases(db: DbSession, pid: str, t: _Table) -> None:
     for cases in _batches(db, select(m.TestCaseRow).where(m.TestCaseRow.project_id == pid),
-                          m.TestCaseRow.id):
+                          m.TestCaseRow.id, t.budget):
         for c in cases:
             t.add({"id": c.id, "test_run_id": c.test_run_pk, "case_id": c.case_id,
                    "name": c.name, "persona": c.persona, "goal": c.goal,
@@ -149,26 +159,28 @@ def _cases(db: DbSession, pid: str, t: _Table) -> None:
                    "pass_all": c.pass_all, "criteria": c.criteria, "runs": c.runs})
 
 
-def _contracts(db: DbSession, settings, pid: str, t: _Table) -> Dict[str, bytes]:
+def _contracts(db: DbSession, settings, pid: str, t: _Table) -> Dict[str, str]:
     """Write the contract rows; return the bundles to add after."""
-    bundles: Dict[str, bytes] = {}
+    bundles: Dict[str, str] = {}
     for item in db.scalars(select(m.TestSetItem).where(m.TestSetItem.project_id == pid)
-                           .order_by(m.TestSetItem.created_at)):
-        data = testset.bundle_zip(settings, item)
-        if data is not None:
-            bundles[item.contract_id] = data
+                           .order_by(m.TestSetItem.created_at).limit(t.budget.rows + 1)
+                           .execution_options(yield_per=BATCH)):
+        path = testset.bundle_dir(settings, item)
+        if path is not None:
+            bundles[item.contract_id] = path
         t.add({"id": item.id, "contract_id": item.contract_id, "name": item.name,
                "source_kind": item.source_kind, "source_id": item.source_pk,
                "source_run_id": item.source_run_pk, "source_label": item.source_label,
                "agent_id": item.agent_id, "incident_type": item.incident_type,
                "onset_s": item.onset_s, "expect": item.expect,
-               "created_at": item.created_at, "bundle_included": data is not None})
+               "created_at": item.created_at, "bundle_included": path is not None})
     return bundles
 
 
 def _labels(db: DbSession, pid: str, t: _Table) -> None:
     for r in db.scalars(select(m.ReviewItem).where(m.ReviewItem.project_id == pid)
-                        .order_by(m.ReviewItem.flagged_at)):
+                        .order_by(m.ReviewItem.flagged_at).limit(t.budget.rows + 1)
+                        .execution_options(yield_per=BATCH)):
         t.add({"id": r.id, "source": r.source, "ref_id": r.ref_pk, "run_id": r.run_pk,
                "title": r.title, "reason": r.reason, "status": r.status,
                "flagged_at": r.flagged_at, "correct": r.correct, "expected": r.expected,
@@ -181,9 +193,20 @@ def build(db: DbSession, settings, org: m.Org, *, fmt: str = "jsonl",
     if fmt not in FORMATS:
         raise ValueError(f"format: one of {', '.join(FORMATS)}")
     q = select(m.Project).where(m.Project.org_id == org.id).order_by(m.Project.name)
-    projects = [p for p in db.scalars(q)
-                if project_ids is None or p.id in set(project_ids)]
+    if project_ids is not None:
+        q = q.where(m.Project.id.in_(list(project_ids)))
+    budget = bounds.Budget(settings)
+    bounds.check_rows(db, q.order_by(None).with_only_columns(m.Project.id), budget.rows, "projects")
+    projects = list(db.scalars(q.limit(budget.rows)))
     out = tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES)
+    try:
+        return _write(out, db, settings, org, fmt, projects, audio, budget)
+    except BaseException:
+        out.close()
+        raise
+
+
+def _write(out, db, settings, org, fmt, projects, audio, budget):
     counts: Dict[str, Dict[str, int]] = {}
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         for p in projects:
@@ -191,7 +214,7 @@ def build(db: DbSession, settings, org: m.Org, *, fmt: str = "jsonl",
             c: Dict[str, int] = {}
 
             def table(name, fill):
-                t = _Table(zf, f"{folder}/{name}", fmt)  # one member open at a time
+                t = _Table(zf, f"{folder}/{name}", fmt, budget)  # one member open at a time
                 try:
                     res = fill(t)
                 finally:
@@ -199,23 +222,31 @@ def build(db: DbSession, settings, org: m.Org, *, fmt: str = "jsonl",
                 c[name] = t.n
                 return res
 
-            recs = table("calls", lambda t: _calls(db, settings, p.id, t, audio))
+            recs = table("calls", lambda t: _calls(db, p.id, t, audio))
             table("test_runs", lambda t: _runs(db, p.id, t))
             table("test_cases", lambda t: _cases(db, p.id, t))
             bundles = table("contracts", lambda t: _contracts(db, settings, p.id, t))
             table("labels", lambda t: _labels(db, p.id, t))
-            for cid, data in sorted(bundles.items()):
-                zf.writestr(f"{folder}/contracts/{cid}.hotato.zip", data)
-            for pk, path in recs:
-                ext = os.path.splitext(path)[1] or ".wav"
-                zf.write(path, f"{folder}/recordings/{pk}{ext}")
-            c["recordings"] = len(recs)
+            for cid, path in sorted(bundles.items()):
+                # An inner ZIP is already compressed. Write it directly to the outer member.
+                info = zipfile.ZipInfo(f"{folder}/contracts/{cid}.hotato.zip")
+                with zf.open(info, "w") as dst, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as inner:
+                    testset.write_bundle(inner, path, budget)
+            c["recordings"] = 0
+            for pk, rel in recs:
+                path = simrun.audio_file(settings, rel)
+                if path:
+                    ext = os.path.splitext(path)[1] or ".wav"
+                    budget.copy_file(zf, path, f"{folder}/recordings/{pk}{ext}")
+                    c["recordings"] += 1
             counts[p.id] = c
-        zf.writestr("manifest.json", json.dumps({
+        manifest = json.dumps({
             "schema": "hotato.workspace-export.v1", "org_id": org.id, "org_name": org.name,
             "exported_at": _iso(m.utcnow()), "format": fmt,
             "projects": [{"id": p.id, "name": p.name, "folder": f"{_slug(p.name)}-{p.id}",
-                          **counts[p.id]} for p in projects]}, indent=2, sort_keys=True))
+                          **counts[p.id]} for p in projects]}, indent=2, sort_keys=True).encode("utf-8")
+        budget.charge(size=len(manifest))
+        zf.writestr("manifest.json", manifest)
     out.seek(0)
     return out, counts
 
@@ -229,3 +260,53 @@ def stream(fh) -> Iterator[bytes]:
             yield chunk
     finally:
         fh.close()
+
+
+class Download(StreamingResponse):
+    """Keep the spool alive until the last send; close even on an early disconnect."""
+    def __init__(self, fh, **kwargs):
+        self.file = fh
+        super().__init__(stream(fh), **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.file.close()
+
+
+def archive(filename, fill):
+    """Complete validation before sending headers. Stream large results off disk."""
+    out = tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES)
+    try:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+            fill(zf)
+        size = out.tell()
+        out.seek(0)
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"',
+                   "Cache-Control": "private, no-store"}
+        if size <= SPOOL_BYTES:
+            with out:
+                return Response(out.read(size), media_type="application/zip", headers=headers)
+        return Download(out, media_type="application/zip", headers=headers)
+    except BaseException:
+        out.close()
+        raise
+
+
+def text_download(chunks, budget, media, name=None):
+    """Validate even the last chunk before returning a successful status."""
+    out = tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES)
+    try:
+        for chunk in chunks:
+            raw = chunk.encode("utf-8")
+            budget.charge(size=len(raw))
+            out.write(raw)
+        out.seek(0)
+        headers = {"Cache-Control": "private, no-store"}
+        if name:
+            headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        return Download(out, media_type=media, headers=headers)
+    except BaseException:
+        out.close()
+        raise

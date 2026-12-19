@@ -63,6 +63,8 @@ def _record(kind, res, ok):
 
 COMMAND = Command(
     name="improve",
+    exit_codes=((0, "loop completed, whether or not it improved"),
+                (2, "unusable input or unavailable model")),
     help="tune one agent setting or prompt against the pinned calls; writes a patch, never the vendor",
     configure=configure,
     run=run,

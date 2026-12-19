@@ -17,13 +17,26 @@ function takes keyword arguments only.
 
 ## The envelope
 
-`run_single` and `run_suite` return the same machine-readable dict
-(schema: `src/hotato/schema/envelope.v1.json`):
+`run_single` and `run_suite` return the same machine-readable dict.
+Select the shipped JSON Schema by the **string** `schema_version`:
+
+- `"1"`: `src/hotato/schema/envelope.v1.json` (frozen, unchanged). This
+  includes all fully scored runs and refusals with raw engine readings.
+- `"2"`: `src/hotato/schema/envelope.v2.json` when at least one event
+  could not be measured at all. Validate the **whole** run with v2, even
+  when other events were measured. Those events keep the v1 shape.
+
+`hotato describe --format json` lists the IDs under `schemas.envelope`
+and `schemas.envelope_v2`. A validator pinned to v1 must dispatch on the
+version or reject v2. No previously valid v1 run needs to migrate. Older
+releases emitted the same placeholders tagged `"1"`; those archived runs
+still fail strict v1 validation. For such an archive, validate a **copy**
+with the version set to `"2"`; do not coerce nulls or bypass validation.
 
 ```python
 {
   "tool": "hotato",
-  "schema_version": "1",
+  "schema_version": "1" | "2",
   "mode": "single" | "suite",
   "stack": "generic",            # normalized stack label
   "offline": True,
@@ -90,12 +103,24 @@ sits outside `passed`/`failed`, the fix router, and the funnel -- an input
 problem, not a verdict -- so envelopes for valid recordings stay
 byte-identical.
 
-Check `scorable` before reading measurements. In particular, a missing
-suite WAV produces a placeholder with `verdict.did_yield` and
-`verdict.talk_over_sec` both `null`, not `false` and zero. This is a known
-mismatch with `envelope.v1.json`, which requires a boolean and a number
-there. Strict validation rejects that envelope. Do not count the
-placeholder as a pass or a measured failure.
+Check `event.get("scorable", True)` **before** reading the verdict.
+`scorable: false` always means unjudged. Its `passed: false` prevents
+a pass; it does **not** mean a measured failure.
+
+- A missing suite WAV or a refusal by the mono diarization separation
+  gate produces a v2 placeholder. `did_yield`, `seconds_to_yield` and
+  `talk_over_sec` are required and all `null`. The corresponding
+  `signals.barge_in` readings are also null. Neither a hold nor zero
+  seconds of overlap was measured.
+- If scoring ran but the input was refused (for example, too little
+  caller speech, an invalid suite onset on the gated path, echo, leakage
+  or low SNR), raw readings can remain for diagnostics. Don't pool them.
+- On a judged event the marker is absent. `did_yield` is a boolean and
+  `talk_over_sec` a number. `seconds_to_yield` alone can be null, e.g.
+  when the agent held the floor.
+
+An unreadable WAV, mono supplied as stereo, or a missing single file is
+an input error, not a completed score. See [Exit codes and errors](#exit-codes-and-errors).
 
 ## hotato.core
 
@@ -222,7 +247,7 @@ self-contained file with inline CSS and SVG, per-event timelines, analytics,
 a frame inspector, and print CSS for PDF. `build_report_md` mirrors it as
 Markdown tables. `write_report` builds in `fmt` (`"html"` or `"md"`), writes
 to `path`, and returns the envelope. Pass `base` (a prior envelope, e.g.
-loaded from `hotato check --onset 3 --format json`) to render per-scenario regression
+loaded from `hotato check call.wav --onset 3 --format json`) to render per-scenario regression
 deltas; `base_label` names it on the page.
 
 ```python
@@ -282,7 +307,10 @@ Writes `events.csv` (one row per event, columns in
 in `FRAME_COLUMNS`), and `envelope.json` into `out_dir` (created if
 missing); `#` comment lines at the top of each CSV document the columns.
 An empty cell means no value for that input; every filled cell is a direct
-measurement.
+measurement. If any event is unjudged, a final `scorable` column is
+appended. On `scorable=false` rows ignore the fail-closed `passed=false`:
+verdict and latency readings are empty and `reasons` gives the input problem. Only judged events enter pooled timing
+statistics. With no judged events the latency SLA has `passed=None`.
 
 ## hotato.stackbench
 

@@ -79,6 +79,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="ui",
+    exit_codes=((0, "completed"),
+                (1, "report rejected on import"),
+                (2, "unusable input or configuration")),
     help="open the console: your calls, call pages with audio, trends and the review queue",
     description="Open the console on this machine. It lists your calls, shows a page per call "
                 "with the recording and transcript, and has trends, the review queue, workspaces and roles, "

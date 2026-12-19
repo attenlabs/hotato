@@ -10,8 +10,6 @@ calls and checks every ``hotato <command>`` they print against the retire table
 """
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import re
@@ -21,6 +19,7 @@ import pytest
 
 from hotato import cli, retire
 from hotato import investigate as _investigate
+from tests._cli import run_cli
 
 _CMD = re.compile(r"hotato ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
 
@@ -35,13 +34,8 @@ _ALLOWED = {
 
 
 def _run(argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            rc = cli._dispatch(argv)
-        except SystemExit as exc:  # argparse --help
-            rc = exc.code
-    return rc, out.getvalue() + err.getvalue()
+    rc, out, err = run_cli(argv, entry=cli._dispatch)
+    return rc, out + err
 
 
 def _retired_mentions(text):
@@ -65,16 +59,11 @@ def _retired_mentions(text):
     return sorted(set(found))
 
 
-@pytest.fixture(scope="module")
-def workdir(tmp_path_factory):
-    root = tmp_path_factory.mktemp("live-commands")
-    prev = os.getcwd()
-    os.chdir(root)
-    os.environ.setdefault("HOTATO_NO_BROWSER", "1")
-    try:
-        yield root
-    finally:
-        os.chdir(prev)
+@pytest.fixture
+def workdir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOTATO_NO_BROWSER", "1")
+    return tmp_path
 
 
 _A = _investigate.demo_recording_path()
@@ -115,9 +104,10 @@ def test_front_door_output_names_no_retired_command(workdir):
 
 
 def test_explain_diagnose_and_fix_plan_name_live_commands(workdir):
-    rc, text = _run(["check", _A, "--onset", "1.0", "--expect", "yield",
-                     "--format", "json"])
-    (workdir / "r.json").write_text(text[text.index("{"):], encoding="utf-8")
+    rc, out, err = run_cli(["check", _A, "--onset", "1.0", "--expect", "yield",
+                            "--format", "json"], entry=cli._dispatch)
+    assert rc in (0, 1), err
+    (workdir / "r.json").write_text(out, encoding="utf-8")
     json.loads((workdir / "r.json").read_text(encoding="utf-8"))
     bad = {}
     for flag in ("--explain", "--diagnose", "--fix-plan"):

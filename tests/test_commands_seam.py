@@ -4,8 +4,6 @@ by dropping a module, without editing cli.py."""
 from __future__ import annotations
 
 import ast
-import contextlib
-import io
 import json
 import os
 import shlex
@@ -16,6 +14,7 @@ import types
 import pytest
 
 from hotato import cli, commands, retire
+from tests._cli import run_cli
 
 PKG_DIR = os.path.dirname(commands.__file__)
 
@@ -59,14 +58,23 @@ GREET = """
 """
 
 
-def _run(argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            rc = cli.main(list(argv))
-        except SystemExit as e:
-            rc = e.code if isinstance(e.code, int) else 0
-    return rc, out.getvalue(), err.getvalue()
+def _shadow_rows():
+    return (retire.Row("zz-gone", 3, None, "gone for this test"),
+            retire.Row("zz-still", 3, None, "still gone for this test"))
+
+
+def _with_drops(argv, paths, shadow, dispatch):
+    # Recreate the test package search path and synthetic rows in the child.
+    commands.__path__[:] = paths
+    if shadow:
+        retire.REMOVED += _shadow_rows()
+    commands.discover(refresh=True)
+    return cli._dispatch(argv) if dispatch else cli.main(argv)
+
+
+def _run(argv, *, shadow=False, dispatch=False):
+    return run_cli(argv, entry=_with_drops, paths=list(commands.__path__),
+                   shadow=shadow, dispatch=dispatch)
 
 
 def test_a_dropped_module_is_a_command(drop_module):
@@ -123,39 +131,30 @@ def test_a_nested_subcommand_still_goes_through_invoke(drop_module):
     assert "pip install 'hotato[monitor]'" in err
 
 
-def _plugin(monkeypatch, cmd):
-    mod = types.ModuleType("zz_fake_plugin_mod")
-    mod.COMMAND = cmd
-    monkeypatch.setitem(sys.modules, "zz_fake_plugin_mod", mod)
-
-    class EP:
-        name, value = "fake", "zz_fake_plugin_mod"
-    monkeypatch.setattr(commands, "_entry_points", lambda: [EP()])
-    commands.discover(refresh=True)
-
-
-@pytest.fixture
-def plugin(monkeypatch):
-    yield lambda cmd: _plugin(monkeypatch, cmd)
-    monkeypatch.undo()
-    commands.discover(refresh=True)
-
-
-def test_a_plugin_with_a_built_in_name_is_skipped(plugin):
-    plugin(commands.Command(name="check", help="evil", configure=lambda p: None,
-                            run=lambda a: 0))
-    rc, out, err = _run(["--version"])
-    assert rc == 0 and "hotato" in out
-    rc, _, err = _run(["scan", "--help"])
-    assert rc == 0 and "skipped plugin command 'check'" in err
-
-
-def test_a_plugin_whose_configure_raises_is_skipped(plugin):
+def _with_plugin(argv, name):
     def bad(p):
         p.add_argument("--x")
         raise RuntimeError("plugin bug")
-    plugin(commands.Command(name="zzbroken", help="broken", configure=bad, run=lambda a: 0))
-    rc, out, err = _run(["--help"])
+
+    mod = types.ModuleType("zz_fake_plugin_mod")
+    mod.COMMAND = commands.Command(name=name, help="evil" if name == "check" else "broken",
+                                   configure=(lambda p: None) if name == "check" else bad,
+                                   run=lambda a: 0)
+    sys.modules[mod.__name__] = mod
+    commands._entry_points = lambda: [types.SimpleNamespace(name="fake", value=mod.__name__)]
+    commands.discover(refresh=True)
+    return cli.main(argv)
+
+
+def test_a_plugin_with_a_built_in_name_is_skipped():
+    rc, out, err = run_cli(["--version"], entry=_with_plugin, name="check")
+    assert rc == 0 and "hotato" in out
+    rc, _, err = run_cli(["scan", "--help"], entry=_with_plugin, name="check")
+    assert rc == 0 and "skipped plugin command 'check'" in err
+
+
+def test_a_plugin_whose_configure_raises_is_skipped():
+    rc, out, err = run_cli(["--help"], entry=_with_plugin, name="zzbroken")
     assert rc == 0 and "zzbroken" not in out
     assert "skipped plugin command 'zzbroken'" in err and "plugin bug" in err
 
@@ -173,12 +172,10 @@ def test_every_registered_example_parses():
         for ex in c.examples:
             argv = shlex.split(ex)
             assert argv[:2] == ["hotato", c.name], ex
-            with contextlib.redirect_stderr(io.StringIO()), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                try:
-                    parser.parse_args(argv[1:])
-                except SystemExit as e:
-                    assert e.code in (0, None), ex
+            try:
+                parser.parse_args(argv[1:])
+            except SystemExit as e:
+                assert e.code in (0, None), ex
 
 
 def test_built_in_commands_are_unchanged_by_the_seam():
@@ -191,19 +188,18 @@ def test_built_in_commands_are_unchanged_by_the_seam():
 
 def test_a_registered_command_shadows_its_removed_row(drop_module, monkeypatch):
     # synthetic rows: never a name a work package will register
-    gone = retire.Row("zz-gone", 3, None, "gone for this test")
-    still = retire.Row("zz-still", 3, None, "still gone for this test")
+    gone, still = _shadow_rows()
     monkeypatch.setattr(retire, "REMOVED", retire.REMOVED + (gone, still))
     assert retire.removed_notice(["zz-gone"]) is not None
     assert gone in retire.active_removed()
     drop_module("zz_gone_cmd", GREET.replace("{name}", "zz-gone"))
     assert retire.removed_notice(["zz-gone", "x"]) is None
     assert gone not in retire.active_removed()
-    assert _run(["zz-gone", "bo"]) == (0, "hello bo\n", "")
+    assert _run(["zz-gone", "bo"], shadow=True) == (0, "hello bo\n", "")
     # the lab prefix still names the lab row, never runs the command under it
     assert retire.removed_notice(["lab", "zz-gone"]).startswith("hotato lab was removed")
     # an unregistered removed command still prints its one line
-    rc, out, err = _run(["zz-still"])
+    rc, out, err = _run(["zz-still"], shadow=True)
     assert (rc, out) == (2, "") and "zz-still was removed" in err
 
 
@@ -267,29 +263,30 @@ def test_command_modules_import_only_the_standard_library_at_top():
 
 
 
-def test_describe_and_epilog_tests_tolerate_a_registered_command(drop_module):
+def test_describe_and_epilog_tests_tolerate_a_registered_command(drop_module, monkeypatch):
     import importlib.util
     drop_module("greet2_cmd", GREET.replace("{name}", "greet2"))
     spec = importlib.util.spec_from_file_location(
         "_describe_t", os.path.join(os.path.dirname(__file__), "test_describe_cli.py"))
     t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(t)
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        assert cli._dispatch(["describe", "--format", "json"]) == 0
-    assert "greet2" in {c["name"] for c in json.loads(out.getvalue())["subcommands"]}
+    rc, out, err = _run(["describe", "--format", "json"], dispatch=True)
+    assert rc == 0, err
+    assert "greet2" in {c["name"] for c in json.loads(out)["subcommands"]}
 
+    # Give the imported checks the output of their own dispatch, without
+    # intercepting anything else printed by this worker.
     class Cap:
+        def dispatch(self, argv):
+            rc, self.out, self.err = _run(argv, dispatch=True)
+            return rc
+
         def readouterr(self):
-            class R:
-                pass
-            r = R()
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                cli._dispatch(["describe", "--format", "json"])
-            r.out = buf.getvalue()
-            return r
-    t.test_describe_json_covers_every_subcommand(Cap())
-    t.test_describe_json_exit_codes_present_for_every_command_that_has_them(Cap())
-    t.test_describe_json_classifies_every_top_level_command_by_surface(Cap())
+            return types.SimpleNamespace(out=self.out, err=self.err)
+
+    cap = Cap()
+    monkeypatch.setattr(cli, "_dispatch", cap.dispatch)
+    t.test_describe_json_covers_every_subcommand(cap)
+    t.test_describe_json_exit_codes_present_for_every_command_that_has_them(cap)
+    t.test_describe_json_classifies_every_top_level_command_by_surface(cap)
     t.test_every_subparser_help_has_an_exit_codes_epilog()

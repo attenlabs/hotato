@@ -108,8 +108,9 @@ def _opt_path(value: Optional[PathArg]) -> Optional[str]:
 class Verdict:
     """One event's timing verdict, mirroring ``event["verdict"]`` in the JSON.
 
-    ``did_yield`` / ``seconds_to_yield`` / ``talk_over_sec`` are ``None`` on a
-    not-scorable event, where there is no recording to measure.
+    All three readings are ``None`` on an unmeasured placeholder (v2).
+    Other refusals may retain raw readings. Check ``Event.scorable`` before
+    interpreting them or counting ``passed=False`` as a measured failure.
     """
 
     passed: bool

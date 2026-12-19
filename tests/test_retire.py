@@ -9,8 +9,6 @@ re-lists the rows: it walks them.
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import os
 import re
 import subprocess
@@ -20,11 +18,11 @@ import pytest
 
 from hotato import capture as cap
 from hotato import cli, retire
+from tests._cli import run_cli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(ROOT, "examples", "autopsy", "audio")
 W = os.path.join(EX, "autopsy-03-talk-over.example.wav")
-STEREO_BYTES = open(W, "rb").read()
 
 
 def _parser():
@@ -43,30 +41,9 @@ def _walk_paths(parser, prefix=()):
                 yield from _walk_paths(sp, prefix + (name,))
 
 
-def _run(argv, env=None, entry=None):
-    """cli.main in-process -> (rc, stdout, stderr). The notice is ON unless env says otherwise."""
-    out, err = io.StringIO(), io.StringIO()
-    old_env = {}
-    env = dict({retire.ENV_SILENCE: None}, **(env or {}))
-    for k, v in env.items():
-        old_env[k] = os.environ.get(k)
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                rc = (entry or cli.main)(list(argv))
-            except SystemExit as e:  # argparse errors and --help
-                rc = e.code if isinstance(e.code, int) else 0
-    finally:
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-    return rc, out.getvalue(), err.getvalue()
+def _run(argv, env=None, entry=cli.main):
+    """The notice is ON unless the child environment says otherwise."""
+    return run_cli(argv, entry=entry, env={retire.ENV_SILENCE: None, **(env or {})})
 
 
 # --- 1. the table --------------------------------------------------------------
@@ -182,7 +159,7 @@ def test_removed_line_wording():
         "hotato run was removed in 2.0.0: use: hotato check WAV --onset SECONDS --expect yield")
     assert retire.removed_notice(["fleet", "status"]).startswith(
         "hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; "
-        "for access write to contact@attentionlabs.ai")
+        "for access write to contact@hotato.dev")
     assert retire.removed_notice(["lab"]).startswith("hotato lab was removed in 2.0.0: ")
     assert retire.removed_notice(["contract", "inspect", "x"]).endswith("use: hotato pin --inspect PATH")
     assert retire.removed_notice(["contract", "verify", "x"]) is None
@@ -301,18 +278,22 @@ def test_every_row_with_a_replacement_has_a_probe_and_no_probe_is_orphaned():
     assert have == set(PROBES), (sorted(have ^ set(PROBES)))
 
 
-@pytest.fixture
-def fake_platform(monkeypatch, tmp_path):
+def _with_platform(argv, dispatch):
     """Offline stand-in for the vendor pull: serves the bundled stereo call."""
     def fake_pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
                   allow_mono=False, log=None):
         os.makedirs(out_dir, exist_ok=True)
         p = os.path.join(out_dir, f"{stack}__x.wav")
-        with open(p, "wb") as fh:
-            fh.write(STEREO_BYTES)
+        with open(W, "rb") as src, open(p, "wb") as fh:
+            fh.write(src.read())
         return {"stack": stack, "out_dir": out_dir, "listed": 1,
                 "pulled": [{"id": "x", "path": p}], "skipped": []}
-    monkeypatch.setattr(cap, "pull", fake_pull)
+    cap.pull = fake_pull
+    return cli._dispatch(argv) if dispatch else cli.main(argv)
+
+
+@pytest.fixture
+def fake_platform(monkeypatch, tmp_path):
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
     for var in ("VAPI_API_KEY", "RETELL_API_KEY", "TWILIO_AUTH_TOKEN"):
         monkeypatch.delenv(var, raising=False)
@@ -341,7 +322,8 @@ def test_the_printed_replacement_runs_on_the_same_input(old, inputs, fake_platfo
         work = tmp_path / tag
         work.mkdir()
         monkeypatch.chdir(work)
-        rc, out, err = _run(argv, entry=entry)
+        rc, out, err = run_cli(argv, entry=_with_platform, dispatch=entry is cli._dispatch,
+                               env={retire.ENV_SILENCE: None})
         results.append((rc, out.replace(str(work), "<cwd>"), err.replace(str(work), "<cwd>")))
     rc_new, out_new, err_new = results[-1]
     assert "unrecognized arguments" not in err_new, (new_argv, err_new)
@@ -462,7 +444,9 @@ def _invocations(text):
                      r"hotato (?:lab )?([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
     hits = []
     for i, line in enumerate(text.splitlines(), 1):
-        if re.match(r"\s*hotato [a-z-]+: ", line):
+        # Output lines (`hotato scan: ...`, `hotato vapi health: ...`): no command has a
+        # colon straight after its subcommand.
+        if re.match(r"\s*hotato [a-z-]+(?: [a-z-]+)?: ", line):
             continue
         for m in pat.finditer(line):
             words = [m.group(1)] + ([m.group(2)] if m.group(2) else [])

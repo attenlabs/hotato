@@ -341,13 +341,18 @@ class DbStore:
     transition is an AlertEvent row. Audio and autopsy files are scored in
     ``work_dir``, a scratch directory the caller removes; with ``settings`` a
     stored call keeps its recording, timeline and transcript (evidence.keep).
-    ``count_usage=False`` stores calls without plan usage (the seeded demo)."""
+    ``count_usage=False`` stores calls without plan usage. The demo also sets
+    ``commit_each_call=False`` to publish the whole refresh in one transaction."""
 
     def __init__(self, db: DbSession, project: m.Project, row: m.ProjectMonitor,
                  work_dir: str, default_cursor: float, now: dt.datetime, *,
                  count_usage: bool = True, settings: Any = None, slot: Optional[str] = None,
-                 progress: Optional[Callable[[int], None]] = None):
+                 progress: Optional[Callable[[int], None]] = None,
+                 commit_each_call: bool = True):
         self.db, self.project, self.row, self.now = db, project, row, now
+        if not commit_each_call and settings is not None:
+            raise ValueError("keeping live evidence requires per-call commits")
+        self.commit_each_call = commit_each_call
         self.progress = progress   # told how many calls this run has stored so far
         # a monitor polling every connection keeps one cursor and retry queue per
         # connection (state "cursors" / "pending_by"); the rule state is shared
@@ -423,7 +428,10 @@ class DbStore:
                     count_usage=self.count_usage and bool(event.get("_analyzed")),
                     seen_at=self.now)
         self._add_alerts()  # after the call row: each names it
-        self.db.commit()  # the call is stored whatever happens to its evidence
+        if self.commit_each_call:
+            self.db.commit()  # the call is stored whatever happens to its evidence
+        else:
+            self.db.flush()
         if self.settings is not None:
             self._keep(ev["call_id"], event)
         self.written += 1
@@ -558,6 +566,10 @@ class CloudMonitor(_mon.Monitor):
 class MonitorError(Exception):
     """A run cannot start (no connection, an undecryptable key): recorded as the
     run's error, never raised to the tick."""
+
+
+class MonitorBusy(MonitorError):
+    """An interactive caller cannot wait for the worker's lease."""
 
 
 def _connections(db: DbSession, vault, project_id: str,
@@ -787,7 +799,8 @@ RUN_LOCK_POLL_S = 0.2
 
 
 @contextmanager
-def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Iterator[None]:
+def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S, *,
+                     wait: bool = True) -> Iterator[None]:
     """Hold the project's run lock (a db.WorkerLease named for the project) for
     the body: one monitor run of a project at a time, across threads and
     processes. Every run reads the alert rule state (cooldowns, windows, open
@@ -806,8 +819,8 @@ def project_run_lock(state, project_id: str, ttl_s: float = RUN_LOCK_S) -> Itera
                 break
         except OperationalError:   # SQLite busy with another writer: try again
             pass
-        if time.monotonic() > deadline:
-            raise MonitorError("another monitor run of this project holds its lock")
+        if not wait or time.monotonic() > deadline:
+            raise MonitorBusy("another monitor run of this project holds its lock")
         time.sleep(RUN_LOCK_POLL_S)
     try:
         yield

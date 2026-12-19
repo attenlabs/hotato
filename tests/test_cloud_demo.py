@@ -3,22 +3,31 @@
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import io
 import os
 import re
+import sqlite3
+import sys
 import time
+from contextlib import contextmanager
+from unittest.mock import patch
 
 import pytest
 
 for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx", "multipart"):
     pytest.importorskip(_mod)
 
+from fastapi import Depends, FastAPI, HTTPException, Request, routing  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy import event, func, select  # noqa: E402
+from starlette.background import BackgroundTask  # noqa: E402
+from starlette.routing import Mount, WebSocketRoute  # noqa: E402
 
 from hotato.cloud import db as m  # noqa: E402
-from hotato.cloud import demo, demoseed, deps, queries  # noqa: E402
+from hotato.cloud import demo, demoseed, deps, queries, runs, web  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
 from hotato.cloud.security import sha256_hex  # noqa: E402
@@ -32,14 +41,14 @@ WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 class Forbidden:
-    """A probe, executor and case runner that fail the test when called."""
+    """Fail a test if a provider, run, case or background job is started."""
 
     def __init__(self):
         self.calls = []
 
     def __call__(self, *a, **kw):
         self.calls.append(a)
-        raise AssertionError("a demo session reached a provider or a run")
+        raise AssertionError("a demo session reached a provider, run or job")
 
     def submit(self, *a, **kw):
         self(*a)
@@ -50,7 +59,8 @@ def make_app(tmp, *, demo_org="demo", forbidden=None, **kw):
     settings = Settings.from_env(
         secret=SECRET, database_url=f"sqlite:///{tmp / 'cloud.sqlite3'}", allow_signup=True,
         artifact_dir=str(tmp / "art"), demo_org=demo_org, admin_token=ADMIN, **kw)
-    return create_app(settings, probe=forbidden, executor=forbidden, case_runner=forbidden)
+    return create_app(settings, probe=forbidden, executor=forbidden, case_runner=forbidden,
+                      job_runner=forbidden)
 
 
 def seed(app, ref="demo", now=NOW):
@@ -62,6 +72,58 @@ def counts(app) -> dict:
     with app.state.sessions() as db:
         return {t.name: db.scalar(select(func.count()).select_from(t))
                 for t in m.Base.metadata.sorted_tables}
+
+
+@contextmanager
+def _read_only(app):
+    """Observe all SQLite sessions during a read, including middleware sessions.
+
+    Unlike row counts, the authorizer sees UPDATEs, raw SQL, and writes that
+    are later undone. Start before opening a session and close it before exit.
+    """
+    writes = []
+    engine = app.state.engine
+    calls = app.state.job_runner.calls  # shared with the provider and run stubs
+    before = len(calls)
+
+    def observe(action, table, column, database, source):
+        if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
+            writes.append((action, table))
+        return sqlite3.SQLITE_OK
+
+    def attach(conn, record, proxy):
+        conn.set_authorizer(observe)
+
+    def detach(conn, record):
+        if conn is not None:
+            # sqlite3 only accepts None to remove an authorizer from Python 3.11.
+            conn.set_authorizer(None if sys.version_info >= (3, 11) else lambda *_: sqlite3.SQLITE_OK)
+
+    event.listen(engine, "checkout", attach)
+    event.listen(engine, "checkin", detach)
+    try:
+        # HTTP responses can also schedule a Starlette task without using JobRunner.
+        with patch.object(BackgroundTask, "__call__", side_effect=app.state.job_runner):
+            yield
+    finally:
+        event.remove(engine, "checkout", attach)
+        event.remove(engine, "checkin", detach)
+    assert not writes, f"demo read issued database writes: {writes}"
+    assert len(calls) == before, "demo read attempted a provider, run or job"
+
+
+def test_demo_read_observer(tmp_path):
+    app = make_app(tmp_path)
+    _provision_viewer(app)
+    with pytest.raises(AssertionError, match="database writes"), _read_only(app):
+        with app.state.sessions() as db:
+            db.get(m.Org, "demo").name = "Temporary"
+            db.flush()
+            db.rollback()
+    with pytest.raises(AssertionError, match="attempted"), _read_only(app):
+        # A caller catching the job runner's exception cannot hide the attempt.
+        with pytest.raises(AssertionError, match="reached"):
+            app.state.job_runner.submit(app.state, "example")
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +138,12 @@ def seeded(tmp_path_factory):
         app.state.pids = {p.name: p.id for p in db.scalars(
             select(m.Project).where(m.Project.org_id == summary["org_id"]))}
     return app
+
+
+@pytest.fixture()
+def read_only_pages(seeded):
+    with _read_only(seeded):
+        yield
 
 
 @pytest.fixture()
@@ -146,6 +214,46 @@ def test_seed_is_deterministic_and_idempotent(tmp_path):
     assert dump(a)[0][0][2] == first[0][0][2] + dt.timedelta(days=3)
 
 
+def test_refresh_keeps_previous_data_visible_until_commit(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    pid = demoseed.did("demo", "project", demoseed.PROJECTS[0].key)
+    with app.state.sessions() as db:
+        db.add(m.Org(id="demo", name="Demo"))
+        db.flush()
+        db.add(m.Project(id=pid, org_id="demo", name="Previous"))
+        db.flush()
+        db.add(m.Call(project_id=pid, call_id="previous", stack="vapi", ts=NOW,
+                      scored_at=NOW, incidents=[], alerts_fired=[]))
+        db.commit()
+
+    def read_calls():
+        with app.state.sessions() as reader:
+            return reader.scalars(select(m.Call.call_id).where(m.Call.project_id == pid)).all()
+
+    def interrupt(*args):
+        # The monitor has written the first new call, but the refresh isn't done.
+        assert read_calls() == ["previous"]
+        raise RuntimeError("interrupted refresh")
+
+    monkeypatch.setattr(demoseed, "_phone_outcome", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted refresh"):
+        seed(app)
+    assert read_calls() == ["previous"]
+
+
+def test_sample_refresh_replaces_a_complete_file(tmp_path, monkeypatch):
+    src = tmp_path / "sample.wav"
+    src.write_bytes(b"new recording")
+    monkeypatch.setattr(demoseed, "sample_paths", lambda: [str(src)])
+    dest = tmp_path / demoseed.SAMPLE_DIR / src.name
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"old")
+    with dest.open("rb") as playing:
+        demoseed._install_samples(str(tmp_path))
+        assert playing.read() == b"old"
+    assert dest.read_bytes() == src.read_bytes()
+
+
 def test_seed_adopts_an_existing_org_by_id_and_leaves_its_projects_alone(tmp_path):
     app = make_app(tmp_path)
     with app.state.sessions() as db:
@@ -166,6 +274,118 @@ def test_seed_adopts_an_existing_org_by_id_and_leaves_its_projects_alone(tmp_pat
                          .where(m.Call.project_id == own_id)) == 1
         assert db.scalar(select(func.count()).select_from(m.Project)
                          .where(m.Project.org_id == org_id)) == 3
+
+
+def _staffed_org(app):
+    with app.state.sessions() as db:
+        db.add(m.Org(id="work", name="Demo"))
+        db.add(m.User(id="owner", email="owner@example.com", pw_hash="unused"))
+        db.flush()
+        db.add(m.Membership(org_id="work", user_id="owner", role="owner"))
+        db.commit()
+
+
+def test_demo_requires_a_dedicated_workspace(tmp_path):
+    app = make_app(tmp_path, demo_org="work")
+    _staffed_org(app)
+    before = counts(app)
+    with app.state.sessions() as db:
+        assert demo.resolve_org(db, "work") is None
+        assert demo.resolve_org(db, "demo") is None
+        with pytest.raises(HTTPException) as exc:
+            demo.demo_start(Request({"type": "http", "app": app}), db)
+        assert exc.value.status_code == 404
+    with pytest.raises(ValueError, match="dedicated"):
+        seed(app, "work")
+    assert counts(app) == before
+
+
+def _provision_viewer(app):
+    with app.state.sessions() as db:
+        org = demoseed._ensure_org(db, "demo")
+        demoseed._ensure_account(db, org)
+        db.add(m.Project(id="example", org_id=org.id, name="Sample"))
+        db.commit()
+
+
+def test_demo_unavailable_for_staffed_workspace_http(tmp_path):
+    app = make_app(tmp_path)
+    _provision_viewer(app)
+    client = TestClient(app, follow_redirects=False)
+    assert client.get("/demo").status_code == 303
+    with app.state.sessions() as db:
+        db.add(m.User(id="staff", email="staff@example.com", pw_hash="unused"))
+        db.flush()
+        db.add(m.Membership(org_id="demo", user_id="staff", role="member"))
+        db.commit()
+    resp = client.get("/demo")
+    assert resp.status_code == 404
+    assert deps.DEMO_COOKIE not in resp.cookies
+
+
+def test_seed_keeps_existing_account_unchanged(tmp_path):
+    app = make_app(tmp_path)
+    with app.state.sessions() as db:
+        db.add(m.User(id="existing", email=deps.DEMO_EMAIL, pw_hash="unchanged"))
+        db.commit()
+    with pytest.raises(ValueError, match="account"):
+        seed(app)
+    with app.state.sessions() as db:
+        assert db.get(m.User, "existing").pw_hash == "unchanged"
+        assert db.get(m.Org, "demo") is None
+
+
+def test_seed_project_must_belong_to_target(tmp_path):
+    app = make_app(tmp_path)
+    _staffed_org(app)
+    pid = demoseed.did("demo", "project", demoseed.PROJECTS[0].key)
+    with app.state.sessions() as db:
+        db.add(m.Project(id=pid, org_id="work", name="Sales"))
+        db.commit()
+    with pytest.raises(ValueError, match="project"):
+        seed(app)
+    with app.state.sessions() as db:
+        assert db.get(m.Project, pid).name == "Sales"
+        assert db.get(m.Org, "demo") is None
+
+
+def test_demo_viewer_requires_the_configured_membership(tmp_path):
+    app = make_app(tmp_path)
+    _provision_viewer(app)
+    before = counts(app)
+    scope = {"type": "http", "app": app, "method": "GET", "path": "/demo",
+             "scheme": "https", "headers": []}
+    with app.state.sessions() as db:
+        assert demo.resolve_org(db, "demo-workspace").id == "demo"
+        resp = demo.demo_start(Request(scope), db)
+        assert resp.status_code == 303 and resp.headers["location"] == "/p/example/"
+        cookie = resp.headers["set-cookie"].split(";", 1)[0].encode()
+        request = Request(dict(scope, path="/p/example/", headers=[(b"cookie", cookie)]))
+        user = deps.current_user(request, db)
+        assert user is not None and user == demo.demo_account(db)
+        ctx = deps.project_ctx("example", request, user, db)
+        assert ctx.org.id == "demo" and ctx.role == "viewer" and not ctx.can_run
+        assert counts(app) == before
+        db.add(m.Org(id="other", name="Other"))
+        db.flush()
+        db.add(m.Membership(org_id="other", user_id=user.id, role="viewer"))
+        db.commit()
+        assert deps.current_user(request, db) is None
+        assert demo.landing(db, "demo") is None
+    before = counts(app)
+    with pytest.raises(ValueError, match="membership"):
+        seed(app)
+    assert counts(app) == before
+
+
+def test_demo_gate_method_contract(monkeypatch):
+    monkeypatch.setattr(deps, "is_demo", lambda req: True)
+    for method in ("GET", "HEAD", "OPTIONS"):
+        deps.refuse_demo_writes(Request({"type": "http", "method": method}))
+    for method in WRITE_METHODS:
+        with pytest.raises(HTTPException) as exc:
+            deps.refuse_demo_writes(Request({"type": "http", "method": method}))
+        assert exc.value.status_code == 403 and exc.value.detail == deps.DEMO_READ_ONLY
 
 
 def test_a_customer_org_whose_name_slugs_alike_is_never_the_demo(tmp_path):
@@ -240,6 +460,63 @@ def test_demo_needs_the_seeded_org(tmp_path):
     assert r.status_code == 404 and demo.NOT_SET_UP in r.text
 
 
+def test_demo_project_reads_without_writes_or_jobs(seeded, read_only_pages):
+    """Exercise the seeded viewer and rendering without a socket. The HTTP tests
+    below also consume the streamed responses and include the middleware."""
+    scope = {"type": "http", "app": seeded, "method": "GET", "path": "/demo",
+             "scheme": "https", "headers": [], "query_string": b""}
+    with seeded.state.sessions() as db:
+        start = demo.demo_start(Request(scope), db)
+        assert start.status_code == 303
+        cookie = start.headers["set-cookie"].split(";", 1)[0].encode()
+        path = start.headers["location"]
+        pid = seeded.state.pids["Support line"]
+        assert path == f"/p/{pid}/"
+
+        def page(suffix):
+            return Request(dict(scope, path=path + suffix, headers=[(b"cookie", cookie)]))
+
+        req = page("")
+        user = deps.require_user(req, deps.current_user(req, db))
+        ctx = deps.project_ctx(pid, req, user, db)
+        assert ctx.role == "viewer"
+        call = db.scalar(select(m.Call).where(m.Call.project_id == pid,
+                                             m.Call.audio_path.is_not(None)))
+        case = db.scalar(select(m.SimCase).where(m.SimCase.project_id == pid,
+                                                m.SimCase.audio_path.is_not(None)))
+        assert call and case
+        run, pk = case.test_run_pk, case.test_case_pk
+        detail, tests = f"calls/{call.id}", f"tests/{run}"
+        scenario = f"{tests}/cases/{pk}"
+        cf = web.call_filters(since="30d")
+        # Read the finished CSV from the response's own spool file, before
+        # Starlette's asynchronous adapter. No event loop or socket is needed.
+        export = web.calls_csv(page("calls/export.csv"), cf, ctx, db)
+        with export.file as spool:
+            rows = list(csv.reader(io.StringIO(spool.read().decode("utf-8"), newline="")))
+        assert len(rows) == int(export.headers["X-Rows"]) + 1 > 1
+        recording = web.call_audio(call.id, page(detail + "/audio"), ctx, db)
+        case_recording = runs.case_audio(run, pk, page(scenario + "/audio"), ctx, db)
+        for audio in (recording, case_recording):
+            with open(audio.path, "rb") as wav:
+                assert wav.read(4) == b"RIFF"
+        for response in (
+            web.overview(req, ctx, user, db),
+            web.calls(page("calls"), cf=cf, ctx=ctx, user=user, db=db),
+            export,
+            web.call_detail(call.id, page(detail), ctx, user, db),
+            recording,
+            web.tests(page("tests"), ctx=ctx, user=user, db=db),
+            web.test_run(run, page(tests), ctx, user, db),
+            runs.run_status(run, ctx, db),
+            web.test_case(run, pk, page(scenario), ctx, user, db),
+            case_recording,
+        ):
+            assert response.status_code == 200
+            assert response.background is None
+
+
+@pytest.mark.usefixtures("read_only_pages")
 def test_demo_session_opens_without_an_account_and_writes_nothing(seeded):
     before = counts(seeded)
     c = TestClient(seeded, follow_redirects=False)
@@ -253,6 +530,7 @@ def test_demo_session_opens_without_an_account_and_writes_nothing(seeded):
     assert counts(seeded) == before   # no session row, no account, no usage
 
 
+@pytest.mark.usefixtures("read_only_pages")
 def test_every_page_of_the_demo_has_content(seeded, visitor):
     home = visitor.get("/")
     assert home.status_code == 200 and "Support line" in home.text and "Booking desk" in home.text
@@ -273,6 +551,9 @@ def test_every_page_of_the_demo_has_content(seeded, visitor):
         assert cl.status_code == 200 and spec.agents[0] in cl.text and spec.stack in cl.text
         assert cl.text.count(f"/p/{pid}/calls/") >= min(spec.calls, queries.PAGE)
         assert spec.agents[0] in visitor.get(f"{p}/calls?since=30d&only_incidents=1").text
+        export = visitor.get(f"{p}/calls/export.csv?since=30d")
+        assert export.status_code == 200 and int(export.headers["X-Rows"]) == spec.calls
+        assert len(export.content.splitlines()) >= spec.calls + 1
         assert visitor.get(f"{p}/tests").status_code == 200
         al = visitor.get(f"{p}/alerts")
         assert al.status_code == 200 and "critical-barge-in" in al.text and "Alerts fired" in al.text
@@ -355,6 +636,66 @@ def test_the_gate_is_installed_once_on_the_app(seeded):
     """One gate on the app's root router, ahead of every route it includes (the
     walk above proves each route answers through it)."""
     assert [d.dependency for d in seeded.router.dependencies] == [deps.refuse_demo_writes]
+
+
+PROJECT_READS = {web.overview, web.calls, web.calls_csv, web.call_detail, web.call_audio,
+                 web.tests, web.test_run, web.test_case, runs.case_audio, runs.run_status}
+
+
+def _assert_demo_registration(routes):
+    """Check effective dependencies, not the original router before inclusion.
+
+    FastAPI used to flatten included routers. Newer versions apply their
+    prefix and dependencies in a RouteContext. Mounts start a new app and
+    must independently satisfy the same contract.
+    """
+    contexts = getattr(routing, "iter_route_contexts", iter)
+    checked = set()
+    for route in contexts(routes):
+        original = getattr(route, "original_route", route)
+        if isinstance(original, Mount):
+            assert original.routes, "opaque or empty mount needs a demo policy"
+            checked.update(_assert_demo_registration(original.routes))
+            continue
+        assert not isinstance(original, WebSocketRoute), "WebSocket needs a separate demo policy"
+        assert isinstance(original, APIRoute), "unexpected transport needs a demo policy"
+        chain = route.dependant.dependencies
+        assert chain and chain[0].call is deps.refuse_demo_writes, "expected the app method gate"
+        if route.endpoint in PROJECT_READS:
+            assert "GET" in route.methods
+            assert any(d.call is deps.project_ctx for d in chain), "expected project context"
+            checked.add(route.endpoint)
+    return checked
+
+
+def test_demo_registration_contract(tmp_path):
+    app = make_app(tmp_path)
+    assert _assert_demo_registration(app.routes) == PROJECT_READS
+
+
+def test_demo_registration_includes_mounts_and_websockets():
+    def subapp():
+        return FastAPI(docs_url=None, redoc_url=None, openapi_url=None,
+                       dependencies=[Depends(deps.refuse_demo_writes)])
+
+    parent, child = subapp(), subapp()
+    parent.mount("/example", child)
+
+    @child.get("/")
+    def page():
+        return "example"
+
+    _assert_demo_registration(parent.routes)
+    child.add_api_websocket_route("/events", page)
+    with pytest.raises(AssertionError, match="WebSocket"):
+        _assert_demo_registration(parent.routes)
+
+    other = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    other.add_api_route("/", page)
+    parent = subapp()
+    parent.mount("/other", other)
+    with pytest.raises(AssertionError, match="method gate"):
+        _assert_demo_registration(parent.routes)
 
 
 def test_signup_ends_the_demo_and_works(seeded, visitor):
@@ -441,6 +782,7 @@ def test_dead_air_case_shows_the_silence_as_an_incident(seeded, visitor):
     assert "Pin as a CI test" not in page        # hotato pin refuses dead air
 
 
+@pytest.mark.usefixtures("read_only_pages")
 def test_production_call_shows_timeline_audio_and_an_honest_score(seeded, visitor):
     pid = seeded.state.pids["Support line"]
     with seeded.state.sessions() as db:

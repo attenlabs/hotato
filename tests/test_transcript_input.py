@@ -18,10 +18,8 @@ Pins the four properties that make this path shippable:
       --transcript + SOURCE/--demo/--stack combination each fail loudly.
 """
 
-import io
 import json
 import math
-from contextlib import redirect_stdout
 
 import pytest
 
@@ -30,6 +28,7 @@ from hotato import diarize as D
 from hotato import investigate as I
 from hotato import transcript_input as tx
 from hotato._engine.score import ScoreConfig, score_channels
+from tests._cli import cli_json, run_cli
 
 SR = 16000
 
@@ -162,13 +161,7 @@ def test_text_agent_e2e_long_response_gap(tmp_path):
     p.write_text(json.dumps(doc))
     state = tmp_path / ".hotato" / "state.json"
 
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        code = cli._dispatch(["investigate", "--transcript", str(p),
-                         "--state", str(state), "--format", "json"])
-    assert code == 0
-
-    result = json.loads(buf.getvalue())
+    result = cli_json(["investigate", "--transcript", str(p), "--state", str(state)])
     kinds = [c["kind"] for c in result["candidates"]]
     assert "long_response_gap" in kinds
     gap = next(c for c in result["candidates"] if c["kind"] == "long_response_gap")
@@ -255,8 +248,6 @@ def test_transcript_is_mutually_exclusive_with_audio_inputs(tmp_path, extra):
     p = tmp_path / "chat.json"
     p.write_text(json.dumps({"segments": [
         {"role": "user", "start": 0.0, "end": 1.0}]}))
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        code = cli._dispatch(["investigate", "--transcript", str(p),
-                         "--state", str(tmp_path / "s.json")] + extra)
+    code, _, _ = run_cli(["investigate", "--transcript", str(p),
+                          "--state", str(tmp_path / "s.json")] + extra, entry=cli._dispatch)
     assert code == 2

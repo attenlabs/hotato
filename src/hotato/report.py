@@ -193,12 +193,15 @@ def _talkover_spans(frames: list, hop: float, onset: Optional[float], end: float
 
 def _event_model(event: dict, frames: list, hop: float, cfg: ScoreConfig) -> dict:
     """Everything the renderer needs for one event, all from real measurements."""
-    v = event["verdict"]
+    # Raw engine readings on a refused input are not evidence of a yield
+    # or a hold. Keep the original event for the reason and frame inspector.
+    scorable = event.get("scorable") is not False
+    v = event["verdict"] if scorable else {}
     m = event.get("measurements", {})
     onset = m.get("caller_onset_sec")
     onset = onset if (onset is not None and onset >= 0) else None
     stt = v.get("seconds_to_yield")
-    did_yield = bool(v.get("did_yield"))
+    did_yield = v.get("did_yield")
 
     if frames:
         duration = frames[-1]["t_sec"] + hop
@@ -215,7 +218,7 @@ def _event_model(event: dict, frames: list, hop: float, cfg: ScoreConfig) -> dic
     else:
         overlap_end = min(duration, (onset or 0.0) + cfg.max_search_sec)
 
-    sig = event.get("signals", {}) or {}
+    sig = (event.get("signals") or {}) if scorable else {}
     latency = sig.get("latency", {}) if isinstance(sig, dict) else {}
 
     return {
@@ -224,7 +227,7 @@ def _event_model(event: dict, frames: list, hop: float, cfg: ScoreConfig) -> dic
         "hop": hop,
         "caller_spans": _spans(frames, "caller_active", hop),
         "agent_spans": _spans(frames, "agent_active", hop),
-        "talkover_spans": _talkover_spans(frames, hop, onset, overlap_end),
+        "talkover_spans": _talkover_spans(frames, hop, onset, overlap_end) if scorable else [],
         "onset": onset,
         "yield_abs": yield_abs,
         "did_yield": did_yield,
@@ -289,7 +292,9 @@ def _svg_timeline(model: dict) -> str:
         return _GUT + t * scale
 
     # Accessible name restating the measured markers the drawing shows.
-    if model.get("onset") is not None and model.get("yield_abs") is not None:
+    if (model.get("event") or {}).get("scorable") is False:
+        aria = 'Caller and agent activity; recording not scorable'
+    elif model.get("onset") is not None and model.get("yield_abs") is not None:
         aria = (f'Scored timeline: the caller track starts at '
                 f'{model["onset"]:.2f} seconds and the agent track stops at a '
                 f'yield marker {model["yield_abs"] - model["onset"]:.2f} '
@@ -387,7 +392,8 @@ def _analytics_data(env: dict, models: list) -> dict:
             tty.append((sid, m["seconds_to_yield"]))
         else:
             no_yield.append(sid)
-        tov.append((sid, m["talk_over_sec"] if m["talk_over_sec"] is not None else 0.0))
+        if m["talk_over_sec"] is not None:
+            tov.append((sid, m["talk_over_sec"]))
     return {"tty": tty, "no_yield": no_yield, "tov": tov}
 
 
@@ -513,6 +519,8 @@ def _no_failures_text(env: dict) -> str:
     """Empty-cluster wording: stays byte-identical for fully-scorable runs and
     says "scorable" only when a not-scorable input is actually present."""
     if _not_scorable_events(env):
+        if not env["summary"]["passed"]:
+            return "No failures to cluster. No event could be judged."
         return "No failures to cluster. Every scorable event passed."
     return "No failures to cluster. Every event passed."
 
@@ -613,11 +621,11 @@ def _base_rows(env: dict, base_env: dict):
     for e in env["events"]:
         k = e.get("scenario_id") or e.get("event_id") or "event"
         b = base_by.pop(k, None)
-        cur = e["verdict"]
+        cur = e["verdict"] if e.get("scorable") is not False else {}
         if b is None:
             rows.append({"id": k, "match": False})
             continue
-        bv = b.get("verdict", {})
+        bv = b.get("verdict", {}) if b.get("scorable") is not False else {}
 
         def _d(c, ba):
             return None if (c is None or ba is None) else round(c - ba, 3)
@@ -2331,7 +2339,7 @@ def _event_card(model: dict, audio_mode: str = AUDIO_NONE) -> str:
     cat = e.get("category") or ""
 
     exp = "yield" if model["expected_yield"] else "hold"
-    did = "yes" if model["did_yield"] else "no"
+    did = "n/a" if status == "not_scorable" else "yes" if model["did_yield"] else "no"
 
     parts = ['<section class="card">']
     parts.append('<div class="chead">')
@@ -3547,7 +3555,7 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
             e.get("scenario_id") or e.get("event_id") or "event",
             e.get("category") or "",
             "yield" if m["expected_yield"] else "hold",
-            "yes" if m["did_yield"] else "no",
+            "n/a" if _event_status(m) == "not_scorable" else "yes" if m["did_yield"] else "no",
             _s(m["seconds_to_yield"]),
             _s(m["talk_over_sec"]),
             _s(m["response_gap_sec"]),

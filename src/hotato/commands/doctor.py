@@ -68,6 +68,9 @@ def _models_run(args) -> int:
 COMMANDS = [
     Command(
         name="doctor",
+        exit_codes=((0, "ready"),
+                    (1, "a requirement for --for is missing"),
+                    (2, "invalid request")),
         help="check this machine is ready: Python, results store, local model server, "
              "each command's extra, external tools and cached weights",
         configure=_doctor_configure,
@@ -76,6 +79,8 @@ COMMANDS = [
     ),
     Command(
         name="models",
+        exit_codes=((0, "listed or pulled models"),
+                    (2, "bad input or unavailable model")),
         help="list or pull local model weights (an Ollama model, Kokoro voices, Whisper)",
         configure=_models_configure,
         run=_models_run,

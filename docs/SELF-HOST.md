@@ -190,8 +190,8 @@ already under way at that moment is refused.
 
 An invitation names one email address, works once, and is accepted only with
 that address. Whoever holds the link can open the account, so send the link to
-that mailbox and nowhere else. Invitations made before this version no longer
-work: send them again.
+that mailbox and nowhere else. Invitations made before 2.6.1 have no address
+and no longer work: send them again.
 
 If a second factor that is not theirs locks a person out, or an account may be
 in the wrong hands, reset it on the server:
@@ -302,11 +302,22 @@ that the database has all its tables:
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
 ```
 
-With the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`, this creates the
-organisation `demo` (or fills an existing one with that id or name) and
-prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
-Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
-`/demo` answers 404.
+Use the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`. The command creates
+the organisation `demo` and prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo`
+on the server too. Without this setting, `/demo` answers 404.
+
+**Choose a new, dedicated ID.** An exact ID can also select an existing
+organisation with no members. Treat **all** its projects and recordings as
+public, including any that predate the seed. A name alone cannot select an
+unseeded organisation. The seeder refuses workspaces with regular members,
+workspaces pending deletion and conflicts with the reserved demo account.
+It will not move that account from another workspace.
+
+The demo needs the seeded viewer as its only member, and that viewer must
+belong only to this workspace. Otherwise `/demo` answers 404. Re-running the
+command refreshes the example rows in one database transaction. Each local
+recording is replaced as a complete file. If you use an artifact bucket,
+publishing the recordings is a separate step after the database commit.
 
 ## Issues
 
@@ -460,6 +471,21 @@ the script counts them as missing, because it looks only at the folder.
 3. Stop the server and the timers, install the new version as under Install, and start it again.
 4. Run `hotato cloud admin check-accounts`.
 
+### If the upgrade stops halfway
+
+The server finishes the database upgrade before it takes requests. Some
+changes may already be saved when it stops. Leave the timers off, fix the
+cause of the error and start the **new** version again. It adds any missing
+tables and columns and finishes marking accounts with a proved email address.
+If you need to go back, restore the backup as described below.
+
+On SQLite, an older version could leave the audit log table without one or
+both of the triggers that prevent edits and deletions. **Startup repairs
+missing triggers automatically**, without replacing the table or its entries.
+If SQLite refuses the repair, the server does not start. The repair cannot
+recover entries already changed or lost. Open **Audit log** in each workspace
+to check the hash chain of the entries you have.
+
 ## Go back to the version before
 
 Use the backup you made before the upgrade. Older versions are not tested with a
@@ -467,3 +493,50 @@ database that a newer one has changed. Stop the server and the timers, install t
 version (`pip install 'hotato[cloud]==X.Y.Z'` with the number in `version.txt`), restore as
 above, and start it. Only the latest version gets security fixes
 ([SECURITY.md](../SECURITY.md)), so upgrade again as soon as you can.
+
+## Request and workspace limits
+
+Set these environment variables on each server, then restart it. The new
+size, row, time and workspace settings take positive whole numbers. The
+request rate limit is **off by default**. Behind a shared proxy, configure
+trusted client addresses as described above before turning it on, or every
+user shares one limit. Anonymous demo reads count too.
+
+| Variable | Default | What happens at the limit |
+|---|---:|---|
+| `HOTATO_CLOUD_RATE_LIMIT_PER_MIN` | 0 (off) | Per process per token or client IP. Behind a reverse proxy, set `HOTATO_CLOUD_TRUST_PROXY` or `HOTATO_CLOUD_PROXY_SECRET` first, or every user shares one bucket. HTTP 429, “Too many requests”, `Retry-After`. Set 0 to disable. Health and static files are exempt. Token traffic also has a 4× address limit. |
+| `HOTATO_CLOUD_RATE_LIMIT_BURST` | same as rate | Token bucket capacity; 0 uses the rate. |
+| `HOTATO_CLOUD_MAX_BODY_BYTES` | 8388608 | HTTP 413 “body larger than … bytes”. Includes forms, multipart overhead, webhook raw bytes and SCIM. The recording upload below has its own limit. |
+| `HOTATO_CLOUD_MAX_QUERY_BYTES` | 16384 | Encoded query string; HTTP 414 “query larger than … bytes”. |
+| `HOTATO_CLOUD_MAX_SCAN_ROWS` | 100000 | HTTP 413 for a larger calls date window **before** text, agent, verdict or metric filtering, overview week, dashboard period including comparisons, alert history, audit verification combined cases of two compared runs, or total repeat outcomes in one run. Narrow the dates where possible. |
+| `HOTATO_CLOUD_MAX_EXPORT_ROWS` | 100000 | HTTP 413 instead of a partial download. Calls CSV also has a hard 50000 candidate limit before metric filtering. Workspace ZIP counts table rows and comments across projects; project count is checked separately. Also limits scenario ZIP, CI contract count, audit download and total personal JSON list entries. Also bounds the number of source files in a ZIP separately from its row count. |
+| `HOTATO_CLOUD_MAX_EXPORT_BYTES` | 536870912 | HTTP 413 “export exceeds row or byte limit”. CSV, audit and personal JSON bytes, or ZIP payload before compression (including nested contract source files); not ZIP overhead. |
+| `HOTATO_CLOUD_MAX_SCENARIOS` | 2000 | Saved cases per project, including probes. HTTP 409 on creation or a batch that would exceed it; 413 on listing an already larger project. Import still accepts at most 200 cases and 500000 bytes per selection. |
+| `HOTATO_CLOUD_MAX_ACTIVE_RUNS` | 8 | Workspace queued/running console tests. HTTP 429 on another manual launch, including onboarding and saved scenarios. |
+| `HOTATO_CLOUD_MAX_ACTIVE_WEBHOOKS` | 100 | Workspace queued/running webhook jobs including waiting retries. HTTP 429 on admission of a new call; retry later. Already queued calls are acknowledged. |
+| `HOTATO_CLOUD_MAX_ISSUES_PER_HOUR` | 60 | Per workspace in the preceding hour, separately for invitations, SCIM tokens and project API tokens (including rotations). HTTP 429; wait before issuing more. |
+| `HOTATO_CLOUD_MAX_ACTIVE_EXPORTS` | 4 | Concurrent ZIP, CSV, audit download and personal JSON requests per process, through the last send. HTTP 429 “too many active exports”, retry after 5 seconds. |
+| `HOTATO_CLOUD_MAX_CASE_REPEATS` | 100 | HTTP 413 before accepting or expanding more repeats per case (declared, passed or actual). Applies to pushed runs and stored results. Console repeats still stop at 10. |
+| `HOTATO_CLOUD_MAX_ACTIVE_UPLOADS` | 4 | Concurrent recording uploads per process, including multipart parsing. HTTP 429 “too many active recording uploads”, retry after 5 seconds. |
+| `HOTATO_CLOUD_MAX_UPLOAD_AUDIO_SECONDS` | 7200 | Combined duration of new recordings in one upload, including WAV. HTTP 413 “recording upload exceeds audio duration limit”. |
+| `HOTATO_CLOUD_MAX_DECODE_SECONDS` | 30 | Total ffmpeg time for one recording upload. HTTP 408 “recording decode time limit exceeded”. |
+| `HOTATO_CLOUD_MAX_DECODED_BYTES` | 134217728 | Each converted WAV must be smaller; HTTP 413 rather than scoring a prefix. Native WAV needs no conversion. |
+
+Recording uploads still allow 10 files, 100 MiB each, 250 MiB total including
+multipart overhead. If a monitor already holds the project lease, an upload gets
+409 “project is scoring another recording; retry later” rather than waiting
+for lease expiry. Earlier files in a batch may already have been scored if a
+later conversion fails. Playback streams stored WAV files. For large exports
+choose one project, omit audio or shorten the CSV date range. Web exports spool to temporary files above 1 MiB so a limit error can be returned before a
+successful download starts. Provide space for concurrent exports and uploads.
+
+These are admission checks, not storage quotas, database statement timeouts or
+limits on all processes combined. Index scans, counts, individual large JSON
+values and audio analysis still cost work. Use retention, disk monitoring,
+edge rate and concurrency limits and separate queue workers on shared installs.
+
+The password signup form also checks 10 attempts per client address per
+hour (429 “Too many sign-ups”). Password login checks 20 failures per
+address or 8 per email in 15 minutes (429 “Too many sign-in attempts”).
+These checks are independent of the request bucket. Cleanup on an attempt
+removes at most 100 expired attempt rows.

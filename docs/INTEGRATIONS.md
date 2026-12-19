@@ -29,7 +29,7 @@ The record is a plain JSON transcript file you can read next to the score.
 
 ## Hosted Vapi and Retell: proving a fix
 
-By itself, `hotato prove` re-scores the recording a contract was pinned from.
+Without replay, `hotato prove --contracts contracts/` re-scores the recording a contract was pinned from.
 
 On Vapi, add `--replay-agent vapi:<assistantId> --replay-allow-remote` with your
 key in `VAPI_API_KEY`: it replays the pinned caller against your assistant and
@@ -59,7 +59,7 @@ If the record fetch fails, the audio is still kept and the pull entry
 carries `record_error`.
 
 ElevenLabs serves one combined MP3 per conversation, with no separate caller
-and agent channels. That is why `--allow-mono` is required, and timing on it
+and agent channels. On this stack `scan --from` implies `--allow-mono`, and timing on it
 is indicative only. The ElevenLabs API reference for `GET /v1/convai/conversations/{id}/audio` lists the conversation id as its only parameter and describes no per-party channels or stereo option (checked 8 Dec 2026); if that changes, the pull can write a two-channel file. The file is saved as `.mp3`, and hotato reads it
 through ffmpeg.
 
@@ -83,8 +83,8 @@ Nothing touches the network.
 | Variable | Needed for |
 | --- | --- |
 | `TELNYX_API_KEY` | every call (Bearer) |
-| `TELNYX_CONNECTION_ID` | `drive` only: the TeXML Application id the call is placed through |
-| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | `drive` only, or `--to` / `--from` |
+| `TELNYX_CONNECTION_ID` | Python `hotato.drive` only: the TeXML Application id the call is placed through |
+| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | Python `hotato.drive` only, not CLI options |
 
 Pull recordings you already have:
 
@@ -95,8 +95,8 @@ hotato scan --from telnyx --since 1d
 
 Record calls with `RecordingChannels=dual` (TeXML) or `record_channels=dual`
 (Call Control). hotato downloads the WAV and checks that it has 2 channels.
-A single-channel recording is refused unless you pass `--allow-mono`. If the
-parties come out swapped, score with `--caller-channel 1 --agent-channel 0`.
+A single-channel Telnyx recording is refused even with `--allow-mono`. If the
+parties come out swapped, use `hotato check call.wav --caller-channel right`.
 
 ## More platforms pulled from their APIs
 
@@ -106,11 +106,11 @@ the credentials and saves them in `~/.hotato/connections.json` (mode 0600).
 Then run `hotato scan --from <stack>`. To fetch one call by its id, add
 `--call-id ID`.
 
-Most of these platforms do not document which party is on which channel, so
-their recordings score as one mixed channel. That needs `--allow-mono`, and
-the timing is indicative. Amazon Connect is the exception: it documents a
-stereo layout, so its recordings are checked for two channels and scored as
-dual.
+All eight except Amazon Connect need `--allow-mono` because the channel
+order is undocumented. The flag permits the download; it does not downmix
+the file. The folder report scores the channels it finds. Treat timing as
+indicative until you confirm who is on each channel. Amazon Connect
+documents its stereo layout and its recordings are checked for two channels.
 
 | Stack | Variables | Channels | Call record |
 |---|---|---|---|
@@ -151,7 +151,7 @@ Platform notes:
   `s3:GetObject` on the recordings bucket and `kms:Decrypt` on its key. The
   customer is on the left channel and the agent on the right, which is
   hotato's default order. An IVR or bot recording puts the customer on the
-  right: score it with `--caller-channel 1 --agent-channel 0`.
+  right: use `hotato check call.wav --caller-channel right`.
 - **Dialogflow CX**: the access token comes from
   `gcloud auth print-access-token` and lasts about an hour. Audio is read from
   the agent's audio export bucket. A `.mulaw` export is decoded to a 16-bit

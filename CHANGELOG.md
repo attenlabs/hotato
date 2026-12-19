@@ -15,6 +15,21 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Fixed
 - MCP server: tool arguments are bounded. Paths stay under the working directory (no `..`, home expansion, symlinks or special files), counts and durations have ranges, network targets stay local unless the operator allows remote ones, known secret values are masked in results, and stdio frames, batches and replies are size-limited, with the server answering the next request after a bad frame. See `docs/API.md`.
+- Self-hosted cloud can limit requests per address or token (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, still off by default). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before turning the limit on behind a reverse proxy.
+- Bound call searches, dashboards, repeat expansion, exports, recording conversion, saved scenarios, manual runs, webhook admissions and token/invitation creation. A calls CSV over the limit now returns HTTP 413 instead of a truncated download.
+- Large ZIP, CSV, audit and personal downloads spill to disk. Recording uploads share a conversion timeout across files and no longer wait for a busy project monitor.
+### Fixed
+- `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
+- `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.
+- A missing suite recording or refused mono separation now selects
+  `schema_version: "2"` for the run. Validate with `envelope.v2.json`:
+  unmeasured verdict readings are required nulls, not a hold or zero
+  talk-over. The frozen v1 schema and previously valid scores are unchanged.
+  Strict v1-only readers still reject these runs. See [the API](docs/API.md#the-envelope).
+- Reports, timing assertions and exports distinguish unjudged inputs from
+  measured failures. Incomplete CSV exports append `scorable`. Refused events
+  do not enter pooled timing statistics or produce a pass rate by themselves.
+- The public contact address is now contact@hotato.dev (security reports, conduct reports, access requests).
 
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 

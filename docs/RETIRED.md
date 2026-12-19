@@ -73,14 +73,14 @@ Hidden commands that still run as typed, and why:
 | `hotato pr create` | nothing | The GitHub Action posts the PR comment; hotato init --ci github installs it |
 | `hotato card` | nothing | The share card is no longer in the package |
 | `hotato synth` | nothing | Synthetic clip generation is no longer in the package |
-| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai |
-| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai |
+| `hotato init webhook` | nothing | The webhook monitor worker moved to a private repo; for access write to contact@hotato.dev |
+| `hotato fleet` | nothing | The fleet control plane moved to a private repo; for access write to contact@hotato.dev |
+| `hotato counterexample` | nothing | The counterexample search moved to a private repo; for access write to contact@hotato.dev |
+| `hotato leaderboard` | nothing | The public leaderboard builder moved to a private repo; for access write to contact@hotato.dev |
+| `hotato optimize` | nothing | The prompt optimiser moved to a private repo; for access write to contact@hotato.dev |
+| `hotato bench` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev |
+| `hotato benchmark` | nothing | The frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev |
+| `hotato lab` | nothing | The lab toolkit moved to a private repo; for access write to contact@hotato.dev |
 
 Each line the CLI prints, word for word:
 
@@ -132,12 +132,12 @@ hotato issue was removed in 2.0.0: opening a GitHub issue is an outward write; o
 hotato pr create was removed in 2.0.0: the GitHub Action posts the PR comment; hotato init --ci github installs it
 hotato card was removed in 2.0.0: the share card is no longer in the package
 hotato synth was removed in 2.0.0: synthetic clip generation is no longer in the package
-hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@attentionlabs.ai
-hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@attentionlabs.ai
-hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@attentionlabs.ai
-hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@attentionlabs.ai
-hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@attentionlabs.ai
-hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
-hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@attentionlabs.ai
-hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@attentionlabs.ai
+hotato init webhook was removed in 2.0.0: the webhook monitor worker moved to a private repo; for access write to contact@hotato.dev
+hotato fleet was removed in 2.0.0: the fleet control plane moved to a private repo; for access write to contact@hotato.dev
+hotato counterexample was removed in 2.0.0: the counterexample search moved to a private repo; for access write to contact@hotato.dev
+hotato leaderboard was removed in 2.0.0: the public leaderboard builder moved to a private repo; for access write to contact@hotato.dev
+hotato optimize was removed in 2.0.0: the prompt optimiser moved to a private repo; for access write to contact@hotato.dev
+hotato bench was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev
+hotato benchmark was removed in 2.0.0: the frozen scenario batteries moved to a private repo; for access write to contact@hotato.dev
+hotato lab was removed in 2.0.0: the lab toolkit moved to a private repo; for access write to contact@hotato.dev
 ```

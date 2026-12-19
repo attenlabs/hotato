@@ -40,6 +40,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="dtmf", help="read the keypad presses out of a recording",
+    exit_codes=((0, "decoded and any expectation matched"),
+                (1, "digits did not match --expect"),
+                (2, "bad input")),
     configure=configure, run=run,
     epilog="Exit codes: 0 done (and --expect matched), 1 --expect did not match, 2 bad input.",
 )

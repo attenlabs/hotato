@@ -10,9 +10,7 @@ runs on a real recording, and the copy in docs/CI.md is the file, byte for byte.
 """
 from __future__ import annotations
 
-import contextlib
 import importlib.util
-import io
 import json
 import os
 import re
@@ -22,6 +20,7 @@ import shutil
 import pytest
 
 from hotato import cli, retire
+from tests._cli import run_cli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, "ci", "github_action.yml")
@@ -119,13 +118,7 @@ def test_workflow_parses_as_yaml():
 
 
 def _dispatch(argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            rc = cli._dispatch(argv)
-        except SystemExit as exc:
-            rc = exc.code
-    return rc, out.getvalue(), err.getvalue()
+    return run_cli(argv, entry=cli._dispatch)
 
 
 def test_the_commands_run_on_a_recorded_call(tmp_path, monkeypatch):
