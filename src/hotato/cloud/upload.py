@@ -13,9 +13,13 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
+import time
+import wave
 from typing import Any, Dict
 
+from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session as DbSession
 
@@ -50,8 +54,60 @@ class _UploadMonitor(monitoring.CloudMonitor):
     stacks = (STACK,)
 
 
+class Decoder:
+    """One conversion time budget shared by all compressed files in an upload."""
+    def __init__(self, settings):
+        self.seconds = settings.max_decode_seconds
+        self.limit = settings.max_decoded_bytes
+        self.audio_left = settings.max_upload_audio_seconds
+
+    def prepare(self, path):
+        """Check the duration from the PCM header before any frame analysis."""
+        from ..audioin import open_audio
+        path = self.wav(path)
+        if path is None:
+            return None
+        try:
+            with open_audio(path) as wav:
+                duration = wav.getnframes() / wav.getframerate()
+        except (wave.Error, ValueError, OSError, EOFError, ZeroDivisionError):
+            return None
+        if duration > self.audio_left:
+            raise HTTPException(413, "recording upload exceeds audio duration limit")
+        self.audio_left -= duration
+        return path
+
+    def wav(self, path):
+        from ..audioin import sniff_kind
+        # open-ok: private regular copy made by upload_recordings
+        with open(path, "rb") as fh:
+            kind = sniff_kind(fh.read(16), os.path.splitext(path)[1].lower())
+        if not kind:
+            return path
+        out = path + ".decoded.wav"
+        start = time.monotonic()
+        try:
+            if self.seconds <= 0:
+                raise HTTPException(408, "recording decode time limit exceeded")
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-y", "-protocol_whitelist", "file",
+                 "-threads", "1", "-filter_threads", "1", "-i", path,
+                 "-vn", "-acodec", "pcm_s16le", "-fs", str(self.limit), out],
+                timeout=self.seconds, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(408, "recording decode time limit exceeded") from None
+        except OSError:
+            return None
+        finally:
+            self.seconds -= time.monotonic() - start
+        # -fs can stop successfully with a partial WAV. Never score that prefix.
+        if os.path.isfile(out) and os.path.getsize(out) >= self.limit:
+            raise HTTPException(413, f"decoded recording must be below {self.limit} bytes")
+        return out if not proc.returncode and os.path.isfile(out) else None
+
+
 def score_file(state, db: DbSession, project: m.Project, path: str, filename: str, *,
-               now=None) -> Dict[str, Any]:
+               now=None, decoder=None) -> Dict[str, Any]:
     """Score one recording file. Returns {"call_id", "pk", "status"} where status is
     "scored", "duplicate" or "unreadable" (the file is not a call recording hotato
     can read: nothing is stored). Commits."""
@@ -67,8 +123,14 @@ def score_file(state, db: DbSession, project: m.Project, path: str, filename: st
         return {"call_id": cid, "pk": existing.id, "status": "duplicate"}
     now = now or m.utcnow()
     db.commit()   # nothing of the caller's is held open while this waits its turn
-    with monitoring.project_run_lock(state, project.id):
-        return _score(state, db, project, path, filename, cid, now)
+    path = (decoder or Decoder(state.settings)).prepare(path)
+    if path is None:
+        return {"call_id": cid, "pk": None, "status": "unreadable"}
+    try:
+        with monitoring.project_run_lock(state, project.id, wait=False):
+            return _score(state, db, project, path, filename, cid, now)
+    except monitoring.MonitorBusy:
+        raise HTTPException(409, "project is scoring another recording; retry later") from None
 
 
 def _score(state, db: DbSession, project: m.Project, path: str, filename: str, cid: str,
@@ -89,18 +151,10 @@ def _score(state, db: DbSession, project: m.Project, path: str, filename: str, c
     rules, _skipped = monitoring.core_rules(rules_row.rules if rules_row else [])
     base = state.settings.public_url or ""
     epoch = monitoring._epoch(monitoring._naive_utc(now))
-    ext = os.path.splitext(safe_name(filename))[1].lower() or ".wav"
 
     def fetch(_stack, _cid, _creds, dest_wav, allow_mono=False):
-        target = os.path.splitext(dest_wav)[0] + ext
-        shutil.copyfile(path, target)
-        if ext == ".wav":
-            return target
-        # a compressed file is decoded once, so the recording the call keeps is
-        # the WAV it was scored on (a missing ffmpeg is an unreadable upload)
-        from .. import autopsy
-
-        return autopsy._resolve_input(target, os.path.dirname(target))
+        shutil.copyfile(path, dest_wav)
+        return dest_wav
 
     item = {"id": cid, "created": epoch, "agent_id": None}
     with tempfile.TemporaryDirectory(prefix="hotato-upload-") as work:
