@@ -8,11 +8,12 @@ test extracts that block and runs it from an empty directory against the checkou
 import os
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests._hang import run_process
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
@@ -34,9 +35,9 @@ def _offline_commands(readme):
 def _hotato(args, cwd):
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
-    return subprocess.run(
+    return run_process(
         [sys.executable, "-m", "hotato", *args],
-        cwd=cwd, env=env, capture_output=True, text=True, timeout=120,
+        cwd=cwd, env=env, capture_output=True, text=True,
     )
 
 

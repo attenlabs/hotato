@@ -25,7 +25,6 @@ import importlib.util
 import io
 import json
 import os
-import subprocess
 import sys
 import urllib.error
 from urllib.parse import parse_qs, urlsplit
@@ -36,6 +35,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from hotato import pr_report as R  # noqa: E402
+
+if __name__ != "__main__":  # --regen runs outside the tests package
+    from tests._hang import run_process
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "pr-report")
 RECORDED = os.path.join(ROOT, "tests", "fixtures", "action-consumer",
@@ -143,7 +145,7 @@ def test_cli_renders_same_bytes_twice(tmp_path):
             os.path.join(FIX, "contract-verify.head.json"),
             "--base", os.path.join(FIX, "contract-verify.base.json"),
             "--base-label", "main", "--run-url", RUN_URL]
-    outs = [subprocess.run(argv, env=env, capture_output=True, timeout=120)
+    outs = [run_process(argv, env=env, capture_output=True)
             for _ in range(2)]
     for p in outs:
         assert p.returncode == 0, p.stderr
@@ -212,9 +214,8 @@ def test_unknown_kind_is_refused(tmp_path):
         R.render_pr_report({"kind": "fix-plan"})
     env = dict(os.environ)
     env["PYTHONPATH"] = os.path.join(ROOT, "src")
-    proc = subprocess.run([sys.executable, "-m", "hotato", "pr", "comment",
-                           str(p)], env=env, capture_output=True, text=True,
-                          timeout=120)
+    proc = run_process([sys.executable, "-m", "hotato", "pr", "comment",
+                           str(p)], env=env, capture_output=True, text=True)
     assert proc.returncode == 2
 
 
@@ -265,11 +266,10 @@ def test_base_missing_unreadable_or_other_kind_is_a_line_not_an_error(
     bad.write_text("{not json", encoding="utf-8")
     for base, want in ((tmp_path / "absent.json", "No base result is"
                         " available"), (bad, "could not be used")):
-        proc = subprocess.run(
+        proc = run_process(
             [sys.executable, "-m", "hotato", "pr", "comment",
              os.path.join(FIX, "contract-verify.head.json"), "--base",
-             str(base)], env=env, capture_output=True, text=True,
-            timeout=120)
+             str(base)], env=env, capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
         assert want in proc.stdout
         assert str(tmp_path) not in proc.stdout  # no local path leaks
@@ -340,9 +340,9 @@ def test_link_targets_must_be_plain_https_urls(tmp_path):
     for flags in (["--run-url", "https://x.example/a) ![i](y"],
                   ["--artifact-url", "http://x.example/a"],
                   ["--max-rows", "0"], ["--max-rows", "-3"]):
-        proc = subprocess.run([sys.executable, "-m", "hotato", "pr",
+        proc = run_process([sys.executable, "-m", "hotato", "pr",
                                "comment", head] + flags, env=env,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
         assert proc.returncode == 2, (flags, proc.stdout, proc.stderr)
         assert proc.stdout == ""
 
@@ -387,11 +387,11 @@ def _make_contract(tmp_path, cid, expect):
         "data", "audio", "01-hard-interruption.example.wav"))
     env = dict(os.environ)
     env["PYTHONPATH"] = os.path.join(ROOT, "src")
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "contract", "create", "--stereo",
          audio, "--onset", "2.39", "--expect", expect, "--id", cid, "--out",
          "contracts"], cwd=str(tmp_path), env=env, capture_output=True,
-        text=True, timeout=300)
+        text=True)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -402,9 +402,9 @@ def test_cli_end_to_end_with_cards_and_records(tmp_path):
     env["PYTHONPATH"] = os.path.join(ROOT, "src")
 
     def run(*argv):
-        return subprocess.run([sys.executable, "-m", "hotato", *argv],
+        return run_process([sys.executable, "-m", "hotato", *argv],
                               cwd=str(tmp_path), env=env,
-                              capture_output=True, text=True, timeout=300)
+                              capture_output=True, text=True)
 
     v = run("contract", "verify", "contracts", "--format", "json")
     assert v.returncode == 1

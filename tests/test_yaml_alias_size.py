@@ -1,13 +1,11 @@
 """A small YAML file cannot grow into gigabytes through aliases of aliases."""
 from __future__ import annotations
 
-import time
-
 import pytest
 
 yaml = pytest.importorskip("yaml")
 
-from hotato import sim_test  # noqa: E402
+from hotato import sim_test, yaml_load  # noqa: E402
 from hotato.importers import _common  # noqa: E402
 from hotato.yaml_load import YamlTooLarge, load, load_all  # noqa: E402
 
@@ -26,15 +24,35 @@ LONG = "s: &s " + "y" * 50_000 + "\nall: [" + ", ".join(["*s"] * 2000) + "]\n"
 
 @pytest.mark.parametrize("text", [bomb(8), bomb(40), MERGE, LONG, "a: &a [*a]\n"],
                          ids=["deep", "deeper", "merge-keys", "long-text", "itself"])
-def test_a_file_that_grows_is_refused_at_once(text):
-    began = time.monotonic()
+def test_a_file_that_grows_is_refused_at_once(text, monkeypatch):
+    # One visit per written value or alias edge, never per expanded copy.
+    limit = sum(isinstance(event, yaml.events.NodeEvent) for event in yaml.parse(text))
+    size = yaml_load._size
+    visits = 0
+
+    def counted(node, done, open_):
+        nonlocal visits
+        visits += 1
+        if visits > limit:  # pytest.fail cannot be wrapped as an input error
+            pytest.fail("revisited an alias subtree")
+        return size(node, done, open_)
+
+    def no_construction(*args):
+        pytest.fail("oversized document reached YAML construction")
+
+    monkeypatch.setattr(yaml_load, "_size", counted)
+    monkeypatch.setattr(yaml.SafeLoader, "construct_document", no_construction)
     with pytest.raises(YamlTooLarge):
         load(yaml, text)
+    assert visits
+    visits = 0
     with pytest.raises(sim_test.SimError):
         sim_test._parse_text(text, "case.yaml")
+    assert visits
+    visits = 0
     with pytest.raises(_common.ImportInputError):
         _common.parse_yaml_text(text, "case.yaml")
-    assert time.monotonic() - began < 5
+    assert visits
 
 
 @pytest.mark.parametrize("text", [

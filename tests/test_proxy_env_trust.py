@@ -60,7 +60,8 @@ def local_server():
         yield f"http://127.0.0.1:{port}/"
     finally:
         srv.shutdown()
-        thread.join(timeout=5)
+        thread.join(timeout=120)
+        assert not thread.is_alive(), "hang guard: HTTP server shutdown"
 
 
 @pytest.fixture
@@ -91,7 +92,7 @@ def test_ambient_http_proxy_is_honored_by_default(local_server, fresh_opener, mo
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
     with pytest.raises(ValueError):
-        cap._http_get(local_server, timeout=2)
+        cap._http_get(local_server, timeout=120)
 
 
 def test_hotato_no_proxy_bypasses_ambient_proxy(local_server, fresh_opener, monkeypatch):
@@ -100,7 +101,7 @@ def test_hotato_no_proxy_bypasses_ambient_proxy(local_server, fresh_opener, monk
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
     monkeypatch.setenv("HOTATO_NO_PROXY", "1")
 
-    data = cap._http_get(local_server, timeout=2)
+    data = cap._http_get(local_server, timeout=120)
     assert json.loads(data) == {"ok": True}
 
 

@@ -33,15 +33,16 @@ def test_the_cli_exits_2_with_one_short_message(argv, says, value, monkeypatch, 
     assert says in err and len(err) < 400
 
 
-def test_windows_people_use_are_read_as_before():
-    now = time.time()
+def test_windows_people_use_are_read_as_before(monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
     for text, seconds in (("30m", 1800), ("12h", 43200), ("7d", 604800), (" 2 W ", 1209600),
                           ("0000000007d", None), ("3650d", 315360000), ("999999999s", 999999999)):
         if seconds is None:          # ten digits
             with pytest.raises(ValueError):
                 capture.since_epoch(text)
         else:
-            assert capture.since_epoch(text) == pytest.approx(now - seconds, abs=5)
+            assert capture.since_epoch(text) == now - seconds
     assert capture.since_epoch(None) is None
     assert monitor.history_start("skip") is None
 

@@ -9,8 +9,9 @@ import json
 import os
 import shlex
 import shutil
-import subprocess
 import sys
+
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "time_to_first_finding.py")
@@ -91,10 +92,10 @@ def test_script_end_to_end_reports_a_first_finding(tmp_path):
     out = tmp_path / "ttff.json"
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
-    r = subprocess.run(
+    r = run_process(
         [sys.executable, str(tree / "scripts" / "time_to_first_finding.py"),
          "--out", str(out)],
-        cwd=str(tree), env=env, capture_output=True, text=True, timeout=600)
+        cwd=str(tree), env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     d = json.loads(out.read_text(encoding="utf-8"))
     assert d["seconds_to_first_finding"] is not None, d

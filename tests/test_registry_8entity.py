@@ -151,7 +151,8 @@ def test_concurrent_registry_construction_on_fresh_db_both_succeed(tmp_path):
     for t in threads:
         t.start()
     for t in threads:
-        t.join(timeout=10)
+        t.join(timeout=120)
+        assert not t.is_alive(), "hang guard: concurrent registry construction"
 
     assert not errors, f"concurrent Registry construction leaked: {errors!r}"
     reg = Registry(home=home)

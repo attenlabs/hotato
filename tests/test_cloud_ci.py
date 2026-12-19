@@ -20,6 +20,7 @@ from sqlalchemy import select  # noqa: E402
 
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud import testset, worker  # noqa: E402
+from tests._hang import run_process  # noqa: E402
 from tests.test_cloud_callpage import (  # noqa: E402,F401
     BARGE,
     PW,
@@ -149,10 +150,8 @@ def test_config_refuses_bad_values(app, alice):
 
 import os  # noqa: E402
 import socket  # noqa: E402
-import subprocess  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
-import time  # noqa: E402
 
 from hotato.cloud import jobs  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
@@ -173,16 +172,24 @@ def live(tmp_path):
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    ready = threading.Event()
+
+    class Server(uvicorn.Server):
+        async def startup(self, *args, **kwargs):
+            await super().startup(*args, **kwargs)
+            ready.set()
+
+    server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
-    for _ in range(100):
-        if server.started:
-            break
-        time.sleep(0.05)
-    yield app, f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    t.join(5)
+    try:
+        assert ready.wait(120), "hang guard: uvicorn startup"
+        assert server.started
+        yield app, f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        t.join(120)
+        assert not t.is_alive(), "hang guard: uvicorn shutdown"
 
 
 def run_action(cmd, url, pid, token, work, **extra):
@@ -191,8 +198,7 @@ def run_action(cmd, url, pid, token, work, **extra):
                HOTATO_APP_OUT=str(work / "set"), HOTATO_ACTION_PATH=ROOT, HOTATO_APP_INSTALL="action",
                GITHUB_OUTPUT=str(work / "out.txt"), GITHUB_STEP_SUMMARY=str(work / "sum.md"),
                GITHUB_RUN_ID="4242", GITHUB_REPOSITORY="acme/agent", **extra)
-    return subprocess.run([sys.executable, APP_CI, cmd], env=env, capture_output=True, text=True,
-                          timeout=300, cwd=str(work))
+    return run_process([sys.executable, APP_CI, cmd], env=env, capture_output=True, text=True, cwd=str(work))
 
 
 def pin_two(app, owner):

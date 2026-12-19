@@ -5,11 +5,12 @@ install.
 """
 
 import os
-import subprocess
 import sys
 import textwrap
 
 import pytest
+
+from tests._hang import run_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -118,8 +119,8 @@ def test_a_plain_install_runs_on_the_standard_library_alone(tmp_path):
     if not hasattr(sys, "stdlib_module_names"):
         pytest.skip("needs Python 3.10+")
     env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"), HOTATO_HOME=str(tmp_path))
-    r = subprocess.run([sys.executable, "-c", BLOCKER], capture_output=True, text=True,
-                       env=env, cwd=ROOT, timeout=120)
+    r = run_process([sys.executable, "-c", BLOCKER], capture_output=True, text=True,
+                       env=env, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-2000:]
     lines = dict(l.split(" ", 1) for l in r.stdout.splitlines() if l.startswith("THIRD "))
     assert lines["THIRD"].strip() == "", "third-party modules loaded: " + lines["THIRD"]

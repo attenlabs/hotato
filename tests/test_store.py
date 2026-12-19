@@ -138,7 +138,8 @@ def test_concurrent_writers_share_one_store(tmp_path):
     for p in procs:
         p.start()
     for p in procs:
-        p.join(60)
+        p.join(120)
+        assert not p.is_alive(), "hang guard: store writer did not exit"
     assert [p.exitcode for p in procs] == [0, 0, 0, 0]
     with store.open_store(path) as db:
         assert db.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 300

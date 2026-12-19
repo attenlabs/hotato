@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import time
+import threading
 from pathlib import Path
 
 import pytest
@@ -14,8 +14,8 @@ from hotato.telephony import CallHandle
 
 
 class FakeClient:
-    def __init__(self, *, delay: float = 0.0, complete_evidence: bool = True):
-        self.delay = delay
+    def __init__(self, *, gate=None, complete_evidence: bool = True):
+        self.gate = gate
         self.complete_evidence = complete_evidence
         self.faulted = []
 
@@ -27,8 +27,8 @@ class FakeClient:
         })
 
     def wait(self, handle, **_kwargs):
-        if self.delay:
-            time.sleep(self.delay)
+        if self.gate is not None:
+            assert self.gate.wait(120), "hang guard: arrival schedule stalled"
         return CallHandle("local", handle.call_id, "completed", "completed", handle.created_at, {
             "schema": "hotato.telephony-receipt.v1", "operation": "terminal",
             "call_id": handle.call_id, "authority": "provider_reported",
@@ -182,10 +182,21 @@ def test_open_arrival_drops_instead_of_hiding_generator_saturation(tmp_path):
         }],
         slos={"max_dropped_start_rate": 0},
     )
-    result = loadtest.run(str(_write(tmp_path / "plan.json", plan)), str(tmp_path / "out"), client=FakeClient(delay=0.03))
+    gate = threading.Event()
+    now = 0.0
+
+    def advance(delay):
+        nonlocal now
+        now += delay
+        if now >= 0.005:  # first call occupied the slot for arrivals 2 through 5
+            gate.set()
+
+    result = loadtest.run(str(_write(tmp_path / "plan.json", plan)), str(tmp_path / "out"),
+                          client=FakeClient(gate=gate), clock=lambda: now, sleeper=advance)
     assert result.exit_code == 1
     assert result.summary["metrics"]["scheduled"] == 6
-    assert result.summary["metrics"]["dropped_starts"] >= 1
+    # Arrivals 2–5 are guaranteed drops. Arrival 6 coincides with release.
+    assert result.summary["metrics"]["dropped_starts"] in (4, 5)
     rows = [json.loads(line) for line in (tmp_path / "out" / "observations.jsonl").read_text().splitlines()]
     assert "generator_saturated" in {row["drop_reason"] for row in rows}
 
