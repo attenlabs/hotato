@@ -1,11 +1,11 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Ask a question or share a catch
-    url: https://github.com/attenlabs/hotato/discussions
-    about: Questions, a moment hotato caught, an integration you wired up, or an idea. Lower friction than an issue, and others can chime in.
-  - name: Documentation
-    url: https://hotato.dev/docs/
-    about: Guides for capture, scoring, CI gating, and the MCP server.
-  - name: Report a vulnerability
+  - name: Report a security or privacy problem privately
     url: https://github.com/attenlabs/hotato/security/policy
-    about: Privately, never in a public issue, so it can be fixed before it is public. The policy names the private routes.
+    about: Use the private reporting routes. Do not post recordings or personal data.
+  - name: Ask a question or share an integration
+    url: https://github.com/attenlabs/hotato/discussions
+    about: Discuss setup, ideas and findings without sharing private call data.
+  - name: Read the guides
+    url: https://hotato.dev/docs/
+    about: Check a recording, pin an interruption or run a test in CI.
