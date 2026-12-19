@@ -1,8 +1,8 @@
 # Read a transcript next to the score: `hotato.run_single(..., transcribe=True)`
 
 Hotato's gold reference is a deterministic **energy VAD**: `did_yield`,
-`talk_over_sec`, and `seconds_to_yield` come from frame energy alone, and
-every published number is computed that way. The opt-in `[transcribe]`
+`talk_over_sec`, and `seconds_to_yield` come from frame energy alone.
+The opt-in `[transcribe]`
 extra runs an off-the-shelf speech-to-text model over the same recording
 and returns plain text with per-segment timestamps -- so a reader, human or
 agent, sees WHAT was said next to WHEN the timing engine says it was said.
@@ -18,9 +18,10 @@ into it. It is reached from Python, through `hotato.run_single`.
   identically with or without `transcribe=True`; adding it produces
   byte-identical timing numbers, pinned by a test
   (`tests/test_transcribe.py`).
-- **Plain text, not a quality judgment.** The transcript reports what was
-  said, not how well: plain text and timestamps only -- no WER, accuracy,
-  or quality number, anywhere in hotato.
+- **Plain text, not a quality judgment.** Attaching a transcript does not
+  score it. If you have reference text, compare it with the saved JSON using
+  [`hotato judge accuracy`](JUDGE.md#transcript-accuracy-wer-and-cer) to
+  measure word and character error rates separately.
 - **Timestamps only, no speaker attribution.** No caller/agent labels --
   anonymous speaker separation lives in the separate
   [`docs/DIARIZE.md`](DIARIZE.md) extra.

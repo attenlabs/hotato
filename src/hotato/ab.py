@@ -148,7 +148,7 @@ def _replay_opts(target: str, out_dir: str, pace: Optional[str],
         "target": _replay.parse_target(target, allow_remote=allow_remote),
         "out_dir": out_dir, "seed": None,
         "frame_ms": _replay.DEFAULT_FRAME_MS,
-        "pace": pace or "lockstep", "timeout": _replay.DEFAULT_TIMEOUT_SEC,
+        "pace": pace or "lockstep", "timeout": None,
         "max_calls": max_calls,
     }
 

@@ -5,7 +5,9 @@ deterministic scripted caller into one or more **conversation artifacts**
 (`hotato.conversation.v1`), each labelled `origin=simulated`. Fully
 offline, scripted-caller only -- the deterministic input side of a
 simulation: the ground truth a caller holds, the caller's scripted turns,
-the environment, and an optional variation matrix.
+the environment, and an optional variation matrix. You can also
+[check tool calls and final mock state](#check-tool-calls-and-final-mock-state)
+against a scripted agent or replay a real tool-mock log.
 
 Use it to build the regression foundation you want before any generative
 caller: a fixed `(scenario, seed)` reproduces the transcript byte-for-byte
@@ -418,8 +420,8 @@ and variable substitution applies to the branch lines too.
 
 | Exit | Meaning |
 |---|---|
-| `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering (and, under `--matrix --conversation-test`, every scored aggregate passed); with `--chat`, every scripted turn was driven and the transcript written |
-| `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or, under `--matrix --conversation-test`, a scored aggregate FAILed |
+| `0` | every produced conversation is `origin=simulated`, validated as a faithful rendering and any inline checks or scored aggregate passed under the selected policy; with `--chat`, every scripted turn was driven and the transcript written |
+| `1` | at least one simulation was `SIMULATOR_INVALID` -- a broken fixture, distinct from an agent PASS/FAIL -- or an inline assertion or scored aggregate failed |
 | `2` | usage error / unusable input: `--audio` without `--out`, or a missing TTS engine, voice file or extra; a malformed or unreadable scenario/conversation-test file -- including an unbound `{name}` template, an unknown branch node, or a branch cycle -- (or, under `--matrix --conversation-test` with `inconclusive_policy refuse`, a withheld verdict); a non-local `--chat` URL without `--egress-opt-in`, an unreachable chat agent, or a reply off the `--chat` contract |
 
 ## Build a persona
@@ -468,6 +470,97 @@ calls from the spec's seeded generator, so the same spec and request order give
 the same failures. The server binds to 127.0.0.1 unless `--host` says otherwise.
 Every request is appended to the log as one JSON line (tool, path, request,
 status).
+
+## Check tool calls and final mock state
+
+Save this as `booking.json`. The caller asks for a seat. The mock agent
+looks it up and books it. The backend copies the **actual** seat argument
+into a booking, independently of the expected seat in the test.
+
+```json
+{
+  "kind": "hotato.scenario", "version": 1, "id": "booking",
+  "goal": {"type": "book", "target": "seat B-42"},
+  "caller": {"script": [{"say": "Book seat B-42."}]},
+  "agent_mock": {"tools": [
+    {"name": "find"}, {"name": "book", "arguments": {"seat": "B-42"}}
+  ]},
+  "mock_backend": {"on_call": {
+    "book": {"booking": {"seat": {"$arg": "seat"}, "confirmed": true}}
+  }},
+  "assertions": {"version": 1, "assertions": [
+    {"id": "once", "kind": "tool_call", "name": "book", "count": 1,
+     "args_match": {"seat": "^B-[0-9]+$"}},
+    {"id": "flow", "kind": "tool_call", "require_order": ["find", "book"]},
+    {"id": "saved", "kind": "state", "resource": "booking",
+     "expect": {"$.seat": "B-42", "confirmed": true}}
+  ]}
+}
+```
+
+`hotato simulate booking.json` (exit 0, first five lines):
+
+```text
+hotato simulate: booking -- 1 run(s), origin=simulated (never real)
+  run 1: seed=0 00af48f29b4c sim=ok
+      PASS once measured expected={"args_match":{"seat":"^B-[0-9]+$"},"count":1,"name":"book"} actual={"arguments":[{"seat":"B-42"}],"count":1}
+      PASS flow measured expected={"require_order":["find","book"]} actual={"order":["find","book"]}
+      PASS saved measured (mock) expected={"$.seat":"B-42","confirmed":true} actual={"$.seat":"B-42","confirmed":true}
+```
+
+Change only the `book` argument to `B-43`: the pattern and order still pass,
+but `saved` fails with the observed seat and the command exits 1. A malformed
+rule (for example `count: -1` or a broken regex) is refused before scoring (2).
+
+- `tool_call` counts attempts, including errors. Without `count` it needs at
+  least one match. Use `count: 0` to forbid a call, an integer for an exact
+  count, or `{"min": 1, "max": 3}` for inclusive bounds (either can be omitted).
+  `require_order` is a subsequence of trace names, not necessarily adjacent.
+  `never_before: {tool: book, until: find}` forbids even one premature booking.
+- Use one argument matcher per rule. `args_equal: {seat: B-42}` matches the
+  entire JSON object. `args_subset: {seat: B-42}` allows extra top-level
+  fields; each requested value is compared as JSON, including nested values.
+  `args_match` searches each named string with a Python regular expression.
+  Counts apply **after** filtering. Add an unfiltered count to catch extra calls.
+- `mock_backend.state` optionally seeds one object per resource. `on_call`
+  patches fields in trace order, last write wins. Each field is a literal or
+  `{"$arg":"name"}`. A missing key in a known argument object cancels that
+  update. Failed calls do not write. Each run gets a fresh sandbox. The same
+  `mock_backend` in a `hotato.toolmock.v1` spec updates `ToolMock.state` on
+  HTTP 2xx. Use the older `agent_mock.state` for static snapshots instead,
+  not both. `state.expect` paths are relative to a resource, e.g.
+  `$.details.tickets[0].paid` (`$.` optional). Missing is not JSON null.
+- `--format json` and MCP `simulate` (run or matrix) expose the `assert.v1`
+  envelope at `runs[].assertions`. These are measured checks of **simulated**
+  evidence, not a model judgment or proof of a live backend write. Keep local
+  reports private: they include expected and actual application values.
+  `--chat` has no tool trace and refuses these checks.
+- Put the same `assertions` and `mock_backend` blocks in `contract.json` to
+  replay the **attached trace** during frozen verification. The PR comment
+  shows statuses and counts, not payloads. With no trace or insufficient
+  evidence a check can be INCONCLUSIVE. In particular, `contract verify
+  --replay` exchanges audio, not a fresh trace: it cannot credit a new agent
+  for a previous agent's actions. Inline scenarios default to
+  `inconclusive_policy: refuse` (2); contracts default to `report`. With
+  `--matrix --conversation-test`, inline rules join the deterministic lane;
+  use distinct ids and the conversation test's policy.
+
+### Check requests from your agent instead of the script
+
+Point your agent's tools at `hotato mock serve` as above, using the same
+tool names and `mock_backend` in the server spec. Use a **fresh log for one
+call**: the server appends, and the log does not separate sessions. Then run:
+
+```sh
+hotato mock calls calls.jsonl --scenario booking.json --format json
+```
+
+This replays the log in file order without calling the agent again. It ignores
+`agent_mock` entirely. The scenario supplies the checks and backend rules;
+the log supplies the requests and HTTP statuses. Failed requests count as
+attempts but only 2xx responses update mock state. The `assertions` envelope
+sits alongside the original call counts. This checks the simulated backend,
+not a production database.
 
 ## Record runs in the results store
 

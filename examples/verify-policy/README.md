@@ -1,10 +1,15 @@
 # verify policy example
 
-`hotato.verify.yaml` turns the measured before/after rollup from `hotato prove`
-into a PASS/FAIL gate you can drop into CI.
+`hotato.verify.yaml` turns the measured before/after rollup into a PASS/FAIL
+gate you can drop into CI. No command takes a `--policy` flag (`prove` does not,
+and the old verify command was removed in 2.0.0); apply the policy from Python:
 
-```
-hotato prove --before before.json --after after.json --policy hotato.verify.yaml
+```python
+from hotato.verify import evaluate_policy, load_policy, verify_sides
+
+v = verify_sides("before.json", "after.json")
+result = evaluate_policy(v, load_policy("hotato.verify.yaml"))
+raise SystemExit(0 if result["passed"] else 1)
 ```
 
 The policy has two parts, and **both** must hold for the check to pass:

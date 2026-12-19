@@ -83,8 +83,10 @@ Nothing touches the network.
 | Variable | Needed for |
 | --- | --- |
 | `TELNYX_API_KEY` | every call (Bearer) |
-| `TELNYX_CONNECTION_ID` | Python `hotato.drive` only: the TeXML Application id the call is placed through |
-| `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` | Python `hotato.drive` only, not CLI options |
+| `TELNYX_CONNECTION_ID` | load tests that place calls through Telnyx: the TeXML Application id |
+| `connection_id` argument | the same id for Python `hotato.drive.place_call_telnyx`, which does not read the variable |
+| `to_number`, `from_number` arguments | Python `hotato.drive` only, not CLI options and not environment variables |
+| `HOTATO_DRIVE_OPT_IN=1` | the one environment variable `hotato.drive` reads: it refuses to place a billable call without it |
 
 Pull recordings you already have:
 

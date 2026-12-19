@@ -28,7 +28,9 @@
   with:
     app-url: {{ app_url }}
     project: {{ project.id }}
-    token: ${{ '{{' }} secrets.HOTATO_TOKEN {{ '}}' }}</pre>
+    token: ${{ '{{' }} secrets.HOTATO_TOKEN {{ '}}' }}
+    replay-agent: "cmd:python agent.py --replay"</pre>
+<p>Set <code>replay-agent</code> to the command that starts your agent. Each pinned caller is then played to it, so a moment you fixed turns green under <a href="/p/{{ project.id }}/tests">Tests</a>. Without that line, the pinned recordings are scored again and their results stay the same. <a href="https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md">How to connect an agent</a></p>
 <p class="actions nm"><button type="button" class="secondary" data-copy="ci-snippet">Copy step</button></p>
 </section>
 

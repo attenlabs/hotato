@@ -170,3 +170,13 @@ def test_a_crashing_check_is_its_own_fail(monkeypatch):
     res = tc.run(("crawl",))
     assert [(r.name, r.status) for r in res] == [("crawl", "FAIL")]
     assert "ZeroDivisionError" in res[0].reason
+
+
+def test_summary_escapes_external_text(tmp_path):
+    bad = 'case|file\r\n``` <details> [link](url) @user #123'
+    out = tmp_path / 'summary'
+    tc.step_summary([tc.Result('install', 'FAIL', bad, [bad])], out)
+    body = out.read_text()
+    assert body.count(r'case\|file') == 2
+    for raw in ('```', '<details>', '](', '@user', '#123'):
+        assert raw not in body

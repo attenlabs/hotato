@@ -9,7 +9,7 @@ from __future__ import annotations
 from hotato.commands import Command
 
 EXIT_CODES = (
-    'Exit codes: 0 = every produced conversation is labelled origin=simulated and validated as a faithful rendering of its scenario (and, under --matrix --conversation-test, every scored aggregate passed); with --chat, every scripted turn was driven and the transcript was written, 1 = at least one produced simulation was SIMULATOR_INVALID (a broken fixture, never an agent PASS/FAIL) or, under --matrix --conversation-test, a scored aggregate FAILed, 2 = a usage error, a refused egress, a scored INCONCLUSIVE withheld under inconclusive_policy refuse, or a missing extra.'
+    'Exit codes: 0 = every produced conversation is labelled origin=simulated and validated as a faithful rendering of its scenario, and any inline assertions and scored aggregates passed; with --chat, every scripted turn was driven and the transcript was written, 1 = at least one produced simulation was SIMULATOR_INVALID (a broken fixture, never an agent PASS/FAIL) or an assertion or scored aggregate FAILed, 2 = a usage error, a refused egress, a scored INCONCLUSIVE withheld under inconclusive_policy refuse, or a missing extra.'
 )
 
 DESCRIPTION = (
@@ -22,7 +22,9 @@ DESCRIPTION = (
             "hashed); different seeds differ only where the scenario allows "
             "(probabilistic backchannels). Each produced conversation is checked "
             "for faithfulness to its scenario -- a bad rendering is reported as "
-            "SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. --repetitions "
+            "SIMULATOR_INVALID, NEVER scored as an agent PASS/FAIL. Offline "
+            "scenarios may declare tool_call and state assertions, measured "
+            "from the simulated trace and mock_backend. --repetitions "
             "expands the variation matrix and reports Reliability (pass@1 / "
             "pass@k / pass^k); pass^k == pass@1 for this deterministic caller "
             "(zero variance by construction). No overall_score anywhere. "

@@ -140,7 +140,7 @@ def safe_extract(blob: bytes, out: str) -> int:
 def fetch() -> int:
     for k in ("SUITE", "TEST", "CONTRACTS"):
         if _env(k):
-            raise AppError("with app-url set, leave suite, test and contracts empty: the "
+            raise AppError("with app-url set, leave contracts empty: the "
                            "test set comes from the app")
     url, pid, token = _base()
     out = _env("OUT", ".hotato/app-set")

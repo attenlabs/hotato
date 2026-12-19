@@ -97,6 +97,8 @@ SCHEMA = "hotato.replay.v1"
 PACES = ("lockstep", "realtime")
 DEFAULT_FRAME_MS = 20
 DEFAULT_TIMEOUT_SEC = 10.0
+# A cmd: agent loads its models before the first answer; --replay-timeout replaces both.
+DEFAULT_START_TIMEOUT_SEC = 60.0
 _ALLOWED_FRAME_MS = (10, 20, 40, 60)
 _STDERR_TAIL_BYTES = 2000
 
@@ -275,8 +277,10 @@ def agent_env(*, sample_rate: int, frame_ms: int, frame_bytes: int, frames: int,
 class _PipeAgent:
     """A local agent process: caller frames on stdin, agent frames on stdout."""
 
-    def __init__(self, argv, env, timeout):
+    def __init__(self, argv, env, timeout, start_timeout=None):
         self._timeout = timeout
+        # allowed for the first answer, which includes starting the process
+        self._next_timeout = start_timeout or timeout
         self._buf = bytearray()
         self._q: "queue.Queue[Optional[bytes]]" = queue.Queue()
         self._stderr = bytearray()
@@ -339,12 +343,13 @@ class _PipeAgent:
             self._settle()
             raise ReplayError(self._why(f"the agent process stopped reading audio ({exc})")) from exc
         need = len(frame)
-        deadline = time.monotonic() + self._timeout
+        allowed, self._next_timeout = self._next_timeout, self._timeout
+        deadline = time.monotonic() + allowed
         while len(self._buf) < need:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ReplayError(self._why(
-                    f"the agent did not answer a {need}-byte frame within {self._timeout:g} s"))
+                    f"the agent did not answer a {need}-byte frame within {allowed:g} s"))
             try:
                 chunk = self._q.get(timeout=remaining)
             except queue.Empty:
@@ -460,7 +465,7 @@ def replay_call(
     seed: Optional[int] = None,
     frame_ms: int = DEFAULT_FRAME_MS,
     pace: str = "lockstep",
-    timeout: float = DEFAULT_TIMEOUT_SEC,
+    timeout: Optional[float] = None,
     ws_connector: Optional[Callable] = None,
     sleep: Callable[[float], None] = time.sleep,
     echo: Optional[dict] = None,
@@ -468,6 +473,9 @@ def replay_call(
     """Replay the caller channel of ``bundle_audio`` against ``target``, write
     the new two-channel call to ``out_wav``, and return the replay receipt.
     Raises :class:`ReplayError` when the call cannot be completed.
+
+    ``timeout`` bounds every step. Left out, a step gets 10 s and the first answer
+    of a ``cmd:`` agent 60 s, which includes starting the process.
 
     ``echo`` (``{"delay_ms", "atten_db"}``) leaks the agent's own output back
     into the caller audio it is sent, delayed and attenuated, as a speakerphone
@@ -478,6 +486,8 @@ def replay_call(
         raise ValueError(f"--replay-frame-ms must be one of {_ALLOWED_FRAME_MS}")
     if pace not in PACES:
         raise ValueError(f"--replay-pace must be one of {PACES}")
+    start_timeout = DEFAULT_START_TIMEOUT_SEC if timeout is None else timeout
+    timeout = DEFAULT_TIMEOUT_SEC if timeout is None else timeout
     src = read_caller_channel(bundle_audio)
     rate = src["sample_rate"]
     if (rate * frame_ms) % 1000:
@@ -520,7 +530,7 @@ def replay_call(
                        frame_ms=frame_ms, n_frames=n_frames, seed=seed,
                        pace="realtime", started=started, extra=vapi_info)
     if target["kind"] == "cmd":
-        agent = _PipeAgent(target["argv"], agent_env(**params), timeout)
+        agent = _PipeAgent(target["argv"], agent_env(**params), timeout, start_timeout)
     else:
         hello = {"schema": SCHEMA, "type": "hello", "encoding": "pcm16le",
                  "channels": 1, **params}

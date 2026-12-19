@@ -1,4 +1,4 @@
-"""``hotato judge``: model-judged checks and transcript assertions for a call.
+"""``hotato judge``: model-judged checks and deterministic transcript scoring.
 
 Two lanes, kept apart on purpose:
 
@@ -6,7 +6,8 @@ Two lanes, kept apart on purpose:
   (task completion, hallucination against a knowledge file, sentiment, ...). Every result is ``deterministic: false``, is
   labelled as model-judged, and is never merged into a timing verdict.
 * ``judge assert`` / ``assert-packs``: deterministic checks on a transcript,
-  a trace or the call timing. Same input, same answer.
+  a trace or the call timing. ``judge accuracy`` measures WER and CER against
+  reference text. Same input, same answer.
 
 The model is a local server (Ollama, llama.cpp, vLLM, LM Studio) reached
 through :mod:`hotato.llm`, or named with ``--judge``. A host off this machine
@@ -280,9 +281,34 @@ def _assert_packs(args) -> int:
     return 0
 
 
+def _accuracy(args) -> int:
+    from ..errors import safe_json_dumps
+    from ..transcript_accuracy import load_text, measure
+
+    report = measure(load_text(args.reference), load_text(args.transcript),
+                     max_wer=args.max_wer, max_cer=args.max_cer)
+    if args.format == "json":
+        print(safe_json_dumps(report, indent=2))
+    else:
+        print(f"Transcript accuracy ({report['label']})")
+        for key in ("wer", "cer"):
+            score = report[key]
+            limit = report["max_" + key]
+            gate = ""
+            if limit is not None:
+                status = "FAIL" if score["rate"] > limit else "PASS"
+                gate = f"  {status} (max {limit})"
+            print(f"{key.upper()} {score['rate']:.2%} ({score['errors']}/{score['reference_length']}; "
+                  f"S={score['substitutions']} D={score['deletions']} I={score['insertions']}){gate}")
+            for edit in score["differences"]:
+                print(f"  {edit['op']} ref[{edit['ref_index']}]={edit['ref']!r} "
+                      f"hyp[{edit['hyp_index']}]={edit['hyp']!r}")
+    return report["exit_code"]
+
+
 def configure(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="judge_command", required=True,
-                                metavar="run|packs|calibrate|assert|assert-packs")
+                                metavar="run|packs|calibrate|assert|assert-packs|accuracy")
 
     r = sub.add_parser("run", help="score rubrics against a transcript with a local model",
                        description="Evaluate rubrics against a transcript (and trace) with "
@@ -334,9 +360,22 @@ def configure(parser: argparse.ArgumentParser) -> None:
     ap = sub.add_parser("assert-packs", help="list the bundled assertion packs")
     _add_format(ap)
 
+    accuracy = sub.add_parser(
+        "accuracy", help="measure word and character error rates against reference text",
+        description="WER and CER measured from text, offline. Both files can be plain UTF-8 "
+                    "or .json transcripts. Differences include transcript text. "
+                    "Exit 0 by default, 1 above either limit, 2 for unusable input.")
+    accuracy.add_argument("--reference", required=True, metavar="FILE", help="correct transcript")
+    accuracy.add_argument("--transcript", required=True, metavar="FILE", help="hypothesis to check")
+    accuracy.add_argument("--max-wer", type=float, metavar="RATE",
+                          help="maximum word error rate (0.1 means 10%%)")
+    accuracy.add_argument("--max-cer", type=float, metavar="RATE",
+                          help="maximum character error rate (0.1 means 10%%)")
+    _add_format(accuracy)
+
 
 _HANDLERS = {"run": _run, "packs": _packs, "calibrate": _calibrate,
-             "assert": _assert, "assert-packs": _assert_packs}
+             "assert": _assert, "assert-packs": _assert_packs, "accuracy": _accuracy}
 
 
 def run(args) -> int:
@@ -346,20 +385,21 @@ def run(args) -> int:
 COMMAND = Command(
     name="judge",
     exit_codes=((0, "completed (rubrics advisory by default)"),
-                (1, "assertion failure or gated rubric failure"),
+                (1, "assertion failure, gated rubric failure or accuracy limit missed"),
                 (2, "unusable input or judge unavailable")),
-    help="score a call transcript: model-judged rubrics and deterministic assertions",
+    help="score a transcript: measured WER/CER, deterministic assertions or model-judged rubrics",
     configure=configure,
     run=run,
     extra="judge",
-    description=("Model-judged rubrics (task completion, hallucination against a knowledge "
-                 "file, sentiment) and deterministic assertions on "
-                 "a transcript. " + NOTE + "."),
+    description=("Measure WER and CER from text, check deterministic assertions or run "
+                 "model-judged rubrics on a transcript. Rubrics (task completion, hallucination "
+                 "against a knowledge file, sentiment) are " + NOTE + "."),
     epilog=("Exit codes: 0 = ran (judged runs are advisory), 1 = with --gate a rubric FAIL, "
-            "or an assertion failed, 2 = unusable input, no local model server, a judge host "
-            "off this machine without --judge-egress-opt-in, or with --gate the judge could "
-            "not run.\n\n"
+            "an assertion failed or an accuracy limit was exceeded, 2 = unusable input, "
+            "no local model server, a judge host off this machine without --judge-egress-opt-in, "
+            "or with --gate the judge could not run.\n\n"
             "Examples:\n"
+            "  hotato judge accuracy --reference correct.txt --transcript heard.json --max-wer 0.1\n"
             "  hotato judge packs\n"
             "  hotato judge run --pack task-completion --transcript call.json\n"
             "  hotato judge run --pack hallucination --transcript call.json --knowledge policy.md\n"

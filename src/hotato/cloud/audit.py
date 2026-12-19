@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from . import db as m
-from .security import sha256_hex
+from .security import redact_token_query, sha256_hex
 
 log = logging.getLogger(__name__)
 
@@ -397,6 +397,7 @@ class AuditMiddleware:
             await run_in_threadpool(self._write, state, scope, sign_in, actor, sent,
                                     getattr(request.state, "sign_in_email", ""))
         except Exception:  # noqa: BLE001 - never turn a done request into an error
+            path = redact_token_query(path)
             log.exception("audit log write failed for %s %s", method, path)
             print(json.dumps({"hotato_alert": "audit_write_failed", "severity": "ERROR",
                               "detail": f"{method} {path}"}), flush=True)

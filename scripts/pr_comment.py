@@ -26,6 +26,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
+
+# Also works in an uninstalled checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+try:
+    from hotato import _markdown as md
+finally:
+    sys.path.pop(0)
 
 # Hidden marker on the first line. The GitHub Actions workflow finds the sticky
 # comment by this exact string, so keep it stable and keep it first.
@@ -55,7 +63,7 @@ def _expect(event):
 def _fail_reason(event):
     """A short, honest reason a scenario did not pass."""
     verdict = event["verdict"]
-    reasons = [r for r in verdict.get("reasons", []) if r]
+    reasons = [str(r) for r in verdict.get("reasons", []) if r]
     if reasons:
         return "; ".join(reasons)
     did_yield = verdict.get("did_yield")
@@ -83,9 +91,10 @@ def render_markdown(env, base=None):
     """Render a hotato envelope (and optional baseline) as a Markdown comment body."""
     summary = env.get("summary", {})
     events = env.get("events", [])
-    passed = summary.get("passed", 0)
-    total = summary.get("events", len(events)) - summary.get("not_scorable", 0)
-    failed = summary.get("failed", 0)
+    passed = md.count(summary.get("passed", 0))
+    failed = md.count(summary.get("failed", 0))
+    total, unjudged = summary.get("events", len(events)), summary.get("not_scorable", 0)
+    total = "?" if "?" in (md.count(total), md.count(unjudged)) else md.count(total - unjudged)
     regression = bool(summary.get("regression"))
 
     lines = [MARKER, "## hotato turn-taking eval", ""]
@@ -93,7 +102,7 @@ def render_markdown(env, base=None):
     # Strengths first: lead with what passed, then the count that failed.
     head = f"{passed} of {total} scenarios pass. {failed} fail."
     if summary.get("not_scorable"):
-        head += f" {summary['not_scorable']} not judged."
+        head += f" {md.count(summary['not_scorable'])} not judged."
     if regression:
         head += " Regression detected."
     elif not summary.get("not_scorable"):
@@ -107,12 +116,12 @@ def render_markdown(env, base=None):
     ]
     for event in events:
         if event.get("scorable") is False:
-            lines.append(f"| {event.get('event_id', '?')} | {_expect(event)} "
+            lines.append(f"| {md.text(event.get('event_id', '?'))} | {_expect(event)} "
                          "| - | - | - | NOT SCORABLE |")
             continue
         verdict = event["verdict"]
         lines.append(
-            f"| {event.get('event_id', '?')} "
+            f"| {md.text(event.get('event_id', '?'))} "
             f"| {_expect(event)} "
             f"| {'yes' if verdict.get('did_yield') else 'no'} "
             f"| {_fmt_sec(verdict.get('seconds_to_yield'))} "
@@ -126,12 +135,13 @@ def render_markdown(env, base=None):
     judged = [e for e in events if e.get("scorable") is not False]
     fails = [e for e in judged if not e["verdict"].get("passed")]
 
+    fail_ids = {e.get("event_id") for e in fails}
     slower = []
     if base_index:
         for event in judged:
             verdict = event["verdict"]
             prior = base_index.get(event.get("event_id"))
-            if not prior:
+            if not prior or event.get("event_id") in fail_ids:
                 continue
             notes = []
             d_talk = float(verdict.get("talk_over_sec") or 0) - float(prior.get("talk_over_sec") or 0)
@@ -142,22 +152,17 @@ def render_markdown(env, base=None):
                 d_ttl = float(cur_ttl) - float(base_ttl)
                 if d_ttl >= EPS:
                     notes.append(f"time to yield {_fmt_delta(d_ttl)}")
-            if prior.get("passed") and not verdict.get("passed"):
-                notes.append("now failing")
             if notes:
-                slower.append(f"- {event.get('event_id', '?')}: " + ", ".join(notes) + " vs base")
+                slower.append(f"- {md.bullet_label(event.get('event_id', '?'))} "
+                              + ", ".join(notes) + " vs base")
 
     lines.append("### Regressions")
     if not fails and not slower:
         lines.append("None.")
     else:
         for event in fails:
-            lines.append(f"- {event.get('event_id', '?')}: {_fail_reason(event)}")
-        # Avoid listing a failing scenario twice when it also slipped on a metric.
-        fail_ids = {e.get("event_id") for e in fails}
-        for line in slower:
-            if not any(line.startswith(f"- {fid}:") for fid in fail_ids):
-                lines.append(line)
+            lines.append(f"- {md.bullet_label(event.get('event_id', '?'))} {md.text(_fail_reason(event))}")
+        lines.extend(slower)
     lines.append("")
 
     lines.append(
@@ -165,7 +170,7 @@ def render_markdown(env, base=None):
         "Swap the bundled self-test step for your own captured recordings to "
         "gate on your agent. github.com/attenlabs/hotato</sub>"
     )
-    return "\n".join(lines) + "\n"
+    return md.comment(lines)
 
 
 def _load(path_or_dash):

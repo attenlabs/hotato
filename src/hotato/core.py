@@ -715,52 +715,24 @@ def _load_signal(path: str):
     masked everywhere numbers are surfaced by the 3-decimal rounding, and pinned
     by test_core.py's fuzzed numpy-vs-stdlib envelope parity check.)
 
-    When numpy is absent (or a test has forced ``_engine.audio._np = None`` to
-    exercise the pure-stdlib path), it delegates unchanged to the engine's own
-    list-based ``read_wav`` so behaviour and published numbers are untouched.
+    Without numpy use the scanner's equivalent list decoder. Never reopen
+    an already validated file through the unguarded vendored WAV reader.
     """
-    # Reject anything that is not a regular file BEFORE any open()/wave.open()
-    # call. os.stat() never blocks (unlike opening a FIFO for reading, which
-    # hangs at the OS level until a writer opens the other end); it is always
-    # safe to run first. This single check covers both branches below, since
-    # both eventually call wave.open() on ``path``. os.stat() follows symlinks,
-    # so a symlink to a FIFO is caught too. A missing/unreadable path still
-    # raises the normal OSError here (same as open() would), so file_not_found
-    # classification is unaffected -- only a non-regular file gets the new
-    # ValueError.
-    _require_regular_file(path)
-
     from ._engine import audio as _audio
 
     _np = _audio._np
-    if _np is None:
-        # Pure-stdlib decode path; also the path tests pin with _np = None so the
-        # numpy-vs-stdlib parity check stays honest.
-        wf = _wav_read(path)
-        if isinstance(wf, wave.Wave_read):
-            wf.close()
-            return _engine.read_wav(path)
-        # A codec the stdlib ``wave`` module cannot open (mu-law, A-law,
-        # 24-bit, float, or an ffmpeg-decoded container): same float math as
-        # the engine's read_wav, over the 16-bit view hotato.audioin gives.
-        with wf:
-            n_channels = max(1, wf.getnchannels())
-            rate = wf.getframerate()
-            a = array.array("h")
-            a.frombytes(wf.readframes(wf.getnframes()))
-        if sys.byteorder == "big":
-            a.byteswap()
-        samples = [x / 32768.0 for x in a]
-        return _audio.Signal(
-            sample_rate=rate,
-            channels=[samples[ch::n_channels] for ch in range(n_channels)])
-
     with _wav_read(path) as wf:
         n_channels = wf.getnchannels()
         sampwidth = wf.getsampwidth()
         sample_rate = wf.getframerate()
         n_frames = wf.getnframes()
         raw = wf.readframes(n_frames)
+
+    if _np is None:
+        from .scan import _decode
+        samples = _decode(raw, sampwidth)
+        return _audio.Signal(sample_rate=sample_rate, channels=[
+            samples[ch::n_channels] for ch in range(n_channels)])
 
     # array.array first: it decodes the integers cheaply (2 bytes/sample for
     # 16-bit) AND raises the exact "bytes length not a multiple of item size"
@@ -813,7 +785,7 @@ def _read_wav(path: str):
         # like). Normalize it to the same clean ValueError so `run`/`compare`/
         # `verify`/`fixture` return the exit-2 usage contract, not a traceback.
         raise ValueError(
-            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            f"{path!r} is not a readable PCM WAV ({str(exc) or 'the file is empty or too short to be a WAV'}). "
             "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
         ) from exc
     except ValueError as exc:

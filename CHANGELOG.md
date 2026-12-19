@@ -6,13 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [Unreleased]
+## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
+
+The first published 2.9 version: 2.9.0 was tagged but never released.
+
+**Read this before you update.** Four changes can turn a passing job or a working server into a refusal:
+
+- Self-hosted cloud app behind a TLS proxy: set `HOTATO_CLOUD_PUBLIC_URL` or `HOTATO_CLOUD_TRUST_PROXY=true` first, or every form answers 403.
+- `contract verify` exits 2, not 1, when a contract refuses inconclusive checks and one is inconclusive. With `--replay`, checks of tool calls and state are now inconclusive, because the old trace is not evidence for the new audio.
+- Damaged or out-of-range recordings that used to be read are refused.
+- The MCP server accepts only listed flags, and runs commands and metric plugins only from `HOTATO_MCP_COMMANDS`.
+
+The details are below.
 
 ### Added
 
 - `python -m hotato.benchmark` can publish and verify offline timing runs, sweep synthetic difficulty and score imported events.
+- `simulate`, `mock calls --scenario` and contract verification report measured tool calls and final mock state. `mock calls --scenario FILE` replays a call log into the mock backend and checks the result. A check that read no evidence says `not measured`, and a contract whose checks all lack evidence is marked `INCONCLUSIVE`, not `PASS`.
+- `hotato judge accuracy` and MCP `judge` action `accuracy` measure word and character error rates offline against reference text, show aligned edits and optionally fail above a limit. Comparisons over 150,000 by 150,000 characters are refused.
+
+### Security
+
+- **Self-hosted cloud app behind a TLS proxy: set `HOTATO_CLOUD_PUBLIC_URL` or `HOTATO_CLOUD_TRUST_PROXY=true` before you update.** Form posts now check the scheme and port of the browser's `Origin` as well as the host, and refuse `null`. Without either setting, sign-in and every other form answer 403. See `docs/SELF-HOST.md`.
+- A changed workspace role signs that member out; they sign in again. Changing a password, turning two-step sign-in on or off and joining a workspace replace the session cookie and end the user's other sessions.
+- A sign-in link or invite can be used once, also when two requests arrive together.
 
 ### Changed
+
+- Hotato now refuses truncated or inconsistent WAV/RF64 files, non-finite samples, rates outside 100 to 192,000 Hz, more than 32 channels, more than 1,024 chunks, more than 16 MiB of metadata and recordings over the [conversion limits](docs/GETTING-STARTED.md#recording-formats-and-limits). Streamed WAV headers and unfamiliar recorder tags are supported.
+- LiveKit integration: with PyAV installed, it reads only two-channel Ogg recordings (and WAV). It used to try any container, and mixed recordings with more than two channels down to two.
+- `contract verify --replay` no longer scores new audio against a previous call's tool trace, so those `tool_call` and `state` checks are now `INCONCLUSIVE`. A replay that failed on such a check (exit 1) can now exit 0. To stop CI on missing evidence, set `inconclusive_policy` in the contract's `assertions` block to `refuse` (exit 2) or `fail` (exit 1).
+- `contract verify` now exits 2, not 1, when a contract sets `inconclusive_policy: refuse` and a check is inconclusive.
+- A malformed `tool_call` check (negative count, empty name, invalid pattern) is now refused with exit 2 before scoring.
+- MCP server docs now say that a `hotato_metrics/` folder in the working directory loads without being listed.
 - MCP server (`hotato-mcp`): `extra_args` accepts only the reviewed flags listed in each tool's schema (`--caller-channel`, `--agent-channel`, `--expect`, `--onset`, `--max-time-to-yield`, `--max-talk-over`, `--no-store`, `--no-open`, `--no-agents-md`, `--no-cache`). Use the CLI for any other flag.
 - MCP server: a `cmd:` agent or proposer runs only when it matches an entry in the operator's `HOTATO_MCP_COMMANDS` JSON array.
 - MCP server: a `metrics` plugin on the `judge` tool runs Python, so it now needs a `metrics:PATH` entry in `HOTATO_MCP_COMMANDS` and must be inside the working directory.
@@ -26,7 +52,17 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The load and `init` schemas now list `telnyx` and `init-auto`, which hotato already wrote.
 
 ### Fixed
+
 - MCP server: tool arguments are bounded. Paths stay under the working directory (no `..`, home expansion, symlinks or special files), counts and durations have ranges, network targets stay local unless the operator allows remote ones, known secret values are masked in results, and stdio frames, batches and replies are size-limited, with the server answering the next request after a bad frame. See `docs/API.md`.
+- `hotato check` on an empty or very short file now says the file is empty or too short to be a WAV. It used to print an empty `()` where the reason belongs.
+- GitHub Action: `app-url`, `project` and `token` work again, as the web app's CI page says. They fetch the project's pinned test set, run it and report it under Tests; with `replay-agent`, a fixed moment turns green there.
+- Replay gives a `cmd:` agent 60 seconds for its first answer, which includes starting up. An agent that needed over 10 seconds to load was reported as failed. `--replay-timeout` still sets the limit for every answer.
+- `hotato check` no longer prints a `pin:` line for a call with no incidents, since `hotato pin` refuses it.
+- `examples/verify-policy/README.md` no longer shows `hotato prove --policy`, a flag that does not exist; it shows the Python call that applies the policy. `docs/INTEGRATIONS.md` no longer lists `HOTATO_DRIVE_TO_NUMBER`, `HOTATO_DRIVE_FROM_NUMBER` and `TELNYX_CONNECTION_ID` as environment variables: `hotato.drive` takes them as arguments and reads only `HOTATO_DRIVE_OPT_IN`.
+- The cloud app serves a favicon, so browsers no longer log a 404 for `/favicon.ico`.
+- The empty Calls page links to Upload recordings for people without a voice platform.
+- On a phone, the call page waveform and timeline keep a readable size and scroll sideways inside their card, and Settings no longer scrolls the whole page sideways.
+- The cloud sign-in page says what to do after a forgotten password: use the emailed link, or ask whoever runs the server for `hotato cloud admin reset-user EMAIL --set-password`.
 - `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
 - `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.
 - A missing suite recording or refused mono separation now selects

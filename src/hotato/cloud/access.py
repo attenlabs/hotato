@@ -37,6 +37,7 @@ from .deps import (
     check_token,
     client_ip,
     csrf_guard,
+    end_sessions,
     ensure_not_deleting,
     get_db,
     owner_ctx,
@@ -141,12 +142,14 @@ def owners(db: DbSession, org_id: str) -> int:
 def change_role(db: DbSession, mem: m.Membership, role: str) -> bool:
     """Change a workspace role, never leaving the workspace without an owner.
     False = refused. The caller holds the workspace (deps.hold_org) since before it
-    read ``mem``, commits, and then ends the person's sessions."""
+    read ``mem`` and commits the change and revocation together."""
     if mem.role == "owner" and role != "owner":
         if owners(db, mem.org_id) <= 1:
             return False
         revoke_tokens_of(db, mem.org_id, mem.user_id)   # only owners make them
-    mem.role = role
+    if mem.role != role:
+        end_sessions(db, mem.user_id)
+        mem.role = role
     db.flush()
     return True
 
@@ -155,10 +158,8 @@ def set_role(db: DbSession, mem: m.Membership, role: str) -> bool:
     """change_role for one person, with the commit and the end of their sessions."""
     if role not in ROLES:
         raise HTTPException(400, "role must be owner, member, viewer or auditor")
-    changes, done = mem.role != role, change_role(db, mem, role)
+    done = change_role(db, mem, role)
     db.commit()
-    if changes and done:
-        revoke_sessions(db, mem.user_id)
     return done
 
 
@@ -208,7 +209,6 @@ def member_project_role(member_user_id: str, request: Request, role: str = Form(
             db.add(row)
         row.role, row.updated_at = role, m.utcnow()
         row.updated_by = me.id
-    db.commit()
     revoke_sessions(db, member_user_id)
     return redirect(f"/p/{ctx.project.id}/settings#members")
 

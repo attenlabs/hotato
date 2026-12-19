@@ -6,9 +6,12 @@
 
 **Your voice agent talks over people. hotato has the timestamps.**
 
-An offline CLI that turns voice agent interruptions in two-channel audio into CI tests.
+Find where a voice agent talks over a caller or ignores an interruption.
+Pin it as a test, then prove the fix in CI. Open source, offline.
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/hotato-check-demo.gif" alt="hotato finds a missed interruption, suggests a Vapi setting, pins the call, then replays the caller against an agent that stops talking" width="900">
+
+**Try it now.** No account, API key or recording needed:
 
 ```bash
 uvx hotato check --demo --brief
@@ -27,17 +30,19 @@ Two seconds into the [scripted call](https://github.com/attenlabs/hotato/blob/ma
 the caller says “Stop, I did not agree to the warranty.” The agent keeps reading the total.
 The words alone don't tell you they spoke over each other for **2.48 seconds**.
 
-The bundled demo needs no account, API key or recording. `uvx` fetches the package on first use.
+`uvx` comes with [uv](https://docs.astral.sh/uv/) and fetches the package on first use.
+Without uv, run `pip install hotato` and then `hotato check --demo --brief`.
 Scoring runs locally, without an LLM.
 
+**Next:** [Quickstart](https://github.com/attenlabs/hotato#quickstart) to use your own call · [Docs](https://github.com/attenlabs/hotato/blob/main/docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](https://github.com/attenlabs/hotato/blob/main/examples/README.md) · [Coding agents](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent)
+
 [![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
+[![Glama](https://glama.ai/mcp/servers/attenlabs/hotato/badges/score.svg)](https://glama.ai/mcp/servers/attenlabs/hotato)
 [![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP-registry-ff5a1f?style=flat-square&labelColor=0d1117&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0/servers/io.github.attenlabs%2Fhotato/versions/latest)
 [![Agent Skills](https://img.shields.io/badge/agent%20skills-5-ff5a1f?style=flat-square&labelColor=0d1117&logo=claude&logoColor=white)](https://github.com/attenlabs/hotato/tree/main/skills)
-
-[Quickstart](https://github.com/attenlabs/hotato#quickstart) · [Docs](https://github.com/attenlabs/hotato/blob/main/docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](https://github.com/attenlabs/hotato/blob/main/examples/README.md) · [Coding agents](https://github.com/attenlabs/hotato#pass-it-to-your-coding-agent)
 
 ## Highlights
 
@@ -85,6 +90,7 @@ Run the demo in an empty directory so its contract stays separate from yours.
 
    Check the [channel order](https://github.com/attenlabs/hotato/blob/main/docs/CHANNELS.md) first: caller left, agent right by default.
    If the caller is on the right, add `--caller-channel right`.
+   WAV and RF64 read natively; MP3, M4A, FLAC and Ogg need `ffmpeg`. See [formats and limits](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md#recording-formats-and-limits).
 
 4. **Pin.** Use the `pin:` ID from the demo or a talk-over or barge-in on your own call.
 
@@ -132,10 +138,10 @@ Run the demo in an empty directory so its contract stays separate from yours.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.8.0
+         - uses: attenlabs/hotato@v2.9.1
            with:
              contracts: contracts/
-             hotato-version: 2.8.0
+             hotato-version: 2.9.1
    ```
 
    [Full walkthrough and output](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md) · [Action inputs](https://github.com/attenlabs/hotato/blob/main/action.yml) · [CI setup](https://github.com/attenlabs/hotato/blob/main/docs/CI.md)

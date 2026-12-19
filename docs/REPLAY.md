@@ -153,7 +153,7 @@ Options go in the query:
 `livekit:` with no URL uses `LIVEKIT_URL`. LiveKit Cloud is a remote target:
 `--agent livekit:wss://<project>.livekit.cloud --replay-allow-remote`.
 
-`--replay-timeout` (default 10 s) bounds the connection, the agent joining
+`--replay-timeout` (default 10 s, and 60 s for the first answer of a `cmd:` agent, which includes starting up) bounds the connection, the agent joining
 and its subscription. A worker that starts cold can need 30 s. If any of those
 does not happen, the agent leaves before the caller audio ends, or the agent
 sends no sound at all, the contract is reported not scorable (exit 1), with

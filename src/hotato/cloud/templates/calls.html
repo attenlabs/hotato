@@ -106,6 +106,7 @@
 <p>Calls land here once a voice platform is connected: each new call is scored for talk-over, missed interruptions, dead air and slow replies.</p>
 {% if not is_demo(request) %}
 {% if ctx.is_owner %}<p class="actions"><a class="btn" href="/p/{{ project.id }}/settings#con">Connect a platform</a></p>{% endif %}
+{% if ctx.can_run %}<p>No platform yet? <a href="/p/{{ project.id }}/upload">Upload recordings</a> and they are scored the same way.</p>{% endif %}
 <details><summary>Send calls from the command line</summary>
 {% set push_path = './monitor-events' %}{% include "_next_step.html" %}
 </details>

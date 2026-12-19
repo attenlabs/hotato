@@ -290,7 +290,8 @@ def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
     shorter one is padded with silence at its end. Raises ``ValueError`` for
     any other shape."""
     from .. import capture as _cap
-    from .._engine.audio import read_wav, write_wav
+    from .._engine.audio import write_wav
+    from ..core import _read_wav as read_wav
 
     if stereo and (caller or agent):
         raise ValueError("pass --stereo, or --caller with --agent, not both")

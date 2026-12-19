@@ -316,7 +316,7 @@ def test_action_yaml_parses():
         assert name in doc["outputs"], name
     for name in ("contracts", "release", "output", "hotato-version"):
         assert name in doc["inputs"], name
-    for name in ("suite", "test", "agent", "parallel", "gate-advisory", "app-url"):
+    for name in ("suite", "test", "agent", "parallel", "gate-advisory"):
         assert name not in doc["inputs"], name
 
 

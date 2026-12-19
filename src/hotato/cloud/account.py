@@ -20,8 +20,8 @@ from . import db as m
 from .deps import (
     SESSION_COOKIE,
     LoginRedirect,
+    csrf_binding,
     csrf_guard,
-    get_cookie,
     get_db,
     is_demo,
     policy_limits,
@@ -29,6 +29,8 @@ from .deps import (
     render,
     require_user,
     revoke_sessions,
+    rotate_session,
+    set_cookie,
 )
 from .security import (
     hash_password,
@@ -67,7 +69,7 @@ def check_new_password(request: Request, password: str, email: str) -> Optional[
 
 
 def _page(request: Request, db: DbSession, user: m.User, status: int = 200, **extra):
-    here = sha256_hex(get_cookie(request, SESSION_COOKIE) or "-")
+    here = sha256_hex(csrf_binding(request) or "-")
     sessions = list(db.scalars(select(m.Session).where(m.Session.user_id == user.id)
                                .order_by(m.Session.created_at.desc())))
     row = db.get(m.UserMfa, user.id)
@@ -95,19 +97,21 @@ def account(request: Request, notice: str = "", user=Depends(_user),
     return _page(request, db, user, notice=notes.get(notice))
 
 
-def _write_password(request: Request, db: DbSession, user, old: str, new: str) -> None:
+def _write_password(request: Request, db: DbSession, user, old: str, new: str):
     """Store a new password, unless the account was reset since the request read it
     (deps.keep_only_the_mailbox): then the reset wins and the person signs in again.
     The write comes first, so it waits for a reset that is under way."""
     n = db.query(m.User).filter(m.User.id == user.id, m.User.pw_hash == old).update(
         {"pw_hash": hash_password(new), "password_changed_at": m.utcnow(),
          "failed_logins": 0, "locked_until": None}, synchronize_session=False)
-    if not n or db.scalar(select(m.Session.id_hash).where(
-            m.Session.id_hash == mfa.current_session_hash(request),
-            m.Session.user_id == user.id)) is None:
+    if not n:
         db.rollback()
         raise LoginRedirect("/account")
-    db.commit()
+    raw, age = rotate_session(request, db, user.id)
+    resp = redirect("/account?notice=password-set" if old.startswith("!") else
+                    "/account?notice=password")
+    set_cookie(request, resp, SESSION_COOKIE, raw, max_age=age)
+    return resp
 
 
 @router.post("/account/password", dependencies=[Depends(csrf_guard)])
@@ -122,9 +126,7 @@ def change_password(request: Request, current: str = Form(""), new: str = Form("
     err = check_new_password(request, new, user.email)
     if err:
         return _page(request, db, user, 400, error=err)
-    _write_password(request, db, user, old, new)
-    revoke_sessions(db, user.id, keep=mfa.current_session_hash(request))
-    return redirect("/account?notice=password")
+    return _write_password(request, db, user, old, new)
 
 
 @router.post("/account/password/set", dependencies=[Depends(csrf_guard)])
@@ -139,9 +141,7 @@ def set_password(request: Request, new: str = Form(""), user=Depends(_user),
     err = check_new_password(request, new, user.email)
     if err:
         return _page(request, db, user, 400, error=err)
-    _write_password(request, db, user, old, new)
-    revoke_sessions(db, user.id, keep=mfa.current_session_hash(request))
-    return redirect("/account?notice=password-set")
+    return _write_password(request, db, user, old, new)
 
 
 @router.post("/account/sessions/{ref}/revoke", dependencies=[Depends(csrf_guard)])
@@ -184,8 +184,11 @@ def mfa_confirm(request: Request, code: str = Form(""), user=Depends(_user),
             setup = {"secret": secret, "uri": totp_uri(secret, user.email)}
         return _page(request, db, user, 400, setup=setup,
                      error="That code is wrong. Check the time on your phone and try again.")
-    return _page(request, db, user, codes=codes,
+    raw, age = rotate_session(request, db, user.id, mfa=True)
+    resp = _page(request, db, user, codes=codes,
                  notice="Two-factor sign-in is on. Keep these recovery codes somewhere safe.")
+    set_cookie(request, resp, SESSION_COOKIE, raw, max_age=age)
+    return resp
 
 
 def _second_factor_ok(request: Request, db: DbSession, user: m.User, password: str,
@@ -205,9 +208,10 @@ def mfa_disable(request: Request, password: str = Form(""), code: str = Form("")
     if not _second_factor_ok(request, db, user, password, code):
         return _page(request, db, user, 401, error="The password or code is wrong.")
     db.delete(db.get(m.UserMfa, user.id))
-    db.commit()
-    revoke_sessions(db, user.id, keep=mfa.current_session_hash(request))
-    return redirect("/account?notice=mfa-off")
+    raw, age = rotate_session(request, db, user.id, mfa=False)
+    resp = redirect("/account?notice=mfa-off")
+    set_cookie(request, resp, SESSION_COOKIE, raw, max_age=age)
+    return resp
 
 
 @router.post("/account/mfa/recovery", dependencies=[Depends(csrf_guard)])

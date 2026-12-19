@@ -119,6 +119,13 @@ server what the proxy sends:
 | `HOTATO_CLOUD_PROXY_SECRET` | a shared secret (16+ characters) the proxy sends in `X-Hotato-Proxy-Secret`; requests that carry it are counted from `X-Hotato-Client-IP` (else `CF-Connecting-IP`) |
 | `HOTATO_CLOUD_PUBLIC_URL` | the `https://` address the proxy serves |
 
+Behind a TLS proxy, set `HOTATO_CLOUD_PUBLIC_URL` or `HOTATO_CLOUD_TRUST_PROXY=true`
+before you update. Sign-in and every other form compare the scheme, host and port
+of the browser's `Origin` with the address the server sees. Without either setting
+the server sees `http`, the browser sends `https`, and every form answers 403
+"cross-origin form post refused". With `HOTATO_CLOUD_TRUST_PROXY=true` the proxy
+must also pass on `X-Forwarded-Proto: https` and the original `Host`.
+
 The client address is what the rate limit (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`)
 and the audit log record.
 

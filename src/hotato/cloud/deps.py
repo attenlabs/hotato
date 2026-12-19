@@ -168,16 +168,16 @@ def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
     if row is not None:
         idle, hours, mfa_req = policy_limits(db, row.user_id)
         seen = row.last_seen_at or row.created_at
-        dead = (row.expires_at < now
-                or (hours and row.created_at + dt.timedelta(hours=hours) < now)
-                or (idle and seen + dt.timedelta(minutes=idle) < now)
+        dead = (row.expires_at <= now
+                or (hours and row.created_at + dt.timedelta(hours=hours) <= now)
+                or (idle and seen + dt.timedelta(minutes=idle) <= now)
                 or (mfa_req and not row.mfa and row.method not in SSO_METHODS))
         if not dead and row.method == "sso":
             from . import oidc
             dead = not row.sso_org_id or not oidc.recheck_session(request, db, row, now)
         if not dead and row.method == "saml":
             from . import saml
-            dead = (row.created_at + SAML_SESSION < now
+            dead = (row.created_at + SAML_SESSION <= now
                     or not saml.active_here(db, row.sso_org_id or ""))
         if not dead:
             person = db.get(m.User, row.user_id)
@@ -195,16 +195,44 @@ def session_row(request: Request, db: DbSession) -> Optional[m.Session]:
     return row
 
 
-def revoke_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) -> int:
-    """End every session of an account (but ``keep``, an id hash). Commits."""
+def end_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) -> int:
+    """End sessions and pending challenges in the caller's transaction."""
     q = db.query(m.Session).filter(m.Session.user_id == user_id)
     if keep:
         q = q.filter(m.Session.id_hash != keep)
     n = q.delete(synchronize_session=False)
     db.query(m.MfaChallenge).filter(m.MfaChallenge.user_id == user_id).delete(
         synchronize_session=False)
+    return n
+
+
+def revoke_sessions(db: DbSession, user_id: str, *, keep: Optional[str] = None) -> int:
+    """End every session of an account (but ``keep``, an id hash). Commits."""
+    n = end_sessions(db, user_id, keep=keep)
     db.commit()
     return n
+
+
+def rotate_session(request: Request, db: DbSession, user_id: str, *, mfa=None) -> tuple:
+    """Commit a credential change with a fresh session id, preserving SSO and
+    the original deadline. If sign-out won the race, roll everything back."""
+    old = sha256_hex(get_cookie(request, SESSION_COOKIE))
+    raw, now = new_secret_token(), m.utcnow()
+    digest = sha256_hex(raw)
+    changes = {"id_hash": digest}
+    if mfa is not None:
+        changes["mfa"] = mfa
+    n = db.query(m.Session).filter(
+        m.Session.id_hash == old, m.Session.user_id == user_id, m.Session.expires_at > now
+    ).update(changes, synchronize_session=False)
+    if not n:
+        db.rollback()
+        raise LoginRedirect("/account")
+    row = db.get(m.Session, digest)
+    revoke_sessions(db, user_id, keep=digest)
+    request.state.hotato_session = row
+    request.state.rotated_session = raw  # forms rendered in this response
+    return raw, int((row.expires_at - now).total_seconds())
 
 
 def _bounded(db: DbSession) -> None:
@@ -397,18 +425,15 @@ def start_session(request: Request, db: DbSession, user: m.User, resp, *,
 
 
 def safe_next(nxt: Optional[str]) -> str:
-    if not nxt:
-        return "/"
-    p = urlparse(nxt)
-    if p.scheme or p.netloc or not is_local_path(nxt):
-        return "/"
-    return nxt
+    # Check the path before parsing: malformed authorities can raise ValueError.
+    return nxt if nxt and is_local_path(nxt) else "/"
 
 
 # --------------------------------------------------------------------- CSRF
 
 def csrf_binding(request: Request) -> str:
-    return get_cookie(request, SESSION_COOKIE) or get_cookie(request, ANON_COOKIE)
+    return (getattr(request.state, "rotated_session", "") or get_cookie(request, SESSION_COOKIE)
+            or get_cookie(request, ANON_COOKIE))
 
 
 def _origin_of(url: str) -> str:
@@ -420,16 +445,22 @@ def same_origin(request: Request, origin: str) -> bool:
     """A form post's Origin names this server: the Host it was sent to (local and
     self-hosted use), or exactly the origin of HOTATO_CLOUD_PUBLIC_URL (behind an
     edge proxy, where Host is the upstream's own name). No wildcards."""
-    if urlparse(origin).netloc == request.headers.get("host", ""):
+    scheme = request.url.scheme
+    if (request.app.state.settings.trust_proxy
+            and request.headers.get("x-forwarded-proto", "").lower() == "https"):
+        scheme = "https"
+    origin = origin.strip().lower()
+    if origin == f"{scheme}://{request.headers.get('host', '')}".lower():
         return True
     public = _origin_of(request.app.state.settings.public_url)
-    return bool(public) and origin.strip().lower() == public
+    return bool(public) and origin == public
 
 
 def csrf_guard(request: Request, csrf_token: str = Form("")) -> None:
     origin = request.headers.get("origin")
-    if origin and origin != "null" and not same_origin(request, origin):
-        raise HTTPException(403, "cross-origin form post refused")
+    if origin is not None and not same_origin(request, origin):
+        raise HTTPException(403, "cross-origin form post refused: behind a TLS proxy, set "
+                                 "HOTATO_CLOUD_PUBLIC_URL or HOTATO_CLOUD_TRUST_PROXY")
     if not request.app.state.vault.csrf_ok(csrf_binding(request), csrf_token):
         raise HTTPException(403, "CSRF check failed: reload the page and try again")
 

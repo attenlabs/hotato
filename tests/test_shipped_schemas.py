@@ -293,7 +293,7 @@ def _refs(node):
 
 
 def test_schema_inventory():
-    root = SCHEMAS.parents[2]
+    root = Path(__file__).resolve().parents[1]  # the source tree; hotato itself may be installed elsewhere
     assert _read(root / 'spec/contract.schema.json') == DOCUMENTS['contract.v1.json']
     assert len(REGISTRY) == len(DOCUMENTS)  # no duplicate ids
     assert LEGACY_IDS.keys() <= DOCUMENTS.keys()

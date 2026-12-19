@@ -75,6 +75,7 @@
     "hotato ingest --stack vapi --event payload.json"
   ],
   "judge": [
+    "hotato judge accuracy --reference correct.txt --transcript heard.json --max-wer 0.1",
     "hotato judge run --pack task-completion --transcript call.json",
     "hotato judge run --pack hallucination --transcript call.json --knowledge policy.md"
   ],

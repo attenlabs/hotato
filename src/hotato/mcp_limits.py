@@ -23,7 +23,7 @@ _MEDIA = {".wav", ".flac", ".mp3", ".ogg", ".m4a", ".mp4", ".webm", ".opus", ".o
 _PATHS = frozenset("""recording out directory dir stereo against contracts junit scenario noise_dir
     persona conversation_test prompt docs from_calls tools dataset transcript path suite rubrics
     trace knowledge assertions plan piper_model piper_config config sessions rules store watch
-    metrics""".split())
+    reference metrics""".split())
 _DEFAULTS = {
     "check": ("hotato-output",), "scan": ("hotato-output",),
     "prove": (".hotato/proofs", "hotato-replay"), "simulate": (".hotato",),
@@ -210,7 +210,10 @@ def _check_targets(name, args):
         raise Refused("environment header selection requires the CLI")
     targets = {'chat_url': ('http', 'https'), 'ollama_endpoint': ('http', 'https'),
                'target_ws': ('ws', 'wss'), 'model': ('http', 'https')}
-    for path in args.get('metrics') or ():  # a metrics file is Python that hotato runs
+    metrics = args.get('metrics') or []  # a metrics file is Python that hotato runs
+    if not isinstance(metrics, list):
+        raise Refused("metrics must be a list of paths")
+    for path in metrics:
         if 'metrics:' + path not in _operator_commands():
             raise Refused("metrics runs Python: it requires an exact metrics:PATH entry in the operator's "
                           "HOTATO_MCP_COMMANDS")

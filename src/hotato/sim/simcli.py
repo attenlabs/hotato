@@ -210,6 +210,9 @@ def _cmd_simulate(args) -> int:
     # --chat: drive the loaded (seed-folded) scripted plan at the live chat
     # agent instead of the offline renderer.
     if args.chat is not None:
+        if "assertions" in doc or "mock_backend" in doc:
+            raise ValueError("--chat supplies no tool trace; use offline simulate or "
+                             "mock calls LOG --scenario FILE to check recorded requests")
         return _cmd_simulate_chat(args, doc)
     if args.repetitions is not None:
         vm = dict(doc.get("variation_matrix") or {})
@@ -231,7 +234,6 @@ def _cmd_simulate(args) -> int:
     created_at = SIM.deterministic_created_at(args.created_at)
 
     run_records = []
-    verdicts = []
     invalid = 0
     audio_renderer = None
     if getattr(args, "audio", False):
@@ -243,15 +245,14 @@ def _cmd_simulate(args) -> int:
             emotion=getattr(args, "_persona_emotion", None))
     try:
         invalid = _simulate_runs(args, runs, created_at, audio_renderer,
-                                 run_records, verdicts)
+                                 run_records)
     finally:
         if audio_renderer is not None:
             audio_renderer.close()
-    return _finish_simulate(args, doc, run_records, verdicts, invalid)
+    return _finish_simulate(args, doc, run_records, invalid)
 
 
-def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
-                   verdicts) -> int:
+def _simulate_runs(args, runs, created_at, audio_renderer, run_records) -> int:
     """Render, validate and (with --out) write each run; with --audio also
     voice it. Returns the SIMULATOR_INVALID count."""
     from hotato import simulate as SIM
@@ -260,7 +261,6 @@ def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
     for i, run in enumerate(runs):
         rendered = SIM.render(run["scenario"], run["seed"])
         verdict = SIM.validate_simulation(run["scenario"], rendered)
-        verdicts.append(verdict)
         if not verdict["ok"]:
             invalid += 1
         out_dir = None
@@ -284,6 +284,9 @@ def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
             "out": out_dir,
             "simulation": verdict,
         }
+        if verdict["ok"] and "assertions" in run["scenario"]:
+            doc = run["scenario"]
+            record["assertions"] = SIM.score_produced(doc, rendered, SIM.scoring_test(doc))
         if audio_renderer is not None and out_dir:
             arec = audio_renderer.render_to_dir(rendered, run["scenario"], out_dir)
             record["audio"] = {
@@ -298,11 +301,29 @@ def _simulate_runs(args, runs, created_at, audio_renderer, run_records,
     return invalid
 
 
-def _finish_simulate(args, doc, run_records, verdicts, invalid) -> int:
+def _passed(record):
+    return record["simulation"]["ok"] and not record.get("assertions", {}).get("exit_code")
+
+
+def _measurement_lines(record):
+    from hotato.assert_ import _terminal_quote, measurement_text
+    lines = []
+    for result in record.get("assertions", {}).get("results", []):
+        detail = measurement_text(result)
+        if detail:
+            if result["status"] == "INCONCLUSIVE":
+                detail += " -- " + _terminal_quote(result["reason"])
+            lines.append(f"      {result['status']} {_terminal_quote(result['id'])} {detail}")
+    return lines
+
+
+def _finish_simulate(args, doc, run_records, invalid) -> int:
     from hotato import simulate as SIM
-    reliab = SIM.reliability([v["ok"] for v in verdicts])
+    reliab = SIM.reliability([_passed(r) for r in run_records
+                              if "assertions" not in doc or r["simulation"]["ok"]])
     # SIMULATOR_INVALID is a broken FIXTURE (exit 1), never an agent PASS/FAIL.
-    exit_code = 1 if invalid else 0
+    exit_code = max([int(bool(invalid))] + [r.get("assertions", {}).get("exit_code", 0)
+                                             for r in run_records])
 
     payload = {
         "tool": _errors.TOOL, "schema_version": _errors.SCHEMA_VERSION,
@@ -342,7 +363,7 @@ def _record_in_store(doc, run_records, payload, exit_code) -> dict:
                 audio_path=(rec.get("audio") or {}).get("wav"), tags=["simulated"],
                 meta={"origin": "simulated", "seed": rec["seed"], "out": rec.get("out")})
             db.add_result(run_id, call, {**rec, "scenario_id": doc["id"]}, kind="simulate",
-                          ok=bool(rec["simulation"]["ok"]))
+                          ok=_passed(rec))
         db.finish_run(run_id, "done" if not exit_code else "failed",
                       meta={"runs": len(run_records), "invalid": payload["invalid_count"]})
         return {"run_id": run_id, "path": db.path}
@@ -361,6 +382,7 @@ def _render_simulate_text(p: dict) -> str:
             f"  run {r['index'] + 1}: seed={r['seed']} "
             f"{r['content_hash'][:12]} sim={mark}{loc}"
         )
+        lines.extend(_measurement_lines(r))
         if r.get("audio"):
             a = r["audio"]
             fx = ", ".join(a["effects"]) or "no channel effects"
@@ -505,7 +527,8 @@ def _render_matrix_text(s: dict) -> str:
     ]
     if s["scored"]:
         lines.append(
-            f"scored against conversation-test {s['conversation_test_id']} "
+            (f"scored against conversation-test {s['conversation_test_id']} "
+             if s["conversation_test_id"] else "scored against scenario assertions ") +
             f"(inconclusive_policy={s['inconclusive_policy']})"
         )
     else:
@@ -514,6 +537,11 @@ def _render_matrix_text(s: dict) -> str:
         f"valid: {c['valid']}  simulator_invalid: {c['simulator_invalid']} "
         "(bucketed separately, never an agent PASS/FAIL)"
     )
+    for run in s["runs"]:
+        details = _measurement_lines(run)
+        if details:
+            lines.append(f"  {run['run_id']}:")
+            lines.extend(details)
     # ATTRIBUTABLE per-variation reliability -- one line per cell, never blended.
     lines.append("per-variation reliability (never blended):")
     for cell in s["variation_cells"]:

@@ -363,7 +363,7 @@ li.fact{padding:9px 0;border-bottom:1px solid %(line)s}li.fact:last-child{border
 li.fact .ename{margin:0 8px 0 0;cursor:help}li.fact .chip{margin-right:8px}
 table.events td{vertical-align:top}table.events td.num{white-space:nowrap}
 table.events td .small{overflow-wrap:anywhere;white-space:normal}
-@media (max-width:560px){svg.wave{min-width:720px}}
+@media (max-width:560px){svg.wave{min-width:600px}.tl svg.tl-svg{min-width:560px}.tl[data-playhead]::before,.tl:has(svg.wave)::before{content:"Swipe sideways to see the whole call";display:block;position:sticky;left:0;font-size:12px;color:%(muted)s}.inline label{overflow-wrap:anywhere}.inline>div{min-width:0;max-width:100%%}.inline input,.inline select,.inline textarea{max-width:100%%;min-width:0}}
 .regression{border-color:%(ember)s}
 @media (max-width:560px){.replies .stat{padding:10px}.replies .stat .v{font-size:19px}
  .pagehead .actions,.pinform{width:100%%}.pinform button,.pinform select{flex:1 1 auto}}

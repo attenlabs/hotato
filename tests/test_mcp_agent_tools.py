@@ -499,6 +499,21 @@ def test_judge_run_is_labelled_as_judged_by_a_model(chdir, model_server):
     assert out["result"]["results"][0]["judge"]["model"] == "local-judge"
 
 
+def test_judge_accuracy_measures_text_without_a_model(chdir, no_socket):
+    props = mcp_tools.input_schema(mcp_tools.get_tool("judge"))["properties"]
+    assert "accuracy" in props["action"]["enum"]
+    assert props["max_wer"]["type"] == props["max_cer"]["type"] == "number"
+    args = {"action": "accuracy", "transcript": "heard.txt", "max_wer": 0}
+    refused = call("judge", args)
+    assert refused["exit_code"] == 2 and "reference is required" in refused["stderr"]
+    (chdir / "heard.txt").write_text("turn left")
+    (chdir / "reference.json").write_text('{"segments":[{"text":"turn right"}]}')
+    out = call("judge", {**args, "reference": "reference.json"})
+    assert out["ok"] is True and out["exit_code"] == 1
+    assert out["result"]["wer"]["rate"] == 0.5
+    assert out["result"]["label"] == "measured from text"
+
+
 def test_judge_run_without_a_model_says_how_to_start_one(chdir, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -719,6 +734,20 @@ def test_ui_start_names_the_missing_extra(tmp_path, monkeypatch):
     assert out["ok"] is False and "pip install 'hotato[ui]'" in out["stderr"]
 
 
+def test_simulate_mcp_reports_measured_tool_failure(chdir, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", SRC)  # matrix runs in a child from work/
+    doc = {'kind': 'hotato.scenario', 'version': 1, 'id': 'example',
+           'caller': {'script': [{'say': 'book'}]}, 'goal': {'type': 'book', 'target': 'seat'},
+           'agent_mock': {'tools': []}, 'assertions': {'version': 1, 'assertions': [
+               {'id': 'booked', 'kind': 'tool_call', 'name': 'book'}]}}
+    (chdir / 's.json').write_text(json.dumps(doc))
+    for action in ('run', 'matrix'):
+        out = call('simulate', {'action': action, 'scenario': 's.json'})
+        assert out['exit_code'] == 1
+        r, = out['result']['runs'][0]['assertions']['results']
+        assert r['status'] == 'FAIL' and r['label'] == 'measured' and r['actual']['count'] == 0
+
+
 # --- stdio boundaries (no network or installed commands needed) ----------------
 
 def _rpc_stream(server, data, fragment=8192):
@@ -813,6 +842,39 @@ def test_workspace_boundary_for_each_registered_tool(mcp, chdir, monkeypatch, na
     monkeypatch.setattr(mcp_tools, "call", unexpected)
     out = mcp.tools[name](**args)
     assert out["exit_code"] == 2 and "workspace" in out["stderr"]
+
+
+# Free-text arguments that name no file. Anything else a tool accepts must be a path
+# the workspace limit checks: add a new argument here only after checking that.
+NOT_PATHS = set("""agent agent_a agent_b agent_channel agent_id allow call_id call_ids caller_channel
+    categories chat_url extra_args id model must_not_say name noise ollama_endpoint ollama_model packs probes proposer
+    ref replay_agent reviewer rule since stack target_ws""".split())
+CHECKED_ELSEWHERE = {("pin", "from"), ("scan", "from")}  # a default path, a platform name
+
+
+def test_every_free_text_argument_is_a_checked_path_or_reviewed(mcp):
+    from hotato import mcp_limits
+    _, listing = _rpc_stream(mcp, _frame(_request(1, "initialize")) + _frame(_request(2, "tools/list")))
+    tools = listing["result"]["tools"]
+    assert {t["name"] for t in tools} == set(mcp.tools)
+    missed = {(t["name"], key) for t in tools for key, prop in t["inputSchema"]["properties"].items()
+              if not prop.get("enum") and prop.get("type") not in ("boolean", "integer", "number")
+              and key not in mcp_limits._PATHS | NOT_PATHS} - CHECKED_ELSEWHERE
+    assert not missed, missed
+
+
+@pytest.mark.parametrize("key", ["reference", "transcript"])
+def test_judge_accuracy_reads_only_inside_the_workspace(mcp, chdir, tmp_path_factory, key):
+    secret = tmp_path_factory.mktemp("outside") / "secret.txt"
+    secret.write_text("private words")
+    for name in ("reference", "transcript"):
+        (chdir / f"{name}.txt").write_text("turn left")
+    args = {"action": "accuracy", "reference": "reference.txt", "transcript": "transcript.txt"}
+    assert mcp.tools["judge"](**args)["ok"]
+    (chdir / "link.txt").symlink_to(secret)
+    for outside in (str(secret), os.path.relpath(secret, chdir), "~/secret.txt", "link.txt"):
+        out = mcp.tools["judge"](**{**args, key: outside})
+        assert out["exit_code"] == 2 and "workspace" in out["stderr"] and "private" not in str(out), outside
 
 
 def test_workspace_files_defaults_and_links(mcp, chdir, tmp_path, monkeypatch):
@@ -957,6 +1019,10 @@ def test_metrics_plugins_run_only_when_the_operator_lists_them(mcp, chdir, monke
     monkeypatch.setenv("HOTATO_MCP_COMMANDS", json.dumps(["metrics:plug.py", "metrics:" + far]))
     out = judge(far)
     assert out["exit_code"] == 2 and "workspace" in out["stderr"] and not ran.exists()
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", json.dumps([f"metrics:{c}" for c in "plug.py"]))
+    out = mcp.tools["judge"](action="assert", assertions="a.json", transcript="t.json", metrics="plug.py")
+    assert out["exit_code"] == 2 and not ran.exists()  # a bare string is not a list of one-letter paths
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", '["metrics:plug.py"]')
     judge("plug.py")
     assert ran.exists()  # listed by the operator: the plugin loads
 

@@ -14,9 +14,11 @@ first visible sentence of every human format is the record's headline
 from __future__ import annotations
 
 import html
+import re
 import shlex
 from typing import Any, Dict, List, Optional
 
+from . import _markdown as _md
 from .errors import safe_json_dumps
 from .failure_record import LANES, validate_record
 from .theme import AGENT, BORDER, CALLER, GREEN, GROUND, INK, MUTED, RED, SURFACE
@@ -157,13 +159,6 @@ def _esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _md_text(value: Any) -> str:
-    """One Markdown-safe text run: pipes and newlines cannot break the table,
-    and raw HTML (a script tag pasted into a label) renders as text."""
-    text = str(value).replace("|", "\\|").replace("\n", " ")
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
 def _clip(value: Any, limit: int) -> str:
     text = " ".join(str(value).split())
     return text if len(text) <= limit else text[: max(1, limit - 3)] + "..."
@@ -206,15 +201,18 @@ def _verify_command(record: Dict[str, Any]) -> str:
 
 
 def _reliability_line(record: Dict[str, Any]) -> str:
+    # Fixed labels and numbers only. Keep pass@k and the Wilson interval
+    # literal in Markdown without trusting arbitrary text in the counts.
     rel = record["dimensions"]["reliability"]
+    trials = _md.count(rel["trials"])
     if rel["pass_at_1"] is None:
-        return (f"no repetition data (trials={rel['trials']}); rates and "
+        return (f"no repetition data (trials={trials}); rates and "
                 "interval are not shown for a single run")
     interval = rel["wilson_interval"]
     line = (
         f"pass@1={rel['pass_at_1']:.3f} pass@k={rel['pass_at_k']:.3f} "
         f"pass^k={rel['pass_caret_k']:.3f} "
-        f"({rel['passes']} of {rel['trials']} trials passed)"
+        f"({_md.count(rel['passes'])} of {trials} trials passed)"
     )
     if interval is not None:
         pct = f"{interval['confidence'] * 100:g}%"
@@ -251,11 +249,11 @@ def render_markdown(record: Dict[str, Any], *,
                     timing: Optional[Dict[str, Any]] = None) -> str:
     primary = _primary_assertion(record)
     lines = [
-        f"# {_md_text(record['headline'])}",
+        f"# {_md.text(record['headline'])}",
         "",
-        (f"`{record['status']}` failure record for "
-         f"`{_md_text(record['subject']['test_id'])}` "
-         f"(origin `{_md_text(record['origin']['kind'])}`)."),
+        (f"{_md.code(record['status'])} failure record for "
+         f"{_md.code(record['subject']['test_id'])} "
+         f"(origin {_md.code(record['origin']['kind'])})."),
         "",
         "| Dimension | Status | Observed |",
         "|---|---|---|",
@@ -263,55 +261,55 @@ def render_markdown(record: Dict[str, Any], *,
     for lane in LANES:
         dim = record["dimensions"][lane]
         lines.append(
-            f"| {_md_text(lane.title())} | {_md_text(dim['status'])} "
-            f"| {_md_text(_lane_observed(record, lane))} |"
+            f"| {_md.text(lane.title())} | {_md.text(dim['status'])} "
+            f"| {_md.text(_lane_observed(record, lane))} |"
         )
     if timing is not None:
         lines.extend([
             "",
             "**Measured timing** (one clip, distinct signals): "
-            + _md_text(_timing_line(timing)),
+            + _md.text(_timing_line(timing)),
         ])
     lines.extend([
         "",
-        f"**Deterministic gate:** `{_md_text(record['gate']['status'])}` "
-        f"(policy `{_md_text(record['gate']['policy'])}`)  ",
-        f"**Model advisory:** {_md_text(_advisory_line(record))}",
+        f"**Deterministic gate:** {_md.code(record['gate']['status'])} "
+        f"(policy {_md.code(record['gate']['policy'])})  ",
+        f"**Model advisory:** {_md.text(_advisory_line(record))}",
         "",
     ])
     if primary is not None:
-        refs = ", ".join(f"`{_md_text(r)}`" for r in primary["evidence_refs"]) \
+        refs = ", ".join(_md.code(r) for r in primary["evidence_refs"]) \
             or "none"
         lines.extend([
             "## Primary assertion",
             "",
-            f"- Rule: `{_md_text(primary['rule_id'])}`",
-            f"- Status: `{_md_text(primary['status'])}`",
-            f"- Expected: {_md_text(primary['expected'])}",
-            f"- Observed: {_md_text(primary['observed'])}",
+            f"- Rule: {_md.code(primary['rule_id'])}",
+            f"- Status: {_md.code(primary['status'])}",
+            f"- Expected: {_md.text(primary['expected'])}",
+            f"- Observed: {_md.text(primary['observed'])}",
             f"- Evidence references: {refs}",
             "",
         ])
     lines.extend([
         "## Reliability",
         "",
-        _md_text(_reliability_line(record)),
+        _reliability_line(record),
         "",
         "## Regenerate from the private source result",
         "",
         "```bash",
-        _command(record),
+        _md.line(_command(record)).replace("`", "'"),
         "```",
         "",
         "## Verify this record",
         "",
         "```bash",
-        _verify_command(record),
+        _md.line(_verify_command(record)).replace("`", "'"),
         "```",
         "",
-        (f"`{record['record_id']}` · hotato "
-         f"{_md_text(record['provenance']['hotato']['version'])} · privacy "
-         f"profile `{_md_text(record['privacy']['profile'])}`"),
+        (f"{_md.code(record['record_id'])} · hotato "
+         f"{_md.text(record['provenance']['hotato']['version'])} · privacy "
+         f"profile {_md.code(record['privacy']['profile'])}"),
         "",
         "---",
         "",
@@ -604,10 +602,10 @@ def render_index_md(index: Dict[str, Any]) -> str:
     a fabricated failure)."""
     source = index["source"]
     lines = [
-        f"# Failure records ({index['rendered']})",
+        f"# Failure records ({_md.count(index['rendered'])})",
         "",
-        (f"Source `{_md_text(source['kind'])}` `{_md_text(source['digest'])}` "
-         f"· rendered {index['rendered']} of {index['total_failures']} "
+        (f"Source {_md.code(source['kind'])} {_md.code(source['digest'])} "
+         f"· rendered {_md.count(index['rendered'])} of {_md.count(index['total_failures'])} "
          "non-passing unit(s)"
          + (" (truncated by the record limit)" if index["truncated"] else "")
          + "."),
@@ -629,10 +627,10 @@ def render_index_md(index: Dict[str, Any]) -> str:
             f"[md]({directory}/failure-record.md) · "
             f"[html]({directory}/failure-record.html) · "
             f"[svg]({directory}/failure-record.svg)"
-        )
+        ) if re.fullmatch(r"sha256-[a-f0-9]{64}", directory) else "-"
         lines.append(
-            f"| {_md_text(entry['status'])} | {_md_text(entry['test_id'])} "
-            f"| {_md_text(entry['headline'])} | {formats} |"
+            f"| {_md.text(entry['status'])} | {_md.text(entry['test_id'])} "
+            f"| {_md.text(entry['headline'])} | {formats} |"
         )
     lines.append("")
     return "\n".join(lines)

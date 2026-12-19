@@ -59,8 +59,8 @@ tracks carry the same audio is refused as NOT SCORABLE (exit 2), because caller
 and agent cannot be told apart. Check a file before you score it with
 `hotato check call.wav --trust-only`.
 
-WAV reads natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`, which
-must be installed.
+WAV and RF64 read natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`,
+which must be installed. See [recording formats and limits](#recording-formats-and-limits).
 
 hotato assumes the caller is the left channel (0). If your stack records the
 caller on the right, add `--caller-channel right`; the report warns when a
@@ -150,10 +150,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.8.0
+      - uses: attenlabs/hotato@v2.9.1
         with:
           contracts: contracts/
-          hotato-version: 2.8.0
+          hotato-version: 2.9.1
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
@@ -187,6 +187,58 @@ On a hosted Retell agent, `prove` re-scores the recording, so the gate stays red
 until a new one is scored: make the change, place the call again, pull it
 (`hotato scan --from retell --call-id <new id>`) and follow
 [`RECAPTURE.md`](RECAPTURE.md).
+
+## Recording formats and limits
+
+Pass a finished, regular file, not a pipe. A recording saved by a streaming
+recorder is fine. Hotato reads **8 kHz telephone audio** directly, including
+G.711 mu-law and A-law. It skips unfamiliar recorder and editor chunks, even
+after a **sized** audio chunk. You do not have to strip the tags first.
+
+These are built-in limits, not CLI options. On bad input, `check FILE` and
+`scan --stereo FILE` give a reason and exit 2. `analyze` lists the file as
+skipped; the self-hosted upload reports it as unreadable. Hotato does not
+score a prefix of a file that exceeds a limit.
+
+| WAV limit | Default | What happens outside it |
+| :-- | :-- | :-- |
+| Sample rate | 100 to 192,000 Hz inclusive | Refused. Below 100 Hz a single sample lasts longer than the default 10 ms measurement step. The upper bound limits window and resampling work. |
+| Channels | 1 to 32 | Refused. Two distinct tracks are needed to attribute talk-over. |
+| Sample format | PCM 8/16/24/32 bits, float 32/64 bits, G.711 8 bits; these also work in supported extensible WAVs | Unsupported widths/codecs, incorrect bytes per frame, NaN and infinities are refused. |
+| Structure and lengths | One `fmt ` before one `data`, at least one complete audio frame, chunks inside the recording | Missing or repeated audio chunks, partial frames and lengths past the container or file are refused. See the placeholder rules below. |
+| Top-level chunk count (`_MAX_WAV_CHUNKS`) | 1,024 per file, including `fmt `, `data`, `ds64` and empty tags | Refused before reading the next chunk header. |
+| Metadata (`_MAX_METADATA_BYTES`) | 16 MiB total of all non-`data` payloads, including `fmt `, `ds64` and odd-byte padding; headers count separately above | Refused before reading or skipping the payload that crosses the budget. Audio does not use this budget. |
+| RF64 size table | One leading `ds64`, at least 28 bytes, at most 1,024 optional 12-byte entries, all within that chunk | Missing, truncated, repeated or inconsistent size information is refused. A nonzero sample count must match the complete frames. |
+
+**Streamed RIFF/WAVE:** `0` and `0xFFFFFFFF` in the RIFF size mean use the
+actual file length. Either marker in the `data` size means that audio runs
+to the end of the recording. A recorder that left the RIFF length at the
+end of the header is also supported. Otherwise a concrete RIFF boundary
+still applies. With an open-ended `data` chunk every remaining byte inside
+that boundary is audio, so finalize the lengths before appending metadata.
+An empty body is still refused. **RF64** uses the 64-bit sizes in `ds64`
+instead of guessing from the end of the file.
+
+### Conversion and upload limits
+
+Compressed files are decoded locally to a temporary PCM16 WAV. If conversion
+fails or hits a limit, the temporary file is discarded. The decoded WAV must
+pass the same checks as a native recording. The conversion budget is not a
+file-size cap on native WAV or RF64.
+
+| Limit | Default | What happens outside it |
+| :-- | :-- | :-- |
+| Decoded WAV (`_decode_limit`) | Smaller of 1 GiB and `64 KiB + 512 × input bytes` | ffmpeg output **at or above** this size is refused, even when the decoder reports success. |
+| ffmpeg input | Local files only; FLAC, Ogg/Opus, MP3, AAC, MOV/MP4/M4A/3GP, Matroska/WebM, ASF/WMA, AMR, CAF and AIFF; 8 streams maximum, first audio stream only | Other demuxers, playlists, network inputs and excess streams are refused. |
+| ffmpeg resources | 32 MiB per allocation (`-max_alloc`), 1,048,576 samples (`-max_samples`), one decoder thread and one filter thread | Decoder errors stop conversion. These settings do not cap total process memory. |
+| ffmpeg timeout | 10 seconds per MiB of input, minimum 60 seconds, maximum 900 seconds | The process is stopped and the recording refused. |
+| LiveKit PyAV path | Two-channel Ogg; at most `min(1,048,576, decoded budget in bytes / 4)` samples per input frame; stereo PCM16 output including its 44-byte header must fit the decoded budget | Invalid or oversized frames stop conversion. |
+| Joining separate tracks | Two mono PCM16 views at the same rate; `36 + 4 × frames` must fit a 32-bit RIFF size (4,294,967,295 bytes) | The pair cannot be merged. |
+| Self-hosted upload | 10 recordings per request, 100 MiB per recording, 250 MiB per request body | Excess count or body size rejects the request; an oversized recording is not scored. |
+
+For a readable file in an unsupported format, export a plain WAV locally,
+for example `ffmpeg -i input -map 0:a:0 -ar 16000 -c:a pcm_s16le call.wav`.
+For a truncated recording, retrieve the complete original instead.
 
 ## Reference
 

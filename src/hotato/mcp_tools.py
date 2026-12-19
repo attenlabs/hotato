@@ -200,7 +200,8 @@ SIMULATE = AgentTool(
     description=(
         "Run simulated callers before a release. Renders a test scenario (a hotato.scenario.v1 file, or a bundled "
         "one by name: action=list shows them) with a scripted caller into conversation files labelled "
-        "origin=simulated. With chat_url it drives that caller at your chat agent over HTTP and records each reply "
+        "origin=simulated. Offline run and matrix return scenario tool_call and mock state checks in "
+        "runs[].assertions.results (measured, expected and actual). With chat_url it drives that caller at your chat agent over HTTP and records each reply "
         "and its latency. With audio=true it also renders the caller as a WAV, shaped by persona: accent, "
         "background noise, phone line, interruption style, emotion. action=matrix runs every variation of a "
         "scenario and, with conversation_test, scores each one. A seeded run repeats byte for byte. Nothing is "
@@ -314,6 +315,8 @@ JUDGE = AgentTool(
         "Score a call transcript. action=run: a local model (Ollama or llama.cpp) grades rubric packs: "
         "{rubric_packs}. hallucination checks the call against a knowledge file. These results are model-judged, "
         "marked deterministic=false and kept apart from the timing checks; they are advisory unless gate=true. "
+        "action=accuracy: WER and CER measured from text, offline. Supply reference and transcript "
+        "files (plain UTF-8 or .json); differences include transcript text. "
         "action=assert: deterministic checks on a transcript, a trace or a two-channel recording, packs: "
         "{assert_packs}. action=packs and assert_packs list the packs with their descriptions. action=run needs a "
         "local model server; when none answers, stderr says how to start one. Exit codes: 0 pass (or advisory), "
@@ -330,6 +333,10 @@ JUDGE = AgentTool(
             "trace": ("--trace", _S), "stereo": ("--stereo", _S), "metrics": ("--metrics", _A)}),
         "packs": Route(("judge", "packs")),
         "assert_packs": Route(("judge", "assert-packs")),
+        "accuracy": Route(("judge", "accuracy"), {
+            "reference": ("--reference", _S), "transcript": ("--transcript", _S),
+            "max_wer": ("--max-wer", _N), "max_cer": ("--max-cer", _N)},
+            required=("reference", "transcript")),
     },
     docs={
         "action": "what to do",
@@ -337,6 +344,9 @@ JUDGE = AgentTool(
         "rubrics": "a rubrics file",
         "assertions": "an assertions file",
         "transcript": "the transcript file",
+        "reference": "the correct transcript file",
+        "max_wer": "exit 1 above this word error rate (0.1 means 10%)",
+        "max_cer": "exit 1 above this character error rate (0.1 means 10%)",
         "trace": "a trace file (JSONL)",
         "stereo": "a two-channel recording, for timing checks",
         "knowledge": "a knowledge file the hallucination pack checks against",

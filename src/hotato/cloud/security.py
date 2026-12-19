@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import re
 import secrets
 import unicodedata
 
@@ -27,8 +28,11 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(stored: str | None, password: str) -> bool:
+    # Link-only, directory and reset accounts have a marker, not an Argon2
+    # hash. Give them the same work as a missing account, never a match.
+    usable = bool(stored and not stored.startswith("!"))
     try:
-        return _hasher.verify(stored or _DUMMY_HASH, password) and stored is not None
+        return _hasher.verify(stored if usable else _DUMMY_HASH, password) and usable
     except (VerificationError, InvalidHashError):
         return False
 
@@ -61,7 +65,8 @@ class Vault:
         return hmac.new(self._csrf_key, binding.encode(), hashlib.sha256).hexdigest()
 
     def csrf_ok(self, binding: str, supplied: str) -> bool:
-        return bool(binding) and hmac.compare_digest(self.csrf_token(binding), supplied or "")
+        return bool(binding and supplied) and supplied.isascii() and hmac.compare_digest(
+            self.csrf_token(binding), supplied)
 
     def demo_token(self, expires_at: int) -> str:
         """A signed, stateless demo-session token valid until ``expires_at`` (epoch
@@ -81,6 +86,14 @@ CHECKOUT_REF_SIG_LEN = 32
 
 def sha256_hex(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+_LINK_SECRET = re.compile(r"((?:^|[?&])(?:token|t)=|/invite/)[^/?&#\s\"']+", re.I)
+
+
+def redact_token_query(text: str) -> str:
+    """Strip email links, invitations and legacy webhook secrets from log text."""
+    return _LINK_SECRET.sub(r"\1[redacted]", text)
 
 
 def new_secret_token(prefix: str = "") -> str:

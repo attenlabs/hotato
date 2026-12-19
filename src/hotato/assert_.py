@@ -998,6 +998,7 @@ def _formula_truth(node: Tuple, passed: Dict[str, bool]) -> bool:
 # =========================================================================
 
 _PHRASE_POSITIONS = ("first", "last", "any")
+_ARG_MATCHERS = ("args_subset", "args_equal", "args_match")
 DETECTOR_NAMES = ("ssn", "card_luhn", "email", "phone")
 # Only constrain rule syntax. Keys in application data (subsets, filters,
 # expected state, plugin params, etc.) belong to the caller.
@@ -1005,7 +1006,7 @@ _RULE_FIELDS = {
     "phrase": {"regex", "role", "position", "absent", "case_sensitive"},
     "pii": {"detectors", "mode"},
     "policy": {"pack", "pack_path", "rule_ids"},
-    "tool_call": {"name", "args_subset", "count", "require_order", "never_before"},
+    "tool_call": {"name", *_ARG_MATCHERS, "count", "require_order", "never_before"},
     "outcome": {"all_of", "any_of"},
     "tool_result": {"name", "args_subset", "result_subset"},
     "tool_error": {"name", "absent", "error_matches"},
@@ -1148,16 +1149,30 @@ def _validate_kind_fields(aid: str, kind: str, item: Dict[str, Any]) -> None:
                 f"assertion {aid!r} (tool_call): at least one of 'name', "
                 "'require_order', 'never_before' is required"
             )
-        if "name" in item and not isinstance(item["name"], str):
-            raise ValueError(f"assertion {aid!r} (tool_call): 'name' must be a string")
-        if "args_subset" in item and not isinstance(item["args_subset"], dict):
-            raise ValueError(
-                f"assertion {aid!r} (tool_call): 'args_subset' must be a mapping"
-            )
+        where = f"assertion {aid!r} (tool_call)"
+        if "name" in item and not (isinstance(item["name"], str) and item["name"].strip()):
+            raise ValueError(f"{where}: 'name' must be a non-empty string")
+        modes = [k for k in _ARG_MATCHERS if k in item]
+        if (modes or "count" in item) and "name" not in item:
+            raise ValueError(f"{where}: count and argument checks require 'name'")
+        if len(modes) > 1:
+            raise ValueError(f"{where}: choose one of args_subset, args_equal, args_match")
+        if modes and not isinstance(item[modes[0]], dict):
+            raise ValueError(f"{where}: '{modes[0]}' must be a mapping")
+        if "args_match" in item:
+            if not item["args_match"]:
+                raise ValueError(f"{where}: args_match needs at least one field")
+            for key, pattern in item["args_match"].items():
+                if not isinstance(pattern, str) or not pattern:
+                    raise ValueError(f"{where}: args_match.{key} needs a regex string")
+                try:
+                    re.compile(pattern)
+                except (re.error, OverflowError, RecursionError) as exc:
+                    raise ValueError(f"{where}: invalid args_match.{key} regex: {exc}") from exc
         if "require_order" in item:
             ro = item["require_order"]
             if not isinstance(ro, list) or not ro or not all(
-                isinstance(x, str) for x in ro
+                isinstance(x, str) and x.strip() for x in ro
             ):
                 raise ValueError(
                     f"assertion {aid!r} (tool_call): 'require_order' must be "
@@ -1171,6 +1186,8 @@ def _validate_kind_fields(aid: str, kind: str, item: Dict[str, Any]) -> None:
                     "a mapping with 'tool' and 'until'"
                 )
             _check_fields(aid, kind, nb, {"tool", "until"})
+            if not all(isinstance(x, str) and x.strip() for x in nb.values()):
+                raise ValueError(f"{where}: never_before needs non-empty tool names")
         if "count" in item:
             _validate_count_spec(aid, kind, item["count"])
 
@@ -1214,6 +1231,11 @@ def _validate_count_spec(aid: str, kind: str, c: Any) -> None:
             f"assertion {aid!r} ({kind}): 'count' must be an integer or a "
             "{min, max} mapping"
         )
+    bounds = c if isinstance(c, dict) else {"min": c}
+    if any(type(v) is not int or v < 0 for v in bounds.values()) or (
+        "max" in bounds and bounds.get("min", 0) > bounds["max"]
+    ):
+        raise ValueError(f"assertion {aid!r} ({kind}): count needs non-negative integers, min <= max")
 
 
 def _validate_expanded_kind_fields(aid: str, kind: str, item: Dict[str, Any]) -> None:
@@ -1302,6 +1324,9 @@ def _validate_expanded_kind_fields(aid: str, kind: str, item: Dict[str, Any]) ->
                 f"assertion {aid!r} (state): 'expect' is required and must be a "
                 "non-empty mapping of expected post-call fields"
             )
+        for path in item["expect"]:
+            if not isinstance(path, str) or not _STATE_PATH.fullmatch(path):
+                raise ValueError(f"assertion {aid!r} (state): invalid field path {path!r}")
         if "filters" in item and not isinstance(item["filters"], dict):
             raise ValueError(f"assertion {aid!r} (state): 'filters' must be a mapping")
 
@@ -2339,6 +2364,37 @@ def _arguments_match(span, expected):
     return _tool_subset(expected, payload_copies(span, "arguments"), span, "arguments")
 
 
+def _observed_arguments(span, fields=None):
+    """Only report queried fields; never splice masked or conflicting copies."""
+    from .tool_evidence import payload_copies
+    copies = payload_copies(span, "arguments")
+    if not copies or not all(isinstance(c, dict) for c in copies):
+        return None
+    for source in (span, span.get("attributes") or {}):
+        if not isinstance(source, dict) or source.get("hotato.content.redacted"):
+            return None
+        shared = source.get("hotato.arguments.shared_fields")
+        if shared is not None and (fields is None or not isinstance(shared, list)
+                                   or any(k not in shared for k in fields)):
+            return None
+    if fields is not None:
+        copies = [{k: c[k] for k in fields if k in c} for c in copies]
+    if _hidden_value(copies[0]) or any(not _json_equal(copies[0], c) for c in copies[1:]):
+        return None
+    return copies[0]
+
+
+def _match_call(span, mode, wanted, observed):
+    if mode == "args_match":
+        if observed is None:
+            return None
+        return all(isinstance(observed.get(k), str) and re.search(pattern, observed[k])
+                   for k, pattern in wanted.items())
+    if mode == "args_equal":
+        return None if observed is None else _json_equal(wanted, observed)
+    return _arguments_match(span, wanted)
+
+
 def _count_in_bounds(n: int, spec: Any) -> bool:
     if isinstance(spec, int):
         return n == spec
@@ -2355,8 +2411,16 @@ def _sorted_span_ids(span_ids: Sequence[str]) -> List[str]:
     return sorted(set(span_ids), key=lambda sid: int(sid.split("_")[1]))
 
 
+def _call_expectations(a):
+    expected = {k: a[k] for k in a if k in _RULE_FIELDS["tool_call"]}
+    if "name" in a:
+        expected.setdefault("count", {"min": 1})
+    return expected
+
+
 def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
+    result.update(label="measured", expected=_call_expectations(a), actual=None)
     if ctx.spans is None:
         result["status"] = "INCONCLUSIVE"
         result["reason"] = (
@@ -2366,6 +2430,9 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         return result
 
     entries = _tool_call_entries(ctx)
+    actual = result["actual"] = {}
+    if "require_order" in a or "never_before" in a:
+        actual["order"] = [e["name"] for e in entries]
     failures: List[str] = []
     span_ids: List[str] = []
 
@@ -2373,11 +2440,18 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     name = a.get("name")
     if name is not None:
         by_name = [e for e in entries if name in e["names"]]
-        args_subset = a.get("args_subset")
+        mode = next((k for k in _ARG_MATCHERS if k in a), None)
+        wanted = a.get(mode)
+        if mode:
+            actual["arguments"] = []
         qualifying = []
         possible = 0
         for entry in by_name:
-            match = _arguments_match(entry["span"], args_subset)
+            observed = None
+            if mode:
+                observed = _observed_arguments(entry["span"], None if mode == "args_equal" else wanted)
+                actual["arguments"].append(observed)
+            match = _match_call(entry["span"], mode, wanted, observed)
             if match and entry["name"] is None:
                 match = None
             if match is None:
@@ -2390,6 +2464,7 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         # entire interval can pass, and only a disjoint interval can fail.
         count_spec = a.get("count")
         n = len(qualifying)
+        actual["count"] = {"min": n, "max": n + possible} if possible else n
         if possible:
             spec = count_spec if count_spec is not None else {"min": 1}
             if not any(_count_in_bounds(i, spec) for i in range(n, n + possible + 1)):
@@ -2398,15 +2473,15 @@ def _eval_tool_call(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
                 uncertain = True
         elif count_spec is None:
             if not qualifying:
-                if by_name and args_subset:
+                if by_name and mode:
                     failures.append(
                         f"tool {name!r} was called but never with arguments "
-                        f"matching fields {list(args_subset)!r}"
+                        f"matching fields {list(wanted)!r}"
                     )
                 else:
                     failures.append(f"tool {name!r} was never called")
         elif not _count_in_bounds(n, count_spec):
-            condition = f" with arguments matching fields {list(args_subset)!r}" if args_subset else ""
+            condition = f" with arguments matching fields {list(wanted)!r}" if mode else ""
             failures.append(
                 f"tool {name!r} was called {n} time(s){condition}; expected {count_spec!r}"
             )
@@ -2596,6 +2671,36 @@ def _span_errored(s: Dict[str, Any]) -> bool:
     return invocation_failed(s)
 
 
+def _tool_result_match(span, subset, args_subset=None):
+    """Classify ONE operation for tool_result and mock state replay.
+
+    Return 'match', a definite miss ('error', 'arguments', 'result'), or
+    None when evidence is insufficient. Never select just the convenient
+    copy of conflicting span data. A success cannot override a failure.
+    """
+    from .tool_evidence import failed, payload_copies, receipt_state, span_receipt
+    try:
+        item = span_receipt(span)
+    except ValueError:
+        return "error" if _span_errored(span) else None
+    copies = payload_copies(span, "result")
+    receipts = [dict(item, result=res) for res in copies or [None]]
+    outcomes = {receipt_state(r, subset) for r in receipts}
+    if "failed" in outcomes:
+        return "error" if any(failed(r) for r in receipts) else "result"
+    args_match = _arguments_match(span, args_subset)
+    result_match = _tool_subset(subset, copies, span, "result")
+    if result_match and (span.get("hotato.result.failed") or
+                         (span.get("attributes") or {}).get("hotato.result.failed")):
+        return "result"
+    if args_match is False or result_match is False:
+        return "arguments" if args_match is False else "result"
+    if args_match is None or result_match is None or (
+            "unsure" in outcomes and outcomes <= {"seen", "unsure"}):
+        return None
+    return "match" if outcomes == {"seen"} else "result"
+
+
 def _eval_tool_result(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
     if ctx.spans is None:
@@ -2620,42 +2725,13 @@ def _eval_tool_result(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             else:
                 possible = True
             continue
-        # Bind optional argument filters to this result's own operation.
-        # Never select just the convenient copy of conflicting span data.
-        from .tool_evidence import failed, payload_copies, receipt_state, span_receipt
-        try:
-            item = span_receipt(s)
-        except ValueError:
-            if _span_errored(s):
-                misses.add("error")
-            else:
-                possible = True
-            continue
-        # An explicit test for a failed result remains expressible via tool_error.
-        # A success field cannot override a failure on the same span.
-        copies = payload_copies(s, "result")
-        receipts = [dict(item, result=res) for res in copies or [None]]
-        outcomes = {receipt_state(r, subset) for r in receipts}
-        if "failed" in outcomes:
-            error = any(failed(r) for r in receipts)
-            misses.add("error" if error else "result")
-            continue
-        args_match = _arguments_match(s, a.get("args_subset"))
-        result_match = _tool_subset(subset, copies, s, "result")
-        if result_match and (s.get("hotato.result.failed") or
-                             (s.get("attributes") or {}).get("hotato.result.failed")):
-            misses.add("result")
-            continue
-        if args_match is False or result_match is False:
-            misses.add("arguments" if args_match is False else "result")
-            continue
-        if args_match is None or result_match is None or (
-                "unsure" in outcomes and outcomes <= {"seen", "unsure"}):
+        outcome = _tool_result_match(s, subset, a.get("args_subset"))
+        if outcome is None:
             possible = True
-        elif outcomes == {"seen"}:
+        elif outcome == "match":
             matched_ids.append(_synthesize_span_id(idx))
         else:
-            misses.add("result")
+            misses.add(outcome)
     if matched_ids:
         result["status"] = "PASS"
         result["span_ids"] = _sorted_span_ids(matched_ids)
@@ -2803,8 +2879,27 @@ def _record_state_evidence(ctx: Context, evidence: Dict[str, Any]) -> None:
     log.append(evidence)
 
 
+_STATE_PATH = re.compile(r"(?:\$\.)?[^.\[\]$]+(?:\[[0-9]{1,9}\])*(?:\.[^.\[\]$]+(?:\[[0-9]{1,9}\])*)*")
+
+
+def _state_path(record, path):
+    """Walk object keys and zero-based list indices, distinguishing null from missing."""
+    for key, index in re.findall(r"([^.\[\]$]+)|\[([0-9]+)\]", path):
+        if key and isinstance(record, dict) and key in record:
+            record = record[key]
+        elif index and isinstance(record, list) and int(index) < len(record):
+            record = record[int(index)]
+        else:
+            return None, False
+    return record, True
+
+
 def _eval_state(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
+    result.update(label="measured", expected=a["expect"], actual=None, resource=a["resource"])
+    from .state_adapter import MockStateAdapter
+    if isinstance(ctx.state_adapter, MockStateAdapter):
+        result["backend"] = "mock"
     if ctx.state_adapter is None:
         result["status"] = "INCONCLUSIVE"
         result["reason"] = (
@@ -2829,6 +2924,8 @@ def _eval_state(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         "id": a["id"], "kind": "state", "resource": resource,
         "filters": dict(filters), "expect": dict(expect), "observed": rec,
     })
+    # Only these counts, never the record's values, go into the PR comment.
+    result.update(met=0, of=len(expect))
     if rec is None:
         # The adapter IS queryable (input present); the record genuinely does
         # not exist -> a grounded FAIL, not a guess. (Contrast a MISSING
@@ -2837,10 +2934,14 @@ def _eval_state(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         result["reason"] = f"no {resource!r} record matched filters {filters!r}"
         return result
     mismatched = []
+    result["actual"] = {}
     for k in expect:
-        val, found = _get_path(rec, k)
-        if not found or val != expect[k]:
+        val, found = _state_path(rec, k)
+        if found:
+            result["actual"][k] = val
+        if not found or not _json_equal(val, expect[k]):
             mismatched.append(k)
+    result["met"] = len(expect) - len(mismatched)
     if not mismatched:
         result["status"] = "PASS"
     else:
@@ -3796,6 +3897,11 @@ def evaluate_assertion(
             result = _eval_formula(a, results_by_id)
         else:
             result = _EVALUATORS[a["kind"]](a, ctx)
+    if result.get("skipped") and a["kind"] in ("tool_call", "state"):
+        expected = a["expect"] if a["kind"] == "state" else _call_expectations(a)
+        result.update(label="measured", expected=expected, actual=None)
+    if "label" in result and result["status"] == "INCONCLUSIVE" and not result.get("actual"):
+        result["label"] = "not measured"  # no evidence was read
     public = _public_reason(a, result)
     if public is not None:
         result["public_reason"] = public
@@ -3943,6 +4049,20 @@ def run_assertions_from_file(
 # on the JSON envelope.
 # =========================================================================
 
+MEASUREMENT_LABELS = ("measured", "not measured")
+
+
+def measurement_text(result):
+    """Local detail only: values can contain application data, not for PR comments."""
+    label = result.get("label")
+    if label not in MEASUREMENT_LABELS:
+        return ""
+    prefix = label + (" (mock) " if result.get("backend") == "mock" else " ")
+    return prefix + " ".join(
+        key + "=" + json.dumps(result[key], sort_keys=True, separators=(",", ":"))
+        for key in ("expected", "actual"))
+
+
 def render_run_text(env: Dict[str, Any]) -> str:
     """A human-readable ``hotato assert run`` report: results grouped by
     ``kind`` (in :data:`KINDS` order), each with its own PASS/FAIL/
@@ -3973,7 +4093,8 @@ def render_run_text(env: Dict[str, Any]) -> str:
         )
         for r in results:
             reason = f" -- {r['reason']}" if r.get("reason") else ""
-            label = ""
+            detail = measurement_text(r)
+            label = f" {detail}" if detail else ""
             custom = r.get("custom")
             if isinstance(custom, dict):
                 # Custom checks say so on every line: the metric name and the

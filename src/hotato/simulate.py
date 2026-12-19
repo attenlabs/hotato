@@ -1022,49 +1022,51 @@ def _cell_sort_key(cell: Dict[str, Any]) -> tuple:
     return key
 
 
-def _score_produced(
-    ct_doc: Dict[str, Any], produced: Dict[str, Any], policy: str,
-    *, state_adapter: Any = None,
-) -> Dict[str, Any]:
-    """Score one produced simulated conversation against a conversation-test's
-    DETERMINISTIC lane -- the SAME Phase-1 assert layer, over a context built
-    from the produced transcript + trace (never any live agent). Returns a
-    compact per-run score ``{exit_code, status, summary}`` where ``status`` is a
-    plain rollup (``fail`` > ``inconclusive`` > ``pass``) and ``exit_code``
-    honors the test's ``inconclusive_policy`` exactly as
-    :func:`hotato.assert_.envelope_from_results` does. The rubric lane is NOT
-    touched here -- it is the quarantined, model-judged capability, never scored
-    on this deterministic path."""
-    ctx = _assert.build_context(
-        transcript=produced["transcript"]["segments"],
-        spans=produced["trace"]["spans"],
-        state_adapter=state_adapter,
-    )
-    det_list = list((ct_doc.get("assertions") or {}).get("deterministic") or [])
-    if det_list:
-        env = _assert.run_assertions(
-            {"version": 1, "assertions": det_list, "inconclusive_policy": policy},
-            ctx, inconclusive_policy=policy,
-        )
-    else:
-        # An empty deterministic lane is a valid, honest run (nothing to check);
-        # run_assertions rejects an empty list, so serve it directly.
-        env = _assert.envelope_from_results([], inconclusive_policy=policy)
-    det = env["summary"]["deterministic"]
-    if det["fail"]:
-        status = "fail"
-    elif det["inconclusive"]:
-        status = "inconclusive"
-    else:
-        status = "pass"
-    return {"exit_code": env["exit_code"], "status": status, "summary": det}
+def scoring_test(doc, conversation_test=None):
+    """Add inline checks to the existing deterministic lane, never replace it."""
+    ct = (_ct.validate_conversation_test_doc(conversation_test)
+          if conversation_test is not None else None)
+    if "assertions" not in doc:
+        return ct
+    block = doc["assertions"]
+    lanes = ct["assertions"] if ct else {}
+    rules = list(lanes.get("deterministic") or []) + block["assertions"]
+    base = ct or {"kind": _ct.KIND, "version": 1, "id": doc["id"], "agent": "simulated"}
+    policy = block.get("inconclusive_policy", base.get("inconclusive_policy", "refuse"))
+    if ct and policy != ct["inconclusive_policy"]:
+        raise ValueError("scenario and conversation-test inconclusive_policy must agree")
+    return _ct.validate_conversation_test_doc({
+        **base, "assertions": {**lanes, "deterministic": rules}, "inconclusive_policy": policy})
+
+
+def simulation_context(doc, produced):
+    """A fresh adapter per run; use the same trace for tool checks and effects."""
+    spans = produced["trace"]["spans"]
+    adapter = None
+    if "mock_backend" in doc:
+        from .sim.toolmock import replay_backend
+        adapter = replay_backend(doc["mock_backend"], spans)
+    elif (doc.get("agent_mock") or {}).get("state") is not None:
+        from .state_adapter import MockStateAdapter
+        adapter = MockStateAdapter(doc["agent_mock"]["state"])
+    return _assert.build_context(transcript=produced["transcript"]["segments"],
+                                 spans=spans, state_adapter=adapter)
+
+
+def score_produced(doc, produced, ct_doc):
+    """Return the full assert.v1 envelope, keeping simulator validity separate."""
+    policy = ct_doc["inconclusive_policy"]
+    rules = ct_doc["assertions"].get("deterministic")
+    if not rules:
+        return _assert.envelope_from_results([], inconclusive_policy=policy)
+    return _assert.run_assertions({"version": 1, "assertions": rules},
+                                  simulation_context(doc, produced), inconclusive_policy=policy)
 
 
 def _run_one(
     index: int, run_id: str, run: Dict[str, Any], *,
     out_dir: Optional[str], created_at: str,
-    ct_doc: Optional[Dict[str, Any]], policy: Optional[str], agent_id: str,
-    state_adapter: Any = None,
+    ct_doc: Optional[Dict[str, Any]], agent_id: str,
 ) -> Dict[str, Any]:
     """Render + validate (+ optionally score + write) ONE concrete run. Pure
     with respect to every OTHER run: it reads only its own ``run`` (a fixed
@@ -1104,8 +1106,12 @@ def _run_one(
     if not verdict["ok"]:
         rec["reason"] = verdict["reason"]
     elif ct_doc is not None:
-        rec["score"] = _score_produced(ct_doc, produced, policy,
-                                       state_adapter=state_adapter)
+        env = score_produced(run["scenario"], produced, ct_doc)
+        det = env["summary"]["deterministic"]
+        status = "fail" if det["fail"] else "inconclusive" if det["inconclusive"] else "pass"
+        rec["score"] = {"exit_code": env["exit_code"], "status": status, "summary": det}
+        if any("label" in r for r in env["results"]):
+            rec["assertions"] = env
     return rec
 
 
@@ -1165,24 +1171,9 @@ def run_matrix(
     any run is ``SIMULATOR_INVALID`` (a broken fixture -> exit 1, as
     ``hotato simulate`` reports it); else 0."""
     doc = _scn.validate_scenario_doc(scenario)
-    ct_doc = (
-        _ct.validate_conversation_test_doc(conversation_test)
-        if conversation_test is not None else None
-    )
+    ct_doc = scoring_test(doc, conversation_test)
     scored = ct_doc is not None
     policy = ct_doc["inconclusive_policy"] if scored else None
-
-    # The OPTIONAL post-call state sandbox (Authority 2) a scenario's mock agent
-    # declares. Built ONCE from the immutable scenario doc and shared read-only
-    # across workers (MockStateAdapter.query returns copies, never mutates), so
-    # it never affects the byte-identical-under-parallelism guarantee. Absent
-    # agent_mock.state -> None -> state assertions stay INCONCLUSIVE, exactly as
-    # before.
-    state_data = (doc.get("agent_mock") or {}).get("state")
-    state_adapter = None
-    if scored and state_data:
-        from .state_adapter import MockStateAdapter
-        state_adapter = MockStateAdapter(state_data)
 
     runs = expand(doc)
     workers = _default_workers(len(runs)) if max_workers is None else max(
@@ -1206,8 +1197,7 @@ def run_matrix(
         index, run_id, run = item
         return _run_one(
             index, run_id, run, out_dir=out_dir, created_at=created_at,
-            ct_doc=ct_doc, policy=policy, agent_id="unbound",
-            state_adapter=state_adapter,
+            ct_doc=ct_doc, agent_id="unbound",
         )
 
     # executor.map yields results in SUBMISSION order (not completion order), so
@@ -1292,7 +1282,7 @@ def run_matrix(
             "scored": len(valid) if scored else 0,
         },
         "scored": scored,
-        "conversation_test_id": ct_doc["id"] if scored else None,
+        "conversation_test_id": ct_doc["id"] if conversation_test is not None else None,
         "inconclusive_policy": policy,
         "reliability_basis": basis,
         "reliability": scenario_reliability,

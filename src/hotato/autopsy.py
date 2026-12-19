@@ -225,7 +225,7 @@ def _probe_channels(path: str) -> int:
             return wf.getnchannels()
     except (wave.Error, EOFError, struct.error, OSError, RuntimeError) as exc:
         raise ValueError(
-            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            f"{path!r} is not a readable PCM WAV ({str(exc) or 'the file is empty or too short to be a WAV'}). "
             "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
         ) from exc
 
@@ -246,7 +246,7 @@ def _mono_frame_rms(
         wf = _wav_read(path)
     except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
         raise ValueError(
-            f"{path!r} is not a readable PCM WAV ({exc or type(exc).__name__}). "
+            f"{path!r} is not a readable PCM WAV ({str(exc) or 'the file is empty or too short to be a WAV'}). "
             "Export a PCM WAV, e.g. ffmpeg -i input -acodec pcm_s16le output.wav"
         ) from exc
     with wf:
@@ -274,7 +274,7 @@ def _mono_frame_rms(
             except (wave.Error, EOFError, struct.error, RuntimeError) as exc:
                 raise ValueError(
                     f"{path!r} is not a readable PCM WAV "
-                    f"({exc or type(exc).__name__}). Export a PCM WAV."
+                    f"({str(exc) or 'the file is empty or too short to be a WAV'}). Export a PCM WAV."
                 ) from exc
             if not raw:
                 break
@@ -895,10 +895,8 @@ def render_text(result: dict) -> str:
     for note in (result.get("fix_context") or {}).get("notes") or []:
         lines.append(f"  fix: {note}")
     lines.append(f"  report: {result['report_path']}")
-    lines.append(
-        f"  pin: {result['id']}"
-        + (f"  (incidents {result['id']}#1..#{total})" if total else "")
-    )
+    if total:
+        lines.append(f"  pin: {result['id']}  (incidents {result['id']}#1..#{total})")
     return "\n".join(lines)
 
 
@@ -921,7 +919,8 @@ def render_brief(result: dict) -> str:
     if not result["incidents"]:
         lines.append("0 incidents")
     lines.append(f"report: {result['report_path']}")
-    lines.append(f"pin: {result['id']}")
+    if result["incidents"]:
+        lines.append(f"pin: {result['id']}")
     return "\n".join(lines)
 
 

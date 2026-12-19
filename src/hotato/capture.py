@@ -976,10 +976,12 @@ def _wav_channels(path: str) -> Optional[int]:
     import struct
     import wave
 
+    from .audioin import InvalidWav
+
     try:
         with _wav_read(path) as wf:
             return wf.getnchannels()
-    except (wave.Error, EOFError, OSError, RuntimeError, struct.error):
+    except (wave.Error, EOFError, OSError, RuntimeError, struct.error, InvalidWav):
         # RuntimeError: stdlib ``wave`` raises it for a well-formed RIFF/WAVE
         # header with a malformed/oversized inner sub-chunk; treat as unreadable.
         # struct.error: a truncated/garbage header can fault inside ``wave``'s own

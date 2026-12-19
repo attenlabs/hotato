@@ -172,12 +172,16 @@ the SAME `assert.v1` engine and reports it as a per-contract
 `{role, text, start, end}` turns, or hotato's own `{"segments": [...]}`
 shape) to give transcript context to `phrase`/`pii`/`policy`
 assertions; `tool_call` assertions read the bundle's own attached trace
-(`traces/voice_trace.jsonl`) if one exists. Missing context reports
-`INCONCLUSIVE`. A deterministic FAIL contributes to the batch's nonzero
+(`traces/voice_trace.jsonl`) if one exists. A `mock_backend` can replay
+that trace into an in-memory sandbox for `state` assertions. See the
+[worked booking example](SIMULATE.md#check-tool-calls-and-final-mock-state).
+`--replay` scores new audio, so the old trace is not evidence for that run.
+Missing context reports `INCONCLUSIVE` (`inconclusive_policy: refuse`
+gates this as exit 2). A deterministic FAIL contributes to the batch's nonzero
 exit code exactly like a timing regression; the batch result also
 carries a separate `assertions_failed` count. See
 [`schema/assert.v1.json`](../src/hotato/schema/assert.v1.json) for the
-result shape and `hotato.assert_` for the five deterministic kinds.
+result shape and `hotato.assert_` for the deterministic kinds.
 
 ## Inspect
 

@@ -234,7 +234,7 @@ def setup(request: Request, db: DbSession, user: m.User) -> dict:
 
 def confirm(request: Request, db: DbSession, user: m.User, code: str) -> Optional[list]:
     """Turn MFA on with the first code; the recovery codes, or None if wrong.
-    The current session counts as having passed the second factor."""
+    The caller rotates the current session and commits the change."""
     row = db.get(m.UserMfa, user.id)
     if row is None or row.enabled_at is not None:
         return None
@@ -242,9 +242,4 @@ def confirm(request: Request, db: DbSession, user: m.User, code: str) -> Optiona
     if step is None:
         return None
     row.enabled_at, row.last_step = m.utcnow(), step
-    codes = new_recovery(row)
-    s = db.get(m.Session, current_session_hash(request))
-    if s is not None:
-        s.mfa = True
-    db.commit()
-    return codes
+    return new_recovery(row)
