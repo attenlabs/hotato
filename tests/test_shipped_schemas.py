@@ -1,7 +1,9 @@
 """Wire examples for every packaged schema. No network or listening sockets."""
+import datetime as dt
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from jsonschema import FormatChecker, validators
@@ -47,13 +49,41 @@ from tests import (
     test_loadtest,
     test_production,
     test_production_supervisor,
-    test_rubric,
 )
 from tests._schema_fixtures import FIXTURES, atlas_record
 
 SCHEMAS = Path(hotato.__file__).parent / 'schema'
 TESTS = Path(__file__).parent
 NOW = '2026-07-01T00:00:00Z'
+TRANSCRIPT = [{'role': 'agent', 'text': 'hello, thank you for your patience'}]
+# jsonschema checks these two only when optional packages are installed.
+FORMATS = FormatChecker(formats=())
+
+
+@FORMATS.checks('date-time', raises=ValueError)
+def _date_time(value):
+    if isinstance(value, str):
+        if not re.fullmatch(r'\d{4}-\d\d-\d\d[Tt]\d\d:\d\d:\d\d(\.\d+)?([Zz]|[+-]\d\d:\d\d)', value):
+            return False
+        dt.datetime.fromisoformat(re.sub(r'\.\d+', '', value).upper().replace('Z', '+00:00'))
+    return True
+
+
+@FORMATS.checks('uri', raises=ValueError)
+def _uri(value):
+    return not isinstance(value, str) or bool(urlsplit(value).scheme and not re.search(r'\s', value))
+
+
+class _Judge(rubric.Judge):
+    provider = 'fake'
+    model = 'fake-judge'
+
+    def complete(self, system, user):
+        return json.dumps({'verdict': 'pass', 'rationale': 'polite',
+                           'citations': [{'turn': 0, 'quote': 'thank you'}]})
+
+    def model_digest(self):
+        return 'cafef00d'
 
 
 def _read(path):
@@ -175,10 +205,12 @@ def _examples(name, tmp):
                                             execution_scope='local').result]
     if name == 'assert.v1':
         doc = {'version': 1, 'assertions': [{'id': 'greet', 'kind': 'phrase', 'regex': 'hello'}]}
-        return [assert_.run_assertions(doc, assert_.build_context(transcript=test_rubric._TX))]
+        return [assert_.run_assertions(doc, assert_.build_context(transcript=TRANSCRIPT))]
     if name == 'rubric.v1':
-        return [rubric.evaluate_rubric_lane([test_rubric._rubric()], transcript=test_rubric._TX,
-                                            judge=test_rubric.FakeJudge([test_rubric._pass()]))]
+        polite = {'id': 'polite', 'kind': 'judge_rubric', 'criterion': 'was the agent polite?',
+                  'evidence': ['transcript'], 'dimension': 'conversation',
+                  'evaluation': {'repetitions': 1, 'confidence_required': 0.5}}
+        return [rubric.evaluate_rubric_lane([polite], transcript=TRANSCRIPT, judge=_Judge())]
     if name == 'contract.v1':
         assert test_contract_cli._create(tmp) == 0
         return [test_contract_cli._contract_json(tmp, 'ct-created-001')]
@@ -287,7 +319,7 @@ def test_shipped_schema(name, tmp_path, monkeypatch):
     cls = validators.validator_for(schema, default=None)
     assert cls is not None, schema['$schema']
     cls.check_schema(schema)
-    validator = cls(schema, registry=REGISTRY, format_checker=FormatChecker())
+    validator = cls(schema, registry=REGISTRY, format_checker=FORMATS)
     if name == 'output.v1':  # a library of command schemas, not a root assertion
         monkeypatch.chdir(tmp_path)
         commands = {'check': {'demo': True}, 'scan': {'from': 'vapi', 'demo': True},
@@ -311,7 +343,10 @@ def test_shipped_schema(name, tmp_path, monkeypatch):
         examples = _examples(name, tmp_path)
         assert examples
         for doc in examples:
-            validator.validate(json.loads(json.dumps(doc, allow_nan=False)))
+            wire = json.loads(json.dumps(doc, allow_nan=False))
+            validator.validate(wire)
+            for key in schema.get('required', ()):  # strict: no required key is optional in practice
+                assert not validator.is_valid({k: v for k, v in wire.items() if k != key}), key
             if name == 'load-plan.v2' and doc['call']['provider'] == 'telnyx':
                 # Remote plans must declare billable safety limits, even though
                 # the fake lifecycle provider doesn't actually spend anything.
@@ -329,3 +364,26 @@ def test_load_digest_retains_v2_null_slots():
     assert binding['call_spec_sha256'] == loadtest._sha(loadtest._canonical(legacy))
     assert binding['normalized_plan_sha256'] == loadtest._sha(
         loadtest._canonical(dict(normalized, call=legacy)))
+
+
+def _formatted(node, path=()):
+    if isinstance(node, dict):
+        if isinstance(node.get('format'), str):
+            yield path, node
+        for key, value in node.items():
+            yield from _formatted(value, (*path, key))
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from _formatted(value, (*path, i))
+
+
+def test_every_format_in_use_is_checked():
+    used = {node['format']: node for schema in DOCUMENTS.values() for _, node in _formatted(schema)}
+    assert set(used) == set(FORMATS.checkers) == {'date-time', 'uri'}
+    good = {'date-time': [NOW, '2026-07-01T00:00:00.25+02:00'], 'uri': ['https://example.org/a']}
+    bad = {'date-time': ['2026-07-01', '2026-13-01T00:00:00Z', '2026-07-01T00:00:00', 'soon'],
+           'uri': ['example.org', '/a', 'https://example.org/a b']}
+    for name, node in used.items():
+        validator = validators.Draft202012Validator(node, format_checker=FORMATS)
+        assert all(validator.is_valid(v) for v in good[name])
+        assert not any(validator.is_valid(v) for v in bad[name])
