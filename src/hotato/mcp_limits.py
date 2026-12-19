@@ -191,8 +191,17 @@ def _check_extra(words):
             raise Refused("extra_args duration out of range")
 
 
-def _check_targets(name, args):
+def _operator_commands():
+    """The operator's exact entries. Read only when a call needs one, so a bad value stops no other tool."""
     import json
+    try:
+        allowed = json.loads(os.getenv('HOTATO_MCP_COMMANDS', '[]'))
+    except ValueError:
+        raise Refused("the operator's HOTATO_MCP_COMMANDS is not valid JSON; it must be an array of strings") from None
+    return allowed if isinstance(allowed, list) else []
+
+
+def _check_targets(name, args):
     from urllib.parse import urlsplit
 
     from . import mcp_tools as tools
@@ -201,11 +210,8 @@ def _check_targets(name, args):
         raise Refused("environment header selection requires the CLI")
     targets = {'chat_url': ('http', 'https'), 'ollama_endpoint': ('http', 'https'),
                'target_ws': ('ws', 'wss'), 'model': ('http', 'https')}
-    allowed = json.loads(os.getenv('HOTATO_MCP_COMMANDS', '[]'))
-    if not isinstance(allowed, list):
-        allowed = []
     for path in args.get('metrics') or ():  # a metrics file is Python that hotato runs
-        if 'metrics:' + path not in allowed:
+        if 'metrics:' + path not in _operator_commands():
             raise Refused("metrics runs Python: it requires an exact metrics:PATH entry in the operator's "
                           "HOTATO_MCP_COMMANDS")
     for key in ('agent_a', 'agent_b', 'replay_agent', 'proposer', 'agent'):
@@ -213,7 +219,7 @@ def _check_targets(name, args):
             continue
         value = (args.get(key) or '').strip()
         if value.startswith('cmd:'):
-            if value not in allowed:
+            if value not in _operator_commands():
                 raise Refused("cmd: requires an exact entry in the operator's HOTATO_MCP_COMMANDS")
         elif key != 'proposer' and value and value not in ('demo', 'demo:fixed', 'demo:buggy'):
             targets[key] = ('ws', 'wss')

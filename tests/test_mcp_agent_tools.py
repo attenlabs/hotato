@@ -928,7 +928,7 @@ def test_metrics_plugins_run_only_when_the_operator_lists_them(mcp, chdir, monke
     def judge(path):
         return mcp.tools["judge"](action="assert", assertions="a.json", transcript="t.json", metrics=[path])
     far = str(outside / "plug.py")
-    for listed in (None, "{}", "[]", '["plug.py"]', '["metrics:plug"]', '["metrics:./plug.py"]'):
+    for listed in (None, "{bad", "{}", "[]", '["plug.py"]', '["metrics:plug"]', '["metrics:./plug.py"]'):
         if listed is not None:
             monkeypatch.setenv("HOTATO_MCP_COMMANDS", listed)
         out = judge("plug.py")
@@ -938,6 +938,19 @@ def test_metrics_plugins_run_only_when_the_operator_lists_them(mcp, chdir, monke
     assert out["exit_code"] == 2 and "workspace" in out["stderr"] and not ran.exists()
     judge("plug.py")
     assert ran.exists()  # listed by the operator: the plugin loads
+
+
+def test_a_malformed_operator_list_stops_only_the_calls_that_need_it(mcp, chdir, monkeypatch):
+    (chdir / "t.json").write_text('[{"role": "agent", "text": "hello"}]')
+    (chdir / "a.json").write_text(json.dumps({"version": 1, "assertions": [
+        {"id": "p", "kind": "phrase", "regex": "hello"}]}))
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", "{bad")
+    call = {"action": "assert", "assertions": "a.json", "transcript": "t.json"}
+    assert mcp.tools["judge"](**call)["exit_code"] == 0
+    out = mcp.tools["judge"](**call, metrics=["plug.py"])
+    assert out["exit_code"] == 2 and "not valid JSON" in out["stderr"]
+    out = mcp.tools["prove"](replay_agent="cmd:example")
+    assert out["exit_code"] == 2 and "not valid JSON" in out["stderr"]
 
 
 def test_mcp_session_and_batch_limits(monkeypatch):
