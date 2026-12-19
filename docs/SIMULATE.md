@@ -55,7 +55,9 @@ the deterministic caller renders, and each pins a fixed `seed`, so a fixed
 `conversation.json`, `transcript.json`, and `trace.jsonl` all match, because the
 manifest `created_at` defaults to a reproducible instant (SOURCE_DATE_EPOCH-style,
 never the wall clock). Pass `--created-at` (or set `$SOURCE_DATE_EPOCH`) to pin a
-real timestamp when you want one. Run a common test case by name, no file
+real manifest timestamp when you want one. The scripted trace always uses the
+Unix epoch for `created_at`; it is not a recording time.
+Run a common test case by name, no file
 authoring:
 
 ```bash

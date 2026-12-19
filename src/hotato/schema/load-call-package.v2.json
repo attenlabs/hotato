@@ -9,7 +9,7 @@
     "schema": {"const": "hotato.load-call-package.v2"},
     "stage": {"type": "string", "minLength": 1},
     "index": {"type": "integer", "minimum": 0},
-    "provider": {"enum": ["local", "twilio", "vapi", "retell"]},
+    "provider": {"enum": ["local", "twilio", "vapi", "retell", "telnyx"]},
     "call_id_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
     "workload_plan_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "call_spec_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},

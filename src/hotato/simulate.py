@@ -428,8 +428,9 @@ def render(scenario: Dict[str, Any], seed: int) -> Dict[str, Any]:
     trace = {
         "schema": VOICE_TRACE_SCHEMA,
         "created_by": _CREATED_BY,
-        # NO wallclock created_at on this deterministic path: the trace file is
-        # byte-stable for a fixed (scenario, seed).
+        # voice_trace.v1 requires created_at. This is scripted, not a capture:
+        # use the fixed replay epoch regardless of the manifest's mint time.
+        "created_at": _epoch_to_iso(_DEFAULT_SOURCE_DATE_EPOCH),
         "call_id": None,
         "deployment": {"stack": "scripted-sim", "agent_id": None,
                        "git_sha": None, "config_hash": None},
@@ -540,7 +541,7 @@ def run_scripted(
     ``hotato.conversation.v1`` artifact, returning the manifest (origin
     ``kind="simulated"``). ``created_at`` defaults to now (UTC) when omitted --
     pass it for a byte-reproducible manifest; the transcript/trace are byte-
-    stable regardless, since no timestamp enters them (a SEEDED REPLAY is
+    stable regardless, since no wall clock enters them (a SEEDED REPLAY is
     byte-identical)."""
     render_result = render(scenario, seed)
     if created_at is None:
@@ -1139,7 +1140,7 @@ def run_matrix(
     before the summary is built. The returned summary is therefore byte-identical
     regardless of ``max_workers`` or worker completion order. The WRITTEN
     conversation.v1 artifacts are byte-identical too: the transcript/trace carry
-    no timestamp, and the manifest ``created_at`` defaults to a reproducible
+    no wall-clock time, and the manifest ``created_at`` defaults to a reproducible
     instant (``SOURCE_DATE_EPOCH``-style, never the wall clock). Pass
     ``created_at`` (an ISO-8601 string) to pin the manifest timestamp explicitly;
     omit it for the reproducible default.

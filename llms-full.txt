@@ -8459,7 +8459,7 @@ An open stage does not queue work when its generator is saturated. It records a
 Closed stages keep a fixed number of calls in flight and start a replacement
 only after one finishes.
 
-The safety block is evaluated before a provider call. Twilio, Vapi, and Retell
+The safety block is evaluated before a provider call. Twilio, Vapi, Retell, and Telnyx
 workloads require a v2 plan with a positive per-call estimate, a positive total
 budget, and a non-empty destination allowlist. Omitting any one refuses the
 workload before the first provider request. Destination prefixes, a hard call
@@ -11681,7 +11681,9 @@ the deterministic caller renders, and each pins a fixed `seed`, so a fixed
 `conversation.json`, `transcript.json`, and `trace.jsonl` all match, because the
 manifest `created_at` defaults to a reproducible instant (SOURCE_DATE_EPOCH-style,
 never the wall clock). Pass `--created-at` (or set `$SOURCE_DATE_EPOCH`) to pin a
-real timestamp when you want one. Run a common test case by name, no file
+real manifest timestamp when you want one. The scripted trace always uses the
+Unix epoch for `created_at`; it is not a recording time.
+Run a common test case by name, no file
 authoring:
 
 ```bash
@@ -15459,7 +15461,7 @@ FILE: src/hotato/schema/output.v1.json
       "required": ["tool", "kind", "next"],
       "properties": {
         "tool": { "const": "hotato" },
-        "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents"] },
+        "kind": { "enum": ["init", "init-ci", "init-starter", "init-agents", "init-auto"] },
         "files": { "type": "array", "description": "each file written, skipped or planned" },
         "next": { "type": "array", "items": { "type": "string" }, "description": "the commands to run next" }
       }
