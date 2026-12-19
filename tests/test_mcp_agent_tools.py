@@ -544,20 +544,19 @@ def test_load_verify_of_a_missing_package_is_refused(chdir):
 
 def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir, monkeypatch):
     real = subprocess.Popen
-    children = []
+    children, waits = [], []
 
-    class BlockedChild(real):
+    class BlockedChild(real):  # already in its own process group when Popen returns
         def communicate(self, *args, timeout=None, **kwargs):
-            if timeout is not None:
-                assert timeout == 10
-                assert self.stdout.readline().strip() == "ready"
+            waits.append(timeout)
+            if len(waits) == 1:
                 raise subprocess.TimeoutExpired(self.args, timeout)
-            return super().communicate(*args, **kwargs)
+            return super().communicate(*args, timeout=timeout, **kwargs)
 
     def popen(cmd, *a, **k):
         if cmd[1:3] != ["-m", "hotato"]:
             return real(cmd, *a, **k)
-        code = "import threading; print('ready', flush=True); threading.Event().wait()"
+        code = "import threading; threading.Event().wait()"
         child = BlockedChild([sys.executable, "-c", code], *a, **k)
         children.append(child)
         return child
@@ -566,7 +565,7 @@ def test_a_long_run_that_overruns_is_stopped_and_its_process_group_is_gone(chdir
     try:
         out = guarded(call, "monitor", {"stack": "vapi", "timeout_sec": 10})
         child, = children
-        assert child.returncode is not None
+        assert waits == [10, 5] and child.returncode is not None
     finally:
         for proc in children:
             if proc.poll() is None:
@@ -718,3 +717,268 @@ def test_ui_start_names_the_missing_extra(tmp_path, monkeypatch):
         types.SimpleNamespace(name="ui", missing=lambda: ["uvicorn"]),))
     out = call("ui", {"dir": str(tmp_path / "c")})
     assert out["ok"] is False and "pip install 'hotato[ui]'" in out["stderr"]
+
+
+# --- stdio boundaries (no network or installed commands needed) ----------------
+
+def _rpc_stream(server, data, fragment=8192):
+    import io
+
+    class Fragments(io.BytesIO):
+        def readline(self, size=-1):
+            return super().readline(min(fragment, size) if size >= 0 else fragment)
+
+    out = io.BytesIO()
+    server.run(Fragments(data), out)
+    return [json.loads(line) for line in out.getvalue().splitlines()]
+
+
+def _request(rid, method="ping", **params):
+    return {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
+
+
+def _frame(value):
+    return json.dumps(value, ensure_ascii=False).encode() + b"\n"
+
+
+def test_stdio_fragments_invalid_frames_and_recovery():
+    from hotato import mcp_protocol as rpc
+    server = rpc.Server("test", "1")
+    ping = _frame(_request("café"))
+    assert _rpc_stream(server, ping, 1) == [{"jsonrpc": "2.0", "id": "café", "result": {}}]
+    invalid = [b'"\xff"', b' ' * (rpc.MAX_FRAME + 1) + ping.rstrip(), b'[' * 1200 + b']' * 1200,
+               b'[' * 80 + b']' * 80, b'NaN', b'1e999']
+    replies = _rpc_stream(server, b'\n'.join(invalid) + b'\n' + _frame(_request(7)))
+    assert [r["error"]["code"] for r in replies[:-1]] == [rpc.PARSE_ERROR] * len(invalid)
+    assert replies[-1]["id"] == 7 and replies[-1]["result"] == {}
+
+
+def test_stdio_ids_batches_and_notifications():
+    from hotato import mcp_protocol as rpc
+    server = rpc.Server("test", "1")
+    notice = {"jsonrpc": "2.0", "method": "ping"}
+    invalid = [_request(i) for i in (None, False, 1.5, [], {}, "x" * 300)]
+    batch = [notice, _request(1), _request(1), _request("1"), *invalid]
+    replies = _rpc_stream(server, _frame(notice) + _frame(batch) + _frame(_request(1)) + _frame(_request(2)))
+    assert len(replies) == 3 and len(replies[0]) == len(batch) - 1
+    first, duplicate, string, *bad = replies[0]
+    assert first["result"] == string["result"] == replies[-1]["result"] == {}
+    for refused in [duplicate, *bad, replies[1]]:
+        assert refused["id"] is None and refused["error"]["code"] == rpc.INVALID_REQUEST
+
+
+def test_stdio_tool_budget_and_failure_isolation():
+    from hotato import mcp_protocol as rpc
+    server = rpc.Server("test", "1")
+    seen = []
+
+    @server.tool()
+    def sample(text: str):
+        seen.append(text)
+        if text == "exit":
+            raise SystemExit(1)
+        if text == "exception":
+            raise ValueError("private-detail")
+        return {"text": "x" * rpc.MAX_OUTPUT}
+
+    data = _frame(_request(1, "initialize"))
+    for i, value in enumerate(("x" * 200000, "exit", "exception", "large"), 2):
+        data += _frame(_request(i, "tools/call", name="sample", arguments={"text": value}))
+    replies = _rpc_stream(server, data + _frame(_request(6)))
+    assert seen == ["exit", "exception", "large"]
+    assert "private-detail" not in str(replies)
+    assert all(r["result"]["isError"] for r in replies[1:-1])
+    assert replies[-1]["result"] == {}
+
+
+@pytest.fixture(scope="module")
+def mcp():
+    return mcp_server.build_server()
+
+
+@pytest.mark.parametrize("name,args", [
+    ("check", {"recording": "../call.wav"}), ("scan", {"dir": "../calls"}),
+    ("pin", {"from": "../events"}), ("prove", {"junit": "../junit.xml"}),
+    ("init", {"out": "../other"}), ("simulate", {"persona": "../p.json"}),
+    ("scenario", {"docs": ["../doc"], "out": "sc"}), ("judge", {"knowledge": "../k"}),
+    ("redteam", {"out": "../report", "chat_url": "http://localhost"}),
+    ("load", {"action": "caller_verify", "directory": "../package"}),
+    ("improve", {"contracts": "../c", "agent_a": "demo", "agent_b": "demo"}),
+    ("monitor", {"action": "alerts", "store": "../store"}), ("ui", {"watch": ["../reports"]}),
+])
+def test_workspace_boundary_for_each_registered_tool(mcp, chdir, monkeypatch, name, args):
+    def unexpected(*a, **kw):
+        pytest.fail("must refuse before running")
+    monkeypatch.setattr(mcp_server, "run", unexpected)
+    monkeypatch.setattr(mcp_tools, "call", unexpected)
+    out = mcp.tools[name](**args)
+    assert out["exit_code"] == 2 and "workspace" in out["stderr"]
+
+
+def test_workspace_files_defaults_and_links(mcp, chdir, tmp_path, monkeypatch):
+    from hotato import mcp_protocol as rpc
+    monkeypatch.setattr(mcp_server, "run", lambda *a: {"ok": True})
+    outside = tmp_path / "other"
+    outside.write_text("private")
+    local = chdir / "local"
+    local.write_text("ok")
+    (chdir / "link").symlink_to(outside)
+    (chdir / "folder").symlink_to(tmp_path, target_is_directory=True)
+    for path in [str(outside), "link", "folder/report", "~/report", "--unknown"]:
+        assert not mcp.tools["check"](recording=path)["ok"]
+    assert mcp.tools["check"](recording=str(local))["ok"]
+    links = rpc.resource_links([{"path": str(outside)}, {"path": "link"}, {"path": "local"}], ["path"])
+    assert [link["uri"] for link in links] == [local.as_uri()]
+    (chdir / "hotato-output").symlink_to(tmp_path, target_is_directory=True)
+    assert not mcp.tools["check"](demo=True)["ok"]
+    (chdir / "AGENTS.md").symlink_to(outside)
+    assert not mcp.tools["init"]()["ok"]
+
+
+def test_workspace_directory_file_kinds_and_size(mcp, chdir, monkeypatch):
+    monkeypatch.setattr(mcp_tools, "call", lambda *a: {"ok": True})
+    path = chdir / "incoming"
+    path.mkdir()
+    with (path / "file.json").open("wb") as f:
+        f.truncate(1024 ** 3)
+    assert not mcp.tools["scenario"](action="validate", path="incoming")["ok"]
+    assert not mcp.tools["judge"](transcript="incoming/file.json")["ok"]
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(chdir / "pipe")
+        assert not mcp.tools["judge"](transcript="pipe")["ok"]
+        os.mkfifo(chdir / "persona.json")
+        assert not mcp.tools["simulate"](out=".", persona={"name": "demo"})["ok"]
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("simulate", {"repetitions": 100000}), ("scenario", {"action": "from_prompt", "max": 100000, "out": "s"}),
+    ("monitor", {"action": "trends", "days": 100000}), ("monitor", {"stack": "vapi", "since": "9999d"}),
+    ("scan", {"limit": 100000}), ("load", {"command_timeout": 9000}), ("improve", {"variants": 5000}),
+    ("improve", {"mode": "tune", "rounds": 999}), ("simulate", {"timeout_sec": 9999}),
+    ("simulate", {"parallel": 1000}), ("ui", {"port": 65536}), ("judge", {"packs": ["x"] * 1000}),
+])
+def test_tool_work_budgets(mcp, chdir, monkeypatch, tool, args):
+    monkeypatch.setattr(mcp_tools, "call", lambda *a: {"ok": True})
+    monkeypatch.setattr(mcp_server, "run", lambda *a: {"ok": True})
+    assert not mcp.tools[tool](**args)["ok"]
+
+
+@pytest.mark.parametrize("name,args", [
+    ("check", {"extra_args": ["--other"]}), ("scan", {"extra_args": ["--api-key", "dummy"]}),
+    ("monitor", {"extra_args": ["--limit=1000000"]}), ("prove", {"replay_agent": "cmd:example"}),
+    ("prove", {"replay_agent": "wss://agent.example.org"}),
+    ("improve", {"proposer": "cmd:example"}), ("load", {"header_refs": ["Header=VAR"]}),
+    ("simulate", {"chat_url": "ftp://localhost"}), ("redteam", {"chat_url": "http://user@localhost"}),
+    ("load", {"target_ws": "https://localhost"}), ("simulate", {"chat_url": "http://other.localhost"}),
+    ("judge", {"model": "openai-compat:https://example.org/v1#m"}),
+])
+def test_server_operator_only_options(mcp, chdir, monkeypatch, name, args):
+    monkeypatch.setattr(mcp_server, "run", lambda *a: {"ok": True})
+    monkeypatch.setattr(mcp_tools, "call", lambda *a: {"ok": True})
+    assert not mcp.tools[name](**args)["ok"]
+
+
+def test_server_redacts_entire_envelope(mcp, chdir, monkeypatch):
+    monkeypatch.setenv("VAPI_API_KEY", "example-key-value")
+    monkeypatch.setenv("HOTATO_SLACK_WEBHOOK_URL", "https://example.org/alert-token")
+    message = "example-key-value hidden-phrase https://example.org/alert-token"
+    monkeypatch.setattr(mcp_tools, "call", lambda *a: {"ok": True, "command": message,
+                        "result": [{"text": message}], "stderr": message})
+    args = {"chat_url": "http://127.0.0.1", "must_not_say": ["hidden-phrase"]}
+    out = mcp.tools["redteam"](**args)
+    assert out["ok"] and not any(word in str(out) for word in message.split())
+
+
+def test_command_capture_limits(monkeypatch, chdir):
+    from hotato import cli, mcp_protocol
+    def verbose(argv):
+        print("x" * (mcp_protocol.MAX_OUTPUT + 1))
+        return 0
+    monkeypatch.setattr(cli, "main", verbose)
+    assert mcp_server.run_argv(["check"])["exit_code"] == 2
+    real = subprocess.Popen
+    def child(cmd, **kw):
+        assert kw["stdin"] == subprocess.DEVNULL
+        return real([sys.executable, "-c", "print('x' * 2000000)"], **kw)
+    monkeypatch.setattr(subprocess, "Popen", child)
+    out = mcp_tools._run_child(["judge"], {"send_alerts": False, "timeout": 10})
+    assert not out["ok"] and len(str(out)) < 500
+
+
+def test_mcp_offline_registered_calls_and_error_recovery(mcp, chdir):
+    frames = [_request(80, "initialize"),
+              _request(81, "tools/call", name="simulate", arguments={"persona": {"rate": 0.00001}}),
+              _request(82, "tools/call", name="simulate", arguments={"action": "list"}),
+              _request(83, "tools/call", name="init", arguments={"dry_run": True}),
+              _request(84, "tools/call", name="monitor", arguments={"days": 999999})]
+    replies = _rpc_stream(mcp, b''.join(_frame(m) for m in frames))
+    bad, listing, plan, budget = [r["result"] for r in replies[1:]]
+    assert bad["isError"] and "rate" in bad["content"][0]["text"]
+    assert listing["structuredContent"]["result"]["kind"] == "simulate-pack"
+    assert plan["structuredContent"]["result"]["kind"] == "init"
+    assert budget["isError"] and budget["structuredContent"]["exit_code"] == 2
+
+
+def test_operator_explicit_permissions_and_safe_extra_options(mcp, chdir, monkeypatch):
+    monkeypatch.setenv('HOTATO_MCP_COMMANDS', '["cmd:example"]')
+    monkeypatch.setattr(mcp_server, 'run', lambda *a: {"ok": True})
+    assert mcp.tools['prove'](replay_agent='cmd:example')['ok']
+    # The whole command must match: never a prefix, a suffix or a part of an entry.
+    for near in ('cmd:other', 'cmd:example x', 'cmd:example;touch f', 'cmd:example-two', 'cmd:exampl', 'cmd:', 'cmd:Example'):
+        for tool, args in (('prove', {'replay_agent': near}),
+                           ('improve', {'contracts': 'c', 'agent_a': near, 'agent_b': 'demo'}),
+                           ('improve', {'contracts': 'c', 'agent_a': 'demo', 'agent_b': 'demo', 'proposer': near})):
+            out = mcp.tools[tool](**args)
+            assert not out['ok'] and 'HOTATO_MCP_COMMANDS' in out['stderr'], (tool, near)
+    assert mcp.tools['check'](extra_args=['--onset', '3', '--expect', 'yield'])['ok']
+    monkeypatch.setenv(mcp_tools.REMOTE_ENV, '1')
+    assert mcp.tools['prove'](replay_agent='wss://example.org/agent')['ok']
+
+
+def test_metrics_plugins_run_only_when_the_operator_lists_them(mcp, chdir, monkeypatch, tmp_path_factory):
+    """A plugin is Python that hotato imports, so a path alone must never run one."""
+    outside = tmp_path_factory.mktemp("outside")
+    ran = outside / "ran"
+    code = f"open({str(ran)!r}, 'w').close()\n"
+    (chdir / "plug.py").write_text(code)
+    (outside / "plug.py").write_text(code)
+    (chdir / "t.json").write_text('[{"role": "agent", "text": "hello"}]')
+    (chdir / "a.json").write_text(json.dumps({"version": 1, "assertions": [
+        {"id": "m", "kind": "custom", "metric": "absent"}]}))
+
+    def judge(path):
+        return mcp.tools["judge"](action="assert", assertions="a.json", transcript="t.json", metrics=[path])
+    far = str(outside / "plug.py")
+    for listed in (None, "{bad", "{}", "[]", '["plug.py"]', '["metrics:plug"]', '["metrics:./plug.py"]'):
+        if listed is not None:
+            monkeypatch.setenv("HOTATO_MCP_COMMANDS", listed)
+        out = judge("plug.py")
+        assert out["exit_code"] == 2 and "HOTATO_MCP_COMMANDS" in out["stderr"] and not ran.exists(), listed
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", json.dumps(["metrics:plug.py", "metrics:" + far]))
+    out = judge(far)
+    assert out["exit_code"] == 2 and "workspace" in out["stderr"] and not ran.exists()
+    judge("plug.py")
+    assert ran.exists()  # listed by the operator: the plugin loads
+
+
+def test_a_malformed_operator_list_stops_only_the_calls_that_need_it(mcp, chdir, monkeypatch):
+    (chdir / "t.json").write_text('[{"role": "agent", "text": "hello"}]')
+    (chdir / "a.json").write_text(json.dumps({"version": 1, "assertions": [
+        {"id": "p", "kind": "phrase", "regex": "hello"}]}))
+    monkeypatch.setenv("HOTATO_MCP_COMMANDS", "{bad")
+    call = {"action": "assert", "assertions": "a.json", "transcript": "t.json"}
+    assert mcp.tools["judge"](**call)["exit_code"] == 0
+    out = mcp.tools["judge"](**call, metrics=["plug.py"])
+    assert out["exit_code"] == 2 and "not valid JSON" in out["stderr"]
+    out = mcp.tools["prove"](replay_agent="cmd:example")
+    assert out["exit_code"] == 2 and "not valid JSON" in out["stderr"]
+
+
+def test_mcp_session_and_batch_limits(monkeypatch):
+    from hotato import mcp_protocol as rpc
+    monkeypatch.setattr(rpc, 'MAX_REQUESTS', 1)
+    server = rpc.Server('test', '1')
+    data = _frame([_request(1)] * (rpc.MAX_BATCH + 1)) + _frame(_request(1)) + _frame(_request(2))
+    batch, ok, end = _rpc_stream(server, data)
+    assert batch['error']['code'] == end['error']['code'] == rpc.INVALID_REQUEST
+    assert ok['result'] == {}

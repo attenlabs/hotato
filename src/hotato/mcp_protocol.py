@@ -65,6 +65,11 @@ UNSUPPORTED_PROTOCOL_VERSION = -32022
 # lists are fixed for the life of the process.
 LIST_TTL_MS = 300_000
 _MAX_LINKS = 16
+MAX_FRAME = 1024 * 1024
+MAX_OUTPUT = 1024 * 1024
+MAX_ARGUMENTS = 128 * 1024
+MAX_BATCH = 16
+MAX_REQUESTS = 65536
 
 
 class RpcError(Exception):
@@ -81,6 +86,50 @@ def _error(rid, code: int, message: str, data: Any = None) -> dict:
 
 
 # --- JSON helpers --------------------------------------------------------------
+
+def _lines(stream):
+    """Yield one bounded binary frame (None for a discarded line), even on short reads."""
+    buf = bytearray()
+    oversized = False
+    while True:
+        part = stream.readline(65536)
+        if not part and not buf and not oversized:
+            return
+        end = part.endswith(b"\n")
+        if end:
+            part = part[:-1]
+        if len(buf) + len(part) > MAX_FRAME:
+            oversized = True
+        if not oversized:
+            buf.extend(part)
+        if end or not part:
+            yield None if oversized else bytes(buf)
+            buf.clear()
+            oversized = False
+
+
+def _number(text):
+    n = float(text)
+    if not math.isfinite(n):
+        raise ValueError("non-finite number")
+    return n
+
+
+def _integer(text):
+    if len(text) > 64:
+        raise ValueError("integer too long")
+    return int(text)
+
+
+def _check_shape(value, depth=0):
+    if depth > 48:
+        raise ValueError("JSON too deeply nested")
+    if isinstance(value, (dict, list)):
+        if len(value) > 4096:
+            raise ValueError("too many JSON items")
+        for child in value.values() if isinstance(value, dict) else value:
+            _check_shape(child, depth + 1)
+
 
 def jsonable(value: Any) -> Any:
     """``value`` as strict JSON data: tuples become lists, a non-finite float
@@ -130,7 +179,7 @@ def validate(schema: Any, value: Any, path: str = "$") -> List[str]:
             return [f"{path}: expected {' or '.join(names)}, got {_type_name(value)}"]
     problems: List[str] = []
     if "enum" in schema and value not in schema["enum"]:
-        problems.append(f"{path}: must be one of {schema['enum']}, got {value!r}")
+        problems.append(f"{path}: must be one of {schema['enum']}")
     if _is_type(value, "number"):
         if "minimum" in schema and value < schema["minimum"]:
             problems.append(f"{path}: must be >= {schema['minimum']}, got {value}")
@@ -147,6 +196,8 @@ def validate(schema: Any, value: Any, path: str = "$") -> List[str]:
                 problems.append(f"{path}: missing required property {req!r}")
         extra = schema.get("additionalProperties", True)
         for key, item in value.items():
+            if len(problems) >= 16:
+                break
             if key in props:
                 problems.extend(validate(props[key], item, f"{path}.{key}"))
             elif extra is False:
@@ -155,7 +206,11 @@ def validate(schema: Any, value: Any, path: str = "$") -> List[str]:
             elif isinstance(extra, dict):
                 problems.extend(validate(extra, item, f"{path}.{key}"))
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            return [f"{path}: too many items"]
         for i, item in enumerate(value):
+            if len(problems) >= 16:
+                break
             problems.extend(validate(schema["items"], item, f"{path}[{i}]"))
     if isinstance(schema.get("anyOf"), list):
         if all(validate(s, value, path) for s in schema["anyOf"]):
@@ -171,7 +226,7 @@ def _coerce(schema: dict, value: Any) -> Any:
     t = schema.get("type")
     text = value.strip()
     try:
-        if t == "integer" and text.lstrip("-").isdigit():
+        if t == "integer" and len(text) <= 64 and text.lstrip("-").isdigit():
             return int(text)
         if t == "number":
             number = float(text)
@@ -275,7 +330,8 @@ def resource_links(payload: Any, keys: Iterable[str], *, limit: int = _MAX_LINKS
     string under one of ``keys`` (searched a few levels deep) that is an
     existing regular file, once each, as a ``file://`` URI."""
     import mimetypes
-    from pathlib import Path
+
+    from .mcp_limits import workspace_path
 
     keys = set(keys)
     found: List[str] = []
@@ -285,6 +341,8 @@ def resource_links(payload: Any, keys: Iterable[str], *, limit: int = _MAX_LINKS
             return
         if isinstance(node, dict):
             for k, v in node.items():
+                if len(found) >= limit:
+                    break
                 if k in keys and isinstance(v, str) and v:
                     found.append(v)
                 elif isinstance(v, (dict, list)):
@@ -296,11 +354,14 @@ def resource_links(payload: Any, keys: Iterable[str], *, limit: int = _MAX_LINKS
     walk(payload, 0)
     links, seen = [], set()
     for value in found:
-        real = os.path.realpath(os.path.expanduser(value))
-        if real in seen or not os.path.isfile(real):
+        try:
+            real = workspace_path(value)
+        except (OSError, ValueError):
+            continue
+        if real in seen or not real.is_file():
             continue
         seen.add(real)
-        link = {"type": "resource_link", "uri": Path(real).as_uri(),
+        link = {"type": "resource_link", "uri": real.as_uri(),
                 "name": os.path.basename(real)}
         mime = mimetypes.guess_type(real)[0]
         if mime:
@@ -346,6 +407,7 @@ class Server:
         self.prompts: Dict[str, Tuple[dict, Callable[[dict], List[dict]]]] = {}
         self.legacy_version: Optional[str] = None
         self._write_lock = threading.Lock()
+        self._ids: set = set()
 
     # -- registration
     def tool(self, name: Optional[str] = None, description: Optional[str] = None, **meta):
@@ -416,6 +478,9 @@ class Server:
             return _error(None, INVALID_REQUEST, "a JSON-RPC message must be an object")
         rid = msg.get("id")
         method = msg.get("method")
+        if "id" in msg and (type(rid) not in (int, str)
+                            or isinstance(rid, str) and len(rid) > 256):
+            return _error(None, INVALID_REQUEST, "invalid request id")
         if not isinstance(method, str):
             if "result" in msg or "error" in msg:
                 return None
@@ -424,6 +489,11 @@ class Server:
             return None  # notifications/initialized, notifications/cancelled, ...
         if msg.get("jsonrpc") != "2.0":
             return _error(rid, INVALID_REQUEST, 'jsonrpc must be "2.0"')
+        if rid in self._ids:
+            return _error(None, INVALID_REQUEST, "duplicate request id")
+        if len(self._ids) >= MAX_REQUESTS:
+            return _error(None, INVALID_REQUEST, "request limit reached; reconnect")
+        self._ids.add(rid)
         params = msg.get("params")
         if params is None:
             params = {}
@@ -434,8 +504,8 @@ class Server:
                     "result": self._dispatch(method, params, notify)}
         except RpcError as exc:
             return _error(rid, exc.code, exc.message, exc.data)
-        except Exception as exc:  # noqa: BLE001 - never kill the server on one request
-            return _error(rid, INTERNAL_ERROR, f"internal error: {exc}")
+        except (Exception, SystemExit):
+            return _error(rid, INTERNAL_ERROR, "internal error")
 
     def _version_for(self, method: str, meta: dict) -> Tuple[str, bool]:
         requested = meta.get(META_VERSION)
@@ -517,8 +587,8 @@ class Server:
     def _invoke(self, spec: ToolSpec, args: dict) -> Any:
         try:
             return spec.fn(**args)
-        except Exception as exc:  # noqa: BLE001 - a tool failure is a tool result
-            return self.error_payload(f"{spec.name} failed: {exc}")
+        except (Exception, SystemExit):
+            return self.error_payload(f"{spec.name} failed")
 
     def _call_tool(self, params: dict, version: str, meta: dict, notify) -> dict:
         name = params.get("name")
@@ -531,6 +601,8 @@ class Server:
         if not isinstance(args, dict):
             payload = self.error_payload(
                 f"{spec.name}: arguments must be a JSON object")
+        elif len(json.dumps(args, allow_nan=False)) > MAX_ARGUMENTS:
+            payload = self.error_payload(f"{spec.name}: arguments too large")
         else:
             args, problems = prepare_arguments(spec.input_schema, args)
             if problems:
@@ -541,8 +613,15 @@ class Server:
                     spec, args, meta.get("progressToken"), notify, version)
         if not isinstance(payload, dict):
             payload = {"result": payload}
-        data = jsonable(payload)
-        result = {"content": [{"type": "text", "text": json.dumps(data)}],
+        try:
+            data = jsonable(payload)
+            text = json.dumps(data)
+            if len(text) > MAX_OUTPUT:
+                raise ValueError
+        except (ValueError, RecursionError):
+            data = self.error_payload(f"{spec.name}: invalid or oversized result")
+            text = json.dumps(data)
+        result = {"content": [{"type": "text", "text": text}],
                   "isError": data.get("ok") is False}
         if version >= "2025-06-18":
             result["structuredContent"] = data
@@ -640,7 +719,13 @@ class Server:
         out = stdout if stdout is not None else sys.stdout.buffer
 
         def write(obj: Any) -> None:
-            data = (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
+            try:
+                data = (json.dumps(obj, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+                if len(data) > 4 * MAX_OUTPUT:
+                    raise ValueError
+            except (TypeError, ValueError, RecursionError):
+                rid = obj.get("id") if isinstance(obj, dict) else None
+                data = (json.dumps(_error(rid, INTERNAL_ERROR, "invalid or oversized reply")) + "\n").encode()
             with self._write_lock:
                 out.write(data)
                 out.flush()
@@ -648,21 +733,22 @@ class Server:
         def notify(method: str, params: dict) -> None:
             write({"jsonrpc": "2.0", "method": method, "params": params})
 
-        while True:
-            raw = inp.readline()
-            if not raw:
-                return
-            line = raw.strip()
-            if not line:
+        for raw in _lines(inp):
+            if raw is None:
+                write(_error(None, PARSE_ERROR, "frame too large"))
+                continue
+            if not raw.strip():
                 continue
             try:
-                msg = json.loads(line)
-            except ValueError:
+                msg = json.loads(raw.decode("utf-8"), parse_constant=_number,
+                                 parse_float=_number, parse_int=_integer)
+                _check_shape(msg)
+            except (ValueError, RecursionError):
                 write(_error(None, PARSE_ERROR, "parse error: not valid JSON"))
                 continue
             if isinstance(msg, list):  # a 2025-03-26 batch
-                if not msg:
-                    write(_error(None, INVALID_REQUEST, "empty batch"))
+                if not msg or len(msg) > MAX_BATCH:
+                    write(_error(None, INVALID_REQUEST, "empty or oversized batch"))
                     continue
                 replies = [r for r in (self.handle(m, notify) for m in msg) if r is not None]
                 if replies:

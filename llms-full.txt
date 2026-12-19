@@ -4486,14 +4486,35 @@ and alerts (`send_alerts=true`) stay off until the operator turns them on, and l
 runs stop after `timeout_sec`.
 Install: `uvx hotato-mcp` (or `uvx --from hotato hotato-mcp`).
 
-Each tool takes the command's main flags as JSON properties (plus
-`extra_args`, a list of further CLI words), runs the command in-process with
-`--format json`, and returns `{ok, exit_code, command, result, stderr}`.
+Each tool takes the command's main flags as JSON properties. `extra_args`
+accepts only the additional flags listed in the tool schema, not arbitrary CLI
+words. Short commands run in-process, long commands as children. The server
+returns `{ok, exit_code, command, result, stderr}` with known secrets masked.
 `result` is the command's JSON output (keys in
 `src/hotato/schema/output.v1.json`). The outer `exit_code` is the command's
 process status. `ok` is false only on exit 2. For bad input `result` can be
 an error (`src/hotato/schema/error.v1.json`). For a completed but unjudged
 moment it can be a score with its own `result.exit_code`, described below.
+
+For MCP, use a dedicated working directory. Named paths must stay under
+it; `..`, home expansion, symlinks and special files are refused. Absolute
+paths inside it work. Preflight checks at most 4096 entries, 512 MiB total,
+8 MiB per ordinary file or 256 MiB for recognized media and ONNX files.
+This includes existing output trees. Use the CLI for larger jobs. This is
+not a sandbox: use trusted workspace contents, local services, configured
+stores and commands. Don't let other users change the tree during a run.
+`cmd:` agent and proposer values must match an entry in the operator's
+`HOTATO_MCP_COMMANDS` JSON array of complete `cmd:` strings. A `metrics`
+plugin runs Python, so list it there too, as `metrics:PATH` with the path
+exactly as the call gives it, inside the working directory. Selecting
+environment variables for load-test headers requires the CLI.
+
+The tool schemas give count and timeout limits. `since` covers at most
+366 days. Each UTF-8 JSON line is limited to 1 MiB, 48 levels and 16
+batch members. Use unique integer or string request IDs (strings up to
+256 characters), and reconnect after 65536 requests. Budget 128 KiB for
+serialized arguments and 1 MiB for serialized tool output. A refusal for
+excess output does not roll back files or other effects.
 
 ## Exit codes and errors
 
