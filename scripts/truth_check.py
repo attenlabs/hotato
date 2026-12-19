@@ -596,7 +596,7 @@ def step_summary(results, path):
     finally:
         sys.path.pop(0)
 
-    with open(path, "a", encoding="utf-8") as fh:
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
         fh.write("## Truth check\n\n| check | result | reason |\n|---|---|---|\n")
         for r in results:
             fh.write(f"| {text(r.name)} | {text(r.status)} | {text(r.reason)} |\n")

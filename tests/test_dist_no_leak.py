@@ -327,7 +327,9 @@ def test_bad_paths_even_when_tracked(tmp_path, suffix, name):
     path = _archive(tmp_path, suffix, [(name, b"public")])
     tracked = {name, name.partition("/")[2]}
     hits = scanner._check_archive(path, tracked)
-    assert hits and name in hits[0] and "UNTRACKED" not in hits[0]
+    # zipfile turns the running system's own separator into "/" (Windows: a backslash).
+    shown = name.replace(os.sep, "/")
+    assert hits and shown in hits[0] and "UNTRACKED" not in hits[0]
 
 
 @pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
