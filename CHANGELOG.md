@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+### Fixed
+- `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
+- `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.
+- A missing suite recording or refused mono separation now selects
+  `schema_version: "2"` for the run. Validate with `envelope.v2.json`:
+  unmeasured verdict readings are required nulls, not a hold or zero
+  talk-over. The frozen v1 schema and previously valid scores are unchanged.
+  Strict v1-only readers still reject these runs. See [the API](docs/API.md#the-envelope).
+- Reports, timing assertions and exports distinguish unjudged inputs from
+  measured failures. Incomplete CSV exports append `scorable`. Refused events
+  do not enter pooled timing statistics or produce a pass rate by themselves.
+- The public contact address is now contact@hotato.dev (security reports, conduct reports, access requests).
+
 ## [2.8.0](https://github.com/attenlabs/hotato/compare/v2.7.0...v2.8.0) (2026-12-17)
 
 **Read this before you update a CI job.** A recording that cannot be judged, because both channels carry the same signal, the caller is silent or nothing can be measured, could pass in some commands and was refused in others. These commands now agree. A build that was green only because of such a recording turns red, and the output names the recording.

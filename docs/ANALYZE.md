@@ -55,7 +55,7 @@ hotato analyze ./recordings --format json
 
 Prints the ranked candidates and their metadata (source file, timestamp,
 kind, salience, measured durations, audio/timeline window) to stdout,
-capped by `--top`. `--out FILE` also writes the full ranked JSON.
+capped by `--top`. `--out FILE` writes the same JSON. Use `--top 0` for all candidates.
 
 ## Framing
 
@@ -64,9 +64,11 @@ number, not a verdict on intent. Energy sounds the same whether a caller
 said "mhm" or "stop," so you decide and label the moments that matter:
 
 ```bash
-hotato pin --stereo <call>.wav --onset <t> \
-    --expect yield|hold --id found-moment-001 --out tests/hotato
+hotato pin --stereo call.wav --onset 2.4 \
+    --expect yield --id found-moment-001 --out tests/hotato
 ```
+
+Substitute your recording and onset. Use `--expect hold` for a backchannel.
 
 Non-dual-channel or unreadable files land in a "Skipped files" section
 with their reason (a mono mix can't attribute talk-over), and the run
@@ -84,7 +86,7 @@ continues.
 | `--min-gap` | 2.0 | minimum response gap (seconds) to surface as a candidate |
 | `--caller-channel` / `--agent-channel` | 0 / 1 | channel assignment |
 | `--format` | `html` | `html` (dashboard) or `json` (ranked candidates) |
-| `--out` | `hotato-analyze.html` | where to write the dashboard, or the JSON |
+| `--out` | `hotato-analyze.html` for HTML; stdout only for JSON | where to write the dashboard or a copy of the JSON |
 | `--no-open` | off | do not launch a browser for the dashboard |
 
 ## Exit codes

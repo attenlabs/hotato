@@ -13,7 +13,7 @@ Built by **composition**, adding only a per-stack webhook parser:
 parse the webhook payload   ->  extract the call id / recording locator
 fetch the recording         ->  hotato.capture (the SAME fetch the adapters use)
 scan for candidates         ->  hotato.scan (no labels, no verdict)
-write a candidate report     ->  JSON always; --out an HTML report (optional)
+write a candidate report     ->  text by default; --format json for JSON; --out for HTML
 ```
 
 ## How it runs
@@ -27,13 +27,9 @@ write a candidate report     ->  JSON always; --out an HTML report (optional)
 ## Contract
 
 ```
-hotato ingest --stack {vapi|retell|twilio|livekit|pipecat} \
-    (--event PAYLOAD.json | --call-id ID | --recording-sid RE...) \
-    [--out report.html] [--format text|json] [--allow-mono] [--top N] [--min-gap S]
-
-hotato ingest --stack deepgram --event EVENTS.jsonl \
-    (--stereo CALL.wav | --caller CALLER.wav --agent AGENT.wav) \
-    [--keep DIR] [--out report.html] [--format text|json] [--top N] [--min-gap S]
+hotato ingest --stack vapi --event PAYLOAD.json --out report.html --format json --top 5 --min-gap 2
+hotato ingest --stack deepgram --event EVENTS.jsonl --stereo CALL.wav --keep calls/
+hotato ingest --stack deepgram --event EVENTS.jsonl --caller CALLER.wav --agent AGENT.wav
 ```
 
 - **Exit 0** -- ran (candidates reported, possibly zero).
@@ -41,7 +37,7 @@ hotato ingest --stack deepgram --event EVENTS.jsonl \
   recording, for example, which can't attribute overlap to caller vs
   agent). Never a pass/fail.
 
-`--format` controls stdout (`text` listing, or `json` candidates capped by
+`--format` controls stdout (`text` listing by default, or `json` candidates capped by
 `--top`). `--out` additionally writes an HTML report with every
 candidate. A webhook payload is **untrusted DATA**: `ingest` reads only
 the named locator fields.
@@ -162,6 +158,6 @@ See [BAD-CALL-TO-CI.md](BAD-CALL-TO-CI.md) for the full loop.
 
 Discovery needs one party per channel to attribute overlap. `--allow-mono`
 (or `HOTATO_ALLOW_MONO=1`) lets the *fetch* pull a mono-only recording on
-retell/twilio (matching `hotato scan --from`), but a mono mix still reports
+Retell/Twilio for `ingest` (unlike `scan --from` on those stacks), but a mono mix still reports
 **not-scorable** (exit 2): overlap can't split between caller and agent.
 Record dual-channel for candidates.

@@ -56,7 +56,7 @@ refund-cutoff-001.hotato/
   source/
     call_metadata.json               # redacted-by-default: stack, category, expect
     stack_config_snapshot.json       # placeholder until populated by hand
-  policy/verify.yaml                 # the SAME subset `hotato prove --policy` reads
+  policy/verify.yaml                 # the saved policy for verification
   reports/
     initial.html                     # the full scored report at creation time
     after.html                       # placeholder until a fix is re-captured and verified
@@ -79,6 +79,9 @@ hotato pin --promote candidates.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
+The scan stores the recording’s basename. Run `pin` from the recording
+directory, keep the WAV beside the JSON, or pass `--folder DIR` to `pin`.
+
 From a raw two-channel recording you already have:
 
 ```bash
@@ -91,9 +94,8 @@ Both forms wrap the SAME round-trip guarantee `hotato pin`
 gives: the moment is scored immediately, and a not-scorable input (the
 agent silent at the onset, an unreadable file, a bad channel map) is
 refused with a clear reason and exit code 2 -- no bundle is written. A
-single-channel (mono) recording passed as `--stereo` is rejected the
-same way `fixture create` rejects it: caller and agent cannot be told
-apart on one channel.
+single-channel (mono) recording passed as `--stereo` is rejected:
+caller and agent cannot be told apart on one channel.
 
 `--caller FILE --agent FILE` (two mono WAVs) is a third input form,
 scored and clipped identically.
@@ -146,15 +148,14 @@ Exit codes are the CI contract:
 | ---: | --- |
 | `0` | every contract passes |
 | `1` | at least one regressed (or is no longer scorable), or an embedded assertion deterministically FAILed (below -- it still counts toward this exit) |
-| `2` | usage error, empty directory, or corrupt `contract.json` |
+| `2` | usage error, empty directory, missing or corrupt `contract.json`, unreadable transcript or malformed assertions |
 
 `--junit` writes one `<testcase>` per contract; the workflow
 `hotato init starter` writes runs this on push, on PR, and weekly, and
 publishes the JUnit file as an artifact.
 
-Every text and HTML render of `verify` also prints, verbatim: *"This
-result re-measures stored evidence. It does not test the current
-agent."* A green CI run here means the evidence, policy, and scorer are
+By default `verify` re-measures stored evidence, not the current agent.
+A green CI run here means the evidence, policy, and scorer are
 still intact; checking today's deployed agent takes the fresh-recapture
 lane above. See
 [`docs/RECAPTURE.md`](RECAPTURE.md#claim-language-what-each-kind-of-evidence-lets-you-accurately-say)

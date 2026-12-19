@@ -181,6 +181,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="simulate",
+    exit_codes=((0, "simulation validated or chat completed"),
+                (1, "invalid simulation or scored matrix failure"),
+                (2, "bad input, missing extra, refused egress or withheld verdict")),
     help="render a scenario.v1 into deterministic origin=simulated conversation "
          "artifact(s); with --audio a voiced caller (a scripted caller; no live agent)",
     configure=configure,

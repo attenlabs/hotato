@@ -43,7 +43,7 @@ A failed check raises `AssertionError` with the measured numbers and the
 hotato turn-taking: 2 check(s) failed in greeting-and-question (run.hotato.wav, 20.00s)
   talk_over: 1.810s over the 0.815s limit at 1.19s -- overlap=1.81s  caller kept talking 1.96s
   dead_air: 6.140s over the 4.000s limit at 6.65s -- gap=6.14s  next agent onset 12.79s
-  inspect: hotato check run .hotato.wav
+  inspect: hotato check run.hotato.wav
 ```
 
 ## Pipecat Evals: one line around the run

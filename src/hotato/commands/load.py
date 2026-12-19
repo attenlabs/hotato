@@ -601,6 +601,9 @@ def _configure(parser: argparse.ArgumentParser) -> None:
 
 COMMAND = Command(
     name="load",
+    exit_codes=((0, "limits held, or package verified (verify only)"),
+                (1, "run failed a declared limit"),
+                (2, "refused, inconclusive or failed verification")),
     help="load-test a voice agent: concurrency, ramp, latency percentiles, failure rate",
     configure=configure,
     run=_load,

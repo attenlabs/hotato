@@ -16,14 +16,15 @@ How to read the tables:
 
 ## Runs entirely on your machine
 
-These open no connection of their own: `check` (without `--otel`), `pin`,
+These open no connection of their own: local `check` (without OTLP export, live config or hosted diarization), local `pin`,
 `prove` (without `--replay-agent`), `scan` on a folder, `init`, `dtmf`,
-`persona`, `scenario`, `suite run`, `mock` without `--host`, `doctor`, and
-`judge` with the default local model. The core imports only the Python
+`persona`, `scenario validate`, `suite run`, `mock init`, `mock calls` and
+`judge assert`. The core imports only the Python
 standard library.
 
-The model server is local by default. `llm.py` talks to Ollama or a llama.cpp
-server on `127.0.0.1` and refuses any other host.
+`mock serve` listens on `127.0.0.1` by default. `doctor` can probe a model
+server and `judge run` contacts one. The default is local; see the model
+opt-ins below.
 
 ## Reaches a service because that is the command's job
 
@@ -36,13 +37,13 @@ server on `127.0.0.1` and refuses any other host.
 | `candidate.py` | A Vapi assistant fetch when you bind a candidate with an assistant id and key | Off. One GET through `capture.py`. |
 | `importers/_common.py` | `import VENDOR --api` reads your tests from the vendor's API (Bluejay, Roark, Coval, Vapi, ElevenLabs, Cekura) with the key in its environment variable. | Off. Without `--api` the import reads a file you already hold and makes no call. GETs only, through `capture.py`; the key goes only to the vendor's API host or `--base-url` (https, or http to localhost) and is never printed. |
 | `ingest.py` | `hotato ingest --stack S --event PAYLOAD.json` | Off. It is not a server: you call it once per webhook event. It downloads the `recording_url` in an event only over http(s) and only when the host passes the private-host check (no private, loopback or metadata addresses) and, if `HOTATO_INGEST_ALLOWED_HOSTS` is set, is on that list. A LiveKit or Pipecat event reads a local file inside `HOTATO_INGEST_DIR`. |
-| `inspectcfg.py` | The hidden `plan --assistant-id` path that reads one Vapi or Retell assistant config (GET only) | Off. No public command starts it. |
+| `inspectcfg.py` | The `check --fix-plan RESULT --assistant-id ID` or `--agent-id ID` path that reads one Vapi or Retell assistant config (GET only) | Off unless requested. |
 | `monitor.py` | `monitor run --stack STACK` pulls new calls through `capture.py`. An alert goes out only when a rule fires and you set that destination. | A rule that names a channel with no destination is refused (exit 2) before the first cycle. |
 | `notify.py` | One POST per fired alert to a Slack, Teams, JSON webhook or PagerDuty destination: `--slack-webhook-url`, `--teams-webhook-url`, `--webhook-url`, `--pagerduty-routing-key`, or the matching `HOTATO_*` variable | Off. What leaves is the call id, rule id, score, incident kinds with timing numbers and a report path or link. Audio, credentials and transcript text stay out. A failed delivery never changes the exit code. |
 | `monitor.py` (email) | `--email-to` or `HOTATO_ALERT_EMAIL_TO`, with `HOTATO_SMTP_HOST` and `HOTATO_SMTP_FROM` set | Off. Every send upgrades to STARTTLS with a verified certificate before login, and a server without STARTTLS fails the delivery. `monitor test-alert` sends one labelled test per channel only when you run it. |
 | `telephony.py` | `load telephony run PLAN.json` with a Twilio, Vapi, Retell or Telnyx provider in the plan | Off. A plan with a real provider must declare its billable limits (calls, cost, allowed destinations). Credentials come from your environment. Fixed HTTPS origins, no redirects, no proxy. The `local` provider opens nothing. |
 | `call_runtime.py` | A SIPp target in a load plan | Loopback only. A remote target needs `allow_remote`, an IP allowlist and an acknowledgement in the plan. |
-| `websocket_transport.py`, `replay.py`, `replay_stacks.py` | `prove --replay-agent` or `pin --replay-agent` with a `ws://` or `wss://` target (LiveKit and Pipecat targets included) | A loopback target needs nothing. A remote target is refused unless you pass `--replay-allow-remote`. |
+| `websocket_transport.py`, `replay.py`, `replay_stacks.py` | `prove --replay-agent` or `contract verify --replay --agent` with a `ws://` or `wss://` target (LiveKit and Pipecat targets included) | A loopback target needs nothing. A remote target is refused unless you pass `--replay-allow-remote`. |
 | `replay_vapi.py`, `replay_hosted.py` | `contract verify --replay --agent vapi:<assistantId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one paid Vapi call per contract and sends the pinned caller audio to `api.vapi.ai` with your `VAPI_API_KEY` or `hotato connect vapi` key. `--replay-max-calls` (default 20) caps the calls. No redirects, no proxy. `HOTATO_VAPI_API_BASE` is accepted for loopback hosts only. |
 | `replay_elevenlabs.py`, `replay_hosted.py` | `contract verify --replay --agent elevenlabs:<agentId>` (also `prove --replay-agent`, `ab`) | Refused unless you pass `--replay-allow-remote`. Places one billed ElevenLabs conversation per contract and sends the pinned caller audio to `api.elevenlabs.io` (or the regional host you name in `HOTATO_ELEVENLABS_REGION`) with your `ELEVENLABS_API_KEY` or `hotato connect elevenlabs` key. Built from ElevenLabs' documentation and not run against a live account. `--replay-max-calls` (default 20) caps the calls of a whole run, `vapi:` and `elevenlabs:` together. No redirects, no proxy. `HOTATO_ELEVENLABS_API_BASE` is accepted for loopback hosts only. |
 | `livekit_session.py` | A `livekit:` replay target, or `load caller run` against a LiveKit room, with `hotato[livekit]` installed | Loopback unless `--replay-allow-remote` or `--allow-remote` is passed. |
@@ -57,14 +58,14 @@ server on `127.0.0.1` and refuses any other host.
 | `cloud_cli.py` | `hotato cloud push --url URL` (or `HOTATO_CLOUD_URL`) | Off. Posts results only to the team server you name. |
 | `state_adapter.py` | A library call to `load_state_adapter` with an `http` adapter or a `sql` adapter over a network DSN. No command does this: `suite run` uses the local mock. | The config must set `egress_opt_in: true`, or the load is refused before any connection. |
 | `drive.py` | A library call to `place_call_twilio`, `place_call_telnyx` or `place_call_vapi`, which places a real, billable call. No command calls it. | Refused before any request unless `HOTATO_DRIVE_OPT_IN=1` is set, and it needs real credentials. |
-| `integrations/otel.py`, `cli.py` | `check --otel`, `HOTATO_OTEL_EXPORT=1`, or `report.to_otel()` (`cli.py` only checks that the extra is installed) | Off. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never sends. One trace per call with incident kinds and timing numbers, never audio or transcript. See [`OTEL-EXPORT.md`](OTEL-EXPORT.md). |
+| `integrations/otel.py`, `cli.py` | `check WAV --otel`, `HOTATO_OTEL_EXPORT=1`, or `report.to_otel()` | Off. An `OTEL_EXPORTER_OTLP_ENDPOINT` on its own never sends. One trace per call with the file name, incident kinds and timing numbers, never audio or transcript. `check WAV --otel FILE --out report.html` reads a local trace instead. See [`OTEL-EXPORT.md`](OTEL-EXPORT.md). |
 
 ## The model endpoint
 
 | Module | Turned on by | Default |
 |---|---|---|
-| `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge --judge-egress-opt-in`. No proxy, no redirect to another host. |
-| `rubric.py` | `judge --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
+| `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge run --judge-egress-opt-in`. No proxy, no redirect to another host. |
+| `rubric.py` | `judge run --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 | `sim_test.py` | The caller and judge model of `generate --llm` and the simulated-call judge (`HOTATO_JUDGE_PROVIDER` of `openai`, `anthropic` or `gemini`) | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 
 ## Model downloads

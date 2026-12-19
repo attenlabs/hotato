@@ -1,7 +1,7 @@
 # Which channel is the caller
 
 A two-channel call recording has the caller on one channel and the agent on the
-other. No voice platform documents which is which, and a swapped recording
+other. Channel order can vary by platform and recording type. A swapped recording
 gives wrong answers without any error: a missed interruption reads as a
 talk-over, and a warning becomes a critical. This page says how hotato picks the
 caller channel, how to change it, and when it warns that a recording looks
@@ -13,7 +13,8 @@ swapped.
   **right** channel (channel 1).
 - `--caller-channel left|right` changes it (a channel number such as `0` or `1`
   also works). It is taken by `hotato check`, `hotato scan` (a folder and
-  `--stereo`) and every other command that reads a two-channel recording.
+  `--stereo`) and `hotato analyze`. For vendor pulls, apply the flag when
+  checking the downloaded file, not on `scan --from`.
 - `--caller-channel right` puts the agent on the left channel unless
   `--agent-channel` says otherwise.
 - A report made with a non-default mapping gets its own report id, and

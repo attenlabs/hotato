@@ -20,7 +20,7 @@ host it yourself, or Attention Labs hosts it where offered (see SECURITY.md).
 | Telemetry | none | [`SECURITY.md`](../SECURITY.md#posture-the-open-source-package) |
 | Where call data is processed | on your machine, in the files you point hotato at | [`EGRESS.md`](EGRESS.md) |
 | Network access | only from commands whose job is to reach a system you configured | [`EGRESS.md`](EGRESS.md) |
-| Audio leaving your machine | opt-in paths only: the hosted diarizer (library use, behind `egress_opt_in=True`) | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
+| Audio leaving your machine | opt-in paths include hosted diarization and remote replay | [`THREAT-MODEL.md`](THREAT-MODEL.md#three-guarantees) |
 | Build provenance | GitHub build-provenance attestation over the wheel, the sdist and the SBOMs | [Provenance](#provenance-and-sbom) |
 | Bill of materials | CycloneDX SBOM, one for the whole package and one per optional extra, attested in the publish workflow's `hotato-sbom` artifact | [Provenance](#provenance-and-sbom) |
 | Vulnerability reports | private, through the contact in `SECURITY.md`; acknowledged within 3 business days | [`SECURITY.md`](../SECURITY.md#reporting-a-vulnerability) |
@@ -53,18 +53,16 @@ system you named, or add a flag that does:
 | What you run | What it reaches | What leaves |
 |---|---|---|
 | `scan --from STACK`, `monitor run` | your voice platform's API | requests for your own recordings; audio comes back to your disk |
-| `inspect --stack vapi\|retell` | your voice platform's API, read only | a request for the assistant's turn-taking config |
-| `ingest` (a webhook worker you host) | inbound calls from your voice platform; outbound only to download the recording an event names | the download request |
-| `apply --clone --yes` | your voice platform's API | a request to create a staging copy of the assistant; without `--yes` it is a dry run |
-| `issue create --yes`, `pr create --yes` | GitHub, through your own `gh` login; without `--yes` they are dry runs | the issue or pull request you asked for |
+| `check WAV --from vapi --agent-id ID` | voice platform API | read-only configuration request |
+| `ingest` | recording provider | request to download a recording |
+| `prove --contracts DIR --replay-agent TARGET` | the replay target | pinned caller audio; hosted replay needs `--replay-allow-remote` |
 | `monitor run` alerts, `monitor test-alert` | the Slack, PagerDuty or webhook destination you set | call id, rule, agent, score, incident kinds and timing numbers, a report path or link; never audio, credentials or transcript text |
-| `--notify URL` on `sweep` or `fleet run` | the webhook you name | counts, top candidate moments (id, kind, timing numbers) and local artifact paths |
+| `check WAV --otel` | OTLP endpoint | recording file name, incident kinds and timing numbers |
 | `--notify URL` on `contract verify` | the webhook you name | pass and fail counts and the failing contracts' ids and timing numbers; no file paths |
-| `test run --state F` with an `http` or `sql` adapter | your own system of record; needs `egress_opt_in: true` in the state config | the lookup each state assertion needs |
 | `simulate --chat URL` | your chat agent; a non-local URL needs `--egress-opt-in` | the scripted caller turns |
-| `--judge-provider hosted`, or a non-local judge endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
-| the pyannoteai diarizer (library use) | the hosted diarization service; needs `egress_opt_in=True` | the mono recording |
-| placing a test call (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
+| `judge run --judge SPEC` with a non-local endpoint | the model endpoint you name; needs `--judge-egress-opt-in` | the transcript and the rubric criterion |
+| `--diarize --diarizer pyannoteai` | the hosted diarization service; needs `--egress-opt-in` | the mono recording |
+| placing a test call via the Python library (see [`DRIVE-A-CALL.md`](retired/DRIVE-A-CALL.md)) | your voice platform, which places a real call; needs credentials and an explicit opt-in | the call request; the recording comes back to your disk |
 
 Every credentialed endpoint is `https://` and certificate checks are never
 turned off. Standard proxy variables are honoured; `HOTATO_NO_PROXY=1` ignores
@@ -139,12 +137,11 @@ The release steps are listed in
 
 The full model is [`THREAT-MODEL.md`](THREAT-MODEL.md). Its three guarantees:
 
-1. **You apply every production change yourself.** `plan` and `patch` produce
-   a proposal; `apply` runs on a fresh staging clone and is a dry run by
-   default. No command pushes to production on its own.
-2. **Recordings stay on your machine.** Audio moves from your voice platform to
-   your disk only when you run `scan --from STACK`. The one exception
-   is the hosted diarizer (library use), which needs `egress_opt_in=True`.
+1. **You apply every production change yourself.** `check --fix-plan RESULT`
+   proposes changes. No command pushes them to production.
+2. **Local scoring needs no upload.** Vendor pulls download audio. Hosted
+   diarization and remote replay can send audio off-box with explicit opt-in.
+   See [EGRESS.md](EGRESS.md) for destinations and conditions.
 3. **A webhook payload is data, never code.** `ingest` reads a completed-call
    notification and scans the recording it names. Payload fields are never
    executed or used to choose what runs.

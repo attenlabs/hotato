@@ -105,6 +105,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="mock",
+    exit_codes=((0, "completed"),
+                (1, "expected tool not called"),
+                (2, "bad input")),
     help="a local mock server for the tools your agent calls during a simulated call",
     configure=configure,
     run=run,

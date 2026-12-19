@@ -34,6 +34,7 @@ SCHEMA_PATHS = (
     REPO_ROOT / "src" / "hotato" / "schema" / "reduction-certificate.v1.json",
     REPO_ROOT / "src" / "hotato" / "schema" / "counterexample.v1.json",
     REPO_ROOT / "src" / "hotato" / "schema" / "output.v1.json",
+    REPO_ROOT / "src" / "hotato" / "schema" / "envelope.v2.json",
     # Keep the original envelope schema last for stable consumer expectations.
     REPO_ROOT / "src" / "hotato" / "schema" / "envelope.v1.json",
 )

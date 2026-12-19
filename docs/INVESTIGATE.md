@@ -3,10 +3,10 @@
 Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
-turn each one into a signed, CI-ready contract.
+turn each one into a CI-ready contract (signed only with a signing key).
 
 ```bash
-hotato pin --promote <candidate_ref> --expect yield|hold
+hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 ```
 
 The one decision that stays with you: which candidate is a bug, and whether
@@ -21,28 +21,27 @@ hotato check call.wav --rank                        # a local WAV
 hotato check --rank --stack vapi --call-id abc123    # or pull live
 ```
 
-Give it a local `SOURCE` path, or `--stack`/`--call-id`, never both. Stacks:
-`vapi`, `twilio`, `retell`, `bland`, `elevenlabs`, `synthflow`, `millis`,
-`cartesia`. LiveKit and Pipecat capture in your own infra: run `hotato connect
+Give it a local `SOURCE` path, or `--stack`/`--call-id`, never both.
+`--stack` takes the [pull stacks](CONNECT.md), including Telnyx and the
+[additional adapters](INTEGRATIONS.md). LiveKit and Pipecat capture in your own infra: run `hotato connect
 --setup <name>` and pass the resulting WAV as `SOURCE`. `--allow-mono`
 accepts a mono/mixed recording, but a summed channel can't score separated
 candidates.
 
 Flags: `--min-gap` (min. gap in seconds to surface, default `2.0`), `--top`
-(candidates shown, default `10`, `0` = all), `--caller-channel` /
+(candidate limit, default `10`, `0` = all), `--caller-channel` /
 `--agent-channel`, `--state PATH` (default `.hotato/investigate-state.json`).
 
 ### What it reports
 
-```
-hotato check --rank: call.wav
-  capture origin: operator-asserted local file (call.wav)
-  input health: <trust recommendation>
-  verdict path: eligible (a labeled event here can carry a yield/hold verdict)
-  N candidate moment(s) (showing N):
-    [1] t=42.18s <kind>  <durations>
-        label: hotato pin --promote .hotato/investigate-state.json#1 --expect yield|hold
-  state remembered at: .hotato/investigate-state.json
+The text report highlights one candidate and prints its `pin` command,
+capture origin, input health and verdict status. Use the rank in that
+command: the highlighted moment need not be `#1`. `--all` shows the
+other candidates up to `--top`. JSON output also respects `--top`;
+the state file keeps every candidate.
+
+```bash
+hotato check call.wav --rank --all --top 0
 ```
 
 ## Capture origin: tracked every run
@@ -71,7 +70,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato analyze` / `hotato scan` use, so it's a
+written) in the same shape `hotato analyze` uses, so it's a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract
@@ -116,7 +115,7 @@ machine unless you pull it from your own stack
 
 `hotato pin`:
 
-- **`0`** -- a signed, CI-ready contract was written.
+- **`0`** -- a CI-ready contract (signed only with a signing key) was written.
 - **`2`** -- usage error (a bad `--expect`, a bad candidate ref, an
   unresolved source, an existing contract without `--force`), or not
   scorable.
