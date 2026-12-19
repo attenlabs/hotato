@@ -17,7 +17,6 @@ import math
 import socket
 import struct
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -28,10 +27,12 @@ from hotato import replay_elevenlabs as _el
 from hotato import replay_hosted as _hosted
 from hotato import websocket_transport as _ws
 
+from ._hang import guarded
 from .test_replay_vapi import (
     ASSISTANT,
     SR,
     FakeVapi,
+    _failure_clock,
     _recv_frame,
     _send_frame,
     _write_pin,
@@ -108,6 +109,7 @@ class FakeEleven:
         self.status_gets = 0
         self.pongs = []
         self.first_messages = []   # the type (or "audio") of what the caller sent, in order
+        self.close_seen = threading.Event()
         self.closed = 0
         self.received = bytearray()   # the caller's audio as pcm16 at the input rate
         self.chunks = 0
@@ -161,7 +163,10 @@ class FakeEleven:
         try:
             head = b""
             while b"\r\n\r\n" not in head:
-                head += conn.recv(4096)
+                part = conn.recv(4096)
+                if not part:
+                    return
+                head += part
             key = [ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n")
                    if ln.lower().startswith(b"sec-websocket-key")][0]
             acc = base64.b64encode(hashlib.sha1(key + _GUID.encode()).digest())
@@ -174,7 +179,6 @@ class FakeEleven:
             conn.close()
 
     def _talk(self, conn):
-        time.sleep(0.1)  # the client rejects frames pipelined with its handshake
         orate = _rate(self.out_fmt)
         per = orate // 50  # one 20 ms agent chunk
         st = {"heard": 0, "yielded": False, "k": 0, "id": 0, "sent": 0}
@@ -202,6 +206,11 @@ class FakeEleven:
                     and not st["yielded"]:
                 audio(chunk(k - 10))
 
+        # Do not pipeline metadata with the upgrade: wait for the client hello.
+        op, data = _recv_frame(conn)
+        if op != 0x1:
+            return
+        self.first_messages.append(json.loads(data).get("type"))
         if self.mode == "queued":
             send({"type": "queue_status", "queue_status_event": {"status": "waiting"}})
         if self.mode not in ("nometa", "queued"):
@@ -216,6 +225,7 @@ class FakeEleven:
             op, data = _recv_frame(conn)
             if op == 0x8:
                 self.closed += 1
+                self.close_seen.set()
                 return
             if op != 0x1:
                 continue
@@ -269,11 +279,9 @@ def el_env(monkeypatch, tmp_path):
         f.close()
 
 
-def _until(cond, sec=5.0):
-    end = time.monotonic() + sec
-    while not cond() and time.monotonic() < end:
-        time.sleep(0.02)
-    return cond()
+def _assert_closed(fake):
+    assert fake.close_seen.wait(120), "hang guard: no ElevenLabs close frame"
+    assert fake.closed == 1
 
 
 def _verify(pinned, tmp_path, *extra):
@@ -300,7 +308,7 @@ def test_fixed_agent_goes_green_and_records_provenance(pinned, tmp_path, el_env,
     assert doc["replay"]["target_kind"] == "elevenlabs" and doc["replay"]["pace"] == "realtime"
     # the documented request, with the key in xi-api-key only
     assert fake.requests == [(f"/v1/convai/conversation/get-signed-url?agent_id={AGENT}", KEY)]
-    assert _until(lambda: fake.closed == 1)  # the conversation was ended by closing the socket
+    _assert_closed(fake)  # the conversation was ended by closing the socket
     assert len(fake.received) == 2 * SR * 2  # the whole 2.0 s pin, 16 kHz s16le
     dumped = json.dumps(doc)
     assert KEY not in dumped and TOKEN not in dumped
@@ -405,7 +413,7 @@ def test_an_unknown_agent_format_is_refused_with_its_name(pinned, tmp_path, el_e
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False and bad in r["not_scorable_reason"]
     assert "does not handle" in r["not_scorable_reason"] or "not handle" in r["not_scorable_reason"]
-    assert _until(lambda: fake.closed == 1)  # the conversation is still ended
+    _assert_closed(fake)  # the conversation is still ended
 
 
 # --- one budget for the whole run -----------------------------------------------------------
@@ -595,11 +603,12 @@ def test_http_error_from_the_signed_url_request(pinned, tmp_path, el_env, capsys
     assert "HTTP 401" in r["not_scorable_reason"] and "Unknown agent" in r["not_scorable_reason"]
 
 
-def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys):
+def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys, monkeypatch):
+    waits = _failure_clock(monkeypatch, _el, drop=True)
     fake = el_env("drop")
-    t0 = time.monotonic()
-    assert _verify(pinned, tmp_path) == 1
-    assert time.monotonic() - t0 < 60  # a slow runner is not under test; the point is no hang
+    assert guarded(_verify, pinned, tmp_path) == 1
+    assert len(waits) == 16
+    assert fake.chunks == 16
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False
     assert "before the caller audio ended" in r["not_scorable_reason"] \
@@ -609,29 +618,53 @@ def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys):
     assert TOKEN not in json.dumps(r) and KEY not in json.dumps(r)
 
 
-def test_a_silent_socket_is_not_a_hang_and_is_ended(pinned, tmp_path, el_env, capsys):
+def _expire_metadata(monkeypatch, *, queued=False):
+    # First clock read starts the metadata window. Advance past its end
+    # only after the queue event, when present, reached the real reader.
+    seen = threading.Event()
+    note = _hosted.CallSession.note
+    now = 1000.0
+    started = False
+
+    def record(session, kind):
+        note(session, kind)
+        if kind == "queue_status":
+            seen.set()
+
+    def clock():
+        nonlocal started, now
+        if started:
+            if queued:
+                assert seen.wait(120), "hang guard: no queue notification"
+            now = 2000.0
+        started = True
+        return now
+
+    def connect(url, **kwargs):
+        return _ws.connect(url, clock=lambda: now, **kwargs)
+
+    monkeypatch.setattr(_hosted.CallSession, "note", record)
+    monkeypatch.setattr(_el, "_ws_connect", connect)
+    monkeypatch.setattr(_el, "_clock", clock)
+
+
+def test_a_silent_socket_is_not_a_hang_and_is_ended(pinned, tmp_path, el_env, capsys, monkeypatch):
     fake = el_env("nometa")
-    t0 = time.monotonic()
-    assert _verify(pinned, tmp_path, "--replay-timeout", "1") == 1
-    assert time.monotonic() - t0 < 60
+    _expire_metadata(monkeypatch)
+    assert guarded(_verify, pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False and "no conversation_initiation_metadata" in r["not_scorable_reason"]
-    assert _until(lambda: fake.closed == 1)
+    _assert_closed(fake)
 
 
 def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, el_env, capsys, monkeypatch):
     el_env("fixed")
     monkeypatch.setattr(_el, "_MAX_LATE_SEC", 0.25)
-    real, n = time.sleep, []
-
-    def stall_once(sec):
-        n.append(sec)
-        real(sec + (0.6 if len(n) == 20 else 0.0))
-
-    monkeypatch.setattr(_el, "_sleep", stall_once)
+    waits = _failure_clock(monkeypatch, _el, drop=False)
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
+    assert len(waits) == 20
     assert "behind real time" in json.dumps(r)
 
 
@@ -640,7 +673,7 @@ def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, el_env, capsys):
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False and "no audio" in r["not_scorable_reason"]
-    assert _until(lambda: fake.closed == 1)
+    _assert_closed(fake)
 
 
 def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys):

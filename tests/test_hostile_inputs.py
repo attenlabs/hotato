@@ -17,7 +17,6 @@ only guard the input surface.
 
 import os
 import struct
-import subprocess
 import sys
 import wave
 from importlib import resources
@@ -26,6 +25,7 @@ import pytest
 
 from hotato import cli
 from hotato.core import run_suite
+from tests._hang import run_process
 
 # --- fixture helpers ------------------------------------------------------
 
@@ -83,10 +83,10 @@ def test_exit_2_on_odd_byte_wav(tmp_path):
 # --- FIFO / named-pipe input (must refuse, never hang) --------------------
 #
 # Opening a FIFO for reading blocks at the OS level until a writer opens the
-# other end. Every test here uses a subprocess with an explicit ``timeout``
+# other end. CLI tests here use a subprocess with a hang guard
 # (mirroring how the original defect was reproduced: `timeout 5 hotato run
 # --stereo fifo.wav` hung with exit code 124) so that if the fix ever
-# regresses, the test FAILS with a clear TimeoutExpired instead of hanging
+# regresses, the test FAILS with a clear hang-guard message instead of hanging
 # the whole suite forever.
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"),
@@ -96,18 +96,11 @@ def test_fifo_stereo_input_is_refused_not_hung(tmp_path):
     actionable ValueError), never hang inside wave.open()."""
     fifo = tmp_path / "x.wav"
     os.mkfifo(str(fifo))
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "hotato", "check", str(fifo),
-             "--format", "json"],
-            capture_output=True, text=True, timeout=15,
-        )
-    except subprocess.TimeoutExpired:
-        pytest.fail(
-            "hotato hung reading a FIFO instead of refusing it cleanly "
-            "(reproduces the original defect: mkfifo + `hotato run` blocks "
-            "forever with zero output, zero error, zero traceback)"
-        )
+    proc = run_process(
+        [sys.executable, "-m", "hotato", "check", str(fifo),
+         "--format", "json"],
+        capture_output=True, text=True,
+    )
     assert proc.returncode == 2
     assert "not a regular file" in proc.stdout
 
@@ -121,14 +114,11 @@ def test_fifo_via_symlink_is_also_refused_not_hung(tmp_path):
     os.mkfifo(str(fifo))
     link = tmp_path / "link.wav"
     os.symlink(str(fifo), str(link))
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "hotato", "check", str(link),
-             "--format", "json"],
-            capture_output=True, text=True, timeout=15,
-        )
-    except subprocess.TimeoutExpired:
-        pytest.fail("hotato hung reading a symlink-to-FIFO instead of refusing it")
+    proc = run_process(
+        [sys.executable, "-m", "hotato", "check", str(link),
+         "--format", "json"],
+        capture_output=True, text=True,
+    )
     assert proc.returncode == 2
     assert "not a regular file" in proc.stdout
 
@@ -173,10 +163,10 @@ def test_fifo_scan_cli_is_refused_not_hung(tmp_path):
     not hang (the scan/analyze/loop commands bypassed core's guard before)."""
     fifo = tmp_path / "x.wav"
     os.mkfifo(str(fifo))
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "scan", "--stereo", str(fifo),
          "--format", "json"],
-        capture_output=True, text=True, timeout=20)
+        capture_output=True, text=True)
     assert proc.returncode == 2, (
         "hotato scan on a FIFO should exit 2, not hang "
         f"(rc={proc.returncode}, out={proc.stdout[:200]!r})")
@@ -286,11 +276,11 @@ def test_fifo_fleet_ingest_is_refused_not_hung(tmp_path):
     any wave.open; it must refuse a FIFO (exit 2), not hang (was exit 124)."""
     fifo = tmp_path / "rec.wav"
     os.mkfifo(str(fifo))
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "fleet", "ingest",
          "--home", str(tmp_path / "home"), "-w", "ws1", "--agent", "a1",
          str(fifo)],
-        capture_output=True, text=True, timeout=30)
+        capture_output=True, text=True)
     assert proc.returncode == 2, (
         f"fleet ingest on a FIFO should exit 2, not hang (rc={proc.returncode})")
 
@@ -311,9 +301,9 @@ def test_fifo_contract_pack_is_refused_not_hung(tmp_path):
     assert wavs, "expected a bundled wav to replace with a FIFO"
     os.remove(wavs[0])
     os.mkfifo(wavs[0])
-    proc = subprocess.run(
+    proc = run_process(
         [sys.executable, "-m", "hotato", "pin", "--pack", str(bundle)],
-        capture_output=True, text=True, timeout=30)
+        capture_output=True, text=True)
     assert proc.returncode != 124 and "not a regular file" in (
         proc.stdout + proc.stderr), (
         f"contract pack on a FIFO-audio bundle should refuse, not hang "

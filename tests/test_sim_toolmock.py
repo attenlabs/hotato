@@ -10,13 +10,15 @@ import pytest
 from hotato import cli
 from hotato.sim import toolmock as T
 
+from ._hang import local_response
+
 
 def _call(url, body=None, method="POST"):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with local_response(req) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())

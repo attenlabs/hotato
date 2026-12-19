@@ -98,19 +98,37 @@ def test_piper_timeout_is_bounded_and_secret_environment_is_not_inherited(
     executable = _executable(
         tmp_path / "piper",
         """
-import os, sys, time
+import os, sys, threading
 if os.environ.get("SHOULD_NOT_REACH_PIPER"):
     sys.stderr.write(os.environ["SHOULD_NOT_REACH_PIPER"])
-time.sleep(2)
+threading.Event().wait()
 sys.stdout.buffer.write(b"\\x00\\x00")
 """,
     )
+    from types import SimpleNamespace
+
+    from hotato import piper_tts
+
+    # A fast supervisor may kill the child before it executes any Python.
+    # Check the environment at creation rather than relying on its stderr.
+    launch = piper_tts.subprocess.Popen
+
+    def checked(*args, **kwargs):
+        assert "SHOULD_NOT_REACH_PIPER" not in kwargs["env"]
+        return launch(*args, **kwargs)
+
+    monkeypatch.setattr(piper_tts.subprocess, "Popen", checked)
+    ticks = iter([0.0, 0.04, 0.05])
+    waits = []
+    monkeypatch.setattr(piper_tts, "time", SimpleNamespace(
+        monotonic=lambda: next(ticks), sleep=waits.append))
     monkeypatch.setenv("SHOULD_NOT_REACH_PIPER", "private-token")
     with PiperCallerTTS(
         str(model), str(config), command=str(executable), timeout_seconds=0.05
     ) as tts:
         with pytest.raises(PiperTTSError, match="timeout") as caught:
             tts.synthesize("hello")
+    assert waits == [0.01]
     assert "private-token" not in str(caught.value)
 
 

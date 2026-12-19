@@ -12,7 +12,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 import pytest
 
@@ -20,6 +20,7 @@ from hotato import cli, llm, store
 from hotato import commands as _commands
 from hotato.sim import toolmock
 
+from ._hang import local_response
 from .test_judge_command import _Fake
 from .test_monitor import BARGE, Receiver
 from .test_monitor_sessions import _session
@@ -66,7 +67,7 @@ class _Agent(BaseHTTPRequestHandler):
         req = Request(type(self).tool_url + "/orders/lookup", method="POST",
                       data=json.dumps({"order_id": "A-1001"}).encode(),
                       headers={"Content-Type": "application/json"})
-        with urlopen(req, timeout=5) as resp:
+        with local_response(req) as resp:
             status = json.loads(resp.read())["status"]
         out = json.dumps({"text": f"Your order is {status}. (turn {turn['turn_index']})"}).encode()
         self.send_response(200)

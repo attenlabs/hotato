@@ -198,13 +198,14 @@ def test_all_needs_a_saved_connection_and_excludes_stack(tmp_path, monkeypatch):
 
 # --- 2. history backfill -------------------------------------------------------
 
-def test_history_start_forms():
+def test_history_start_forms(monkeypatch):
     import time
 
-    now = time.time()
-    assert abs(mon.history_start("7d") - (now - 7 * 86400)) < 5
-    assert abs(mon.history_start("90d") - (now - 90 * 86400)) < 5
-    assert abs(mon.history_start(None) - (now - 7 * 86400)) < 5   # the default
+    now = 1_800_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
+    assert mon.history_start("7d") == now - 7 * 86400
+    assert mon.history_start("90d") == now - 90 * 86400
+    assert mon.history_start(None) == now - 7 * 86400   # the default
     assert mon.history_start("2026-11-01") == 1_793_491_200.0
     assert mon.history_start("skip") is None
     for bad in ("soon", "2026-13-01", "2999-01-01", "7x"):
