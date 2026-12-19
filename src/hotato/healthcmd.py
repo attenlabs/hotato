@@ -134,6 +134,7 @@ def run_health(
     account_sid: Optional[str] = None,
     auth_token: Optional[str] = None,
     agent_id: Optional[str] = None,
+    allow_mono: bool = False,
 ) -> int:
     """Pull recent recordings for ``stack``, run the folder health aggregate
     over the download directory, and print the health output (Voice
@@ -153,10 +154,10 @@ def run_health(
     from . import scanfolder as _scanfolder
 
     stack = (stack or "").strip().lower()
-    if stack not in HEALTH_STACKS:
+    if stack not in _capture.PULL_STACKS:
         raise ValueError(
             f"{stack!r} has no health command; the platform health entries "
-            f"are: {', '.join(HEALTH_STACKS)}."
+            f"are: {', '.join(_capture.PULL_STACKS)}."
         )
     cutoff = _window_cutoff(last)
     overrides = {k: v for k, v in (("api_key", api_key),
@@ -179,7 +180,8 @@ def run_health(
     # autopsy's mono best-effort path (measured-confidence silence timing;
     # the scope line states what mono establishes). The stricter scoring
     # commands keep their own --allow-mono gate untouched.
-    allow_mono = stack in _capture.MONO_STACKS
+    allow_mono = stack in _capture.MONO_STACKS or (
+        allow_mono and _capture.STACK_CHANNELS[stack] == "mono")
     res = _capture.pull(
         stack, creds, out_dir=out_dir, ids=ids, since=cutoff,
         limit=max(1, int(limit)), allow_mono=allow_mono,

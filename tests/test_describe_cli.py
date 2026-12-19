@@ -104,6 +104,7 @@ def test_describe_json_schema_urls_match_the_shipped_schema_files(capsys):
         )["$id"]
 
     assert manifest["schemas"]["envelope"] == _schema_id("envelope.v1.json")
+    assert manifest["schemas"]["envelope_v2"] == _schema_id("envelope.v2.json")
     assert manifest["schemas"]["error"] == _schema_id("error.v1.json")
 
 

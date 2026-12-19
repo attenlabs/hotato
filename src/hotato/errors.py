@@ -1,6 +1,7 @@
 """The single structured error contract shared by both agent surfaces.
 
-Success is a schema'd envelope (see ``schema/envelope.v1.json``); this module is
+Success is a schema'd envelope (``schema/envelope.v1.json`` or
+``schema/envelope.v2.json`` for unmeasured placeholders); this module is
 its failure counterpart (``schema/error.v1.json``). The CLI (``--format json``)
 and the one MCP tool both emit the SAME ``ok: false`` object for the same
 classes of bad input, so an agent needs a single parser for the whole call

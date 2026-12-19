@@ -101,9 +101,14 @@ def _cell(v):
 
 def _event_row(e: dict) -> list:
     v = e.get("verdict", {})
+    reasons = v.get("reasons") or []
+    # Preserve the fail-closed passed bit, but never export refused readings.
+    scorable = e.get("scorable") is not False
+    if not scorable:
+        v = {"passed": v["passed"]}
     m = e.get("measurements", {})
     sig = e.get("signals", {}) or {}
-    latency = sig.get("latency", {}) if isinstance(sig, dict) else {}
+    latency = sig.get("latency", {}) if scorable and isinstance(sig, dict) else {}
     fx = e.get("fix") or {}
     return [_cell(x) for x in [
         e.get("event_id"), e.get("scenario_id"), e.get("title"),
@@ -113,7 +118,7 @@ def _event_row(e: dict) -> list:
         m.get("agent_talking_at_onset"),
         latency.get("response_gap_sec"), latency.get("premature_start_sec"),
         fx.get("fix_class"), fx.get("title"),
-        "; ".join(v.get("reasons") or []),
+        "; ".join(reasons),
     ]]
 
 
@@ -124,6 +129,8 @@ def _pooled_latency_summary(events: list) -> dict:
     envelope.json; only into the manifest ``run_export`` returns."""
     tov, tty, rg = [], [], []
     for e in events:
+        if e.get("scorable") is False:
+            continue
         v = e.get("verdict", {})
         if v.get("talk_over_sec") is not None:
             tov.append(v["talk_over_sec"])
@@ -212,10 +219,17 @@ def run_export(
 
     with open(events_path, "w", encoding="utf-8", newline="") as fh:
         fh.write(_EVENTS_HEADER_DOC)
+        # Add the discriminator only when needed: fully judged files are frozen.
+        incomplete = bool(env["summary"].get("not_scorable"))
+        if incomplete:
+            fh.write("#   scorable              false = not judged; ignore passed and readings\n")
         w = csv.writer(fh)
-        w.writerow(EVENT_COLUMNS)
+        w.writerow(EVENT_COLUMNS + (["scorable"] if incomplete else []))
         for e in env["events"]:
-            w.writerow(_event_row(e))
+            row = _event_row(e)
+            if incomplete:
+                row.append(_cell(e.get("scorable", True)))
+            w.writerow(row)
 
     frames_rows = 0
     with open(frames_path, "w", encoding="utf-8", newline="") as fh:
@@ -231,7 +245,8 @@ def run_export(
         json.dump(env, fh, indent=2)
 
     latency_summary = _pooled_latency_summary(env["events"])
-    sla = latency_sla(latency_summary["response_gap_sec"], max_response_gap_sec)
+    sla = latency_sla(latency_summary["response_gap_sec"], max_response_gap_sec,
+                      has_scores=bool(env["summary"]["passed"] or env["summary"]["failed"]))
 
     return {
         "env": env,

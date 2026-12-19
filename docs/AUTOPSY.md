@@ -5,11 +5,11 @@ each moment -- barge-in, talk-over, dead air, a latency spike -- with its
 timestamp and magnitude, one HTML report, and an `apx-` id from its bytes.
 
 ```bash
-hotato check call .wav
+hotato check call.wav
 ```
 
 ```
-hotato check : call.wav  (12.0s, 2 channels, stereo)
+hotato check: call.wav  (12.0s, 2 channels, stereo)
   [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
       the agent went quiet for 1.94 s with no caller energy nearby
   [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
@@ -36,7 +36,7 @@ hotato scan --from vapi
 ```
 
 ```
-hotato scan --from vapi : pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
+hotato vapi health: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
@@ -57,6 +57,10 @@ hotato scan --from millis                  # MILLIS_API_KEY / hotato connect mil
 hotato scan --from elevenlabs              # ELEVENLABS_API_KEY / hotato connect elevenlabs
 hotato scan --from cartesia                # CARTESIA_API_KEY + CARTESIA_AGENT_ID / hotato connect cartesia
 ```
+
+For `scan --from` on Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect,
+Dialogflow CX and Kore, see [INTEGRATIONS.md](INTEGRATIONS.md). Those stacks
+require `--allow-mono` except for Amazon Connect.
 
 Synthflow lists calls per model and Cartesia per agent, so the list step
 needs the second variable (Cartesia also takes `--agent-id`; `--call-id`
@@ -173,7 +177,7 @@ on every run.
 ## With a voice trace: `--trace voice_trace.jsonl`
 
 ```bash
-hotato check call .wav --trace voice_trace.jsonl
+hotato check call.wav --trace voice_trace.jsonl
 ```
 
 The file is a `hotato.voice_trace.v1` JSONL, with its
@@ -417,7 +421,7 @@ Cost lines render only when you supply your own per-incident figures;
 hotato ships no default dollar amount:
 
 ```bash
-hotato check call .wav --cost-config costs.json
+hotato check call.wav --cost-config costs.json
 ```
 
 ```json
@@ -469,7 +473,7 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 
 ## Which channel is the caller
 
-Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. No voice platform documents its channel order, so every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
 
 Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall. It only warns; it never swaps for you.
 

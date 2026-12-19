@@ -1,18 +1,16 @@
 # Threat model
 
-Your call recordings stay on your machine. Every network action is one you
+Local scoring keeps recordings on your machine. Every network action is one you
 name. This page draws the line: which commands are offline-only, which
 reach the network, and what holds true either way.
 
 ## Three guarantees
 
-1. **You apply every production change yourself.** `plan` and `patch`
-   produce a proposal; `apply` dry-runs by default on a fresh staging
-   clone. No command pushes to production on its own.
-2. **Recordings stay on your machine.** Audio moves only from your stack to
-   your disk, only when you run `pull`/`capture`/`sweep`. The one opt-in
-   exception: the hosted pyannoteai diarizer, library use only, which
-   refuses to run unless the caller passes `egress_opt_in=True`.
+1. **You apply every production change yourself.** `check --fix-plan RESULT`
+   proposes changes. No command pushes them to production.
+2. **Local scoring needs no upload.** Vendor pulls download audio. Hosted
+   diarization and remote replay can send audio off-box with explicit opt-in.
+   See [EGRESS.md](EGRESS.md) for destinations and conditions.
 3. **A webhook payload is data, never code.** `ingest` reads a
    completed-call notification, extracts a recording reference, and scans
    it. Payload fields are read, never executed or used to choose what
@@ -26,22 +24,20 @@ surface.
 
 | Command | What it does |
 |---|---|
-| `run` | score a local WAV (or the bundled self-test battery) |
-| `scan` | list candidate moments in a local recording |
-| `trust` | input-health check on a local recording |
-| `report` | render a self-contained HTML report from local run data |
-| `fixture` | create or promote a local moment into a regression fixture |
-| `compare` | score a before/after pair of local takes |
-| `verify` | roll up before/after run envelopes on disk |
-| `diagnose` | explain a finished local run envelope (read-only) |
-| `plan` | combine a diagnosis and config into a fix-plan JSON |
-| `patch` | render a fix plan into a paste-ready patch; never applies it |
-| `demo` | run the packaged two-call battery, zero extra files |
-| `team`, `export`, `benchmark` | aggregate or export local run data |
-| `setup`, `describe`, `init` | print recording config, emit the CLI manifest, scaffold local integration files |
-| `rubric run`, `rubric calibrate` | score a local transcript against a rubric with a **local** model (Ollama on `localhost`); opens no off-box socket by default, and the verdict cache is local too. Reaches the network only with an explicit hosted or non-local judge (see below) |
-| `test run` (rubric lane) | same local judge as `rubric run`, run inline on a test's `assertions.rubric` lane. Local by default |
-| `counterexample compile\|verify\|reproduce\|inspect\|export\|predicate` | read local scenario/test/capsule files, write a new local capsule or share-safe projection. Loads no provider adapter, model, subprocess, or network client |
+| `check WAV --onset T` | score a local moment |
+| `scan --stereo WAV` | list candidate moments |
+| `check WAV --trust-only` | check input health |
+| `check WAV --out report.html` | render a self-contained report |
+| `pin REF` | create a regression contract |
+| `prove --before A --after B` | compare takes or run envelopes |
+| `check --diagnose RESULT`, `check --fix-plan RESULT` | explain a local result or suggest changes without reading live configuration |
+| `check --demo --all` | run the packaged two-call battery |
+| `check WAV --format csv --out DIR` | export local measurements |
+| `connect --setup STACK`, `describe`, `init` | print recording config, emit the CLI manifest, scaffold local integration files |
+
+These are local modes, without opt-in exports or hosted backends. The
+counterexample and state-adapter sections describe Python library behavior,
+not commands in the current CLI.
 
 Default retention is local-only: reports, envelopes, and exports land
 exactly where you point them.
@@ -124,19 +120,14 @@ you configured.
 
 | Command | Network surface | Notes |
 |---|---|---|
-| `connect` | none at connect time | stores a stack's credentials locally at `0600`. Setup for the pull path; no audio moves |
-| `pull` | your voice stack's API | bulk-fetch recent recordings from a stack **you** connected, into a local folder |
-| `capture` | your voice stack's API | fetch and score one call from your stack |
-| `sweep` | your voice stack's API | `pull` + analyze in one command |
-| `inspect` | your voice stack's API | read (never write) the current turn-taking config. Read-only |
-| `ingest` | a webhook endpoint you host | worker that scans each completed call. Payloads are data, not instructions (guarantee 3) |
-| `issue` | GitHub, via your local `gh` | file a sweep's candidates as an issue. Uses your existing `gh` auth |
-| `pr` | GitHub, via your local `gh` | open a PR adding promoted fixtures. Uses your existing `gh` auth |
-| `apply` | a git clone you point it at | applies a patch to a fresh **staging** clone only, never the source. Dry-run by default; refuses a both-axes threshold funnel |
-| the pyannoteai diarizer (library use: `egress_opt_in=True`; no 2.0 command exposes it) | hosted diarizer backend | an audio path that can send audio off-box, and only with `egress_opt_in=True`. The default diarizer is local |
-| `--judge-provider hosted` / non-local `--judge-endpoint` (any rubric command) | a hosted or remote model host you name | sends the transcript + rubric criterion off-box for judging. Refused (exit 2) unless `--judge-egress-opt-in`. The default judge is a local Ollama model that stays on the box. See [`docs/EGRESS.md`](EGRESS.md) and `docs/RUBRIC.md` |
-| `test run --state` http adapter | your system-of-record's REST API | only when the state-config names `adapter: http`, and only with `egress_opt_in: true` in that config. Sends the mapped filter VALUES for one `state`/`state_change` query -- audio, transcript, and the config itself stay local. See `docs/STATE-ADAPTERS.md` |
-| `test run --state` sql adapter over a `dsn` | your database, over the network | only when the state-config names `adapter: sql` with a `dsn`, and only with `egress_opt_in: true`. A parameterized, read-only SELECT with the mapped filter values bound as data. A local `sqlite_path` opens no socket |
+| `connect STACK` | stack API where supported | checks credentials unless `--no-verify`, then stores them locally at `0600` |
+| `scan --from STACK`, `monitor run --stack STACK` | voice stack API | fetch recordings |
+| `check WAV --from vapi --agent-id ID` | voice stack API | read live configuration |
+| `ingest` | recording provider | fetch a recording named by a webhook event |
+| `--diarizer pyannoteai` with `--diarize` | hosted diarizer | sends audio only with `--egress-opt-in` |
+| `judge run --judge SPEC` | model endpoint | a non-local endpoint requires `--judge-egress-opt-in` or the corresponding environment opt-in; otherwise exit 2 |
+
+For replay, alerts and other network paths, see [EGRESS.md](EGRESS.md).
 
 The state adapters read a post-call **system of record** to ground an
 Authority-2 `state` assertion (did the refund/appointment get written?). A
@@ -146,7 +137,7 @@ timeout, 5xx, non-JSON) is INCONCLUSIVE, never a guessed verdict.
 Credentials come from environment-variable **names** in the config, keeping
 the secret itself out of it; the HTTP adapter refuses a plain-`http://`
 base URL unless `allow_http: true` is set for a trusted local endpoint. The
-default `--state` path -- the local mock sandbox (a JSON/SQLite fixture)
+local state adapter path -- the local mock sandbox (a JSON/SQLite fixture)
 and a local `sqlite_path` SQL DB -- runs entirely on-machine, no opt-in
 needed.
 
@@ -155,8 +146,8 @@ configured (`gh`, a Slack token), and only for actions you invoked.
 
 ## Network trust: proxies and TLS
 
-Every networked command above (`pull`, `capture`, `sweep`, `inspect`,
-`apply`, and the credential probe in `connect`) makes its HTTP calls
+Recording downloads in `scan --from` and the credential probe in
+`connect` make their HTTP calls
 through Python's standard `urllib`, which honors the `HTTP_PROXY` /
 `HTTPS_PROXY` / `NO_PROXY` convention -- the same one `curl`, `pip`, `git`,
 and `docker` follow. That's deliberate: it lets Hotato work behind a
@@ -167,7 +158,7 @@ requests go -- a trust decision worth stating plainly.
 Two things bound how far that ambient trust reaches:
 
 - **TLS certificate validation is always enforced.** Every credentialed
-  base URL in `capture.py` and `apply.py` is hardcoded `https://`
+  built-in vendor API URL in `capture.py` uses `https://`
   (`api.vapi.ai`, `api.retellai.com`, `api.twilio.com`, and the other
   supported stacks). A proxy set via `HTTP_PROXY`/`HTTPS_PROXY` can see the
   `CONNECT` target host and port, and can refuse or stall the connection (a
@@ -206,9 +197,9 @@ Confirm the posture yourself, without trusting this page:
   with owner-only permissions; check with `ls -l` on your credentials path.
 - **Local-only retention.** Reports, envelopes, and exports exist exactly
   where you wrote them.
-- **Egress is opt-in.** The hosted pyannoteai diarizer (library use,
-  refused without `egress_opt_in=True`) can send audio off-box; audio stays on
-  the machine until you set it.
+- **Egress is opt-in.** The hosted pyannoteai diarizer needs
+  `--egress-opt-in` (`egress_opt_in=True` in Python). Remote replay
+  requires `--replay-allow-remote`.
 
 ## Drive-a-call (`run_scenario`): placing a live call
 

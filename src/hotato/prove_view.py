@@ -39,14 +39,15 @@ def _num(x) -> Optional[float]:
 
 
 def _facts(e: dict) -> dict:
-    v = e.get("verdict") or {}
+    scorable = e.get("scorable") is not False
+    v = (e.get("verdict") or {}) if scorable else {}
     m = e.get("measurements") or {}
     return {
         "passed": bool(v.get("passed")),
-        "scorable": e.get("scorable") is not False,
+        "scorable": scorable,
         "onset": _num(m.get("caller_onset_sec")),
         "yield": _num(v.get("seconds_to_yield")),
-        "did_yield": bool(v.get("did_yield")),
+        "did_yield": v.get("did_yield"),
         "talk_over": _num(v.get("talk_over_sec")),
         "expected_yield": bool(e.get("expected_yield", True)),
     }

@@ -190,8 +190,8 @@ already under way at that moment is refused.
 
 An invitation names one email address, works once, and is accepted only with
 that address. Whoever holds the link can open the account, so send the link to
-that mailbox and nowhere else. Invitations made before this version no longer
-work: send them again.
+that mailbox and nowhere else. Invitations made before 2.6.1 have no address
+and no longer work: send them again.
 
 If a second factor that is not theirs locks a person out, or an account may be
 in the wrong hands, reset it on the server:
@@ -341,11 +341,22 @@ that the database has all its tables:
 HOTATO_CLOUD_DEMO_ORG=demo python -m hotato.cloud.demoseed
 ```
 
-With the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`, this creates the
-organisation `demo` (or fills an existing one with that id or name) and
-prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo` on the server too.
-Re-running refreshes the data in place. Without `HOTATO_CLOUD_DEMO_ORG`,
-`/demo` answers 404.
+Use the server's `HOTATO_CLOUD_SECRET` and `DATABASE_URL`. The command creates
+the organisation `demo` and prints a summary. Set `HOTATO_CLOUD_DEMO_ORG=demo`
+on the server too. Without this setting, `/demo` answers 404.
+
+**Choose a new, dedicated ID.** An exact ID can also select an existing
+organisation with no members. Treat **all** its projects and recordings as
+public, including any that predate the seed. A name alone cannot select an
+unseeded organisation. The seeder refuses workspaces with regular members,
+workspaces pending deletion and conflicts with the reserved demo account.
+It will not move that account from another workspace.
+
+The demo needs the seeded viewer as its only member, and that viewer must
+belong only to this workspace. Otherwise `/demo` answers 404. Re-running the
+command refreshes the example rows in one database transaction. Each local
+recording is replaced as a complete file. If you use an artifact bucket,
+publishing the recordings is a separate step after the database commit.
 
 ## Issues
 
@@ -498,6 +509,21 @@ the script counts them as missing, because it looks only at the folder.
 2. Make a backup, as above. A newer hotato changes the database when it starts.
 3. Stop the server and the timers, install the new version as under Install, and start it again.
 4. Run `hotato cloud admin check-accounts`.
+
+### If the upgrade stops halfway
+
+The server finishes the database upgrade before it takes requests. Some
+changes may already be saved when it stops. Leave the timers off, fix the
+cause of the error and start the **new** version again. It adds any missing
+tables and columns and finishes marking accounts with a proved email address.
+If you need to go back, restore the backup as described below.
+
+On SQLite, an older version could leave the audit log table without one or
+both of the triggers that prevent edits and deletions. **Startup repairs
+missing triggers automatically**, without replacing the table or its entries.
+If SQLite refuses the repair, the server does not start. The repair cannot
+recover entries already changed or lost. Open **Audit log** in each workspace
+to check the hash chain of the entries you have.
 
 ## Go back to the version before
 

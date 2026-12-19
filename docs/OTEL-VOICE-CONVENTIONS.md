@@ -113,7 +113,7 @@ One interrupted turn, as OTLP/JSON (abridged):
 
 ## 5. Reading existing traces: the dialect mapping
 
-`hotato check --otel` reads a standard OTLP/JSON export from any of the
+`hotato check call.wav --otel trace.json --out report.html` reads a standard OTLP/JSON export from any of the
 conventions below. Each span goes through three tables, kept as data in
 [`src/hotato/otel_dialects.py`](../src/hotato/otel_dialects.py), read top to
 bottom, first match wins:
@@ -151,8 +151,8 @@ Fields:
 
 | Field | Written as | Read from, first match wins |
 | --- | --- | --- |
-| Input (content) | removed unless `--include-text` | `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.prompt.{n}.content`, `gen_ai.prompt`, `llm.input_messages.{n}.message.content`, `input.value`, `traceloop.entity.input`, `ai.prompt.messages`, `ai.prompt`, `ai.toolCall.args`, `pydantic_ai.all_messages`, `all_messages_events`, `tool_arguments`, `lk.user_input`, `lk.chat_ctx`, `lk.input_text`, `messages`, `text` (tts spans only) |
-| Output (content) | removed unless `--include-text` | `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.completion.{n}.content`, `gen_ai.completion`, `llm.output_messages.{n}.message.content`, `output.value`, `traceloop.entity.output`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.toolCall.result`, `final_result`, `tool_response`, `lk.response.text`, `lk.user_transcript`, `transcript`, `output` |
+| Input (content) | removed unless `include_text=True` | `gen_ai.input.messages`, `gen_ai.tool.call.arguments`, `gen_ai.prompt.{n}.content`, `gen_ai.prompt`, `llm.input_messages.{n}.message.content`, `input.value`, `traceloop.entity.input`, `ai.prompt.messages`, `ai.prompt`, `ai.toolCall.args`, `pydantic_ai.all_messages`, `all_messages_events`, `tool_arguments`, `lk.user_input`, `lk.chat_ctx`, `lk.input_text`, `messages`, `text` (tts spans only) |
+| Output (content) | removed unless `include_text=True` | `gen_ai.output.messages`, `gen_ai.tool.call.result`, `gen_ai.completion.{n}.content`, `gen_ai.completion`, `llm.output_messages.{n}.message.content`, `output.value`, `traceloop.entity.output`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.toolCall.result`, `final_result`, `tool_response`, `lk.response.text`, `lk.user_transcript`, `transcript`, `output` |
 | Response model | `gen_ai.response.model` | `gen_ai.response.model`, `ai.response.model` |
 | Request model | `gen_ai.request.model` | `gen_ai.request.model`, `ai.model.id`, `llm.model_name`, `model_name` |
 | Provider | `gen_ai.provider.name` | `gen_ai.provider.name`, `gen_ai.system`, `ai.model.provider`, `llm.provider`, `llm.system` |
@@ -182,14 +182,14 @@ Fields:
 
 **Content.** Input and output fields are conversation content. By default
 every content attribute of every dialect is removed on ingest, and the span
-gets `hotato.content.redacted` = `true`. `--include-text` keeps them. The
+gets `hotato.content.redacted` = `true`. `include_text=True` in the Python `hotato.trace.load_otel_trace` API keeps them; the CLI has no such option. The
 console's OTLP receiver removes the same keys, always.
 
 **Tool outcomes.** An unset span status says nothing about completion. An
 `exception` event then counts against the invocation. Explicit OK means that
 an exception event alone was handled. OK does not override `error.type` or
 other independent failure evidence. ERROR always counts as a failed
-invocation. The error status message is kept only with `--include-text`.
+invocation. The error status message is kept only with `include_text=True`.
 An expected business refusal is different from an invocation error.
 
 A missing or hidden result or required argument leaves `tool_result`
@@ -220,7 +220,7 @@ recognized stages ([`LATENCY-STAGES.md`](LATENCY-STAGES.md)).
 
 * Emit `voice.turn` spans with the section 2 attributes, or put the
   `hotato.voice.latency.*` attributes on your own STT, LLM and TTS spans.
-  `hotato check --otel` reads them after every framework-specific name.
+  `hotato check call.wav --otel trace.json --out report.html` reads them after every framework-specific name.
 * Keep durations in seconds and leave out what you did not measure.
 * Name the scope `hotato.voice` with the convention version you follow.
 * These conventions are written to be proposed upstream as an OpenTelemetry

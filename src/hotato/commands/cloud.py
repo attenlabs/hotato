@@ -89,6 +89,9 @@ def run(args) -> int:
 
 COMMAND = Command(
     name="cloud",
+    exit_codes=((0, "completed"),
+                (1, "rejected upload or account check finding"),
+                (2, "usage or operational error")),
     help="the self-hosted team server: serve it, push artifacts to it, create accounts",
     description="The team server is the console (hotato ui) on a shared database. It adds "
                 "accounts, organisations, roles and single sign-on for a team. Needs pip install "

@@ -32,24 +32,24 @@ are deterministic, so the numbers are byte-stable.
 **How to check it.** Score the same file twice and diff the output.
 
 ```text
-$ hotato check 01-hard-interruption.example.wav --expect yield
+$ hotato check 01-hard-interruption.example.wav --onset 2.4 --expect yield
 hotato [single] stack=generic offline=True
   1/1 events pass  (failed=0)
-  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
+  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.35s talk_over=0.35s
   exit_code=0
 
-$ hotato check 01-hard-interruption.example.wav --expect yield
-  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.51s talk_over=0.51s
+$ hotato check 01-hard-interruption.example.wav --onset 2.4 --expect yield
+  [PASS] 01-hard-interruption.example.wav: did_yield=True seconds_to_yield=0.35s talk_over=0.35s
 ```
 
-`seconds_to_yield=0.51s` and `talk_over=0.51s` are identical across runs. This
+`seconds_to_yield=0.35s` and `talk_over=0.35s` are identical across runs. This
 is the property a regression test needs: under a fixed hotato version and the
 same pinned audio, channel map, onset, label, and scoring config, a changed
 result means one of those pinned inputs changed, not that the scorer drifted.
 
 **What this job establishes.** That the measurement is stable and re-derivable
 by hand from [`METHODOLOGY.md`](../METHODOLOGY.md). It is a claim about
-stability, not that 0.51s is the absolute "true" yield latency or that the
+stability, not that 0.35s is the absolute "true" yield latency or that the
 reference thresholds fit your product.
 
 ---
@@ -68,7 +68,7 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --onset 42.18 --expect yield  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
@@ -156,17 +156,18 @@ opaque key.
 
 ```text
 $ hotato check --demo --all --format text
-hotato check --demo --all : bundled calls an agent fails
+hotato demo: bundled calls an agent fails
 hotato [suite] stack=generic offline=True
   0/2 events pass  (failed=2)
-  [FAIL] fd-01-missed-interruption: did_yield=False seconds_to_yield=n/a talk_over=2.65s
+  [FAIL] fd-01-missed-interruption: did_yield=False seconds_to_yield=n/a talk_over=2.50s
          fix[config]: Missed interruption: the agent kept talking over the caller
-  [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.34s talk_over=0.32s
+  [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.19s talk_over=0.17s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
   note: no single sensitivity threshold satisfies this battery
   exit_code=1
 ```
 
+`exit_code=1` is the score in the output; the demo process exits 0.
 Both labelled failures are caught, and the battery-level note reports the
 disagreement plainly: a missed interruption and a false stop failing in the
 same run means no single threshold satisfies both. Reporting that

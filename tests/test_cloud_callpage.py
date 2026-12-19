@@ -162,10 +162,10 @@ def test_search_matches_call_id_agent_and_transcript_text(alice):
 
 
 def test_filters_verdict_metric_tag_and_dates(app, alice):
-    old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=20)).isoformat()
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=20)
     push(alice, event("bad-1", score=0.0, incidents=[BARGE]),
          event("warn-2", incidents=[GAP]), event("clean-3"),
-         event("unscored-4", score=None), event("old-5", started_at=old, incidents=[BARGE],
+         event("unscored-4", score=None), event("old-5", started_at=old.isoformat(), incidents=[BARGE],
                                                 score=0.0))
     p = f"/p/{alice.pid}/calls"
 
@@ -180,7 +180,7 @@ def test_filters_verdict_metric_tag_and_dates(app, alice):
     assert ids("incident_type=latency-spike") == ["warn-2"]
     assert ids("incident_type=barge-in&since=30d") == ["bad-1", "old-5"]
     # a from/to date replaces the period
-    day = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=20)).date().isoformat()
+    day = old.date().isoformat()
     assert ids(f"date_from={day}&date_to={day}") == ["old-5"]
     assert ids("date_from=not-a-date&since=24h") == ["bad-1", "clean-3", "unscored-4", "warn-2"]
     # tags

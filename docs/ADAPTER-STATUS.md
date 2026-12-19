@@ -13,8 +13,8 @@ Terms:
   writes.
 - **mono / mixed**: a single combined channel. Attributing overlap to
   caller or agent needs separated tracks, so Hotato scores a combined
-  channel only behind an explicit `--allow-mono` / `HOTATO_ALLOW_MONO=1`
-  opt-in, labeled indicative only. Separated turn-taking analysis needs a
+  channel as indicative only. `scan --from` implies `--allow-mono` for
+  the five mixed stacks below; `monitor run` needs explicit opt-in. Separated turn-taking analysis needs a
   dual-channel file.
 
 Each adapter ships only the endpoints its vendor's spec confirms. Where a
@@ -34,15 +34,15 @@ separated turn-taking without `--allow-mono`.
 - **Twilio**
   - List recent calls: `GET .../Accounts/{Sid}/Recordings.json` (params `PageSize`, `DateCreated>`/`DateCreated<`, `CallSid`) → `recordings[].sid`
   - Fetch recording: `GET .../Recordings/{RE...}.wav?RequestedChannels=2` (HTTP Basic)
-  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (each call leg on its own channel; Twilio's recording page, twilio.com/docs/voice/api/recording, gives the channel order only for conferences, so caller = ch0, agent = ch1 is Hotato's assumption for two-party calls, remapped with `--caller-channel` / `--agent-channel`); the download format with the parameter omitted follows what was requested at creation. 400 → clean stop or `--allow-mono` → `RequestedChannels=1`. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
+  - Channel basis: two-party recordings are stored dual-channel by default, so `RequestedChannels=2` returns per-leg audio (each call leg on its own channel; Twilio's recording page, twilio.com/docs/voice/api/recording, gives the channel order only for conferences, so caller = ch0, agent = ch1 is Hotato's assumption for two-party calls, remapped with `--caller-channel` / `--agent-channel`); the download format with the parameter omitted follows what was requested at creation. On HTTP 400 `scan --from twilio` skips the recording; the Python fetcher can opt into a mono retry. Accounts on Encryption with Public Key or External Storage receive mono regardless. Conference recordings are NOT per-party: ch0 is the first participant that joined with recording enabled and ch1 mixes everyone else, so a conference pull carries two channels without carrying two parties
 - **Retell**
   - List recent calls: Retell documents `POST https://api.retellai.com/v3/list-calls` (Bearer, body `limit`/`pagination_key`/`filter_criteria`, items carry `call_id`); hotato lists through it with cursor paging (`pagination_key`/`has_more`); `get-call` stays on v2
-  - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; plain mono `recording_url` rejected unless `--allow-mono`
+  - Fetch recording: `GET https://api.retellai.com/v2/get-call/{id}` (Bearer) → `scrubbed_recording_multi_channel_url` preferred, then `recording_multi_channel_url`; `scan --from retell` rejects a plain mono `recording_url`
   - Channel basis: per-party channels on the `*_multi_channel_url` fields
 - **Telnyx** (read 2026-11-30 from Telnyx's public API reference)
   - List recent calls: `GET https://api.telnyx.com/v2/recordings` (Bearer `TELNYX_API_KEY`; params `page[number]`, `page[size]`, `filter[created_at][gte]`) → `data[].id`, paged by `meta.total_pages`
-  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `channels: "single"` refused unless `--allow-mono`
-  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap with `--caller-channel 1 --agent-channel 0` if needed
+  - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `scan --from telnyx` refuses `channels: "single"`
+  - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap on the downloaded file with `hotato check call.wav --caller-channel 1 --agent-channel 0` if needed
   - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
@@ -57,7 +57,7 @@ separated turn-taking without `--allow-mono`.
 
 Each has a verified list + fetch, but the vendor produces a single combined
 recording with **no documented per-party channel**. Hotato scores it
-indicative-only, behind `--allow-mono`. One entry per stack, verified
+indicative-only, automatically on `scan --from`. One entry per stack, verified
 2026-07-07.
 
 - **Bland AI**
@@ -83,8 +83,8 @@ indicative-only, behind `--allow-mono`. One entry per stack, verified
   - Fetch recording: `GET /agents/calls/{id}/audio` → `audio/wav`
   - Mono basis (verbatim): dual-vs-mono **unconfirmed** in the docs; treated as mono until a live channel-count check proves otherwise
 
-`--stack synthflow` needs `--model-id` (its list endpoint requires `model_id`);
-`--stack cartesia` needs `--agent-id`; `--stack millis` accepts `--base-url` for
+`hotato connect synthflow` takes `--model-id` (its list endpoint requires `model_id`);
+`hotato connect cartesia` takes `--agent-id`; `hotato connect millis` accepts `--base-url` for
 the EU region. A single call by explicit id (`scan --from STACK --call-id ID`) needs none of these.
 
 ## One-command health
@@ -157,18 +157,18 @@ All of it is listed here so the supported set stays exact.
   but neither vendor documents or guarantees it; unconfirmed until tested against
   a live account.
 
-Also researched, login-gated or SPA-only docs or transcript-only APIs: Daily,
-Ultravox, Hume EVI, Infobip, Amazon Connect, Parloa,
-Sierra, Decagon, PolyAI, Voiceflow, Cognigy, Dialogflow CX, Genesys Cloud,
+Also researched, login-gated or SPA-only docs or transcript-only APIs:
+Hume EVI, Infobip, Parloa, Sierra, Decagon, PolyAI, Voiceflow, Cognigy,
 NICE CXone. The integration spec carries the per-platform facts and gaps.
 
 ## What holds across every adapter
 
 Every adapter validates that a dual-channel file has one party per channel
 (2 channels) before producing separated talk-over numbers; mono stacks
-score degraded, only behind `--allow-mono`. Every live fetch/list path is
+score degraded. See [INTEGRATIONS.md](INTEGRATIONS.md) for the eight
+additional pull adapters and their explicit `--allow-mono` requirements. Every live fetch/list path is
 stdlib-only (`urllib`); stack SDKs import lazily, only inside your own
 infra. Credentials from `hotato connect` sit locally at
 `~/.hotato/connections.json` (mode 0600), going straight from your machine
 to the vendor's API -- Hotato stays out of that exchange. Scoring runs
-offline; the only network call is the recording download itself.
+offline; authentication, listing and fetching calls use the network.

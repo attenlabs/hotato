@@ -77,6 +77,9 @@ def _record(kind, res, ok):
 
 COMMAND = Command(
     name="ab",
+    exit_codes=((0, "compared (not a gate by default)"),
+                (1, "B is worse with --fail-on-worse"),
+                (2, "unusable input")),
     help="A/B two agent versions on the same pinned calls: pass-rate difference with an interval",
     configure=configure,
     run=run,
