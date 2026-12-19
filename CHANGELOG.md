@@ -12,13 +12,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - MCP server (`hotato-mcp`): `extra_args` accepts only the reviewed flags listed in each tool's schema (`--caller-channel`, `--agent-channel`, `--expect`, `--onset`, `--max-time-to-yield`, `--max-talk-over`, `--no-store`, `--no-open`, `--no-agents-md`, `--no-cache`). Use the CLI for any other flag.
 - MCP server: a `cmd:` agent or proposer runs only when it matches an entry in the operator's `HOTATO_MCP_COMMANDS` JSON array.
 - MCP server: choosing environment variables for load-test headers now needs the CLI.
-
-### Fixed
-- MCP server: tool arguments are bounded. Paths stay under the working directory (no `..`, home expansion, symlinks or special files), counts and durations have ranges, network targets stay local unless the operator allows remote ones, known secret values are masked in results, and stdio frames, batches and replies are size-limited, with the server answering the next request after a bad frame. See `docs/API.md`.
+- MCP server: a `*.localhost` address now counts as another machine, so it needs `HOTATO_MCP_ALLOW_REMOTE_TARGET=1`. `localhost` and loopback addresses work as before.
 - Self-hosted cloud can limit requests per address or token (`HOTATO_CLOUD_RATE_LIMIT_PER_MIN`, still off by default). Forms and webhooks share the streaming body limit. See `docs/SELF-HOST.md` before turning the limit on behind a reverse proxy.
 - Bound call searches, dashboards, repeat expansion, exports, recording conversion, saved scenarios, manual runs, webhook admissions and token/invitation creation. A calls CSV over the limit now returns HTTP 413 instead of a truncated download.
 - Large ZIP, CSV, audit and personal downloads spill to disk. Recording uploads share a conversion timeout across files and no longer wait for a busy project monitor.
+
 ### Fixed
+- MCP server: tool arguments are bounded. Paths stay under the working directory (no `..`, home expansion, symlinks or special files), counts and durations have ranges, network targets stay local unless the operator allows remote ones, known secret values are masked in results, and stdio frames, batches and replies are size-limited, with the server answering the next request after a bad frame. See `docs/API.md`.
 - `hotato scan --from` again pulls and scores calls from Ultravox, Vocode, Daily, Plivo, Genesys, Amazon Connect, Dialogflow CX and Kore. Use `--allow-mono` for the mixed recordings; Amazon Connect uses two channels.
 - `hotato pin --promote candidates.json#1` now accepts the JSON written by `hotato scan --stereo call.wav --format json --out candidates.json`. It uses the scan's recording, channel order and candidate onset.
 - A missing suite recording or refused mono separation now selects

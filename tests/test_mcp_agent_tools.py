@@ -902,7 +902,13 @@ def test_operator_explicit_permissions_and_safe_extra_options(mcp, chdir, monkey
     monkeypatch.setenv('HOTATO_MCP_COMMANDS', '["cmd:example"]')
     monkeypatch.setattr(mcp_server, 'run', lambda *a: {"ok": True})
     assert mcp.tools['prove'](replay_agent='cmd:example')['ok']
-    assert not mcp.tools['prove'](replay_agent='cmd:other')['ok']
+    # The whole command must match: never a prefix, a suffix or a part of an entry.
+    for near in ('cmd:other', 'cmd:example x', 'cmd:example;touch f', 'cmd:example-two', 'cmd:exampl', 'cmd:', 'cmd:Example'):
+        for tool, args in (('prove', {'replay_agent': near}),
+                           ('improve', {'contracts': 'c', 'agent_a': near, 'agent_b': 'demo'}),
+                           ('improve', {'contracts': 'c', 'agent_a': 'demo', 'agent_b': 'demo', 'proposer': near})):
+            out = mcp.tools[tool](**args)
+            assert not out['ok'] and 'HOTATO_MCP_COMMANDS' in out['stderr'], (tool, near)
     assert mcp.tools['check'](extra_args=['--onset', '3', '--expect', 'yield'])['ok']
     monkeypatch.setenv(mcp_tools.REMOTE_ENV, '1')
     assert mcp.tools['prove'](replay_agent='wss://example.org/agent')['ok']

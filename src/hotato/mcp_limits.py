@@ -52,7 +52,7 @@ def workspace_path(value: str) -> Path:
     try:
         parts = (root / path).relative_to(root).parts
     except ValueError:
-        raise Refused("path outside the workspace") from None
+        raise Refused("path outside the workspace; start hotato-mcp in the folder that holds the file") from None
     current = root
     for part in parts:
         current /= part
@@ -181,7 +181,7 @@ def _check_extra(words):
             continue
         flag, sep, value = word.partition('=')
         if flag not in _EXTRA_VALUES:
-            raise Refused("unsupported extra_args; use named arguments")
+            raise Refused("unsupported extra_args; use named arguments or a flag listed in the tool's schema")
         if not sep:
             value = next(it, '')
         if not value or value.startswith('-') or '\0' in value:
