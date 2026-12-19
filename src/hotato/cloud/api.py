@@ -20,19 +20,25 @@ IN_CHUNK = 500
 log = logging.getLogger("hotato.cloud")
 
 
-async def _json_body(request: Request):
+async def read_limited(request: Request) -> bytes:
     limit = request.app.state.settings.max_body_bytes
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
+    if declared and (len(declared) > 20 or not declared.isdecimal() or int(declared) > limit):
         raise HTTPException(413, f"body larger than {limit} bytes")
-    raw = b""
+    raw = bytearray()
     async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > limit:
+        if len(raw) + len(chunk) > limit:
             raise HTTPException(413, f"body larger than {limit} bytes")
+        raw.extend(chunk)
+    return bytes(raw)
+
+
+async def _json_body(request: Request, raw=None):
+    if raw is None:
+        raw = await read_limited(request)
     try:
         return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise HTTPException(400, "body is not valid JSON")
 
 
@@ -59,6 +65,9 @@ async def ingest_testrun(pid: str, request: Request, db: DbSession = Depends(get
         return _bad(schemas.SchemaError(
             f"run_id/agent.stack: \"{testset.RUN_STACK}\" runs and test-set- ids are the "
             "app's own; use another stack name or run id"))
+    from .bounds import check_repeats
+    check_repeats(request.app.state.settings, ((c["repeats"], c["passed"], len(c["runs"]))
+                                              for c in run["cases"]))
     old = db.scalar(select(m.TestRun).where(
         m.TestRun.project_id == project.id, m.TestRun.run_id == run["run_id"]))
     if old is not None:
@@ -158,14 +167,10 @@ def get_testset(pid: str, request: Request, db: DbSession = Depends(get_db)):
 def get_testset_bundle(pid: str, request: Request, db: DbSession = Depends(get_db)):
     """Every pinned bundle in one zip: ``contracts/`` (expected to pass),
     ``contracts-known-failing/``, and ``manifest.json``."""
-    from fastapi.responses import Response
-
-    from . import testset
+    from . import export, testset
     project = token_project(request, pid, db, "read")
-    data = testset.ci_zip(db, request.app.state.settings, project)
-    return Response(data, media_type="application/zip",
-                    headers={"Cache-Control": "no-store",
-                             "Content-Disposition": 'attachment; filename="testset.zip"'})
+    return export.archive("testset.zip", lambda zf: testset.write_ci(
+        zf, db, request.app.state.settings, project))
 
 
 @router.post("/testset/runs", status_code=201)

@@ -1,34 +1,28 @@
 name: "Corpus submission: labeled recording"
-description: Contribute a consented, de-identified, dual-channel recording with a human turn-taking label to the hotato corpus.
+description: Submit a consented, de-identified two-channel WAV and a human label.
 title: "Corpus submission: "
 labels: ["corpus-submission"]
 body:
   - type: markdown
     attributes:
       value: >-
-        One consented, labeled call recording strengthens this eval. The full
-        walkthrough is
-        [docs/SUBMITTING.md](https://github.com/attenlabs/hotato/blob/main/docs/SUBMITTING.md);
-        consent, PII, and PHI rules are normative in
-        [docs/CORPUS-GOVERNANCE.md](https://github.com/attenlabs/hotato/blob/main/docs/CORPUS-GOVERNANCE.md).
-        Before filing, run `python3 corpus/validate.py your_label.json` until it
-        prints PASS.
+        **This issue and its attachments are public.** Only submit audio cleared for
+        public redistribution. Follow the [submission guide](https://github.com/attenlabs/hotato/blob/main/docs/SUBMITTING.md)
+        and [consent and redaction rules](https://github.com/attenlabs/hotato/blob/main/docs/CORPUS-GOVERNANCE.md).
+        Validate the WAV and label locally first. Submit only after the validator prints PASS.
   - type: textarea
     id: situation
     attributes:
       label: What happens in the recording
       description: >-
-        The situation, in a few lines: who is talking, what the caller does
-        (interrupts, backchannels, corrects), and roughly when. If you already
-        wrote the label JSON, paste it here too.
-      placeholder: "Agent is reading back a shipping date; caller cuts in around 3s to change the address. Dual-channel, 8 kHz telephony."
+        Describe the interruption or backchannel and when it occurs. Paste the validated
+        label JSON. Leave out personal details and private consent documents.
     validations:
       required: true
   - type: dropdown
     id: stack
     attributes:
-      label: Stack it came from
-      description: The voice-agent stack that produced the call.
+      label: Voice agent stack
       options:
         - LiveKit
         - Pipecat
@@ -43,9 +37,8 @@ body:
     attributes:
       label: Expected behavior
       description: >-
-        Maps to the label's category field: should yield = should_yield,
-        should hold = should_not_yield (for example, a backchannel the agent
-        should talk through).
+        Choose yield (`should_yield`) if the agent should stop, or hold (`should_not_yield`)
+        if it should continue, for example through a backchannel.
       options:
         - Should yield
         - Should hold
@@ -56,9 +49,7 @@ body:
     attributes:
       label: Caller onset (seconds)
       description: >-
-        The human-labeled moment the caller takes or attempts the floor, in
-        seconds from the start of the recording. Same value as caller_onset_sec
-        in your label JSON.
+        When does the caller start to take the floor? Use `caller_onset_sec` from your label.
       placeholder: "3.15"
     validations:
       required: true
@@ -67,26 +58,21 @@ body:
     attributes:
       label: Consent and de-identification
       description: >-
-        All three are required. The rules, release template, and redaction
-        guidance live in docs/CORPUS-GOVERNANCE.md; your label's attestation
-        block affirms the same facts.
+        Confirm all three statements match the attestation in your label.
       options:
         - label: I have documented consent from every speaker to redistribute this audio under MIT
           required: true
-        - label: PII is removed
+        - label: I removed personally identifiable information (PII)
           required: true
-        - label: No PHI is present
+        - label: The clip contains no protected health information (PHI)
           required: true
   - type: textarea
     id: audio
     attributes:
       label: Audio
       description: >-
-        Attach the dual-channel WAV by dragging a .zip of it into this box
-        (GitHub accepts .zip attachments; a raw .wav upload is rejected), or
-        paste a link to it. Caller on one channel, agent on the other,
-        separated at capture.
-      placeholder: "call-021.zip attached, or https://example.com/call-021.wav"
+        Attach the WAV in a ZIP file or link to the cleared WAV. GitHub rejects raw WAV uploads.
+        The caller and agent must be on separate channels at capture.
     validations:
       required: true
   - type: checkboxes

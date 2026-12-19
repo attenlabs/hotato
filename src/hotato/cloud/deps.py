@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from markupsafe import Markup
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session as DbSession
 
 from . import db as m
@@ -438,15 +438,15 @@ def csrf_guard(request: Request, csrf_token: str = Form("")) -> None:
 
 def throttled(db: DbSession, key: str, limit: int, minutes: int) -> bool:
     since = m.utcnow() - dt.timedelta(minutes=minutes)
-    n = db.scalar(select(func.count()).select_from(m.LoginAttempt)
-                  .where(m.LoginAttempt.key == key, m.LoginAttempt.at > since))
-    return (n or 0) >= limit
+    return db.scalar(select(m.LoginAttempt.id).where(
+        m.LoginAttempt.key == key, m.LoginAttempt.at > since).offset(limit - 1).limit(1)) is not None
 
 
 def note_attempt(db: DbSession, key: str) -> None:
     db.add(m.LoginAttempt(key=key))
     old = m.utcnow() - dt.timedelta(days=2)
-    db.query(m.LoginAttempt).filter(m.LoginAttempt.at < old).delete()
+    expired = select(m.LoginAttempt.id).where(m.LoginAttempt.at < old).limit(100)
+    db.query(m.LoginAttempt).filter(m.LoginAttempt.id.in_(expired)).delete(synchronize_session=False)
     db.commit()
 
 
