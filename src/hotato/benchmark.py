@@ -196,9 +196,7 @@ def measure_fixture(sc: dict, wav_path: str, *, cfg: Optional[ScoreConfig] = Non
     if cfg is None:
         cfg = ScoreConfig()
 
-    sid = sc.get("id", os.path.basename(wav_path))
     label_onset = sc.get("caller_onset_sec")
-    refs = rendered_references(sc)
     # Hardened wrapper (never the vendored engine's raw wave.Error/struct.error/
     # RuntimeError on a malformed BYO recording -- see docs/BENCHMARK.md).
     signal = _read_wav(wav_path)
@@ -219,14 +217,16 @@ def measure_fixture(sc: dict, wav_path: str, *, cfg: Optional[ScoreConfig] = Non
         "response_gap_sec": lat.get("response_gap_sec"),
     }
 
-    errors_ms = {
-        "onset_sec": _abs_error_ms(measured["onset_sec"], refs.get("onset_sec")),
-        "time_to_yield_sec": _abs_error_ms(measured["time_to_yield_sec"], refs.get("time_to_yield_sec")),
-        "response_gap_sec": _abs_error_ms(measured["response_gap_sec"], refs.get("response_gap_sec")),
-    }
+    return _measurement_row(sc, wav_path, measured, bool(scored.did_yield),
+                            scored.agent_talking_at_onset, scored.hop_sec)
 
+
+def _measurement_row(sc, wav_path, measured, did_yield, talking=None, hop=None):
+    """One comparison path for engine results and imported measurements."""
+    sid = sc.get("id", os.path.basename(wav_path))
+    refs = rendered_references(sc)
+    errors_ms = {k: _abs_error_ms(measured[k], refs.get(k)) for k in ERROR_SIGNALS}
     should_yield = bool(sc.get("expected", {}).get("yield", True))
-    did_yield = bool(scored.did_yield)
 
     return {
         "id": sid,
@@ -234,9 +234,9 @@ def measure_fixture(sc: dict, wav_path: str, *, cfg: Optional[ScoreConfig] = Non
         "category": sc.get("category"),
         "expected_yield": should_yield,
         "did_yield": did_yield,
-        "agent_talking_at_onset": scored.agent_talking_at_onset,
-        "hop_sec": scored.hop_sec,
-        "confusion_cell": _confusion_cell(should_yield, did_yield),
+        "agent_talking_at_onset": talking,
+        "hop_sec": hop,
+        "confusion_cell": _confusion_cell(should_yield, did_yield) if did_yield is not None else None,
         "reference_sec": {k: round(v, 6) for k, v in refs.items()},
         "measured_sec": {
             k: (round(v, 6) if v is not None else None) for k, v in measured.items()
@@ -282,14 +282,20 @@ def run_benchmark(fixture_sets: List[FixtureSet], *, cfg: Optional[ScoreConfig] 
     if cfg is None:
         cfg = ScoreConfig()
 
+    return _assemble_report(fixture_sets, cfg, measure_fixture)
+
+
+def _assemble_report(fixture_sets, cfg, measure):
     per_set = []
     all_rows: List[dict] = []
     overall_conf = _empty_confusion()
 
     for fs in fixture_sets:
-        rows = [measure_fixture(sc, wav, cfg=cfg) for sc, wav in fs.fixtures]
+        rows = [measure(sc, wav, cfg=cfg) for sc, wav in fs.fixtures]
         conf = _empty_confusion()
         for r in rows:
+            if r["confusion_cell"] is None:  # refused, not a hold
+                continue
             conf[r["confusion_cell"]] += 1
             overall_conf[r["confusion_cell"]] += 1
         per_set.append(
@@ -665,6 +671,11 @@ def _build_argparser() -> argparse.ArgumentParser:
         help="Output directory for the JSON + markdown report (default: ./benchmark-report).",
     )
     p.add_argument("--quiet", action="store_true", help="Do not print the markdown table to stdout.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--publish", action="store_true", help="Publish a replay bundle in --out (synthetic unless --scenarios).")
+    mode.add_argument("--sweep", action="store_true", help="Publish the fixed synthetic difficulty sweep in --out.")
+    mode.add_argument("--verify", metavar="RESULT", help="Re-score a published result.json against its adjacent inputs.")
+    p.add_argument("--events", help="Import outside measurements for --publish or --sweep.")
     return p
 
 
@@ -677,6 +688,9 @@ def main(argv=None) -> int:
     # audio directory, or an unwritable --out surfaces as a clean one-line
     # refusal here too, never a raw traceback with Python's default exit 1.
     try:
+        if args.publish or args.sweep or args.verify is not None or args.events is not None:
+            from ._benchmark_bundle import public_run
+            return public_run(args)
         if args.scenarios:
             if not args.audio:
                 print("error: --scenarios requires --audio", file=sys.stderr)
