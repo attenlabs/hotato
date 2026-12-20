@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import os
 
-import yaml
-
 from hotato import cli
 
 
@@ -33,8 +31,8 @@ def test_ready_to_enable_replay_step_is_commented(tmp_path):
     text = _workflow(tmp_path)
     assert "# - name: Replay against the PR build (runs your agent)" in text
     assert "--replay-agent 'cmd:python -m your_agent'" in text
-    steps = yaml.safe_load(text)["jobs"]["verify"]["steps"]
-    assert not any("--replay-agent" in str(s.get("run", "")) for s in steps)
+    live = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    assert not any("--replay-agent" in ln for ln in live)
 
 
 def test_guides_do_not_call_the_stored_clip_run_a_proof(tmp_path):
