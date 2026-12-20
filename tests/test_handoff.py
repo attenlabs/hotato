@@ -7,12 +7,12 @@ import json
 import os
 import re
 import shutil
-import sys
 
 import pytest
 
 import hotato
-from hotato import audio_scan, cli, handoff as handoff_mod, mcp_server
+from hotato import audio_scan, cli, mcp_server
+from hotato import handoff as handoff_mod
 
 SRC = os.path.dirname(os.path.abspath(hotato.__file__))
 DEMO = os.path.join(SRC, "data", "demo", "failing", "audio",
@@ -79,8 +79,9 @@ def test_handoff_export_contains_no_embedded_audio(work, capsys):
 
 
 def test_handoff_export_refuses_audio_on_scan_hit(work, capsys):
-    bad = lambda doc: ('<html><body><audio src="data:audio/wav;base64,'
-                       + "A" * 40 + '"></audio></body></html>')
+    def bad(doc):
+        return ('<html><body><audio src="data:audio/wav;base64,'
+                + "A" * 40 + '"></audio></body></html>')
     result, _html = __import__("hotato.autopsy", fromlist=["x"]).run_autopsy(DEMO)
     with pytest.raises(handoff_mod.AudioInHandoff):
         handoff_mod.write_handoff(result, DEMO, out_dir=str(work / "o"),
