@@ -212,7 +212,7 @@ def test_prove_refused_lane_is_an_error_with_the_reason_preserved(tmp_path):
                    "--out", str(tmp_path / "proofout"), "--junit", str(junit)])
     assert rc == 2
     root = ET.parse(junit).getroot()
-    tc = _case_by_name(_suite_by_name(root, "contracts (stored clips, agent not run)"), "contracts")
+    tc = _case_by_name(_suite_by_name(root, "contracts"), "contracts")
     error = tc.find("error")
     assert error is not None
     assert "no usable" in error.get("message")
