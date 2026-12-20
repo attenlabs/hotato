@@ -2941,7 +2941,7 @@ def run_pull(stack=None, *, ids=None, since=None, limit=50, out=None,
             print("  no recording in the pulled set produced a scorable "
                   "event; exit 2 (never a pass)")
         if res["pulled"]:
-            print(f"  next: hotato analyze {res['out_dir']}  "
+            print(f"  next: hotato check {res['out_dir']}  "
                   f"(or use `hotato scan --from {stack}` to pull + analyze in one)")
     if res["listed"] and not res["pulled"]:
         # Every listed call failed to fetch: an outage, not a completed pull.
@@ -3099,6 +3099,10 @@ def run_sweep(stack=None, *, ids=None, since=None, limit=50, dir=None, out=None,
     # -- it downloads real recordings first -- so it is exactly the command most
     # likely to be interrupted).
     _atomic_write_text(out_file, html_str)
+    # The page's pin commands read this file: write it beside the page, same
+    # rows and order as the cards, so `FILE#N` is the card's own #N.
+    json_file = _analyze.write_report_json(
+        aggregate, out_file, name=f"hotato-sweep-{stack}.json", top=top)
     size = os.path.getsize(out_file)
     print(
         f"hotato scan: {stack} -> {out_file}  "
@@ -3107,6 +3111,8 @@ def run_sweep(stack=None, *, ids=None, since=None, limit=50, dir=None, out=None,
         f"{aggregate['total_candidates']} candidate moments, {size / 1048576.0:.1f} MB]",
         file=sys.stderr,
     )
+    print(f"hotato scan: ranked moments (the page's pin commands read it): "
+          f"{json_file}", file=sys.stderr)
     if notify_urls:
         payload = _notify.sweep_payload(stack=stack, aggregate=aggregate,
                                         out_file=out_file, pull_dir=pull_dir)

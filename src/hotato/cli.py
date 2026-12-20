@@ -2449,6 +2449,8 @@ def _cmd_analyze(args) -> int:
         aggregate, per_file, top=args.top, audio_top=args.audio_top,
     )
     _atomic_write_text(out, html_str)
+    _analyze.write_report_json(aggregate, out, name=_analyze.DEFAULT_REPORT_JSON,
+                               top=args.top)
     size = os.path.getsize(out)
     print(
         f"wrote analyze dashboard ({aggregate['total_candidates']} candidate "
