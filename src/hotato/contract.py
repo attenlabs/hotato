@@ -60,9 +60,9 @@ from typing import Optional
 from . import _markdown as _md
 from . import attest as _attest
 from . import card as _card
+from . import evidence_mode as _evidence_mode
 from . import fixture as _fixture
 from . import labelrecord as _labelrecord
-from . import evidence_mode as _evidence_mode
 from . import replay as _replay
 from . import report as _report
 from . import trust as _trust

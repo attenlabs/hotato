@@ -14,7 +14,7 @@ path from a checkout without importing the package.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 REPLAY = "replay"
 FROZEN = "frozen"

@@ -16,7 +16,9 @@ import sys
 
 import pytest
 
-from hotato import badge, cli, contract as _contract, evidence_mode as _em
+from hotato import badge, cli
+from hotato import contract as _contract
+from hotato import evidence_mode as _em
 from hotato import pr_report as _pr
 from hotato import prove as _prove
 from hotato import replay as _replay

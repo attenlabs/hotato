@@ -42,11 +42,9 @@ import hashlib
 import json
 import os
 import re
-import shlex
 from typing import Any, Dict, List, Optional
 
 from . import __version__
-from .demo_agent import demo_replay_target
 from .errors import open_regular
 
 __all__ = [
