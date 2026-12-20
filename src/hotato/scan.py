@@ -1228,7 +1228,8 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
     if cm:
         from . import channels as _channels
 
-        lines.append(_channels.mapping_line(cm))
+        if _channels.mapping_needs_line(cm):
+            lines.append(_channels.mapping_line(cm))
         if (cm.get("swap_check") or {}).get("suspected"):
             lines.append(f"  WARNING: {cm['swap_check']['reason']}")
     if total == 0:

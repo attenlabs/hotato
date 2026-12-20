@@ -326,12 +326,16 @@ def _measure_note(result: dict) -> list:
     talk = meas.get("talk_over_sec")
     if check is None or talk is None or not meas.get("scorable", True):
         return []
-    if round(float(check), 2) == round(float(talk), 2):
+    # One number per moment: within 0.1 s the two measures are the same
+    # moment read to a different window edge, and only the contract's
+    # talk_over (the number prove re-checks) is shown. A larger gap is
+    # explained once.
+    if abs(float(check) - float(talk)) < 0.1:
         return []
-    return [f"  vs check: check printed overlap={float(check):.2f}s (inside the "
-            f"caller's burst); the contract's talk_over={float(talk):.2f}s runs "
-            "from the caller's onset to the agent's yield or the window end, "
-            "and is the number prove re-checks"]
+    return [f"  note:     check's overlap={float(check):.2f}s counts only the "
+            "overlap inside the caller's burst; talk_over (above) runs from "
+            "the caller's onset to the agent's yield or the window end, and "
+            "is the number prove re-checks"]
 
 
 def _with_measure_note(text: str, result: dict) -> str:
@@ -346,12 +350,25 @@ def _with_measure_note(text: str, result: dict) -> str:
     return "\n".join(lines[:at] + note + lines[at:])
 
 
+def _plain_kind(kind: str) -> str:
+    return {"BARGE-IN": "Did not stop when interrupted (barge-in)",
+            "TALK-OVER": "Started before the caller finished (talk-over)"
+            }.get(kind, kind)
+
+
+def _strip_next(text: str) -> str:
+    """Drop the create text's trailing ``next:`` block; ``pin`` closes with its
+    own next step (replay)."""
+    head, sep, _ = text.rpartition("\nnext:")
+    return head if sep else text
+
+
 def render_text(result: dict) -> str:
     from . import contract as _contract
 
     pin = result["pin"]
     lines = [
-        f"hotato pin: {pin['ref']} -> {pin['incident_kind']} at "
+        f"hotato pin: {pin['ref']} -> {_plain_kind(pin['incident_kind'])} at "
         f"t={pin['t_sec']:.2f}s in {pin['source']}",
         f"  expect: {pin['expect']} "
         + ("(your --expect)" if pin["expect_source"] == "--expect"
@@ -361,14 +378,19 @@ def render_text(result: dict) -> str:
            f"talk-over at most {pin['max_talk_over_sec']:g} s "
            "(--max-time-to-yield / --max-talk-over to change)"]
           if pin.get("max_time_to_yield_sec") is not None else []),
-        _with_measure_note(_contract.render_create_text(result), result),
+        _with_measure_note(_strip_next(_contract.render_create_text(result)),
+                           result),
         "",
-        "without --replay-agent, prove only re-scores the frozen clip.",
-        "see the loop go green with the bundled stand-in agent (it yields, so",
-        "the contract passes; hotato.demo_agent --buggy keeps it red):",
+        "This stays red until you replay: hotato prove --contracts "
+        f"{shlex.quote(os.path.dirname(result['dir'].rstrip('/')) or '.')} "
+        "--replay-agent 'cmd:<your agent>'",
+        "(plain `hotato prove --contracts ...` only re-scores this stored "
+        "clip; it does not run your agent)",
+        "try it with the bundled stand-in agent (it yields, so the contract "
+        "passes):",
         f"  {result['prove_replay']}",
-        "to test your own agent, replace the cmd: part with the command that",
-        "runs it, a program speaking hotato.replay.v1 (docs/REPLAY.md).",
+        "for your own agent, replace the cmd: part with the command that "
+        "runs it (docs/REPLAY.md).",
     ]
     return "\n".join(lines)
 

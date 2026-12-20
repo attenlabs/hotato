@@ -805,7 +805,8 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
     lines.append(f"  {SCAN_FOLDER_NOTE}")
     cm = result.get("channel_mapping")
     if cm:
-        lines.append(_channels.mapping_line(cm))
+        if _channels.mapping_needs_line(cm):
+            lines.append(_channels.mapping_line(cm))
         if cm.get("swap_suspected_calls"):
             lines.append(
                 f"  WARNING: {cm['swap_suspected_calls']} call"
