@@ -3,11 +3,18 @@
 Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
-turn each one into a CI-ready contract (signed only with a signing key).
+turn each barge-in or talk-over into a CI-ready contract (signed only with a signing key).
+A dead-air or slow-reply row prints `not pinnable: dead air (silence timing)`
+instead: a yield/hold test measures what the agent does when the caller cuts
+in, so it cannot stand in for a silence.
 
 ```bash
 hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 ```
+
+Use the number of a barge-in or talk-over row; the output prints the command
+only for those. Pinning any other row is refused with the rows that can be
+pinned (the rule is in `hotato.incident_actions`).
 
 The one decision that stays with you: which candidate is a bug, and whether
 the agent should have *yielded* (stopped) or *held* (kept talking through a
@@ -70,7 +77,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato analyze` uses, so it's a
+written) in the same shape `hotato check FOLDER` writes, so it's a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract

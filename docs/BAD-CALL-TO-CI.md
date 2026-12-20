@@ -13,8 +13,11 @@ hotato check --rank --stack vapi --call-id <id>
 hotato pin --promote .hotato/investigate-state.json#<n> --expect yield --reviewer you --out contracts
 ```
 
-`check --rank` prints a ranked candidate for each timing moment with the
-exact label command. `pin` writes a signed contract bundle to
+`check --rank` prints a ranked candidate for each timing moment. A barge-in
+or talk-over row carries the exact label command; a dead-air or slow-reply
+row says `not pinnable` (a yield/hold test measures what the agent does when
+the caller cuts in, so it would test a different moment), so pick the
+number of a barge-in or talk-over row. `pin` writes a signed contract bundle to
 `contracts/<contract-id>.hotato/`. Commit it, and CI gates on
 `hotato prove --contracts contracts/`, which exits non-zero when a contract
 regresses.
