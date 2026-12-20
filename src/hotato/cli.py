@@ -1573,7 +1573,7 @@ def _prove_replay_options(args):
         "seed": None,
         "frame_ms": _replay.DEFAULT_FRAME_MS,
         "pace": getattr(args, "replay_pace", None) or "lockstep",
-        "timeout": _replay.DEFAULT_TIMEOUT_SEC,
+        "timeout": None,
         "max_calls": _max_calls(args),
     }
 
@@ -1619,8 +1619,8 @@ def _contract_replay_options(args):
     target = _replay.parse_target(
         agent, allow_remote=bool(getattr(args, "replay_allow_remote", False)))
     frame_ms = args.replay_frame_ms if args.replay_frame_ms is not None else _replay.DEFAULT_FRAME_MS
-    timeout = args.replay_timeout if args.replay_timeout is not None else _replay.DEFAULT_TIMEOUT_SEC
-    if not (timeout > 0):
+    timeout = args.replay_timeout  # None: replay_call's defaults
+    if timeout is not None and not (timeout > 0):
         raise ValueError("--replay-timeout must be a positive number of seconds")
     if args.replay_seed is not None and args.replay_seed < 0:
         raise ValueError("--replay-seed must be a non-negative integer")
@@ -1630,7 +1630,7 @@ def _contract_replay_options(args):
         "seed": args.replay_seed,
         "frame_ms": frame_ms,
         "pace": args.replay_pace or "lockstep",
-        "timeout": float(timeout),
+        "timeout": None if timeout is None else float(timeout),
         "max_calls": _max_calls(args),
     }
 
@@ -3921,7 +3921,8 @@ def build_parser(include_registered: bool = True,
                     help="caller/agent frame length in ms (default 20)")
     cv.add_argument("--replay-timeout", default=None, type=float, metavar="SEC",
                     help="seconds to wait for the agent's answer to one frame "
-                         "(default 10)")
+                         "(default 10; a cmd: agent gets 60 for its first answer, "
+                         "which includes starting up)")
     cv.add_argument("--replay-allow-remote", action="store_true",
                     help="allow a non-loopback wss:// replay target or a vapi: or "
                          "elevenlabs: target (sends the pinned caller audio off this "
