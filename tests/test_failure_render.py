@@ -206,7 +206,7 @@ def test_quotes_cannot_escape_svg_attributes():
 _HUMAN_FORMATS = ("failure-record.md", "failure-record.html",
                   "failure-record.svg")
 _INERT_FORMATS = ("failure-record.html", "failure-record.svg")
-_MARKETING_TOKENS = ("hotato.dev", "MIT", "uvx hotato start --demo")
+_MARKETING_TOKENS = ("hotato.dev", "MIT", "uvx hotato check --demo")
 
 
 def test_footer_appears_in_every_human_format(golden_record):
@@ -219,7 +219,7 @@ def test_footer_appears_in_every_human_format(golden_record):
 
 def test_json_carries_no_presentation_only_marketing(golden_record):
     raw = FRR.render_json(golden_record)
-    for token in _MARKETING_TOKENS + ("Try it:", "hotato start --demo"):
+    for token in _MARKETING_TOKENS + ("Try it:", "hotato check --demo"):
         assert token not in raw, token
     # and it is still exactly the evidence object, nothing added
     assert json.loads(raw) == golden_record
@@ -270,10 +270,10 @@ def test_footer_is_a_single_line_that_does_not_precede_the_finding(
     for name in _HUMAN_FORMATS:
         content = outputs[name]
         # the demo call appears once, in the footer
-        assert content.count("uvx hotato start --demo") == 1, name
+        assert content.count("uvx hotato check --demo") == 1, name
         # the finding leads; the footer never competes for first position
         assert content.index(headline) < content.index(
-            "uvx hotato start --demo"), name
+            "uvx hotato check --demo"), name
 
 
 # --------------------------------------------------------------------------

@@ -248,7 +248,7 @@ def test_failure_record_bytes():
         '\n'
         '---\n'
         '\n'
-        'MIT · [hotato.dev](https://hotato.dev) · Try it: `uvx hotato start --demo`\n'
+        'MIT · [hotato.dev](https://hotato.dev) · Try it: `uvx hotato check --demo`\n'
     )
     assert actual.encode('utf-8') == expected.encode('utf-8')
 
@@ -328,7 +328,7 @@ def test_failure_html_bytes():
         '<p class="meta"><code>sha256:a53c49db05029463aba6406a926d991c4566576661077d3e9e922dd5e2609b98<'
         '/code><br>\n'
         'hotato 0.0.0-golden · origin captured · privacy profile share-safe-v1</p>\n'
-        '<p class="meta">MIT · hotato.dev · Try it: uvx hotato start --demo</p>\n'
+        '<p class="meta">MIT · hotato.dev · Try it: uvx hotato check --demo</p>\n'
         '</main>\n'
         '</body>\n'
         '</html>\n'

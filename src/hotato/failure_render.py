@@ -151,7 +151,7 @@ def _timeline_group_svg(timeline: Dict[str, Any]) -> str:
 # HTML/SVG (only Markdown may make it a canonical link). It never competes
 # with the finding, and the evidence JSON never carries any of it.
 _SITE = "hotato.dev"
-_DEMO_CMD = "uvx hotato start --demo"
+_DEMO_CMD = "uvx hotato check --demo"
 _FOOTER = f"MIT · {_SITE} · Try it: {_DEMO_CMD}"
 
 
